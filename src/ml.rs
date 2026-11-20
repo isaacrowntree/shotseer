@@ -316,6 +316,15 @@ impl Store {
             .unwrap_or_default()
     }
 
+    /// A folder was renamed: keep its embeddings (paths are stored relative to the library).
+    pub fn rename_prefix(&self, from_rel: &str, to_rel: &str) -> Result<usize> {
+        let n = self.conn.execute(
+            "UPDATE embeddings SET rel = ?2 || substr(rel, length(?1) + 1) WHERE substr(rel, 1, length(?1)) = ?1",
+            rusqlite::params![format!("{from_rel}/"), format!("{to_rel}/")],
+        )?;
+        Ok(n)
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }

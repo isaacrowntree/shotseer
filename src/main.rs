@@ -110,6 +110,25 @@ enum Cmd {
         #[arg(long = "tag", value_name = "FILE")]
         tag: Vec<PathBuf>,
     },
+    /// File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name
+    /// library days after the shoots exported from them. Lightroom is kept in sync.
+    ExportsReorg {
+        #[arg(long)]
+        exports: PathBuf,
+        #[arg(long)]
+        library: PathBuf,
+        /// Also rename unnamed library day folders after their shoot ("2025-06-06 Afro Kiz Festival").
+        #[arg(long)]
+        name_days: bool,
+        #[arg(long, value_name = "LRCAT")]
+        lightroom: Option<PathBuf>,
+        #[arg(long)]
+        verbose: bool,
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
     /// Wait for a Sony card in the terminal and offer to import it (what the tray does).
     Watch,
     /// Show the saved presets and where they live.
@@ -213,6 +232,9 @@ fn main() {
             run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
         Some(Cmd::Cull { dir, json }) => run_cull(&dir, json),
+        Some(Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes }) => {
+            run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
+        }
         Some(Cmd::Index { library, exports, limit, tag }) => (|| -> Result<()> {
             use siftshot::ml;
             if !ml::available() {
@@ -268,6 +290,8 @@ fn main() {
             if let Some(j) = json {
                 std::fs::write(&j, serde_json::to_string_pretty(&picks).unwrap_or_default())?;
             }
+            siftshot::picks::save_record(&library, &picks)?;
+            println!("Saved the export record to {}", siftshot::picks::record_path(&library).display());
             Ok(())
         })(),
         Some(Cmd::Import { source, o, dry_run, yes }) => run_import(source, o, dry_run, yes, Mode::Copy, true),
@@ -572,5 +596,127 @@ fn run_cull(dir: &std::path::Path, json: bool) -> Result<()> {
     for (i, x) in v.iter().enumerate().filter(|(_, x)| x.blurry || x.misfire) {
         println!("  {} {}: {}", if x.misfire { "MISFIRE" } else { "blurry " }, shots[i].0, x.reasons.join("; "));
     }
+    Ok(())
+}
+
+fn run_exports_reorg(
+    exports: &std::path::Path,
+    library: &std::path::Path,
+    name_days: bool,
+    lightroom: Option<&std::path::Path>,
+    verbose: bool,
+    dry_run: bool,
+    yes: bool,
+) -> Result<()> {
+    use std::collections::HashMap;
+    println!("Matching exports to originals…");
+    let idx = siftshot::picks::index_originals(library);
+    let all_picks = siftshot::picks::match_exports(exports, &idx);
+    let originals: HashMap<PathBuf, PathBuf> = all_picks.iter().filter_map(|p| Some((p.export.clone(), p.original.clone()?))).collect();
+    let settings = Settings::load();
+    let plan = siftshot::exports::plan(exports, name_days.then_some(library), &originals, settings.day_starts_at_hour);
+    println!("\n{} shoots → {}\\{{year}}\\{{date}} {{name}}", plan.shoots.len(), exports.display());
+    for sh in &plan.shoots {
+        println!("  {:55} → {}  ({} files{})", sh.from.display().to_string(), sh.to.display(), sh.files, if sh.date == chrono::NaiveDate::MIN { ", no shot dates" } else { "" });
+    }
+    let loose = plan.moves.len() - plan.shoots.iter().map(|s| s.files).sum::<usize>();
+    println!("Loose exports filed by shot date: {loose}");
+    println!("Left where they are (no date / not photos): {}", plan.left.len());
+    if verbose {
+        for l in &plan.left {
+            println!("    {}", l.display());
+        }
+    }
+    if name_days {
+        println!("Library days named after their shoot: {}", plan.day_renames.len());
+        for (f, t) in plan.day_renames.iter().take(if verbose { usize::MAX } else { 15 }) {
+            println!("  {} → {}", f.file_name().unwrap().to_string_lossy(), t.file_name().unwrap().to_string_lossy());
+        }
+    }
+    if name_days && !plan.ambiguous_days.is_empty() {
+        println!("Days exported to several shoots, left unnamed: {}", plan.ambiguous_days.len());
+        for (d, n) in plan.ambiguous_days.iter().take(if verbose { usize::MAX } else { 8 }) {
+            println!("  {d}: {}", n.join(" / "));
+        }
+    }
+    if dry_run {
+        println!("\n(dry run: nothing changed)");
+        return Ok(());
+    }
+    if let Some(c) = lightroom {
+        if siftshot::lightroom::lock_file(c).exists() {
+            bail!("Lightroom is open. Quit it first.");
+        }
+    }
+    if !yes && !ask("Run it?") {
+        return Ok(());
+    }
+    // Record export → original before anything moves (and keep it current after).
+    siftshot::picks::save_record(library, &all_picks)?;
+    let backup = lightroom.map(siftshot::lightroom::backup).transpose()?;
+    let state = library.join(siftshot::library::STATE_DIR);
+    std::fs::create_dir_all(&state)?;
+    let log_path = state.join(format!("exports-reorg-{}.tsv", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    let mut log = std::io::BufWriter::new(std::fs::File::create(&log_path)?);
+    use std::io::Write as _;
+    writeln!(log, "# siftshot exports re-org. Undo with: siftshot merge --undo \"{}\"", log_path.display())?;
+    if let (Some(c), Some(b)) = (lightroom, &backup) {
+        writeln!(log, "# catalog\t{}\t{}", c.display(), b.display())?;
+    }
+    let mut moves = vec![];
+    let mut errors = 0;
+    for (f, t) in &plan.moves {
+        match siftshot::merge::move_file(f, t, true) {
+            Ok(()) => {
+                writeln!(log, "{}\t{}", f.display(), t.display())?;
+                moves.push((f.clone(), t.clone()));
+            }
+            Err(e) => {
+                errors += 1;
+                eprintln!("  FAILED {}: {e:#}", f.display());
+            }
+        }
+    }
+    // Day renames: move the folder, record each file for Lightroom and undo, keep siftshot's indexes.
+    let store = siftshot::ml::Store::open(library).ok();
+    let mut flags = siftshot::library::load_flags(library);
+    for (from, to) in &plan.day_renames {
+        if to.exists() {
+            continue;
+        }
+        let files: Vec<PathBuf> = walkdir::WalkDir::new(from).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
+        std::fs::rename(from, to)?;
+        let rel = |p: &std::path::Path| p.strip_prefix(library).unwrap().to_string_lossy().replace('\\', "/");
+        for f in files {
+            let t = to.join(f.strip_prefix(from).unwrap());
+            writeln!(log, "{}\t{}", f.display(), t.display())?;
+            if let Some(v) = flags.remove(&rel(&f)) {
+                flags.insert(rel(&t), v);
+            }
+            moves.push((f, t));
+        }
+        if let Some(st) = &store {
+            st.rename_prefix(&rel(from), &rel(to))?;
+        }
+    }
+    std::fs::write(state.join("flags.json"), serde_json::to_vec_pretty(&flags)?)?;
+    siftshot::picks::update_record(library, &moves)?;
+    log.flush()?;
+    drop(log);
+    for sh in &plan.shoots {
+        // Remove the now-empty old shoot folders (only if empty).
+        let old = exports.join(&sh.from);
+        let mut dirs: Vec<PathBuf> = walkdir::WalkDir::new(&old).into_iter().flatten().filter(|e| e.file_type().is_dir()).map(|e| e.into_path()).collect();
+        dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+        for d in dirs {
+            let _ = std::fs::remove_dir(d);
+        }
+    }
+    if let Some(c) = lightroom {
+        let mut cat = siftshot::lightroom::Catalog::open_for_relink(c)?;
+        let r = siftshot::lightroom::relink(&mut cat, &moves, &[library.to_path_buf(), exports.to_path_buf()])?;
+        println!("Lightroom: relinked {} photos. Backup: {}", r.relinked, backup.unwrap().display());
+    }
+    println!("Moved {} files; {} failed. Undo log: {}", moves.len(), errors, log_path.display());
     Ok(())
 }
