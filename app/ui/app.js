@@ -85,6 +85,9 @@ async function boot() {
   else showLibrary("photos");
   refreshLibraries();
   if (S.info.first_run) openSettings(true);
+  listen("open-path", (p) => openPath(p));
+  const pending = await invoke("take_pending_open").catch(() => null);
+  if (pending) openPath(pending);
   listen("merge-progress", (p) => { if (S.tidy) { S.tidy.progress = p; renderTidyFoot(); } });
   listen("merge-done", onMergeDone);
 }
@@ -419,6 +422,27 @@ function dayCardText(d) {
   return [h("span", { class: "t" }, m[2] || date), h("span", { class: "s" }, `${m[2] ? `${date} · ` : `${m[1]} · `}${count}`)];
 }
 
+// Open a file or folder from Explorer or a siftshot:// link: its day, then the photo in the loupe.
+async function openPath(path) {
+  await invoke("take_pending_open").catch(() => null);
+  const isFile = /\.[A-Za-z0-9]{2,5}$/.test(path);
+  const dir = isFile ? path.replace(/[\\/][^\\/]+$/, "") : path;
+  const norm = (p) => p.replace(/[\\/]+$/, "").toLowerCase();
+  if (!S.lib.photos.length && !S.lib.videos.length) await refreshLibraries();
+  let stream = "photos", day = null;
+  for (const st of ["photos", "videos"]) {
+    const d = S.lib[st].find((x) => norm(x.path) === norm(dir));
+    if (d) { stream = st; day = d; break; }
+  }
+  // Not in the library: show the folder as it is.
+  if (!day) day = { name: dir.split(/[\\/]/).pop() || dir, path: dir, shots: 0, outside: true };
+  const shots = await showDay(stream, day);
+  if (isFile && shots) {
+    const i = shots.findIndex((s) => s.files.some((f) => norm(f.path) === norm(path)));
+    if (i >= 0) openViewer(shots, i);
+  }
+}
+
 async function showDay(stream, day) {
   hideToast();
   S.view = { kind: "library", stream, day: day.path };
@@ -433,11 +457,13 @@ async function showDay(stream, day) {
     h("button", { class: "btn ghost", type: "button", onclick: () => invoke("open_path", { path: day.path }) }, "Open folder"));
   main.replaceChildren(bar, h("div", { class: "loading" }, h("div", { class: "spinner" }), "Reading folder…"));
   const shots = await invoke("library_day", { path: day.path }).catch((e) => { toast(String(e), true); return []; });
-  if (S.view.day !== day.path) return;
+  if (S.view.day !== day.path) return null;
+  if (day.outside) bar.querySelector(".meta").textContent = `${plural(shots.length, "shot")} · not in your library`;
   const grid = h("div", { class: "grid" }, ...shots.map((s, i) => tile(s, shots, i)));
   main.replaceChildren(bar, h("div", { class: "days" }, h("div", { style: "height:14px" }), grid),
     h("div", { class: "keys", style: "padding: 0 24px 24px" }, h("span", {}, h("kbd", {}, "← → ↑ ↓"), " move"), h("span", {}, h("kbd", {}, "Space"), " view"), h("span", {}, h("kbd", {}, "Esc"), " close")));
   main.scrollTop = 0;
+  return shots;
 }
 
 // ---------- import ----------
@@ -802,8 +828,10 @@ async function onImportDone(d) {
 
 // ---------- keyboard: arrows move between shots, Space/Enter opens ----------
 document.addEventListener("keydown", (e) => {
-  if (!$("#viewer").hidden || document.querySelector("dialog[open]")) return;
+  if (!$("#viewer").hidden || document.querySelector("dialog[open]") || e.target.matches?.("input, select, textarea")) return;
   const cur = document.activeElement?.closest?.(".tile");
+  // Space / Enter / E on a shot opens it in the loupe (Lightroom: E).
+  if (cur && (e.key === "e" || e.key === "E")) { e.preventDefault(); cur.click(); return; }
   const tiles = [...document.querySelectorAll("#main .tile")];
   if (cur && (e.key === "x" || e.key === "X") && cur.querySelector(".pick")) { e.preventDefault(); toggleShot(cur.dataset.id); return; }
   if (!tiles.length || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
@@ -824,58 +852,146 @@ document.addEventListener("keydown", (e) => {
   row[0].scrollIntoView({ block: "nearest" });
 });
 
-// ---------- viewer ----------
+// ---------- loupe + filmstrip ----------
+let filmOn = store.get("filmstrip", true);
 function setupViewer() {
+  $("#viewer-img").addEventListener("click", toggleZoom);
   $("#viewer-close").addEventListener("click", closeViewer);
   $("#viewer-prev").addEventListener("click", () => stepViewer(-1));
   $("#viewer-next").addEventListener("click", () => stepViewer(1));
+  $("#filmstrip-toggle").addEventListener("click", toggleFilmstrip);
   document.addEventListener("keydown", (e) => {
-    if ($("#viewer").hidden) return;
-    if (e.key === "Escape") { e.preventDefault(); closeViewer(); }
-    else if (e.key === "ArrowLeft") stepViewer(-1);
-    else if (e.key === "ArrowRight") stepViewer(1);
+    if ($("#viewer").hidden || document.querySelector("dialog[open]") || e.target.matches?.("input, select, textarea")) return;
+    if (e.key === "Escape" || e.key === "g" || e.key === "G") { e.preventDefault(); if (e.key === "Escape" && unzoom()) return; closeViewer(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); stepViewer(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); stepViewer(1); }
+    else if (e.key === "F6") { e.preventDefault(); toggleFilmstrip(); }
+    else if ((e.key === "x" || e.key === "X") && S.viewer) { const s = S.viewer.list[S.viewer.index]; if (s.status === "new") { toggleShot(s.id); renderFilmSel(); } }
   });
 }
+function toggleFilmstrip() {
+  filmOn = !filmOn;
+  store.set("filmstrip", filmOn);
+  $("#filmstrip").hidden = !filmOn;
+  $("#filmstrip-toggle").setAttribute("aria-pressed", String(filmOn));
+}
+
+// Click the photo to see it at 100% (the full-size preview); click or Esc to fit again.
+function toggleZoom(e) {
+  const v = S.viewer, stage = $(".viewer-stage"), img = $("#viewer-img");
+  if (!v || v.list[v.index].kind === "video") return;
+  if (stage.classList.contains("zoomed")) { unzoom(); return; }
+  const r = img.getBoundingClientRect();
+  const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  const shot = v.list[v.index];
+  const full = new Image();
+  full.src = thumbUrl(shot.view, 8192);
+  stage.classList.add("zoomed", "loading");
+  full.onload = () => {
+    if (S.viewer?.list[S.viewer.index] !== shot) return;
+    img.src = full.src;
+    stage.classList.remove("loading");
+    requestAnimationFrame(() => {
+      stage.scrollLeft = fx * img.naturalWidth - stage.clientWidth / 2;
+      stage.scrollTop = fy * img.naturalHeight - stage.clientHeight / 2;
+    });
+  };
+}
+function unzoom() {
+  const stage = $(".viewer-stage");
+  if (!stage.classList.contains("zoomed")) return false;
+  stage.classList.remove("zoomed", "loading");
+  renderViewer();
+  return true;
+}
+
 let viewerReturn = null;
 function openViewer(list, index) {
   viewerReturn = document.activeElement;
-  S.viewer = { list, index };
   $("#toast").hidden = true;
-  const show = () => { $("#viewer").hidden = false; renderViewer(); };
+  S.viewer = { list, index };
+  const show = () => {
+    $("#viewer").hidden = false;
+    $("#filmstrip").hidden = !filmOn;
+    $("#filmstrip-toggle").setAttribute("aria-pressed", String(filmOn));
+    buildFilmstrip();
+    renderViewer();
+  };
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(show);
   else show();
 }
 function closeViewer() {
-  const hide = () => { $("#viewer").hidden = true; S.viewer = null; viewerReturn?.focus?.(); };
+  const idx = S.viewer?.index;
+  const hide = () => {
+    $("#viewer").hidden = true;
+    $(".viewer-stage").classList.remove("zoomed", "loading");
+    S.viewer = null;
+    // Return to the grid on the shot you were looking at.
+    const tiles = [...document.querySelectorAll("#main .tile")];
+    const back = (idx != null && tiles[idx]) || viewerReturn;
+    back?.focus?.();
+    back?.scrollIntoView?.({ block: "nearest" });
+  };
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(hide);
   else hide();
 }
 function stepViewer(d) {
   const v = S.viewer;
   if (!v) return;
+  $(".viewer-stage").classList.remove("zoomed", "loading");
   v.index = (v.index + d + v.list.length) % v.list.length;
   renderViewer();
 }
+
+function buildFilmstrip() {
+  const v = S.viewer, strip = $("#filmstrip");
+  strip.replaceChildren(...v.list.map((shot, i) => {
+    const img = h("img", { src: thumbUrl(shot.thumb, 240), alt: "", loading: "lazy", decoding: "async", draggable: "false" });
+    img.addEventListener("load", () => { if (img.naturalWidth) img.parentElement?.style.setProperty("--ar", (img.naturalWidth / img.naturalHeight).toFixed(3)); }, { once: true });
+    return h("button", {
+      class: `film${shot.status && shot.status !== "new" ? " dim" : ""}`, type: "button", role: "option", tabindex: "-1",
+      style: `--ar:${(shot.aspect || 1.5).toFixed(3)}`, title: shot.name, "aria-selected": "false",
+      onclick: () => { S.viewer.index = i; $(".viewer-stage").classList.remove("zoomed", "loading"); renderViewer(); },
+    }, img);
+  }));
+  strip.onwheel = (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } };
+}
+function renderFilmSel() {
+  const v = S.viewer, films = $("#filmstrip").children;
+  for (let i = 0; i < films.length; i++) {
+    const shot = v.list[i];
+    films[i].setAttribute("aria-selected", String(i === v.index));
+    films[i].classList.toggle("dim", !!shot.status && (shot.status !== "new" || (S.imp?.sel && !S.imp.sel.has(shot.id))));
+  }
+  const cur = films[v.index];
+  if (cur) {
+    const strip = $("#filmstrip");
+    strip.scrollLeft = cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2;
+  }
+}
+
 async function renderViewer() {
   const v = S.viewer;
   const shot = v.list[v.index];
   const img = $("#viewer-img");
-  img.src = thumbUrl(shot.thumb, 480); // instant from cache, then sharpen
+  img.src = thumbUrl(shot.thumb, 400); // instant from cache, then sharpen
   const big = new Image();
   big.src = thumbUrl(shot.kind === "video" ? shot.thumb : shot.view, 2560);
   big.onload = () => { if (S.viewer && S.viewer.list[S.viewer.index] === shot) img.src = big.src; };
-  // preload neighbours
   for (const n of [1, -1]) {
     const o = v.list[(v.index + n + v.list.length) % v.list.length];
     if (o) new Image().src = thumbUrl(o.kind === "video" ? o.thumb : o.view, 2560);
   }
+  renderFilmSel();
+  $("#viewer-title").textContent = `${shot.name}  ·  ${v.index + 1} of ${fmtN(v.list.length)}`;
   const info = $("#viewer-info");
   const size = shot.files.reduce((a, f) => a + f.size, 0);
   info.replaceChildren(
-    h("span", { class: "name" }, shot.name),
-    h("span", { class: "exif num" }, h("span", {}, shot.taken.replace("T", " ")), h("span", {}, shot.files.map((f) => f.name.split(".").pop().toUpperCase()).join(" + ")), h("span", {}, fmtBytes(size)), h("span", {}, `${v.index + 1} / ${v.list.length}`)),
+    h("span", { class: "exif num" }, h("span", {}, shot.taken.replace("T", " ")), h("span", {}, shot.files.map((f) => f.name.split(".").pop().toUpperCase()).join(" + ")), h("span", {}, fmtBytes(size))),
     h("span", { class: "exif", id: "viewer-exif" }),
+    shot.kind !== "video" ? h("span", { class: "look", title: shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering." }, "In-camera colour") : null,
     h("span", { class: "spacer" }),
+    shot.kind !== "video" ? h("span", { class: "hint" }, "Click to zoom 100%") : null,
     h("button", { class: "btn", type: "button", onclick: () => invoke("reveal", { path: shot.thumb }) }, "Show in folder"));
   if (shot.kind !== "video") {
     const m = await invoke("exif", { path: shot.thumb }).catch(() => null);

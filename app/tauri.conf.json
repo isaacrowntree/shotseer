@@ -3,7 +3,9 @@
   "productName": "Siftshot",
   "version": "0.1.0",
   "identifier": "io.github.siftshot",
-  "build": { "frontendDist": "ui" },
+  "build": {
+    "frontendDist": "ui"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
@@ -22,7 +24,40 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"]
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "siftshot contributors",
+    "category": "Photography",
+    "shortDescription": "Import camera cards and browse your photo library",
+    "longDescription": "Siftshot waits in the tray for a camera card, imports every shot once into folders by the day it was taken, and keeps photos and videos where you want them.",
+    "copyright": "MIT licensed",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "startMenuFolder": "",
+        "installerIcon": "icons/icon.ico",
+        "displayLanguageSelector": false
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "siftshot"
+        ]
+      }
+    }
   }
 }
