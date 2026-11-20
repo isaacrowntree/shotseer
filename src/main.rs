@@ -346,7 +346,12 @@ fn run_merge(
     // Same-drive dumps first: those move by rename, and copies elsewhere become the duplicates.
     let drive = |p: &PathBuf| p.components().next().map(|c| c.as_os_str().to_owned());
     let lib_drive = drive(&library);
-    dumps.sort_by_key(|d| (drive(d) != lib_drive, d.clone()));
+    // Library drive first (renames; their copies elsewhere become the duplicates), camera order within.
+    dumps.sort_by_key(|d| {
+        let n = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let num: u32 = n.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(u32::MAX);
+        (drive(d) != lib_drive, d.parent().map(PathBuf::from), num, n)
+    });
     println!("Library:  {}\nExports:  {}", library.display(), exports.display());
     println!("Dumps ({}):", dumps.len());
     for d in &dumps {

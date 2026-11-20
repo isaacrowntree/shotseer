@@ -85,6 +85,8 @@ async function boot() {
   else showLibrary("photos");
   refreshLibraries();
   if (S.info.first_run) openSettings(true);
+  listen("merge-progress", (p) => { if (S.tidy) { S.tidy.progress = p; renderTidyFoot(); } });
+  listen("merge-done", onMergeDone);
 }
 
 // ---------- sidebar ----------
@@ -155,6 +157,172 @@ async function refreshLibraries() {
   }
   renderSidebar();
   if (S.view.kind === "library" && !S.view.day) renderLibrary();
+  findOldImports();
+}
+
+// ---------- tidy up: old camera dumps ----------
+async function findOldImports() {
+  try {
+    const found = await invoke("find_old_imports");
+    S.old = found;
+    const sec = $("#tidy-section");
+    sec.hidden = !found.dumps.length;
+    const cur = S.view.kind === "tidy";
+    $("#tidy").replaceChildren(h("li", {}, h("button", { class: "nav-item", type: "button", "aria-current": cur ? "true" : null, onclick: showTidy },
+      h("span", { html: '<svg viewBox="0 0 20 20"><path d="M3 5h5l2 2h7v9H3z" opacity=".35"/><path d="M3 5h5l2 2h7v2H3z"/></svg>' }),
+      h("span", { class: "label" }, "Old imports"), h("span", { class: "count" }, fmtN(found.dumps.length)))));
+  } catch (e) { console.warn(e); }
+}
+
+function showTidy() {
+  hideToast();
+  S.view = { kind: "tidy" };
+  $("#inspector").hidden = true;
+  const o = S.old;
+  if (!S.tidy) S.tidy = { picked: new Set(o.dumps), exportsPicked: new Set(o.export_folders), lightroom: o.lightroom, summary: null, loading: false, progress: null, done: null, error: null };
+  renderSidebar();
+  findOldImports();
+  renderTidy();
+}
+
+function renderTidy() {
+  const o = S.old, t = S.tidy, main = $("#main");
+  const busy = !!t.progress;
+  const bar = h("div", { class: "toolbar" }, h("h1", {}, "Old imports"),
+    h("span", { class: "meta" }, `${plural(o.dumps.length, "camera folder")} found`), h("span", { class: "spacer" }));
+  const intro = h("p", { class: "lede" },
+    "These folders came straight off a camera card. Siftshot can merge them into your library by shot date, put exports beside it, and leave exact duplicates where they are. ",
+    o.lightroom ? "Lightroom keeps finding every photo, with your edits." : "");
+  const list = h("div", { class: "tidy-list" },
+    ...o.dumps.map((d) => {
+      const sum = t.summary?.dumps.find((x) => x.path === d);
+      const box = h("input", { type: "checkbox", checked: t.picked.has(d), disabled: busy, id: `dump-${d}` });
+      box.addEventListener("change", () => { box.checked ? t.picked.add(d) : t.picked.delete(d); t.summary = null; renderTidy(); });
+      return h("label", { class: "tidy-row" }, box, h("span", { class: "mono p" }, d),
+        sum ? h("span", { class: "num s" }, [`${fmtN(sum.originals)} originals · ${fmtBytes(sum.original_bytes)}`, sum.exports ? `${fmtN(sum.exports)} exports` : null, sum.duplicates ? `${fmtN(sum.duplicates)} duplicates` : null, sum.videos_left ? `${fmtN(sum.videos_left)} videos stay` : null].filter(Boolean).join(" · ")) : null);
+    }),
+    ...o.export_folders.map((d) => {
+      const box = h("input", { type: "checkbox", checked: t.exportsPicked.has(d), disabled: busy });
+      box.addEventListener("change", () => { box.checked ? t.exportsPicked.add(d) : t.exportsPicked.delete(d); t.summary = null; renderTidy(); });
+      return h("label", { class: "tidy-row" }, box, h("span", { class: "mono p" }, d), h("span", { class: "s" }, "export folders, moved as they are"));
+    }));
+  const where = h("dl", { class: "kv" },
+    h("dt", {}, "Library"), h("dd", { class: "mono" }, o.library || "Set a photo folder in Settings"),
+    h("dt", {}, "Exports"), h("dd", { class: "mono" }, o.exports || ""),
+    h("dt", {}, "Lightroom"), h("dd", {}, o.catalogs.length
+      ? lrSelect(o, t, busy)
+      : h("span", { class: "hint" }, "No Lightroom catalog found")));
+  const body = h("div", { class: "tidy" }, intro, where, list, h("div", { class: "tidy-plan", id: "tidy-plan" }), h("div", { class: "tidy-foot", id: "tidy-foot" }));
+  main.replaceChildren(bar, body);
+  renderTidyPlan();
+  renderTidyFoot();
+}
+
+function lrSelect(o, t, busy) {
+  const sel = h("select", { id: "lr-cat", disabled: busy },
+    h("option", { value: "" }, "Don't update Lightroom"),
+    ...o.catalogs.map((c) => h("option", { value: c, selected: c === t.lightroom }, c)));
+  sel.addEventListener("change", () => { t.lightroom = sel.value || null; t.summary = null; renderTidy(); });
+  return sel;
+}
+
+function renderTidyPlan() {
+  const el = $("#tidy-plan"), t = S.tidy;
+  if (!el) return;
+  if (t.loading) { el.replaceChildren(h("div", { class: "loading small" }, h("div", { class: "spinner" }), "Reading every file and checking for duplicates. On a big drive this takes a few minutes.")); return; }
+  if (t.error) { el.replaceChildren(h("p", { class: "why" }, t.error)); return; }
+  const m = t.summary;
+  if (!m) { el.replaceChildren(); return; }
+  const fits = m.library_free == null || m.cross_drive_bytes < m.library_free;
+  el.replaceChildren(h("ul", { class: "plan-cards" },
+    h("li", {}, h("b", { class: "num" }, fmtN(m.originals)), h("span", {}, `originals → ${plural(m.days, "day folder")} in the library`), h("small", { class: "num" }, fmtBytes(m.original_bytes) + (m.cross_drive_bytes ? ` · ${fmtBytes(m.cross_drive_bytes)} copied from other drives` : " · moved in place"))),
+    h("li", {}, h("b", { class: "num" }, fmtN(m.exports)), h("span", {}, "exports → Exports"), h("small", { class: "num" }, fmtBytes(m.export_bytes))),
+    h("li", {}, h("b", { class: "num" }, fmtN(m.duplicates)), h("span", {}, "exact duplicates stay where they are"), h("small", { class: "num" }, `${fmtBytes(m.duplicate_bytes)} you can delete later`)),
+    m.lightroom ? h("li", { class: m.lightroom_open ? "warn" : "" }, h("b", { class: "num" }, fmtN(m.lightroom_tracked)), h("span", {}, "Lightroom photos relinked"),
+      h("small", {}, m.lightroom_open ? "Lightroom is open. Quit it before merging." : "Catalog is backed up first. Undo restores it.")) : null),
+    !fits ? h("p", { class: "why" }, `Not enough space: ${fmtBytes(m.cross_drive_bytes)} to copy, ${fmtBytes(m.library_free)} free.`) : null,
+    h("details", { class: "sample" }, h("summary", {}, "Examples of where files go"),
+      h("ul", { class: "mono" }, ...m.sample.map(([a, b]) => h("li", {}, a, h("br"), h("span", { class: "to" }, "→ ", b))))));
+}
+
+function renderTidyFoot() {
+  const el = $("#tidy-foot"), t = S.tidy;
+  if (!el) return;
+  if (t.progress) {
+    const p = t.progress, pct = p.files_total ? (p.files_done / p.files_total) * 100 : 0;
+    el.replaceChildren(h("div", { class: "progress" },
+      h("div", { class: "t" }, h("b", {}, "Merging"), h("span", {}, `${fmtN(p.files_done)} / ${fmtN(p.files_total)} originals`)),
+      h("div", { class: "bar" }, h("i", { style: `width:${pct.toFixed(1)}%` })),
+      h("div", { class: "cur" }, p.current || "")));
+    return;
+  }
+  if (t.done) {
+    const d = t.done;
+    el.replaceChildren(
+      d.failed ? h("p", { class: "why" }, d.failed)
+        : h("div", { class: "summary" }, h("div", { class: "big num" }, fmtN(d.moved + d.exports_moved), h("small", {}, " files merged")),
+          h("div", { class: "hint" }, [d.relinked != null ? `${fmtN(d.relinked)} Lightroom photos relinked` : null, d.errors.length ? `${d.errors.length} left in place (see log)` : null].filter(Boolean).join(" · "))),
+      d.log ? h("div", { class: "row-btns" },
+        h("button", { class: "btn", type: "button", onclick: () => invoke("open_path", { path: S.old.library }) }, "Open library"),
+        h("button", { class: "btn ghost", type: "button", onclick: undoMerge }, "Undo merge")) : null);
+    return;
+  }
+  const ready = t.summary && !t.loading;
+  el.replaceChildren(h("div", { class: "row-btns" },
+    h("button", { class: `btn${ready ? "" : " primary"}`, type: "button", disabled: t.loading || !t.picked.size || !S.old.library, onclick: planTidy }, t.summary ? "Check again" : "Check what would move"),
+    ready ? h("button", { class: "btn primary", type: "button", id: "merge-btn", disabled: t.summary.lightroom_open, onclick: confirmMerge }, `Merge ${fmtN(t.summary.originals + t.summary.exports)} files`) : null));
+}
+
+async function planTidy() {
+  const t = S.tidy, o = S.old;
+  t.loading = true; t.error = null; t.summary = null;
+  renderTidyPlan(); renderTidyFoot();
+  try {
+    t.summary = await invoke("plan_old_imports", { dumps: [...t.picked], named: [], exportFolders: [...t.exportsPicked], library: o.library, exports: o.exports, lightroom: t.lightroom });
+  } catch (e) { t.error = String(e); }
+  t.loading = false;
+  if (S.view.kind === "tidy") renderTidy();
+}
+
+function confirmMerge() {
+  const m = S.tidy.summary;
+  const dlg = $("#confirm");
+  $("#confirm-form").replaceChildren(
+    h("header", {}, h("h1", {}, `Merge ${fmtN(m.originals + m.exports)} files?`),
+      h("p", {}, "Originals move into the library by shot date and exports move beside it. Duplicates stay where they are. Every move is logged so you can undo it.")),
+    h("div", { class: "body" }, h("ul", { class: "confirm-list" },
+      h("li", {}, h("span", { class: "k" }, `${fmtN(m.originals)} originals · ${fmtBytes(m.original_bytes)}`), h("span", { class: "v" }, h("span", { class: "p" }, h("bdi", {}, m.library)))),
+      h("li", {}, h("span", { class: "k" }, `${fmtN(m.exports)} exports`), h("span", { class: "v" }, h("span", { class: "p" }, h("bdi", {}, m.exports_root)))),
+      m.lightroom ? h("li", {}, h("span", { class: "k" }, `Lightroom: ${fmtN(m.lightroom_tracked)} photos relinked`), h("span", { class: "v" }, h("span", { class: "p" }, h("bdi", {}, m.lightroom)))) : null)),
+    h("footer", {}, h("button", { class: "btn", value: "cancel" }, "Cancel"), h("button", { class: "btn primary", value: "go" }, "Merge")));
+  dlg.returnValue = "";
+  dlg.showModal();
+  dlg.addEventListener("close", async () => {
+    if (dlg.returnValue !== "go") return;
+    try { await invoke("run_merge"); S.tidy.progress = { files_done: 0, files_total: m.originals, current: "Starting…" }; renderTidyFoot(); }
+    catch (e) { toast(String(e), true); }
+  }, { once: true });
+}
+
+async function onMergeDone(d) {
+  const t = S.tidy;
+  if (!t) return;
+  t.progress = null; t.done = d; t.summary = null;
+  if (S.view.kind === "tidy") renderTidy();
+  toast(d.failed ? d.failed : `Merged ${fmtN(d.moved + d.exports_moved)} files.`, !!d.failed);
+  refreshLibraries();
+  findOldImports();
+}
+
+async function undoMerge() {
+  const d = S.tidy.done;
+  try {
+    const [n, errs] = await invoke("undo_merge", { log: d.log });
+    toast(errs.length ? `Moved ${fmtN(n)} files back. ${errs.length} could not be moved.` : `Moved ${fmtN(n)} files back and restored Lightroom.`, !!errs.length);
+    S.tidy.done = null;
+    refreshLibraries();
+    findOldImports().then(() => S.view.kind === "tidy" && renderTidy());
+  } catch (e) { toast(String(e), true); }
 }
 
 // ---------- toolbar pieces ----------

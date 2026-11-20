@@ -93,6 +93,7 @@ pub fn thumbnail(path: &Path, w: u32) -> Option<Vec<u8>> {
 fn render(path: &Path, w: u32) -> Option<RgbImage> {
     let kind = classify(path)?;
     let (img, orientation) = match kind {
+        Kind::Xmp => return None,
         Kind::Video | Kind::Sidecar => {
             let th = sony_clip_thumbnail(path).or_else(|| library_video_thumb(path))?;
             (decode_jpeg(&std::fs::read(th).ok()?, w)?, 1)
@@ -112,6 +113,10 @@ fn render(path: &Path, w: u32) -> Option<RgbImage> {
         Kind::Jpeg => {
             let o = read_meta(path).map(|m| m.orientation).unwrap_or(1);
             (decode_jpeg(&std::fs::read(path).ok()?, w)?, o)
+        }
+        Kind::Rendered => {
+            let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.to_rgb8();
+            (img, read_meta(path).map(|m| m.orientation).unwrap_or(1))
         }
     };
     let img = fit(img, w);

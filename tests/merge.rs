@@ -146,6 +146,12 @@ fn merges_dumps_relinks_lightroom_and_undoes() {
     fs::write(d2.join("DSC00001.ARW"), tiff("2025:01:01 10:00:00", cam, "other")).unwrap();
     fs::copy(d1.join("DSC00001.ARW"), d2.join("DSC00099.ARW")).unwrap_or_default();
     fs::write(d2.join("DSC00099.ARW"), fs::read(d1.join("DSC00001.ARW")).unwrap()).unwrap();
+    // A RAW already in the library (by content) with an .xmp: both must stay put.
+    let library_pre = photos.join("Library").join("2023").join("2023-01-01");
+    fs::create_dir_all(&library_pre).unwrap();
+    fs::write(library_pre.join("KEEP.ARW"), tiff("2023:01:01 10:00:00", cam, "lib")).unwrap();
+    fs::write(d2.join("DSC05555.ARW"), tiff("2023:01:01 10:00:00", cam, "lib")).unwrap();
+    fs::write(d2.join("DSC05555.xmp"), b"<x:xmpmeta/>").unwrap();
     // A named export folder.
     let named = photos.join("Export").join("Maria Birthday");
     fs::create_dir_all(&named).unwrap();
@@ -162,8 +168,11 @@ fn merges_dumps_relinks_lightroom_and_undoes() {
     let dumps = merge::find_dumps(&[photos.clone()], &[library.clone(), exports.clone()]);
     assert_eq!(dumps, vec![d1.clone(), d2.clone()]);
     let plan = merge::plan_merge(&dumps, &[photos.join("Export")], &o).unwrap();
-    assert_eq!(plan.duplicates.len(), 1, "{:?}", plan.duplicates);
-    assert!(plan.duplicates[0].0.ends_with("DSC00099.ARW"));
+    let dups: Vec<String> = plan.duplicates.iter().map(|(f, _)| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(dups.len(), 3, "{dups:?}");
+    for d in ["DSC00099.ARW", "DSC05555.ARW", "DSC05555.xmp"] {
+        assert!(dups.contains(&d.to_string()), "{d} stays put: {dups:?}");
+    }
 
     // Lightroom open → refuse before touching anything.
     fs::write(lightroom::lock_file(&catalog), b"").unwrap();
@@ -177,6 +186,7 @@ fn merges_dumps_relinks_lightroom_and_undoes() {
     assert_eq!(
         files_under(&library),
         [
+            "2023/2023-01-01/KEEP.ARW",
             "2024/2024-06-04/DSC00001.ARW",
             "2024/2024-06-04/DSC00001.xmp",
             "2024/2024-06-04/DSC00002.JPG",
@@ -187,6 +197,7 @@ fn merges_dumps_relinks_lightroom_and_undoes() {
     assert_eq!(files_under(&exports), ["From old dumps/100MSDCF/DSC00002-Edit.jpg", "Maria Birthday/DSC00002.jpg"]);
     // The duplicate stayed; emptied folders were tidied.
     assert!(d2.join("DSC00099.ARW").exists());
+    assert!(d2.join("DSC05555.ARW").exists() && d2.join("DSC05555.xmp").exists(), "duplicate + its xmp stayed together");
     assert!(!sub.exists());
 
     let rel = out.relink.as_ref().unwrap();
