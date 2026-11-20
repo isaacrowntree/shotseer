@@ -207,11 +207,25 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
         verify: o.verify,
     };
     let anchor = dumps.first().cloned().unwrap_or_else(|| o.library.clone());
-    let originals = plan::build_from_items(&anchor, kept_items, &opts)?;
-    // Anything the library already has (by content) is a duplicate too.
+    let mut originals = plan::build_from_items(&anchor, kept_items, &opts)?;
+    // Anything the library already has (by content) is a duplicate too…
+    let mut stay_groups: HashSet<String> = HashSet::new();
     for (it, why) in &originals.skipped {
         if let plan::Skip::Duplicate(d) = why {
             duplicates.push((it.path.clone(), d.clone()));
+            stay_groups.insert(it.group.clone());
+        }
+    }
+    // …and its .xmp / JPEG twins stay with it rather than moving alone.
+    if !stay_groups.is_empty() {
+        let (stay, go): (Vec<_>, Vec<_>) = originals.copies.drain(..).partition(|c| stay_groups.contains(&c.item.group));
+        originals.copies = go;
+        for c in stay {
+            if let Some(sum) = originals.summary.get_mut(&plan::Stream::Photos) {
+                sum.new_files -= 1;
+                sum.new_bytes -= c.item.size;
+            }
+            duplicates.push((c.item.path, PathBuf::new()));
         }
     }
     Ok(MergePlan { originals, exports, duplicates, left, dumps: dumps.to_vec() })

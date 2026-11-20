@@ -119,7 +119,22 @@ async fn first_run_import_and_browse() {
         ("SIFTSHOT_DEFAULT_PHOTOS", format!(r"{run_w}\Photos")),
         ("SIFTSHOT_DEFAULT_VIDEOS", format!(r"{run_w}\Videos")),
         ("SIFTSHOT_DEFAULT_PHOTOS_BACKUP", format!(r"{run_w}\Backup\Photos")),
+        ("SIFTSHOT_DUMP_ROOTS", format!(r"{run_w}\Old")),
     ];
+    // An old camera dump for the Tidy-up flow: two shots, one with an .xmp edit, plus a Lightroom export.
+    let old = run.join("Old").join("1001MSDCF");
+    std::fs::create_dir_all(old.join("Export")).unwrap();
+    let card_dir = local(&format!(r"{wd}\card\DCIM\100MSDCF"));
+    let mut arws: Vec<PathBuf> = std::fs::read_dir(&card_dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ARW")).collect();
+    arws.sort();
+    for a in arws.iter().rev().take(2) {
+        // Renamed so they are new to the library (different names, same content would be duplicates).
+        // Extra bytes make them new to the library (identical content would be a duplicate).
+        let mut bytes = std::fs::read(a).unwrap();
+        bytes.extend(b"old-dump");
+        std::fs::write(old.join(format!("OLD_{}", a.file_name().unwrap().to_string_lossy())), bytes).unwrap();
+    }
+    std::fs::write(old.join(format!("OLD_{}", arws.last().unwrap().with_extension("xmp").file_name().unwrap().to_string_lossy())), b"<x:xmpmeta/>").unwrap();
     // Mount the fixture card as S: (removed again when the test ends).
     subst(&["S:", "/D"]);
     subst(&["S:", &format!(r"{wd}\card")]);
@@ -255,8 +270,27 @@ async fn first_run_import_and_browse() {
     let toast = js(&c, "return document.querySelector('#toast').textContent").await;
     assert!(!toast.as_str().unwrap_or("").contains("null"), "toast shows null: {toast}");
 
-    // 7. Pull the card: the sidebar says so and the app returns to the library.
+    // 7. Tidy up: the old dump is found, checked, merged into the library, then undone.
     js(&c, "document.documentElement.dataset.theme = 'dark'; return 1").await;
+    wait_js(&c, "!document.querySelector('#tidy-section').hidden", 20, |v| v == &json!(true)).await;
+    click(&c, "#tidy button").await;
+    wait_js(&c, "document.querySelectorAll('.tidy-row').length", 10, |v| v.as_u64().unwrap_or(0) >= 1).await;
+    click(&c, "#tidy-foot .btn").await; // Check what would move
+    let plan = wait_js(&c, "document.querySelector('.plan-cards')?.textContent", 60, Value::is_string).await;
+    println!("tidy plan: {plan}");
+    shot(&c, &shots, "10-tidy-plan").await;
+    click(&c, "#merge-btn").await;
+    wait_js(&c, "document.querySelector('#confirm')?.open", 5, |v| v == &json!(true)).await;
+    click(&c, "#confirm button[value=go]").await;
+    let merged = wait_js(&c, "document.querySelector('#tidy-foot .summary .big')?.textContent", 60, Value::is_string).await;
+    shot(&c, &shots, "11-tidy-done").await;
+    assert!(merged.as_str().unwrap().starts_with('3'), "2 RAWs + 1 xmp merged: {merged}");
+    assert!(!old.join(arws.last().unwrap().file_name().map(|n| format!("OLD_{}", n.to_string_lossy())).unwrap()).exists());
+    click(&c, "#tidy-foot .btn.ghost").await; // Undo
+    wait_js(&c, "document.querySelector('#toast')?.textContent", 30, |v| v.as_str().is_some_and(|s| s.contains("back"))).await;
+    assert_eq!(std::fs::read_dir(&old).unwrap().flatten().filter(|e| e.path().is_file()).count(), 3, "undo put the dump back");
+
+    // 8. Pull the card: the sidebar says so and the app returns to the library.
     subst(&["S:", "/D"]);
     wait_js(&c, "document.querySelector('#cards .nav-empty')?.textContent", 15, |v| v.is_string()).await;
     click(&c, "#libraries li:nth-child(2) button").await;

@@ -41,6 +41,36 @@ pub struct Settings {
     pub verify: bool,
     /// Eject the card after an import that copied and verified cleanly.
     pub eject: bool,
+    /// Where exports live (beside the library). Default: <library>/../Exports.
+    pub exports: Option<PathBuf>,
+    /// Lightroom Classic catalog to keep in sync when siftshot moves files.
+    pub lightroom: Option<PathBuf>,
+}
+
+/// Likely Lightroom Classic catalogs: `<drive>:\Lightroom\*.lrcat` and `Pictures\Lightroom\*.lrcat`.
+pub fn find_lightroom_catalogs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = vec![];
+    if let Some(p) = dirs::picture_dir() {
+        dirs.push(p.join("Lightroom"));
+    }
+    #[cfg(windows)]
+    for l in b'C'..=b'Z' {
+        dirs.push(PathBuf::from(format!("{}:\\Lightroom", l as char)));
+    }
+    let mut out = vec![];
+    for d in dirs {
+        if let Ok(rd) = std::fs::read_dir(&d) {
+            for e in rd.flatten() {
+                let p = e.path();
+                let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+                if n.ends_with(".lrcat") && !n.contains("before-siftshot") {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out.sort();
+    out
 }
 
 impl Default for Settings {
@@ -52,6 +82,8 @@ impl Default for Settings {
             confirm: true,
             verify: true,
             eject: false,
+            exports: None,
+            lightroom: None,
         }
     }
 }
