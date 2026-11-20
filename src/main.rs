@@ -87,6 +87,16 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Trace exports back to their originals (your picks) and report per shoot / per day.
+    Picks {
+        #[arg(long)]
+        library: PathBuf,
+        #[arg(long)]
+        exports: PathBuf,
+        /// Write the full match list as JSON to this file.
+        #[arg(long)]
+        json: Option<PathBuf>,
+    },
     /// Wait for a Sony card in the terminal and offer to import it (what the tray does).
     Watch,
     /// Show the saved presets and where they live.
@@ -190,6 +200,33 @@ fn main() {
             run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
         Some(Cmd::Cull { dir, json }) => run_cull(&dir, json),
+        Some(Cmd::Picks { library, exports, json }) => (|| -> Result<()> {
+            let t = std::time::Instant::now();
+            let idx = siftshot::picks::index_originals(&library);
+            println!("Indexed {} originals in {:.0}s", idx.values().map(Vec::len).sum::<usize>(), t.elapsed().as_secs_f32());
+            let picks = siftshot::picks::match_exports(&exports, &idx);
+            let matched = picks.iter().filter(|p| p.original.is_some()).count();
+            println!("{} exports, {} traced to an original ({:.0}%)", picks.len(), matched, 100.0 * matched as f32 / picks.len().max(1) as f32);
+            let mut per: std::collections::BTreeMap<String, (usize, usize, std::collections::BTreeSet<String>)> = Default::default();
+            for p in &picks {
+                let e = per.entry(p.shoot.clone()).or_default();
+                e.0 += 1;
+                if let Some(o) = &p.original {
+                    e.1 += 1;
+                    if let Some(d) = o.parent().and_then(|d| d.file_name()) {
+                        e.2.insert(d.to_string_lossy().into_owned());
+                    }
+                }
+            }
+            for (shoot, (n, m, days)) in &per {
+                let d: Vec<_> = days.iter().take(4).cloned().collect();
+                println!("  {shoot:50} {m:>4}/{n:<4} {}{}", d.join(", "), if days.len() > 4 { format!(" +{}", days.len() - 4) } else { String::new() });
+            }
+            if let Some(j) = json {
+                std::fs::write(&j, serde_json::to_string_pretty(&picks).unwrap_or_default())?;
+            }
+            Ok(())
+        })(),
         Some(Cmd::Import { source, o, dry_run, yes }) => run_import(source, o, dry_run, yes, Mode::Copy, true),
         Some(Cmd::Organize { source, recursive, o, dry_run, yes }) => run_import(Some(source), o, dry_run, yes, Mode::Move, recursive),
     };

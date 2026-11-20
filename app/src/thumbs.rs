@@ -90,3 +90,39 @@ pub fn thumbnail(path: &Path, w: u32) -> Option<Vec<u8>> {
 fn render(path: &Path, w: u32) -> Option<RgbImage> {
     siftshot::preview::decode(path, w)
 }
+
+/// Quietly pre-render grid thumbnails for the whole library (newest days first), so opening
+/// an old day is instant. Two low-priority threads; already-cached files cost one stat.
+pub fn warm_library(root: PathBuf) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(15)); // let startup and the first view finish
+        let mut days: Vec<PathBuf> = walkdir::WalkDir::new(&root)
+            .min_depth(1)
+            .max_depth(3)
+            .into_iter()
+            .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.'))
+            .flatten()
+            .filter(|e| e.file_type().is_dir())
+            .map(|e| e.into_path())
+            .collect();
+        days.sort();
+        days.reverse();
+        let files: Vec<PathBuf> = days
+            .iter()
+            .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+            .filter(|p| matches!(siftshot::media::classify(p), Some(siftshot::media::Kind::Raw | siftshot::media::Kind::Jpeg)))
+            .collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(p) = files.get(i) else { break };
+                    if cache_file(p, 400).is_some_and(|c| !c.exists()) {
+                        let _ = thumbnail(p, 400);
+                    }
+                });
+            }
+        });
+    });
+}

@@ -78,3 +78,7 @@ export interface MergeSummary {
 }
 export interface MergeDone { moved: number; exports_moved: number; errors: [string, string][]; log: string | null; relinked: number | null; backup: string | null; failed: string | null }
 export type Stream = "photos" | "videos";
+export interface Cull {
+  id: string; stack: number | null; stack_size: number; best: boolean; blurry: boolean; misfire: boolean;
+  pick: boolean; reasons: string[]; flag: "pick" | "reject" | null; path: string;
+}

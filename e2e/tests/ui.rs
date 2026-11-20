@@ -234,7 +234,17 @@ async fn first_run_import_and_browse() {
     wait_js(&c, "[...document.querySelectorAll('.day-card img')].every(i => i.complete)", 30, |v| v == &json!(true)).await;
     shot(&c, &shots, "05-library").await;
     click(&c, ".day-card:last-of-type").await;
+    // Culling runs on open; then show every frame of every burst (S) for the keyboard checks.
+    wait_js(&c, "!document.querySelector('#main .toolbar').textContent.includes('Analysing')", 30, |v| v == &json!(true)).await;
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 's'})); return 1").await;
     wait_js(&c, "document.querySelectorAll('.tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 7).await;
+    // P flags a pick (saved with the library), U clears it.
+    js(&c, "document.querySelector('.tile').focus(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'p'})); return 1").await;
+    wait_js(&c, "document.querySelector('.tile').classList.contains('flag-pick')", 5, |v| v == &json!(true)).await;
+    let flags = std::fs::read_to_string(run.join("Photos").join(".siftshot").join("flags.json")).unwrap_or_default();
+    assert!(flags.contains("\"pick\""), "pick saved with the library: {flags}");
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'u'})); return 1").await;
+    wait_js(&c, "document.querySelector('.tile').classList.contains('flag-pick')", 5, |v| v == &json!(false)).await;
     let title = js(&c, "return document.querySelector('#main .toolbar h1').textContent").await;
     assert!(title.as_str().unwrap().contains("November"), "day title is a readable date: {title}");
     // Keyboard: arrows move focus between shots.

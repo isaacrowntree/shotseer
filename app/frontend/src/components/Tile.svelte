@@ -1,13 +1,17 @@
 <script lang="ts">
   import { thumbUrl } from "../lib/api";
-  import type { Shot } from "../lib/types";
+  import type { Cull, Shot } from "../lib/types";
 
-  let { shot, onopen, dim = false, pick = null }: {
+  let { shot, onopen, dim = false, pick = null, cull = null, onexpand = null }: {
     shot: Shot;
     onopen: () => void;
     dim?: boolean;
     pick?: { on: boolean; toggle: () => void } | null;
+    /** Culling verdict + your flag (library days). */
+    cull?: (Cull & { collapsed: boolean }) | null;
+    onexpand?: (() => void) | null;
   } = $props();
+  const rejected = $derived(cull?.flag === "reject" || (!cull?.flag && (cull?.blurry || cull?.misfire)));
 
   let loaded = $state(false);
   let measured = $state<number | null>(null);
@@ -21,13 +25,26 @@
   }
 </script>
 
-<button class="tile" class:dim class:unpicked={pick && !pick.on} type="button" data-id={shot.id}
+<button class="tile" class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={cull?.flag === "pick"} type="button" data-id={shot.id}
   title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)} onclick={onopen}>
   <img src={thumbUrl(shot.thumb, 400)} alt="" loading="lazy" decoding="async" draggable="false"
     class:loaded onload={onload} onerror={() => (loaded = true)} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
   <span class="badges">{#each badges as b (b)}<span class="badge">{b}</span>{/each}</span>
   <span class="name">{shot.name}</span>
+  {#if cull}
+    <span class="cull">
+      {#if cull.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>
+      {:else if cull.flag === "reject"}<span class="chip rej" title="You rejected this (X)">Rejected</span>
+      {:else if cull.misfire}<span class="chip rej" title={cull.reasons.join("; ")}>Misfire</span>
+      {:else if cull.blurry}<span class="chip soft" title={cull.reasons.join("; ")}>Soft</span>
+      {:else if cull.pick}<span class="chip sug" title="Suggested pick">★</span>{/if}
+    </span>
+    {#if cull.stack_size > 1 && cull.best}
+      <span class="stack" role="button" tabindex="-1" title={cull.collapsed ? `Show all ${cull.stack_size} frames of this burst (S)` : "Collapse this burst (S)"}
+        onclick={(e) => { e.stopPropagation(); onexpand?.(); }} onkeydown={() => {}}>{cull.collapsed ? `×${cull.stack_size}` : "−"}</span>
+    {/if}
+  {/if}
   {#if pick}
     <span class="pick" role="checkbox" aria-checked={pick.on} aria-label={`Import ${shot.name}`} title="Include in import (X)" tabindex="-1"
       onclick={(e) => { e.stopPropagation(); pick.toggle(); }} onkeydown={() => {}}></span>
@@ -60,6 +77,15 @@
   .tile:hover .name, .tile:focus-visible .name { opacity: 1; }
   .video-mark { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%; background: oklch(0.15 0 0 / 0.55); display: grid; place-items: center; }
   .video-mark::after { content: ""; border-left: 11px solid oklch(0.97 0 0); border-block: 7px solid transparent; margin-left: 3px; }
+  .tile.rejected img { opacity: 0.35; filter: grayscale(0.7); }
+  .tile.flag-pick { box-shadow: 0 0 0 2px var(--accent); }
+  .cull { position: absolute; right: 5px; top: 5px; display: flex; gap: 4px; }
+  .chip { font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); backdrop-filter: blur(6px); }
+  .chip.pick-flag, .chip.sug { background: var(--accent); color: var(--accent-ink); }
+  .chip.rej { background: oklch(0.55 0.17 28 / 0.9); }
+  .chip.soft { background: oklch(0.15 0 0 / 0.75); color: oklch(0.85 0.1 60); }
+  .stack { position: absolute; left: 5px; top: 5px; min-width: 26px; text-align: center; font: 700 0.6875rem/1 var(--font-ui); padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.97 0 0); cursor: default; }
+  .stack:hover { background: var(--accent); color: var(--accent-ink); }
   .pick {
     position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: 5px;
     background: oklch(0.15 0 0 / 0.55); border: 1.5px solid oklch(1 0 0 / 0.85); display: grid; place-items: center; cursor: default;
