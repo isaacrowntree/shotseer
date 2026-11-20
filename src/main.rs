@@ -97,6 +97,19 @@ enum Cmd {
         #[arg(long)]
         json: Option<PathBuf>,
     },
+    /// Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos.
+    Index {
+        library: PathBuf,
+        /// Exports folder: your exported photos are your picks.
+        #[arg(long)]
+        exports: Option<PathBuf>,
+        /// Embed at most this many new shots this run.
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Print tags for these files afterwards.
+        #[arg(long = "tag", value_name = "FILE")]
+        tag: Vec<PathBuf>,
+    },
     /// Wait for a Sony card in the terminal and offer to import it (what the tray does).
     Watch,
     /// Show the saved presets and where they live.
@@ -200,6 +213,36 @@ fn main() {
             run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
         Some(Cmd::Cull { dir, json }) => run_cull(&dir, json),
+        Some(Cmd::Index { library, exports, limit, tag }) => (|| -> Result<()> {
+            use siftshot::ml;
+            if !ml::available() {
+                bail!("local AI models are not installed in {}", ml::models_dir().display());
+            }
+            let t = std::time::Instant::now();
+            let (n, backend) = ml::index_library(&library, limit, |d, total| {
+                if d % 256 < 16 || d == total {
+                    print!("\r  embedded {d}/{total}   ");
+                    std::io::stdout().flush().ok();
+                }
+            })?;
+            let secs = t.elapsed().as_secs_f32();
+            println!("\nEmbedded {n} shots on {} in {:.0}s ({:.1}/s)", backend.name, secs, n as f32 / secs.max(0.001));
+            if let Some(ex) = exports {
+                let idx = siftshot::picks::index_originals(&library);
+                let picked: std::collections::HashSet<PathBuf> = siftshot::picks::match_exports(&ex, &idx).into_iter().filter_map(|p| p.original).collect();
+                let (m, prec, base) = ml::train_taste(&library, &picked)?;
+                println!("Taste model: {} shots, {} picks. Held-out days: {:.0}% of its top suggestions were your picks (random {:.0}%).", m.trained_on, m.picks, 100.0 * prec, 100.0 * base);
+            }
+            if !tag.is_empty() {
+                let tagger = ml::Tagger::load()?;
+                let mut emb = ml::Embedder::load()?;
+                for (p, v) in tag.iter().zip(emb.embed(&tag)?) {
+                    let tags: Vec<String> = v.map(|v| tagger.describe(&v).into_iter().map(|t| format!("{} {:.1}%", t.tag, 100.0 * t.p)).collect()).unwrap_or_default();
+                    println!("  {}: {}", p.display(), tags.join(", "));
+                }
+            }
+            Ok(())
+        })(),
         Some(Cmd::Picks { library, exports, json }) => (|| -> Result<()> {
             let t = std::time::Instant::now();
             let idx = siftshot::picks::index_originals(&library);

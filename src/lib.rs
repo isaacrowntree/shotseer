@@ -18,6 +18,7 @@ pub mod library;
 pub mod lightroom;
 pub mod media;
 pub mod merge;
+pub mod ml;
 pub mod picks;
 pub mod plan;
 pub mod preview;

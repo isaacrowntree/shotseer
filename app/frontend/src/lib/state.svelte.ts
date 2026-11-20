@@ -8,7 +8,8 @@ import type {
 export type View =
   | { kind: "library"; stream: Stream; day?: LibDay | null; month?: { key: string; label: string; year: string; days: LibDay[] } | null }
   | { kind: "import"; root: string }
-  | { kind: "tidy" };
+  | { kind: "tidy" }
+  | { kind: "search"; query: string };
 
 export interface ImportState {
   card: CardInfo;
@@ -50,6 +51,7 @@ class AppState {
   confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void }>(null);
   toast = $state<null | { msg: string; err: boolean; action?: [string, () => void] }>(null);
   tile = $state<number>(store.get("tile", 168));
+  ai = $state<{ available: boolean; indexed: number; progress: [number, number] | null }>({ available: false, indexed: 0, progress: null });
   dayCache = new Map<string, Shot[]>();
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -65,6 +67,8 @@ class AppState {
     listen<Progress>("merge-progress", (p) => { if (this.tidy) this.tidy.progress = p; });
     listen<MergeDone>("merge-done", (d) => this.onMergeDone(d));
     listen<string>("open-path", (p) => this.openPath(p));
+    listen<[number, number]>("ai-progress", (p) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
+    this.refreshAi();
     if (this.cards.length) this.openImport(this.cards[0]);
     await this.refreshLibraries();
     if (this.info.first_run) this.settingsOpen = "first";
@@ -127,6 +131,14 @@ class AppState {
   showLibrary(stream: Stream) {
     this.hideToast();
     this.navigate({ kind: "library", stream });
+  }
+  async refreshAi() {
+    try { const s = await api.aiStatus(); this.ai.available = s.available; this.ai.indexed = s.indexed; } catch { /* optional */ }
+  }
+  search(query: string) {
+    if (!query.trim()) return;
+    this.hideToast();
+    this.navigate({ kind: "search", query: query.trim() });
   }
   showDay(stream: Stream, day: LibDay) {
     this.hideToast();

@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "pnpm --dir frontend dev",
-    "beforeBuildCommand": "pnpm --dir frontend build"
+    "beforeDevCommand": "pnpm --dir app/frontend dev",
+    "beforeBuildCommand": "pnpm --dir app/frontend build"
   },
   "app": {
     "withGlobalTauri": true,

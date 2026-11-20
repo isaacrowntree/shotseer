@@ -2,7 +2,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
-  AppInfo, Cull, Settings, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
+  AiStatus, AppInfo, Cull, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
 } from "./types";
 
 export const listen = <T>(ev: string, fn: (p: T) => void) => tauriListen<T>(ev, (e) => fn(e.payload));
@@ -29,5 +29,8 @@ export const api = {
   undoMerge: (log: string) => invoke<[number, [string, string][]]>("undo_merge", { log }),
   takePendingOpen: () => invoke<string | null>("take_pending_open"),
   cullDay: (path: string) => invoke<Cull[]>("cull_day", { path }),
+  aiStatus: () => invoke<AiStatus>("ai_status"),
+  shotTags: (path: string) => invoke<TagScore[]>("shot_tags", { path }),
+  searchTag: (query: string) => invoke<SearchResult>("search_tag", { query }),
   setFlag: (path: string, flag: "pick" | "reject" | null) => invoke<void>("set_flag", { path, flag }),
 };

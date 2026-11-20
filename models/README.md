@@ -1,0 +1,17 @@
+# Local AI models
+
+siftshot's AI runs locally through ONNX Runtime. Files live in the app's data folder
+(`%LOCALAPPDATA%\siftshot\models` on Windows, `~/Library/Application Support/siftshot/models` on macOS,
+`~/.local/share/siftshot/models` on Linux), or wherever `SIFTSHOT_MODELS` points.
+
+| File | What | Licence |
+|---|---|---|
+| `siglip2-base-512-vision.onnx` | SigLIP 2 image encoder, exported by `export_siglip.py` | Apache-2.0 (google/siglip2-base-patch16-512) |
+| `tags.json`, `tags.f32` | Tag vocabulary + text embeddings, made by `vocab.py` | — |
+| `onnxruntime.dll` (+ `DirectML.dll`) | ONNX Runtime 1.24 DirectML build (Windows) | MIT |
+
+Rebuild with a Python env that has `torch transformers onnx onnxruntime sentencepiece`:
+
+```sh
+python export_siglip.py && python vocab.py
+```
