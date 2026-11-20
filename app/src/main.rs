@@ -1034,6 +1034,8 @@ struct CullDto {
     reasons: Vec<String>,
     /// Your own flag: "pick" | "reject" (overrides the suggestion).
     flag: Option<String>,
+    /// You have exported this shot before.
+    exported: bool,
     path: String,
 }
 
@@ -1074,6 +1076,7 @@ async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
                 }
             }
         }
+        let exported = root.as_ref().map(|r| siftshot::picks::exported_originals(r)).unwrap_or_default();
         let flags = root.map(|r| (r.clone(), siftshot::library::load_flags(&r)));
         Ok(shots
             .iter()
@@ -1094,6 +1097,7 @@ async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
                     misfire: v.misfire,
                     pick: v.pick,
                     reasons: v.reasons,
+                    exported: flags.as_ref().and_then(|(root, _)| p.strip_prefix(root).ok()).is_some_and(|r| exported.contains(&r.to_string_lossy().replace('\\', "/"))),
                     flag,
                     path: p.display().to_string(),
                 }

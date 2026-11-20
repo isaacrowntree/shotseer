@@ -80,7 +80,7 @@ export interface MergeDone { moved: number; exports_moved: number; errors: [stri
 export type Stream = "photos" | "videos";
 export interface Cull {
   id: string; stack: number | null; stack_size: number; best: boolean; blurry: boolean; misfire: boolean;
-  pick: boolean; reasons: string[]; flag: "pick" | "reject" | null; path: string;
+  pick: boolean; reasons: string[]; flag: "pick" | "reject" | null; exported: boolean; path: string;
 }
 export interface TagScore { tag: string; group: string; p: number }
 export interface AiStatus { available: boolean; indexed: number; models_dir: string; taste: [number, number] | null }

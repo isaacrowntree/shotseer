@@ -39,6 +39,7 @@
       {:else if cull.misfire}<span class="chip rej" title={cull.reasons.join("; ")}>Misfire</span>
       {:else if cull.blurry}<span class="chip soft" title={cull.reasons.join("; ")}>Soft</span>
       {:else if cull.pick}<span class="chip sug" title="Suggested pick">★</span>{/if}
+      {#if cull.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
     </span>
     {#if cull.stack_size > 1 && cull.best}
       <span class="stack" role="button" tabindex="-1" title={cull.collapsed ? `Show all ${cull.stack_size} frames of this burst (S)` : "Collapse this burst (S)"}
@@ -83,6 +84,7 @@
   .chip { font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); backdrop-filter: blur(6px); }
   .chip.pick-flag, .chip.sug { background: var(--accent); color: var(--accent-ink); }
   .chip.rej { background: oklch(0.55 0.17 28 / 0.9); }
+  .chip.exp { background: oklch(0.45 0.09 240 / 0.9); }
   .chip.soft { background: oklch(0.15 0 0 / 0.75); color: oklch(0.85 0.1 60); }
   .stack { position: absolute; left: 5px; top: 5px; min-width: 26px; text-align: center; font: 700 0.6875rem/1 var(--font-ui); padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.97 0 0); cursor: default; }
   .stack:hover { background: var(--accent); color: var(--accent-ink); }

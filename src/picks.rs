@@ -83,3 +83,63 @@ pub fn match_exports(exports: &Path, idx: &HashMap<(String, NaiveDateTime), Vec<
         })
         .collect()
 }
+
+// ---------- the export record: which export came from which original ----------
+
+/// `<library>/.siftshot/exports.tsv`: export path, original (relative to the library), shoot folder, shot time.
+pub fn record_path(library: &Path) -> PathBuf {
+    library.join(crate::library::STATE_DIR).join("exports.tsv")
+}
+
+pub fn save_record(library: &Path, picks: &[Pick]) -> anyhow::Result<()> {
+    use std::io::Write;
+    let p = record_path(library);
+    std::fs::create_dir_all(p.parent().unwrap())?;
+    let tmp = p.with_extension("tmp");
+    let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+    writeln!(f, "# export\toriginal (relative to the library)\tshoot\tshot time")?;
+    for k in picks {
+        let orig = k.original.as_ref().and_then(|o| o.strip_prefix(library).ok()).map(|o| o.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let t = k.taken.map(|t| t.to_string()).unwrap_or_default();
+        writeln!(f, "{}\t{}\t{}\t{}", k.export.display(), orig, k.shoot, t)?;
+    }
+    f.into_inner().map_err(|e| e.into_error())?;
+    std::fs::rename(tmp, p)?;
+    Ok(())
+}
+
+/// Originals (relative paths) that have at least one export.
+pub fn exported_originals(library: &Path) -> std::collections::HashSet<String> {
+    std::fs::read_to_string(record_path(library))
+        .map(|s| s.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split('\t').nth(1)).filter(|o| !o.is_empty()).map(String::from).collect())
+        .unwrap_or_default()
+}
+
+/// Rewrite the record after files moved (exports and/or originals).
+pub fn update_record(library: &Path, moves: &[(PathBuf, PathBuf)]) -> anyhow::Result<()> {
+    let Ok(text) = std::fs::read_to_string(record_path(library)) else { return Ok(()) };
+    let key = |p: &Path| p.to_string_lossy().replace('\\', "/").to_lowercase();
+    let map: HashMap<String, &PathBuf> = moves.iter().map(|(f, t)| (key(f), t)).collect();
+    let rel = |p: &Path| p.strip_prefix(library).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.starts_with('#') {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        let mut cols: Vec<String> = line.split('\t').map(String::from).collect();
+        if let Some(t) = cols.first().and_then(|e| map.get(&key(Path::new(e)))) {
+            cols[0] = t.display().to_string();
+        }
+        if let Some(o) = cols.get(1).filter(|o| !o.is_empty()).cloned() {
+            if let Some(t) = map.get(&key(&library.join(&o))).and_then(|t| rel(t)) {
+                cols[1] = t;
+            }
+        }
+        out.push_str(&cols.join("\t"));
+        out.push('\n');
+    }
+    std::fs::write(record_path(library), out)?;
+    Ok(())
+}
