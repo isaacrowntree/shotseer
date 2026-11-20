@@ -14,7 +14,9 @@
 pub mod card;
 pub mod config;
 pub mod library;
+pub mod lightroom;
 pub mod media;
+pub mod merge;
 pub mod plan;
 pub mod preview;
 

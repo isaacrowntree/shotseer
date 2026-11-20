@@ -16,6 +16,10 @@ pub enum Kind {
     Video,
     /// Sony clip metadata (C0001M01.XML) that belongs to a video.
     Sidecar,
+    /// Lightroom/ACR edit sidecar (DSC00001.xmp): always travels with its photo.
+    Xmp,
+    /// TIFF / PNG / PSD: rendered or edited images (treated as exports unless they carry camera data).
+    Rendered,
 }
 
 impl Kind {
@@ -41,6 +45,10 @@ pub fn classify(path: &Path) -> Option<Kind> {
         Some(Kind::Video)
     } else if ext == "xml" {
         Some(Kind::Sidecar)
+    } else if ext == "xmp" {
+        Some(Kind::Xmp)
+    } else if matches!(ext.as_str(), "tif" | "tiff" | "png" | "psd" | "psb") {
+        Some(Kind::Rendered)
     } else {
         None
     }
@@ -62,6 +70,8 @@ pub struct Item {
     pub group: String,
     /// EXIF orientation (1 = upright).
     pub orientation: u16,
+    /// Written by an editor (Lightroom, Photoshop…), not the camera: an export.
+    pub export: bool,
 }
 
 impl Item {
@@ -73,14 +83,21 @@ impl Item {
         }
         let mtime = md.modified().ok()?;
         let meta = match kind {
-            Kind::Raw | Kind::Jpeg => read_meta(path),
+            Kind::Raw | Kind::Jpeg | Kind::Rendered => read_meta(path),
             _ => None,
         };
         let orientation = meta.as_ref().map(|m| m.orientation).unwrap_or(1);
+        let export = match kind {
+            Kind::Raw | Kind::Jpeg => meta.as_ref().is_some_and(Meta::is_export),
+            // TIFF/PNG/PSD count as exports unless they carry an untouched camera signature.
+            Kind::Rendered => meta.as_ref().is_none_or(|m| m.is_export() || m.make.is_none()),
+            _ => false,
+        };
         let exif = match kind {
-            Kind::Raw | Kind::Jpeg => meta.and_then(|m| m.taken),
+            Kind::Raw | Kind::Jpeg | Kind::Rendered => meta.and_then(|m| m.taken),
             Kind::Sidecar => sony_xml_time(path),
             Kind::Video => sidecar_for(path).and_then(|x| sony_xml_time(&x)),
+            Kind::Xmp => None,
         };
         let taken_exact = exif.is_some();
         let taken = exif.unwrap_or_else(|| DateTime::<Local>::from(mtime).naive_local());
@@ -100,6 +117,7 @@ impl Item {
             taken_exact,
             group: format!("{dir}/{stem}"),
             orientation,
+            export,
         })
     }
 

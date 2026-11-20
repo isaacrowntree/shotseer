@@ -312,6 +312,8 @@ pub struct Outcome {
     pub backed_up: usize,
     pub errors: Vec<(PathBuf, String)>,
     pub cancelled: bool,
+    /// Every file that landed: (from, to). Used for Lightroom relinking and undo logs.
+    pub moves: Vec<(PathBuf, PathBuf)>,
 }
 
 /// Carry out a plan. Files are written to a hidden temp name, size-checked,
@@ -320,7 +322,7 @@ pub struct Outcome {
 pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
     progress.files_total.store(plan.copies.len() as u64, Ordering::Relaxed);
     progress.bytes_total.store(plan.copies.iter().map(|c| c.item.size).sum(), Ordering::Relaxed);
-    let mut out = Outcome { copied: 0, bytes: 0, verified: 0, backed_up: 0, errors: vec![], cancelled: false };
+    let mut out = Outcome { copied: 0, bytes: 0, verified: 0, backed_up: 0, errors: vec![], cancelled: false, moves: vec![] };
     let verify = plan.verify;
     for c in &plan.copies {
         if progress.cancel.load(Ordering::Relaxed) {
@@ -335,6 +337,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         }) {
             Ok(verified) => {
                 out.verified += verified as usize;
+                out.moves.push((c.item.path.clone(), c.target.clone()));
                 if let Some(b) = &c.backup {
                     *progress.current.lock().unwrap() = format!("{} (backup)", c.item.name);
                     match backup_copy(&c.target, b, c.item.size, verify) {

@@ -44,6 +44,42 @@ enum Cmd {
         #[arg(long, short = 'y')]
         yes: bool,
     },
+    /// Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it,
+    /// keeping a Lightroom Classic catalog pointing at everything that moves.
+    Merge {
+        /// Search these folders for camera dumps (e.g. --scan D:\Photos --scan F:\Photos).
+        #[arg(long = "scan", value_name = "DIR")]
+        scan: Vec<PathBuf>,
+        /// Add a specific dump folder.
+        #[arg(long = "dump", value_name = "DIR")]
+        dumps: Vec<PathBuf>,
+        /// Folders of originals that aren't camera dumps (e.g. phone shots in "Keisha");
+        /// their day folders keep the folder's name.
+        #[arg(long = "named", value_name = "DIR")]
+        named: Vec<PathBuf>,
+        /// Folders of exports to move under the exports folder as they are.
+        #[arg(long = "exports-from", value_name = "DIR")]
+        export_folders: Vec<PathBuf>,
+        /// Library for originals (default: <first --scan>\Library).
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Folder for exports (default: next to the library, \Exports).
+        #[arg(long)]
+        exports: Option<PathBuf>,
+        /// Lightroom Classic catalog (.lrcat) to keep in sync.
+        #[arg(long, value_name = "LRCAT")]
+        lightroom: Option<PathBuf>,
+        /// Undo a merge using its log.
+        #[arg(long, value_name = "LOG")]
+        undo: Option<PathBuf>,
+        /// List every planned move.
+        #[arg(long)]
+        verbose: bool,
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
     /// Wait for a Sony card in the terminal and offer to import it (what the tray does).
     Watch,
     /// Show the saved presets and where they live.
@@ -142,6 +178,9 @@ fn main() {
                 }
             }
             Ok(())
+        }
+        Some(Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes }) => {
+            run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
         Some(Cmd::Import { source, o, dry_run, yes }) => run_import(source, o, dry_run, yes, Mode::Copy, true),
         Some(Cmd::Organize { source, recursive, o, dry_run, yes }) => run_import(Some(source), o, dry_run, yes, Mode::Move, recursive),
@@ -266,4 +305,129 @@ fn watch() -> Result<()> {
         }
         seen = now;
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_merge(
+    scan: Vec<PathBuf>,
+    mut dumps: Vec<PathBuf>,
+    named: Vec<PathBuf>,
+    export_folders: Vec<PathBuf>,
+    library: Option<PathBuf>,
+    exports: Option<PathBuf>,
+    lightroom: Option<PathBuf>,
+    undo: Option<PathBuf>,
+    verbose: bool,
+    dry_run: bool,
+    yes: bool,
+) -> Result<()> {
+    use siftshot::merge;
+    if let Some(log) = undo {
+        if !yes && !ask(&format!("Move every file in {} back and restore the Lightroom catalog?", log.display())) {
+            return Ok(());
+        }
+        let (n, errors) = merge::undo(&log)?;
+        println!("Moved {n} files back.");
+        for (p, e) in &errors {
+            eprintln!("  FAILED {}: {e}", p.display());
+        }
+        return Ok(());
+    }
+    let library = library
+        .or_else(|| scan.first().map(|s| s.join("Library")))
+        .ok_or_else(|| anyhow::anyhow!("give --library (or --scan so it defaults to <scan>\\Library)"))?;
+    let exports = exports.unwrap_or_else(|| library.parent().unwrap_or(&library).join("Exports"));
+    let found = merge::find_dumps(&scan, &[library.clone(), exports.clone()]);
+    for d in found {
+        if !dumps.contains(&d) {
+            dumps.push(d);
+        }
+    }
+    // Same-drive dumps first: those move by rename, and copies elsewhere become the duplicates.
+    let drive = |p: &PathBuf| p.components().next().map(|c| c.as_os_str().to_owned());
+    let lib_drive = drive(&library);
+    dumps.sort_by_key(|d| (drive(d) != lib_drive, d.clone()));
+    println!("Library:  {}\nExports:  {}", library.display(), exports.display());
+    println!("Dumps ({}):", dumps.len());
+    for d in &dumps {
+        println!("  {}", d.display());
+    }
+    for n in &named {
+        println!("  named:   {}", n.display());
+    }
+    for e in &export_folders {
+        println!("  exports: {}", e.display());
+    }
+    let settings = Settings::load();
+    let o = merge::MergeOptions::new(library.clone(), exports.clone(), &settings);
+    println!("Reading files…");
+    let plan = merge::plan_merge_named(&dumps, &named, &export_folders, &o)?;
+    let gb = |b: u64| human_bytes(b);
+    let dup_bytes: u64 = plan.duplicates.iter().filter_map(|(f, _)| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
+    let mut days: Vec<String> = plan.originals.copies.iter().filter_map(|c| c.target.parent().map(|p| p.display().to_string())).collect();
+    days.sort();
+    days.dedup();
+    let cross: u64 = plan.originals.copies.iter().filter(|c| drive(&c.item.path) != lib_drive).map(|c| c.item.size).sum();
+    println!();
+    println!("Originals → library:   {} files, {} into {} day folders", plan.originals.copies.len(), gb(plan.original_bytes()), days.len());
+    if cross > 0 {
+        println!("    {} of that comes from other drives (copied, verified, then removed); {} free on the library drive", gb(cross), siftshot::plan::free_space(&library).map(gb).unwrap_or("?".into()));
+    }
+    println!("Exports → exports:     {} files, {}", plan.exports.len(), gb(plan.export_bytes()));
+    println!("Duplicates left as is: {} files, {}", plan.duplicates.len(), gb(dup_bytes));
+    println!("Videos left as is:     {} files", plan.left.len());
+    if let Some(c) = &lightroom {
+        let cat = siftshot::lightroom::Catalog::open_read_only(c)?;
+        let tracked = plan.originals.copies.iter().filter(|x| cat.contains(&x.item.path)).count()
+            + plan.exports.iter().filter(|(f, _)| cat.contains(f)).count();
+        let dup_tracked = plan.duplicates.iter().filter(|(f, _)| cat.contains(f)).count();
+        println!(
+            "Lightroom ({} photos): {} of the moving files are in it and will be relinked{}",
+            cat.file_count(),
+            tracked,
+            if dup_tracked > 0 { format!("; {dup_tracked} duplicates it tracks stay where they are") } else { String::new() }
+        );
+        if siftshot::lightroom::lock_file(c).exists() {
+            println!("    Lightroom is open right now: quit it before running the merge.");
+        }
+    }
+    if verbose || dry_run {
+        let show = if verbose { usize::MAX } else { 12 };
+        println!("\nSample of planned moves:");
+        for c in plan.originals.copies.iter().take(show) {
+            println!("  {} → {}", c.item.path.display(), c.target.display());
+        }
+        for (f, t) in plan.exports.iter().take(show) {
+            println!("  {} → {}", f.display(), t.display());
+        }
+    }
+    if dry_run {
+        println!("\n(dry run: nothing changed)");
+        return Ok(());
+    }
+    if !yes && !ask("Run the merge?") {
+        return Ok(());
+    }
+    let progress = std::sync::Arc::new(Progress::default());
+    let p2 = progress.clone();
+    let lr = lightroom.clone();
+    let worker = std::thread::spawn(move || merge::execute(plan, &o, lr.as_deref(), &p2));
+    while !worker.is_finished() {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        print!("\r  {}/{} originals, {}   ", progress.files_done.load(Ordering::Relaxed), progress.files_total.load(Ordering::Relaxed), human_bytes(progress.bytes_done.load(Ordering::Relaxed)));
+        std::io::stdout().flush().ok();
+    }
+    let out = worker.join().unwrap()?;
+    println!("\nMoved {} originals and {} exports.", out.moved, out.exports_moved);
+    if let Some(r) = &out.relink {
+        println!("Lightroom: relinked {} photos ({} new folders). Catalog backup: {}", r.relinked, r.new_folders, r.backup.as_ref().map(|b| b.display().to_string()).unwrap_or_default());
+    }
+    println!("Undo log: {}", out.log.display());
+    for (p, e) in out.errors.iter().take(20) {
+        eprintln!("  FAILED {}: {e}", p.display());
+    }
+    if !out.errors.is_empty() {
+        bail!("{} files failed; they were left where they were", out.errors.len());
+    }
+    Ok(())
 }
