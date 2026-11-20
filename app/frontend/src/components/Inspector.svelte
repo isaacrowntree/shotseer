@@ -56,7 +56,7 @@
       <div class="summary">
         <div class="big num">{fmtN(d.copied)}<small>{d.copied === 1 ? " file imported" : " files imported"}</small></div>
         <div class="hint num">{[fmtBytes(d.bytes), d.verified ? `${fmtN(d.verified)} checksums verified` : "", d.backed_up ? `${fmtN(d.backed_up)} backed up` : "",
-          d.ejected ? "card ejected, safe to remove" : "", d.errors.length ? `${d.errors.length} failed (insert again to retry)` : "", d.cancelled ? "cancelled" : ""].filter(Boolean).join(" · ")}</div>
+          d.ejected ? "card ejected, safe to remove" : d.eject_note ?? "", d.errors.length ? `${d.errors.length} failed (insert again to retry)` : "", d.cancelled ? "cancelled" : ""].filter(Boolean).join(" · ")}</div>
       </div>
       {#if d.folders.length}<button class="btn" type="button" onclick={() => api.openPath(d.folders[0])}>Open folder</button>{/if}
     {:else}
