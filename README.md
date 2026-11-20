@@ -49,6 +49,21 @@ cargo build --release -p siftshot-app --target x86_64-pc-windows-gnu   # Windows
 cargo build --release -p siftshot-app                                  # native (Linux needs webkit2gtk-4.1 + libayatana-appindicator dev packages)
 ```
 
+## Performance
+
+Measured with `cargo run --release --example bench -- <folder> [n] [library]` on a Core Ultra 9 285K (24 threads) with an RTX 4070 Ti (Sony A7 V RAWs):
+
+| Step | Before | Now | How |
+|---|---|---|---|
+| Grid thumbnail | 27 ms | 3.8 ms | the RAW's own 1616 px preview instead of the 33 MP one; SIMD resize |
+| AI indexing | 24 /s | 155 /s | fp16 model with fused attention on DirectML (discrete GPU); decoding overlaps the GPU |
+| Develop slider | ~150 ms + IPC | < 1 frame | WebGL2 shader (same maths as the export renderer, checked in the UI test) |
+| Develop open (2400 px) | 130 ms | 55 ms | SIMD resize |
+| Export render + encode | 96 + 53 ms per 4 MP | 20 + 12.5 ms | lookup tables instead of `powf`; SIMD JPEG encoder |
+| Import | read, then write + flush | overlapped | the next photos are read off the card while the current one is written |
+
+Culling still judges sharpness on the full-size preview (a camera's small preview hides soft focus).
+
 ## Testing
 
 - `cargo test`: end-to-end tests of the import pipeline against synthetic Sony cards built on disk (real TIFF/JPEG/EXIF structures, clips with XML and thumbnails). They cover shot-date folders and the 5 am rollover, idempotent re-import, a card that never changes, name clashes after a reformat, RAW-only, renamed day folders, content dedupe against hand-copied files, cancel and resume, photos off/videos only, and organising an old DCIM dump.

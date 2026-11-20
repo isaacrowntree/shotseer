@@ -1,0 +1,131 @@
+// Develop on the GPU: the same straighten/crop/tone maths as src/develop.rs (which renders
+// exports), as a WebGL2 fragment shader, so every slider move redraws within a frame.
+import type { Edit } from "./types";
+
+const VS = `#version 300 es
+in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+
+const FS = `#version 300 es
+precision highp float;
+uniform sampler2D src;
+uniform vec2 size;      // source w, h
+uniform vec2 outSize;   // output w, h
+uniform vec4 crop;      // x, y, w, h (0..1)
+uniform float k, sn, cs;
+uniform float gain, con, hi, sh, sat, vib;
+uniform vec3 wb;
+out vec4 o;
+const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+float srgb(float v) { v = max(v, 0.0); return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
+vec3 lin3(vec3 c) { return vec3(lin(c.r), lin(c.g), lin(c.b)); }
+vec3 srgb3(vec3 c) { return vec3(srgb(c.r), srgb(c.g), srgb(c.b)); }
+void main() {
+  // Output pixel centre -> frame coords -> centred -> un-zoom -> un-rotate -> source (as develop::geometry).
+  vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
+  vec2 f = (crop.xy * size + px - size / 2.0) / k;
+  vec2 s = vec2(f.x * cs - f.y * sn, f.x * sn + f.y * cs) + size / 2.0;
+  vec3 c = texture(src, s / size).rgb;
+  // Tone (as develop::tone).
+  vec3 l3 = lin3(c) * gain * wb;
+  float l = max(dot(l3, LUM), 1e-6);
+  float ld = srgb(l);
+  float ws = pow(clamp(1.0 - ld / 0.5, 0.0, 1.0), 2.0);
+  float wh = pow(clamp((ld - 0.5) / 0.5, 0.0, 1.0), 2.0);
+  float ld2 = clamp(ld + sh * 0.35 * ws + hi * 0.35 * wh, 0.0, 1.0);
+  l3 *= lin(ld2) / l;
+  c = srgb3(l3);
+  c = (c - 0.5) * (1.0 + con) + 0.5;
+  float y = dot(c, LUM);
+  float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+  float sNow = mx > 0.0 ? (mx - mn) / mx : 0.0;
+  float amt = 1.0 + sat + vib * (1.0 - sNow);
+  o = vec4(clamp(y + (c - y) * amt, 0.0, 1.0), 1.0);
+}`;
+
+/** Scale that makes a W×H image rotated by `deg` still fill a W×H frame (develop::fill_scale). */
+function fillScale(w: number, h: number, deg: number) {
+  const t = (Math.abs(deg) * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+  return Math.max((w * c + h * s) / w, (w * s + h * c) / h);
+}
+
+export class GlDevelop {
+  private gl: WebGL2RenderingContext;
+  private prog: WebGLProgram;
+  private tex: WebGLTexture;
+  private u: Record<string, WebGLUniformLocation | null> = {};
+  w = 0;
+  h = 0;
+
+  /** Throws if WebGL2 isn't available (the caller falls back to rendering in Rust). */
+  constructor(private canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error("WebGL2 unavailable");
+    this.gl = gl;
+    const sh = (type: number, src: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
+      return s;
+    };
+    const p = gl.createProgram()!;
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, VS));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
+    this.prog = p;
+    gl.useProgram(p);
+    for (const n of ["src", "size", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "wb"]) this.u[n] = gl.getUniformLocation(p, n);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(p, "p");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    this.tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+  }
+
+  setImage(img: HTMLImageElement) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    this.w = img.naturalWidth;
+    this.h = img.naturalHeight;
+  }
+
+  /** Draw the edit; `withCrop` false shows the whole straightened frame (while cropping). */
+  render(e: Edit, withCrop: boolean) {
+    if (!this.w) return;
+    const gl = this.gl, u = this.u, { w, h } = this;
+    const [cx, cy, cw, ch] = withCrop && e.crop ? e.crop : [0, 0, 1, 1];
+    const ow = Math.max(1, Math.round(w * cw)), oh = Math.max(1, Math.round(h * ch));
+    if (this.canvas.width !== ow || this.canvas.height !== oh) { this.canvas.width = ow; this.canvas.height = oh; }
+    gl.viewport(0, 0, ow, oh);
+    const a = (-e.angle * Math.PI) / 180;
+    gl.uniform1i(u.src, 0);
+    gl.uniform2f(u.size, w, h);
+    gl.uniform2f(u.outSize, ow, oh);
+    gl.uniform4f(u.crop, cx, cy, cw, ch);
+    gl.uniform1f(u.k, fillScale(w, h, e.angle));
+    gl.uniform1f(u.sn, Math.sin(a));
+    gl.uniform1f(u.cs, Math.cos(a));
+    gl.uniform1f(u.gain, 2 ** e.exposure);
+    gl.uniform3f(u.wb, 1 + 0.004 * e.temp, 1 - 0.004 * e.tint, 1 - 0.004 * e.temp);
+    gl.uniform1f(u.con, e.contrast / 100);
+    gl.uniform1f(u.hi, e.highlights / 100);
+    gl.uniform1f(u.sh, e.shadows / 100);
+    gl.uniform1f(u.sat, e.saturation / 100);
+    gl.uniform1f(u.vib, e.vibrance / 100);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  dispose() {
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}

@@ -302,7 +302,8 @@ async fn first_run_import_and_browse() {
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'd'})); return 1").await;
     wait_js(&c, "!!document.querySelector('.develop')", 10, |v| v == &json!(true)).await;
     js(&c, "const r = [...document.querySelectorAll('.develop .slider input')].find(i => i.closest('label').textContent.includes('Exposure')); r.value = '0.7'; r.dispatchEvent(new Event('input', {bubbles: true})); return 1").await;
-    wait_js(&c, "document.querySelector('#viewer-img').src.startsWith('data:image/jpeg')", 20, |v| v == &json!(true)).await;
+    // Rendered on the GPU (WebGL2), not round-tripped through Rust.
+    wait_js(&c, "(() => { const v = document.querySelector('#viewer-canvas'); return !!v && !v.classList.contains('under') && v.width > 0; })()", 20, |v| v == &json!(true)).await;
     shot(&c, &shots, "07c-develop").await;
     click(&c, ".develop footer .btn.primary").await;
     let exported = wait_js(&c, "document.querySelector('#toast')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Exported"))).await;
@@ -323,8 +324,22 @@ async fn first_run_import_and_browse() {
     let ang = wait_js(&c, "[...document.querySelectorAll('.develop .slider')].find(l => l.textContent.includes('Angle')).querySelector('output').textContent", 5, |v| v.as_str() == Some("-3.0°")).await;
     println!("straighten tool: {ang}");
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'r'})); return 1").await;
-    let square = wait_js(&c, "(() => { const i = document.querySelector('#viewer-img'); return !document.querySelector('.overlay') && i.src.startsWith('data:') && i.naturalWidth > 0 ? Math.abs(i.naturalWidth - i.naturalHeight) : -1; })()", 20, |v| v.as_i64().is_some_and(|d| (0..=2).contains(&d))).await;
+    let square = wait_js(&c, "(() => { const i = document.querySelector('#viewer-canvas'); return !document.querySelector('.overlay') && i.width > 0 ? Math.abs(i.width - i.height) : -1; })()", 20, |v| v.as_i64().is_some_and(|d| (0..=2).contains(&d))).await;
     println!("crop square diff: {square}");
+    // The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure).
+    tokio::time::sleep(Duration::from_millis(700)).await; // let the edit save
+    js(&c, "window.__parity = null; (async () => { const cv = document.querySelector('#viewer-canvas'), path = cv.dataset.path; const edit = await window.__TAURI__.core.invoke('get_edit', {path}); const url = await window.__TAURI__.core.invoke('develop_preview', {path, edit, max: 2400}); const im = new Image(); im.src = url; await im.decode(); const W = 96, H = Math.round(W * cv.height / cv.width); const shrink = (src, w, h) => { let cur = src, cw = src.width || src.naturalWidth, ch = src.height || src.naturalHeight; do { cw = Math.max(w, Math.round(cw / 2)); ch = Math.max(h, Math.round(ch / 2)); const k = document.createElement('canvas'); k.width = cw; k.height = ch; const g = k.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, cw, ch); cur = k; } while (cw > w || ch > h); return cur.getContext('2d').getImageData(0, 0, w, h).data; }; const px = (src) => shrink(src, W, H); const a = px(cv), b = px(im); let d = 0; const sg = [0, 0, 0]; for (let i = 0; i < a.length; i += 4) { for (let k = 0; k < 3; k++) { d += Math.abs(a[i+k] - b[i+k]); sg[k] += (a[i+k] - b[i+k]) / (W * H); } } window.__gpuUrl = cv.toDataURL('image/png'); window.__rustUrl = url; window.__parity = {diff: d / (W * H * 3), signed: sg.map(v => +v.toFixed(2)), angle: edit.angle, exposure: edit.exposure, gpu: [cv.width, cv.height], rust: [im.naturalWidth, im.naturalHeight]}; })().catch(e => window.__parity = {error: String(e)}); return 1").await;
+    let parity = wait_js(&c, "window.__parity", 30, |v| !v.is_null()).await;
+    println!("gpu vs rust: {parity}");
+    if std::env::var("SIFTSHOT_E2E_DUMP").is_ok() {
+        use base64::Engine as _;
+        for (k, f) in [("__gpuUrl", "gpu.png"), ("__rustUrl", "rust.jpg")] {
+            let u = js(&c, &format!("return window.{k}")).await;
+            let b64 = u.as_str().unwrap().split(',').nth(1).unwrap();
+            std::fs::write(run.join(f), base64::engine::general_purpose::STANDARD.decode(b64).unwrap()).unwrap();
+        }
+    }
+    assert!(parity["diff"].as_f64().is_some_and(|d| d < 2.0) && parity["signed"].as_array().is_some_and(|v| v.iter().all(|x| x.as_f64().unwrap_or(9.0).abs() < 1.0)) && parity["angle"].as_f64().is_some_and(|a| a < -2.9), "GPU preview matches the export renderer: {parity}");
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'd'})); return 1").await;
     wait_js(&c, "!document.querySelector('.develop')", 5, |v| v == &json!(true)).await;
 

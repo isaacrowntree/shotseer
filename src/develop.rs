@@ -71,15 +71,19 @@ pub fn geometry(src: &RgbImage, e: &Edit) -> RgbImage {
 
 fn bilinear(img: &RgbImage, x: f32, y: f32) -> [u8; 3] {
     let (w, h) = (img.width() as i32, img.height() as i32);
+    let raw = img.as_raw();
     let (x0, y0) = (x.floor() as i32, y.floor() as i32);
     let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-    let at = |xx: i32, yy: i32| img.get_pixel(xx.clamp(0, w - 1) as u32, yy.clamp(0, h - 1) as u32).0;
-    let (a, b, c, d) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
+    let (xa, xb) = (x0.clamp(0, w - 1) as usize, (x0 + 1).clamp(0, w - 1) as usize);
+    let (ya, yb) = (y0.clamp(0, h - 1) as usize, (y0 + 1).clamp(0, h - 1) as usize);
+    let stride = w as usize * 3;
+    let (ra, rb) = (&raw[ya * stride..], &raw[yb * stride..]);
     let mut o = [0u8; 3];
     for i in 0..3 {
-        let top = a[i] as f32 * (1.0 - fx) + b[i] as f32 * fx;
-        let bot = c[i] as f32 * (1.0 - fx) + d[i] as f32 * fx;
-        o[i] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+        let (a, b, c, d) = (ra[xa * 3 + i] as f32, ra[xb * 3 + i] as f32, rb[xa * 3 + i] as f32, rb[xb * 3 + i] as f32);
+        let top = a + (b - a) * fx;
+        let bot = c + (d - c) * fx;
+        o[i] = (top + (bot - top) * fy).round().clamp(0.0, 255.0) as u8;
     }
     o
 }
@@ -95,22 +99,35 @@ pub fn tone(img: &mut RgbImage, e: &Edit) {
     let (wr, wg, wb) = (1.0 + 0.004 * e.temp, 1.0 - 0.004 * e.tint, 1.0 - 0.004 * e.temp);
     let (hi, sh, con) = (e.highlights / 100.0, e.shadows / 100.0, e.contrast / 100.0);
     let (sat, vib) = (e.saturation / 100.0, e.vibrance / 100.0);
-    img.par_chunks_mut(3).for_each(|p| {
+    // powf is most of the cost; tables are exact to well under one 8-bit step.
+    const N: usize = 1 << 14;
+    const RANGE: f32 = 4.0;
+    let enc_t: Vec<f32> = (0..=N).map(|i| lin_to_srgb(i as f32 / N as f32 * RANGE)).collect();
+    let dec_t: Vec<f32> = (0..=N).map(|i| srgb_to_lin(i as f32 / N as f32)).collect();
+    let lookup = |t: &[f32], x: f32| {
+        let f = x * N as f32;
+        let i = (f as usize).min(N - 1);
+        let w = f - i as f32;
+        t[i] + (t[i + 1] - t[i]) * w
+    };
+    let enc = |v: f32| if v <= 0.0 { 0.0 } else if v < RANGE { lookup(&enc_t, v / RANGE) } else { lin_to_srgb(v) };
+    let dec = |v: f32| lookup(&dec_t, v.clamp(0.0, 1.0));
+    img.par_chunks_mut(3 * 1024).for_each(|chunk| for p in chunk.chunks_exact_mut(3) {
         let mut r = lin[p[0] as usize] * gain * wr;
         let mut g = lin[p[1] as usize] * gain * wg;
         let mut b = lin[p[2] as usize] * gain * wb;
         // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue.
         let l = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(1e-6);
-        let ld = lin_to_srgb(l);
+        let ld = enc(l);
         let ws = (1.0 - ld / 0.5).clamp(0.0, 1.0).powi(2);
         let wh = ((ld - 0.5) / 0.5).clamp(0.0, 1.0).powi(2);
         let ld2 = (ld + sh * 0.35 * ws + hi * 0.35 * wh).clamp(0.0, 1.0);
-        let ratio = srgb_to_lin(ld2) / l;
+        let ratio = dec(ld2) / l;
         r *= ratio;
         g *= ratio;
         b *= ratio;
         // To display space; contrast around mid-grey.
-        let mut c = [lin_to_srgb(r), lin_to_srgb(g), lin_to_srgb(b)];
+        let mut c = [enc(r), enc(g), enc(b)];
         if con != 0.0 {
             for v in c.iter_mut() {
                 *v = (*v - 0.5) * (1.0 + con) + 0.5;
@@ -262,8 +279,7 @@ pub fn export(path: &Path, e: &Edit, dest_dir: &Path, quality: u8, max_px: Optio
         out = dest_dir.join(format!("{stem}_{n}.jpg"));
         n += 1;
     }
-    let mut buf = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality).encode_image(&img)?;
+    let buf = crate::preview::encode_jpeg(&img, quality).context("encoding the JPEG")?;
     std::fs::write(&out, &buf)?;
     // Carry the camera metadata over (shot time keeps the export linked to its original).
     if let Some(m) = crate::media::read_meta(path) {

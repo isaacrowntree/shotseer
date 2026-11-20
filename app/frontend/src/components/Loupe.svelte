@@ -7,6 +7,7 @@
   import Icon from "./Icon.svelte";
   import DevelopPanel from "./DevelopPanel.svelte";
   import CropOverlay from "./CropOverlay.svelte";
+  import { GlDevelop } from "../lib/gldevelop";
 
   const v = $derived(app.viewer!);
   const shot = $derived(v.list[v.index]);
@@ -29,13 +30,38 @@
   let crop = $state<[number, number, number, number]>([0, 0, 1, 1]);
   let renderTimer: ReturnType<typeof setTimeout> | undefined, saveTimer: ReturnType<typeof setTimeout> | undefined, renderSeq = 0;
   const editable = $derived(shot.kind !== "video");
+  // GPU rendering (WebGL2); without it, Rust renders each change.
+  let canvas = $state<HTMLCanvasElement>();
+  let gl: GlDevelop | null = null, frame = 0;
+  let glFailed = $state(false);
+  let glShot = $state<unknown>(null);
+  const gpu = $derived(developing && editable && !glFailed && glShot === shot);
+  $effect(() => {
+    if (!canvas) { gl?.dispose(); gl = null; return; }
+    try { gl = new GlDevelop(canvas); } catch { glFailed = true; gl = null; }
+  });
   $effect(() => {
     const s = shot;
     if (!developing || !editable) { devSrc = null; return; }
     cropping = false;
+    glShot = null;
+    if (!glFailed) {
+      const im = new Image();
+      im.crossOrigin = "anonymous";
+      im.src = thumbUrl(s.view, 2560);
+      im.onload = () => {
+        if (shot !== s || !gl) return;
+        try { gl.setImage(im); glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+      };
+    }
     api.getEdit(s.view).then((e) => { if (shot === s) { edit = { ...NO_EDIT, ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); } });
   });
   function queueRender() {
+    if (gl && glShot === shot) {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { gl?.render($state.snapshot(edit) as Edit, !cropping); measure(); });
+      return;
+    }
     clearTimeout(renderTimer);
     renderTimer = setTimeout(async () => {
       const s = shot, seq = ++renderSeq;
@@ -70,8 +96,9 @@
     aspect = a;
     if (!cropping) toggleCrop();
     const r = aspectRatio();
-    if (!r || !img?.naturalWidth) return;
-    const frame = img.naturalWidth / img.naturalHeight;
+    const fa = frameAspect();
+    if (!r || !fa) return;
+    const frame = fa;
     // Largest centred rectangle of that aspect inside the frame.
     let w = 1, h = frame / r;
     if (h > 1) { h = 1; w = r / frame; }
@@ -79,15 +106,21 @@
   }
   function aspectRatio() {
     if (aspect === "free") return null;
-    if (aspect === "original") return img?.naturalWidth ? img.naturalWidth / img.naturalHeight : null;
+    if (aspect === "original") return frameAspect();
     return +aspect;
   }
   // Where the image is drawn inside its box (object-fit: contain), for the crop overlay.
+  function frameAspect() {
+    if (gpu && gl?.w) return gl.w / gl.h;
+    return img?.naturalWidth ? img.naturalWidth / img.naturalHeight : null;
+  }
   function measure() {
-    if (!img || !stage || !img.naturalWidth) return;
-    const r = img.getBoundingClientRect(), sr = stage.getBoundingClientRect();
-    const s2 = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
-    const w = img.naturalWidth * s2, h = img.naturalHeight * s2;
+    const el: HTMLElement | undefined = gpu ? canvas : img;
+    const nw = gpu ? canvas!.width : img?.naturalWidth, nh = gpu ? canvas!.height : img?.naturalHeight;
+    if (!el || !stage || !nw || !nh) return;
+    const r = el.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    const s2 = Math.min(r.width / nw, r.height / nh);
+    const w = nw * s2, h = nh * s2;
     box = { left: r.left - sr.left + (r.width - w) / 2, top: r.top - sr.top + (r.height - h) / 2, width: w, height: h };
   }
   function toggleRuler() {
@@ -167,7 +200,8 @@
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-    <img id="viewer-img" alt={shot.name} src={developing && devSrc ? devSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc ? devSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
   </div>
   <button class="nav prev" id="viewer-prev" type="button" aria-label="Previous" onclick={() => step(-1)}>‹</button>
@@ -209,6 +243,8 @@
   .bar :global(.btn[aria-pressed="false"]) { opacity: 0.6; }
   .bar kbd { color: oklch(0.65 0 0); border-color: oklch(1 0 0 / 0.15); }
   .viewer-stage { position: relative; min-height: 0; overflow: hidden; }
+  .viewer-stage canvas { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; }
+  .viewer-stage .under { visibility: hidden; }
   .viewer-stage img { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; cursor: zoom-in; }
   .viewer-stage.zoomed { overflow: auto; }
   .viewer-stage.zoomed img { position: static; width: auto; height: auto; max-width: none; max-height: none; cursor: zoom-out; }

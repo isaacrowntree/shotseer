@@ -324,14 +324,26 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
     progress.bytes_total.store(plan.copies.iter().map(|c| c.item.size).sum(), Ordering::Relaxed);
     let mut out = Outcome { copied: 0, bytes: 0, verified: 0, backed_up: 0, errors: vec![], cancelled: false, moves: vec![] };
     let verify = plan.verify;
+    // Read ahead: the next files come off the card while this one is written and flushed.
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Option<Prefetched>>(2);
+    let ahead: Vec<(PathBuf, u64)> = plan.copies.iter().map(|c| (c.item.path.clone(), c.item.size)).collect();
+    let reader = std::thread::spawn(move || {
+        for (p, size) in ahead {
+            let got = (size <= PREFETCH_MAX).then(|| read_hashed(&p)).and_then(|r| r.ok());
+            if tx.send(got).is_err() {
+                break;
+            }
+        }
+    });
     for c in &plan.copies {
         if progress.cancel.load(Ordering::Relaxed) {
             out.cancelled = true;
             break;
         }
+        let pre = rx.recv().ok().flatten();
         *progress.current.lock().unwrap() = c.item.name.clone();
         let lib = plan.libs.get_mut(&c.stream).unwrap();
-        match transfer(&c.item, &c.target, plan.mode, verify).and_then(|v| {
+        match transfer(&c.item, &c.target, plan.mode, verify, pre).and_then(|v| {
             lib.record(&c.item.ledger_key(), &c.target, c.item.size)?;
             Ok(v)
         }) {
@@ -363,38 +375,90 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         progress.files_done.fetch_add(1, Ordering::Relaxed);
         progress.bytes_done.fetch_add(c.item.size, Ordering::Relaxed);
     }
+    drop(rx);
+    let _ = reader.join();
     for l in plan.libs.values_mut() {
         let _ = l.save_hash_cache();
     }
     out
 }
 
-/// Copy `src` to `dst` in one pass, returning the BLAKE3 of what was read.
+/// Files up to this size are read ahead whole (photos); bigger ones (clips) stream.
+const PREFETCH_MAX: u64 = 256 << 20;
+
+/// A whole file read from the card, with the BLAKE3 of what was read.
+struct Prefetched {
+    bytes: Vec<u8>,
+    hash: String,
+}
+
+fn read_hashed(src: &Path) -> Result<Prefetched> {
+    let bytes = std::fs::read(src).with_context(|| format!("reading {}", src.display()))?;
+    let hash = blake3::hash(&bytes).to_hex().to_string();
+    Ok(Prefetched { bytes, hash })
+}
+
+/// Copy `src` to `dst`, returning the BLAKE3 of what was read. Reading and writing overlap:
+/// one thread reads the card while this one hashes and writes.
 fn copy_hashed(src: &Path, dst: &Path) -> Result<String> {
     use std::io::{Read, Write};
     let mut r = std::fs::File::open(src).with_context(|| format!("opening {}", src.display()))?;
-    let mut w = std::io::BufWriter::with_capacity(4 << 20, std::fs::File::create(dst)?);
+    let mut w = std::fs::File::create(dst)?;
     let mut h = blake3::Hasher::new();
-    let mut buf = vec![0u8; 4 << 20];
-    loop {
-        let n = r.read(&mut buf)?;
-        if n == 0 {
-            break;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<u8>>>(3);
+    std::thread::scope(|s| -> Result<()> {
+        s.spawn(move || loop {
+            let mut buf = vec![0u8; 8 << 20];
+            let mut n = 0;
+            // Fill the buffer (reads can come back short).
+            let res = loop {
+                match r.read(&mut buf[n..]) {
+                    Ok(0) => break Ok(()),
+                    Ok(k) => {
+                        n += k;
+                        if n == buf.len() {
+                            break Ok(());
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(e) => break Err(e),
+                }
+            };
+            buf.truncate(n);
+            let done = n == 0 || res.is_err();
+            if tx.send(res.map(|_| buf)).is_err() || done {
+                break;
+            }
+        });
+        for chunk in rx.iter() {
+            let chunk = chunk?;
+            if chunk.is_empty() {
+                break;
+            }
+            h.update(&chunk);
+            w.write_all(&chunk)?;
         }
-        h.update(&buf[..n]);
-        w.write_all(&buf[..n])?;
-    }
-    w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+        Ok(())
+    })?;
+    w.sync_all()?;
     Ok(h.finalize().to_hex().to_string())
 }
 
 /// Write a file via a hidden temp name; optionally re-read and compare checksums.
 /// Returns whether it was verified.
-fn write_verified(src: &Path, target: &Path, size: u64, mtime: std::time::SystemTime, verify: bool) -> Result<bool> {
+fn write_verified(src: &Path, target: &Path, size: u64, mtime: std::time::SystemTime, verify: bool, pre: Option<Prefetched>) -> Result<bool> {
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".{}.siftshot-part", target.file_name().unwrap().to_string_lossy()));
-    let hash = copy_hashed(src, &tmp)?;
+    let hash = match pre {
+        Some(p) => {
+            let mut f = std::fs::File::create(&tmp)?;
+            std::io::Write::write_all(&mut f, &p.bytes)?;
+            f.sync_all()?;
+            p.hash
+        }
+        None => copy_hashed(src, &tmp)?,
+    };
     let got = std::fs::metadata(&tmp)?.len();
     if got != size {
         let _ = std::fs::remove_file(&tmp);
@@ -422,7 +486,7 @@ fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool) -> Result
         bail!("{} exists with a different size", backup.display());
     }
     let mtime = std::fs::metadata(primary)?.modified()?;
-    write_verified(primary, backup, size, mtime, verify)
+    write_verified(primary, backup, size, mtime, verify, None)
 }
 
 fn folder_safe(name: &str) -> String {
@@ -434,7 +498,7 @@ fn folder_safe(name: &str) -> String {
         .to_string()
 }
 
-fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool) -> Result<bool> {
+fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>) -> Result<bool> {
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
     if target.exists() {
@@ -443,7 +507,7 @@ fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool) -> Result<bool
     if mode == Mode::Move && std::fs::rename(&item.path, target).is_ok() {
         return Ok(false);
     }
-    let verified = write_verified(&item.path, target, item.size, item.mtime, verify)
+    let verified = write_verified(&item.path, target, item.size, item.mtime, verify, pre)
         .with_context(|| format!("copying {}", item.path.display()))?;
     if mode == Mode::Move {
         std::fs::remove_file(&item.path)?;
@@ -521,4 +585,25 @@ fn same_volume(a: &Path, b: &Path) -> bool {
 /// Free bytes on the drive holding `p` (or its nearest existing ancestor).
 pub fn free_space(p: &Path) -> Option<u64> {
     p.ancestors().find(|x| x.exists()).and_then(|x| fs4::available_space(x).ok())
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+    #[test]
+    fn streamed_and_prefetched_copies_match_the_source() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("clip.bin");
+        // 21 MB, not a multiple of the 8 MB read size.
+        let data: Vec<u8> = (0..21_000_037u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+        std::fs::write(&src, &data).unwrap();
+        let want = blake3::hash(&data).to_hex().to_string();
+        assert_eq!(copy_hashed(&src, &d.path().join("a")).unwrap(), want);
+        assert_eq!(std::fs::read(d.path().join("a")).unwrap(), data);
+        let pre = read_hashed(&src).unwrap();
+        assert_eq!(pre.hash, want);
+        let t = std::time::SystemTime::now();
+        assert!(write_verified(&src, &d.path().join("b"), data.len() as u64, t, true, Some(pre)).unwrap());
+        assert_eq!(std::fs::read(d.path().join("b")).unwrap(), data);
+    }
 }
