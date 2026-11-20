@@ -1,0 +1,63 @@
+<script lang="ts">
+  // Lightroom-style crop frame over the straightened image: drag inside to move, handles to resize,
+  // rule-of-thirds grid, optional aspect lock. Works in 0..1 coordinates of the frame.
+  let { rect, crop = $bindable(), aspect = null }: {
+    rect: { left: number; top: number; width: number; height: number };
+    crop: [number, number, number, number];
+    aspect?: number | null; // width / height of the output, in pixels
+  } = $props();
+  let drag: null | { mode: string; x0: number; y0: number; c0: [number, number, number, number] } = null;
+  const ar = $derived(aspect ? aspect / (rect.width / rect.height) : null); // aspect in normalised units
+
+  function down(e: PointerEvent, mode: string) {
+    e.preventDefault(); e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag = { mode, x0: e.clientX, y0: e.clientY, c0: [...crop] as [number, number, number, number] };
+  }
+  function move(e: PointerEvent) {
+    if (!drag) return;
+    const dx = (e.clientX - drag.x0) / rect.width, dy = (e.clientY - drag.y0) / rect.height;
+    let [x, y, w, h] = drag.c0;
+    const m = drag.mode;
+    if (m === "move") { x = Math.min(Math.max(0, x + dx), 1 - w); y = Math.min(Math.max(0, y + dy), 1 - h); }
+    else {
+      if (m.includes("w")) { const nx = Math.min(Math.max(0, x + dx), x + w - 0.05); w += x - nx; x = nx; }
+      if (m.includes("e")) w = Math.min(Math.max(0.05, w + dx), 1 - x);
+      if (m.includes("n")) { const ny = Math.min(Math.max(0, y + dy), y + h - 0.05); h += y - ny; y = ny; }
+      if (m.includes("s")) h = Math.min(Math.max(0.05, h + dy), 1 - y);
+      if (ar) {
+        // Keep the aspect: follow the dragged dimension, fit inside the frame.
+        if (m === "n" || m === "s") w = h * ar; else h = w / ar;
+        if (x + w > 1) { w = 1 - x; h = w / ar; }
+        if (y + h > 1) { h = 1 - y; w = h * ar; }
+        if (m.includes("w")) x = drag.c0[0] + drag.c0[2] - w;
+        if (m.includes("n")) y = drag.c0[1] + drag.c0[3] - h;
+      }
+    }
+    crop = [x, y, w, h];
+  }
+  const handles = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+</script>
+
+<div class="overlay" style:left={`${rect.left}px`} style:top={`${rect.top}px`} style:width={`${rect.width}px`} style:height={`${rect.height}px`}
+  onpointermove={move} onpointerup={() => (drag = null)} role="presentation">
+  <div class="frame" role="presentation"
+    style:left={`${crop[0] * 100}%`} style:top={`${crop[1] * 100}%`} style:width={`${crop[2] * 100}%`} style:height={`${crop[3] * 100}%`}
+    onpointerdown={(e) => down(e, "move")}>
+    <i class="third v1"></i><i class="third v2"></i><i class="third h1"></i><i class="third h2"></i>
+    {#each handles as h (h)}<span class="handle {h}" role="presentation" onpointerdown={(e) => down(e, h)}></span>{/each}
+  </div>
+</div>
+
+<style>
+  .overlay { position: absolute; z-index: 3; touch-action: none; }
+  .frame { position: absolute; box-shadow: 0 0 0 9999px oklch(0 0 0 / 0.55); outline: 1px solid oklch(1 0 0 / 0.9); cursor: move; }
+  .third { position: absolute; background: oklch(1 0 0 / 0.35); pointer-events: none; }
+  .v1, .v2 { top: 0; bottom: 0; width: 1px; } .v1 { left: 33.33%; } .v2 { left: 66.66%; }
+  .h1, .h2 { left: 0; right: 0; height: 1px; } .h1 { top: 33.33%; } .h2 { top: 66.66%; }
+  .handle { position: absolute; width: 14px; height: 14px; background: oklch(1 0 0); border: 1px solid oklch(0 0 0 / 0.4); border-radius: 2px; translate: -50% -50%; }
+  .nw { left: 0; top: 0; cursor: nwse-resize; } .ne { left: 100%; top: 0; cursor: nesw-resize; }
+  .se { left: 100%; top: 100%; cursor: nwse-resize; } .sw { left: 0; top: 100%; cursor: nesw-resize; }
+  .n { left: 50%; top: 0; cursor: ns-resize; } .s { left: 50%; top: 100%; cursor: ns-resize; }
+  .e { left: 100%; top: 50%; cursor: ew-resize; } .w { left: 0; top: 50%; cursor: ew-resize; }
+</style>

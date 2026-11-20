@@ -22,6 +22,7 @@ fs4 = "1.1.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "tiff"] }
 jpeg-decoder = "0.3.2"
 jxl-oxide = { version = "0.12.6", features = ["image"] }
+little_exif = "0.6.23"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "load-dynamic", "api-24", "directml", "coreml", "cuda"] }
 rayon = "1.12.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }

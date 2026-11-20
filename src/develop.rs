@@ -1,0 +1,321 @@
+//! Light, non-destructive editing on the camera's own full-resolution rendering:
+//! straighten + crop (Lightroom-style, auto-filling the frame), exposure, contrast,
+//! highlights/shadows, white balance and colour, then export as JPEG with the
+//! camera metadata carried over. The same code renders the live preview and the export.
+
+use anyhow::{Context, Result};
+use image::{GrayImage, RgbImage, imageops};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Edit {
+    /// Straighten, degrees (positive = clockwise), −45…45.
+    pub angle: f32,
+    /// Crop as x, y, w, h (0…1) of the straightened, auto-filled frame.
+    pub crop: Option<[f32; 4]>,
+    /// Exposure in EV, −4…4.
+    pub exposure: f32,
+    /// −100…100 each.
+    pub contrast: f32,
+    pub highlights: f32,
+    pub shadows: f32,
+    pub temp: f32,
+    pub tint: f32,
+    pub vibrance: f32,
+    pub saturation: f32,
+}
+
+impl Edit {
+    pub fn is_identity(&self) -> bool {
+        *self == Edit::default()
+    }
+}
+
+/// Scale that makes a W×H image, rotated by `deg`, still fill a W×H frame (no empty corners).
+fn fill_scale(w: f32, h: f32, deg: f32) -> f32 {
+    let t = deg.abs().to_radians();
+    let (c, s) = (t.cos(), t.sin());
+    ((w * c + h * s) / w).max((w * s + h * c) / h)
+}
+
+/// Straighten + crop, by inverse mapping each output pixel (bilinear).
+pub fn geometry(src: &RgbImage, e: &Edit) -> RgbImage {
+    let (w, h) = (src.width() as f32, src.height() as f32);
+    if e.angle == 0.0 && e.crop.is_none() {
+        return src.clone();
+    }
+    let k = fill_scale(w, h, e.angle);
+    let [cx, cy, cw, ch] = e.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    let (ow, oh) = ((w * cw).round().max(1.0) as u32, (h * ch).round().max(1.0) as u32);
+    let (sin, cos) = (-e.angle).to_radians().sin_cos();
+    let mut out = RgbImage::new(ow, oh);
+    let row_len = ow as usize * 3;
+    out.par_chunks_mut(row_len).enumerate().for_each(|(y, row)| {
+        for x in 0..ow as usize {
+            // Output pixel → frame coords (0..w, 0..h) → centred → un-zoom → un-rotate → source.
+            let fx = cx * w + x as f32 + 0.5 - w / 2.0;
+            let fy = cy * h + y as f32 + 0.5 - h / 2.0;
+            let (fx, fy) = (fx / k, fy / k);
+            let sx = fx * cos - fy * sin + w / 2.0 - 0.5;
+            let sy = fx * sin + fy * cos + h / 2.0 - 0.5;
+            let px = bilinear(src, sx, sy);
+            row[x * 3..x * 3 + 3].copy_from_slice(&px);
+        }
+    });
+    out
+}
+
+fn bilinear(img: &RgbImage, x: f32, y: f32) -> [u8; 3] {
+    let (w, h) = (img.width() as i32, img.height() as i32);
+    let (x0, y0) = (x.floor() as i32, y.floor() as i32);
+    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+    let at = |xx: i32, yy: i32| img.get_pixel(xx.clamp(0, w - 1) as u32, yy.clamp(0, h - 1) as u32).0;
+    let (a, b, c, d) = (at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1));
+    let mut o = [0u8; 3];
+    for i in 0..3 {
+        let top = a[i] as f32 * (1.0 - fx) + b[i] as f32 * fx;
+        let bot = c[i] as f32 * (1.0 - fx) + d[i] as f32 * fx;
+        o[i] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+    }
+    o
+}
+
+/// Tone and colour, per pixel. Works in linear light for exposure/WB, display space for contrast.
+pub fn tone(img: &mut RgbImage, e: &Edit) {
+    if e.exposure == 0.0 && e.contrast == 0.0 && e.highlights == 0.0 && e.shadows == 0.0 && e.temp == 0.0 && e.tint == 0.0 && e.vibrance == 0.0 && e.saturation == 0.0 {
+        return;
+    }
+    // A 3×256 → output LUT isn't enough (channels interact), so do it per pixel; it's cheap.
+    let lin: Vec<f32> = (0..256).map(|v| srgb_to_lin(v as f32 / 255.0)).collect();
+    let gain = 2f32.powf(e.exposure);
+    let (wr, wg, wb) = (1.0 + 0.004 * e.temp, 1.0 - 0.004 * e.tint, 1.0 - 0.004 * e.temp);
+    let (hi, sh, con) = (e.highlights / 100.0, e.shadows / 100.0, e.contrast / 100.0);
+    let (sat, vib) = (e.saturation / 100.0, e.vibrance / 100.0);
+    img.par_chunks_mut(3).for_each(|p| {
+        let mut r = lin[p[0] as usize] * gain * wr;
+        let mut g = lin[p[1] as usize] * gain * wg;
+        let mut b = lin[p[2] as usize] * gain * wb;
+        // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue.
+        let l = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(1e-6);
+        let ld = lin_to_srgb(l);
+        let ws = (1.0 - ld / 0.5).clamp(0.0, 1.0).powi(2);
+        let wh = ((ld - 0.5) / 0.5).clamp(0.0, 1.0).powi(2);
+        let ld2 = (ld + sh * 0.35 * ws + hi * 0.35 * wh).clamp(0.0, 1.0);
+        let ratio = srgb_to_lin(ld2) / l;
+        r *= ratio;
+        g *= ratio;
+        b *= ratio;
+        // To display space; contrast around mid-grey.
+        let mut c = [lin_to_srgb(r), lin_to_srgb(g), lin_to_srgb(b)];
+        if con != 0.0 {
+            for v in c.iter_mut() {
+                *v = (*v - 0.5) * (1.0 + con) + 0.5;
+            }
+        }
+        // Vibrance boosts muted colours more; saturation boosts all.
+        let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let mx = c[0].max(c[1]).max(c[2]);
+        let mn = c[0].min(c[1]).min(c[2]);
+        let s_now = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
+        let amt = 1.0 + sat + vib * (1.0 - s_now);
+        for (i, v) in c.iter().enumerate() {
+            p[i] = ((y + (v - y) * amt).clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    });
+}
+
+fn srgb_to_lin(v: f32) -> f32 {
+    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+}
+fn lin_to_srgb(v: f32) -> f32 {
+    let v = v.max(0.0);
+    if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+}
+
+/// Render an edit on a photo at most `max` px on the long edge.
+pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
+    let src = crate::preview::decode(path, max)?;
+    let mut out = geometry(&src, e);
+    tone(&mut out, e);
+    Some(out)
+}
+
+/// Estimate the tilt of the dominant long straight line (horizon, or a vertical like a building
+/// edge or door frame) with a Hough transform, and return the rotation that levels it.
+/// Returns None unless a line spans a good part of the frame (texture like waves doesn't count).
+pub fn auto_straighten(path: &Path) -> Option<f32> {
+    let img = crate::preview::decode(path, 900)?;
+    let g: GrayImage = imageops::grayscale(&img);
+    let (w, h) = (g.width() as i32, g.height() as i32);
+    let v = |x: i32, y: i32| g.get_pixel(x as u32, y as u32)[0] as f32;
+    // Edge points with their dominant direction: strong vertical gradient → part of a horizontal line.
+    let mut horiz = vec![];
+    let mut vert = vec![];
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let gx = (v(x + 1, y - 1) + 2.0 * v(x + 1, y) + v(x + 1, y + 1)) - (v(x - 1, y - 1) + 2.0 * v(x - 1, y) + v(x - 1, y + 1));
+            let gy = (v(x - 1, y + 1) + 2.0 * v(x, y + 1) + v(x + 1, y + 1)) - (v(x - 1, y - 1) + 2.0 * v(x, y - 1) + v(x + 1, y - 1));
+            if gx * gx + gy * gy < 60.0 * 60.0 {
+                continue;
+            }
+            if gy.abs() > 3.0 * gx.abs() {
+                horiz.push((x, y));
+            } else if gx.abs() > 3.0 * gy.abs() {
+                vert.push((x, y));
+            }
+        }
+    }
+    // Hough over ±10° in 0.1° steps. For horizontal lines rho = y·cos − x·sin; vertical: swap axes.
+    let best = |pts: &[(i32, i32)], span: i32, swap: bool| -> Option<(f32, f32)> {
+        if pts.len() < 50 {
+            return None;
+        }
+        let angles: Vec<f32> = (-100..=100).map(|i| i as f32 / 10.0).collect();
+        let diag = (w.max(h) as f32 * 1.5) as usize;
+        let mut top = (0u32, 0f32);
+        for &a in &angles {
+            let (s, c) = a.to_radians().sin_cos();
+            let mut acc = vec![0u32; diag * 2];
+            for &(x, y) in pts {
+                let (u, t) = if swap { (y, x) } else { (x, y) };
+                let rho = (t as f32 * c - u as f32 * s) as isize + diag as isize;
+                if rho >= 0 && (rho as usize) < acc.len() {
+                    acc[rho as usize] += 1;
+                }
+            }
+            let m = *acc.iter().max().unwrap_or(&0);
+            if m > top.0 {
+                top = (m, a);
+            }
+        }
+        // A real line covers a good share of the frame across.
+        (top.0 as f32 > span as f32 * 0.55).then_some((top.1, top.0 as f32 / span as f32))
+    };
+    let hl = best(&horiz, w, false);
+    let vl = best(&vert, h, true);
+    let (angle, _) = match (hl, vl) {
+        // Horizontal and vertical lines must agree; perspective (a receding edge, a tilted camera)
+        // makes them disagree, and then the honest answer is "not sure".
+        (Some(a), Some(b)) if (a.0 + b.0).abs() > 1.5 => return None,
+        (Some(a), Some(b)) => if a.1 >= b.1 { a } else { (-b.0, b.1) },
+        (Some(a), None) => a,
+        (None, Some(b)) => (-b.0, b.1),
+        (None, None) => return None,
+    };
+    if angle.abs() < 0.2 || angle.abs() > 3.0 {
+        return None; // already level, or a "tilt" that's really perspective
+    }
+    Some(angle)
+}
+
+// ---------- storage ----------
+
+pub fn edits_path(library: &Path) -> PathBuf {
+    library.join(crate::library::STATE_DIR).join("edits.json")
+}
+
+pub fn load_edits(library: &Path) -> HashMap<String, Edit> {
+    std::fs::read(edits_path(library)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
+    let root = crate::library::root_of(file).context("not in a siftshot library")?;
+    let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
+    let mut all = load_edits(&root);
+    if e.is_identity() {
+        all.remove(&rel);
+    } else {
+        all.insert(rel, e.clone());
+    }
+    let p = edits_path(&root);
+    let tmp = p.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&all)?)?;
+    std::fs::rename(tmp, p)?;
+    Ok(())
+}
+
+pub fn edit_for(file: &Path) -> Edit {
+    crate::library::root_of(file)
+        .and_then(|root| {
+            let rel = file.strip_prefix(&root).ok()?.to_string_lossy().replace('\\', "/");
+            load_edits(&root).remove(&rel)
+        })
+        .unwrap_or_default()
+}
+
+// ---------- export ----------
+
+/// Render full size and write a JPEG with the camera's metadata. Returns the written path.
+pub fn export(path: &Path, e: &Edit, dest_dir: &Path, quality: u8, max_px: Option<u32>) -> Result<PathBuf> {
+    let img = render(path, e, max_px.unwrap_or(16384)).context("could not read the photo")?;
+    std::fs::create_dir_all(dest_dir)?;
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut out = dest_dir.join(format!("{stem}.jpg"));
+    let mut n = 1;
+    while out.exists() {
+        out = dest_dir.join(format!("{stem}_{n}.jpg"));
+        n += 1;
+    }
+    let mut buf = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality).encode_image(&img)?;
+    std::fs::write(&out, &buf)?;
+    // Carry the camera metadata over (shot time keeps the export linked to its original).
+    if let Some(m) = crate::media::read_meta(path) {
+        use little_exif::exif_tag::ExifTag;
+        use little_exif::rational::uR64;
+        let mut md = little_exif::metadata::Metadata::new();
+        let r = |v: f64| uR64 { nominator: (v * 10000.0).round() as u32, denominator: 10000 };
+        if let Some(t) = m.taken {
+            md.set_tag(ExifTag::DateTimeOriginal(t.format("%Y:%m:%d %H:%M:%S").to_string()));
+        }
+        if let Some(v) = m.make {
+            md.set_tag(ExifTag::Make(v));
+        }
+        if let Some(v) = m.model {
+            md.set_tag(ExifTag::Model(v));
+        }
+        if let Some(v) = m.lens {
+            md.set_tag(ExifTag::LensModel(v));
+        }
+        if let Some(v) = m.iso {
+            md.set_tag(ExifTag::ISO(vec![v.min(u16::MAX as u32) as u16]));
+        }
+        if let Some(v) = m.aperture {
+            md.set_tag(ExifTag::FNumber(vec![r(v)]));
+        }
+        if let Some(v) = m.shutter {
+            md.set_tag(ExifTag::ExposureTime(vec![r(v)]));
+        }
+        if let Some(v) = m.focal {
+            md.set_tag(ExifTag::FocalLength(vec![r(v)]));
+        }
+        md.set_tag(ExifTag::Software("siftshot".into()));
+        md.write_to_file(&out).context("writing metadata")?;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn identity_is_untouched_and_fill_scale_is_sane() {
+        let img = RgbImage::from_fn(30, 20, |x, y| image::Rgb([x as u8 * 8, y as u8 * 12, 128]));
+        let e = Edit::default();
+        let mut out = geometry(&img, &e);
+        tone(&mut out, &e);
+        assert_eq!(out, img);
+        assert!((fill_scale(3.0, 2.0, 0.0) - 1.0).abs() < 1e-6);
+        assert!(fill_scale(3.0, 2.0, 5.0) > 1.0);
+        let crop = Edit { crop: Some([0.25, 0.25, 0.5, 0.5]), ..Default::default() };
+        assert_eq!(geometry(&img, &crop).dimensions(), (15, 10));
+        let bright = Edit { exposure: 1.0, ..Default::default() };
+        let mut b = img.clone();
+        tone(&mut b, &bright);
+        assert!(b.get_pixel(5, 5)[0] >= img.get_pixel(5, 5)[0]);
+    }
+}

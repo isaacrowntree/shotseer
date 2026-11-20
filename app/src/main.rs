@@ -1198,6 +1198,77 @@ fn spawn_indexer(app: AppHandle) {
     });
 }
 
+// ---------- develop ----------
+
+static DEV_CACHE: std::sync::Mutex<Option<(String, image::RgbImage)>> = std::sync::Mutex::new(None);
+
+/// Render an edit for the live preview (decoded once per photo, ~1600 px), as a data URL.
+#[tauri::command]
+async fn develop_preview(path: String, edit: siftshot::develop::Edit, max: u32) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let src = {
+            let mut c = DEV_CACHE.lock().unwrap();
+            match c.as_ref() {
+                Some((p, img)) if *p == path => img.clone(),
+                _ => {
+                    let img = siftshot::preview::decode(Path::new(&path), max.clamp(400, 2400)).ok_or("Couldn't read this photo")?;
+                    *c = Some((path.clone(), img.clone()));
+                    img
+                }
+            }
+        };
+        let mut out = siftshot::develop::geometry(&src, &edit);
+        siftshot::develop::tone(&mut out, &edit);
+        let mut buf = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 88).encode_image(&out).map_err(err)?;
+        use base64::Engine as _;
+        Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf)))
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+fn get_edit(path: String) -> siftshot::develop::Edit {
+    siftshot::develop::edit_for(Path::new(&path))
+}
+
+#[tauri::command]
+fn save_edit(path: String, edit: siftshot::develop::Edit) -> Res<()> {
+    siftshot::develop::save_edit(Path::new(&path), &edit).map_err(err)
+}
+
+#[tauri::command]
+async fn auto_straighten(path: String) -> Option<f32> {
+    tauri::async_runtime::spawn_blocking(move || siftshot::develop::auto_straighten(Path::new(&path))).await.ok().flatten()
+}
+
+/// Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/.
+#[tauri::command]
+async fn export_photos(app: AppHandle, paths: Vec<String>, quality: u8) -> Res<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = Settings::load();
+        let mut out = vec![];
+        for (i, p) in paths.iter().enumerate() {
+            let p = PathBuf::from(p);
+            let root = siftshot::library::root_of(&p).ok_or("This photo isn't in a siftshot library")?;
+            let exports_root = s.exports.clone().unwrap_or_else(|| root.parent().unwrap_or(&root).join("Exports"));
+            let day = p.parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+            let year = day.get(..4).filter(|y| y.chars().all(|c| c.is_ascii_digit())).unwrap_or("Undated").to_string();
+            let dest = exports_root.join(&year).join(&day);
+            let edit = siftshot::develop::edit_for(&p);
+            let written = siftshot::develop::export(&p, &edit, &dest, quality, None).map_err(err)?;
+            let taken = siftshot::media::read_meta(&p).and_then(|m| m.taken);
+            let _ = siftshot::picks::append_record(&root, &written, &p, &format!("{year}/{day}"), taken);
+            let _ = app.emit("export-progress", (i + 1, paths.len()));
+            out.push(written.display().to_string());
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(err)?
+}
+
 #[tauri::command]
 fn set_flag(path: String, flag: Option<String>) -> Res<()> {
     siftshot::library::set_flag(Path::new(&path), flag.as_deref()).map_err(err)
@@ -1293,6 +1364,11 @@ fn main() {
             ai_status,
             shot_tags,
             search_tag,
+            develop_preview,
+            get_edit,
+            save_edit,
+            auto_straighten,
+            export_photos,
         ])
         .setup(move |app| {
             // Windows 11: our own title bar with native-style caption buttons (Snap Layouts) over Mica.

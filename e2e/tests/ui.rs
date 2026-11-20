@@ -82,6 +82,24 @@ async fn shot(c: &Client, dir: &Path, name: &str) {
     std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
 }
 
+fn walk_files(root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() { out.extend(walk_files(&p)) } else { out.push(p) }
+        }
+    }
+    out
+}
+
+/// Read a file's metadata with the siftshot CLI built for this host.
+fn siftshot_meta(p: &Path) -> String {
+    let exe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/release/siftshot");
+    let o = Command::new(exe).arg("info").arg(p).output().expect("siftshot info");
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
 fn count_files(root: &Path) -> usize {
     fn walk(p: &Path, n: &mut usize) {
         if let Ok(rd) = std::fs::read_dir(p) {
@@ -280,6 +298,32 @@ async fn first_run_import_and_browse() {
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F6'})); return 1").await;
     tokio::time::sleep(Duration::from_millis(800)).await;
     shot(&c, &shots, "07a-loupe-filmstrip").await;
+    // Develop: D opens the panel; exposure re-renders the preview; Export writes a JPEG with camera metadata.
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'd'})); return 1").await;
+    wait_js(&c, "!!document.querySelector('.develop')", 10, |v| v == &json!(true)).await;
+    js(&c, "const r = [...document.querySelectorAll('.develop .slider input')].find(i => i.closest('label').textContent.includes('Exposure')); r.value = '0.7'; r.dispatchEvent(new Event('input', {bubbles: true})); return 1").await;
+    wait_js(&c, "document.querySelector('#viewer-img').src.startsWith('data:image/jpeg')", 20, |v| v == &json!(true)).await;
+    shot(&c, &shots, "07c-develop").await;
+    click(&c, ".develop footer .btn.primary").await;
+    let exported = wait_js(&c, "document.querySelector('#toast')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Exported"))).await;
+    println!("develop: {exported}");
+    let ex_dir = run.join("Exports");
+    let jpgs: Vec<PathBuf> = walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect();
+    assert!(!jpgs.is_empty(), "an export was written under {}", ex_dir.display());
+    let meta = siftshot_meta(&jpgs[0]);
+    assert!(meta.contains("taken: Some("), "export carries the shot time: {meta}");
+    // Crop: R opens the frame; 1:1 then Done gives a square preview.
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'r'})); return 1").await;
+    wait_js(&c, "!!document.querySelector('.overlay .frame')", 10, |v| v == &json!(true)).await;
+    js(&c, "[...document.querySelectorAll('.develop .aspects button')].find(b => b.textContent === '1:1').click(); return 1").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    shot(&c, &shots, "07d-crop").await;
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'r'})); return 1").await;
+    let square = wait_js(&c, "(() => { const i = document.querySelector('#viewer-img'); return !document.querySelector('.overlay') && i.src.startsWith('data:') && i.naturalWidth > 0 ? Math.abs(i.naturalWidth - i.naturalHeight) : -1; })()", 20, |v| v.as_i64().is_some_and(|d| (0..=2).contains(&d))).await;
+    println!("crop square diff: {square}");
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'd'})); return 1").await;
+    wait_js(&c, "!document.querySelector('.develop')", 5, |v| v == &json!(true)).await;
+
     // 100% zoom on the in-camera preview, then Esc back to fit.
     click(&c, "#viewer-img").await;
     wait_js(&c, "document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 3000).await;

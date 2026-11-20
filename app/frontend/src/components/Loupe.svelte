@@ -3,8 +3,10 @@
   import { app } from "../lib/state.svelte";
   import { api, thumbUrl } from "../lib/api";
   import { fmtBytes, fmtN, store } from "../lib/format";
-  import type { Meta, TagScore } from "../lib/types";
+  import { NO_EDIT, type Edit, type Meta, type TagScore } from "../lib/types";
   import Icon from "./Icon.svelte";
+  import DevelopPanel from "./DevelopPanel.svelte";
+  import CropOverlay from "./CropOverlay.svelte";
 
   const v = $derived(app.viewer!);
   const shot = $derived(v.list[v.index]);
@@ -14,6 +16,93 @@
   let meta = $state<Meta | null>(null);
   let tags = $state<TagScore[]>([]);
   let stage: HTMLDivElement, img: HTMLImageElement, strip: HTMLDivElement | undefined = $state();
+
+  // ---- Develop ----
+  let developing = $state(store.get("developing", false));
+  let edit = $state<Edit>({ ...NO_EDIT });
+  let cropping = $state(false);
+  let aspect = $state("free");
+  let exporting = $state(false);
+  let devSrc = $state<string | null>(null);
+  let box = $state<{ left: number; top: number; width: number; height: number } | null>(null);
+  let crop = $state<[number, number, number, number]>([0, 0, 1, 1]);
+  let renderTimer: ReturnType<typeof setTimeout> | undefined, saveTimer: ReturnType<typeof setTimeout> | undefined, renderSeq = 0;
+  const editable = $derived(shot.kind !== "video");
+  $effect(() => {
+    const s = shot;
+    if (!developing || !editable) { devSrc = null; return; }
+    cropping = false;
+    api.getEdit(s.view).then((e) => { if (shot === s) { edit = { ...NO_EDIT, ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); } });
+  });
+  function queueRender() {
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(async () => {
+      const s = shot, seq = ++renderSeq;
+      const e = cropping ? { ...$state.snapshot(edit), crop: null } : ($state.snapshot(edit) as Edit);
+      try { const url = await api.developPreview(s.view, e, 1600); if (seq === renderSeq && shot === s) devSrc = url; } catch (err) { app.showToast(String(err), true); }
+    }, 50);
+  }
+  function changed(e: Edit) {
+    edit = e;
+    queueRender();
+    clearTimeout(saveTimer);
+    const s = shot;
+    saveTimer = setTimeout(() => api.saveEdit(s.view, $state.snapshot(edit) as Edit).catch(() => {}), 400);
+  }
+  export function toggleDevelop() {
+    if (!editable) return;
+    developing = !developing; store.set("developing", developing);
+    if (!developing) { cropping = false; devSrc = null; }
+  }
+  export function toggleCrop() {
+    if (!developing) toggleDevelop();
+    if (cropping) { changed({ ...edit, crop: crop[2] > 0.999 && crop[3] > 0.999 ? null : crop }); cropping = false; }
+    else { crop = edit.crop ?? [0, 0, 1, 1]; cropping = true; }
+    queueRender();
+  }
+  export function leaveTools() {
+    if (cropping) { toggleCrop(); return true; }
+    if (developing) { toggleDevelop(); return true; }
+    return false;
+  }
+  function setAspect(a: string) {
+    aspect = a;
+    if (!cropping) toggleCrop();
+    const r = aspectRatio();
+    if (!r || !img?.naturalWidth) return;
+    const frame = img.naturalWidth / img.naturalHeight;
+    // Largest centred rectangle of that aspect inside the frame.
+    let w = 1, h = frame / r;
+    if (h > 1) { h = 1; w = r / frame; }
+    crop = [(1 - w) / 2, (1 - h) / 2, w, h];
+  }
+  function aspectRatio() {
+    if (aspect === "free") return null;
+    if (aspect === "original") return img?.naturalWidth ? img.naturalWidth / img.naturalHeight : null;
+    return +aspect;
+  }
+  // Where the image is drawn inside its box (object-fit: contain), for the crop overlay.
+  function measure() {
+    if (!img || !stage || !img.naturalWidth) return;
+    const r = img.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    const s2 = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
+    const w = img.naturalWidth * s2, h = img.naturalHeight * s2;
+    box = { left: r.left - sr.left + (r.width - w) / 2, top: r.top - sr.top + (r.height - h) / 2, width: w, height: h };
+  }
+  async function auto() {
+    const a = await api.autoStraighten(shot.view).catch(() => null);
+    if (a == null) { app.showToast("No clear horizon or vertical line to level by. Use the Angle slider."); return; }
+    changed({ ...edit, angle: Math.round(a * 10) / 10 });
+    app.showToast(`Suggested ${a > 0 ? "+" : ""}${a.toFixed(1)}°. Check the horizon; double-click Angle to undo.`);
+  }
+  async function exportThis() {
+    exporting = true;
+    try {
+      const [out] = await api.exportPhotos([shot.view], 92);
+      app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => api.reveal(out)]);
+    } catch (e) { app.showToast(String(e), true); }
+    exporting = false;
+  }
 
   $effect(() => {
     const s = shot;
@@ -62,16 +151,20 @@
   const dimmed = (i: number) => { const s = v.list[i]; return !!s.status && (s.status !== "new" || (app.imp?.sel ? !app.imp.sel.has(s.id) : false)); };
 </script>
 
-<section id="viewer" class="viewer" aria-label="Photo">
+<svelte:window onresize={measure} />
+
+<section id="viewer" class="viewer" class:dev={developing && editable} aria-label="Photo">
   <header class="bar">
     <button class="btn ghost" id="viewer-close" type="button" onclick={() => (app.viewer = null)}><Icon name="back" /> Grid <kbd>G</kbd></button>
     <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}</span>
     <span class="spacer"></span>
+    {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>D</kbd></button>{/if}
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>F6</kbd></button>
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-    <img id="viewer-img" alt={shot.name} {src} bind:this={img} onclick={zoom} />
+    <img id="viewer-img" alt={shot.name} src={developing && devSrc ? devSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} />{/if}
   </div>
   <button class="nav prev" id="viewer-prev" type="button" aria-label="Previous" onclick={() => step(-1)}>‹</button>
   <button class="nav next" id="viewer-next" type="button" aria-label="Next" onclick={() => step(1)}>›</button>
@@ -84,6 +177,10 @@
     {#if shot.kind !== "video"}<span class="hint">Click to zoom 100%</span>{/if}
     <button class="btn" type="button" onclick={() => api.reveal(shot.thumb)}>Show in folder</button>
   </footer>
+  {#if developing && editable}
+    <DevelopPanel {edit} {cropping} {aspect} {exporting} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
+      onauto={auto} onreset={() => { crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); }} onexport={exportThis} />
+  {/if}
   <div class="filmstrip" id="filmstrip" role="listbox" aria-label="Filmstrip" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>
     {#each v.list as s, i (s.id + i)}
@@ -96,6 +193,9 @@
 </section>
 
 <style>
+  .viewer.dev { grid-template-columns: minmax(0, 1fr) 300px; }
+  .viewer.dev > :global(.develop) { grid-column: 2; grid-row: 1 / -1; }
+  .viewer.dev > :not(:global(.develop)) { grid-column: 1; }
   .viewer { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; background: oklch(0.17 0.002 260); color: oklch(0.94 0 0); }
   .bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .bar .name { font: 600 var(--step-1) var(--font-display); white-space: pre; }
@@ -104,7 +204,7 @@
   .bar :global(.btn.ghost:hover) { background: oklch(1 0 0 / 0.07); color: oklch(0.96 0 0); }
   .bar :global(.btn[aria-pressed="false"]) { opacity: 0.6; }
   .bar kbd { color: oklch(0.65 0 0); border-color: oklch(1 0 0 / 0.15); }
-  .viewer-stage { position: relative; min-height: 0; }
+  .viewer-stage { position: relative; min-height: 0; overflow: hidden; }
   .viewer-stage img { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; cursor: zoom-in; }
   .viewer-stage.zoomed { overflow: auto; }
   .viewer-stage.zoomed img { position: static; width: auto; height: auto; max-width: none; max-height: none; cursor: zoom-out; }
@@ -127,4 +227,5 @@
   .film[aria-selected="true"] { opacity: 1; outline-color: var(--accent); }
   .film.dim { filter: grayscale(0.6) brightness(0.7); }
   .film img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .viewer.dev .next { right: 312px; }
 </style>
