@@ -318,6 +318,10 @@ async fn first_run_import_and_browse() {
     js(&c, "[...document.querySelectorAll('.develop .aspects button')].find(b => b.textContent === '1:1').click(); return 1").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     shot(&c, &shots, "07d-crop").await;
+    // Straighten tool: Ctrl+drag along a line that runs 3° downhill to the right → Angle −3.0°.
+    js(&c, "const o = document.querySelector('.overlay'), r = o.getBoundingClientRect(); const x0 = r.left + 40, y0 = r.top + r.height / 2, x1 = x0 + 300, y1 = y0 + 300 * Math.tan(3 * Math.PI / 180); const ev = (t, x, y) => o.dispatchEvent(new PointerEvent(t, {clientX: x, clientY: y, ctrlKey: true, bubbles: true, pointerId: 1})); ev('pointerdown', x0, y0); ev('pointermove', x1, y1); ev('pointerup', x1, y1); return 1").await;
+    let ang = wait_js(&c, "[...document.querySelectorAll('.develop .slider')].find(l => l.textContent.includes('Angle')).querySelector('output').textContent", 5, |v| v.as_str() == Some("-3.0°")).await;
+    println!("straighten tool: {ang}");
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'r'})); return 1").await;
     let square = wait_js(&c, "(() => { const i = document.querySelector('#viewer-img'); return !document.querySelector('.overlay') && i.src.startsWith('data:') && i.naturalWidth > 0 ? Math.abs(i.naturalWidth - i.naturalHeight) : -1; })()", 20, |v| v.as_i64().is_some_and(|d| (0..=2).contains(&d))).await;
     println!("crop square diff: {square}");

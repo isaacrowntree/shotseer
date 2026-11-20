@@ -21,6 +21,7 @@
   let developing = $state(store.get("developing", false));
   let edit = $state<Edit>({ ...NO_EDIT });
   let cropping = $state(false);
+  let ruler = $state(false);
   let aspect = $state("free");
   let exporting = $state(false);
   let devSrc = $state<string | null>(null);
@@ -56,7 +57,7 @@
   }
   export function toggleCrop() {
     if (!developing) toggleDevelop();
-    if (cropping) { changed({ ...edit, crop: crop[2] > 0.999 && crop[3] > 0.999 ? null : crop }); cropping = false; }
+    if (cropping) { changed({ ...edit, crop: crop[2] > 0.999 && crop[3] > 0.999 ? null : crop }); cropping = false; ruler = false; }
     else { crop = edit.crop ?? [0, 0, 1, 1]; cropping = true; }
     queueRender();
   }
@@ -89,11 +90,14 @@
     const w = img.naturalWidth * s2, h = img.naturalHeight * s2;
     box = { left: r.left - sr.left + (r.width - w) / 2, top: r.top - sr.top + (r.height - h) / 2, width: w, height: h };
   }
-  async function auto() {
-    const a = await api.autoStraighten(shot.view).catch(() => null);
-    if (a == null) { app.showToast("No clear horizon or vertical line to level by. Use the Angle slider."); return; }
-    changed({ ...edit, angle: Math.round(a * 10) / 10 });
-    app.showToast(`Suggested ${a > 0 ? "+" : ""}${a.toFixed(1)}°. Check the horizon; double-click Angle to undo.`);
+  function toggleRuler() {
+    ruler = !ruler;
+    if (ruler && !cropping) toggleCrop();
+  }
+  function level(delta: number) {
+    const a = Math.max(-15, Math.min(15, Math.round((edit.angle + delta) * 10) / 10));
+    changed({ ...edit, angle: a });
+    ruler = false;
   }
   async function exportThis() {
     exporting = true;
@@ -164,7 +168,7 @@
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <img id="viewer-img" alt={shot.name} src={developing && devSrc ? devSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
-    {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} />{/if}
+    {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
   </div>
   <button class="nav prev" id="viewer-prev" type="button" aria-label="Previous" onclick={() => step(-1)}>‹</button>
   <button class="nav next" id="viewer-next" type="button" aria-label="Next" onclick={() => step(1)}>›</button>
@@ -179,7 +183,7 @@
   </footer>
   {#if developing && editable}
     <DevelopPanel {edit} {cropping} {aspect} {exporting} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
-      onauto={auto} onreset={() => { crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); }} onexport={exportThis} />
+      {ruler} onruler={toggleRuler} onreset={() => { crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); }} onexport={exportThis} />
   {/if}
   <div class="filmstrip" id="filmstrip" role="listbox" aria-label="Filmstrip" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>

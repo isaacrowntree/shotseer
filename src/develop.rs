@@ -209,7 +209,9 @@ pub fn auto_straighten(path: &Path) -> Option<f32> {
     if angle.abs() < 0.2 || angle.abs() > 3.0 {
         return None; // already level, or a "tilt" that's really perspective
     }
-    Some(angle)
+    // `angle` is the line's tilt; the Edit angle that levels it is the opposite (see the
+    // convention test below). Lightroom's CropAngle is the tilt too: Edit angle = -CropAngle.
+    Some(-angle)
 }
 
 // ---------- storage ----------
@@ -301,6 +303,28 @@ pub fn export(path: &Path, e: &Edit, dest_dir: &Path, quality: u8, max_px: Optio
 
 #[cfg(test)]
 mod tests {
+    /// The direction convention everything else relies on (Straighten tool, Lightroom import):
+    /// a line that runs down to the right at t degrees on screen is levelled by angle = -t.
+    #[test]
+    fn positive_angle_rotates_clockwise_and_levels_upward_lines() {
+        let (w, h) = (400u32, 300u32);
+        let t = 5f32;
+        let mut img = RgbImage::from_pixel(w, h, image::Rgb([0, 0, 0]));
+        for x in 0..w {
+            let y = (h as f32 / 2.0 + (x as f32 - w as f32 / 2.0) * t.to_radians().tan()).round() as i32;
+            for dy in -1..=1 {
+                if let Some(p) = img.get_pixel_mut_checked(x, (y + dy) as u32) { *p = image::Rgb([255, 255, 255]); }
+            }
+        }
+        let row_of = |im: &RgbImage, x: u32| (0..im.height()).max_by_key(|&y| im.get_pixel(x, y)[0]).unwrap() as i32;
+        let tilt = |a: f32| {
+            let o = geometry(&img, &Edit { angle: a, ..Default::default() });
+            (row_of(&o, o.width() * 3 / 4) - row_of(&o, o.width() / 4)).abs()
+        };
+        assert!(tilt(-t) <= 1, "angle -t levels it (left {}, right {})", tilt(-t), tilt(t));
+        assert!(tilt(t) > 10);
+    }
+
     use super::*;
     #[test]
     fn identity_is_untouched_and_fill_scale_is_sane() {
