@@ -80,6 +80,13 @@ enum Cmd {
         #[arg(long, short = 'y')]
         yes: bool,
     },
+    /// Find stacks (bursts, brackets), blurry frames and misfires in a folder; suggest picks.
+    Cull {
+        dir: PathBuf,
+        /// Print the full report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Wait for a Sony card in the terminal and offer to import it (what the tray does).
     Watch,
     /// Show the saved presets and where they live.
@@ -182,6 +189,7 @@ fn main() {
         Some(Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes }) => {
             run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
+        Some(Cmd::Cull { dir, json }) => run_cull(&dir, json),
         Some(Cmd::Import { source, o, dry_run, yes }) => run_import(source, o, dry_run, yes, Mode::Copy, true),
         Some(Cmd::Organize { source, recursive, o, dry_run, yes }) => run_import(Some(source), o, dry_run, yes, Mode::Move, recursive),
     };
@@ -433,6 +441,56 @@ fn run_merge(
     }
     if !out.errors.is_empty() {
         bail!("{} files failed; they were left where they were", out.errors.len());
+    }
+    Ok(())
+}
+
+fn run_cull(dir: &std::path::Path, json: bool) -> Result<()> {
+    use siftshot::cull;
+    let items = card::scan_with(dir, false);
+    let mut groups: std::collections::BTreeMap<String, Vec<&siftshot::media::Item>> = Default::default();
+    for i in items.iter().filter(|i| !i.kind.is_video()) {
+        groups.entry(i.group.clone()).or_default().push(i);
+    }
+    let mut shots: Vec<(String, PathBuf)> = groups
+        .iter()
+        .filter_map(|(_, f)| cull::primary(f).map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), p)))
+        .collect();
+    shots.sort_by_key(|(_, p)| siftshot::media::Item::from_path(p).map(|i| i.taken));
+    let started = std::time::Instant::now();
+    let mut cache = cull::Cache::load();
+    let paths: Vec<PathBuf> = shots.iter().map(|(_, p)| p.clone()).collect();
+    let signals = cull::measure_all(&paths, &mut cache);
+    cache.save();
+    let report = cull::analyse(&signals, &cull::Options::default());
+    if json {
+        let out: Vec<_> = shots
+            .iter()
+            .zip(&signals)
+            .zip(&report.verdicts)
+            .map(|(((name, path), s), v)| serde_json::json!({"name": name, "path": path, "signals": s, "verdict": v}))
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({"shots": out, "stacks": report.stacks}))?);
+        return Ok(());
+    }
+    let v = &report.verdicts;
+    println!(
+        "{} shots in {:.1}s: {} stacks ({} bursts, {} brackets), {} picks, {} blurry, {} misfires",
+        shots.len(),
+        started.elapsed().as_secs_f32(),
+        report.stacks.len(),
+        report.stacks.iter().filter(|s| s.kind == cull::StackKind::Burst).count(),
+        report.stacks.iter().filter(|s| s.kind == cull::StackKind::Bracket).count(),
+        v.iter().filter(|x| x.pick).count(),
+        v.iter().filter(|x| x.blurry).count(),
+        v.iter().filter(|x| x.misfire).count()
+    );
+    for st in &report.stacks {
+        let names: Vec<String> = st.members.iter().map(|&i| if i == st.best { format!("[{}]", shots[i].0) } else { shots[i].0.clone() }).collect();
+        println!("  {:?} x{}: {}", st.kind, st.members.len(), names.join(" "));
+    }
+    for (i, x) in v.iter().enumerate().filter(|(_, x)| x.blurry || x.misfire) {
+        println!("  {} {}: {}", if x.misfire { "MISFIRE" } else { "blurry " }, shots[i].0, x.reasons.join("; "));
     }
     Ok(())
 }

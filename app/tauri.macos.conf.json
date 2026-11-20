@@ -1,0 +1,39 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Siftshot",
+        "width": 1380,
+        "height": 880,
+        "minWidth": 960,
+        "minHeight": 600,
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "windowEffects": {
+          "effects": [
+            "sidebar"
+          ]
+        }
+      }
+    ]
+  },
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "arw",
+          "dng",
+          "cr3",
+          "nef",
+          "raf",
+          "hif"
+        ],
+        "name": "Camera RAW",
+        "role": "Viewer",
+        "description": "Camera RAW photo"
+      }
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+<script lang="ts" module>
+  // Platform icon families: Fluent UI System Icons on Windows (Microsoft's own, MIT),
+  // Lucide on macOS and Linux (ISC; close to SF Symbols / Adwaita symbolic outlines).
+  import { platform } from "../lib/format";
+  import fPhotos from "@fluentui/svg-icons/icons/image_multiple_20_regular.svg?raw";
+  import fVideos from "@fluentui/svg-icons/icons/video_clip_20_regular.svg?raw";
+  import fCard from "@fluentui/svg-icons/icons/camera_20_regular.svg?raw";
+  import fTidy from "@fluentui/svg-icons/icons/broom_20_regular.svg?raw";
+  import fSettings from "@fluentui/svg-icons/icons/settings_20_regular.svg?raw";
+  import fBack from "@fluentui/svg-icons/icons/arrow_left_20_regular.svg?raw";
+  import fClose from "@fluentui/svg-icons/icons/dismiss_20_regular.svg?raw";
+  import fFilm from "@fluentui/svg-icons/icons/filmstrip_20_regular.svg?raw";
+  import fFolder from "@fluentui/svg-icons/icons/folder_20_regular.svg?raw";
+  import fCalendar from "@fluentui/svg-icons/icons/calendar_20_regular.svg?raw";
+  import lPhotos from "lucide-static/icons/images.svg?raw";
+  import lVideos from "lucide-static/icons/clapperboard.svg?raw";
+  import lCard from "lucide-static/icons/camera.svg?raw";
+  import lTidy from "lucide-static/icons/brush-cleaning.svg?raw";
+  import lSettings from "lucide-static/icons/settings.svg?raw";
+  import lBack from "lucide-static/icons/arrow-left.svg?raw";
+  import lClose from "lucide-static/icons/x.svg?raw";
+  import lFilm from "lucide-static/icons/film.svg?raw";
+  import lFolder from "lucide-static/icons/folder.svg?raw";
+  import lCalendar from "lucide-static/icons/calendar.svg?raw";
+
+  const SETS = {
+    photos: [fPhotos, lPhotos], videos: [fVideos, lVideos], card: [fCard, lCard], tidy: [fTidy, lTidy],
+    settings: [fSettings, lSettings], back: [fBack, lBack], close: [fClose, lClose], film: [fFilm, lFilm],
+    folder: [fFolder, lFolder], calendar: [fCalendar, lCalendar],
+  } as const;
+  export type IconName = keyof typeof SETS;
+  const pick = platform === "windows" ? 0 : 1;
+</script>
+
+<script lang="ts">
+  let { name, size = 16 }: { name: IconName; size?: number } = $props();
+</script>
+
+<span class="icon" class:lucide={pick === 1} style:--s={`${size}px`} aria-hidden="true">{@html SETS[name][pick]}</span>
+
+<style>
+  .icon { display: inline-grid; place-items: center; width: var(--s); height: var(--s); flex: none; color: inherit; }
+  .icon :global(svg) { width: 100%; height: 100%; fill: currentColor; }
+  .icon.lucide :global(svg) { fill: none; stroke: currentColor; stroke-width: 1.75; }
+</style>

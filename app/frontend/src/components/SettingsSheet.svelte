@@ -1,0 +1,73 @@
+<script lang="ts">
+  import { app } from "../lib/state.svelte";
+  import { clone, platform } from "../lib/format";
+  import StreamPreset from "./StreamPreset.svelte";
+  import type { Settings } from "../lib/types";
+
+  const first = $derived(app.settingsOpen === "first");
+  let work = $state<Settings>(clone(app.settingsOpen === "first" ? app.info!.defaults : app.settings!));
+  let autostart = $state(app.info!.autostart);
+  let dlg: HTMLDialogElement;
+  $effect(() => { dlg.showModal(); });
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    const v = (e.submitter as HTMLButtonElement | null)?.value;
+    if (v === "save") {
+      try { await app.saveSettings($state.snapshot(work) as Settings, autostart); } catch (err) { app.showToast(String(err), true); return; }
+    }
+    dlg.close();
+    app.settingsOpen = false;
+  }
+</script>
+
+<dialog id="settings" class="sheet" bind:this={dlg} oncancel={(e) => { if (first) e.preventDefault(); else app.settingsOpen = false; }}>
+  <form method="dialog" onsubmit={save}>
+    <header>
+      <h1>{first ? "Set up Siftshot" : "Settings"}</h1>
+      <p>{first ? "Siftshot waits in the tray for a Sony card and files every shot by the day it was taken. These defaults are filled in. Change anything you like; you can also adjust them on each import." : "Your default preset. Each import starts from these, and you can change them there too."}</p>
+    </header>
+    <div class="body">
+      <div class="cols">
+        <StreamPreset stream="photos" preset={work.photos} changed={() => {}} idPrefix="set" />
+        <StreamPreset stream="videos" preset={work.videos} changed={() => {}} idPrefix="set" />
+      </div>
+      <section class="general">
+        <h2>General</h2>
+        <div class="row"><label for="set-hour">A shooting day starts at</label>
+          <select id="set-hour" bind:value={work.day_starts_at_hour}>
+            {#each Array.from({ length: 9 }, (_, i) => i) as i (i)}<option value={i}>{i === 0 ? "Midnight" : `${i}:00 am`}</option>{/each}
+          </select>
+          <span class="hint">Shots before this time go in the previous day's folder, so a late night stays together.</span></div>
+        <label class="check"><input type="checkbox" id="set-confirm" bind:checked={work.confirm} />Ask before importing</label>
+        <label class="check"><input type="checkbox" id="set-verify" bind:checked={work.verify} />Verify every copy (re-read and compare checksums)</label>
+        <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>
+        <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
+        <span class="hint mono">{app.info?.settings_path}</span>
+      </section>
+    </div>
+    <footer>
+      {#if !first}<button class="btn" value="cancel" type="submit">Cancel</button>{/if}
+      <button class="btn primary" value="save" type="submit">{first ? "Start using Siftshot" : "Save"}</button>
+    </footer>
+  </form>
+</dialog>
+
+<style>
+  .sheet { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
+  .sheet[open] { animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+  form { display: grid; max-height: calc(100vh - 48px); grid-template-rows: auto 1fr auto; }
+  header { padding: 20px 24px 6px; }
+  h1 { margin: 0 0 4px; font: 600 var(--step-3)/1.2 var(--font-display); }
+  header p { margin: 0; color: var(--muted); max-width: 60ch; }
+  .body { overflow: auto; padding: 14px 24px; display: grid; gap: 18px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .cols :global(.group) { border-bottom: 0; padding-bottom: 0; }
+  .general { display: grid; gap: 10px; }
+  h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
+  .row { display: grid; gap: 5px; }
+  .row label { color: var(--muted); font-size: var(--step--1); }
+  footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
+  @media (max-width: 720px) { .cols { grid-template-columns: 1fr; } }
+</style>

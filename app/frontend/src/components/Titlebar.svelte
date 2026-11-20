@@ -1,0 +1,98 @@
+<script lang="ts">
+  // Windows 11-style title bar: app identity + menus, drag region, native-looking caption buttons
+  // (injected by tauri-plugin-decorum into [data-tauri-decorum-tb], with Snap Layouts).
+  // macOS keeps its traffic lights inset into this bar; Linux keeps its native frame (no bar here).
+  import { platform } from "../lib/format";
+  import { app } from "../lib/state.svelte";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+
+  let open = $state<string | null>(null);
+  type Item = { label: string; keys?: string; run: () => void; disabled?: boolean } | "sep";
+  const menus: Record<string, () => Item[]> = {
+    File: () => [
+      { label: "Import from card", run: () => app.cards[0] && app.openImport(app.cards[0]), disabled: !app.cards.length },
+      { label: "Old imports…", run: () => app.old?.dumps.length && app.showTidy(), disabled: !app.old?.dumps.length },
+      "sep",
+      { label: "Settings…", keys: "Ctrl+,", run: () => (app.settingsOpen = "normal") },
+      "sep",
+      { label: "Close window", keys: "Alt+F4", run: () => getCurrentWindow().close() },
+    ],
+    View: () => [
+      { label: "Photos", run: () => app.showLibrary("photos") },
+      { label: "Videos", run: () => app.showLibrary("videos") },
+      "sep",
+      { label: "Grid", keys: "G", run: () => (app.viewer = null) },
+      { label: "Bigger thumbnails", keys: "Ctrl++", run: () => app.setTile(app.tile + 24) },
+      { label: "Smaller thumbnails", keys: "Ctrl+−", run: () => app.setTile(app.tile - 24) },
+    ],
+    Help: () => [
+      { label: "Keyboard: ← → move · Space view · X untick · F6 filmstrip", run: () => {}, disabled: true },
+      { label: `Siftshot ${app.info?.version ?? ""}`, run: () => {}, disabled: true },
+    ],
+  };
+  function run(i: Item) {
+    open = null;
+    if (i !== "sep" && !i.disabled) i.run();
+  }
+</script>
+
+<svelte:window onclick={(e) => { if (!(e.target as HTMLElement).closest(".menus")) open = null; }} onkeydown={(e) => e.key === "Escape" && (open = null)} />
+
+{#if platform !== "linux"}
+  <header class="titlebar chrome" class:mac={platform === "mac"} data-tauri-drag-region>
+    {#if platform !== "mac"}
+      <img src="/logo.svg" alt="" width="16" height="16" data-tauri-drag-region />
+      <span class="name" data-tauri-drag-region>Siftshot</span>
+    {/if}
+    <nav class="menus" aria-label="Menu">
+      {#each Object.keys(menus) as m (m)}
+        <div class="menu">
+          <button type="button" class:on={open === m} aria-haspopup="menu" aria-expanded={open === m}
+            onclick={() => (open = open === m ? null : m)} onmouseenter={() => open && (open = m)}>{m}</button>
+          {#if open === m}
+            <div class="drop" role="menu">
+              {#each menus[m]() as it, k (k)}
+                {#if it === "sep"}<hr />{:else}
+                  <button type="button" role="menuitem" disabled={it.disabled} onclick={() => run(it)}>
+                    <span>{it.label}</span>{#if it.keys}<kbd>{it.keys}</kbd>{/if}
+                  </button>
+                {/if}
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </nav>
+    <div class="drag" data-tauri-drag-region></div>
+    <div class="controls" data-tauri-decorum-tb></div>
+  </header>
+{/if}
+
+<style>
+  .titlebar {
+    grid-column: 1 / -1; height: 40px; display: flex; align-items: center; gap: 10px;
+    padding-left: 14px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  .titlebar.mac { padding-left: 84px; } /* room for the traffic lights */
+  .name { font: 600 var(--step--1) var(--font-ui); color: var(--muted); margin-right: 6px; }
+  .menus { display: flex; gap: 2px; }
+  .menu { position: relative; }
+  .menu > button {
+    border: 0; background: none; padding: 5px 10px; border-radius: 5px; cursor: default; font-size: var(--step--1); color: var(--fg);
+  }
+  .menu > button:hover, .menu > button.on { background: var(--raised); }
+  .drop {
+    position: absolute; top: calc(100% + 4px); left: 0; z-index: 100; min-width: 240px; padding: 4px;
+    background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 32px oklch(0 0 0 / 0.35);
+    display: grid;
+  }
+  .drop button {
+    display: flex; justify-content: space-between; gap: 18px; align-items: center; padding: 6px 10px;
+    border: 0; background: none; border-radius: 5px; text-align: left; cursor: default; font-size: var(--step--1);
+  }
+  .drop button:hover:not(:disabled) { background: var(--accent-soft); }
+  .drop button:disabled { color: var(--faint); }
+  .drop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+  .drag { flex: 1; align-self: stretch; }
+  .controls { display: flex; align-self: stretch; }
+</style>

@@ -1,0 +1,73 @@
+<script lang="ts">
+  import { app } from "../lib/state.svelte";
+  import { fmtN } from "../lib/format";
+  import Panel from "./Panel.svelte";
+  import NavItem from "./NavItem.svelte";
+  import DateTree from "./DateTree.svelte";
+  import Icon from "./Icon.svelte";
+  import type { Stream } from "../lib/types";
+
+  const v = $derived(app.view);
+  // The date tree hangs under the library you're browsing.
+  const treeStream = $derived<Stream>(v.kind === "library" ? v.stream : "photos");
+  const total = (s: Stream) => app.lib[s].reduce((a, d) => a + d.shots, 0);
+</script>
+
+<aside class="sidebar chrome" aria-label="Sources">
+  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22" /><span>Siftshot</span></div>
+  <nav>
+    <Panel id="devices" title="Devices">
+      <ul id="cards" class="nav-list">
+        {#each app.cards as c (c.root)}
+          {@const n = app.imp && app.imp.card.root === c.root && app.imp.preview ? app.imp.preview.new_shots : 0}
+          <li>
+            <NavItem icon="card" current={v.kind === "import" && v.root === c.root} onclick={() => app.openImport(c)} attrs={{ "data-card": c.root }}>
+              {c.label}
+            </NavItem>
+            {#if n}<span class="pill num">{fmtN(n)}</span>{/if}
+          </li>
+        {:else}
+          <li class="nav-empty">Insert a Sony card to import</li>
+        {/each}
+      </ul>
+    </Panel>
+
+    <Panel id="library" title="Library">
+      <ul id="libraries" class="nav-list">
+        {#each ["photos", "videos"] as const as s (s)}
+          <li>
+            <NavItem icon={s} current={v.kind === "library" && v.stream === s && !v.day && !v.month} onclick={() => app.showLibrary(s)}
+              count={app.lib[s].length ? fmtN(total(s)) : ""} attrs={{ "data-lib": s }}>
+              {s === "photos" ? "Photos" : "Videos"}<span class="sub">{app.settings?.[s]?.dest || "No folder yet"}</span>
+            </NavItem>
+            {#if treeStream === s && app.lib[s].length}<DateTree stream={s} />{/if}
+          </li>
+        {/each}
+      </ul>
+    </Panel>
+
+    <Panel id="tidy" title="Tidy up" hidden={!app.old?.dumps.length} attrs={{ id: "tidy-section" }}>
+      <ul id="tidy" class="nav-list">
+        <li><NavItem icon="tidy" current={v.kind === "tidy"} onclick={() => app.showTidy()} count={fmtN(app.old?.dumps.length ?? 0)}>Old imports</NavItem></li>
+      </ul>
+    </Panel>
+  </nav>
+  <button id="open-settings" class="settings" type="button" onclick={() => (app.settingsOpen = "normal")}>
+    <Icon name="settings" />
+    Settings
+  </button>
+</aside>
+
+<style>
+  .sidebar { display: flex; flex-direction: column; gap: 4px; background: var(--panel); border-right: 1px solid var(--line); padding: 12px 10px 10px; min-height: 0; }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 8px; font: 600 var(--step-1) var(--font-display); }
+  :global(:root.windows) .brand, :global(:root.mac) .brand { display: none; } /* the title bar carries the name */
+  nav { flex: 1; overflow: hidden auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+  .nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .nav-list > li { min-width: 0; position: relative; }
+  .pill { position: absolute; right: 8px; top: 8px; background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; font-size: var(--step--1); pointer-events: none; }
+  .nav-empty { padding: 6px 8px; color: var(--faint); font-size: var(--step--1); }
+  .settings { display: flex; align-items: center; gap: 9px; width: 100%; padding: 11px 8px 7px; margin-top: 6px; border: 0; border-top: 1px solid var(--line); background: none; cursor: default; text-align: left; }
+  .settings:hover { color: var(--fg); background: var(--raised); }
+  .settings :global(.icon) { color: var(--muted); }
+</style>

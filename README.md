@@ -35,7 +35,7 @@ siftshot config                                 # where the presets live
 
 ## Desktop app
 
-`app/` is a Tauri 2 app: a Rust backend over the `siftshot` crate, with a plain HTML/CSS/JS frontend rendered by the system webview (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux).
+`app/` is a Tauri 2 app: a Rust backend over the `siftshot` crate, with a **Svelte 5 + TypeScript** frontend (`app/frontend`, Vite, component-scoped CSS) rendered by the system webview (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux). Windows gets a Windows 11 title bar over Mica with Snap Layouts; macOS keeps its traffic lights inset; Linux keeps its native frame. Icons follow the platform: Fluent UI System Icons on Windows, Lucide elsewhere.
 
 - **First run** opens a preset sheet with defaults already filled in: your Pictures and Videos folders, `{year}/{date}`, RAW + JPEG, and clips + XML.
 - **Card inserted** brings the window up on the import view. Change a destination, switch photos or videos off, or choose RAW only, and the preview updates live. A space meter warns before a drive fills up. Import asks for confirmation, then shows progress you can cancel.
@@ -44,6 +44,7 @@ siftshot config                                 # where the presets live
 - **Closing the window** keeps Siftshot in the tray. "Start with Windows" launches it hidden.
 
 ```sh
+pnpm --dir app/frontend install && pnpm --dir app/frontend build      # the UI → app/dist
 cargo build --release -p siftshot-app --target x86_64-pc-windows-gnu   # Windows, from Linux/WSL
 cargo build --release -p siftshot-app                                  # native (Linux needs webkit2gtk-4.1 + libayatana-appindicator dev packages)
 ```

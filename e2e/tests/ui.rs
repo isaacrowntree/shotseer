@@ -166,7 +166,7 @@ async fn first_run_import_and_browse() {
     );
     shot(&c, &shots, "01-first-run").await;
     click(&c, "#settings button[value=save]").await;
-    wait_js(&c, "!document.querySelector('#settings').open", 5, |v| v == &json!(true)).await;
+    wait_js(&c, "!document.querySelector('#settings')?.open", 5, |v| v == &json!(true)).await;
     let settings_file = run.join("settings.json");
     let t0 = Instant::now();
     while !settings_file.exists() && t0.elapsed() < Duration::from_secs(10) {
@@ -195,10 +195,12 @@ async fn first_run_import_and_browse() {
     c.find(Locator::Css("section.day:nth-of-type(2) .shoot-name")).await.unwrap().send_keys("Fiesta del Sol").await.unwrap();
     let chip = js(&c, "return document.querySelector('section.day:nth-of-type(2) .chip-path').textContent").await;
     assert!(chip.as_str().unwrap().ends_with(&format!("{day} Fiesta del Sol")), "chip previews the folder name: {chip}");
+    js(&c, "document.querySelector('#main').scrollTo(0, 1e9); return 1").await;
     wait_js(&c, "[...document.querySelectorAll('.tile img')].filter(i => i.complete && i.naturalWidth > 0).length", 30, |v| {
         v.as_u64().unwrap_or(0) >= 19
     })
     .await;
+    js(&c, "document.querySelector('#main').scrollTo(0, 0); return 1").await;
     shot(&c, &shots, "02-import").await;
 
     // 3. Confirm, import, and check the files on disk.
@@ -273,9 +275,9 @@ async fn first_run_import_and_browse() {
     wait_js(&c, "document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 3000).await;
     shot(&c, &shots, "07b-viewer-100").await;
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
-    wait_js(&c, "!document.querySelector('.viewer-stage').classList.contains('zoomed') && !document.querySelector('#viewer').hidden", 5, |v| v == &json!(true)).await;
+    wait_js(&c, "!!document.querySelector('#viewer') && !document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, |v| v == &json!(true)).await;
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
-    wait_js(&c, "document.querySelector('#viewer').hidden", 5, |v| v == &json!(true)).await;
+    wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
 
     let refocus = js(&c, "return [...document.querySelectorAll('.tile')].indexOf(document.activeElement)").await;
     assert_eq!(refocus, json!(2), "closing the viewer returns focus to the shot");
@@ -289,9 +291,9 @@ async fn first_run_import_and_browse() {
     let win_file = format!(r"{photos_root}\{year}\{}\{file}", want.file_name().unwrap().to_string_lossy());
     js(&c, &format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(win_file))).await;
     let stem = file.trim_end_matches(".ARW").to_string();
-    wait_js(&c, "!document.querySelector('#viewer').hidden && document.querySelector('#viewer-title').textContent", 20, |v| v.as_str().is_some_and(|s| s.starts_with(&stem))).await;
+    wait_js(&c, "!!document.querySelector('#viewer') && document.querySelector('#viewer-title').textContent", 20, |v| v.as_str().is_some_and(|s| s.starts_with(&stem))).await;
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'g'})); return 1").await;
-    wait_js(&c, "document.querySelector('#viewer').hidden", 5, |v| v == &json!(true)).await;
+    wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
 
     // 6. Light theme renders too.
     js(&c, "document.documentElement.dataset.theme = 'light'; return 1").await;
