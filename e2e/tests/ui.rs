@@ -1,0 +1,217 @@
+//! Drives the real `Siftshot.exe` on Windows through tauri-driver + Edge WebDriver.
+//!
+//! Runs from WSL (mirrored networking) or Windows. Off by default:
+//!     SIFTSHOT_E2E=1 cargo test -p siftshot-e2e -- --nocapture
+//!
+//! Setup it expects (see e2e/README.md):
+//!   <dir>/Siftshot.exe, <dir>/drivers/{tauri-driver,msedgedriver}.exe,
+//!   <dir>/card/ = a small Sony card (the test mounts it as S: with `subst` and removes it after).
+//! Everything it writes goes to <dir>/run/ (settings + libraries) — never your real folders.
+
+use fantoccini::{Client, ClientBuilder, Locator};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+const WIN_DIR: &str = r"C:\Users\isaac\AppData\Local\Temp\siftshot-e2e";
+
+fn win_dir() -> String {
+    std::env::var("SIFTSHOT_E2E_WINDIR").unwrap_or_else(|_| WIN_DIR.to_string())
+}
+/// Same folder as seen from this process (WSL path when running under Linux).
+fn local(p: &str) -> PathBuf {
+    if cfg!(windows) {
+        return PathBuf::from(p);
+    }
+    let out = Command::new("wslpath").arg("-u").arg(p).output().expect("wslpath");
+    PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())
+}
+
+fn subst(args: &[&str]) {
+    let _ = Command::new(if cfg!(windows) { "cmd" } else { "cmd.exe" }).arg("/c").arg("subst").args(args).output();
+}
+
+struct Driver(Child);
+impl Drop for Driver {
+    fn drop(&mut self) {
+        subst(&["S:", "/D"]); // never leave a fake "Sony card" mounted
+
+        let _ = self.0.kill();
+        let _ = Command::new(if cfg!(windows) { "taskkill" } else { "taskkill.exe" })
+            .args(["/F", "/IM", "Siftshot.exe"])
+            .output();
+        let _ = Command::new(if cfg!(windows) { "taskkill" } else { "taskkill.exe" })
+            .args(["/F", "/IM", "msedgedriver.exe"])
+            .output();
+    }
+}
+
+async fn js(c: &Client, script: &str) -> Value {
+    c.execute(script, vec![]).await.unwrap_or(Value::Null)
+}
+
+/// Poll a JS expression until `ok` accepts its value.
+async fn wait_js(c: &Client, expr: &str, secs: u64, ok: impl Fn(&Value) -> bool) -> Value {
+    let start = Instant::now();
+    loop {
+        let v = js(c, &format!("return ({expr});")).await;
+        if ok(&v) {
+            return v;
+        }
+        if start.elapsed() > Duration::from_secs(secs) {
+            let errs = js(c, "return window.__siftshotErrors").await;
+            panic!("timed out waiting for `{expr}` (last: {v}); frontend errors: {errs}");
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+async fn click(c: &Client, css: &str) {
+    c.find(Locator::Css(css)).await.unwrap_or_else(|e| panic!("find {css}: {e}")).click().await.unwrap();
+}
+
+async fn shot(c: &Client, dir: &Path, name: &str) {
+    let png = c.screenshot().await.unwrap();
+    std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
+}
+
+fn count_files(root: &Path) -> usize {
+    fn walk(p: &Path, n: &mut usize) {
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                let path = e.path();
+                if e.file_name() == ".siftshot" {
+                    continue;
+                }
+                if path.is_dir() { walk(&path, n) } else { *n += 1 }
+            }
+        }
+    }
+    let mut n = 0;
+    walk(root, &mut n);
+    n
+}
+
+#[tokio::test]
+async fn first_run_import_and_browse() {
+    if std::env::var("SIFTSHOT_E2E").is_err() {
+        eprintln!("skipped: set SIFTSHOT_E2E=1 to drive the Windows app");
+        return;
+    }
+    let wd = win_dir();
+    let run_w = format!(r"{wd}\run");
+    let run = local(&run_w);
+    let _ = std::fs::remove_dir_all(&run);
+    std::fs::create_dir_all(run.join("shots")).unwrap();
+    let shots = run.join("shots");
+
+    // Fresh, isolated state: no settings file → first-run sheet; only the S: test card is seen.
+    let env = [
+        ("SIFTSHOT_CONFIG", format!(r"{run_w}\settings.json")),
+        ("SIFTSHOT_CARD_ROOTS", r"S:\".to_string()),
+        ("SIFTSHOT_DEFAULT_PHOTOS", format!(r"{run_w}\Photos")),
+        ("SIFTSHOT_DEFAULT_VIDEOS", format!(r"{run_w}\Videos")),
+    ];
+    // Mount the fixture card as S: (removed again when the test ends).
+    subst(&["S:", "/D"]);
+    subst(&["S:", &format!(r"{wd}\card")]);
+    let mut cmd = Command::new(local(&format!(r"{wd}\drivers\tauri-driver.exe")));
+    cmd.args(["--native-driver", &format!(r"{wd}\drivers\msedgedriver.exe")]);
+    let mut wslenv = std::env::var("WSLENV").unwrap_or_default();
+    for (k, v) in &env {
+        cmd.env(k, v);
+        wslenv.push_str(&format!(":{k}"));
+    }
+    cmd.env("WSLENV", wslenv.trim_start_matches(':'));
+    let _driver = Driver(cmd.spawn().expect("start tauri-driver"));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    let mut caps = serde_json::Map::new();
+    caps.insert("tauri:options".into(), json!({ "application": format!(r"{wd}\Siftshot.exe") }));
+    let c = ClientBuilder::rustls().unwrap().capabilities(caps).connect("http://127.0.0.1:4444").await.expect("connect to tauri-driver");
+
+    // 1. First run: the preset sheet opens with sane defaults filled in.
+    wait_js(&c, "document.querySelector('#settings')?.open", 20, |v| v == &json!(true)).await;
+    let title = wait_js(&c, "document.querySelector('#settings h1')?.textContent", 5, Value::is_string).await;
+    assert_eq!(title, json!("Set up Siftshot"));
+    let dests = js(&c, "return [...document.querySelectorAll('#settings .path bdi')].map(e => e.textContent)").await;
+    assert_eq!(dests, json!([format!(r"{run_w}\Photos"), format!(r"{run_w}\Videos")]));
+    shot(&c, &shots, "01-first-run").await;
+    click(&c, "#settings button[value=save]").await;
+    wait_js(&c, "!document.querySelector('#settings').open", 5, |v| v == &json!(true)).await;
+    let settings_file = run.join("settings.json");
+    let t0 = Instant::now();
+    while !settings_file.exists() && t0.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&settings_file).expect("settings saved")).unwrap();
+    assert_eq!(saved["photos"]["dest"], json!(format!(r"{run_w}\Photos")));
+
+    // 2. The test card opens in the import view with everything new.
+    wait_js(&c, "document.querySelector('#main .toolbar h1')?.textContent", 20, |v| v == &json!(r"Sony card S:")).await;
+    let label = wait_js(&c, "document.querySelector('#import-btn')?.textContent", 60, |v| {
+        v.as_str().is_some_and(|s| s.starts_with("Import "))
+    })
+    .await;
+    println!("import button: {label}");
+    let meta = js(&c, "return document.querySelector('#main .toolbar .meta')?.textContent").await;
+    assert_eq!(meta, json!("19 shots · 19 new"), "16 RAW+JPEG pairs + 3 clips");
+    wait_js(&c, "[...document.querySelectorAll('.tile img')].filter(i => i.complete && i.naturalWidth > 0).length", 30, |v| {
+        v.as_u64().unwrap_or(0) >= 19
+    })
+    .await;
+    shot(&c, &shots, "02-import").await;
+
+    // 3. Confirm, import, and check the files on disk.
+    click(&c, "#import-btn").await;
+    wait_js(&c, "document.querySelector('#confirm')?.open", 5, |v| v == &json!(true)).await;
+    shot(&c, &shots, "03-confirm").await;
+    click(&c, "#confirm button[value=go]").await;
+    let done = wait_js(&c, "document.querySelector('#ins-foot .summary .big')?.textContent", 120, Value::is_string).await;
+    shot(&c, &shots, "04-done").await;
+    assert!(done.as_str().unwrap().starts_with("38"), "38 files: 32 photos + 3 clips + 3 XML, got {done}");
+    assert_eq!(count_files(&run.join("Photos")), 32);
+    assert_eq!(count_files(&run.join("Videos")), 6);
+
+    // 4. Idempotent: the same card now has nothing new.
+    wait_js(&c, "document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("19 shots · 0 new")).await;
+
+    // 5. Library: day cards → a day → the viewer with camera details.
+    click(&c, "#libraries li:first-child button").await;
+    wait_js(&c, "document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    wait_js(&c, "[...document.querySelectorAll('.day-card img')].every(i => i.complete)", 30, |v| v == &json!(true)).await;
+    shot(&c, &shots, "05-library").await;
+    click(&c, ".day-card").await;
+    wait_js(&c, "document.querySelectorAll('.tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    shot(&c, &shots, "06-day").await;
+    click(&c, ".tile").await;
+    let exif = wait_js(&c, "document.querySelector('#viewer-exif')?.textContent", 20, |v| {
+        v.as_str().is_some_and(|s| s.contains("ILCE-7M5"))
+    })
+    .await;
+    println!("viewer exif: {exif}");
+    tokio::time::sleep(Duration::from_millis(1500)).await; // full-size preview
+    let covered = js(&c, "const a = document.querySelector('#viewer-img').getBoundingClientRect(), b = document.querySelector('#viewer-info').getBoundingClientRect(); return a.bottom > b.top + 1").await;
+    assert_eq!(covered, json!(false), "viewer image covers the info bar");
+    shot(&c, &shots, "07-viewer").await;
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
+    wait_js(&c, "document.querySelector('#viewer').hidden", 5, |v| v == &json!(true)).await;
+
+    // 6. Light theme renders too.
+    js(&c, "document.documentElement.dataset.theme = 'light'; return 1").await;
+    click(&c, "#cards li:first-child button").await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    shot(&c, &shots, "08-import-light").await;
+
+    // Layout guards: no sideways scrolling in the panes, viewer info bar not covered.
+    let overflow = js(&c, "return ['.sidebar nav', '.inspector .scroll', '.main'].map(s => document.querySelector(s)).filter(Boolean).filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className)").await;
+    assert_eq!(overflow, json!([]), "panes scroll sideways");
+    let toast = js(&c, "return document.querySelector('#toast').textContent").await;
+    assert!(!toast.as_str().unwrap_or("").contains("null"), "toast shows null: {toast}");
+
+    let errs = js(&c, "return window.__siftshotErrors").await;
+    assert_eq!(errs, json!([]), "frontend errors");
+    let _ = c.close().await;
+    println!("screenshots: {}", shots.display());
+}

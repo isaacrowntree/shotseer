@@ -44,7 +44,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// `SIFTSHOT_CONFIG` overrides the location (used by tests and for portable installs).
     pub fn path() -> PathBuf {
+        if let Some(p) = std::env::var_os("SIFTSHOT_CONFIG") {
+            return PathBuf::from(p);
+        }
         dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("settings.json")
     }
 

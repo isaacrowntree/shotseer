@@ -160,7 +160,7 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             // A move within the same drive is a rename and needs no space.
             let same_drive_move = opts.mode == Mode::Move && same_volume(source, &so.dest);
             if !same_drive_move {
-                sum.free_bytes = so.dest.ancestors().find(|p| p.exists()).and_then(|p| fs4::available_space(p).ok());
+                sum.free_bytes = free_space(&so.dest);
             }
         }
     }
@@ -284,6 +284,13 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         let lib = plan.libs.get_mut(&c.stream).unwrap();
         match transfer(&c.item, &c.target, plan.mode).and_then(|_| lib.record(&c.item.ledger_key(), &c.target, c.item.size)) {
             Ok(()) => {
+                if c.item.kind == Kind::Video {
+                    if let Some(th) = crate::preview::sony_clip_thumbnail(&c.item.path) {
+                        let dst = Library::thumb_path(&lib.root, &c.target);
+                        let _ = std::fs::create_dir_all(dst.parent().unwrap());
+                        let _ = std::fs::copy(th, dst);
+                    }
+                }
                 out.copied += 1;
                 out.bytes += c.item.size;
             }
@@ -389,4 +396,9 @@ fn same_volume(a: &Path, b: &Path) -> bool {
     {
         a.components().next() == b.components().next()
     }
+}
+
+/// Free bytes on the drive holding `p` (or its nearest existing ancestor).
+pub fn free_space(p: &Path) -> Option<u64> {
+    p.ancestors().find(|x| x.exists()).and_then(|x| fs4::available_space(x).ok())
 }

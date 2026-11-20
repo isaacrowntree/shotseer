@@ -163,6 +163,13 @@ impl Library {
         Ok(())
     }
 
+    /// Where a library file's thumbnail is kept (used for video clips, whose
+    /// Sony card thumbnail is copied in at import time).
+    pub fn thumb_path(root: &Path, file: &Path) -> PathBuf {
+        let rel = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace(['/', '\\'], "__");
+        root.join(STATE_DIR).join("thumbs").join(format!("{rel}.jpg"))
+    }
+
     pub fn save_hash_cache(&mut self) -> Result<()> {
         if !self.hash_cache_dirty {
             return Ok(());

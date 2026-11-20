@@ -2,11 +2,20 @@
 name = "siftshot"
 version = "0.1.0"
 edition = "2024"
+description = "Idempotent camera-card importer: photos and videos into shot-date folders, never twice"
+license = "MIT"
+keywords = ["photography", "import", "sony", "raw", "dcim"]
+categories = ["multimedia::images", "command-line-utilities"]
+
+[workspace]
+members = ["app", "e2e"]
+# The desktop app needs platform webview libraries; build it explicitly with `-p siftshot-app`.
+default-members = ["."]
 
 [dependencies]
 anyhow = "1.0.104"
 blake3 = "1.8.7"
-chrono = "0.4.45"
+chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.6.9", features = ["derive"] }
 dirs = "7.0.0"
 fs4 = "1.1.0"
@@ -14,14 +23,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 walkdir = "2.5.0"
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-rfd = { version = "0.18.0", features = ["common-controls-v6"] }
-tao = "0.37.3"
-tray-icon = "0.26.1"
-
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Console", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }
-winreg = "0.56.0"
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
-[build-dependencies]
-embed-resource = "3.0.12"
+[dev-dependencies]
+tempfile = "3.27.0"

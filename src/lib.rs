@@ -16,6 +16,7 @@ pub mod config;
 pub mod library;
 pub mod media;
 pub mod plan;
+pub mod preview;
 
 pub use config::Settings;
 pub use plan::{Mode, Plan, PlanOptions, Progress, Stream};

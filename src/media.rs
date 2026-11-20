@@ -60,6 +60,8 @@ pub struct Item {
     pub taken_exact: bool,
     /// Files sharing a group key are one shot (DSC00012.ARW + DSC00012.JPG).
     pub group: String,
+    /// EXIF orientation (1 = upright).
+    pub orientation: u16,
 }
 
 impl Item {
@@ -70,8 +72,13 @@ impl Item {
             return None;
         }
         let mtime = md.modified().ok()?;
+        let meta = match kind {
+            Kind::Raw | Kind::Jpeg => read_meta(path),
+            _ => None,
+        };
+        let orientation = meta.as_ref().map(|m| m.orientation).unwrap_or(1);
         let exif = match kind {
-            Kind::Raw | Kind::Jpeg => shot_time(path),
+            Kind::Raw | Kind::Jpeg => meta.and_then(|m| m.taken),
             Kind::Sidecar => sony_xml_time(path),
             Kind::Video => sidecar_for(path).and_then(|x| sony_xml_time(&x)),
         };
@@ -92,6 +99,7 @@ impl Item {
             taken,
             taken_exact,
             group: format!("{dir}/{stem}"),
+            orientation,
         })
     }
 
@@ -107,19 +115,72 @@ impl Item {
     }
 }
 
+/// Camera metadata shown in the viewer (all optional; RAW and JPEG both carry it).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct Meta {
+    pub taken: Option<NaiveDateTime>,
+    /// EXIF orientation 1..8 (6 = rotate 90° CW, 8 = 90° CCW, 3 = 180°).
+    pub orientation: u16,
+    pub make: Option<String>,
+    pub model: Option<String>,
+    pub lens: Option<String>,
+    pub iso: Option<u32>,
+    /// f-number, e.g. 2.8
+    pub aperture: Option<f64>,
+    /// exposure time in seconds, e.g. 0.004
+    pub shutter: Option<f64>,
+    /// focal length in mm
+    pub focal: Option<f64>,
+}
+
 /// Read EXIF DateTimeOriginal from a JPEG or any TIFF-based RAW (ARW, DNG, NEF, CR2…).
 pub fn shot_time(path: &Path) -> Option<NaiveDateTime> {
+    read_meta(path).and_then(|m| m.taken)
+}
+
+/// Open a JPEG or TIFF-based file and locate its TIFF header.
+pub(crate) fn open_tiff(path: &Path) -> Option<(BufReader<File>, Tiff)> {
     let mut r = BufReader::with_capacity(16 * 1024, File::open(path).ok()?);
     let mut magic = [0u8; 4];
     r.read_exact(&mut magic).ok()?;
-    let tiff_base = if magic[0] == 0xFF && magic[1] == 0xD8 {
+    let base = if magic[0] == 0xFF && magic[1] == 0xD8 {
         find_jpeg_exif(&mut r)?
     } else if &magic[..2] == b"II" || &magic[..2] == b"MM" {
         0
     } else {
         return None;
     };
-    tiff_datetime(&mut r, tiff_base)
+    r.seek(SeekFrom::Start(base)).ok()?;
+    let mut h = [0u8; 8];
+    r.read_exact(&mut h).ok()?;
+    let mut t = Tiff { le: &h[..2] == b"II", base, ifd0: 0 };
+    t.ifd0 = t.u32([h[4], h[5], h[6], h[7]]);
+    Some((r, t))
+}
+
+/// Read the metadata siftshot cares about, seeking only to the bytes needed.
+pub fn read_meta(path: &Path) -> Option<Meta> {
+    let (mut r, t) = open_tiff(path)?;
+    let ifd0 = t.ifd(&mut r, t.ifd0);
+    let mut m = Meta { orientation: 1, ..Default::default() };
+    let get = |ifd: &[Entry], tag: u16| ifd.iter().find(|e| e.tag == tag).cloned();
+    let parse = |s: String| NaiveDateTime::parse_from_str(&s, "%Y:%m:%d %H:%M:%S").ok();
+    m.make = get(&ifd0, 0x010F).and_then(|e| t.ascii(&mut r, &e));
+    m.model = get(&ifd0, 0x0110).and_then(|e| t.ascii(&mut r, &e));
+    m.orientation = get(&ifd0, 0x0112).map(|e| t.int(&e) as u16).filter(|o| (1..=8).contains(o)).unwrap_or(1);
+    if let Some(ptr) = get(&ifd0, 0x8769) {
+        let exif = t.ifd(&mut r, t.int(&ptr));
+        m.taken = get(&exif, 0x9003).and_then(|e| t.ascii(&mut r, &e)).and_then(parse);
+        m.iso = get(&exif, 0x8827).map(|e| t.int(&e));
+        m.aperture = get(&exif, 0x829D).and_then(|e| t.rational(&mut r, &e));
+        m.shutter = get(&exif, 0x829A).and_then(|e| t.rational(&mut r, &e));
+        m.focal = get(&exif, 0x920A).and_then(|e| t.rational(&mut r, &e));
+        m.lens = get(&exif, 0xA434).and_then(|e| t.ascii(&mut r, &e)).filter(|s| !s.is_empty());
+    }
+    if m.taken.is_none() {
+        m.taken = get(&ifd0, 0x0132).and_then(|e| t.ascii(&mut r, &e)).and_then(parse);
+    }
+    Some(m)
 }
 
 /// Walk JPEG segments to the APP1 "Exif\0\0" block; return offset of its TIFF header.
@@ -149,63 +210,100 @@ fn find_jpeg_exif<R: Read + Seek>(r: &mut R) -> Option<u64> {
     None
 }
 
-struct Tiff {
-    le: bool,
-    base: u64,
+#[derive(Debug, Clone)]
+pub(crate) struct Entry {
+    pub tag: u16,
+    pub ty: u16,
+    pub count: u32,
+    pub val: [u8; 4],
+}
+
+pub(crate) struct Tiff {
+    pub le: bool,
+    pub base: u64,
+    pub ifd0: u32,
 }
 
 impl Tiff {
-    fn u16(&self, b: [u8; 2]) -> u16 {
+    pub fn u16(&self, b: [u8; 2]) -> u16 {
         if self.le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) }
     }
-    fn u32(&self, b: [u8; 4]) -> u32 {
+    pub fn u32(&self, b: [u8; 4]) -> u32 {
         if self.le { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) }
     }
-    /// Find `tag` in the IFD at `off`; return (type, count, raw 4-byte value field).
-    fn find<R: Read + Seek>(&self, r: &mut R, off: u32, tag: u16) -> Option<(u16, u32, [u8; 4])> {
-        r.seek(SeekFrom::Start(self.base + off as u64)).ok()?;
-        let mut b2 = [0u8; 2];
-        r.read_exact(&mut b2).ok()?;
-        let n = self.u16(b2).min(1024);
-        let mut e = vec![0u8; n as usize * 12];
-        r.read_exact(&mut e).ok()?;
-        e.chunks_exact(12).find_map(|c| {
-            (self.u16([c[0], c[1]]) == tag).then(|| {
-                (self.u16([c[2], c[3]]), self.u32([c[4], c[5], c[6], c[7]]), [c[8], c[9], c[10], c[11]])
-            })
-        })
+    /// All entries of the IFD at `off` (relative to the TIFF header).
+    pub fn ifd<R: Read + Seek>(&self, r: &mut R, off: u32) -> Vec<Entry> {
+        self.ifd_with_next(r, off).0
     }
-    fn ascii<R: Read + Seek>(&self, r: &mut R, count: u32, val: [u8; 4]) -> Option<String> {
-        let mut buf = vec![0u8; count.min(64) as usize];
-        if count <= 4 {
-            let n = buf.len();
-            buf.copy_from_slice(&val[..n]);
+    /// Entries plus the offset of the next IFD in the chain (0 = none).
+    pub fn ifd_with_next<R: Read + Seek>(&self, r: &mut R, off: u32) -> (Vec<Entry>, u32) {
+        let mut go = || -> Option<(Vec<Entry>, u32)> {
+            if off == 0 {
+                return None;
+            }
+            r.seek(SeekFrom::Start(self.base + off as u64)).ok()?;
+            let mut b2 = [0u8; 2];
+            r.read_exact(&mut b2).ok()?;
+            let n = self.u16(b2).min(1024) as usize;
+            let mut e = vec![0u8; n * 12 + 4];
+            r.read_exact(&mut e).ok()?;
+            let entries = e[..n * 12]
+                .chunks_exact(12)
+                .map(|c| Entry {
+                    tag: self.u16([c[0], c[1]]),
+                    ty: self.u16([c[2], c[3]]),
+                    count: self.u32([c[4], c[5], c[6], c[7]]),
+                    val: [c[8], c[9], c[10], c[11]],
+                })
+                .collect();
+            let next = self.u32([e[n * 12], e[n * 12 + 1], e[n * 12 + 2], e[n * 12 + 3]]);
+            Some((entries, next))
+        };
+        go().unwrap_or_default()
+    }
+    /// SHORT or LONG scalar.
+    pub fn int(&self, e: &Entry) -> u32 {
+        if e.ty == 3 { self.u16([e.val[0], e.val[1]]) as u32 } else { self.u32(e.val) }
+    }
+    /// LONG/SHORT array (e.g. SubIFD offsets).
+    pub fn ints<R: Read + Seek>(&self, r: &mut R, e: &Entry) -> Vec<u32> {
+        let size = if e.ty == 3 { 2 } else { 4 };
+        let n = e.count.min(64) as usize;
+        let bytes = if n * size <= 4 {
+            e.val[..n * size].to_vec()
         } else {
-            r.seek(SeekFrom::Start(self.base + self.u32(val) as u64)).ok()?;
+            let mut b = vec![0u8; n * size];
+            if r.seek(SeekFrom::Start(self.base + self.u32(e.val) as u64)).is_err() || r.read_exact(&mut b).is_err() {
+                return vec![];
+            }
+            b
+        };
+        bytes
+            .chunks_exact(size)
+            .map(|c| if size == 2 { self.u16([c[0], c[1]]) as u32 } else { self.u32([c[0], c[1], c[2], c[3]]) })
+            .collect()
+    }
+    pub fn ascii<R: Read + Seek>(&self, r: &mut R, e: &Entry) -> Option<String> {
+        let mut buf = vec![0u8; e.count.min(128) as usize];
+        if e.count <= 4 {
+            let n = buf.len();
+            buf.copy_from_slice(&e.val[..n]);
+        } else {
+            r.seek(SeekFrom::Start(self.base + self.u32(e.val) as u64)).ok()?;
             r.read_exact(&mut buf).ok()?;
         }
         Some(String::from_utf8_lossy(&buf).trim_end_matches('\0').trim().to_string())
     }
-}
-
-fn tiff_datetime<R: Read + Seek>(r: &mut R, base: u64) -> Option<NaiveDateTime> {
-    r.seek(SeekFrom::Start(base)).ok()?;
-    let mut h = [0u8; 8];
-    r.read_exact(&mut h).ok()?;
-    let t = Tiff { le: &h[..2] == b"II", base };
-    let ifd0 = t.u32([h[4], h[5], h[6], h[7]]);
-    let parse = |s: String| NaiveDateTime::parse_from_str(&s, "%Y:%m:%d %H:%M:%S").ok();
-    // Prefer DateTimeOriginal (0x9003) in the EXIF sub-IFD (0x8769)…
-    if let Some((_, _, v)) = t.find(r, ifd0, 0x8769) {
-        if let Some((_, n, v)) = t.find(r, t.u32(v), 0x9003) {
-            if let Some(d) = t.ascii(r, n, v).and_then(parse) {
-                return Some(d);
-            }
+    pub fn rational<R: Read + Seek>(&self, r: &mut R, e: &Entry) -> Option<f64> {
+        if e.ty != 5 && e.ty != 10 {
+            return None;
         }
+        r.seek(SeekFrom::Start(self.base + self.u32(e.val) as u64)).ok()?;
+        let mut b = [0u8; 8];
+        r.read_exact(&mut b).ok()?;
+        let (n, d) = (self.u32([b[0], b[1], b[2], b[3]]), self.u32([b[4], b[5], b[6], b[7]]));
+        (d != 0).then(|| n as f64 / d as f64)
     }
-    // …fall back to IFD0 DateTime (0x0132).
-    let (_, n, v) = t.find(r, ifd0, 0x0132)?;
-    t.ascii(r, n, v).and_then(parse)
 }
 
 /// "c1962m01" -> "c1962" (Sony names the clip XML `<clip>M01.XML`).

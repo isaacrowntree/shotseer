@@ -60,8 +60,15 @@ pub fn candidate_roots() -> Vec<PathBuf> {
 }
 
 /// All Sony cards currently mounted.
+///
+/// `SIFTSHOT_CARD_ROOTS` (paths separated by `;`) limits detection to those
+/// roots, which keeps tests away from real cards that happen to be inserted.
 pub fn find_sony_cards() -> Vec<PathBuf> {
-    candidate_roots().into_iter().filter(|r| is_sony_card(r)).collect()
+    let roots = match std::env::var("SIFTSHOT_CARD_ROOTS") {
+        Ok(v) if !v.is_empty() => v.split(';').filter(|s| !s.is_empty()).map(PathBuf::from).collect(),
+        _ => candidate_roots(),
+    };
+    roots.into_iter().filter(|r| is_sony_card(r)).collect()
 }
 
 /// Every photo and video under a source.

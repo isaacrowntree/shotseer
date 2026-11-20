@@ -1,0 +1,40 @@
+[package]
+name = "siftshot-app"
+version = "0.1.0"
+edition = "2024"
+description = "siftshot desktop app: tray, import view and library browser"
+license = "MIT"
+
+[[bin]]
+name = "Siftshot"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.104"
+blake3 = "1.8.7"
+chrono = "0.4.45"
+dirs = "7.0.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+jpeg-decoder = "0.3.2"
+jxl-oxide = { version = "0.12.6", features = ["image"] }
+percent-encoding = "2.3.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+siftshot = { path = ".." }
+tauri = { version = "2.12.7", features = ["tray-icon"] }
+tauri-plugin-autostart = "2.7.0"
+tauri-plugin-dialog = "2.8.4"
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = "2.5.5"
+walkdir = "2.5.0"
+
+[build-dependencies]
+tauri-build = "2.7.6"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Diagnostics_Debug"] }
+
+[features]
+# Embed the UI into the binary (what `tauri build` turns on). Plain `cargo build` gets it too.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

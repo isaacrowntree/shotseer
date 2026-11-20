@@ -1,9 +1,5 @@
-// On Windows the tray app must not open a console window; CLI use re-attaches
-// to the parent console below.
-#![cfg_attr(windows, windows_subsystem = "windows")]
-
-#[cfg(any(windows, target_os = "macos"))]
-mod tray;
+//! `siftshot` command line. The desktop app (tray, import view, library) is
+//! the `Siftshot` binary in `app/`.
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
@@ -50,8 +46,6 @@ enum Cmd {
     },
     /// Wait for a Sony card in the terminal and offer to import it (what the tray does).
     Watch,
-    /// Run the system-tray app (default with no arguments on Windows/macOS).
-    Tray,
     /// Show the saved presets and where they live.
     Config,
     /// Show what siftshot reads from files: kind, shot time and where it came from.
@@ -116,16 +110,9 @@ impl Overrides {
 }
 
 fn main() {
-    #[cfg(windows)]
-    if std::env::args().len() > 1 {
-        unsafe {
-            windows_sys::Win32::System::Console::AttachConsole(windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS);
-        }
-    }
     let cli = Cli::parse();
     let r = match cli.cmd {
-        None => default_mode(),
-        Some(Cmd::Tray) => default_mode(),
+        None => watch(),
         Some(Cmd::Watch) => watch(),
         Some(Cmd::Config) => {
             println!("{}\n{}", Settings::path().display(), serde_json::to_string_pretty(&Settings::load()).unwrap());
@@ -144,6 +131,15 @@ fn main() {
                     ),
                     None => println!("{}: not a media file", f.display()),
                 }
+                if let Some(m) = siftshot::media::read_meta(&f) {
+                    println!("    {m:?}");
+                }
+                match siftshot::preview::embedded(&f, 0) {
+                    Some(siftshot::preview::Preview::Jpeg(b)) => println!("    preview: JPEG {} KB", b.len() / 1024),
+                    Some(siftshot::preview::Preview::Jxl(b)) => println!("    preview: JPEG XL {} KB", b.len() / 1024),
+                    Some(siftshot::preview::Preview::Rgb { width, height, .. }) => println!("    preview: RGB {width}x{height}"),
+                    None => {}
+                }
             }
             Ok(())
         }
@@ -156,14 +152,6 @@ fn main() {
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
-fn default_mode() -> Result<()> {
-    tray::run()
-}
-#[cfg(not(any(windows, target_os = "macos")))]
-fn default_mode() -> Result<()> {
-    watch()
-}
 
 fn ask(q: &str) -> bool {
     print!("{q} [y/N] ");

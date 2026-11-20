@@ -2,9 +2,9 @@
 
 Import camera cards **once**, into folders by **the day you shot them**, with photos and videos going wherever you want.
 
-siftshot runs in the system tray (Windows and macOS) or as a CLI (Windows, macOS and Linux). Insert a Sony card and it shows what's new; confirm and it copies.
+**Siftshot** (the desktop app) waits in the tray. Insert a Sony card and one window opens on an import view: every shot on the card grouped by day, what's new versus what's already in your library, and the photo and video presets beside it, which you can change for this import or save as your default. A library browser shows your days, shots and camera details. `siftshot` (the CLI) does the same from a terminal on Windows, macOS and Linux.
 
-> Status: early. The import core and CLI work; the unified desktop app (import view + library browser) is in progress.
+> Status: early but end-to-end tested. See *Testing*.
 
 ## Rules
 
@@ -33,14 +33,37 @@ siftshot config                                 # where the presets live
 
 `siftshot` is also a Rust crate. Each stage of the pipeline is a separate module: `card` (detection and scanning) → `media` (classification and shot time, without full-file reads) → `library` (content index and ledger) → `plan` (what goes where) → `plan::execute`.
 
+## Desktop app
+
+`app/` is a Tauri 2 app: a Rust backend over the `siftshot` crate, with a plain HTML/CSS/JS frontend rendered by the system webview (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux).
+
+- **First run** opens a preset sheet with defaults already filled in: your Pictures and Videos folders, `{year}/{date}`, RAW + JPEG, and clips + XML.
+- **Card inserted** brings the window up on the import view. Change a destination, switch photos or videos off, or choose RAW only, and the preview updates live. A space meter warns before a drive fills up. Import asks for confirmation, then shows progress you can cancel.
+- **Library** shows years and days (renamed folders like `2026-11-08 Fiesta del Sol` show their event name), then shots, then a full-size viewer with the camera, lens, focal length, aperture, shutter speed and ISO.
+- **Thumbnails** come from the JPEG previews cameras embed in RAWs (including DNG 1.7's JPEG XL previews), decoded at reduced size and cached, so a card shows up in seconds.
+- **Closing the window** keeps Siftshot in the tray. "Start with Windows" launches it hidden.
+
+```sh
+cargo build --release -p siftshot-app --target x86_64-pc-windows-gnu   # Windows, from Linux/WSL
+cargo build --release -p siftshot-app                                  # native (Linux needs webkit2gtk-4.1 + libayatana-appindicator dev packages)
+```
+
+## Testing
+
+- `cargo test`: end-to-end tests of the import pipeline against synthetic Sony cards built on disk (real TIFF/JPEG/EXIF structures, clips with XML and thumbnails). They cover shot-date folders and the 5 am rollover, idempotent re-import, a card that never changes, name clashes after a reformat, RAW-only, renamed day folders, content dedupe against hand-copied files, cancel and resume, photos off/videos only, and organising an old DCIM dump.
+- `SIFTSHOT_TEST_CARD=/mnt/h cargo test -- --ignored`: a read-only check against a real card. Every photo must have an EXIF date, and every file must plan.
+- `e2e/`: drives the real `Siftshot.exe` on Windows through `tauri-driver` and Edge WebDriver, written in Rust with `fantoccini`. It runs first-run setup, then the import view of a fixture card mounted as `S:`, then the confirm step, the import itself (checking the files on disk), a re-run showing 0 new, then the library, the day view, the viewer, and the light theme. It checks layout too (no sideways-scrolling panes, the viewer bar not covered, no frontend errors) and saves screenshots of each step. `e2e/prepare.sh <card>` builds the fixture and fetches drivers. Then run `SIFTSHOT_E2E=1 cargo test -p siftshot-e2e -- --nocapture`.
+
+Test hooks (environment variables): `SIFTSHOT_CONFIG` (settings file), `SIFTSHOT_CARD_ROOTS` (only treat these roots as cards), `SIFTSHOT_DEFAULT_PHOTOS` / `SIFTSHOT_DEFAULT_VIDEOS` (first-run defaults).
+
 ## Roadmap
 
-- Unified desktop app (Tauri): import view with live presets, a first-run preset sheet, and a library browser.
 - Culling: blur, misfire and closed-eye suggestions.
 - Burst and bracket grouping: similar frames within a time window, auto-labelled, pick the best.
+- Choosing individual shots to import, not just whole cards.
 - XMP sidecars, so ratings and labels show up in Lightroom, darktable and Capture One.
 
-## Building
+## Building the CLI
 
 ```sh
 cargo build --release                                  # native
