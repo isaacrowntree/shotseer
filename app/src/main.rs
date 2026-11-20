@@ -583,6 +583,9 @@ fn start_import(
         *app2.state::<AppState>().progress.lock().unwrap() = None;
         drop(progress);
         let _ = ticker.join();
+        if out.copied > 0 {
+            spawn_indexer(app2.clone());
+        }
         // Eject only after a clean, complete import.
         let ejected = eject_after && !out.cancelled && out.errors.is_empty() && eject(&root);
         let _ = app2.emit("import-done", DoneDto {
@@ -1052,8 +1055,26 @@ async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
             cache.save();
             s
         };
-        let report = siftshot::cull::analyse(&signals, &siftshot::cull::Options::default());
-        let flags = siftshot::library::root_of(Path::new(&path).join("x").as_path()).map(|r| (r.clone(), siftshot::library::load_flags(&r)));
+        let mut report = siftshot::cull::analyse(&signals, &siftshot::cull::Options::default());
+        let root = siftshot::library::root_of(Path::new(&path).join("x").as_path());
+        // With a taste model, star only the day's strongest moments (about the share you usually keep).
+        if let Some(root) = &root {
+            if let (Some(taste), Ok(store)) = (siftshot::ml::Taste::load(root), siftshot::ml::Store::open(root)) {
+                let scores: Vec<Option<f32>> = paths.iter().map(|p| store.get(p).map(|e| taste.score(&e))).collect();
+                let mut cand: Vec<(usize, f32)> = report.verdicts.iter().enumerate()
+                    .filter(|(i, v)| v.pick && scores[*i].is_some())
+                    .map(|(i, _)| (i, scores[i].unwrap())).collect();
+                if !cand.is_empty() {
+                    cand.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                    let keep = ((paths.len() as f32) * 0.15).ceil().max(1.0) as usize;
+                    let top: std::collections::HashSet<usize> = cand.iter().take(keep).map(|c| c.0).collect();
+                    for (i, v) in report.verdicts.iter_mut().enumerate() {
+                        if scores[i].is_some() { v.pick = v.pick && top.contains(&i); }
+                    }
+                }
+            }
+        }
+        let flags = root.map(|r| (r.clone(), siftshot::library::load_flags(&r)));
         Ok(shots
             .iter()
             .zip(report.verdicts)
@@ -1081,6 +1102,96 @@ async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
     })
     .await
     .map_err(err)?
+}
+
+// ---------- local AI: tags, search, taste ----------
+
+#[derive(Serialize)]
+struct AiStatus {
+    available: bool,
+    indexed: usize,
+    models_dir: String,
+    taste: Option<(usize, usize)>,
+}
+
+fn photo_library() -> Option<PathBuf> {
+    Settings::load().photos.dest.filter(|d| d.is_dir())
+}
+
+#[tauri::command]
+fn ai_status() -> AiStatus {
+    let lib = photo_library();
+    AiStatus {
+        available: siftshot::ml::available(),
+        indexed: lib.as_ref().and_then(|l| siftshot::ml::Store::open(l).ok()).map(|s| s.count()).unwrap_or(0),
+        models_dir: siftshot::ml::models_dir().display().to_string(),
+        taste: lib.as_ref().and_then(|l| siftshot::ml::Taste::load(l)).map(|t| (t.trained_on, t.picks)),
+    }
+}
+
+static TAGGER: std::sync::OnceLock<Option<siftshot::ml::Tagger>> = std::sync::OnceLock::new();
+fn tagger() -> Option<&'static siftshot::ml::Tagger> {
+    TAGGER.get_or_init(|| siftshot::ml::Tagger::load().ok()).as_ref()
+}
+
+#[tauri::command]
+fn shot_tags(path: String) -> Vec<siftshot::ml::TagScore> {
+    let p = PathBuf::from(&path);
+    let Some(root) = siftshot::library::root_of(&p) else { return vec![] };
+    let (Ok(store), Some(t)) = (siftshot::ml::Store::open(&root), tagger()) else { return vec![] };
+    store.get(&p).map(|e| t.describe(&e)).unwrap_or_default()
+}
+
+#[derive(Serialize)]
+struct SearchResult {
+    tag: Option<String>,
+    shots: Vec<Shot>,
+}
+
+/// Find shots by tag across the whole library ("surfing", "sunset", "salsa").
+#[tauri::command]
+async fn search_tag(query: String) -> Res<SearchResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let lib = photo_library().ok_or("Set a photo library first")?;
+        let t = tagger().ok_or("Local AI isn't installed")?;
+        let q = query.trim().to_lowercase();
+        let Some(ti) = t.tags.iter().position(|d| d.tag.to_lowercase().contains(&q)) else {
+            return Ok(SearchResult { tag: None, shots: vec![] });
+        };
+        let store = siftshot::ml::Store::open(&lib).map_err(err)?;
+        let mut hits: Vec<(f32, PathBuf)> = store
+            .all()
+            .into_iter()
+            .filter_map(|(rel, v)| {
+                let p = t.describe(&v).into_iter().find(|s| s.tag == t.tags[ti].tag)?.p;
+                Some((p, lib.join(rel)))
+            })
+            .collect();
+        hits.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+        hits.truncate(600);
+        let items: Vec<Item> = hits.iter().filter_map(|(_, p)| Item::from_path(p)).collect();
+        let mut shots: Vec<Shot> = items.iter().map(|i| make_shot(&i.group, &[i])).collect();
+        // Keep relevance order.
+        let order: HashMap<String, usize> = hits.iter().enumerate().map(|(k, (_, p))| (p.display().to_string(), k)).collect();
+        shots.sort_by_key(|s| order.get(&s.thumb).copied().unwrap_or(usize::MAX));
+        Ok(SearchResult { tag: Some(t.tags[ti].tag.clone()), shots })
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Index new shots in the background (after imports, and at startup).
+fn spawn_indexer(app: AppHandle) {
+    std::thread::spawn(move || {
+        let Some(lib) = photo_library() else { return };
+        if !siftshot::ml::available() {
+            return;
+        }
+        let _ = siftshot::ml::index_library(&lib, None, |d, total| {
+            let _ = app.emit("ai-progress", (d, total));
+        });
+        let _ = app.emit("ai-progress", (0usize, 0usize));
+    });
 }
 
 #[tauri::command]
@@ -1175,6 +1286,9 @@ fn main() {
             take_pending_open,
             cull_day,
             set_flag,
+            ai_status,
+            shot_tags,
+            search_tag,
         ])
         .setup(move |app| {
             // Windows 11: our own title bar with native-style caption buttons (Snap Layouts) over Mica.
@@ -1220,6 +1334,7 @@ fn main() {
             if let Some(lib) = Settings::load().photos.dest.filter(|d| d.is_dir()) {
                 thumbs::warm_library(lib);
             }
+            spawn_indexer(app.handle().clone());
             // Opened with a file/folder/link on the command line?
             if let Some(p) = std::env::args().skip(1).find_map(|a| resolve_open(&a)) {
                 *app.state::<AppState>().pending_open.lock().unwrap() = Some(p.display().to_string());

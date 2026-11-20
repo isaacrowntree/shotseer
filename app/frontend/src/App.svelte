@@ -13,6 +13,7 @@
   import MonthView from "./views/MonthView.svelte";
   import ImportView from "./views/ImportView.svelte";
   import TidyView from "./views/TidyView.svelte";
+  import SearchView from "./views/SearchView.svelte";
 
   let loupe = $state<ReturnType<typeof Loupe>>();
   let main: HTMLElement;
@@ -89,6 +90,7 @@
     <main id="main" class="main" tabindex="-1" bind:this={main}>
       {#if v.kind === "import" && app.imp}<ImportView />
       {:else if v.kind === "tidy" && app.tidy && app.old}<TidyView />
+      {:else if v.kind === "search"}<SearchView query={v.query} />
       {:else if v.kind === "library" && v.day}<DayView stream={v.stream} day={v.day} />
       {:else if v.kind === "library" && v.month}<MonthView stream={v.stream} month={v.month} />
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}

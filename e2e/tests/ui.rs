@@ -305,6 +305,17 @@ async fn first_run_import_and_browse() {
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'g'})); return 1").await;
     wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
 
+    // Local AI: search the (auto-indexed) library by tag.
+    if js(&c, "return !document.querySelector('#search').disabled").await == json!(true) {
+        wait_js(&c, "!document.querySelector('.sidebar .ai')", 60, |v| v == &json!(true)).await; // indexing finished
+        js(&c, "const i = document.querySelector('#search'); i.value = 'portrait'; i.dispatchEvent(new Event('input')); i.form.requestSubmit(); return 1").await;
+        let n = wait_js(&c, "document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v.as_str().is_some_and(|s| s.contains("tagged") || s.contains("No tag"))).await;
+        println!("search: {n}");
+        assert!(n.as_str().unwrap().contains("tagged portrait"), "search finds portraits: {n}");
+        wait_js(&c, "document.querySelectorAll('#main .tile').length", 10, |v| v.as_u64().unwrap_or(0) > 0).await;
+        shot(&c, &shots, "08a-search").await;
+    }
+
     // 6. Light theme renders too.
     js(&c, "document.documentElement.dataset.theme = 'light'; return 1").await;
     click(&c, "#cards li:first-child button").await;

@@ -3,7 +3,7 @@
   import { app } from "../lib/state.svelte";
   import { api, thumbUrl } from "../lib/api";
   import { fmtBytes, fmtN, store } from "../lib/format";
-  import type { Meta } from "../lib/types";
+  import type { Meta, TagScore } from "../lib/types";
   import Icon from "./Icon.svelte";
 
   const v = $derived(app.viewer!);
@@ -12,6 +12,7 @@
   let zoomed = $state(false), loadingFull = $state(false);
   let src = $state("");
   let meta = $state<Meta | null>(null);
+  let tags = $state<TagScore[]>([]);
   let stage: HTMLDivElement, img: HTMLImageElement, strip: HTMLDivElement | undefined = $state();
 
   $effect(() => {
@@ -25,7 +26,9 @@
       const o = v.list[(v.index + n + v.list.length) % v.list.length];
       if (o) new Image().src = thumbUrl(o.kind === "video" ? o.thumb : o.view, 2560);
     }
+    tags = [];
     if (s.kind !== "video") api.exif(s.thumb).then((m) => { if (shot === s) meta = m; }).catch(() => {});
+    if (s.kind !== "video" && app.ai.available) api.shotTags(s.thumb).then((t) => { if (shot === s) tags = t; }).catch(() => {});
   });
   $effect(() => {
     const i = v.index;
@@ -75,6 +78,7 @@
   <footer class="info" id="viewer-info">
     <span class="exif num"><span>{shot.taken.replace("T", " ")}</span><span>{shot.files.map((f) => f.name.split(".").pop()!.toUpperCase()).join(" + ")}</span><span>{fmtBytes(shot.files.reduce((a, f) => a + f.size, 0))}</span></span>
     <span class="exif" id="viewer-exif">{#each exif as [pre, val] (pre + val)}<span>{pre}<b>{val}</b></span>{/each}</span>
+    {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
     {#if shot.kind !== "video"}<span class="hint">Click to zoom 100%</span>{/if}
@@ -111,6 +115,9 @@
   .info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 16px; border-top: 1px solid oklch(1 0 0 / 0.07); font-variant-numeric: tabular-nums; }
   .exif { display: flex; gap: 14px; flex-wrap: wrap; color: oklch(0.80 0 0); font-family: var(--font-mono); font-size: var(--step--1); }
   .exif b { color: oklch(0.96 0 0); font-weight: 600; }
+  .tags { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tag { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 0; background: oklch(1 0 0 / 0.09); color: oklch(0.92 0 0); cursor: default; }
+  .tag:hover { background: var(--accent); color: var(--accent-ink); }
   .look { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 1px solid oklch(1 0 0 / 0.18); color: oklch(0.9 0 0); }
   .info .hint { color: oklch(0.6 0 0); }
   .info :global(.btn) { background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); padding: 5px 12px; }

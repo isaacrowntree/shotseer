@@ -82,3 +82,6 @@ export interface Cull {
   id: string; stack: number | null; stack_size: number; best: boolean; blurry: boolean; misfire: boolean;
   pick: boolean; reasons: string[]; flag: "pick" | "reject" | null; path: string;
 }
+export interface TagScore { tag: string; group: string; p: number }
+export interface AiStatus { available: boolean; indexed: number; models_dir: string; taste: [number, number] | null }
+export interface SearchResult { tag: string | null; shots: Shot[] }

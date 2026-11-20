@@ -80,7 +80,7 @@ body {
 }
 /* Windows 11: let Mica show through the window chrome. */
 :root.windows body { background: transparent; }
-:root.windows .chrome { background: color-mix(in oklch, var(--panel) 72%, transparent); }
+:root.windows .chrome { background: color-mix(in oklch, var(--panel) 90%, transparent); }
 button, input, select { font: inherit; color: inherit; }
 img { max-width: 100%; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

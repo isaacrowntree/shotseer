@@ -11,6 +11,7 @@
   // The date tree hangs under the library you're browsing.
   const treeStream = $derived<Stream>(v.kind === "library" ? v.stream : "photos");
   const total = (s: Stream) => app.lib[s].reduce((a, d) => a + d.shots, 0);
+  let q = $state("");
 </script>
 
 <aside class="sidebar chrome" aria-label="Sources">
@@ -33,6 +34,9 @@
     </Panel>
 
     <Panel id="library" title="Library">
+      <form class="search" role="search" onsubmit={(e) => { e.preventDefault(); app.search(q); }}>
+        <input type="search" id="search" placeholder={app.ai.available ? "Search: surfing, sunset, salsa…" : "Search (local AI not installed)"} bind:value={q} disabled={!app.ai.available} aria-label="Search the library" />
+      </form>
       <ul id="libraries" class="nav-list">
         {#each ["photos", "videos"] as const as s (s)}
           <li>
@@ -52,6 +56,12 @@
       </ul>
     </Panel>
   </nav>
+  {#if app.ai.progress}
+    {@const [d, t] = app.ai.progress}
+    <div class="ai" title="Siftshot is analysing your photos on this computer for search, tags and suggestions.">
+      <span>Analysing photos {fmtN(d)} / {fmtN(t)}</span><div class="bar"><i style:width={`${(100 * d) / Math.max(t, 1)}%`}></i></div>
+    </div>
+  {/if}
   <button id="open-settings" class="settings" type="button" onclick={() => (app.settingsOpen = "normal")}>
     <Icon name="settings" />
     Settings
@@ -67,6 +77,11 @@
   .nav-list > li { min-width: 0; position: relative; }
   .pill { position: absolute; right: 8px; top: 8px; background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; font-size: var(--step--1); pointer-events: none; }
   .nav-empty { padding: 6px 8px; color: var(--faint); font-size: var(--step--1); }
+  .search input { width: 100%; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); margin: 2px 0 6px; }
+  .search input:focus { outline: none; border-color: var(--accent); }
+  .ai { display: grid; gap: 4px; padding: 6px 8px; font-size: var(--step--1); color: var(--muted); }
+  .ai .bar { height: 3px; border-radius: 99px; background: var(--well); overflow: hidden; }
+  .ai .bar i { display: block; height: 100%; background: var(--accent); }
   .settings { display: flex; align-items: center; gap: 9px; width: 100%; padding: 11px 8px 7px; margin-top: 6px; border: 0; border-top: 1px solid var(--line); background: none; cursor: default; text-align: left; }
   .settings:hover { color: var(--fg); background: var(--raised); }
   .settings :global(.icon) { color: var(--muted); }
