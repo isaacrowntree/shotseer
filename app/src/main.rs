@@ -79,6 +79,8 @@ struct Shot {
     /// File to view full size (JPEG twin if present, else the RAW / video).
     view: String,
     size: u64,
+    /// Display aspect ratio guess (refined by the UI once the preview loads).
+    aspect: f32,
     /// Import view: "new" | "imported" | "duplicate" | "off"
     status: String,
     /// Import view: where it will land, relative to its library.
@@ -161,6 +163,13 @@ fn make_shot(id: &str, files: &[&Item]) -> Shot {
         thumb: primary.path.display().to_string(),
         view: view.path.display().to_string(),
         size: files.iter().map(|f| f.size).sum(),
+        aspect: if vid.is_some() {
+            16.0 / 9.0
+        } else if (5..=8).contains(&primary.orientation) {
+            2.0 / 3.0
+        } else {
+            3.0 / 2.0
+        },
         status: String::new(),
         target: None,
     }
@@ -471,7 +480,7 @@ async fn library_days(root: String) -> Res<Vec<LibDay>> {
         for e in walker.flatten().filter(|e| e.file_type().is_dir()) {
             let Ok(rd) = std::fs::read_dir(e.path()) else { continue };
             let mut stems = std::collections::BTreeSet::new();
-            let mut cover: Option<(u8, PathBuf)> = None;
+            let mut best: Vec<(u8, PathBuf)> = vec![];
             for f in rd.flatten() {
                 let p = f.path();
                 let Some(k) = siftshot::media::classify(&p) else { continue };
@@ -484,13 +493,16 @@ async fn library_days(root: String) -> Res<Vec<LibDay>> {
                     Kind::Raw => 2,
                     _ => 1,
                 };
-                if cover.as_ref().is_none_or(|(r, cp)| rank > *r || (rank == *r && p < *cp)) {
-                    cover = Some((rank, p));
-                }
+                best.push((rank, p));
             }
             if stems.is_empty() {
                 continue;
             }
+            // Cover: the middle shot of the day (first frames are often tests or black fade-ins).
+            let top = best.iter().map(|(r, _)| *r).max().unwrap_or(0);
+            let mut pool: Vec<PathBuf> = best.into_iter().filter(|(r, _)| *r == top).map(|(_, p)| p).collect();
+            pool.sort();
+            let cover = pool.get(pool.len() / 2).cloned();
             let rel = e.path().strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
             let year = rel.split('/').next().filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit())).unwrap_or("Other").to_string();
             out.push(LibDay {
@@ -499,7 +511,7 @@ async fn library_days(root: String) -> Res<Vec<LibDay>> {
                 path: e.path().display().to_string(),
                 year,
                 shots: stems.len(),
-                cover: cover.map(|(_, p)| p.display().to_string()),
+                cover: cover.map(|p| p.display().to_string()),
             });
         }
         out.sort_by(|a, b| b.name.cmp(&a.name));

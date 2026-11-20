@@ -8,6 +8,9 @@ const listen = (ev, fn) => T.event.listen(ev, (e) => fn(e.payload));
 const thumbUrl = (path, w = 480) => `${T.core.convertFileSrc(path, "thumb")}?w=${w}`;
 
 // ---------- tiny helpers ----------
+// replaceChildren() turns null into the text "null"; drop empty slots everywhere.
+const _rc = Element.prototype.replaceChildren;
+Element.prototype.replaceChildren = function (...kids) { return _rc.apply(this, kids.flat().filter((k) => k != null && k !== false && k !== "")); };
 const $ = (s, el = document) => el.querySelector(s);
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -23,6 +26,7 @@ function h(tag, attrs = {}, ...kids) {
 }
 const fmtBytes = (b) => (b >= 1e12 ? `${(b / 1e12).toFixed(2)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
 const fmtN = (n) => n.toLocaleString();
+const plural = (n, word) => `${fmtN(n)} ${word}${n === 1 ? "" : "s"}`;
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -32,6 +36,14 @@ function imgLoaded(img) {
   img.addEventListener("load", () => img.classList.add("loaded"), { once: true });
   img.addEventListener("error", () => img.classList.add("loaded"), { once: true });
   return img;
+}
+/** "2026-11-08 Fiesta del Sol" → { date: "Sunday 8 November 2026", event: "Fiesta del Sol" } */
+function dayName(folder, long = true) {
+  const m = /^(\d{4}-\d{2}-\d{2})[ _-]*(.*)$/.exec(folder);
+  if (!m) return { date: folder, event: "" };
+  const d = new Date(m[1] + "T00:00:00");
+  const date = d.toLocaleDateString(undefined, long ? { weekday: "long", day: "numeric", month: "long", year: "numeric" } : { weekday: "short", day: "numeric", month: "short" });
+  return { date, event: m[2] };
 }
 function shortDate(iso) {
   const d = new Date(iso + "T00:00:00");
@@ -116,8 +128,11 @@ function renderSidebar() {
     ...[...byYear.entries()].map(([y, days], i) => {
       const det = h("details", { class: "year", open: openYears.includes(y) || (i === 0 && !openYears.length) },
         h("summary", {}, y, h("span", { class: "count", style: "margin-left:auto" }, fmtN(days.reduce((a, d) => a + d.shots, 0)))),
-        ...days.map((d) => h("button", { class: "nav-item day", type: "button", "aria-current": S.view.day === d.path ? "true" : null, onclick: () => showDay(stream, d) },
-          h("span", { class: "label" }, d.name), h("span", { class: "count" }, fmtN(d.shots)))));
+        ...days.map((d) => {
+          const n = dayName(d.name, false);
+          return h("button", { class: "nav-item day", type: "button", title: d.name, "aria-current": S.view.day === d.path ? "true" : null, onclick: () => showDay(stream, d) },
+            h("span", { class: "label" }, n.event || n.date), h("span", { class: "count" }, fmtN(d.shots)));
+        }));
       det.addEventListener("toggle", () => {
         const o = new Set(store.get("openYears", []));
         det.open ? o.add(y) : o.delete(y);
@@ -163,8 +178,13 @@ function tile(shot, list, index, { dim = false, newDot = false } = {}) {
     "raw+jpeg": ["RAW", "JPG"], raw: ["RAW"], jpeg: ["JPG"], video: ["VIDEO"],
   }[shot.kind] || [];
   const img = imgLoaded(h("img", { src: thumbUrl(shot.thumb, 400), alt: "", loading: "lazy", decoding: "async", draggable: "false" }));
+  // Refine the aspect guess from the real preview (crops, 4:3, 1:1, 16:9 stills).
+  img.addEventListener("load", () => {
+    if (img.naturalWidth && img.naturalHeight) img.parentElement?.style.setProperty("--ar", (img.naturalWidth / img.naturalHeight).toFixed(3));
+  }, { once: true });
   return h("button", {
     class: `tile${dim ? " dim" : ""}`, type: "button", title: `${shot.name} · ${shot.taken.replace("T", " ")}`,
+    style: `--ar:${(shot.aspect || 1.5).toFixed(3)}`,
     onclick: () => openViewer(list, index),
   },
     img,
@@ -176,6 +196,7 @@ function tile(shot, list, index, { dim = false, newDot = false } = {}) {
 
 // ---------- library ----------
 function showLibrary(stream) {
+  hideToast();
   S.view = { kind: "library", stream, day: null };
   $("#inspector").hidden = true;
   renderSidebar();
@@ -191,7 +212,7 @@ function renderLibrary() {
   const bar = h("div", { class: "toolbar" },
     h("h1", {}, stream === "photos" ? "Photos" : "Videos"),
     h("span", { class: "meta mono" }, p?.dest || ""),
-    h("span", { class: "meta num" }, days.length ? `${fmtN(total)} shots · ${fmtN(days.length)} days` : ""),
+    h("span", { class: "meta num" }, days.length ? `${plural(total, stream === "videos" ? "clip" : "shot")} · ${plural(days.length, "day")}` : ""),
     h("span", { class: "spacer" }),
     p?.dest ? h("button", { class: "btn ghost", type: "button", onclick: () => invoke("open_path", { path: p.dest }) }, "Open folder") : null);
   if (!p?.dest || !days.length) {
@@ -220,31 +241,36 @@ function renderLibrary() {
 // "2026-11-08 Fiesta del Sol" → title "Fiesta del Sol", date line "Sun 8 Nov · 12 shots".
 function dayCardText(d) {
   const m = /^(\d{4}-\d{2}-\d{2})[ _-]*(.*)$/.exec(d.name);
-  const count = `${fmtN(d.shots)} ${d.shots === 1 ? "shot" : "shots"}`;
+  const count = plural(d.shots, S.view.stream === "videos" ? "clip" : "shot");
   if (!m) return [h("span", { class: "t" }, d.name), h("span", { class: "s" }, count)];
   const date = new Date(m[1] + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   return [h("span", { class: "t" }, m[2] || date), h("span", { class: "s" }, `${m[2] ? `${date} · ` : `${m[1]} · `}${count}`)];
 }
 
 async function showDay(stream, day) {
+  hideToast();
   S.view = { kind: "library", stream, day: day.path };
   $("#inspector").hidden = true;
   renderSidebar();
   const main = $("#main");
   const back = h("button", { class: "btn ghost", type: "button", onclick: () => showLibrary(stream) }, "‹ All days");
-  const bar = h("div", { class: "toolbar" }, back, h("h1", {}, day.name), h("span", { class: "meta num" }, `${fmtN(day.shots)} shots`),
+  const dn = dayName(day.name);
+  const bar = h("div", { class: "toolbar" }, back, h("h1", {}, dn.event || dn.date, dn.event ? h("span", { class: "sub-title" }, ` · ${dn.date}`) : null),
+    h("span", { class: "meta num" }, `${fmtN(day.shots)} ${day.shots === 1 ? "shot" : "shots"}`),
     h("span", { class: "spacer" }), zoomControl(),
     h("button", { class: "btn ghost", type: "button", onclick: () => invoke("open_path", { path: day.path }) }, "Open folder"));
   main.replaceChildren(bar, h("div", { class: "loading" }, h("div", { class: "spinner" }), "Reading folder…"));
   const shots = await invoke("library_day", { path: day.path }).catch((e) => { toast(String(e), true); return []; });
   if (S.view.day !== day.path) return;
   const grid = h("div", { class: "grid" }, ...shots.map((s, i) => tile(s, shots, i)));
-  main.replaceChildren(bar, h("div", { class: "days" }, h("div", { style: "height:14px" }), grid));
+  main.replaceChildren(bar, h("div", { class: "days" }, h("div", { style: "height:14px" }), grid),
+    h("div", { class: "keys", style: "padding: 0 24px 24px" }, h("span", {}, h("kbd", {}, "← → ↑ ↓"), " move"), h("span", {}, h("kbd", {}, "Space"), " view"), h("span", {}, h("kbd", {}, "Esc"), " close")));
   main.scrollTop = 0;
 }
 
 // ---------- import ----------
 async function openImport(card) {
+  hideToast();
   if (S.imp && S.imp.card.root === card.root && S.imp.progress) {
     S.view = { kind: "import", root: card.root };
     renderSidebar(); renderImport(); renderInspector();
@@ -308,7 +334,7 @@ function renderImport() {
     flat.push(...shots);
     sections.push(h("section", { class: "day" },
       h("header", { class: "day-head" },
-        h("h2", {}, shortDate(d.day)),
+        h("h2", {}, dayName(d.day).date),
         h("span", { class: "meta" }, `${fmtN(shots.length)} shots${nNew && nNew !== shots.length ? ` · ${fmtN(nNew)} new` : ""}${!nNew ? " · already in library" : ""}`),
         ...targets.map((t) => h("span", { class: "dest-chip" }, h("b", {}, "→ "), t))),
       h("div", { class: "grid" }, ...shots.map((s, i) => tile(s, flat, start + i, { dim: s.status !== "new", newDot: false })))));
@@ -423,6 +449,7 @@ function renderInspectorFoot() {
   const label = imp.loading ? "Checking what's new…" : !n ? "Nothing new to import"
     : short.length ? `Not enough space for ${short.join(" and ")}` : `Import ${fmtN(n)} files · ${fmtBytes(bytes)}`;
   foot.replaceChildren(
+    short.length && !imp.loading ? h("span", { class: "why" }, `Choose a destination with more room, or switch ${short.join(" and ")} off for this import.`) : null,
     h("label", { class: "check" }, remember, "Save these choices as my preset"),
     h("button", { class: "btn primary big", type: "button", id: "import-btn", disabled: imp.loading || !n || !fits, onclick: confirmImport }, label));
 }
@@ -435,7 +462,7 @@ async function confirmImport() {
   for (const s of ["photos", "videos"]) {
     if (!imp.work[s].enabled || !p[s].new_files) continue;
     items.push(h("li", {}, h("span", { class: "k" }, `${s === "photos" ? "Photos" : "Videos"}: ${fmtN(p[s].new_files)} files · ${fmtBytes(p[s].new_bytes)}`),
-      h("span", { class: "v" }, `${p[s].dest}  ·  ${p[s].days.length} ${p[s].days.length === 1 ? "folder" : "folders"}`)));
+      h("span", { class: "v" }, h("span", { class: "p", title: p[s].dest }, h("bdi", {}, p[s].dest)), h("span", {}, `${p[s].days.length} ${p[s].days.length === 1 ? "day folder" : "day folders"}`))));
   }
   const dlg = $("#confirm");
   $("#confirm-form").replaceChildren(
@@ -470,6 +497,29 @@ async function onImportDone(d) {
   if (imp && S.imp === imp) { await loadPreview(false); imp.done = d; renderInspectorFoot(); }
 }
 
+// ---------- keyboard: arrows move between shots, Space/Enter opens ----------
+document.addEventListener("keydown", (e) => {
+  if (!$("#viewer").hidden || document.querySelector("dialog[open]")) return;
+  const cur = document.activeElement?.closest?.(".tile");
+  const tiles = [...document.querySelectorAll("#main .tile")];
+  if (!tiles.length || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+  e.preventDefault();
+  if (!cur) { tiles[0].focus(); return; }
+  const i = tiles.indexOf(cur);
+  if (e.key === "ArrowLeft") return tiles[Math.max(0, i - 1)].focus();
+  if (e.key === "ArrowRight") return tiles[Math.min(tiles.length - 1, i + 1)].focus();
+  // Up/down: nearest tile horizontally in the previous/next row.
+  const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2;
+  const down = e.key === "ArrowDown";
+  const rows = tiles.filter((t) => { const b = t.getBoundingClientRect(); return down ? b.top > r.bottom - 2 : b.bottom < r.top + 2; });
+  if (!rows.length) return;
+  const edge = down ? Math.min(...rows.map((t) => t.getBoundingClientRect().top)) : Math.max(...rows.map((t) => t.getBoundingClientRect().top));
+  const row = rows.filter((t) => Math.abs(t.getBoundingClientRect().top - edge) < 4);
+  row.sort((a, b) => Math.abs(a.getBoundingClientRect().left + a.offsetWidth / 2 - cx) - Math.abs(b.getBoundingClientRect().left + b.offsetWidth / 2 - cx));
+  row[0].focus();
+  row[0].scrollIntoView({ block: "nearest" });
+});
+
 // ---------- viewer ----------
 function setupViewer() {
   $("#viewer-close").addEventListener("click", closeViewer);
@@ -482,7 +532,9 @@ function setupViewer() {
     else if (e.key === "ArrowRight") stepViewer(1);
   });
 }
+let viewerReturn = null;
 function openViewer(list, index) {
+  viewerReturn = document.activeElement;
   S.viewer = { list, index };
   $("#toast").hidden = true;
   const show = () => { $("#viewer").hidden = false; renderViewer(); };
@@ -490,7 +542,7 @@ function openViewer(list, index) {
   else show();
 }
 function closeViewer() {
-  const hide = () => { $("#viewer").hidden = true; S.viewer = null; };
+  const hide = () => { $("#viewer").hidden = true; S.viewer = null; viewerReturn?.focus?.(); };
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(hide);
   else hide();
 }
@@ -602,6 +654,7 @@ function openSettings(firstRun) {
 
 // ---------- toast ----------
 let toastTimer;
+function hideToast() { const t = $("#toast"); if (t) t.hidden = true; }
 function toast(msg, isErr = false, action = null) {
   const t = $("#toast");
   t.className = `toast${isErr ? " err" : ""}`;

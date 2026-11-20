@@ -14,10 +14,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-const WIN_DIR: &str = r"C:\Users\isaac\AppData\Local\Temp\siftshot-e2e";
-
+/// `%TEMP%\siftshot-e2e` on the Windows side (override with SIFTSHOT_E2E_WINDIR).
 fn win_dir() -> String {
-    std::env::var("SIFTSHOT_E2E_WINDIR").unwrap_or_else(|_| WIN_DIR.to_string())
+    if let Ok(d) = std::env::var("SIFTSHOT_E2E_WINDIR") {
+        return d;
+    }
+    let out = Command::new(if cfg!(windows) { "cmd" } else { "cmd.exe" }).args(["/c", "echo %TEMP%"]).current_dir(if cfg!(windows) { "." } else { "/mnt/c" }).output().expect("query %TEMP%");
+    format!(r"{}\siftshot-e2e", String::from_utf8_lossy(&out.stdout).trim())
 }
 /// Same folder as seen from this process (WSL path when running under Linux).
 fn local(p: &str) -> PathBuf {
@@ -72,6 +75,9 @@ async fn click(c: &Client, css: &str) {
 }
 
 async fn shot(c: &Client, dir: &Path, name: &str) {
+    // Every screen: no stray "null"/"undefined"/"NaN" text.
+    let bad = js(c, "return [...document.querySelectorAll('body *:not(script):not(style)')].filter(e => e.offsetParent !== null || e.tagName === 'DIALOG').flatMap(e => [...e.childNodes]).filter(n => n.nodeType === 3 && /\\b(null|undefined|NaN)\\b/.test(n.textContent)).map(n => n.textContent)").await;
+    assert_eq!(bad, json!([]), "stray placeholder text on {name}");
     let png = c.screenshot().await.unwrap();
     std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
 }
@@ -168,6 +174,10 @@ async fn first_run_import_and_browse() {
     wait_js(&c, "document.querySelector('#confirm')?.open", 5, |v| v == &json!(true)).await;
     shot(&c, &shots, "03-confirm").await;
     click(&c, "#confirm button[value=go]").await;
+    // Catch the progress panel if the copy is still running.
+    if js(&c, "return !!document.querySelector('#ins-foot .progress')").await == json!(true) {
+        shot(&c, &shots, "03b-importing").await;
+    }
     let done = wait_js(&c, "document.querySelector('#ins-foot .summary .big')?.textContent", 120, Value::is_string).await;
     shot(&c, &shots, "04-done").await;
     assert!(done.as_str().unwrap().starts_with("38"), "38 files: 32 photos + 3 clips + 3 XML, got {done}");
@@ -182,10 +192,19 @@ async fn first_run_import_and_browse() {
     wait_js(&c, "document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     wait_js(&c, "[...document.querySelectorAll('.day-card img')].every(i => i.complete)", 30, |v| v == &json!(true)).await;
     shot(&c, &shots, "05-library").await;
-    click(&c, ".day-card").await;
-    wait_js(&c, "document.querySelectorAll('.tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    click(&c, ".day-card:last-of-type").await;
+    wait_js(&c, "document.querySelectorAll('.tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 8).await;
+    let title = js(&c, "return document.querySelector('#main .toolbar h1').textContent").await;
+    assert!(title.as_str().unwrap().contains("November"), "day title is a readable date: {title}");
+    // Keyboard: arrows move focus between shots.
+    js(&c, "document.querySelector('.tile').focus(); return 1").await;
+    for _ in 0..2 {
+        js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'})); return 1").await;
+    }
+    let idx = js(&c, "return [...document.querySelectorAll('.tile')].indexOf(document.activeElement)").await;
+    assert_eq!(idx, json!(2), "ArrowRight moves focus");
     shot(&c, &shots, "06-day").await;
-    click(&c, ".tile").await;
+    js(&c, "document.activeElement.click(); return 1").await;
     let exif = wait_js(&c, "document.querySelector('#viewer-exif')?.textContent", 20, |v| {
         v.as_str().is_some_and(|s| s.contains("ILCE-7M5"))
     })
@@ -198,6 +217,9 @@ async fn first_run_import_and_browse() {
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
     wait_js(&c, "document.querySelector('#viewer').hidden", 5, |v| v == &json!(true)).await;
 
+    let refocus = js(&c, "return [...document.querySelectorAll('.tile')].indexOf(document.activeElement)").await;
+    assert_eq!(refocus, json!(2), "closing the viewer returns focus to the shot");
+
     // 6. Light theme renders too.
     js(&c, "document.documentElement.dataset.theme = 'light'; return 1").await;
     click(&c, "#cards li:first-child button").await;
@@ -209,6 +231,14 @@ async fn first_run_import_and_browse() {
     assert_eq!(overflow, json!([]), "panes scroll sideways");
     let toast = js(&c, "return document.querySelector('#toast').textContent").await;
     assert!(!toast.as_str().unwrap_or("").contains("null"), "toast shows null: {toast}");
+
+    // 7. Pull the card: the sidebar says so and the app returns to the library.
+    js(&c, "document.documentElement.dataset.theme = 'dark'; return 1").await;
+    subst(&["S:", "/D"]);
+    wait_js(&c, "document.querySelector('#cards .nav-empty')?.textContent", 15, |v| v.is_string()).await;
+    click(&c, "#libraries li:nth-child(2) button").await;
+    wait_js(&c, "document.querySelectorAll('.day-card img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    shot(&c, &shots, "09-videos-no-card").await;
 
     let errs = js(&c, "return window.__siftshotErrors").await;
     assert_eq!(errs, json!([]), "frontend errors");

@@ -168,26 +168,33 @@ kbd {
   background: linear-gradient(var(--bg) 70%, transparent);
 }
 .day-head h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
+.day-head .event { color: var(--accent); font-weight: 600; }
+.toolbar .sub-title { color: var(--muted); font-weight: 400; }
+.keys { display: flex; gap: 12px; color: var(--faint); font-size: var(--step--1); }
+.foot .why { color: var(--danger); font-size: var(--step--1); }
 .day-head .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
 .dest-chip { font: 400 var(--step--1) var(--font-mono); color: var(--muted); background: var(--well); padding: 2px 8px; border-radius: 99px; }
 .dest-chip b { color: var(--accent); font-weight: 600; }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
-  gap: 6px;
-}
+/* Justified rows: every shot keeps its shape; rows fill the width like a contact sheet.
+   Each tile grows in proportion to its aspect ratio (--ar), the filler soaks up the last row. */
+.grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.grid::after { content: ""; flex-grow: 1e4; }
 .tile {
-  position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 4px;
+  position: relative; padding: 0; border: 0; border-radius: 3px;
+  flex: var(--ar) 1 calc(var(--ar) * var(--tile));
+  max-width: calc(var(--ar) * var(--tile) * 1.9);
+  aspect-ratio: var(--ar);
   background: var(--well); overflow: hidden; cursor: default;
 }
 .tile img {
-  width: 100%; height: 100%; object-fit: contain; display: block;
+  width: 100%; height: 100%; object-fit: cover; display: block;
   opacity: 0; transition: opacity 0.25s;
 }
 .tile img.loaded { opacity: 1; }
 .tile:hover { box-shadow: 0 0 0 1px var(--line); }
-.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile:focus-visible .name { opacity: 1; }
 .tile .badges { position: absolute; left: 5px; bottom: 5px; display: flex; gap: 3px; }
 .badge {
   font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.04em;
@@ -376,7 +383,10 @@ select {
 .confirm-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .confirm-list li { display: grid; gap: 2px; padding: 10px 12px; background: var(--well); border-radius: 8px; }
 .confirm-list .k { font-weight: 600; }
-.confirm-list .v { font: 400 var(--step--1) var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+.confirm-list .v { display: flex; gap: 8px; min-width: 0; color: var(--muted); font-size: var(--step--1); }
+.confirm-list .v .p { flex: 1; min-width: 0; font-family: var(--font-mono); direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.confirm-list .v .p bdi { direction: ltr; }
+.confirm-list li { min-width: 0; }
 @media (max-width: 720px) { .sheet .cols { grid-template-columns: 1fr; } }
 
 /* ---------- toast ---------- */
