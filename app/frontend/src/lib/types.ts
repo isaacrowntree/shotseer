@@ -60,7 +60,7 @@ export interface StreamSum {
 export interface ImportPreview { card: CardInfo; days: DayGroup[]; photos: StreamSum; videos: StreamSum; new_shots: number; total_shots: number }
 export interface Progress { files_done: number; files_total: number; bytes_done: number; bytes_total: number; current: string }
 export interface ImportDone {
-  root: string; copied: number; bytes: number; verified: number; backed_up: number; ejected: boolean;
+  root: string; copied: number; bytes: number; verified: number; backed_up: number; ejected: boolean; eject_note: string | null;
   cancelled: boolean; errors: [string, string][]; folders: string[];
 }
 export interface LibDay { name: string; rel: string; path: string; year: string; shots: number; cover: string | null; outside?: boolean }

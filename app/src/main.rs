@@ -510,6 +510,8 @@ struct DoneDto {
     verified: usize,
     backed_up: usize,
     ejected: bool,
+    /// Set when an eject was asked for but Windows refused it.
+    eject_note: Option<String>,
     cancelled: bool,
     errors: Vec<(String, String)>,
     folders: Vec<String>,
@@ -554,6 +556,7 @@ fn start_import(
                     verified: 0,
                     backed_up: 0,
                     ejected: false,
+                    eject_note: None,
                     cancelled: false,
                     errors: vec![(root.display().to_string(), err(e))],
                     folders: vec![],
@@ -587,7 +590,13 @@ fn start_import(
             spawn_indexer(app2.clone());
         }
         // Eject only after a clean, complete import.
-        let ejected = eject_after && !out.cancelled && out.errors.is_empty() && eject(&root);
+        let try_eject = eject_after && !out.cancelled && out.errors.is_empty();
+        let ejected = try_eject && eject(&root);
+        let eject_note = (try_eject && !ejected).then(|| {
+            "Windows wouldn't eject the card because another program still has it open. \
+             Everything copied and verified, and siftshot only reads cards, so it's safe to pull out."
+                .to_string()
+        });
         let _ = app2.emit("import-done", DoneDto {
             root: root.display().to_string(),
             copied: out.copied,
@@ -595,6 +604,7 @@ fn start_import(
             verified: out.verified,
             backed_up: out.backed_up,
             ejected,
+            eject_note,
             cancelled: out.cancelled,
             errors: out.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect(),
             folders,
