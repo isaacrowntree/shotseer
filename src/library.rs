@@ -1,0 +1,210 @@
+//! The destination library: what is already there, by content.
+//!
+//! State lives *inside* the library in `.siftshot/` so it travels with the
+//! drive (Windows, macOS and Linux all see the same ledger):
+//!
+//! * `imported.tsv` — ledger of every file ever imported (name|size|time key).
+//!   Deleting a reject from the library does not bring it back on re-import.
+//! * `hashes.tsv`   — cache of content hashes of library files (relpath, size, mtime, blake3).
+//!
+//! Dedupe is content-based, so it still works after you move or rename
+//! folders, and for files copied in by hand before this tool existed.
+
+use crate::media::classify;
+use anyhow::Result;
+use std::collections::{HashMap, HashSet};
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+use walkdir::WalkDir;
+
+pub const STATE_DIR: &str = ".siftshot";
+
+pub struct Library {
+    pub root: PathBuf,
+    /// size → library files of that size (only these can be duplicates).
+    by_size: HashMap<u64, Vec<PathBuf>>,
+    /// (relpath, size, mtime_secs) → hash
+    hash_cache: HashMap<(String, u64, i64), String>,
+    hash_cache_dirty: bool,
+    ledger: HashSet<String>,
+    /// Every existing file path (lowercased) for collision checks.
+    existing: HashSet<String>,
+}
+
+fn mtime_secs(p: &Path) -> i64 {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn hash_file(p: &Path) -> Result<String> {
+    let mut h = blake3::Hasher::new();
+    let mut f = File::open(p)?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().to_hex().to_string())
+}
+
+pub fn key_path(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+impl Library {
+    /// Index a library. Folders listed in `exclude` (e.g. a folder being
+    /// reorganised into the library) are not counted as "already there".
+    pub fn open(root: &Path, exclude: &[PathBuf]) -> Result<Library> {
+        let state = root.join(STATE_DIR);
+        let excl: Vec<PathBuf> = exclude.iter().map(|p| p.canonicalize().unwrap_or(p.clone())).collect();
+        let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
+        let mut existing = HashSet::new();
+        let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
+            let n = e.file_name().to_string_lossy();
+            if n == STATE_DIR || n == "$RECYCLE.BIN" || n == "System Volume Information" {
+                return false;
+            }
+            let p = e.path();
+            !excl.iter().any(|x| p.canonicalize().map(|c| c.starts_with(x)).unwrap_or(false))
+        });
+        for e in walker.flatten() {
+            if !e.file_type().is_file() {
+                continue;
+            }
+            existing.insert(key_path(e.path()));
+            if classify(e.path()).is_some() {
+                if let Ok(md) = e.metadata() {
+                    by_size.entry(md.len()).or_default().push(e.path().to_path_buf());
+                }
+            }
+        }
+        let mut hash_cache = HashMap::new();
+        if let Ok(f) = File::open(state.join("hashes.tsv")) {
+            for line in BufReader::new(f).lines().map_while(Result::ok) {
+                let c: Vec<&str> = line.split('\t').collect();
+                if let [rel, size, mt, h] = c[..] {
+                    if let (Ok(s), Ok(m)) = (size.parse(), mt.parse()) {
+                        hash_cache.insert((rel.to_string(), s, m), h.to_string());
+                    }
+                }
+            }
+        }
+        let mut ledger = HashSet::new();
+        if let Ok(f) = File::open(state.join("imported.tsv")) {
+            for line in BufReader::new(f).lines().map_while(Result::ok) {
+                if let Some(k) = line.split('\t').next() {
+                    ledger.insert(k.to_string());
+                }
+            }
+        }
+        Ok(Library { root: root.to_path_buf(), by_size, hash_cache, hash_cache_dirty: false, ledger, existing })
+    }
+
+    pub fn file_count(&self) -> usize {
+        self.by_size.values().map(Vec::len).sum()
+    }
+
+    pub fn in_ledger(&self, key: &str) -> bool {
+        self.ledger.contains(key)
+    }
+
+    pub fn exists(&self, p: &Path) -> bool {
+        self.existing.contains(&key_path(p))
+    }
+
+    fn rel(&self, p: &Path) -> String {
+        p.strip_prefix(&self.root).unwrap_or(p).to_string_lossy().replace('\\', "/")
+    }
+
+    /// Cached content hash of a library file.
+    pub fn library_hash(&mut self, p: &Path) -> Result<String> {
+        let size = std::fs::metadata(p)?.len();
+        let k = (self.rel(p), size, mtime_secs(p));
+        if let Some(h) = self.hash_cache.get(&k) {
+            return Ok(h.clone());
+        }
+        let h = hash_file(p)?;
+        self.hash_cache.insert(k, h.clone());
+        self.hash_cache_dirty = true;
+        Ok(h)
+    }
+
+    /// Is a file with identical content already in the library? Returns its path.
+    /// Only hashes when a same-size file exists, so the common case costs nothing.
+    pub fn find_duplicate(&mut self, src: &Path, size: u64) -> Result<Option<PathBuf>> {
+        let Some(cands) = self.by_size.get(&size).cloned() else { return Ok(None) };
+        let src_hash = hash_file(src)?;
+        for c in cands {
+            if self.library_hash(&c)? == src_hash {
+                return Ok(Some(c));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Record a file as imported (appends immediately, so an interrupted import resumes cleanly).
+    pub fn record(&mut self, key: &str, dest: &Path, size: u64) -> Result<()> {
+        let state = self.root.join(STATE_DIR);
+        std::fs::create_dir_all(&state)?;
+        let mut f = OpenOptions::new().create(true).append(true).open(state.join("imported.tsv"))?;
+        writeln!(f, "{key}\t{}", self.rel(dest))?;
+        self.ledger.insert(key.to_string());
+        self.existing.insert(key_path(dest));
+        self.by_size.entry(size).or_default().push(dest.to_path_buf());
+        Ok(())
+    }
+
+    pub fn save_hash_cache(&mut self) -> Result<()> {
+        if !self.hash_cache_dirty {
+            return Ok(());
+        }
+        let state = self.root.join(STATE_DIR);
+        std::fs::create_dir_all(&state)?;
+        let tmp = state.join("hashes.tsv.tmp");
+        let mut f = std::io::BufWriter::new(File::create(&tmp)?);
+        for ((rel, s, m), h) in &self.hash_cache {
+            writeln!(f, "{rel}\t{s}\t{m}\t{h}")?;
+        }
+        drop(f);
+        std::fs::rename(tmp, state.join("hashes.tsv"))?;
+        self.hash_cache_dirty = false;
+        Ok(())
+    }
+
+    /// The folder for a given day: reuse an existing folder that starts with
+    /// the date (so "2026-11-08 Fiesta del Sol" keeps receiving that day's shots).
+    pub fn day_dir(&self, rel: &Path) -> PathBuf {
+        let want = self.root.join(rel);
+        if want.is_dir() {
+            return want;
+        }
+        let (Some(parent), Some(name)) = (want.parent(), want.file_name()) else { return want };
+        let name = name.to_string_lossy().to_string();
+        if let Ok(rd) = std::fs::read_dir(parent) {
+            let mut hits: Vec<PathBuf> = rd
+                .flatten()
+                .filter(|e| e.path().is_dir())
+                .filter(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    n.starts_with(&name)
+                        && n[name.len()..].chars().next().is_some_and(|c| " _-".contains(c))
+                })
+                .map(|e| e.path())
+                .collect();
+            hits.sort();
+            if let Some(h) = hits.into_iter().next() {
+                return h;
+            }
+        }
+        want
+    }
+}

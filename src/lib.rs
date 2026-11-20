@@ -1,0 +1,21 @@
+//! siftshot — an idempotent camera-card importer (and, later, culler).
+//!
+//! The pipeline is deliberately split into pure, reusable stages so more
+//! "Lightroom-like" passes (culling, burst grouping, ratings) can slot in later:
+//!
+//! 1. [`card`]    — find camera cards (Sony `DCIM/NNNMSDCF`, `M4ROOT`)
+//! 2. [`media`]   — classify files, read shot time from EXIF (no full-file reads)
+//! 3. [`library`] — index the destination: content hashes + an import ledger
+//! 4. [`plan`]    — decide what to copy where (dedupe, RAW/JPEG rule, day folders)
+//! 5. [`plan::execute`] — copy safely (temp file + rename), record the ledger
+//!
+//! Nothing in this crate ever writes to or deletes from the source card.
+
+pub mod card;
+pub mod config;
+pub mod library;
+pub mod media;
+pub mod plan;
+
+pub use config::Settings;
+pub use plan::{Mode, Plan, PlanOptions, Progress, Stream};
