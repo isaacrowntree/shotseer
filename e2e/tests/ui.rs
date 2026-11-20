@@ -41,12 +41,12 @@ impl Drop for Driver {
         subst(&["S:", "/D"]); // never leave a fake "Sony card" mounted
 
         let _ = self.0.kill();
-        let _ = Command::new(if cfg!(windows) { "taskkill" } else { "taskkill.exe" })
-            .args(["/F", "/IM", "Siftshot.exe"])
-            .output();
-        let _ = Command::new(if cfg!(windows) { "taskkill" } else { "taskkill.exe" })
-            .args(["/F", "/IM", "msedgedriver.exe"])
-            .output();
+        // Only processes started from the test folder: never the user's own Siftshot.
+        let script = format!(
+            "Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
+            win_dir()
+        );
+        let _ = Command::new(if cfg!(windows) { "powershell" } else { "powershell.exe" }).args(["-NoProfile", "-Command", &script]).output();
     }
 }
 
@@ -120,6 +120,7 @@ async fn first_run_import_and_browse() {
         ("SIFTSHOT_DEFAULT_VIDEOS", format!(r"{run_w}\Videos")),
         ("SIFTSHOT_DEFAULT_PHOTOS_BACKUP", format!(r"{run_w}\Backup\Photos")),
         ("SIFTSHOT_DUMP_ROOTS", format!(r"{run_w}\Old")),
+        ("SIFTSHOT_TEST_INSTANCE", "1".to_string()),
     ];
     // An old camera dump for the Tidy-up flow: two shots, one with an .xmp edit, plus a Lightroom export.
     let old = run.join("Old").join("1001MSDCF");
@@ -252,11 +253,45 @@ async fn first_run_import_and_browse() {
     let covered = js(&c, "const a = document.querySelector('#viewer-img').getBoundingClientRect(), b = document.querySelector('#viewer-info').getBoundingClientRect(); return a.bottom > b.top + 1").await;
     assert_eq!(covered, json!(false), "viewer image covers the info bar");
     shot(&c, &shots, "07-viewer").await;
+    // Loupe keeps the sidebar visible and shows a filmstrip of the day.
+    let films = js(&c, "return [document.querySelectorAll('#filmstrip .film').length, document.querySelectorAll('#main .tile').length, [...document.querySelectorAll('#filmstrip .film')].findIndex(f => f.getAttribute('aria-selected') === 'true')]").await;
+    assert_eq!(films[0], films[1], "filmstrip holds every shot in the day");
+    assert_eq!(films[2], json!(2), "filmstrip highlights the open shot");
+    let sidebar = js(&c, "const r = document.querySelector('.sidebar').getBoundingClientRect(), v = document.querySelector('#viewer').getBoundingClientRect(); return r.width > 100 && v.left >= r.right - 1").await;
+    assert_eq!(sidebar, json!(true), "sidebar stays visible beside the loupe");
+    click(&c, "#filmstrip .film:first-child").await;
+    wait_js(&c, "document.querySelector('#viewer-title').textContent", 5, |v| v.as_str().is_some_and(|s| s.contains("1 of"))).await;
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'})); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'})); return 1").await;
+    wait_js(&c, "document.querySelector('#viewer-title').textContent", 5, |v| v.as_str().is_some_and(|s| s.contains("3 of"))).await;
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F6'})); return 1").await;
+    assert_eq!(js(&c, "return document.querySelector('#filmstrip').hidden").await, json!(true), "F6 hides the filmstrip");
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F6'})); return 1").await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    shot(&c, &shots, "07a-loupe-filmstrip").await;
+    // 100% zoom on the in-camera preview, then Esc back to fit.
+    click(&c, "#viewer-img").await;
+    wait_js(&c, "document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 3000).await;
+    shot(&c, &shots, "07b-viewer-100").await;
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
+    wait_js(&c, "!document.querySelector('.viewer-stage').classList.contains('zoomed') && !document.querySelector('#viewer').hidden", 5, |v| v == &json!(true)).await;
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
     wait_js(&c, "document.querySelector('#viewer').hidden", 5, |v| v == &json!(true)).await;
 
     let refocus = js(&c, "return [...document.querySelectorAll('.tile')].indexOf(document.activeElement)").await;
     assert_eq!(refocus, json!(2), "closing the viewer returns focus to the shot");
+
+    // Deep link: opening a library file (Explorer menu / siftshot:// link) lands on its day, in the loupe.
+    let target = js(&c, "return document.querySelector('#libraries li:first-child .sub').textContent").await;
+    let photos_root = target.as_str().unwrap().to_string();
+    let want = std::fs::read_dir(local(&format!(r"{photos_root}\{year}"))).unwrap().flatten()
+        .find(|e| e.file_name().to_string_lossy().contains("Fiesta")).unwrap().path();
+    let file = std::fs::read_dir(&want).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".ARW")).max().unwrap();
+    let win_file = format!(r"{photos_root}\{year}\{}\{file}", want.file_name().unwrap().to_string_lossy());
+    js(&c, &format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(win_file))).await;
+    let stem = file.trim_end_matches(".ARW").to_string();
+    wait_js(&c, "!document.querySelector('#viewer').hidden && document.querySelector('#viewer-title').textContent", 20, |v| v.as_str().is_some_and(|s| s.starts_with(&stem))).await;
+    js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'g'})); return 1").await;
+    wait_js(&c, "document.querySelector('#viewer').hidden", 5, |v| v == &json!(true)).await;
 
     // 6. Light theme renders too.
     js(&c, "document.documentElement.dataset.theme = 'light'; return 1").await;

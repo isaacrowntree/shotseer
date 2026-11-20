@@ -35,18 +35,26 @@
       </button>
     </aside>
 
-    <main id="main" class="main" tabindex="-1"></main>
+    <div class="center">
+      <main id="main" class="main" tabindex="-1"></main>
+
+      <!-- Loupe: one photo large, filmstrip below (inside the centre pane, like Lightroom) -->
+      <section id="viewer" class="viewer" hidden aria-label="Photo">
+        <header class="viewer-bar">
+          <button class="btn ghost" id="viewer-close" type="button">‹ Grid <kbd>G</kbd></button>
+          <span class="name" id="viewer-title"></span>
+          <span class="spacer"></span>
+          <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed="true">Filmstrip <kbd>F6</kbd></button>
+        </header>
+        <div class="viewer-stage"><img id="viewer-img" alt=""></div>
+        <button class="viewer-nav prev" id="viewer-prev" type="button" aria-label="Previous">‹</button>
+        <button class="viewer-nav next" id="viewer-next" type="button" aria-label="Next">›</button>
+        <footer class="viewer-info" id="viewer-info"></footer>
+        <div class="filmstrip" id="filmstrip" role="listbox" aria-label="Filmstrip"></div>
+      </section>
+    </div>
 
     <aside id="inspector" class="inspector" aria-label="Import settings" hidden></aside>
-  </div>
-
-  <!-- Full-size viewer -->
-  <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Photo viewer">
-    <div class="viewer-stage"><img id="viewer-img" alt=""></div>
-    <button class="viewer-nav prev" id="viewer-prev" type="button" aria-label="Previous">‹</button>
-    <button class="viewer-nav next" id="viewer-next" type="button" aria-label="Next">›</button>
-    <button class="viewer-close" id="viewer-close" type="button" aria-label="Close">Close <kbd>Esc</kbd></button>
-    <footer class="viewer-info" id="viewer-info"></footer>
   </div>
 
   <!-- Settings / first run -->

@@ -54,7 +54,7 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("w=")))
         .and_then(|v| v.parse().ok())
         .unwrap_or(480)
-        .clamp(64, 4096);
+        .clamp(64, 8192);
     match thumbnail(&path, w) {
         Some(bytes) => Response::builder()
             .header("Content-Type", "image/jpeg")

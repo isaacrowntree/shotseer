@@ -26,6 +26,61 @@ struct AppState {
     scans: Mutex<HashMap<PathBuf, Vec<Item>>>,
     progress: Mutex<Option<Arc<Progress>>>,
     merge_plan: Mutex<Option<(siftshot::merge::MergePlan, siftshot::merge::MergeOptions, Option<PathBuf>)>>,
+    /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
+    pending_open: Mutex<Option<String>>,
+}
+
+// ---------- open from Explorer / siftshot:// links ----------
+
+/// `D:\x\DSC1.ARW`, `"D:\x"`, or `siftshot://open?path=D%3A%5Cx%5CDSC1.ARW` → a path that exists.
+fn resolve_open(arg: &str) -> Option<PathBuf> {
+    let arg = arg.trim().trim_matches('"');
+    if let Some(rest) = arg.strip_prefix("siftshot:") {
+        let rest = rest.trim_start_matches('/');
+        let raw = rest
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("path=")))
+            .unwrap_or_else(|| rest.strip_prefix("open/").unwrap_or(rest));
+        let p = PathBuf::from(percent_encoding::percent_decode_str(&raw.replace('+', " ")).decode_utf8_lossy().into_owned());
+        return p.exists().then_some(p);
+    }
+    let p = PathBuf::from(arg);
+    (!arg.starts_with('-') && p.exists()).then_some(p)
+}
+
+fn request_open(app: &AppHandle, p: PathBuf) {
+    let s = p.display().to_string();
+    *app.state::<AppState>().pending_open.lock().unwrap() = Some(s.clone());
+    show_main(app);
+    let _ = app.emit("open-path", s);
+}
+
+#[tauri::command]
+fn take_pending_open(state: State<AppState>) -> Option<String> {
+    state.pending_open.lock().unwrap().take()
+}
+
+/// Per-user Explorer entries: "Open in Siftshot" on photos/clips, "Open folder in Siftshot" on folders.
+#[cfg(windows)]
+fn register_explorer_menu() {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    let Ok(exe) = std::env::current_exe() else { return };
+    let exe = exe.display().to_string();
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let add = |base: &str, label: &str, arg: &str| {
+        if let Ok((k, _)) = hkcu.create_subkey(format!(r"Software\Classes\{base}\shell\Siftshot")) {
+            let _ = k.set_value("", &label.to_string());
+            let _ = k.set_value("Icon", &format!("\"{exe}\",0"));
+            if let Ok((cmd, _)) = k.create_subkey("command") {
+                let _ = cmd.set_value("", &format!("\"{exe}\" \"{arg}\""));
+            }
+        }
+    };
+    for ext in [".arw", ".dng", ".jpg", ".jpeg", ".hif", ".heic", ".mp4", ".cr3", ".nef", ".raf"] {
+        add(&format!(r"SystemFileAssociations\{ext}"), "Open in Siftshot", "%1");
+    }
+    add("Directory", "Open folder in Siftshot", "%V");
+    add(r"Directory\Background", "Open folder in Siftshot", "%V");
 }
 
 type Res<T> = Result<T, String>;
@@ -933,8 +988,19 @@ fn main() {
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     let pool = thumbs::Pool::new();
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+    let mut builder = tauri::Builder::default();
+    // One Siftshot at a time, except under test (SIFTSHOT_TEST_INSTANCE), so UI tests never touch the user's running app.
+    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A second launch (Explorer menu, link) hands its arguments to the running Siftshot.
+            match args.iter().skip(1).find_map(|a| resolve_open(a)) {
+                Some(p) => request_open(app, p),
+                None => show_main(app),
+            }
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
@@ -958,6 +1024,7 @@ fn main() {
             plan_old_imports,
             run_merge,
             undo_merge,
+            take_pending_open,
         ])
         .setup(move |app| {
             let open = MenuItem::with_id(app, "open", "Open Siftshot", true, None::<&str>)?;
@@ -990,6 +1057,28 @@ fn main() {
                 }
             }
             spawn_card_watcher(app.handle().clone());
+            // Opened with a file/folder/link on the command line?
+            if let Some(p) = std::env::args().skip(1).find_map(|a| resolve_open(&a)) {
+                *app.state::<AppState>().pending_open.lock().unwrap() = Some(p.display().to_string());
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                }
+            }
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                #[cfg(windows)]
+                let _ = app.deep_link().register_all();
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |e| {
+                    if let Some(p) = e.urls().iter().find_map(|u| resolve_open(u.as_str())) {
+                        request_open(&handle, p);
+                    }
+                });
+            }
+            #[cfg(windows)]
+            if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() {
+                register_explorer_menu();
+            }
             Ok(())
         })
         .on_window_event(|w, e| {
