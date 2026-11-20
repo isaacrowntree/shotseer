@@ -66,7 +66,7 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
 fn cache_file(path: &Path, w: u32) -> Option<PathBuf> {
     let md = std::fs::metadata(path).ok()?;
     let mt = md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let key = blake3::hash(format!("v2|{}|{}|{}|{}", path.display(), md.len(), mt, w).as_bytes()).to_hex();
+    let key = blake3::hash(format!("v3|{}|{}|{}|{}", path.display(), md.len(), mt, w).as_bytes()).to_hex();
     Some(dirs::cache_dir()?.join("siftshot").join("thumbs").join(&key[..2]).join(format!("{}.jpg", &key[..32])))
 }
 
