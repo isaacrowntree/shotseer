@@ -2,7 +2,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
-  AiStatus, AppInfo, Cull, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
+  AiStatus, AppInfo, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
 } from "./types";
 
 export const listen = <T>(ev: string, fn: (p: T) => void) => tauriListen<T>(ev, (e) => fn(e.payload));
@@ -30,6 +30,11 @@ export const api = {
   takePendingOpen: () => invoke<string | null>("take_pending_open"),
   cullDay: (path: string) => invoke<Cull[]>("cull_day", { path }),
   aiStatus: () => invoke<AiStatus>("ai_status"),
+  developPreview: (path: string, edit: Edit, max: number) => invoke<string>("develop_preview", { path, edit, max }),
+  getEdit: (path: string) => invoke<Edit>("get_edit", { path }),
+  saveEdit: (path: string, edit: Edit) => invoke<void>("save_edit", { path, edit }),
+  autoStraighten: (path: string) => invoke<number | null>("auto_straighten", { path }),
+  exportPhotos: (paths: string[], quality: number) => invoke<string[]>("export_photos", { paths, quality }),
   shotTags: (path: string) => invoke<TagScore[]>("shot_tags", { path }),
   searchTag: (query: string) => invoke<SearchResult>("search_tag", { query }),
   setFlag: (path: string, flag: "pick" | "reject" | null) => invoke<void>("set_flag", { path, flag }),

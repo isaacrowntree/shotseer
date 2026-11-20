@@ -85,3 +85,8 @@ export interface Cull {
 export interface TagScore { tag: string; group: string; p: number }
 export interface AiStatus { available: boolean; indexed: number; models_dir: string; taste: [number, number] | null }
 export interface SearchResult { tag: string | null; shots: Shot[] }
+export interface Edit {
+  angle: number; crop: [number, number, number, number] | null; exposure: number; contrast: number;
+  highlights: number; shadows: number; temp: number; tint: number; vibrance: number; saturation: number;
+}
+export const NO_EDIT: Edit = { angle: 0, crop: null, exposure: 0, contrast: 0, highlights: 0, shadows: 0, temp: 0, tint: 0, vibrance: 0, saturation: 0 };

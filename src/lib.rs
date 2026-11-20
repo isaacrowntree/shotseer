@@ -13,6 +13,7 @@
 
 pub mod card;
 pub mod config;
+pub mod develop;
 pub mod exports;
 pub mod cull;
 pub mod library;

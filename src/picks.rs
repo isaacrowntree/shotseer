@@ -143,3 +143,18 @@ pub fn update_record(library: &Path, moves: &[(PathBuf, PathBuf)]) -> anyhow::Re
     std::fs::write(record_path(library), out)?;
     Ok(())
 }
+
+/// Add one export to the record (used when siftshot itself exports).
+pub fn append_record(library: &Path, export: &Path, original: &Path, shoot: &str, taken: Option<NaiveDateTime>) -> anyhow::Result<()> {
+    use std::io::Write;
+    let p = record_path(library);
+    let new = !p.exists();
+    std::fs::create_dir_all(p.parent().unwrap())?;
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p)?;
+    if new {
+        writeln!(f, "# export\toriginal (relative to the library)\tshoot\tshot time")?;
+    }
+    let orig = original.strip_prefix(library).map(|o| o.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    writeln!(f, "{}\t{}\t{}\t{}", export.display(), orig, shoot, taken.map(|t| t.to_string()).unwrap_or_default())?;
+    Ok(())
+}
