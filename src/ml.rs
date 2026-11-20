@@ -425,15 +425,35 @@ pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) 
     let mut x = vec![];
     let mut y = vec![];
     let mut day_of = vec![];
+    let mut skipped_siblings = 0usize;
     for (di, (_, v)) in days.iter().enumerate() {
-        for (p, pk) in v {
-            if let Some(e) = store.get(p) {
-                x.push(e);
-                y.push(*pk);
-                day_of.push(di);
+        // Embeddings + shot times for the day.
+        let rows: Vec<(Vec<f32>, bool, i64)> = v
+            .iter()
+            .filter_map(|(p, pk)| {
+                let e = store.get(p)?;
+                let m = crate::media::read_meta(p);
+                let t = m.as_ref().and_then(|m| m.taken).map(|t| t.and_utc().timestamp_millis() + m.as_ref().and_then(|m| m.subsec_ms).unwrap_or(0) as i64).unwrap_or(0);
+                Some((e, *pk, t))
+            })
+            .collect();
+        let picks: Vec<&(Vec<f32>, bool, i64)> = rows.iter().filter(|r| r.1).collect();
+        for r in &rows {
+            if !r.1 {
+                // Choosing one frame of a moment doesn't mean its near-identical siblings were bad:
+                // only frames from moments you skipped count as "not chosen".
+                let sibling = picks.iter().any(|p| (p.2 - r.2).abs() <= 3000 || cosine(&p.0, &r.0) >= 0.92);
+                if sibling {
+                    skipped_siblings += 1;
+                    continue;
+                }
             }
+            x.push(r.0.clone());
+            y.push(r.1);
+            day_of.push(di);
         }
     }
+    let _ = skipped_siblings;
     if y.iter().filter(|v| **v).count() < 20 {
         bail!("need at least 20 picks with embeddings to learn your taste (have {})", y.iter().filter(|v| **v).count());
     }
@@ -464,4 +484,8 @@ impl Drop for LockGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
+pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
