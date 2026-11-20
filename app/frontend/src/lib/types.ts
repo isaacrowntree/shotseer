@@ -1,0 +1,80 @@
+// Shapes returned by the Rust commands (app/src/main.rs).
+export interface Preset {
+  enabled: boolean;
+  dest: string | null;
+  layout: string;
+  keep_companions: boolean;
+  backup: string | null;
+}
+export interface Settings {
+  photos: Preset;
+  videos: Preset;
+  day_starts_at_hour: number;
+  confirm: boolean;
+  verify: boolean;
+  eject: boolean;
+  exports: string | null;
+  lightroom: string | null;
+}
+export interface CardInfo { root: string; label: string }
+export interface AppInfo {
+  settings: Settings;
+  first_run: boolean;
+  defaults: Settings;
+  cards: CardInfo[];
+  importing: boolean;
+  autostart: boolean;
+  settings_path: string;
+  version: string;
+}
+export interface FileDto { path: string; name: string; kind: string; size: number }
+export interface Shot {
+  id: string;
+  name: string;
+  taken: string;
+  kind: "raw" | "raw+jpeg" | "jpeg" | "video";
+  stream: "photos" | "videos";
+  files: FileDto[];
+  thumb: string;
+  view: string;
+  size: number;
+  aspect: number;
+  status: string; // import view: new | imported | duplicate | off
+  target: string | null;
+  new_files: number;
+  new_bytes: number;
+}
+export interface DayGroup { day: string; label: string; shots: Shot[]; folder: string | null; folder_exists: boolean }
+export interface StreamSum {
+  found: number;
+  new_files: number;
+  new_bytes: number;
+  skipped: number;
+  dest: string | null;
+  free_bytes: number | null;
+  backup: string | null;
+  backup_free_bytes: number | null;
+  fits: boolean;
+  days: string[];
+}
+export interface ImportPreview { card: CardInfo; days: DayGroup[]; photos: StreamSum; videos: StreamSum; new_shots: number; total_shots: number }
+export interface Progress { files_done: number; files_total: number; bytes_done: number; bytes_total: number; current: string }
+export interface ImportDone {
+  root: string; copied: number; bytes: number; verified: number; backed_up: number; ejected: boolean;
+  cancelled: boolean; errors: [string, string][]; folders: string[];
+}
+export interface LibDay { name: string; rel: string; path: string; year: string; shots: number; cover: string | null; outside?: boolean }
+export interface Meta {
+  taken: string | null; orientation: number; make: string | null; model: string | null; lens: string | null;
+  iso: number | null; aperture: number | null; shutter: number | null; focal: number | null;
+}
+export interface OldImports { library: string | null; exports: string | null; dumps: string[]; export_folders: string[]; catalogs: string[]; lightroom: string | null }
+export interface DumpSummary { path: string; originals: number; original_bytes: number; exports: number; duplicates: number; videos_left: number }
+export interface MergeSummary {
+  library: string; exports_root: string; dumps: DumpSummary[]; originals: number; original_bytes: number; days: number;
+  exports: number; export_bytes: number; duplicates: number; duplicate_bytes: number; videos_left: number;
+  cross_drive_bytes: number; library_free: number | null; lightroom: string | null; lightroom_total: number;
+  lightroom_tracked: number; lightroom_open: boolean; sample: [string, string][];
+}
+export interface MergeDone { moved: number; exports_moved: number; errors: [string, string][]; log: string | null; relinked: number | null; backup: string | null; failed: string | null }
+export type Stream = "photos" | "videos";

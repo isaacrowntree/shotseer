@@ -151,6 +151,10 @@ pub struct Meta {
     pub focal: Option<f64>,
     /// EXIF Software: camera firmware ("ILCE-7M5 v1.00") or the editor that wrote the file.
     pub software: Option<String>,
+    /// Exposure compensation in EV (brackets step this).
+    pub exposure_bias: Option<f64>,
+    /// Sub-second part of the shot time, in milliseconds (bursts are many per second).
+    pub subsec_ms: Option<u32>,
 }
 
 /// Editors and converters whose files are exports, not camera originals.
@@ -212,6 +216,12 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
         m.shutter = get(&exif, 0x829A).and_then(|e| t.rational(&mut r, &e));
         m.focal = get(&exif, 0x920A).and_then(|e| t.rational(&mut r, &e));
         m.lens = get(&exif, 0xA434).and_then(|e| t.ascii(&mut r, &e)).filter(|s| !s.is_empty());
+        m.exposure_bias = get(&exif, 0x9204).and_then(|e| t.rational(&mut r, &e));
+        m.subsec_ms = get(&exif, 0x9291).and_then(|e| t.ascii(&mut r, &e)).and_then(|s| {
+            let d: String = s.chars().filter(char::is_ascii_digit).take(3).collect();
+            let n: u32 = d.parse().ok()?;
+            Some(n * 10u32.pow(3 - d.len() as u32))
+        });
     }
     if m.taken.is_none() {
         m.taken = get(&ifd0, 0x0132).and_then(|e| t.ascii(&mut r, &e)).and_then(parse);
@@ -338,6 +348,10 @@ impl Tiff {
         let mut b = [0u8; 8];
         r.read_exact(&mut b).ok()?;
         let (n, d) = (self.u32([b[0], b[1], b[2], b[3]]), self.u32([b[4], b[5], b[6], b[7]]));
+        if e.ty == 10 {
+            // SRATIONAL (signed): exposure bias can be negative.
+            return (d != 0).then(|| n as i32 as f64 / d as i32 as f64);
+        }
         (d != 0).then(|| n as f64 / d as f64)
     }
 }

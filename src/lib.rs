@@ -13,6 +13,7 @@
 
 pub mod card;
 pub mod config;
+pub mod cull;
 pub mod library;
 pub mod lightroom;
 pub mod media;

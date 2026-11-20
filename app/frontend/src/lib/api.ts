@@ -1,0 +1,31 @@
+// Typed bridge to the Rust side.
+import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { listen as tauriListen } from "@tauri-apps/api/event";
+import type {
+  AppInfo, Settings, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
+} from "./types";
+
+export const listen = <T>(ev: string, fn: (p: T) => void) => tauriListen<T>(ev, (e) => fn(e.payload));
+export const thumbUrl = (path: string, w = 480) => `${convertFileSrc(path, "thumb")}?w=${w}`;
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  setAutostart: (on: boolean) => invoke<boolean>("set_autostart", { on }),
+  pickFolder: (title: string, start: string | null) => invoke<string | null>("pick_folder", { title, start }),
+  reveal: (path: string) => invoke<void>("reveal", { path }),
+  openPath: (path: string) => invoke<void>("open_path", { path }),
+  exif: (path: string) => invoke<Meta | null>("exif", { path }),
+  previewImport: (root: string, settings: Settings, rescan: boolean) => invoke<ImportPreview>("preview_import", { root, settings, rescan }),
+  startImport: (root: string, settings: Settings, remember: boolean, selection: string[] | null, dayNames: Record<string, string>) =>
+    invoke<void>("start_import", { root, settings, remember, selection, dayNames }),
+  cancelImport: () => invoke<void>("cancel_import"),
+  libraryDays: (root: string) => invoke<LibDay[]>("library_days", { root }),
+  libraryDay: (path: string) => invoke<Shot[]>("library_day", { path }),
+  findOldImports: () => invoke<OldImports>("find_old_imports"),
+  planOldImports: (a: { dumps: string[]; named: string[]; exportFolders: string[]; library: string; exports: string; lightroom: string | null }) =>
+    invoke<MergeSummary>("plan_old_imports", a),
+  runMerge: () => invoke<void>("run_merge"),
+  undoMerge: (log: string) => invoke<[number, [string, string][]]>("undo_merge", { log }),
+  takePendingOpen: () => invoke<string | null>("take_pending_open"),
+};

@@ -76,11 +76,56 @@ fn register_explorer_menu() {
             }
         }
     };
+    // Right-click "Open in Siftshot" on photos and clips…
     for ext in [".arw", ".dng", ".jpg", ".jpeg", ".hif", ".heic", ".mp4", ".cr3", ".nef", ".raf"] {
         add(&format!(r"SystemFileAssociations\{ext}"), "Open in Siftshot", "%1");
     }
+    // …but only offer to be the "Open with" app for camera originals (JPEGs stay with your viewer).
+    let exts = [".arw", ".dng", ".hif", ".cr3", ".nef", ".raf"];
     add("Directory", "Open folder in Siftshot", "%V");
     add(r"Directory\Background", "Open folder in Siftshot", "%V");
+
+    // Be a proper "Open with" app, so Windows lists Siftshot under Open with and Settings › Default apps.
+    // (Windows lets only the user make an app the default; this just makes Siftshot a choice.)
+    let set = |path: &str, name: &str, val: &str| {
+        if let Ok((k, _)) = hkcu.create_subkey(path) {
+            let _ = k.set_value(name, &val.to_string());
+        }
+    };
+    let prog = r"Software\Classes\Siftshot.Photo";
+    set(prog, "", "Siftshot photo");
+    set(prog, "FriendlyTypeName", "Photo (Siftshot)");
+    set(&format!(r"{prog}\DefaultIcon"), "", &format!("\"{exe}\",0"));
+    set(&format!(r"{prog}\shell\open"), "FriendlyAppName", "Siftshot");
+    set(&format!(r"{prog}\shell\open\command"), "", &format!("\"{exe}\" \"%1\""));
+    let app_key = r"Software\Classes\Applications\Siftshot.exe";
+    set(app_key, "FriendlyAppName", "Siftshot");
+    set(&format!(r"{app_key}\shell\open\command"), "", &format!("\"{exe}\" \"%1\""));
+    let caps = r"Software\Siftshot\Capabilities";
+    set(caps, "ApplicationName", "Siftshot");
+    set(caps, "ApplicationDescription", "Import camera cards and browse your photo library");
+    for ext in exts {
+        set(&format!(r"Software\Classes\{ext}\OpenWithProgids"), "Siftshot.Photo", "");
+        set(&format!(r"{app_key}\SupportedTypes"), ext, "");
+        set(&format!(r"{caps}\FileAssociations"), ext, "Siftshot.Photo");
+    }
+    // Older builds offered Siftshot for JPEG/HEIC/MP4: withdraw that.
+    for ext in [".jpg", ".jpeg", ".heic", ".mp4"] {
+        if let Ok(k) = hkcu.open_subkey_with_flags(format!(r"Software\Classes\{ext}\OpenWithProgids"), winreg::enums::KEY_SET_VALUE) {
+            let _ = k.delete_value("Siftshot.Photo");
+        }
+        for sub in [format!(r"{app_key}\SupportedTypes"), format!(r"{caps}\FileAssociations")] {
+            if let Ok(k) = hkcu.open_subkey_with_flags(sub, winreg::enums::KEY_SET_VALUE) {
+                let _ = k.delete_value(ext);
+            }
+        }
+    }
+    set(r"Software\RegisteredApplications", "Siftshot", caps);
+    // Tell Explorer the associations changed.
+    unsafe {
+        use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null());
+    }
 }
 
 type Res<T> = Result<T, String>;
@@ -1001,6 +1046,7 @@ fn main() {
     }
     builder
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_decorum::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
@@ -1027,6 +1073,16 @@ fn main() {
             take_pending_open,
         ])
         .setup(move |app| {
+            // Windows 11: our own title bar with native-style caption buttons (Snap Layouts) over Mica.
+            // macOS: traffic lights inset into our bar. Linux keeps its native frame.
+            #[cfg(any(windows, target_os = "macos"))]
+            if let Some(w) = app.get_webview_window("main") {
+                use tauri_plugin_decorum::WebviewWindowExt;
+                #[cfg(windows)]
+                let _ = w.create_overlay_titlebar();
+                #[cfg(target_os = "macos")]
+                let _ = w.set_traffic_lights_inset(14.0, 20.0);
+            }
             let open = MenuItem::with_id(app, "open", "Open Siftshot", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Siftshot", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -1088,7 +1144,16 @@ fn main() {
                 let _ = w.hide();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running siftshot");
+        .build(tauri::generate_context!())
+        .expect("error while building siftshot")
+        .run(|_app, _event| {
+            // macOS delivers Finder "Open With" and double-clicks as Opened events, not arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                if let Some(p) = urls.iter().find_map(|u| u.to_file_path().ok().or_else(|| resolve_open(u.as_str()))) {
+                    request_open(_app, p);
+                }
+            }
+        });
 }
 

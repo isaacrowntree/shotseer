@@ -1,0 +1,66 @@
+<script lang="ts">
+  // A whole month: day sections that load as they scroll into view.
+  import { app } from "../lib/state.svelte";
+  import { dayName, plural } from "../lib/format";
+  import Tile from "../components/Tile.svelte";
+  import Grid from "../components/Grid.svelte";
+  import Zoom from "../components/Zoom.svelte";
+  import Icon from "../components/Icon.svelte";
+  import type { LibDay, Shot, Stream } from "../lib/types";
+  let { stream, month }: { stream: Stream; month: { key: string; label: string; year: string; days: LibDay[] } } = $props();
+
+  let loaded = $state<Record<string, Shot[]>>({});
+  const order = $derived([...month.days].reverse());
+  const all = $derived(order.flatMap((d) => loaded[d.path] ?? []));
+  const total = $derived(month.days.reduce((a, d) => a + d.shots, 0));
+
+  function lazy(node: HTMLElement, path: string) {
+    const io = new IntersectionObserver(async (es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      const shots = app.dayCache.get(path) ?? (await app.loadDay(path));
+      loaded = { ...loaded, [path]: shots };
+    }, { root: node.closest("main"), rootMargin: "800px" });
+    io.observe(node);
+    return { destroy: () => io.disconnect() };
+  }
+</script>
+
+<div class="toolbar">
+  <button class="btn ghost" type="button" onclick={() => app.showLibrary(stream)}><Icon name="back" /> All days</button>
+  <h1>{month.label} {month.year}</h1>
+  <span class="meta num">{plural(total, stream === "videos" ? "clip" : "shot")} · {plural(month.days.length, "day")}</span>
+  <span class="spacer"></span>
+  <Zoom />
+</div>
+<div class="days">
+  {#each order as d (d.path)}
+    {@const dn = dayName(d.name)}
+    <section class="day" use:lazy={d.path}>
+      <header class="day-head">
+        <h2><button class="link" type="button" onclick={() => app.showDay(stream, d)}>{dn.event ? `${dn.date} · ${dn.event}` : dn.date}</button></h2>
+        <span class="meta">{plural(d.shots, "shot")}</span>
+      </header>
+      {#if loaded[d.path]}
+        <Grid>
+          {#each loaded[d.path] as s (s.id)}
+            <Tile shot={s} onopen={() => (app.viewer = { list: all, index: all.indexOf(s) })} />
+          {/each}
+        </Grid>
+      {:else}
+        <div class="wait">…</div>
+      {/if}
+    </section>
+  {/each}
+</div>
+
+<style>
+  .days { padding: 4px 24px 48px; }
+  .day { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+  .day-head { position: sticky; top: 63px; z-index: 2; display: flex; align-items: baseline; gap: 12px; padding: 18px 0 10px; background: linear-gradient(var(--bg) 70%, transparent); }
+  h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
+  .link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: default; }
+  .link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .meta { color: var(--muted); }
+  .wait { min-height: 160px; display: grid; place-items: center; color: var(--faint); }
+</style>
