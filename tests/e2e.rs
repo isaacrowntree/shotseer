@@ -341,3 +341,75 @@ fn real_card_dry_run() {
     let p = plan::build_from_items(Path::new(&root), items.clone(), &PlanOptions::from_settings(&s)).unwrap();
     assert_eq!(p.copies.len(), items.len());
 }
+
+#[test]
+fn imports_only_selected_shots() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.shot("DSC00001", "2026:11:08 12:00:00", true, "a").shot("DSC00002", "2026:11:08 12:01:00", true, "b");
+    let photos = t.path().join("Photos");
+    let s = settings(&photos, None);
+    let items = siftshot::card::scan(&card.root);
+    let pick = items.iter().find(|i| i.name == "DSC00002.ARW").unwrap().group.clone();
+    let mut opts = PlanOptions::from_settings(&s);
+    opts.only_groups = Some([pick].into_iter().collect());
+    let p = plan::build_from_items(&card.root, items, &opts).unwrap();
+    assert!(p.skipped.iter().filter(|(_, r)| *r == Skip::NotSelected).count() == 2);
+    plan::execute(p, &Progress::default());
+    assert_eq!(files_under(&photos), ["2026/2026-11-08/DSC00002.ARW", "2026/2026-11-08/DSC00002.JPG"]);
+    // The unticked shot is still new next time.
+    assert_eq!(run(&card.root, &s).0, 2);
+}
+
+#[test]
+fn names_new_day_folders_but_never_renames_existing_ones() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.shot("DSC00001", "2026:11:08 12:00:00", false, "a").shot("DSC00002", "2026:11:09 12:00:00", false, "b");
+    let photos = t.path().join("Photos");
+    fs::create_dir_all(photos.join("2026/2026-11-09")).unwrap(); // already there, unnamed
+    let s = settings(&photos, None);
+    let mut opts = PlanOptions::from_settings(&s);
+    opts.day_names.insert("2026-11-08".into(), "Fiesta del Sol: day 1?".into());
+    opts.day_names.insert("2026-11-09".into(), "Fiesta del Sol day 2".into());
+    let p = plan::build(&card.root, &opts).unwrap();
+    plan::execute(p, &Progress::default());
+    assert_eq!(
+        files_under(&photos),
+        ["2026/2026-11-08 Fiesta del Sol day 1/DSC00001.ARW", "2026/2026-11-09/DSC00002.ARW"]
+    );
+}
+
+#[test]
+fn backup_mirrors_the_layout_and_verifies() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.shot("DSC00001", "2026:11:08 12:00:00", true, "a").clip("C0001", "2026-10-30T19:23:11+10:00", "v");
+    let (photos, videos) = (t.path().join("Photos"), t.path().join("Videos"));
+    let (pb, vb) = (t.path().join("Backup/Photos"), t.path().join("Backup/Videos"));
+    let mut s = settings(&photos, Some(&videos));
+    s.photos.backup = Some(pb.clone());
+    s.videos.backup = Some(vb.clone());
+    s.verify = true;
+    let (_, out) = run(&card.root, &s);
+    assert_eq!((out.copied, out.backed_up), (4, 4));
+    assert_eq!(out.verified, 8, "every primary and backup copy checksum-verified");
+    assert_eq!(files_under(&pb), files_under(&photos));
+    assert_eq!(files_under(&vb), files_under(&videos));
+    assert_eq!(fs::read(pb.join("2026/2026-11-08/DSC00001.ARW")).unwrap(), fs::read(card.root.join("DCIM/100MSDCF/DSC00001.ARW")).unwrap());
+    assert_eq!(run(&card.root, &s).0, 0);
+}
+
+#[test]
+fn backup_drive_too_small_blocks_the_import() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.shot("DSC00001", "2026:11:08 12:00:00", false, "a");
+    let mut s = settings(&t.path().join("Photos"), None);
+    s.photos.backup = Some(t.path().join("B"));
+    let mut p = plan::build(&card.root, &PlanOptions::from_settings(&s)).unwrap();
+    assert!(p.fits());
+    // Simulate a nearly full backup drive.
+    p.summary.get_mut(&plan::Stream::Photos).unwrap().backup_free_bytes = Some(10);
+    assert!(!p.fits());
+}

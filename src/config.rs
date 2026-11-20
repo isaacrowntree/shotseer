@@ -17,11 +17,13 @@ pub struct Preset {
     /// Photos: keep the camera JPEG/HEIF next to its RAW (lone JPEGs are always kept).
     /// Videos: keep Sony XML sidecars (metadata used by Catalyst / Resolve / Premiere).
     pub keep_companions: bool,
+    /// Optional second copy: a mirror of the same day folders on another drive.
+    pub backup: Option<PathBuf>,
 }
 
 impl Default for Preset {
     fn default() -> Self {
-        Self { enabled: true, dest: None, layout: "{year}/{date}".into(), keep_companions: true }
+        Self { enabled: true, dest: None, layout: "{year}/{date}".into(), keep_companions: true, backup: None }
     }
 }
 
@@ -35,11 +37,22 @@ pub struct Settings {
     pub day_starts_at_hour: u32,
     /// Ask "are you sure?" before every import.
     pub confirm: bool,
+    /// Re-read every copy (and backup) and compare checksums with the card.
+    pub verify: bool,
+    /// Eject the card after an import that copied and verified cleanly.
+    pub eject: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { photos: Preset::default(), videos: Preset::default(), day_starts_at_hour: 5, confirm: true }
+        Self {
+            photos: Preset::default(),
+            videos: Preset::default(),
+            day_starts_at_hour: 5,
+            confirm: true,
+            verify: true,
+            eject: false,
+        }
     }
 }
 

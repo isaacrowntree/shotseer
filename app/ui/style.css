@@ -401,3 +401,33 @@ select {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- import: picking, naming, flow ---------- */
+.pick {
+  position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: 5px;
+  background: oklch(0.15 0 0 / 0.55); border: 1.5px solid oklch(1 0 0 / 0.85);
+  display: grid; place-items: center; cursor: default;
+}
+.pick[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.pick[aria-checked="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--accent-ink); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.pick[aria-checked="mixed"] { background: var(--accent); border-color: var(--accent); }
+.pick[aria-checked="mixed"]::after { content: ""; width: 9px; height: 2px; background: var(--accent-ink); }
+.tile.unpicked img { opacity: 0.38 !important; }
+.day-pick { position: static; align-self: center; border-color: var(--muted); background: var(--well); }
+.shoot-name {
+  min-width: 0; width: 15rem; padding: 4px 8px; border-radius: 6px;
+  border: 1px dashed var(--line); background: transparent; color: var(--fg);
+}
+.shoot-name:hover { border-color: var(--faint); }
+.shoot-name:focus { border-style: solid; border-color: var(--accent); outline: none; background: var(--well); }
+.shoot-name::placeholder { color: var(--faint); }
+.flow { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--muted); font-size: var(--step--1); }
+.flow .arrow { color: var(--accent); font-weight: 700; }
+.flow-dest { white-space: nowrap; font-family: var(--font-mono); }
+.flow-dest b { font-family: var(--font-ui); color: var(--fg); font-weight: 600; }
+.flow-backup { color: var(--faint); }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.switch-row label { display: grid; gap: 1px; }
+.path-pair { display: flex; gap: 4px; min-width: 0; }
+.path-pair .path { flex: 1; min-width: 0; }
+.btn.icon { padding: 4px 10px; font-size: var(--step-1); line-height: 1; }

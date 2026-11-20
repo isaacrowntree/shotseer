@@ -131,6 +131,23 @@ pub struct Meta {
     pub shutter: Option<f64>,
     /// focal length in mm
     pub focal: Option<f64>,
+    /// EXIF Software: camera firmware ("ILCE-7M5 v1.00") or the editor that wrote the file.
+    pub software: Option<String>,
+}
+
+/// Editors and converters whose files are exports, not camera originals.
+const EDITORS: &[&str] = &[
+    "lightroom", "photoshop", "capture one", "dxo", "darktable", "gimp", "luminar", "snapseed", "affinity",
+    "rawtherapee", "on1", "pixelmator", "picasa", "photo editor", "acdsee", "skylum", "topaz", "canva", "facetune", "vsco",
+];
+
+impl Meta {
+    /// Was this file written by an editor (an export) rather than the camera or a lossless converter?
+    /// Adobe DNG Converter output counts as an original.
+    pub fn is_export(&self) -> bool {
+        let sw = self.software.as_deref().unwrap_or("").to_lowercase();
+        EDITORS.iter().any(|e| sw.contains(e))
+    }
 }
 
 /// Read EXIF DateTimeOriginal from a JPEG or any TIFF-based RAW (ARW, DNG, NEF, CR2…).
@@ -167,6 +184,7 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
     let parse = |s: String| NaiveDateTime::parse_from_str(&s, "%Y:%m:%d %H:%M:%S").ok();
     m.make = get(&ifd0, 0x010F).and_then(|e| t.ascii(&mut r, &e));
     m.model = get(&ifd0, 0x0110).and_then(|e| t.ascii(&mut r, &e));
+    m.software = get(&ifd0, 0x0131).and_then(|e| t.ascii(&mut r, &e)).filter(|s| !s.is_empty());
     m.orientation = get(&ifd0, 0x0112).map(|e| t.int(&e) as u16).filter(|o| (1..=8).contains(o)).unwrap_or(1);
     if let Some(ptr) = get(&ifd0, 0x8769) {
         let exif = t.ifd(&mut r, t.int(&ptr));

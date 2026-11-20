@@ -173,7 +173,7 @@ function seg(options, value, onChange, label) {
 }
 
 // ---------- tiles ----------
-function tile(shot, list, index, { dim = false, newDot = false } = {}) {
+function tile(shot, list, index, { dim = false, newDot = false, pick = null } = {}) {
   const badges = {
     "raw+jpeg": ["RAW", "JPG"], raw: ["RAW"], jpeg: ["JPG"], video: ["VIDEO"],
   }[shot.kind] || [];
@@ -183,7 +183,7 @@ function tile(shot, list, index, { dim = false, newDot = false } = {}) {
     if (img.naturalWidth && img.naturalHeight) img.parentElement?.style.setProperty("--ar", (img.naturalWidth / img.naturalHeight).toFixed(3));
   }, { once: true });
   return h("button", {
-    class: `tile${dim ? " dim" : ""}`, type: "button", title: `${shot.name} · ${shot.taken.replace("T", " ")}`,
+    class: `tile${dim ? " dim" : ""}${pick && !pick.on ? " unpicked" : ""}`, type: "button", "data-id": shot.id, title: `${shot.name} · ${shot.taken.replace("T", " ")}`,
     style: `--ar:${(shot.aspect || 1.5).toFixed(3)}`,
     onclick: () => openViewer(list, index),
   },
@@ -191,7 +191,11 @@ function tile(shot, list, index, { dim = false, newDot = false } = {}) {
     shot.kind === "video" ? h("span", { class: "video-mark", "aria-hidden": "true" }) : null,
     h("span", { class: "badges" }, ...badges.map((b) => h("span", { class: "badge" }, b))),
     h("span", { class: "name" }, shot.name),
-    newDot ? h("span", { class: "state new", title: "New" }) : null);
+    newDot ? h("span", { class: "state new", title: "New" }) : null,
+    pick ? h("span", {
+      class: "pick", role: "checkbox", "aria-checked": String(pick.on), "aria-label": `Import ${shot.name}`, title: "Include in import (X)",
+      onclick: (e) => { e.stopPropagation(); pick.toggle(); },
+    }) : null);
 }
 
 // ---------- library ----------
@@ -277,7 +281,8 @@ async function openImport(card) {
     return;
   }
   S.view = { kind: "import", root: card.root };
-  S.imp = { card, work: clone(S.settings), preview: null, remember: true, filter: "all", loading: true, progress: null, done: null, error: null };
+  S.imp = { card, work: clone(S.settings), preview: null, remember: true, filter: "all", loading: true, progress: null, done: null, error: null,
+    sel: null, /* Set of shot ids to import; null until the first preview */ names: {} /* day → shoot name */ };
   renderSidebar();
   renderImport();
   renderInspector();
@@ -296,6 +301,11 @@ async function loadPreview(rescan = false) {
     if (seq !== previewSeq || S.imp !== imp) return;
     imp.preview = p;
     imp.error = null;
+    // Keep the user's ticks; newly-new shots start ticked.
+    const newIds = p.days.flatMap((d) => d.shots).filter((x) => x.status === "new").map((x) => x.id);
+    if (!imp.sel) imp.sel = new Set(newIds);
+    else { const prev = imp.seenNew || new Set(); for (const id of newIds) if (!prev.has(id)) imp.sel.add(id); }
+    imp.seenNew = new Set(newIds);
   } catch (e) {
     if (seq !== previewSeq) return;
     imp.error = String(e);
@@ -310,9 +320,13 @@ function renderImport() {
   const main = $("#main");
   const p = imp.preview;
   const filters = [["all", "All"], ["new", "New"], ["imported", "Already in library"]];
+  const flow = ["photos", "videos"].filter((st) => imp.work[st].enabled && imp.work[st].dest)
+    .map((st) => h("span", { class: "flow-dest", title: imp.work[st].dest }, h("b", {}, st === "photos" ? "Photos" : "Videos"), " ", shortPath(imp.work[st].dest),
+      imp.work[st].backup ? h("span", { class: "flow-backup" }, ` + ${shortPath(imp.work[st].backup)}`) : null));
   const bar = h("div", { class: "toolbar" },
     h("h1", {}, imp.card.label),
     p ? h("span", { class: "meta num" }, `${fmtN(p.total_shots)} shots · ${fmtN(p.new_shots)} new`) : null,
+    flow.length ? h("span", { class: "flow" }, h("span", { class: "arrow", "aria-hidden": "true" }, "→"), ...flow) : null,
     h("span", { class: "spacer" }),
     seg(filters, imp.filter, (v) => { imp.filter = v; renderImport(); }, "Show"),
     zoomControl());
@@ -332,12 +346,42 @@ function renderImport() {
     const targets = [...new Set(shots.filter((s) => s.target).map((s) => s.target))];
     const start = flat.length;
     flat.push(...shots);
+    const newIds = shots.filter((s) => s.status === "new").map((s) => s.id);
+    const nSel = newIds.filter((id) => imp.sel?.has(id)).length;
+    const dayBox = newIds.length ? h("span", {
+      class: "pick day-pick", role: "checkbox", "aria-checked": nSel === newIds.length ? "true" : nSel ? "mixed" : "false",
+      "aria-label": `Import all new shots from ${d.day}`, tabindex: "0",
+      onclick: () => setDay(newIds, nSel !== newIds.length),
+      onkeydown: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); setDay(newIds, nSel !== newIds.length); } },
+    }) : null;
+    // Name the shoot: only for a day folder that doesn't exist yet (existing folders are never renamed).
+    const base = d.folder || targets[0] || "";
+    let nameField = null, chip = null;
+    if (newIds.length && base) {
+      if (d.folder_exists) {
+        chip = h("span", { class: "dest-chip", title: "This day already has a folder in your library" }, h("b", {}, "→ "), base);
+      } else {
+        chip = h("span", { class: "dest-chip" }, h("b", {}, "→ "), h("span", { class: "chip-path" }, chipPath(base, imp.names[d.day])));
+        nameField = h("input", { class: "shoot-name", type: "text", id: `name-${d.day}`, placeholder: "Name this shoot", value: imp.names[d.day] || "", maxlength: "80", spellcheck: "false",
+          "aria-label": `Name for ${d.day}` });
+        nameField.addEventListener("input", () => {
+          imp.names[d.day] = nameField.value;
+          chip.querySelector(".chip-path").textContent = chipPath(base, nameField.value);
+        });
+      }
+    } else if (!newIds.length && targets.length === 0) {
+      chip = null;
+    }
     sections.push(h("section", { class: "day" },
       h("header", { class: "day-head" },
+        dayBox,
         h("h2", {}, dayName(d.day).date),
-        h("span", { class: "meta" }, `${fmtN(shots.length)} shots${nNew && nNew !== shots.length ? ` · ${fmtN(nNew)} new` : ""}${!nNew ? " · already in library" : ""}`),
-        ...targets.map((t) => h("span", { class: "dest-chip" }, h("b", {}, "→ "), t))),
-      h("div", { class: "grid" }, ...shots.map((s, i) => tile(s, flat, start + i, { dim: s.status !== "new", newDot: false })))));
+        h("span", { class: "meta" }, `${plural(shots.length, "shot")}${newIds.length && newIds.length !== shots.length ? ` · ${fmtN(newIds.length)} new` : ""}${!newIds.length ? " · already in library" : ""}`),
+        nameField, chip),
+      h("div", { class: "grid" }, ...shots.map((s, i) => tile(s, flat, start + i, {
+        dim: s.status !== "new",
+        pick: s.status === "new" ? { on: imp.sel?.has(s.id), toggle: () => toggleShot(s.id) } : null,
+      })))));
   }
   const body = sections.length ? h("div", { class: "days" }, ...sections)
     : h("div", { class: "empty" }, h("h2", {}, imp.filter === "new" ? "Nothing new on this card" : "Nothing to show"),
@@ -345,6 +389,47 @@ function renderImport() {
   const top = $("#main").scrollTop;
   main.replaceChildren(bar, body);
   main.scrollTop = top;
+}
+
+// "F:\\Photos" stays; "C:\\Users\\me\\Pictures\\Siftshot" → "…\\Pictures\\Siftshot".
+function shortPath(p) {
+  const parts = p.split(/[\\/]/).filter(Boolean);
+  return parts.length <= 3 ? p : `…${p.includes("\\") ? "\\" : "/"}${parts.slice(-2).join(p.includes("\\") ? "\\" : "/")}`;
+}
+
+function chipPath(base, name) {
+  const n = (name || "").replace(/[<>:"/\\|?*]/g, "").trim();
+  return n ? `${base} ${n}` : base;
+}
+function toggleShot(id) {
+  const imp = S.imp;
+  if (!imp?.sel || imp.progress) return;
+  imp.sel.has(id) ? imp.sel.delete(id) : imp.sel.add(id);
+  refreshPicks();
+}
+function setDay(ids, on) {
+  const imp = S.imp;
+  if (!imp?.sel || imp.progress) return;
+  for (const id of ids) on ? imp.sel.add(id) : imp.sel.delete(id);
+  refreshPicks();
+}
+// Update ticks and totals in place (keeps scroll, focus and typed shoot names).
+function refreshPicks() {
+  const imp = S.imp;
+  for (const sec of document.querySelectorAll("#main section.day")) {
+    const boxes = [...sec.querySelectorAll(".tile .pick")];
+    let on = 0;
+    for (const b of boxes) {
+      const id = b.closest(".tile").dataset.id;
+      const v = imp.sel.has(id);
+      on += v;
+      b.setAttribute("aria-checked", String(v));
+      b.closest(".tile").classList.toggle("unpicked", !v);
+    }
+    const dp = sec.querySelector(".day-pick");
+    if (dp) dp.setAttribute("aria-checked", on === boxes.length ? "true" : on ? "mixed" : "false");
+  }
+  renderInspectorFoot();
 }
 
 // Inspector: the live preset for this import.
@@ -355,9 +440,14 @@ function renderInspector() {
   ins.hidden = false;
   const p = imp.preview;
   const busy = !!imp.progress;
+  const after = h("section", { class: "group" },
+    h("div", { class: "group-head" }, h("h2", {}, "After copying")),
+    switchRow("imp-verify", "Verify every copy", "Re-reads each file and compares checksums with the card.", imp.work.verify, busy, (v) => { imp.work.verify = v; renderInspectorFoot(); }),
+    switchRow("imp-eject", "Eject the card", "Only after everything copied and verified cleanly.", imp.work.eject, busy, (v) => { imp.work.eject = v; }));
   const scroll = h("div", { class: "scroll" },
     streamGroup("photos", imp.work, p?.photos, busy, () => loadPreview(false)),
-    streamGroup("videos", imp.work, p?.videos, busy, () => loadPreview(false)));
+    streamGroup("videos", imp.work, p?.videos, busy, () => loadPreview(false)),
+    after);
   ins.replaceChildren(scroll, h("div", { class: "foot", id: "ins-foot" }));
   renderInspectorFoot();
 }
@@ -383,8 +473,31 @@ function streamGroup(stream, work, sum, busy, changed) {
     seg(compOpts, pr.keep_companions, (v) => { if (busy) return; pr.keep_companions = v; changed(); }, "Companions"),
     h("span", { class: "hint" }, isPhotos ? "JPEGs without a RAW are always kept." : "Metadata Catalyst, Resolve and Premiere can read.")));
   g.append(h("div", { class: "row" }, h("label", { for: `imp-${stream}-layout` }, "Folders"), layoutSelect(`imp-${stream}-layout`, pr, busy, changed)));
+  g.append(backupRow(stream, pr, busy, changed));
   if (sum && pr.enabled && pr.dest) g.append(meter(sum));
+  if (sum && pr.enabled && pr.backup && sum.backup_free_bytes != null) g.append(meter({ ...sum, free_bytes: sum.backup_free_bytes, fits: sum.backup_free_bytes > sum.new_bytes }, "Backup"));
   return g;
+}
+
+function switchRow(id, label, hint, on, busy, set) {
+  const input = h("input", { type: "checkbox", id, checked: on, disabled: busy });
+  input.addEventListener("change", () => set(input.checked));
+  return h("div", { class: "switch-row" }, h("label", { for: id }, h("span", {}, label), h("span", { class: "hint" }, hint)), h("span", { class: "switch" }, input));
+}
+
+function backupRow(stream, pr, busy, changed) {
+  const pick = async () => {
+    const picked = await invoke("pick_folder", { title: `Back up ${stream} to…`, start: pr.backup || null });
+    if (picked) { pr.backup = picked; changed(); }
+  };
+  if (!pr.backup) {
+    return h("div", { class: "row" }, h("span", { class: "lbl" }, "Backup copy"),
+      h("button", { class: "path unset", type: "button", disabled: busy, onclick: pick }, h("span", { class: "p" }, "Add a backup drive…"), h("span", { class: "c" }, "Add")));
+  }
+  return h("div", { class: "row" }, h("span", { class: "lbl" }, "Backup copy (same day folders)"),
+    h("div", { class: "path-pair" },
+      h("button", { class: "path", type: "button", disabled: busy, title: pr.backup, onclick: pick }, h("span", { class: "p" }, h("bdi", {}, pr.backup)), h("span", { class: "c" }, "Change")),
+      h("button", { class: "btn ghost icon", type: "button", disabled: busy, title: "Stop backing up", "aria-label": "Remove backup", onclick: () => { pr.backup = null; changed(); } }, "×")));
 }
 
 function destButton(stream, pr, busy, changed) {
@@ -404,13 +517,13 @@ function layoutSelect(id, pr, busy, changed) {
   sel.addEventListener("change", () => { pr.layout = sel.value; changed(); });
   return sel;
 }
-function meter(sum) {
+function meter(sum, label = "") {
   const free = sum.free_bytes;
   if (free == null) return h("div", { class: "hint num" }, `${fmtN(sum.new_files)} new files · ${fmtBytes(sum.new_bytes)}`);
   const pct = Math.min(100, (sum.new_bytes / Math.max(free, 1)) * 100);
   return h("div", { class: `meter${sum.fits ? "" : " over"}` },
     h("div", { class: "bar" }, h("i", { class: "add", style: `width:${pct}%` })),
-    h("div", { class: "t" }, h("span", {}, `${fmtN(sum.new_files)} new · ${fmtBytes(sum.new_bytes)}`),
+    h("div", { class: "t" }, h("span", {}, label ? `${label}: ${fmtBytes(sum.new_bytes)}` : `${fmtN(sum.new_files)} new · ${fmtBytes(sum.new_bytes)}`),
       h("span", {}, sum.fits ? `${fmtBytes(free)} free` : `Only ${fmtBytes(free)} free`)));
 }
 
@@ -434,19 +547,24 @@ function renderInspectorFoot() {
     const d = imp.done;
     foot.replaceChildren(h("div", { class: "summary" },
       h("div", { class: "big num" }, fmtN(d.copied), h("small", {}, d.copied === 1 ? " file imported" : " files imported")),
-      h("div", { class: "hint num" }, `${fmtBytes(d.bytes)}${d.errors.length ? ` · ${d.errors.length} failed (insert again to retry)` : ""}${d.cancelled ? " · cancelled" : ""}`)),
+      h("div", { class: "hint num" }, [fmtBytes(d.bytes),
+        d.verified ? `${fmtN(d.verified)} checksums verified` : null,
+        d.backed_up ? `${fmtN(d.backed_up)} backed up` : null,
+        d.ejected ? "card ejected, safe to remove" : null,
+        d.errors.length ? `${d.errors.length} failed (insert again to retry)` : null,
+        d.cancelled ? "cancelled" : null].filter(Boolean).join(" · "))),
       d.folders.length ? h("button", { class: "btn", type: "button", onclick: () => invoke("open_path", { path: d.folders[0] }) }, "Open folder") : null);
     return;
   }
-  const nPh = p && imp.work.photos.enabled ? p.photos.new_files : 0;
-  const nVi = p && imp.work.videos.enabled ? p.videos.new_files : 0;
-  const bytes = (p && imp.work.photos.enabled ? p.photos.new_bytes : 0) + (p && imp.work.videos.enabled ? p.videos.new_bytes : 0);
+  const chosen = selectedTotals();
+  const nPh = chosen.photos.files, nVi = chosen.videos.files;
+  const bytes = chosen.photos.bytes + chosen.videos.bytes;
   const fits = !p || ((!imp.work.photos.enabled || p.photos.fits) && (!imp.work.videos.enabled || p.videos.fits));
   const n = nPh + nVi;
   const remember = h("input", { type: "checkbox", id: "remember", checked: imp.remember });
   remember.addEventListener("change", () => (imp.remember = remember.checked));
   const short = ["photos", "videos"].filter((s) => p && imp.work[s].enabled && !p[s].fits);
-  const label = imp.loading ? "Checking what's new…" : !n ? "Nothing new to import"
+  const label = imp.loading ? "Checking what's new…" : !n ? (p && p.new_shots ? "No shots ticked" : "Nothing new to import")
     : short.length ? `Not enough space for ${short.join(" and ")}` : `Import ${fmtN(n)} files · ${fmtBytes(bytes)}`;
   foot.replaceChildren(
     short.length && !imp.loading ? h("span", { class: "why" }, `Choose a destination with more room, or switch ${short.join(" and ")} off for this import.`) : null,
@@ -454,19 +572,33 @@ function renderInspectorFoot() {
     h("button", { class: "btn primary big", type: "button", id: "import-btn", disabled: imp.loading || !n || !fits, onclick: confirmImport }, label));
 }
 
+function selectedTotals() {
+  const imp = S.imp, out = { photos: { files: 0, bytes: 0, shots: 0 }, videos: { files: 0, bytes: 0, shots: 0 } };
+  if (!imp?.preview) return out;
+  for (const d of imp.preview.days) for (const x of d.shots) {
+    if (x.status !== "new" || !imp.sel?.has(x.id) || !imp.work[x.stream].enabled) continue;
+    out[x.stream].files += x.new_files; out[x.stream].bytes += x.new_bytes; out[x.stream].shots++;
+  }
+  return out;
+}
+
 async function confirmImport() {
   const imp = S.imp;
   const p = imp.preview;
   if (!S.settings.confirm) return runImport();
+  const t = selectedTotals();
   const items = [];
-  for (const s of ["photos", "videos"]) {
-    if (!imp.work[s].enabled || !p[s].new_files) continue;
-    items.push(h("li", {}, h("span", { class: "k" }, `${s === "photos" ? "Photos" : "Videos"}: ${fmtN(p[s].new_files)} files · ${fmtBytes(p[s].new_bytes)}`),
-      h("span", { class: "v" }, h("span", { class: "p", title: p[s].dest }, h("bdi", {}, p[s].dest)), h("span", {}, `${p[s].days.length} ${p[s].days.length === 1 ? "day folder" : "day folders"}`))));
+  for (const st of ["photos", "videos"]) {
+    if (!imp.work[st].enabled || !t[st].files) continue;
+    items.push(h("li", {}, h("span", { class: "k" }, `${st === "photos" ? "Photos" : "Videos"}: ${plural(t[st].shots, st === "photos" ? "shot" : "clip")} · ${plural(t[st].files, "file")} · ${fmtBytes(t[st].bytes)}`),
+      h("span", { class: "v" }, h("span", { class: "p", title: p[st].dest }, h("bdi", {}, p[st].dest))),
+      imp.work[st].backup ? h("span", { class: "v" }, h("span", {}, "Backup"), h("span", { class: "p", title: imp.work[st].backup }, h("bdi", {}, imp.work[st].backup))) : null));
   }
+  const after = [imp.work.verify ? "Every copy is re-read and checksum-verified." : "Copies are size-checked (verification is off).",
+    imp.work.eject ? "The card is ejected when everything has copied cleanly." : null].filter(Boolean).join(" ");
   const dlg = $("#confirm");
   $("#confirm-form").replaceChildren(
-    h("header", {}, h("h1", {}, `Import from ${imp.card.label}?`), h("p", {}, "Files are copied. The card isn't changed.")),
+    h("header", {}, h("h1", {}, `Import from ${imp.card.label}?`), h("p", {}, `Files are copied. The card isn't changed. ${after}`)),
     h("div", { class: "body" }, h("ul", { class: "confirm-list" }, ...items)),
     h("footer", {}, h("button", { class: "btn", value: "cancel" }, "Cancel"), h("button", { class: "btn primary", value: "go", autofocus: true }, "Import")));
   dlg.returnValue = "";
@@ -477,7 +609,10 @@ async function confirmImport() {
 async function runImport() {
   const imp = S.imp;
   try {
-    await invoke("start_import", { root: imp.card.root, settings: imp.work, remember: imp.remember });
+    const allNew = imp.preview.days.flatMap((d) => d.shots).filter((x) => x.status === "new");
+    const selection = allNew.every((x) => imp.sel.has(x.id)) ? null : [...imp.sel];
+    const dayNames = Object.fromEntries(Object.entries(imp.names).filter(([, v]) => v.trim()));
+    await invoke("start_import", { root: imp.card.root, settings: imp.work, remember: imp.remember, selection, dayNames });
     if (imp.remember) { S.settings = clone(imp.work); renderSidebar(); }
     imp.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Preparing…" };
     imp.done = null;
@@ -502,6 +637,7 @@ document.addEventListener("keydown", (e) => {
   if (!$("#viewer").hidden || document.querySelector("dialog[open]")) return;
   const cur = document.activeElement?.closest?.(".tile");
   const tiles = [...document.querySelectorAll("#main .tile")];
+  if (cur && (e.key === "x" || e.key === "X") && cur.querySelector(".pick")) { e.preventDefault(); toggleShot(cur.dataset.id); return; }
   if (!tiles.length || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
   e.preventDefault();
   if (!cur) { tiles[0].focus(); return; }
@@ -594,6 +730,8 @@ function openSettings(firstRun) {
   const form = $("#settings-form");
   const autostart = h("input", { type: "checkbox", id: "set-autostart", checked: S.info.autostart });
   const confirm = h("input", { type: "checkbox", id: "set-confirm", checked: work.confirm });
+  const verifyBox = h("input", { type: "checkbox", id: "set-verify", checked: work.verify });
+  const ejectBox = h("input", { type: "checkbox", id: "set-eject", checked: work.eject });
   const hour = h("select", { id: "set-hour" }, ...Array.from({ length: 9 }, (_, i) => h("option", { value: i, selected: i === work.day_starts_at_hour }, i === 0 ? "Midnight" : `${i}:00 am`)));
   const col = (stream) => {
     const pr = work[stream];
@@ -610,7 +748,8 @@ function openSettings(firstRun) {
             h("span", { class: "p" }, pr.dest ? h("bdi", {}, pr.dest) : "Choose a folder…"), h("span", { class: "c" }, "Change"))),
         h("div", { class: "row" }, h("span", { class: "lbl" }, stream === "photos" ? "Camera JPEGs" : "Sony XML sidecars"),
           seg(stream === "photos" ? [[true, "RAW + JPEG"], [false, "RAW only"]] : [[true, "Clips + XML"], [false, "Clips only"]], pr.keep_companions, (v) => { pr.keep_companions = v; draw(); }, "Companions")),
-        h("div", { class: "row" }, h("label", { for: `set-${stream}-layout` }, "Folders"), layoutSelect(`set-${stream}-layout`, pr, false, () => {})));
+        h("div", { class: "row" }, h("label", { for: `set-${stream}-layout` }, "Folders"), layoutSelect(`set-${stream}-layout`, pr, false, () => {})),
+        backupRow(stream, pr, false, draw));
     };
     draw();
     return box;
@@ -628,6 +767,8 @@ function openSettings(firstRun) {
         h("div", { class: "row" }, h("label", { for: "set-hour" }, "A shooting day starts at"), hour,
           h("span", { class: "hint" }, "Shots before this time go in the previous day's folder, so a late night stays together.")),
         h("label", { class: "check" }, confirm, "Ask before importing"),
+        h("label", { class: "check" }, verifyBox, "Verify every copy (re-read and compare checksums)"),
+        h("label", { class: "check" }, ejectBox, "Eject the card after a clean import"),
         h("label", { class: "check" }, autostart, navigator.userAgent.includes("Mac") ? "Open at login" : "Start with Windows (in the tray)"),
         h("span", { class: "hint mono" }, S.info.settings_path))),
     h("footer", {},
@@ -639,6 +780,8 @@ function openSettings(firstRun) {
   dlg.addEventListener("close", async () => {
     if (dlg.returnValue !== "save") return;
     work.confirm = confirm.checked;
+    work.verify = verifyBox.checked;
+    work.eject = ejectBox.checked;
     work.day_starts_at_hour = +hour.value;
     try {
       await invoke("save_settings", { settings: work });

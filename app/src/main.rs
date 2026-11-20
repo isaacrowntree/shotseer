@@ -85,6 +85,9 @@ struct Shot {
     status: String,
     /// Import view: where it will land, relative to its library.
     target: Option<String>,
+    /// Import view: files / bytes this shot adds (respects RAW-only, sidecars, dedupe).
+    new_files: usize,
+    new_bytes: u64,
 }
 
 #[derive(Serialize)]
@@ -93,6 +96,9 @@ struct DayGroup {
     day: String,
     label: String,
     shots: Vec<Shot>,
+    /// Photo folder this day lands in (relative), and whether it already exists.
+    folder: Option<String>,
+    folder_exists: bool,
 }
 
 #[derive(Serialize)]
@@ -103,6 +109,8 @@ struct StreamDto {
     skipped: usize,
     dest: Option<String>,
     free_bytes: Option<u64>,
+    backup: Option<String>,
+    backup_free_bytes: Option<u64>,
     fits: bool,
     days: Vec<String>,
 }
@@ -172,6 +180,8 @@ fn make_shot(id: &str, files: &[&Item]) -> Shot {
         },
         status: String::new(),
         target: None,
+        new_files: 0,
+        new_bytes: 0,
     }
 }
 
@@ -186,6 +196,7 @@ fn defaults() -> Settings {
     // SIFTSHOT_DEFAULT_PHOTOS / _VIDEOS override the first-run defaults (used by the UI tests).
     s.photos.dest = std::env::var_os("SIFTSHOT_DEFAULT_PHOTOS").map(PathBuf::from).or_else(dirs::picture_dir);
     s.videos.dest = std::env::var_os("SIFTSHOT_DEFAULT_VIDEOS").map(PathBuf::from).or_else(dirs::video_dir);
+    s.photos.backup = std::env::var_os("SIFTSHOT_DEFAULT_PHOTOS_BACKUP").map(PathBuf::from);
     s
 }
 
@@ -278,6 +289,7 @@ async fn preview_import(app: AppHandle, root: String, settings: Settings, rescan
 
 fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -> ImportPreview {
     let mut status: HashMap<&Path, (String, Option<String>)> = HashMap::new();
+    let mut folder_exists: HashMap<String, bool> = HashMap::new();
     let roots: HashMap<Stream, PathBuf> = [
         (Stream::Photos, settings.photos.dest.clone()),
         (Stream::Videos, settings.videos.dest.clone()),
@@ -291,6 +303,9 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
             .parent()
             .and_then(|p| roots.get(&c.stream).and_then(|r| p.strip_prefix(r).ok()))
             .map(|p| p.to_string_lossy().replace('\\', "/"));
+        if let Some(r) = &rel {
+            folder_exists.entry(r.clone()).or_insert_with(|| c.target.parent().is_some_and(Path::is_dir));
+        }
         status.insert(c.item.path.as_path(), ("new".into(), rel));
     }
     for (i, s) in &plan.skipped {
@@ -298,7 +313,7 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
             Skip::AlreadyImported => "imported",
             Skip::Duplicate(_) => "duplicate",
             Skip::CompanionOff => "companion",
-            Skip::StreamOff => "off",
+            Skip::StreamOff | Skip::NotSelected => "off",
         };
         status.insert(i.path.as_path(), (st.into(), None));
     }
@@ -311,6 +326,14 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
         // A shot is "new" if any of its files will be copied; otherwise the primary file's reason.
         let mut st = "off".to_string();
         let mut target = None;
+        for f in files {
+            if let Some((s, _)) = status.get(f.path.as_path()) {
+                if s == "new" {
+                    shot.new_files += 1;
+                    shot.new_bytes += f.size;
+                }
+            }
+        }
         for f in files {
             if let Some((s, t)) = status.get(f.path.as_path()) {
                 if s == "new" {
@@ -342,6 +365,8 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
             skipped: sum.skipped,
             dest: sum.dest.as_ref().map(|d| d.display().to_string()),
             free_bytes: sum.free_bytes,
+            backup: sum.backup.as_ref().map(|d| d.display().to_string()),
+            backup_free_bytes: sum.backup_free_bytes,
             fits: sum.fits(),
             days: sum.days.clone(),
         }
@@ -350,7 +375,12 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
         card: card_info(root),
         days: days
             .into_iter()
-            .map(|(d, shots)| DayGroup { day: d.format("%Y-%m-%d").to_string(), label: day_label(d), shots })
+            .map(|(d, shots)| {
+                let folder = shots.iter().find(|s| s.stream == "photos").and_then(|s| s.target.clone())
+                    .or_else(|| shots.iter().find_map(|s| s.target.clone()));
+                let folder_exists = folder.as_ref().and_then(|f| folder_exists.get(f)).copied().unwrap_or(false);
+                DayGroup { day: d.format("%Y-%m-%d").to_string(), label: day_label(d), shots, folder, folder_exists }
+            })
             .collect(),
         photos: stream(Stream::Photos),
         videos: stream(Stream::Videos),
@@ -373,13 +403,24 @@ struct DoneDto {
     root: String,
     copied: usize,
     bytes: u64,
+    verified: usize,
+    backed_up: usize,
+    ejected: bool,
     cancelled: bool,
     errors: Vec<(String, String)>,
     folders: Vec<String>,
 }
 
 #[tauri::command]
-fn start_import(app: AppHandle, state: State<AppState>, root: String, settings: Settings, remember: bool) -> Res<()> {
+fn start_import(
+    app: AppHandle,
+    state: State<AppState>,
+    root: String,
+    settings: Settings,
+    remember: bool,
+    selection: Option<Vec<String>>,
+    day_names: HashMap<String, String>,
+) -> Res<()> {
     if state.progress.lock().unwrap().is_some() {
         return Err("An import is already running.".into());
     }
@@ -390,6 +431,9 @@ fn start_import(app: AppHandle, state: State<AppState>, root: String, settings: 
     let items = state.scans.lock().unwrap().get(&root).cloned().unwrap_or_else(|| card::scan(&root));
     let mut opts = PlanOptions::from_settings(&settings);
     opts.mode = Mode::Copy;
+    opts.only_groups = selection.map(|v| v.into_iter().collect());
+    opts.day_names = day_names;
+    let eject_after = settings.eject;
     let progress = Arc::new(Progress::default());
     *state.progress.lock().unwrap() = Some(progress.clone());
     let app2 = app.clone();
@@ -403,6 +447,9 @@ fn start_import(app: AppHandle, state: State<AppState>, root: String, settings: 
                     root: root.display().to_string(),
                     copied: 0,
                     bytes: 0,
+                    verified: 0,
+                    backed_up: 0,
+                    ejected: false,
                     cancelled: false,
                     errors: vec![(root.display().to_string(), err(e))],
                     folders: vec![],
@@ -432,16 +479,41 @@ fn start_import(app: AppHandle, state: State<AppState>, root: String, settings: 
         *app2.state::<AppState>().progress.lock().unwrap() = None;
         drop(progress);
         let _ = ticker.join();
+        // Eject only after a clean, complete import.
+        let ejected = eject_after && !out.cancelled && out.errors.is_empty() && eject(&root);
         let _ = app2.emit("import-done", DoneDto {
             root: root.display().to_string(),
             copied: out.copied,
             bytes: out.bytes,
+            verified: out.verified,
+            backed_up: out.backed_up,
+            ejected,
             cancelled: out.cancelled,
             errors: out.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect(),
             folders,
         });
     });
     Ok(())
+}
+
+/// Safely eject a card. Returns true if the OS accepted the request.
+fn eject(root: &Path) -> bool {
+    let r = root.display().to_string();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let drive = r.trim_end_matches('\\').to_string();
+        let script = format!("(New-Object -ComObject Shell.Application).Namespace(17).ParseName('{drive}').InvokeVerb('Eject')");
+        return std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status()
+            .is_ok_and(|s| s.success());
+    }
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("diskutil").args(["eject", &r]).status().is_ok_and(|s| s.success());
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return std::process::Command::new("gio").args(["mount", "-e", &r]).status().is_ok_and(|s| s.success());
 }
 
 #[tauri::command]

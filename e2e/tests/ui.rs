@@ -118,6 +118,7 @@ async fn first_run_import_and_browse() {
         ("SIFTSHOT_CARD_ROOTS", r"S:\".to_string()),
         ("SIFTSHOT_DEFAULT_PHOTOS", format!(r"{run_w}\Photos")),
         ("SIFTSHOT_DEFAULT_VIDEOS", format!(r"{run_w}\Videos")),
+        ("SIFTSHOT_DEFAULT_PHOTOS_BACKUP", format!(r"{run_w}\Backup\Photos")),
     ];
     // Mount the fixture card as S: (removed again when the test ends).
     subst(&["S:", "/D"]);
@@ -142,7 +143,11 @@ async fn first_run_import_and_browse() {
     let title = wait_js(&c, "document.querySelector('#settings h1')?.textContent", 5, Value::is_string).await;
     assert_eq!(title, json!("Set up Siftshot"));
     let dests = js(&c, "return [...document.querySelectorAll('#settings .path bdi')].map(e => e.textContent)").await;
-    assert_eq!(dests, json!([format!(r"{run_w}\Photos"), format!(r"{run_w}\Videos")]));
+    assert_eq!(
+        dests,
+        json!([format!(r"{run_w}\Photos"), format!(r"{run_w}\Backup\Photos"), format!(r"{run_w}\Videos")]),
+        "photo destination, photo backup, video destination"
+    );
     shot(&c, &shots, "01-first-run").await;
     click(&c, "#settings button[value=save]").await;
     wait_js(&c, "!document.querySelector('#settings').open", 5, |v| v == &json!(true)).await;
@@ -163,6 +168,17 @@ async fn first_run_import_and_browse() {
     println!("import button: {label}");
     let meta = js(&c, "return document.querySelector('#main .toolbar .meta')?.textContent").await;
     assert_eq!(meta, json!("19 shots · 19 new"), "16 RAW+JPEG pairs + 3 clips");
+    assert_eq!(label, json!("Import 38 files · 812 MB"));
+
+    // Untick one photo (a RAW+JPEG pair): totals drop by two files.
+    click(&c, "section.day:nth-of-type(2) .tile .pick").await;
+    wait_js(&c, "document.querySelector('#import-btn').textContent", 5, |v| v.as_str().is_some_and(|s| s.starts_with("Import 36 files"))).await;
+    // Name the first photo day's shoot.
+    let day = js(&c, "return document.querySelector('section.day:nth-of-type(2) .shoot-name').id.slice(5)").await;
+    let day = day.as_str().unwrap().to_string();
+    c.find(Locator::Css("section.day:nth-of-type(2) .shoot-name")).await.unwrap().send_keys("Fiesta del Sol").await.unwrap();
+    let chip = js(&c, "return document.querySelector('section.day:nth-of-type(2) .chip-path').textContent").await;
+    assert!(chip.as_str().unwrap().ends_with(&format!("{day} Fiesta del Sol")), "chip previews the folder name: {chip}");
     wait_js(&c, "[...document.querySelectorAll('.tile img')].filter(i => i.complete && i.naturalWidth > 0).length", 30, |v| {
         v.as_u64().unwrap_or(0) >= 19
     })
@@ -180,12 +196,19 @@ async fn first_run_import_and_browse() {
     }
     let done = wait_js(&c, "document.querySelector('#ins-foot .summary .big')?.textContent", 120, Value::is_string).await;
     shot(&c, &shots, "04-done").await;
-    assert!(done.as_str().unwrap().starts_with("38"), "38 files: 32 photos + 3 clips + 3 XML, got {done}");
-    assert_eq!(count_files(&run.join("Photos")), 32);
+    assert!(done.as_str().unwrap().starts_with("36"), "36 files: 30 photos + 3 clips + 3 XML, got {done}");
+    let hint = js(&c, "return document.querySelector('#ins-foot .summary .hint').textContent").await;
+    assert!(hint.as_str().unwrap().contains("checksums verified") && hint.as_str().unwrap().contains("30 backed up"), "{hint}");
+    assert_eq!(count_files(&run.join("Photos")), 30);
+    assert_eq!(count_files(&run.join("Backup").join("Photos")), 30, "backup mirrors the photos");
     assert_eq!(count_files(&run.join("Videos")), 6);
+    let year = &day[..4];
+    assert!(run.join("Photos").join(year).join(format!("{day} Fiesta del Sol")).is_dir(), "named shoot folder");
+    assert!(run.join("Backup").join("Photos").join(year).join(format!("{day} Fiesta del Sol")).is_dir(), "backup mirrors the name");
 
     // 4. Idempotent: the same card now has nothing new.
-    wait_js(&c, "document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("19 shots · 0 new")).await;
+    // Only the unticked shot is still new.
+    wait_js(&c, "document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("19 shots · 1 new")).await;
 
     // 5. Library: day cards → a day → the viewer with camera details.
     click(&c, "#libraries li:first-child button").await;
@@ -193,7 +216,7 @@ async fn first_run_import_and_browse() {
     wait_js(&c, "[...document.querySelectorAll('.day-card img')].every(i => i.complete)", 30, |v| v == &json!(true)).await;
     shot(&c, &shots, "05-library").await;
     click(&c, ".day-card:last-of-type").await;
-    wait_js(&c, "document.querySelectorAll('.tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 8).await;
+    wait_js(&c, "document.querySelectorAll('.tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 7).await;
     let title = js(&c, "return document.querySelector('#main .toolbar h1').textContent").await;
     assert!(title.as_str().unwrap().contains("November"), "day title is a readable date: {title}");
     // Keyboard: arrows move focus between shots.

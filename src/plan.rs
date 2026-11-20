@@ -41,6 +41,8 @@ pub struct StreamOptions {
     pub dest: PathBuf,
     pub layout: String,
     pub keep_companions: bool,
+    /// Mirror every copied file to this root, same relative path.
+    pub backup: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +52,12 @@ pub struct PlanOptions {
     pub videos: Option<StreamOptions>,
     pub day_starts_at_hour: u32,
     pub mode: Mode,
+    /// Only import these shots (group keys); `None` = everything new.
+    pub only_groups: Option<HashSet<String>>,
+    /// Event names for new day folders, keyed by "YYYY-MM-DD": 2026-11-08 → "2026-11-08 Fiesta del Sol".
+    pub day_names: HashMap<String, String>,
+    /// Re-read and checksum every copy.
+    pub verify: bool,
 }
 
 impl PlanOptions {
@@ -59,6 +67,7 @@ impl PlanOptions {
                 dest: p.dest.clone().unwrap(),
                 layout: p.layout.clone(),
                 keep_companions: p.keep_companions,
+                backup: p.backup.clone(),
             })
         };
         PlanOptions {
@@ -66,6 +75,9 @@ impl PlanOptions {
             videos: conv(&s.videos),
             day_starts_at_hour: s.day_starts_at_hour,
             mode: Mode::Copy,
+            only_groups: None,
+            day_names: HashMap::new(),
+            verify: s.verify,
         }
     }
     fn stream(&self, s: Stream) -> Option<&StreamOptions> {
@@ -86,6 +98,8 @@ pub enum Skip {
     CompanionOff,
     /// Stream switched off or has no destination.
     StreamOff,
+    /// Left unticked in the import view.
+    NotSelected,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +107,8 @@ pub struct Copy {
     pub item: Item,
     pub stream: Stream,
     pub target: PathBuf,
+    /// Second copy (mirror on the backup drive), if a backup is set.
+    pub backup: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -104,19 +120,23 @@ pub struct StreamSummary {
     pub dest: Option<PathBuf>,
     /// Free space at dest, if known.
     pub free_bytes: Option<u64>,
+    pub backup: Option<PathBuf>,
+    pub backup_free_bytes: Option<u64>,
     /// Day folders that will receive files (relative to dest).
     pub days: Vec<String>,
 }
 
 impl StreamSummary {
     pub fn fits(&self) -> bool {
-        self.free_bytes.is_none_or(|f| f > self.new_bytes + 512 * 1024 * 1024)
+        let ok = |free: Option<u64>| free.is_none_or(|f| f > self.new_bytes + 512 * 1024 * 1024);
+        ok(self.free_bytes) && (self.backup.is_none() || ok(self.backup_free_bytes))
     }
 }
 
 pub struct Plan {
     pub source: PathBuf,
     pub mode: Mode,
+    pub verify: bool,
     pub copies: Vec<Copy>,
     pub skipped: Vec<(Item, Skip)>,
     pub summary: BTreeMap<Stream, StreamSummary>,
@@ -162,6 +182,10 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             if !same_drive_move {
                 sum.free_bytes = free_space(&so.dest);
             }
+            if let Some(b) = &so.backup {
+                sum.backup = Some(b.clone());
+                sum.backup_free_bytes = free_space(b);
+            }
         }
     }
     for i in &items {
@@ -189,6 +213,10 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             skipped.push((item, Skip::StreamOff));
             continue;
         };
+        if opts.only_groups.as_ref().is_some_and(|g| !g.contains(&item.group)) {
+            skipped.push((item, Skip::NotSelected));
+            continue;
+        }
         let companion = matches!(item.kind, Kind::Jpeg | Kind::Sidecar) && groups_with_primary.contains(item.group.as_str());
         if companion && !so.keep_companions {
             skipped.push((item, Skip::CompanionOff));
@@ -219,7 +247,21 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         let lib = &libs[&stream];
         let day = group[0].taken - Duration::hours(opts.day_starts_at_hour as i64);
         let rel = render_layout(&so.layout, day);
-        let dir = day_dirs.entry((stream, rel.clone())).or_insert_with(|| lib.day_dir(&rel)).clone();
+        let date_key = day.format("%Y-%m-%d").to_string();
+        let dir = day_dirs
+            .entry((stream, rel.clone()))
+            .or_insert_with(|| {
+                let d = lib.day_dir(&rel);
+                // A new day folder takes the event name typed at import; existing folders are kept as they are.
+                match opts.day_names.get(&date_key).map(|n| folder_safe(n)).filter(|n| !n.is_empty()) {
+                    Some(name) if !d.exists() => {
+                        let base = d.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                        d.with_file_name(format!("{base} {name}"))
+                    }
+                    _ => d,
+                }
+            })
+            .clone();
         let name_for = |item: &Item, n: usize| {
             if n == 0 {
                 item.name.clone()
@@ -237,7 +279,8 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         for item in group {
             let target = dir.join(name_for(&item, n));
             planned.insert(crate::library::key_path(&target));
-            copies.push(Copy { item, stream, target });
+            let backup = so.backup.as_ref().map(|b| b.join(target.strip_prefix(&so.dest).unwrap_or(&target)));
+            copies.push(Copy { item, stream, target, backup });
         }
     }
     copies.sort_by(|a, b| a.item.taken.cmp(&b.item.taken).then(a.item.name.cmp(&b.item.name)));
@@ -258,12 +301,15 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
     for l in libs.values_mut() {
         l.save_hash_cache()?;
     }
-    Ok(Plan { source: source.to_path_buf(), mode: opts.mode, copies, skipped, summary, libs })
+    Ok(Plan { source: source.to_path_buf(), mode: opts.mode, verify: opts.verify, copies, skipped, summary, libs })
 }
 
 pub struct Outcome {
     pub copied: usize,
     pub bytes: u64,
+    /// Copies (and backups) re-read and checksum-matched.
+    pub verified: usize,
+    pub backed_up: usize,
     pub errors: Vec<(PathBuf, String)>,
     pub cancelled: bool,
 }
@@ -274,7 +320,8 @@ pub struct Outcome {
 pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
     progress.files_total.store(plan.copies.len() as u64, Ordering::Relaxed);
     progress.bytes_total.store(plan.copies.iter().map(|c| c.item.size).sum(), Ordering::Relaxed);
-    let mut out = Outcome { copied: 0, bytes: 0, errors: vec![], cancelled: false };
+    let mut out = Outcome { copied: 0, bytes: 0, verified: 0, backed_up: 0, errors: vec![], cancelled: false };
+    let verify = plan.verify;
     for c in &plan.copies {
         if progress.cancel.load(Ordering::Relaxed) {
             out.cancelled = true;
@@ -282,8 +329,22 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         }
         *progress.current.lock().unwrap() = c.item.name.clone();
         let lib = plan.libs.get_mut(&c.stream).unwrap();
-        match transfer(&c.item, &c.target, plan.mode).and_then(|_| lib.record(&c.item.ledger_key(), &c.target, c.item.size)) {
-            Ok(()) => {
+        match transfer(&c.item, &c.target, plan.mode, verify).and_then(|v| {
+            lib.record(&c.item.ledger_key(), &c.target, c.item.size)?;
+            Ok(v)
+        }) {
+            Ok(verified) => {
+                out.verified += verified as usize;
+                if let Some(b) = &c.backup {
+                    *progress.current.lock().unwrap() = format!("{} (backup)", c.item.name);
+                    match backup_copy(&c.target, b, c.item.size, verify) {
+                        Ok(v) => {
+                            out.backed_up += 1;
+                            out.verified += v as usize;
+                        }
+                        Err(e) => out.errors.push((b.clone(), format!("backup: {e:#}"))),
+                    }
+                }
                 if c.item.kind == Kind::Video {
                     if let Some(th) = crate::preview::sony_clip_thumbnail(&c.item.path) {
                         let dst = Library::thumb_path(&lib.root, &c.target);
@@ -305,32 +366,88 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
     out
 }
 
-fn transfer(item: &Item, target: &Path, mode: Mode) -> Result<()> {
+/// Copy `src` to `dst` in one pass, returning the BLAKE3 of what was read.
+fn copy_hashed(src: &Path, dst: &Path) -> Result<String> {
+    use std::io::{Read, Write};
+    let mut r = std::fs::File::open(src).with_context(|| format!("opening {}", src.display()))?;
+    let mut w = std::io::BufWriter::with_capacity(4 << 20, std::fs::File::create(dst)?);
+    let mut h = blake3::Hasher::new();
+    let mut buf = vec![0u8; 4 << 20];
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        w.write_all(&buf[..n])?;
+    }
+    w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+    Ok(h.finalize().to_hex().to_string())
+}
+
+/// Write a file via a hidden temp name; optionally re-read and compare checksums.
+/// Returns whether it was verified.
+fn write_verified(src: &Path, target: &Path, size: u64, mtime: std::time::SystemTime, verify: bool) -> Result<bool> {
+    let dir = target.parent().unwrap();
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!(".{}.siftshot-part", target.file_name().unwrap().to_string_lossy()));
+    let hash = copy_hashed(src, &tmp)?;
+    let got = std::fs::metadata(&tmp)?.len();
+    if got != size {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("size mismatch after copy ({got} != {size})");
+    }
+    if verify && crate::library::hash_file(&tmp)? != hash {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("checksum mismatch after copy: the file on disk differs from the card");
+    }
+    std::fs::File::options().write(true).open(&tmp)?.set_times(std::fs::FileTimes::new().set_modified(mtime))?;
+    if target.exists() {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("{} already exists (refusing to overwrite)", target.display());
+    }
+    std::fs::rename(&tmp, target)?;
+    Ok(verify)
+}
+
+/// Mirror a freshly imported file to the backup drive (read from the primary copy, not the card).
+fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool) -> Result<bool> {
+    if let Ok(md) = std::fs::metadata(backup) {
+        if md.len() == size {
+            return Ok(false); // already mirrored
+        }
+        bail!("{} exists with a different size", backup.display());
+    }
+    let mtime = std::fs::metadata(primary)?.modified()?;
+    write_verified(primary, backup, size, mtime, verify)
+}
+
+fn folder_safe(name: &str) -> String {
+    name.chars()
+        .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !c.is_control())
+        .collect::<String>()
+        .trim()
+        .trim_end_matches('.')
+        .to_string()
+}
+
+fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool) -> Result<bool> {
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
     if target.exists() {
         bail!("{} already exists (refusing to overwrite)", target.display());
     }
     if mode == Mode::Move && std::fs::rename(&item.path, target).is_ok() {
-        return Ok(());
+        return Ok(false);
     }
-    let tmp = dir.join(format!(".{}.siftshot-part", target.file_name().unwrap().to_string_lossy()));
-    std::fs::copy(&item.path, &tmp).with_context(|| format!("copying {}", item.path.display()))?;
-    let got = std::fs::metadata(&tmp)?.len();
-    if got != item.size {
-        let _ = std::fs::remove_file(&tmp);
-        bail!("size mismatch after copy ({got} != {})", item.size);
-    }
-    std::fs::File::options()
-        .write(true)
-        .open(&tmp)?
-        .set_times(std::fs::FileTimes::new().set_modified(item.mtime))?;
-    std::fs::rename(&tmp, target)?;
+    let verified = write_verified(&item.path, target, item.size, item.mtime, verify)
+        .with_context(|| format!("copying {}", item.path.display()))?;
     if mode == Mode::Move {
         std::fs::remove_file(&item.path)?;
     }
-    Ok(())
+    Ok(verified)
 }
+
 
 pub fn human_bytes(b: u64) -> String {
     let gb = b as f64 / 1e9;
