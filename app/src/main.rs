@@ -1189,7 +1189,8 @@ async fn search_tag(query: String) -> Res<SearchResult> {
         let lib = photo_library().ok_or("Set a photo library first")?;
         let t = tagger().ok_or("Local AI isn't installed")?;
         let q = query.trim().to_lowercase();
-        let Some(ti) = t.tags.iter().position(|d| d.tag.to_lowercase().contains(&q)) else {
+        // Search the tags that are shown; "salsa" finds the merged "partner dancing".
+        let Some(name) = siftshot::ml::shown_name_for(&t, &q) else {
             return Ok(SearchResult { tag: None, shots: vec![] });
         };
         let store = siftshot::ml::Store::open(&lib).map_err(err)?;
@@ -1197,7 +1198,7 @@ async fn search_tag(query: String) -> Res<SearchResult> {
             .all()
             .into_iter()
             .filter_map(|(rel, v)| {
-                let p = t.describe(&v).into_iter().find(|s| s.tag == t.tags[ti].tag)?.p;
+                let p = t.describe(&v).into_iter().find(|s| s.tag == name)?.p;
                 Some((p, lib.join(rel)))
             })
             .collect();
@@ -1208,7 +1209,7 @@ async fn search_tag(query: String) -> Res<SearchResult> {
         // Keep relevance order.
         let order: HashMap<String, usize> = hits.iter().enumerate().map(|(k, (_, p))| (p.display().to_string(), k)).collect();
         shots.sort_by_key(|s| order.get(&s.thumb).copied().unwrap_or(usize::MAX));
-        Ok(SearchResult { tag: Some(t.tags[ti].tag.clone()), shots })
+        Ok(SearchResult { tag: Some(name), shots })
     })
     .await
     .map_err(err)?
