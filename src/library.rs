@@ -215,3 +215,30 @@ impl Library {
         want
     }
 }
+
+// ---------- your flags (pick / reject), stored with the library ----------
+
+/// The library root that holds `file` (the nearest ancestor with a `.siftshot` folder).
+pub fn root_of(file: &Path) -> Option<PathBuf> {
+    file.ancestors().skip(1).find(|a| a.join(STATE_DIR).is_dir()).map(Path::to_path_buf)
+}
+
+/// relpath (forward slashes) → "pick" | "reject"
+pub fn load_flags(root: &Path) -> HashMap<String, String> {
+    std::fs::read(root.join(STATE_DIR).join("flags.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn set_flag(file: &Path, flag: Option<&str>) -> Result<()> {
+    let root = root_of(file).ok_or_else(|| anyhow::anyhow!("{} is not in a siftshot library", file.display()))?;
+    let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
+    let mut flags = load_flags(&root);
+    match flag {
+        Some(f) => flags.insert(rel, f.to_string()),
+        None => flags.remove(&rel),
+    };
+    let p = root.join(STATE_DIR).join("flags.json");
+    let tmp = p.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&flags)?)?;
+    std::fs::rename(tmp, p)?;
+    Ok(())
+}

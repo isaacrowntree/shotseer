@@ -28,6 +28,7 @@ struct AppState {
     merge_plan: Mutex<Option<(siftshot::merge::MergePlan, siftshot::merge::MergeOptions, Option<PathBuf>)>>,
     /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
     pending_open: Mutex<Option<String>>,
+    cull_cache: Mutex<Option<siftshot::cull::Cache>>,
 }
 
 // ---------- open from Explorer / siftshot:// links ----------
@@ -599,19 +600,49 @@ fn start_import(
     Ok(())
 }
 
-/// Safely eject a card. Returns true if the OS accepted the request.
+/// Safely eject a card. Returns true once the volume is gone.
+///
+/// Windows: card readers that report as removable get the shell's Eject verb; readers that
+/// report as fixed disks (e.g. ProGrade CFexpress/SD) have no Eject verb, so we ask Plug and
+/// Play to eject the reader's USB device instead, as "Safely Remove Hardware" does.
 fn eject(root: &Path) -> bool {
     let r = root.display().to_string();
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let drive = r.trim_end_matches('\\').to_string();
-        let script = format!("(New-Object -ComObject Shell.Application).Namespace(17).ParseName('{drive}').InvokeVerb('Eject')");
+        let letter = r.chars().next().unwrap_or('?');
+        let script = format!(
+            r#"
+$L='{letter}'
+try {{ (New-Object -ComObject Shell.Application).Namespace(17).ParseName("$L`:").InvokeVerb('Eject') }} catch {{}}
+Start-Sleep -Milliseconds 2500
+if (-not (Test-Path "$L`:\")) {{ 'ejected'; exit }}
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Cfg {{
+  [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)] public static extern int CM_Locate_DevNodeW(out int d, string id, int f);
+  [DllImport("cfgmgr32.dll")] public static extern int CM_Get_Parent(out int p, int d, int f);
+  [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)] public static extern int CM_Get_Device_IDW(int d, StringBuilder b, int l, int f);
+  [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)] public static extern int CM_Request_Device_EjectW(int d, out int v, StringBuilder n, int l, int f);
+}}
+"@
+$disk = (Get-Partition -DriveLetter $L).DiskNumber
+$pnp = (Get-CimInstance Win32_DiskDrive | Where-Object {{ $_.Index -eq $disk }}).PNPDeviceID
+$cur = 0; [void][Cfg]::CM_Locate_DevNodeW([ref]$cur, $pnp, 0)
+for ($i = 0; $i -lt 4; $i++) {{
+  $sb = New-Object System.Text.StringBuilder 512; [void][Cfg]::CM_Get_Device_IDW($cur, $sb, 512, 0)
+  if ($sb.ToString() -like 'USB\*') {{ $v = 0; $n = New-Object System.Text.StringBuilder 512; [void][Cfg]::CM_Request_Device_EjectW($cur, [ref]$v, $n, 512, 0); break }}
+  $p = 0; if ([Cfg]::CM_Get_Parent([ref]$p, $cur, 0) -ne 0) {{ break }}; $cur = $p
+}}
+Start-Sleep -Milliseconds 2500
+if (Test-Path "$L`:\") {{ 'busy' }} else {{ 'ejected' }}
+"#
+        );
         return std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .status()
-            .is_ok_and(|s| s.success());
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("ejected"));
     }
     #[cfg(target_os = "macos")]
     return std::process::Command::new("diskutil").args(["eject", &r]).status().is_ok_and(|s| s.success());
@@ -986,6 +1017,77 @@ async fn undo_merge(log: String) -> Res<(usize, Vec<(String, String)>)> {
     .map_err(err)?
 }
 
+// ---------- culling ----------
+
+#[derive(Serialize)]
+struct CullDto {
+    id: String,
+    stack: Option<usize>,
+    stack_size: usize,
+    best: bool,
+    blurry: bool,
+    misfire: bool,
+    pick: bool,
+    reasons: Vec<String>,
+    /// Your own flag: "pick" | "reject" (overrides the suggestion).
+    flag: Option<String>,
+    path: String,
+}
+
+#[tauri::command]
+async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let items = card::scan_with(Path::new(&path), false);
+        let shots: Vec<(String, PathBuf)> = shots_from(&items)
+            .iter()
+            .filter(|(_, f)| !f.iter().any(|i| i.kind.is_video()))
+            .filter_map(|(id, f)| siftshot::cull::primary(f).map(|p| (id.clone(), p)))
+            .collect();
+        let paths: Vec<PathBuf> = shots.iter().map(|(_, p)| p.clone()).collect();
+        let state = app.state::<AppState>();
+        let signals = {
+            let mut guard = state.cull_cache.lock().unwrap();
+            let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
+            let s = siftshot::cull::measure_all(&paths, cache);
+            cache.save();
+            s
+        };
+        let report = siftshot::cull::analyse(&signals, &siftshot::cull::Options::default());
+        let flags = siftshot::library::root_of(Path::new(&path).join("x").as_path()).map(|r| (r.clone(), siftshot::library::load_flags(&r)));
+        Ok(shots
+            .iter()
+            .zip(report.verdicts)
+            .enumerate()
+            .map(|(i, ((id, p), v))| {
+                let st = v.stack;
+                let flag = flags.as_ref().and_then(|(root, f)| {
+                    let rel = p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
+                    f.get(&rel).cloned()
+                });
+                CullDto {
+                    id: id.clone(),
+                    stack: st,
+                    stack_size: st.map(|k| report.stacks[k].members.len()).unwrap_or(1),
+                    best: st.map(|k| report.stacks[k].best == i).unwrap_or(true),
+                    blurry: v.blurry,
+                    misfire: v.misfire,
+                    pick: v.pick,
+                    reasons: v.reasons,
+                    flag,
+                    path: p.display().to_string(),
+                }
+            })
+            .collect())
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+fn set_flag(path: String, flag: Option<String>) -> Res<()> {
+    siftshot::library::set_flag(Path::new(&path), flag.as_deref()).map_err(err)
+}
+
 // ---------- tray, window, card watcher ----------
 
 fn show_main(app: &AppHandle) {
@@ -1071,6 +1173,8 @@ fn main() {
             run_merge,
             undo_merge,
             take_pending_open,
+            cull_day,
+            set_flag,
         ])
         .setup(move |app| {
             // Windows 11: our own title bar with native-style caption buttons (Snap Layouts) over Mica.
@@ -1113,6 +1217,9 @@ fn main() {
                 }
             }
             spawn_card_watcher(app.handle().clone());
+            if let Some(lib) = Settings::load().photos.dest.filter(|d| d.is_dir()) {
+                thumbs::warm_library(lib);
+            }
             // Opened with a file/folder/link on the command line?
             if let Some(p) = std::env::args().skip(1).find_map(|a| resolve_open(&a)) {
                 *app.state::<AppState>().pending_open.lock().unwrap() = Some(p.display().to_string());

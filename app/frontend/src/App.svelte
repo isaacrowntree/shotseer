@@ -51,7 +51,7 @@
       else if (e.key === "ArrowLeft") { e.preventDefault(); loupe?.step(-1); }
       else if (e.key === "ArrowRight") { e.preventDefault(); loupe?.step(1); }
       else if (e.key === "F6") { e.preventDefault(); loupe?.toggleFilm(); }
-      else if ((e.key === "x" || e.key === "X") && app.imp) { const s = app.viewer.list[app.viewer.index]; if (s.status === "new") app.toggleShot(s.id); }
+      else if ((e.key === "x" || e.key === "X") && app.view.kind === "import" && app.imp) { const s = app.viewer.list[app.viewer.index]; if (s.status === "new") app.toggleShot(s.id); }
       return;
     }
     const cur = (document.activeElement as HTMLElement | null)?.closest?.(".tile") as HTMLElement | null;
