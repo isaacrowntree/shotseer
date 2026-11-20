@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Edit } from "../lib/types";
-  let { edit, cropping, aspect, onchange, oncrop, onaspect, onauto, onreset, onexport, exporting }: {
-    edit: Edit; cropping: boolean; aspect: string;
+  let { edit, cropping, aspect, ruler, onchange, oncrop, onaspect, onruler, onreset, onexport, exporting }: {
+    edit: Edit; cropping: boolean; aspect: string; ruler: boolean;
     onchange: (e: Edit) => void; oncrop: () => void; onaspect: (a: string) => void;
-    onauto: () => void; onreset: () => void; onexport: () => void; exporting: boolean;
+    onruler: () => void; onreset: () => void; onexport: () => void; exporting: boolean;
   } = $props();
   type Key = "exposure" | "contrast" | "highlights" | "shadows" | "temp" | "tint" | "vibrance" | "saturation" | "angle";
   const groups: { title: string; rows: { k: Key; label: string; min: number; max: number; step: number }[] }[] = [
@@ -34,7 +34,8 @@
     <label class="slider" ondblclick={() => set("angle", 0)}>
       <span>Angle</span><input type="range" min="-15" max="15" step="0.1" value={edit.angle} oninput={(e) => set("angle", +(e.currentTarget as HTMLInputElement).value)} /><output>{fmt("angle", edit.angle)}</output>
     </label>
-    <button class="btn small" type="button" onclick={onauto} title="Suggests a level horizon when the photo has a long straight line. Always check it.">Suggest straighten</button>
+    <button class="btn small ruler" type="button" aria-pressed={ruler} onclick={onruler}
+      title="Draw along something that should be level or upright: a horizon, table edge or door frame. Ctrl+drag does the same while cropping.">Straighten tool <kbd>Ctrl+drag</kbd></button>
   </section>
   {#each groups as g (g.title)}
     <section>
@@ -63,7 +64,7 @@
   .aspects { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
   .aspects button { color: oklch(0.8 0 0); font-size: var(--step--1); padding: 3px 7px; }
   .btn.small { padding: 4px 10px; font-size: var(--step--1); background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
-  .btn.ghost.small[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .btn.small.ruler[aria-pressed="true"], .btn.ghost.small[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
   footer { margin-top: auto; display: flex; gap: 8px; justify-content: flex-end; padding: 14px 16px; }
   footer .btn:not(.primary) { background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
 </style>
