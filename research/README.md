@@ -59,4 +59,17 @@ correction is small (median 0.38°), so a useful tool must be accurate to a few 
 | GeoCalib, its 25% most confident | 0.50° |
 
 Both fail on people photographed with no horizon or true verticals (beds, tree trunks), where
-GeoCalib guesses up to 22°. See horizon/ for the model trained on the photographer's own corrections.
+GeoCalib guesses up to 22°.
+
+A ConvNeXt-Tiny trained on the photographer's own corrections (level each photo with its
+Lightroom angle, re-tilt at random, 7.1k photos, test on 719 from held-out days) reached r = 0.33
+with those corrections and cut the error on ≥1° cases from 2.47° to only 2.35°. Two traps on the
+way: the model first learned to read the rotated pixel/JPEG grid instead of the scene (fixed by
+blurring and downsampling every image after rotating), and siftshot's angle runs opposite to
+Lightroom's CropAngle (now pinned by a unit test).
+
+Conclusion: in this library almost every straightened photo is of people (10 of 719 held-out
+photos have a horizon), and how level a person shot looks is a judgement call that neither physics
+(GeoCalib) nor learning recovers. siftshot ships Lightroom's manual Straighten tool (draw along
+what should be level) instead of an automatic guess. Worth revisiting on a library with more
+landscapes, where GeoCalib's physical horizon estimate has something to work with.
