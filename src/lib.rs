@@ -14,9 +14,11 @@
 pub mod card;
 pub mod config;
 pub mod develop;
+pub mod dng;
 pub mod exports;
 pub mod cull;
 pub mod library;
+pub mod ljpeg;
 pub mod lightroom;
 pub mod media;
 pub mod merge;

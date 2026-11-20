@@ -62,6 +62,9 @@ pub fn embedded(path: &Path, want: u32) -> Option<Preview> {
             cands.push(Cand { off: t.int(o) as u64, len: t.int(l) as u64, kind: 0, w: 0, h: 0, score: t.int(l) as u64 });
         }
         let reduced = get(0x00FE).is_some_and(|e| t.int(e) & 1 == 1);
+        // Only rendered pictures (RGB / YCbCr): DNG 1.7 also stores reduced *raw* data
+        // (Linear Raw, camera colour) that must never be shown as a preview.
+        let rendered = get(0x0106).is_none_or(|e| matches!(t.int(e), 2 | 6));
         let comp = get(0x0103).map(|e| t.int(e)).unwrap_or(0);
         // One strip or one tile holding the whole image.
         let data = match (get(0x0111), get(0x0117), get(0x0144), get(0x0145)) {
@@ -69,7 +72,7 @@ pub fn embedded(path: &Path, want: u32) -> Option<Preview> {
             (_, _, Some(o), Some(l)) if o.count == 1 => Some((t.int(o) as u64, t.int(l) as u64)),
             _ => None,
         };
-        if let (true, Some((o, l))) = (reduced, data) {
+        if let (true, true, Some((o, l))) = (reduced, rendered, data) {
             let bps8 = get(0x0102).is_none_or(|e| e.count <= 4); // 8-bit, checked loosely
             let spp = get(0x0115).map(|e| t.int(e)).unwrap_or(1);
             match comp {
@@ -195,7 +198,22 @@ pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
         }
         Kind::Raw => {
             let o = read_meta(path).map(|m| m.orientation).unwrap_or(1);
-            let img = match embedded(path, source)? {
+            let dng = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng"));
+            let pre = embedded(path, source);
+            // A DNG whose previews are too small (DNG Converter often keeps only a 256 px
+            // thumbnail): develop the raw data instead of blowing the thumbnail up.
+            let small = match &pre {
+                None => true,
+                Some(Preview::Rgb { width, height, .. }) => (*width).max(*height) < max.min(source).min(2048) * 9 / 10,
+                Some(Preview::Jpeg(b)) => jpeg_size(b).is_some_and(|(w, h)| w.max(h) < max.min(source).min(2048) * 9 / 10),
+                Some(Preview::Jxl(_)) => false,
+            };
+            if dng && small {
+                if let Some(img) = crate::dng::develop(path, max) {
+                    return Some(orient(img, o));
+                }
+            }
+            let img = match pre? {
                 Preview::Jpeg(b) => decode_jpeg(&b, max)?,
                 Preview::Jxl(b) => {
                     let dec = jxl_oxide::integration::JxlDecoder::new(std::io::Cursor::new(b)).ok()?;

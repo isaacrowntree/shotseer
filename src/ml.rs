@@ -391,8 +391,14 @@ impl Store {
         let conn = rusqlite::Connection::open(dir.join("index.db"))?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
-             CREATE TABLE IF NOT EXISTS embeddings (rel TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, model TEXT, vec BLOB);",
+             CREATE TABLE IF NOT EXISTS embeddings (rel TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, model TEXT, vec BLOB);
+             CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);",
         )?;
+        // DNGs used to be embedded from their raw (camera-colour) data; redo them from the developed image.
+        if conn.query_row("SELECT v FROM meta WHERE k = 'dng-developed'", [], |r| r.get::<_, String>(0)).is_err() {
+            conn.execute("DELETE FROM embeddings WHERE lower(rel) LIKE '%.dng'", [])?;
+            conn.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('dng-developed', '1')", [])?;
+        }
         Ok(Store { conn, root: library.to_path_buf() })
     }
 
