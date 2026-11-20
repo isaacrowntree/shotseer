@@ -6,7 +6,6 @@
 //! Models and the runtime live in the app's data folder (`models_dir()`).
 
 use anyhow::{Context, Result, bail};
-use image::imageops;
 use ort::session::Session;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -14,7 +13,20 @@ use std::sync::OnceLock;
 
 pub const DIM: usize = 768;
 pub const SIZE: u32 = 512;
+/// The model's identity (recorded with each embedding). Several builds of it may be installed:
 pub const MODEL_FILE: &str = "siglip2-base-512-vision.onnx";
+/// fp16 with fused attention (ONNX Runtime contrib ops): ~5× faster on DirectML, same embeddings.
+pub const MODEL_FILE_FAST: &str = "siglip2-base-512-vision-fp16-fused.onnx";
+
+/// The fastest installed build of the model for this platform.
+pub fn model_path() -> PathBuf {
+    let d = models_dir();
+    let fast = d.join(MODEL_FILE_FAST);
+    if cfg!(windows) && fast.is_file() && std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu") {
+        return fast;
+    }
+    if d.join(MODEL_FILE).is_file() { d.join(MODEL_FILE) } else { fast }
+}
 
 pub fn models_dir() -> PathBuf {
     std::env::var_os("SIFTSHOT_MODELS")
@@ -35,7 +47,7 @@ fn runtime_file() -> &'static str {
 /// Is everything needed for local AI on disk?
 pub fn available() -> bool {
     let d = models_dir();
-    d.join(runtime_file()).is_file() && d.join(MODEL_FILE).is_file() && d.join("tags.json").is_file()
+    d.join(runtime_file()).is_file() && model_path().is_file() && d.join("tags.json").is_file()
 }
 
 static ENV: OnceLock<std::result::Result<ort::environment::Environment, String>> = OnceLock::new();
@@ -68,11 +80,15 @@ pub struct Embedder {
 impl Embedder {
     pub fn load() -> Result<Embedder> {
         let env = init_runtime()?;
-        let model = models_dir().join(MODEL_FILE);
+        let model = model_path();
         let try_ep = |eps: Vec<ort::ep::ExecutionProviderDispatch>| -> Result<Session> {
             Session::builder(env)
                 .map_err(e)?
                 .with_execution_providers(eps)
+                .map_err(e)?
+                .with_memory_pattern(false)
+                .map_err(e)?
+                .with_parallel_execution(false)
                 .map_err(e)?
                 .with_intra_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4))
                 .map_err(e)?
@@ -81,48 +97,89 @@ impl Embedder {
         };
         // Prefer the GPU; fall back to the CPU if the accelerator isn't usable.
         #[cfg(windows)]
-        let gpu = ("DirectML", vec![ort::ep::DirectML::default().build()]);
+        let gpu = {
+            use ort::ep::directml::{DeviceFilter, PerformancePreference};
+            // The discrete GPU, not an integrated one that happens to drive the display.
+            let dml = ort::ep::DirectML::default().with_performance_preference(PerformancePreference::HighPerformance).with_device_filter(DeviceFilter::Gpu);
+            ("DirectML", vec![dml.build()])
+        };
         #[cfg(target_os = "macos")]
         let gpu = ("Core ML", vec![ort::ep::CoreML::default().build()]);
         #[cfg(all(unix, not(target_os = "macos")))]
         let gpu = ("CUDA", vec![ort::ep::CUDA::default().build()]);
-        if let Ok(session) = try_ep(gpu.1) {
-            return Ok(Embedder { session, backend: Backend { name: gpu.0.into() } });
+        if std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu") {
+            if let Ok(session) = try_ep(gpu.1) {
+                return Ok(Embedder { session, backend: Backend { name: gpu.0.into() } });
+            }
         }
         let session = try_ep(vec![]).with_context(|| format!("loading {}", model.display()))?;
         Ok(Embedder { session, backend: Backend { name: "CPU".into() } })
     }
 
+    /// Inference only, on a blank batch (for benchmarks).
+    pub fn infer_blank(&mut self, n: usize) -> Result<()> {
+        let data = vec![0f32; n * 3 * (SIZE * SIZE) as usize];
+        let input = ort::value::Tensor::from_array(([n, 3, SIZE as usize, SIZE as usize], data.into_boxed_slice())).map_err(e)?;
+        self.session.run(ort::inputs!["pixel_values" => input]).map_err(e)?;
+        Ok(())
+    }
+
     /// Embed photos (any kind siftshot can preview). Returns one unit vector per path (None if unreadable).
     pub fn embed(&mut self, paths: &[PathBuf]) -> Result<Vec<Option<Vec<f32>>>> {
-        let imgs: Vec<Option<image::RgbImage>> = {
-            use rayon::prelude::*;
-            paths.par_iter().map(|p| crate::preview::decode(p, 1024).map(|i| imageops::resize(&i, SIZE, SIZE, imageops::FilterType::Triangle))).collect()
-        };
-        let ok: Vec<usize> = (0..imgs.len()).filter(|&i| imgs[i].is_some()).collect();
-        let mut out = vec![None; paths.len()];
-        if ok.is_empty() {
+        self.infer(prepare(paths))
+    }
+
+    /// Run the model on a batch made by [`prepare`] (the GPU half of [`Embedder::embed`]).
+    pub fn infer(&mut self, batch: Batch) -> Result<Vec<Option<Vec<f32>>>> {
+        let mut out = vec![None; batch.n];
+        if batch.ok.is_empty() {
             return Ok(out);
         }
-        let plane = (SIZE * SIZE) as usize;
-        let mut data = vec![0f32; ok.len() * 3 * plane];
-        for (b, &i) in ok.iter().enumerate() {
-            let img = imgs[i].as_ref().unwrap();
-            for (k, px) in img.pixels().enumerate() {
-                for c in 0..3 {
-                    // SigLIP: rescale to 0..1, normalise with mean 0.5 / std 0.5.
-                    data[b * 3 * plane + c * plane + k] = px[c] as f32 / 127.5 - 1.0;
-                }
-            }
-        }
-        let input = ort::value::Tensor::from_array(([ok.len(), 3, SIZE as usize, SIZE as usize], data.into_boxed_slice())).map_err(e)?;
+        let input = ort::value::Tensor::from_array(([batch.ok.len(), 3, SIZE as usize, SIZE as usize], batch.data.into_boxed_slice())).map_err(e)?;
         let outputs = self.session.run(ort::inputs!["pixel_values" => input]).map_err(e)?;
         let (_, emb) = outputs["embedding"].try_extract_tensor::<f32>().map_err(e)?;
-        for (b, &i) in ok.iter().enumerate() {
-            out[i] = Some(emb[b * DIM..(b + 1) * DIM].to_vec());
+        for (b, &i) in batch.ok.iter().enumerate() {
+            let mut v = emb[b * DIM..(b + 1) * DIM].to_vec();
+            // The fp16 model's output is unit length to ~1e-4; make it exact.
+            let n = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12);
+            v.iter_mut().for_each(|x| *x /= n);
+            out[i] = Some(v);
         }
         Ok(out)
     }
+}
+
+/// A batch of photos decoded and laid out for the model (the CPU half of [`Embedder::embed`]).
+pub struct Batch {
+    n: usize,
+    ok: Vec<usize>,
+    data: Vec<f32>,
+}
+
+/// Decode and normalise photos for the model, on all cores.
+pub fn prepare(paths: &[PathBuf]) -> Batch {
+    use rayon::prelude::*;
+    let plane = (SIZE * SIZE) as usize;
+    let imgs: Vec<Option<Vec<f32>>> = paths
+        .par_iter()
+        .map(|p| {
+            let img = crate::preview::decode(p, 1024).map(|i| crate::preview::resize(&i, SIZE, SIZE, fast_image_resize::FilterType::Bilinear))?;
+            let mut d = vec![0f32; 3 * plane];
+            for (k, px) in img.pixels().enumerate() {
+                for c in 0..3 {
+                    // SigLIP: rescale to 0..1, normalise with mean 0.5 / std 0.5.
+                    d[c * plane + k] = px[c] as f32 / 127.5 - 1.0;
+                }
+            }
+            Some(d)
+        })
+        .collect();
+    let ok: Vec<usize> = (0..imgs.len()).filter(|&i| imgs[i].is_some()).collect();
+    let mut data = Vec::with_capacity(ok.len() * 3 * plane);
+    for d in imgs.into_iter().flatten() {
+        data.extend_from_slice(&d);
+    }
+    Batch { n: paths.len(), ok, data }
 }
 
 // ---------- tags ----------
@@ -451,8 +508,19 @@ pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl Fn
     let mut emb = Embedder::load()?;
     let backend = emb.backend.clone();
     let mut done = 0;
-    for chunk in todo.chunks(16) {
-        let vecs = emb.embed(chunk)?;
+    // Decode the next batch on the CPU while the GPU runs this one.
+    const BATCH: usize = 16;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Batch>(2);
+    let paths = todo.clone();
+    let producer = std::thread::spawn(move || {
+        for chunk in paths.chunks(BATCH) {
+            if tx.send(prepare(chunk)).is_err() {
+                break;
+            }
+        }
+    });
+    for (chunk, batch) in todo.chunks(BATCH).zip(rx.iter()) {
+        let vecs = emb.infer(batch)?;
         store.conn.execute_batch("BEGIN")?;
         for (p, v) in chunk.iter().zip(vecs) {
             if let Some(v) = v {
@@ -463,6 +531,8 @@ pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl Fn
         done += chunk.len();
         progress(done, todo.len());
     }
+    drop(rx);
+    let _ = producer.join();
     Ok((done, backend))
 }
 

@@ -78,8 +78,7 @@ pub fn thumbnail(path: &Path, w: u32) -> Option<Vec<u8>> {
         }
     }
     let img = render(path, w)?;
-    let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode_image(&img).ok()?;
+    let out = siftshot::preview::encode_jpeg(&img, 82)?;
     if let Some(c) = cache {
         let _ = std::fs::create_dir_all(c.parent().unwrap());
         let _ = std::fs::write(c, &out);

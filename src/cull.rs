@@ -85,7 +85,8 @@ impl Default for Options {
 
 /// Measure one photo from its preview.
 pub fn measure(path: &Path) -> Option<Signals> {
-    let img = crate::preview::decode(path, 1024)?;
+    // Sharpness is judged on the full-size preview: a camera's small preview hides soft focus.
+    let img = crate::preview::decode_from(path, 1024, u32::MAX)?;
     let gray: GrayImage = imageops::grayscale(&img);
     let (w, h) = gray.dimensions();
     if w < 32 || h < 32 {
@@ -305,7 +306,7 @@ fn cache_key(p: &Path) -> String {
 
 impl Cache {
     pub fn path() -> PathBuf {
-        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("cull-v1.json")
+        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("cull-v2.json") // v2: SIMD area-average downscale
     }
     pub fn load() -> Cache {
         std::fs::read(Self::path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()

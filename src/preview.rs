@@ -38,9 +38,9 @@ struct Cand {
     score: u64,
 }
 
-/// The best embedded preview, preferring the largest one no wider than `max_w`
-/// (0 = largest available).
-pub fn embedded(path: &Path, max_w: u32) -> Option<Preview> {
+/// The best embedded preview: the smallest whose long edge is at least `want` px
+/// (0 = the largest available).
+pub fn embedded(path: &Path, want: u32) -> Option<Preview> {
     let (mut r, t) = open_tiff(path)?;
     let mut todo: Vec<u32> = vec![t.ifd0];
     let mut seen = std::collections::HashSet::new();
@@ -83,13 +83,19 @@ pub fn embedded(path: &Path, max_w: u32) -> Option<Preview> {
         }
     }
     cands.retain(|c| c.len > 512 && c.len < 128 * 1024 * 1024);
-    // Prefer the biggest within max_w, else the smallest above it.
+    // JPEGInterchangeFormat doesn't say how big the picture is; read it from the JPEG header.
+    for c in cands.iter_mut().filter(|c| c.kind == 0 && c.w == 0) {
+        let mut head = vec![0u8; (c.len as usize).min(64 * 1024)];
+        if r.seek(SeekFrom::Start(t.base + c.off)).is_ok() && r.read_exact(&mut head).is_ok() {
+            if let Some((w, h)) = jpeg_size(&head) {
+                (c.w, c.h) = (w, h);
+            }
+        }
+    }
+    // The smallest preview whose long edge covers `want` (fast to decode), else the largest.
     cands.sort_by_key(|c| std::cmp::Reverse(c.score));
-    let pick = if max_w > 0 {
-        cands.iter().find(|c| c.w != 0 && c.w <= max_w).or(cands.first())
-    } else {
-        cands.first()
-    };
+    let long = |c: &Cand| c.w.max(c.h);
+    let pick = if want > 0 { cands.iter().filter(|c| long(c) >= want).min_by_key(|c| long(c)).or(cands.first()) } else { cands.first() };
     let mut ordered: Vec<&Cand> = pick.into_iter().collect();
     ordered.extend(cands.iter().filter(|c| !std::ptr::eq(*c, pick.unwrap())));
     for c in ordered {
@@ -113,6 +119,31 @@ pub fn embedded_jpeg(path: &Path) -> Option<Vec<u8>> {
         Preview::Jpeg(b) => Some(b),
         _ => None,
     }
+}
+
+/// Width and height from a JPEG's SOF marker.
+pub fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
+    let mut i = 2;
+    while i + 9 < b.len() {
+        if b[i] != 0xFF {
+            return None;
+        }
+        let m = b[i + 1];
+        if m == 0xFF {
+            i += 1;
+            continue;
+        }
+        if matches!(m, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
+            let h = u16::from_be_bytes([b[i + 5], b[i + 6]]) as u32;
+            let w = u16::from_be_bytes([b[i + 7], b[i + 8]]) as u32;
+            return Some((w, h));
+        }
+        if m == 0xDA {
+            return None;
+        }
+        i += 2 + u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+    }
+    None
 }
 
 /// SOF3 = lossless JPEG (raw sensor data, not a viewable preview).
@@ -147,8 +178,14 @@ use crate::media::{Kind, classify, read_meta};
 use image::{DynamicImage, RgbImage, imageops};
 
 /// Decode any photo or clip thumbnail to an upright RGB image no larger than `max` px on its long edge.
-/// RAWs use their embedded preview; JPEGs decode with DCT scaling, so this stays fast.
+/// RAWs use the smallest embedded preview that covers `max`; JPEGs decode with DCT scaling, so this stays fast.
 pub fn decode(path: &Path, max: u32) -> Option<RgbImage> {
+    decode_from(path, max, max)
+}
+
+/// Like [`decode`], but a RAW's preview must be at least `source` px on its long edge
+/// (u32::MAX = always the full-size one, e.g. when judging sharpness).
+pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
     let kind = classify(path)?;
     let (img, orientation) = match kind {
         Kind::Xmp => return None,
@@ -158,7 +195,7 @@ pub fn decode(path: &Path, max: u32) -> Option<RgbImage> {
         }
         Kind::Raw => {
             let o = read_meta(path).map(|m| m.orientation).unwrap_or(1);
-            let img = match embedded(path, max.max(1024))? {
+            let img = match embedded(path, source)? {
                 Preview::Jpeg(b) => decode_jpeg(&b, max)?,
                 Preview::Jxl(b) => {
                     let dec = jxl_oxide::integration::JxlDecoder::new(std::io::Cursor::new(b)).ok()?;
@@ -223,7 +260,19 @@ pub fn fit(img: RgbImage, w: u32) -> RgbImage {
         return img;
     }
     let s = w as f32 / long as f32;
-    imageops::thumbnail(&img, ((iw as f32 * s).round() as u32).max(1), ((ih as f32 * s).round() as u32).max(1))
+    // Area-average (like `imageops::thumbnail`), SIMD.
+    resize(&img, ((iw as f32 * s).round() as u32).max(1), ((ih as f32 * s).round() as u32).max(1), fast_image_resize::FilterType::Box)
+}
+
+/// Resize with SIMD convolution (several times faster than `imageops`).
+pub fn resize(img: &RgbImage, w: u32, h: u32, filter: fast_image_resize::FilterType) -> RgbImage {
+    use fast_image_resize::{ResizeAlg, ResizeOptions, Resizer};
+    let mut dst = RgbImage::new(w, h);
+    let opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(filter));
+    match Resizer::new().resize(img, &mut dst, &opts) {
+        Ok(()) => dst,
+        Err(_) => imageops::resize(img, w, h, imageops::FilterType::Triangle),
+    }
 }
 
 pub fn orient(img: RgbImage, o: u16) -> RgbImage {
@@ -237,4 +286,13 @@ pub fn orient(img: RgbImage, o: u16) -> RgbImage {
         8 => imageops::rotate270(&img),
         _ => img,
     }
+}
+
+/// Encode RGB as JPEG (SIMD encoder; ~3× faster than `image`'s).
+pub fn encode_jpeg(img: &RgbImage, quality: u8) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(img.as_raw().len() / 8);
+    let mut enc = jpeg_encoder::Encoder::new(&mut out, quality);
+    enc.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
+    enc.encode(img.as_raw(), u16::try_from(img.width()).ok()?, u16::try_from(img.height()).ok()?, jpeg_encoder::ColorType::Rgb).ok()?;
+    Some(out)
 }

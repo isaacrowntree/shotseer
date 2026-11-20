@@ -1250,8 +1250,7 @@ async fn develop_preview(path: String, edit: siftshot::develop::Edit, max: u32) 
         };
         let mut out = siftshot::develop::geometry(&src, &edit);
         siftshot::develop::tone(&mut out, &edit);
-        let mut buf = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 88).encode_image(&out).map_err(err)?;
+        let buf = siftshot::preview::encode_jpeg(&out, 88).ok_or("Couldn't encode the preview")?;
         use base64::Engine as _;
         Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf)))
     })
