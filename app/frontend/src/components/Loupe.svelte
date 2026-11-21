@@ -1,4 +1,5 @@
 <script lang="ts">
+  import VideoPlayer from "./VideoPlayer.svelte";
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
   import { api, thumbUrl } from "../lib/api";
@@ -16,7 +17,8 @@
   let src = $state("");
   let meta = $state<Meta | null>(null);
   let tags = $state<TagScore[]>([]);
-  let stage: HTMLDivElement, img: HTMLImageElement, strip: HTMLDivElement | undefined = $state();
+  let stage: HTMLDivElement, strip: HTMLDivElement | undefined = $state();
+  let img = $state<HTMLImageElement>() as HTMLImageElement; // absent while a video is shown
 
   // ---- Develop ----
   let developing = $state(store.get("developing", false));
@@ -200,7 +202,11 @@
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    {#if shot.kind === "video"}
+      {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} />{/key}
+    {:else}
     <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc ? devSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    {/if}
     {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
   </div>

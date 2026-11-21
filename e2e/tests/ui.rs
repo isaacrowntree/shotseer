@@ -423,6 +423,32 @@ async fn first_run_import_and_browse() {
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'g'})); return 1").await;
     wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
 
+    // Video player: an H.264 clip plays natively; Sony-style 10-bit 4:2:2 HEVC plays through the live
+    // preview stream (ffmpeg → fragmented MP4 → Media Source), seeks, and shows scrub thumbnails.
+    let videos: Vec<PathBuf> = walk_files(&run.join("Videos")).into_iter().filter(|p| p.extension().is_some_and(|e| e == "MP4")).collect();
+    for (clip, preview) in [("C2039.MP4", false), ("C2041.MP4", true)] {
+        let Some(local_clip) = videos.iter().find(|p| p.file_name().is_some_and(|n| n == clip)) else { panic!("{clip} imported") };
+        let rel = local_clip.strip_prefix(&run).unwrap().to_string_lossy().replace('/', "\\");
+        js(&c, &format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(format!(r"{run_w}\{rel}")))).await;
+        wait_js(&c, "!!document.querySelector('#viewer .player video')", 20, |v| v == &json!(true)).await;
+        js(&c, "const v = document.querySelector('.player video'); v.muted = true; v.play(); return 1").await;
+        let t = wait_js(&c, "document.querySelector('.player video').currentTime", 40, |v| v.as_f64().unwrap_or(0.0) > 1.0).await;
+        let badge = js(&c, "return !!document.querySelector('.player .badge')").await;
+        println!("video {clip}: playing at {t}, preview stream: {badge}");
+        assert_eq!(badge, json!(preview), "{clip}: native playback vs preview stream");
+        // Jump to 50% with the "5" key, as on YouTube: playback continues from there.
+        js(&c, "document.querySelector('.player').dispatchEvent(new KeyboardEvent('keydown', {key: '5', bubbles: true})); return 1").await;
+        wait_js(&c, "document.querySelector('.player video').currentTime", 30, |v| v.as_f64().unwrap_or(0.0) > 3.3).await;
+        // Hovering the timeline shows a storyboard thumbnail and the time.
+        js(&c, "const b = document.querySelector('.player .bar'), r = b.getBoundingClientRect(); b.dispatchEvent(new PointerEvent('pointermove', {clientX: r.left + r.width / 2, clientY: r.top + 5, bubbles: true})); return 1").await;
+        wait_js(&c, "document.querySelector('.player .peek .when')?.textContent", 10, |v| v.as_str().is_some_and(|s| s.contains(':')))
+            .await;
+        wait_js(&c, "!!document.querySelector('.player .peek .thumb')", 20, |v| v == &json!(true)).await;
+        shot(&c, &shots, if preview { "07f-video-preview" } else { "07e-video" }).await;
+        js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'g'})); return 1").await;
+        wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
+    }
+
     // Local AI: search the (auto-indexed) library by tag. Needs real photos (`cargo xtask e2e <card-dir>`).
     let real_card = local(&format!(r"{wd}\real-card")).exists();
     if real_card && js(&c, "return !document.querySelector('#search').disabled").await == json!(true) {

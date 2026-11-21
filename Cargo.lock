@@ -5475,6 +5475,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tiny_http",
+ "uuid",
  "velopack",
  "walkdir",
  "windows-sys 0.61.2",

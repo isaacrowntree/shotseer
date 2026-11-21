@@ -166,13 +166,25 @@ impl Card {
         self.clip_with(name, created, format!("mp4-{seed}").repeat(100).into_bytes(), jpeg_bytes("2026:10:30 10:00:00", b"thumb"))
     }
 
-    /// A Sony clip with real footage (ffmpeg's test pattern, 2 s of H.264) when ffmpeg is installed.
+    /// A Sony clip with real footage (ffmpeg's test pattern and a tone, 6 s of H.264) when ffmpeg is installed.
     pub fn video(&self, name: &str, created: &str, seed: u64) -> &Self {
+        self.video_as(name, created, seed, false)
+    }
+
+    /// Like [`Card::video`], optionally as 10-bit 4:2:2 HEVC like a Sony A7 V (no browser plays it).
+    pub fn video_as(&self, name: &str, created: &str, seed: u64, sony_422: bool) -> &Self {
         let tmp = std::env::temp_dir().join(format!("siftshot-testkit-{}-{name}.mp4", std::process::id()));
+        let codec: &[&str] = if sony_422 {
+            &["-c:v", "libx265", "-pix_fmt", "yuv422p10le", "-x265-params", "log-level=error"]
+        } else {
+            &["-c:v", "libx264", "-pix_fmt", "yuv420p"]
+        };
         let made = std::process::Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
-            .arg(format!("testsrc2=size=1280x720:rate=25:duration=2,hue=h={}", seed % 360))
-            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+            .arg(format!("testsrc2=size=1280x720:rate=25:duration=6,hue=h={}", seed % 360))
+            .args(["-f", "lavfi", "-i", &format!("sine=frequency={}:duration=6", 220 + seed % 600)])
+            .args(codec)
+            .args(["-c:a", "aac", "-shortest", "-movflags", "+faststart"])
             .arg(&tmp)
             .status()
             .is_ok_and(|s| s.success());

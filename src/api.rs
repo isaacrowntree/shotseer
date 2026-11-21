@@ -216,3 +216,16 @@ pub struct SyncDone {
     pub failed: Vec<(String, String)>,
     pub error: Option<String>,
 }
+
+/// The player's view of a clip: how to play it and where from.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct PlayerSource {
+    pub info: crate::video::VideoInfo,
+    /// The clip itself (range requests), for codecs the webview plays.
+    pub file_url: String,
+    /// The live preview stream; append `&s=<seconds>`.
+    pub live_url: String,
+    /// Scrub storyboard sprite (made on first request).
+    pub story_url: String,
+}
