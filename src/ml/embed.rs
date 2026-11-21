@@ -17,6 +17,35 @@ pub struct Embedder {
     /// "embedding" (our export, unit length) or "pooler_output" (onnx-community export).
     output: String,
     pub backend: Backend,
+    /// Most images per model run: lowered when the accelerator fails a full batch.
+    max_batch: usize,
+    /// Running on an accelerator that can still fall back to the CPU.
+    gpu: bool,
+}
+
+/// Images per run after the accelerator has failed a full batch (likely out of memory).
+const SMALL_BATCH: usize = 4;
+
+/// An ONNX Runtime session for the model on these execution providers (none: the CPU).
+fn build_session(env: &ort::environment::Environment, eps: Vec<ort::ep::ExecutionProviderDispatch>) -> Result<Session> {
+    Session::builder(env)
+        .map_err(e)?
+        .with_execution_providers(eps)
+        .map_err(e)?
+        .with_memory_pattern(false)
+        .map_err(e)?
+        .with_parallel_execution(false)
+        .map_err(e)?
+        .with_intra_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4))
+        .map_err(e)?
+        .commit_from_file(model_path())
+        .map_err(e)
+}
+
+/// The output holding the embedding: "embedding" (our export) or "pooler_output" (onnx-community).
+fn output_name(s: &Session) -> String {
+    let names: Vec<String> = s.outputs().iter().map(|o| o.name().to_string()).collect();
+    names.iter().find(|n| *n == "embedding").or(names.iter().find(|n| *n == "pooler_output")).cloned().unwrap_or_else(|| names[0].clone())
 }
 
 impl Embedder {
@@ -29,24 +58,12 @@ impl Embedder {
                 mlx: Some(m),
                 output: String::new(),
                 backend: Backend { name: "MLX (Apple GPU)".into() },
+                max_batch: usize::MAX,
+                gpu: false,
             });
         }
         let env = init_runtime()?;
         let model = model_path();
-        let try_ep = |eps: Vec<ort::ep::ExecutionProviderDispatch>| -> Result<Session> {
-            Session::builder(env)
-                .map_err(e)?
-                .with_execution_providers(eps)
-                .map_err(e)?
-                .with_memory_pattern(false)
-                .map_err(e)?
-                .with_parallel_execution(false)
-                .map_err(e)?
-                .with_intra_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4))
-                .map_err(e)?
-                .commit_from_file(&model)
-                .map_err(e)
-        };
         // Prefer the GPU; fall back to the CPU if the accelerator isn't usable.
         #[cfg(windows)]
         let gpu = if runtime_has_cuda() {
@@ -63,34 +80,40 @@ impl Embedder {
         let gpu = ("Core ML", vec![ort::ep::CoreML::default().build()]);
         #[cfg(all(unix, not(target_os = "macos")))]
         let gpu = ("CUDA", vec![ort::ep::CUDA::default().build().error_on_failure()]);
-        let output = |s: &Session| {
-            let names: Vec<String> = s.outputs().iter().map(|o| o.name().to_string()).collect();
-            names
-                .iter()
-                .find(|n| *n == "embedding")
-                .or(names.iter().find(|n| *n == "pooler_output"))
-                .cloned()
-                .unwrap_or_else(|| names[0].clone())
-        };
         if std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu")
-            && let Ok(session) = try_ep(gpu.1)
+            && let Ok(session) = build_session(env, gpu.1)
         {
             return Ok(Embedder {
-                output: output(&session),
+                output: output_name(&session),
                 session: Some(session),
                 #[cfg(target_os = "macos")]
                 mlx: None,
                 backend: Backend { name: gpu.0.into() },
+                max_batch: usize::MAX,
+                gpu: true,
             });
         }
-        let session = try_ep(vec![]).with_context(|| format!("loading {}", model.display()))?;
+        let session = build_session(env, vec![]).with_context(|| format!("loading {}", model.display()))?;
         Ok(Embedder {
-            output: output(&session),
+            output: output_name(&session),
             session: Some(session),
             #[cfg(target_os = "macos")]
             mlx: None,
             backend: Backend { name: "CPU".into() },
+            max_batch: usize::MAX,
+            gpu: false,
         })
+    }
+
+    /// The accelerator failed even on small batches: carry on with the model on the CPU.
+    fn fall_back_to_cpu(&mut self, why: &anyhow::Error) -> Result<()> {
+        let session = build_session(init_runtime()?, vec![]).context("loading the model on the CPU")?;
+        self.output = output_name(&session);
+        self.session = Some(session);
+        self.backend = Backend { name: format!("CPU ({} failed: {why:#})", self.backend.name) };
+        self.max_batch = usize::MAX;
+        self.gpu = false;
+        Ok(())
     }
 
     /// Inference only, on a blank batch (for benchmarks).
@@ -123,16 +146,51 @@ impl Embedder {
             let emb = m.embed(&batch.data, batch.ok.len())?;
             return Ok(Self::unit(&emb, &batch.ok, batch.n));
         }
+        let k = batch.ok.len();
+        let emb = match self.run(&batch.data, k) {
+            Ok(emb) => emb,
+            // The accelerator failed at run time (out of video memory, a provider library that
+            // only fails now): first try smaller batches on it, then the CPU.
+            Err(first) if self.gpu => {
+                let small = if self.max_batch > SMALL_BATCH {
+                    self.max_batch = SMALL_BATCH;
+                    self.run(&batch.data, k).ok()
+                } else {
+                    None
+                };
+                match small {
+                    Some(emb) => emb,
+                    None => {
+                        self.fall_back_to_cpu(&first)?;
+                        self.run(&batch.data, k)?
+                    }
+                }
+            }
+            Err(err) => return Err(err),
+        };
+        out = Self::unit(&emb, &batch.ok, batch.n);
+        Ok(out)
+    }
+
+    /// Run the ONNX model on `k` prepared images, at most `max_batch` per run; their embeddings, row after row.
+    fn run(&mut self, data: &[f32], k: usize) -> Result<Vec<f32>> {
         let Some(session) = self.session.as_mut() else { bail!("no model loaded") };
-        let input = ort::value::Tensor::from_array(([batch.ok.len(), 3, SIZE as usize, SIZE as usize], batch.data.into_boxed_slice()))
-            .map_err(e)?;
+        let per = 3 * (SIZE * SIZE) as usize;
+        let mut emb = Vec::with_capacity(k * DIM);
         // Only fetch the embedding (the onnx-community model also returns every patch's hidden state).
         let opts =
             ort::session::RunOptions::new().map_err(e)?.with_outputs(ort::session::OutputSelector::no_default().with(self.output.as_str()));
-        let outputs = session.run_with_options(ort::inputs!["pixel_values" => input], &opts).map_err(e)?;
-        let (_, emb) = outputs[self.output.as_str()].try_extract_tensor::<f32>().map_err(e)?;
-        out = Self::unit(emb, &batch.ok, batch.n);
-        Ok(out)
+        for chunk in data[..k * per].chunks(self.max_batch.min(k).max(1) * per) {
+            let n = chunk.len() / per;
+            let input = ort::value::TensorRef::from_array_view(([n, 3, SIZE as usize, SIZE as usize], chunk)).map_err(e)?;
+            let outputs = session.run_with_options(ort::inputs!["pixel_values" => input], &opts).map_err(e)?;
+            let (_, rows) = outputs[self.output.as_str()].try_extract_tensor::<f32>().map_err(e)?;
+            if rows.len() != n * DIM {
+                bail!("the model returned {} values for {n} images", rows.len());
+            }
+            emb.extend_from_slice(rows);
+        }
+        Ok(emb)
     }
 
     /// Rows of `emb` as unit vectors, placed at the batch positions that decoded.
@@ -163,8 +221,12 @@ pub fn prepare(paths: &[PathBuf]) -> Batch {
     let imgs: Vec<Option<Vec<f32>>> = paths
         .par_iter()
         .map(|p| {
-            let img =
-                crate::preview::decode(p, 1024).map(|i| crate::preview::resize(&i, SIZE, SIZE, fast_image_resize::FilterType::Bilinear))?;
+            // A decoder that panics on one odd file must not take the whole index run down with it.
+            let img = std::panic::catch_unwind(|| {
+                crate::preview::decode(p, 1024).map(|i| crate::preview::resize(&i, SIZE, SIZE, fast_image_resize::FilterType::Bilinear))
+            })
+            .ok()
+            .flatten()?;
             let mut d = vec![0f32; 3 * plane];
             for (k, px) in img.pixels().enumerate() {
                 for c in 0..3 {

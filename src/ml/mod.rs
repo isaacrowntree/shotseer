@@ -63,16 +63,31 @@ fn runtime_has_cuda() -> bool {
     ["onnxruntime_providers_cuda.dll", "libonnxruntime_providers_cuda.so"].iter().any(|f| dir.join(f).is_file())
 }
 
-/// The tag vocabulary ships inside siftshot; written next to the models on first use.
-fn ensure_tags() {
-    let d = models_dir();
-    for (name, bytes) in
-        [("tags.json", &include_bytes!("../../models/tags.json")[..]), ("tags.f32", &include_bytes!("../../models/tags.f32")[..])]
-    {
-        let p = d.join(name);
-        if !p.is_file() {
-            let _ = std::fs::create_dir_all(&d);
-            let _ = std::fs::write(&p, bytes);
+/// The tag vocabulary, built into siftshot (small, and tied to this build's model).
+const TAGS_JSON: &[u8] = include_bytes!("../../models/tags.json");
+const TAGS_F32: &[u8] = include_bytes!("../../models/tags.f32");
+
+/// The tag vocabulary to use: the built-in one, unless `SIFTSHOT_TAGS` names a folder holding
+/// its own `tags.json` + `tags.f32` (for experimenting). An override that can't be read is an error.
+fn tag_files() -> Result<(Vec<u8>, Vec<u8>)> {
+    match std::env::var_os("SIFTSHOT_TAGS") {
+        Some(d) => {
+            let d = PathBuf::from(d);
+            let read = |n: &str| std::fs::read(d.join(n)).with_context(|| format!("reading {}", d.join(n).display()));
+            Ok((read("tags.json")?, read("tags.f32")?))
+        }
+        None => Ok((TAGS_JSON.to_vec(), TAGS_F32.to_vec())),
+    }
+}
+
+/// Older builds copied the vocabulary into the models folder and then preferred that copy, so
+/// an updated vocabulary never reached existing installs. Remove those copies: only files named
+/// exactly `tags.json` / `tags.f32` whose bytes differ from the built-in ones (anything else stays).
+fn remove_stale_tag_copies(dir: &Path) {
+    for (name, builtin) in [("tags.json", TAGS_JSON), ("tags.f32", TAGS_F32)] {
+        let p = dir.join(name);
+        if p.is_file() && std::fs::read(&p).is_ok_and(|b| b != builtin) {
+            let _ = std::fs::remove_file(&p);
         }
     }
 }
@@ -95,13 +110,13 @@ fn runtime_file() -> &'static str {
 
 /// Is everything needed for local AI on disk?
 pub fn available() -> bool {
-    ensure_tags();
-    let tags = models_dir().join("tags.json").is_file();
+    static CLEANED: std::sync::Once = std::sync::Once::new();
+    CLEANED.call_once(|| remove_stale_tag_copies(&models_dir()));
     #[cfg(target_os = "macos")]
     if mlx_model().is_some() {
-        return tags;
+        return true;
     }
-    runtime_path().is_file() && model_path().is_file() && tags
+    runtime_path().is_file() && model_path().is_file()
 }
 
 /// macOS: Google's SigLIP 2 vision weights for MLX (the `ai-model` component).
@@ -144,4 +159,23 @@ fn e<T: std::fmt::Display>(x: T) -> anyhow::Error {
 
 pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_tag_copies_removed_others_kept() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("tags.json"), b"{\"old\": true}").unwrap(); // an old build's copy
+        std::fs::write(d.path().join("tags.f32"), TAGS_F32).unwrap(); // identical: left alone
+        std::fs::write(d.path().join("tags.json.bak"), b"x").unwrap();
+        std::fs::write(d.path().join(MODEL_FILE), b"model").unwrap();
+        remove_stale_tag_copies(d.path());
+        assert!(!d.path().join("tags.json").exists());
+        assert!(d.path().join("tags.f32").exists());
+        assert!(d.path().join("tags.json.bak").exists());
+        assert!(d.path().join(MODEL_FILE).exists());
+    }
 }

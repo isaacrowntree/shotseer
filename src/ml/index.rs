@@ -49,8 +49,9 @@ pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl Fn
         bail!("another siftshot is already indexing this library");
     }
     let store = Store::open(library)?;
+    // A failed prune rolls back and costs nothing but stale rows; indexing goes on.
     let _ = store.prune();
-    let mut todo: Vec<PathBuf> = library_shots(library).into_iter().filter(|p| store.get(p).is_none()).collect();
+    let mut todo: Vec<PathBuf> = library_shots(library).into_iter().filter(|p| !store.done(p)).collect();
     if let Some(l) = limit {
         todo.truncate(l);
     }
@@ -59,7 +60,6 @@ pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl Fn
         return Ok((0, Backend { name: "none needed".into() }));
     }
     let mut emb = Embedder::load()?;
-    let backend = emb.backend.clone();
     let mut done = 0;
     // Decode the next batch on the CPU while the GPU runs this one.
     const BATCH: usize = 16;
@@ -73,20 +73,21 @@ pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl Fn
         }
     });
     for (chunk, batch) in todo.chunks(BATCH).zip(rx.iter()) {
+        // A GPU that fails mid-run (out of memory, a library that only fails to load now) falls
+        // back inside infer(); emb.backend then says where the rest ran.
         let vecs = emb.infer(batch)?;
-        store.conn.execute_batch("BEGIN")?;
-        for (p, v) in chunk.iter().zip(vecs) {
-            if let Some(v) = v {
-                store.put(p, &v)?;
-            }
-        }
-        store.conn.execute_batch("COMMIT")?;
+        store.put_batch(chunk, vecs)?;
         done += chunk.len();
         progress(done, todo.len());
     }
     drop(rx);
-    let _ = producer.join();
-    Ok((done, backend))
+    // The decoder side ending early (it catches per-file panics, so this is a bug) must not look
+    // like a finished run: the same file would stop every run there, silently.
+    let decoder = producer.join();
+    if decoder.is_err() || done < todo.len() {
+        bail!("indexing stopped after {done} of {} shots: the photo decoder crashed", todo.len());
+    }
+    Ok((done, emb.backend))
 }
 
 /// Train the taste model from your picks: exported originals and P flags are positives,
@@ -107,10 +108,9 @@ pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) 
     let mut x = vec![];
     let mut y = vec![];
     let mut day_of = vec![];
-    let mut skipped_siblings = 0usize;
     for (di, (_, v)) in days.iter().enumerate() {
         // Embeddings + shot times for the day.
-        let rows: Vec<(Vec<f32>, bool, i64)> = v
+        let rows: Vec<DayShot> = v
             .iter()
             .filter_map(|(p, pk)| {
                 let e = store.get(p)?;
@@ -118,28 +118,16 @@ pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) 
                 let t = m
                     .as_ref()
                     .and_then(|m| m.taken)
-                    .map(|t| t.and_utc().timestamp_millis() + m.as_ref().and_then(|m| m.subsec_ms).unwrap_or(0) as i64)
-                    .unwrap_or(0);
+                    .map(|t| t.and_utc().timestamp_millis() + m.as_ref().and_then(|m| m.subsec_ms).unwrap_or(0) as i64);
                 Some((e, *pk, t))
             })
             .collect();
-        let picks: Vec<&(Vec<f32>, bool, i64)> = rows.iter().filter(|r| r.1).collect();
-        for r in &rows {
-            if !r.1 {
-                // Choosing one frame of a moment doesn't mean its near-identical siblings were bad:
-                // only frames from moments you skipped count as "not chosen".
-                let sibling = picks.iter().any(|p| (p.2 - r.2).abs() <= 3000 || cosine(&p.0, &r.0) >= 0.92);
-                if sibling {
-                    skipped_siblings += 1;
-                    continue;
-                }
-            }
-            x.push(r.0.clone());
-            y.push(r.1);
+        for i in teaching_shots(&rows) {
+            x.push(rows[i].0.clone());
+            y.push(rows[i].1);
             day_of.push(di);
         }
     }
-    let _ = skipped_siblings;
     if y.iter().filter(|v| **v).count() < 20 {
         bail!("need at least 20 picks with embeddings to learn your taste (have {})", y.iter().filter(|v| **v).count());
     }
