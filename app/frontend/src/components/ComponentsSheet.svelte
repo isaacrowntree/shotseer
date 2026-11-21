@@ -69,7 +69,7 @@
   <footer>
     <button class="btn" type="button" onclick={close} disabled={c.installing}>{todo.length && !c.done ? "Later" : "Close"}</button>
     {#if c.restart}
-      <button class="btn primary" type="button" onclick={() => api.restartApp()}>Restart Siftshot</button>
+      <button class="btn primary" type="button" onclick={() => api.restartApp().catch((e) => app.showToast(String(e), true))}>Restart Siftshot</button>
     {:else if todo.length}
       <button class="btn primary" type="button" id="components-install" onclick={() => app.comp.install()} disabled={c.installing || c.checking}>
         {c.installing ? "Installing…" : `${todo.some((r) => r.action === "install") ? "Install" : "Update"} (${gb(bytes)})`}
