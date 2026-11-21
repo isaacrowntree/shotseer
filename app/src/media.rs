@@ -191,7 +191,8 @@ fn serve_live(req: tiny_http::Request, path: &Path, start: f64) {
 
 /// Probes are cached per file (path, size, mtime).
 fn info_for(path: &Path) -> anyhow::Result<VideoInfo> {
-    static CACHE: Mutex<Option<HashMap<(PathBuf, u64, u64), VideoInfo>>> = Mutex::new(None);
+    type Probes = HashMap<(PathBuf, u64, u64), VideoInfo>;
+    static CACHE: Mutex<Option<Probes>> = Mutex::new(None);
     let md = std::fs::metadata(path)?;
     let mt = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
     let key = (path.to_path_buf(), md.len(), mt);
