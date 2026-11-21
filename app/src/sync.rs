@@ -81,6 +81,9 @@ pub(crate) fn set_sync(
         s.sync.keep = k;
     }
     s.save().map_err(err)?;
+    if role == siftshot::config::Role::Main {
+        siftshot::sync::mark_main_libraries(&s).map_err(err)?;
+    }
     apply_role(&app);
     Ok(())
 }

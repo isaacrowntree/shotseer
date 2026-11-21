@@ -1646,3 +1646,15 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
     }
     Ok((n, bytes))
 }
+
+/// When a computer is made the main library (a deliberate choice, with its drives present): mark
+/// its library folders as libraries, so even a new, empty folder can receive. Sync itself never
+/// creates or marks a library (an unplugged drive's empty mount point must stay unusable).
+pub fn mark_main_libraries(s: &Settings) -> Result<()> {
+    for st in [Stream::Photos, Stream::Videos] {
+        if let Some(root) = st.root(s).filter(|r| r.is_dir()) {
+            library::library_id(&root)?;
+        }
+    }
+    Ok(())
+}
