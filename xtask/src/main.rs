@@ -114,7 +114,10 @@ fn vpk() -> Result<Command> {
         bail!("vpk not found: install the .NET SDK, then `dotnet tool install -g vpk`");
     }
     let mut c = Command::new(exe);
-    c.env("DOTNET_ROOT", dotnet).current_dir(root());
+    if dotnet.is_dir() {
+        c.env("DOTNET_ROOT", dotnet); // a global .NET install needs nothing
+    }
+    c.current_dir(root());
     Ok(c)
 }
 
@@ -143,8 +146,9 @@ fn ui() -> Result<()> {
 
 fn check() -> Result<()> {
     run(cargo().args(["fmt", "--all", "--check"]))?;
-    run(cargo().args(["clippy", "-q", "--all-targets", "--", "-D", "warnings"]))?;
-    run(cargo().args(["clippy", "-q", "-p", "xtask", "--", "-D", "warnings"]))?;
+    // Everything but the app (checked below, per platform) and the UI test (Windows-only driver).
+    let all = ["--workspace", "--exclude", "siftshot-app"];
+    run(cargo().args(["clippy", "-q", "--all-targets"]).args(all).args(["--", "-D", "warnings"]))?;
     let fe = root().join("app/frontend");
     if let Some(node) = which("node").filter(|_| fe.join("node_modules").is_dir()) {
         run(Command::new(node).current_dir(&fe).args(["node_modules/svelte-check/bin/svelte-check", "--fail-on-warnings"]))?;
@@ -157,13 +161,24 @@ fn check() -> Result<()> {
         c.args(["--target", WIN]);
     }
     run(c.args(["--", "-D", "warnings"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0"))?;
-    run(cargo().args(["test", "-q"]))?;
-    // The tests regenerate the frontend's TypeScript types (ts-rs): they must be committed as generated.
-    // (Copies without git history, like the Mac's synced source, skip this.)
-    if !root().join(".git").exists() {
+    // The tests regenerate the frontend's TypeScript types (ts-rs) from scratch: they must match what's
+    // committed exactly, with nothing missing, extra or stale. (Copies without git history, like the
+    // Mac's synced source, just regenerate.)
+    let bindings = root().join("app/frontend/src/lib/bindings");
+    let git = root().join(".git").exists();
+    if git {
+        let _ = std::fs::remove_dir_all(&bindings);
+    }
+    run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
+    if !git {
         return Ok(());
     }
-    run(Command::new("git").current_dir(root()).args(["diff", "--exit-code", "--stat", "--", "app/frontend/src/lib/bindings"]))
+    let out = Command::new("git").current_dir(root()).args(["status", "--porcelain", "--", "app/frontend/src/lib/bindings"]).output()?;
+    let drift = String::from_utf8_lossy(&out.stdout);
+    if !drift.trim().is_empty() {
+        bail!("the generated TypeScript types changed; commit them:\n{drift}");
+    }
+    Ok(())
 }
 
 fn app() -> Result<()> {
@@ -198,8 +213,10 @@ fn package_windows(v: &str) -> Result<()> {
     std::fs::create_dir_all(&pack)?;
     std::fs::rename(rel.join("siftshot.exe"), pack.join("siftshot-cli.exe"))?;
     run(cargo().args(["build", "-q", "--release", "-p", "siftshot-app"]).args(tgt))?;
-    for f in ["Siftshot.exe", "WebView2Loader.dll"] {
-        std::fs::copy(rel.join(f), pack.join(f)).with_context(|| f.to_string())?;
+    std::fs::copy(rel.join("Siftshot.exe"), pack.join("Siftshot.exe")).context("Siftshot.exe")?;
+    // Only some toolchains emit the loader (others link it in).
+    if rel.join("WebView2Loader.dll").is_file() {
+        std::fs::copy(rel.join("WebView2Loader.dll"), pack.join("WebView2Loader.dll"))?;
     }
     let out = root().join("target/velopack/Releases");
     if std::fs::read_to_string(out.join("releases.win.json")).is_ok_and(|j| j.contains(&format!("\"Version\":\"{v}\""))) {
@@ -400,14 +417,18 @@ fn art() -> Result<()> {
         std::fs::copy(inst.join(html), tmp.join(html))?;
         for (scale, out) in outs {
             let shot = tmp.join(out);
+            let _ = std::fs::remove_file(&shot); // never ship a stale render
             let url = format!("file:///{}", win_path(&tmp.join(html))?.replace('\\', "/"));
-            let _ = Command::new(&browser)
+            let st = Command::new(&browser)
                 .args(["--headless=new", "--disable-gpu", "--hide-scrollbars"])
                 .arg(format!("--force-device-scale-factor={scale}"))
                 .arg(format!("--window-size={w},{h}"))
                 .arg(format!("--screenshot={}", win_path(&shot)?))
                 .arg(url)
-                .output();
+                .output()?;
+            if !st.status.success() || !shot.is_file() {
+                bail!("{} couldn't render {html}: {}", browser.display(), String::from_utf8_lossy(&st.stderr).trim());
+            }
             std::fs::copy(&shot, inst.join(out)).with_context(|| format!("rendering {out}"))?;
             println!("→ app/installer/{out}");
         }
@@ -421,15 +442,19 @@ fn mac(task: &[String]) -> Result<()> {
         .ok()
         .or_else(|| std::fs::read_to_string(home().join("mac")).ok().map(|s| s.trim().to_string()))
         .context("set SIFTSHOT_MAC=user@host (or put it in ~/mac)")?;
+    // It goes on an ssh command line: a plain user@host only.
+    if host.starts_with('-') || !host.chars().all(|c| c.is_ascii_alphanumeric() || "@.-_:".contains(c)) {
+        bail!("SIFTSHOT_MAC must look like user@host, not {host:?}");
+    }
     ui()?; // the Mac has no node: send it the built frontend
     run(Command::new("rsync")
         .current_dir(root())
-        .args(["-az", "--delete", "--exclude", "target", "--exclude", "node_modules", "--exclude", ".git"])
+        .args(["-az", "--delete", "--exclude", "/target", "--exclude", "node_modules", "--exclude", "/.git", "--exclude", ".DS_Store"])
         .arg("./")
         .arg(format!("{host}:src/siftshot/")))?;
     let cmd = format!(
         "export PATH=$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.dotnet/tools:$PATH; cd ~/src/siftshot && cargo xtask {}",
-        task.join(" ")
+        task.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ")
     );
     run(Command::new("ssh").args(["-o", "BatchMode=yes", &host, &cmd]))
 }

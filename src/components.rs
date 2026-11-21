@@ -259,9 +259,16 @@ fn satisfies(v: &str, spec: &str) -> bool {
         } else if let Some(x) = s.strip_prefix(">=") {
             v >= vparse(x)
         } else if let Some(x) = s.strip_prefix("==") {
-            v == vparse(x.trim_end_matches(".*"))
+            match x.strip_suffix(".*") {
+                Some(prefix) => v.starts_with(&vparse(prefix)), // ==12.8.* : any 12.8.x
+                None => v == vparse(x),
+            }
+        } else if let Some(x) = s.strip_prefix("<=") {
+            v <= vparse(x)
         } else if let Some(x) = s.strip_prefix('<') {
-            v < vparse(x.trim_start_matches('='))
+            v < vparse(x)
+        } else if let Some(x) = s.strip_prefix('>') {
+            v > vparse(x)
         } else {
             true
         }
@@ -862,5 +869,28 @@ mod tests {
         assert!(!satisfies("8.9", "~=9.0"));
         assert!(satisfies("12.9.1.4", ">=12.0,<13"));
         assert!(satisfies("1.32.0", ""));
+    }
+}
+
+#[cfg(test)]
+mod spec_tests {
+    use super::satisfies;
+
+    #[test]
+    fn pypi_version_specifiers() {
+        // Compatible release: ~=13.0 means >=13.0, <14.
+        assert!(satisfies("13.0.88", "~=13.0"));
+        assert!(!satisfies("14.0.1", "~=13.0"));
+        assert!(!satisfies("12.9", "~=13.0"));
+        // ~=9.10.2 means >=9.10.2, <9.11.
+        assert!(satisfies("9.10.7", "~=9.10.2"));
+        assert!(!satisfies("9.11.0", "~=9.10.2"));
+        // Ranges and pins.
+        assert!(satisfies("1.22.1", ">=1.20, <2"));
+        assert!(!satisfies("2.0.0", ">=1.20, <2"));
+        assert!(satisfies("12.8.1", "==12.8.*"));
+        assert!(!satisfies("12.9.0", "==12.8.*"));
+        assert!(satisfies("3.0", ""));
+        assert!(satisfies("2.0", "<=2.0") && !satisfies("2.0", "<2.0") && !satisfies("2.0", ">2.0"));
     }
 }
