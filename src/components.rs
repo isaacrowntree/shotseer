@@ -74,6 +74,9 @@ enum Plan {
     Wheels(Vec<(String, String)>),
     /// Download single files: (url, saved name).
     Files(Vec<(String, String)>),
+    /// Take only the tensors whose names start with `prefix` out of a remote safetensors file
+    /// (one HTTP range request, as they're stored together) and save them as `file`.
+    TensorSlice { url: String, prefix: String, file: String },
 }
 
 // ---------- hardware ----------
@@ -367,6 +370,31 @@ pub fn check() -> Vec<Status> {
                 s.note = Some(format!("Couldn't check for ffmpeg: {e:#}"));
             }
         }
+    } else if cfg!(target_os = "macos") {
+        match ffmpeg_latest_mac() {
+            Ok((ver, url)) => {
+                let want = vparse(&ver);
+                let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
+                s.latest = Some(ver.clone());
+                s.size = 30 << 20;
+                if s.installed.is_none() && sys.as_ref().is_some_and(|(_, v)| vec![v.0 as u64, v.1 as u64] >= want[..2.min(want.len())].to_vec()) {
+                    let (p, v) = sys.unwrap();
+                    s.action = "system";
+                    s.note = Some(format!("Using ffmpeg {}.{} already on this Mac ({})", v.0, v.1, p.display()));
+                } else {
+                    s.action = match &s.installed {
+                        None => "install",
+                        Some(i) if *i != ver => "update",
+                        _ => "ok",
+                    };
+                    s.plan = Some(Plan::Zip { url, keep: vec!["ffmpeg", "ffprobe"] });
+                }
+            }
+            Err(e) => {
+                s.action = if s.installed.is_some() { "ok" } else { "error" };
+                s.note = Some(format!("Couldn't check for ffmpeg: {e:#}"));
+            }
+        }
     } else if let Some(p) = which("ffmpeg") {
         s.action = "system";
         s.note = Some(format!("Using {}", p.display()));
@@ -376,7 +404,22 @@ pub fn check() -> Vec<Status> {
     }
     out.push(s);
 
-    // AI runtime
+    // AI runtime (on a Mac the model runs on MLX, which is built into Siftshot)
+    if cfg!(target_os = "macos") {
+        out.push(Status {
+            id: RUNTIME,
+            title: "AI engine (MLX)",
+            purpose: "Apple's MLX, built into Siftshot: runs the AI on the Apple silicon GPU",
+            installed: Some("built in".into()),
+            latest: None,
+            size: 0,
+            action: "ok",
+            note: None,
+            plan: None,
+        });
+        out.push(mac_model());
+        return out;
+    }
     let mut s = Status {
         id: RUNTIME,
         title: if nvidia { "AI runtime (NVIDIA CUDA)" } else if cfg!(windows) { "AI runtime (DirectML)" } else { "AI runtime" },
@@ -456,6 +499,70 @@ pub fn check() -> Vec<Status> {
     out
 }
 
+/// Newest native Apple Silicon ffmpeg from osxexperts.net (VideoToolbox enabled): (version, url).
+fn ffmpeg_latest_mac() -> Result<(String, String)> {
+    let mut r = agent().get("https://www.osxexperts.net/").call()?;
+    let page = r.body_mut().with_config().limit(8 << 20).read_to_string()?;
+    let mut best: Option<(Vec<u64>, String)> = None;
+    for part in page.split("ffmpeg").skip(1) {
+        // …/ffmpeg902arm.zip → "902" → 9.0.2
+        let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+        if digits.len() < 2 || !part[digits.len()..].starts_with("arm.zip") {
+            continue;
+        }
+        let ver: Vec<u64> = digits.chars().map(|c| c.to_digit(10).unwrap_or(0) as u64).collect();
+        if best.as_ref().is_none_or(|b| ver > b.0) {
+            best = Some((ver, digits));
+        }
+    }
+    let (ver, digits) = best.ok_or_else(|| anyhow!("no Apple Silicon ffmpeg build listed"))?;
+    let v = ver.iter().map(u64::to_string).collect::<Vec<_>>().join(".");
+    Ok((v, format!("https://www.osxexperts.net/ffmpeg{digits}arm.zip")))
+}
+
+pub const MAC_MODEL_FILE: &str = "siglip2-vision.safetensors";
+const GOOGLE_REPO: &str = "google/siglip2-base-patch16-512";
+
+/// The model for MLX: the vision half of Google's original weights, fetched as one slice.
+fn mac_model() -> Status {
+    let mut s = Status {
+        id: MODEL,
+        title: "AI model (SigLIP 2)",
+        purpose: "Google's SigLIP 2 image model: search, tags and learning your taste",
+        installed: installed(MODEL).map(|i| i.version),
+        latest: None,
+        size: 0,
+        action: "ok",
+        note: None,
+        plan: None,
+    };
+    let url = format!("https://huggingface.co/{GOOGLE_REPO}/resolve/main/model.safetensors");
+    let r = (|| -> Result<(String, u64)> {
+        let j = get_json(&format!("https://huggingface.co/api/models/{GOOGLE_REPO}/tree/main"))?;
+        let f = j.as_array().into_iter().flatten().find(|f| f["path"] == "model.safetensors").ok_or_else(|| anyhow!("model.safetensors not found"))?;
+        let oid = f["lfs"]["oid"].as_str().unwrap_or("").get(..12).unwrap_or("").to_string();
+        let (_, a, b, _) = slice_header(&url, "vision_model.")?;
+        Ok((format!("vision @ {oid}"), b - a))
+    })();
+    match r {
+        Ok((latest, size)) => {
+            s.action = match &s.installed {
+                None => "install",
+                Some(i) if *i != latest => "update",
+                _ => "ok",
+            };
+            s.latest = Some(latest);
+            s.size = size;
+            s.plan = Some(Plan::TensorSlice { url, prefix: "vision_model.".into(), file: MAC_MODEL_FILE.into() });
+        }
+        Err(e) => {
+            s.action = if s.installed.is_some() { "ok" } else { "error" };
+            s.note = Some(format!("Couldn't reach Hugging Face: {e:#}"));
+        }
+    }
+    s
+}
+
 // ---------- install ----------
 
 /// Progress: (component id, bytes done, bytes total, what's happening).
@@ -495,6 +602,15 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
                 files.push(name.clone());
             }
             detail = HF_REPO.to_string();
+        }
+        Plan::TensorSlice { url, prefix, file } => {
+            progress(id, 0, total, "Downloading the model");
+            tensor_slice(url, prefix, &stage.join(file), &mut |n| {
+                got += n;
+                progress(id, got, total, "");
+            })?;
+            files.push(file.clone());
+            detail = url.clone();
         }
         Plan::Zip { url, keep } => {
             let zip = root().join(format!("{id}.zip"));
@@ -539,6 +655,73 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
     Ok(())
 }
 
+/// Read a remote safetensors header; return the (start, end) data span and the header for the
+/// tensors named `prefix…`, with offsets rebased to that span.
+fn slice_header(url: &str, prefix: &str) -> Result<(u64, u64, u64, serde_json::Map<String, Value>)> {
+    let mut r = agent().get(url).header("Range", "bytes=0-7").call()?;
+    let mut n = [0u8; 8];
+    r.body_mut().as_reader().read_exact(&mut n)?;
+    let hlen = u64::from_le_bytes(n);
+    let mut r = agent().get(url).header("Range", &format!("bytes=8-{}", 7 + hlen)).call()?;
+    let h: Value = serde_json::from_str(&r.body_mut().with_config().limit(hlen + 1).read_to_string()?)?;
+    let mut picked: Vec<(String, Value)> = h
+        .as_object()
+        .ok_or_else(|| anyhow!("bad safetensors header"))?
+        .iter()
+        .filter(|(k, _)| k.starts_with(prefix))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if picked.is_empty() {
+        bail!("no {prefix}* tensors in {url}");
+    }
+    let off = |v: &Value, i: usize| v["data_offsets"][i].as_u64().unwrap_or(0);
+    picked.sort_by_key(|(_, v)| off(v, 0));
+    let (start, end) = (off(&picked[0].1, 0), off(&picked[picked.len() - 1].1, 1));
+    let mut out = serde_json::Map::new();
+    for (k, mut v) in picked {
+        let (a, b) = (off(&v, 0) - start, off(&v, 1) - start);
+        v["data_offsets"] = serde_json::json!([a, b]);
+        out.insert(k, v);
+    }
+    Ok((8 + hlen, start, end, out))
+}
+
+fn tensor_slice(url: &str, prefix: &str, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()> {
+    let (base, start, end, header) = slice_header(url, prefix)?;
+    let span = end - start;
+    if header.values().map(|v| v["data_offsets"][1].as_u64().unwrap_or(0) - v["data_offsets"][0].as_u64().unwrap_or(0)).sum::<u64>() != span {
+        bail!("{prefix}* tensors aren't stored together; can't take them in one piece");
+    }
+    let mut hjson = serde_json::to_vec(&Value::Object(header))?;
+    while hjson.len() % 8 != 0 {
+        hjson.push(b' ');
+    }
+    let tmp = dest.with_extension("part");
+    let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+    f.write_all(&(hjson.len() as u64).to_le_bytes())?;
+    f.write_all(&hjson)?;
+    let mut r = agent().get(url).header("Range", &format!("bytes={}-{}", base + start, base + end - 1)).call()?;
+    let mut body = r.body_mut().with_config().limit(u64::MAX).reader();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut got = 0u64;
+    loop {
+        let n = body.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        f.write_all(&buf[..n])?;
+        got += n as u64;
+        progress(n as u64);
+    }
+    f.flush()?;
+    drop(f);
+    if got != span {
+        bail!("download cut short ({got} of {span} bytes)");
+    }
+    std::fs::rename(tmp, dest)?;
+    Ok(())
+}
+
 fn is_shared_lib(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.ends_with(".dll") || n.ends_with(".dylib") || n.contains(".so")
@@ -559,6 +742,11 @@ fn extract(zip: &Path, dest: &Path, want: impl Fn(&str) -> bool) -> Result<Vec<S
         }
         let mut f = std::fs::File::create(dest.join(&name))?;
         std::io::copy(&mut e, &mut f)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = f.set_permissions(std::fs::Permissions::from_mode(0o755));
+        }
         out.push(name);
     }
     Ok(out)

@@ -45,6 +45,97 @@ pub struct Settings {
     pub exports: Option<PathBuf>,
     /// Lightroom Classic catalog to keep in sync when siftshot moves files.
     pub lightroom: Option<PathBuf>,
+    /// Main library / travel machine (see `sync`).
+    pub sync: SyncSettings,
+}
+
+/// What this computer is in a main-library + travel-machine setup.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Just this computer.
+    #[default]
+    Standalone,
+    /// Holds the one true library; travel machines hand their shots to it on the home network.
+    Main,
+    /// Imports while away; sends everything to the main library when back home.
+    Travel,
+}
+
+/// What a travel machine does with its copies once the main library has them (verified).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Keep {
+    /// Free the space (the default), after you confirm.
+    #[default]
+    Free,
+    /// Keep the most recent `keep_days` days, free older ones.
+    Recent,
+    /// Keep everything (copy only).
+    All,
+}
+
+/// A paired computer.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+    /// Shared secret from pairing (sent as a bearer token).
+    pub token: String,
+    /// Last address it was reached at ("192.168.4.38:47821"); refreshed by Bonjour.
+    pub addr: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncSettings {
+    pub role: Role,
+    /// This computer's display name (its id is [`device_id`], kept beside the settings).
+    pub device_name: String,
+    /// Travel: the main library it sends to. Main: the travel machines allowed to send.
+    pub peers: Vec<Peer>,
+    pub keep: Keep,
+    pub keep_days: u32,
+}
+
+impl Default for SyncSettings {
+    fn default() -> Self {
+        Self {
+            role: Role::Standalone,
+            device_name: hostname(),
+            peers: vec![],
+            keep: Keep::Free,
+            keep_days: 30,
+        }
+    }
+}
+
+/// A stable random id for this computer, created on first use next to the settings file.
+pub fn device_id() -> String {
+    let p = Settings::path().with_file_name("device-id");
+    if let Ok(s) = std::fs::read_to_string(&p) {
+        let s = s.trim().to_string();
+        if !s.is_empty() {
+            return s;
+        }
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let _ = std::fs::create_dir_all(p.parent().unwrap_or(std::path::Path::new(".")));
+    let _ = std::fs::write(&p, &id);
+    id
+}
+
+/// This computer's friendly name ("Isaac's MacBook Pro", "ISAACPC").
+pub fn hostname() -> String {
+    #[cfg(target_os = "macos")]
+    if let Ok(o) = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output() {
+        let n = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        if !n.is_empty() {
+            return n;
+        }
+    }
+    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "This computer".into())
 }
 
 /// Likely Lightroom Classic catalogs: `<drive>:\Lightroom\*.lrcat` and `Pictures\Lightroom\*.lrcat`.
@@ -84,6 +175,7 @@ impl Default for Settings {
             eject: false,
             exports: None,
             lightroom: None,
+            sync: SyncSettings::default(),
         }
     }
 }

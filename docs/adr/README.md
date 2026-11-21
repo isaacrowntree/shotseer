@@ -5,3 +5,4 @@
 | [0001](0001-always-latest-degrade-not-compat.md) | Always run the latest of everything; degrade instead of staying backwards compatible | Accepted, 2026-11-21 |
 | [0002](0002-velopack-installer-and-self-update.md) | Velopack for the installer and self-update | Accepted, 2026-11-21 |
 | [0003](0003-components-downloaded-at-latest.md) | Heavy dependencies are components, downloaded at their latest versions | Accepted, 2026-11-21 |
+| [0004](0004-mlx-for-ai-on-apple-silicon.md) | MLX runs the AI on Apple Silicon | Accepted, 2026-11-21 |

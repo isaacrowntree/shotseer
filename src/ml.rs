@@ -79,7 +79,19 @@ fn runtime_file() -> &'static str {
 /// Is everything needed for local AI on disk?
 pub fn available() -> bool {
     ensure_tags();
-    runtime_path().is_file() && model_path().is_file() && models_dir().join("tags.json").is_file()
+    let tags = models_dir().join("tags.json").is_file();
+    #[cfg(target_os = "macos")]
+    if mlx_model().is_some() {
+        return tags;
+    }
+    runtime_path().is_file() && model_path().is_file() && tags
+}
+
+/// macOS: Google's SigLIP 2 vision weights for MLX (the `ai-model` component).
+#[cfg(target_os = "macos")]
+fn mlx_model() -> Option<PathBuf> {
+    let p = crate::components::dir(crate::components::MODEL).join(crate::components::MAC_MODEL_FILE);
+    (p.is_file() && std::env::var("SIFTSHOT_EP").as_deref() != Ok("onnx")).then_some(p)
 }
 
 /// Has ONNX Runtime been loaded in this process (so a new runtime needs a restart)?
@@ -120,7 +132,11 @@ pub struct Backend {
 }
 
 pub struct Embedder {
-    session: Session,
+    /// ONNX Runtime (Windows, Linux; macOS fallback).
+    session: Option<Session>,
+    /// MLX on the Apple GPU (macOS).
+    #[cfg(target_os = "macos")]
+    mlx: Option<crate::mlx_siglip::Siglip>,
     /// "embedding" (our export, unit length) or "pooler_output" (onnx-community export).
     output: String,
     pub backend: Backend,
@@ -128,6 +144,11 @@ pub struct Embedder {
 
 impl Embedder {
     pub fn load() -> Result<Embedder> {
+        #[cfg(target_os = "macos")]
+        if let Some(p) = mlx_model() {
+            let m = crate::mlx_siglip::Siglip::load(&p)?;
+            return Ok(Embedder { session: None, mlx: Some(m), output: String::new(), backend: Backend { name: "MLX (Apple GPU)".into() } });
+        }
         let env = init_runtime()?;
         let model = model_path();
         let try_ep = |eps: Vec<ort::ep::ExecutionProviderDispatch>| -> Result<Session> {
@@ -164,18 +185,36 @@ impl Embedder {
         };
         if std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu") {
             if let Ok(session) = try_ep(gpu.1) {
-                return Ok(Embedder { output: output(&session), session, backend: Backend { name: gpu.0.into() } });
+                return Ok(Embedder {
+                    output: output(&session),
+                    session: Some(session),
+                    #[cfg(target_os = "macos")]
+                    mlx: None,
+                    backend: Backend { name: gpu.0.into() },
+                });
             }
         }
         let session = try_ep(vec![]).with_context(|| format!("loading {}", model.display()))?;
-        Ok(Embedder { output: output(&session), session, backend: Backend { name: "CPU".into() } })
+        Ok(Embedder {
+            output: output(&session),
+            session: Some(session),
+            #[cfg(target_os = "macos")]
+            mlx: None,
+            backend: Backend { name: "CPU".into() },
+        })
     }
 
     /// Inference only, on a blank batch (for benchmarks).
     pub fn infer_blank(&mut self, n: usize) -> Result<()> {
         let data = vec![0f32; n * 3 * (SIZE * SIZE) as usize];
+        #[cfg(target_os = "macos")]
+        if let Some(m) = &self.mlx {
+            m.embed(&data, n)?;
+            return Ok(());
+        }
+        let Some(session) = self.session.as_mut() else { bail!("no model loaded") };
         let input = ort::value::Tensor::from_array(([n, 3, SIZE as usize, SIZE as usize], data.into_boxed_slice())).map_err(e)?;
-        self.session.run(ort::inputs!["pixel_values" => input]).map_err(e)?;
+        session.run(ort::inputs!["pixel_values" => input]).map_err(e)?;
         Ok(())
     }
 
@@ -190,19 +229,32 @@ impl Embedder {
         if batch.ok.is_empty() {
             return Ok(out);
         }
+        #[cfg(target_os = "macos")]
+        if let Some(m) = &self.mlx {
+            let emb = m.embed(&batch.data, batch.ok.len())?;
+            return Ok(Self::unit(&emb, &batch.ok, batch.n));
+        }
+        let Some(session) = self.session.as_mut() else { bail!("no model loaded") };
         let input = ort::value::Tensor::from_array(([batch.ok.len(), 3, SIZE as usize, SIZE as usize], batch.data.into_boxed_slice())).map_err(e)?;
         // Only fetch the embedding (the onnx-community model also returns every patch's hidden state).
         let opts = ort::session::RunOptions::new().map_err(e)?.with_outputs(ort::session::OutputSelector::no_default().with(self.output.as_str()));
-        let outputs = self.session.run_with_options(ort::inputs!["pixel_values" => input], &opts).map_err(e)?;
+        let outputs = session.run_with_options(ort::inputs!["pixel_values" => input], &opts).map_err(e)?;
         let (_, emb) = outputs[self.output.as_str()].try_extract_tensor::<f32>().map_err(e)?;
-        for (b, &i) in batch.ok.iter().enumerate() {
+        out = Self::unit(emb, &batch.ok, batch.n);
+        Ok(out)
+    }
+
+    /// Rows of `emb` as unit vectors, placed at the batch positions that decoded.
+    fn unit(emb: &[f32], ok: &[usize], n: usize) -> Vec<Option<Vec<f32>>> {
+        let mut out = vec![None; n];
+        for (b, &i) in ok.iter().enumerate() {
             let mut v = emb[b * DIM..(b + 1) * DIM].to_vec();
-            // The fp16 model's output is unit length to ~1e-4; make it exact.
-            let n = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12);
-            v.iter_mut().for_each(|x| *x /= n);
+            // fp16 models give unit length to ~1e-4 (or, pooler outputs, any length): make it exact.
+            let l = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-12);
+            v.iter_mut().for_each(|x| *x /= l);
             out[i] = Some(v);
         }
-        Ok(out)
+        out
     }
 }
 

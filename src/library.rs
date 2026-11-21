@@ -151,6 +151,25 @@ impl Library {
         Ok(None)
     }
 
+    /// A library file with exactly this content (BLAKE3 hex + size), if there is one.
+    pub fn find_by_hash(&mut self, hash: &str, size: u64) -> Result<Option<PathBuf>> {
+        let Some(cands) = self.by_size.get(&size).cloned() else { return Ok(None) };
+        for c in cands {
+            if c.is_file() && self.library_hash(&c)? == hash {
+                return Ok(Some(c));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Note a file's hash we already know (it was just verified), so it's never re-read for it.
+    pub fn remember_hash(&mut self, p: &Path, hash: &str) -> Result<()> {
+        let size = std::fs::metadata(p)?.len();
+        self.hash_cache.insert((self.rel(p), size, mtime_secs(p)), hash.to_string());
+        self.hash_cache_dirty = true;
+        Ok(())
+    }
+
     /// Record a file as imported (appends immediately, so an interrupted import resumes cleanly).
     pub fn record(&mut self, key: &str, dest: &Path, size: u64) -> Result<()> {
         let state = self.root.join(STATE_DIR);
