@@ -16,7 +16,7 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
         let paths: Vec<PathBuf> = shots.iter().map(|(_, p)| p.clone()).collect();
         let state = app.state::<AppState>();
         let signals = {
-            let mut guard = state.cull_cache.lock().unwrap();
+            let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
             let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
             let s = siftshot::cull::measure_all(&paths, cache);
             cache.save();
@@ -37,7 +37,7 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
                 .map(|(i, _)| (i, scores[i].unwrap()))
                 .collect();
             if !cand.is_empty() {
-                cand.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                cand.sort_by(|a, b| b.1.total_cmp(&a.1));
                 let keep = ((paths.len() as f32) * 0.15).ceil().max(1.0) as usize;
                 let top: std::collections::HashSet<usize> = cand.iter().take(keep).map(|c| c.0).collect();
                 for (i, v) in report.verdicts.iter_mut().enumerate() {

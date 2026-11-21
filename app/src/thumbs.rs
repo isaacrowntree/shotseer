@@ -28,7 +28,7 @@ impl Pool {
             let rx = rx.clone();
             std::thread::spawn(move || {
                 loop {
-                    let job = rx.lock().unwrap().recv();
+                    let job = rx.lock().unwrap_or_else(|p| p.into_inner()).recv();
                     let Ok((req, resp)) = job else { break };
                     resp.respond(handle(&req));
                 }
@@ -38,7 +38,7 @@ impl Pool {
     }
 
     pub fn serve(&self, req: Request<Vec<u8>>, resp: UriSchemeResponder) {
-        let _ = self.tx.lock().unwrap().send((req, resp));
+        let _ = self.tx.lock().unwrap_or_else(|p| p.into_inner()).send((req, resp));
     }
 }
 

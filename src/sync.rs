@@ -36,6 +36,8 @@ pub fn port() -> u16 {
     std::env::var("SIFTSHOT_SYNC_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(PORT)
 }
 pub const SERVICE: &str = "_siftshot._tcp.local.";
+/// Requests served at once (uploads stream in parallel; filing them into the library is serialised).
+const WORKERS: usize = 4;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, TS)]
 #[serde(rename_all = "lowercase")]
@@ -137,42 +139,29 @@ impl Receiver {
     /// ("2026/2026-11-21 Grace City Church/C2180.MP4"): same day folder here (an existing one
     /// for that date wins, even if renamed), same name unless that's taken by other content.
     pub fn receive(&mut self, st: Stream, rel: &str, hash: &str, size: u64, mtime: Option<i64>, body: &mut dyn Read) -> Result<FileReply> {
+        let tmp = stage(body, &self.incoming_dir(st)?, rel, hash, size)?;
+        self.commit(st, rel, hash, size, mtime, &tmp)
+    }
+
+    /// Where uploads for a stream are staged (inside its library, so the final move is a rename).
+    pub fn incoming_dir(&mut self, st: Stream) -> Result<PathBuf> {
+        let d = self.lib(st)?.root.join(library::STATE_DIR).join("incoming");
+        std::fs::create_dir_all(&d)?;
+        Ok(d)
+    }
+
+    /// File a staged, verified upload into the library (quick: a rename plus bookkeeping).
+    pub fn commit(&mut self, st: Stream, rel: &str, hash: &str, size: u64, mtime: Option<i64>, tmp: &Path) -> Result<FileReply> {
         let lib = self.lib(st)?;
         let root = lib.root.clone();
         if let Some(p) = lib.find_by_hash(hash, size)? {
-            drain(body)?;
+            let _ = std::fs::remove_file(tmp); // another upload of the same content won the race
             return Ok(FileReply { rel: rel_of(&root, &p), existed: true });
         }
         let rel_path = safe_rel(rel)?;
         let name = rel_path.file_name().ok_or_else(|| anyhow!("no file name in {rel}"))?.to_string_lossy().into_owned();
         let dir = target_dir(lib, &rel_path);
         std::fs::create_dir_all(&dir)?;
-        // Stream to a temp file in the library (same volume), hashing as it arrives.
-        let incoming = root.join(library::STATE_DIR).join("incoming");
-        std::fs::create_dir_all(&incoming)?;
-        let tmp = incoming.join(format!("{hash}.part"));
-        let mut h = blake3::Hasher::new();
-        let mut got = 0u64;
-        {
-            let mut f = std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(&tmp)?);
-            let mut buf = vec![0u8; 4 << 20];
-            loop {
-                let n = body.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                h.update(&buf[..n]);
-                f.write_all(&buf[..n])?;
-                got += n as u64;
-            }
-            f.flush()?;
-            f.get_ref().sync_all()?;
-        }
-        let got_hash = h.finalize().to_hex().to_string();
-        if got != size || got_hash != hash {
-            let _ = std::fs::remove_file(&tmp);
-            bail!("{rel}: arrived damaged ({got} of {size} bytes, checksum {})", if got_hash == hash { "ok" } else { "wrong" });
-        }
         // Free name: DSC0001.ARW, then DSC0001_1.ARW … (different content under the same name).
         let mut dest = dir.join(&name);
         let (stem, ext) = split_name(&name);
@@ -181,13 +170,9 @@ impl Receiver {
             dest = dir.join(format!("{stem}_{n}{ext}"));
             n += 1;
         }
-        std::fs::rename(&tmp, &dest)?;
+        std::fs::rename(tmp, &dest)?;
         if let Some(t) = mtime.and_then(|t| std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(t as u64))) {
             let _ = std::fs::File::options().write(true).open(&dest).and_then(|f| f.set_modified(t));
-        }
-        // Re-read what landed on disk: the copy is verified, not just the transfer.
-        if hash_file(&dest)? != hash {
-            bail!("{}: verify after write failed", dest.display());
         }
         lib.record(&format!("sync|{hash}"), &dest, size)?;
         lib.remember_hash(&dest, hash)?;
@@ -216,9 +201,43 @@ impl Receiver {
     }
 }
 
-fn drain(r: &mut dyn Read) -> Result<()> {
-    std::io::copy(r, &mut std::io::sink())?;
-    Ok(())
+/// Stream an upload into `dir`, hashing as it arrives, then re-read it from disk: only a file
+/// whose size and BLAKE3 match on disk is returned. Runs without any lock (uploads overlap).
+pub fn stage(body: &mut dyn Read, dir: &Path, rel: &str, hash: &str, size: u64) -> Result<PathBuf> {
+    let tmp = dir.join(format!("{hash}-{}.part", uuid::Uuid::new_v4().simple()));
+    let mut h = blake3::Hasher::new();
+    let mut got = 0u64;
+    let written = (|| -> Result<()> {
+        let mut f = std::io::BufWriter::with_capacity(8 << 20, std::fs::File::create(&tmp)?);
+        let mut buf = vec![0u8; 4 << 20];
+        loop {
+            let n = body.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            h.update(&buf[..n]);
+            f.write_all(&buf[..n])?;
+            got += n as u64;
+        }
+        f.flush()?;
+        f.get_ref().sync_all()?;
+        Ok(())
+    })();
+    let fail = |msg: String| -> Result<PathBuf> {
+        let _ = std::fs::remove_file(&tmp);
+        bail!(msg)
+    };
+    if let Err(e) = written {
+        return fail(format!("{rel}: {e:#}"));
+    }
+    if got != size || h.finalize().to_hex().as_str() != hash {
+        return fail(format!("{rel}: arrived damaged ({got} of {size} bytes)"));
+    }
+    // Re-read what landed on disk: the copy is verified, not just the transfer.
+    if hash_file(&tmp)? != hash {
+        return fail(format!("{rel}: verify after write failed"));
+    }
+    Ok(tmp)
 }
 
 /// A relative path from the network, made safe: no absolute paths, no `..`, no drive letters.
@@ -306,14 +325,22 @@ pub fn serve(pair: Arc<Mutex<PairWindow>>, on_event: Arc<dyn Fn(ServerEvent) + S
 
 /// [`serve`] on a given port with the settings kept at `config` (tests run both ends in one process).
 pub fn serve_on(port: u16, config: PathBuf, pair: Arc<Mutex<PairWindow>>, on_event: Arc<dyn Fn(ServerEvent) + Send + Sync>) -> Result<()> {
-    let server = tiny_http::Server::http(("0.0.0.0", port)).map_err(|e| anyhow!("can't listen on port {port}: {e}"))?;
+    let server = Arc::new(tiny_http::Server::http(("0.0.0.0", port)).map_err(|e| anyhow!("can't listen on port {port}: {e}"))?);
     let recv: Arc<Mutex<Option<Receiver>>> = Arc::new(Mutex::new(None));
     let config = Arc::new(config);
-    for req in server.incoming_requests() {
-        let (pair, recv, on_event, config) = (pair.clone(), recv.clone(), on_event.clone(), config.clone());
-        std::thread::spawn(move || {
-            let _ = handle(req, &config, &pair, &recv, &*on_event);
-        });
+    // A fixed pool: a few travel machines' uploads overlap; a flood of requests can't spawn threads without limit.
+    let workers: Vec<_> = (0..WORKERS)
+        .map(|_| {
+            let (server, pair, recv, on_event, config) = (server.clone(), pair.clone(), recv.clone(), on_event.clone(), config.clone());
+            std::thread::spawn(move || {
+                while let Ok(req) = server.recv() {
+                    let _ = handle(req, &config, &pair, &recv, &*on_event);
+                }
+            })
+        })
+        .collect();
+    for w in workers {
+        let _ = w.join();
     }
     Ok(())
 }
@@ -369,17 +396,26 @@ fn handle(
     let Some(peer) = settings.sync.peers.iter().find(|p| !p.token.is_empty() && auth == format!("Bearer {}", p.token)).cloned() else {
         return Ok(req.respond(fail(401, "not paired"))?);
     };
-    let mut guard = recv.lock().unwrap();
-    if guard.is_none() {
-        *guard = Some(Receiver::open(&settings)?);
-    }
-    let r = guard.as_mut().unwrap();
+    // The libraries are opened once and shared; each call holds them only briefly.
+    let with_recv = |f: &mut dyn FnMut(&mut Receiver) -> Result<()>| -> Result<()> {
+        let mut guard = recv.lock().unwrap_or_else(|p| p.into_inner());
+        if guard.is_none() {
+            *guard = Some(Receiver::open(&settings)?);
+        }
+        f(guard.as_mut().expect("opened above"))
+    };
     match (req.method().clone(), path) {
         (tiny_http::Method::Post, "/v1/have") => {
             let h: HaveRequest = read_json(&mut req)?;
-            match r.have(h.stream, &h.items) {
-                Ok(v) => req.respond(json(&v))?,
-                Err(e) => req.respond(fail(500, format!("{e:#}")))?,
+            let mut have = None;
+            let r = with_recv(&mut |r| {
+                have = Some(r.have(h.stream, &h.items)?);
+                Ok(())
+            });
+            match (r, have) {
+                (Ok(()), Some(v)) => req.respond(json(&v))?,
+                (Err(e), _) => req.respond(fail(500, format!("{e:#}")))?,
+                _ => req.respond(fail(500, "no answer"))?,
             }
         }
         (tiny_http::Method::Put, "/v1/file") => {
@@ -392,7 +428,21 @@ fn handle(
             let size: u64 = q.get("size").and_then(|s| s.parse().ok()).unwrap_or(0);
             let mtime: Option<i64> = q.get("mtime").and_then(|s| s.parse().ok());
             on_event(ServerEvent::Receiving { from: peer.name.clone(), rel: rel.clone(), size });
-            let res = r.receive(st, &rel, &hash, size, mtime, req.as_reader());
+            // Stage outside the lock (the slow part), then file it in under the lock.
+            let mut dir = None;
+            let res = with_recv(&mut |r| {
+                dir = Some(r.incoming_dir(st)?);
+                Ok(())
+            })
+            .and_then(|_| stage(req.as_reader(), dir.as_deref().expect("set above"), &rel, &hash, size))
+            .and_then(|tmp| {
+                let mut reply = None;
+                with_recv(&mut |r| {
+                    reply = Some(r.commit(st, &rel, &hash, size, mtime, &tmp)?);
+                    Ok(())
+                })
+                .map(|_| reply.expect("set above"))
+            });
             match res {
                 Ok(f) => {
                     on_event(ServerEvent::Received { from: peer.name.clone(), rel: f.rel.clone(), existed: f.existed });
@@ -406,7 +456,7 @@ fn handle(
         }
         (tiny_http::Method::Post, "/v1/meta") => {
             let m: Meta = read_json(&mut req)?;
-            match r.apply_meta(&m) {
+            match with_recv(&mut |r| r.apply_meta(&m)) {
                 Ok(()) => {
                     on_event(ServerEvent::Meta { from: peer.name.clone(), flags: m.flags.len(), edits: m.edits.len() });
                     req.respond(json(&serde_json::json!({})))?

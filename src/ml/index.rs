@@ -154,7 +154,7 @@ pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) 
             continue;
         }
         let mut ranked = idx.clone();
-        ranked.sort_by(|&a, &b| m.score(&x[b]).partial_cmp(&m.score(&x[a])).unwrap());
+        ranked.sort_by(|&a, &b| m.score(&x[b]).total_cmp(&m.score(&x[a])));
         hit += ranked[..k].iter().filter(|&&i| y[i]).count() as f32;
         tot += k as f32;
         base += k as f32 * k as f32 / idx.len() as f32;

@@ -41,7 +41,7 @@ pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
         "quit" => {
-            if let Some(p) = app.state::<AppState>().progress.lock().unwrap().as_ref() {
+            if let Some(p) = app.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
                 p.cancel.store(true, Ordering::Relaxed);
             }
             app.exit(0)
@@ -78,11 +78,11 @@ pub(crate) fn spawn_card_watcher(app: AppHandle) {
             let now = card::find_cards();
             let state = app.state::<AppState>();
             let (added, changed) = {
-                let mut cards = state.cards.lock().unwrap();
+                let mut cards = state.cards.lock().unwrap_or_else(|p| p.into_inner());
                 let added: Vec<PathBuf> = now.iter().filter(|c| !cards.contains(c)).cloned().collect();
                 let changed = *cards != now;
                 for gone in cards.iter().filter(|c| !now.contains(c)) {
-                    state.scans.lock().unwrap().remove(gone);
+                    state.scans.lock().unwrap_or_else(|p| p.into_inner()).remove(gone);
                 }
                 *cards = now.clone();
                 (added, changed)

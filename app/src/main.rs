@@ -190,7 +190,7 @@ fn main() {
             spawn_indexer(app.handle().clone());
             // Opened with a file/folder/link on the command line?
             if let Some(p) = std::env::args().skip(1).find_map(|a| resolve_open(&a)) {
-                *app.state::<AppState>().pending_open.lock().unwrap() = Some(p.display().to_string());
+                *app.state::<AppState>().pending_open.lock().unwrap_or_else(|p| p.into_inner()) = Some(p.display().to_string());
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();
                 }

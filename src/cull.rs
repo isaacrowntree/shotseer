@@ -127,7 +127,7 @@ pub fn measure(path: &Path) -> Option<Signals> {
             }
         }
     }
-    tile_energy.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    tile_energy.sort_by(|a, b| a.total_cmp(b));
     let sharpness = tile_energy[(tile_energy.len() as f32 * 0.9) as usize].max(0.0);
 
     // dHash: 9x8 grey, compare neighbours.
@@ -224,7 +224,7 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
 
     // Day-level sharpness reference (median of non-misfires).
     let mut sharp: Vec<f32> = order.iter().filter(|&&i| !verdicts[i].misfire).map(|&i| signals[i].as_ref().unwrap().sharpness).collect();
-    sharp.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    sharp.sort_by(|a, b| a.total_cmp(b));
     let day_median = sharp.get(sharp.len() / 2).copied().unwrap_or(0.0);
 
     let quality = |s: &Signals| -> f32 {
@@ -263,7 +263,7 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
             .iter()
             .enumerate()
             .filter(|(_, i)| !verdicts[**i].misfire)
-            .max_by(|(ka, a), (kb, b)| rank(*ka, **a).partial_cmp(&rank(*kb, **b)).unwrap())
+            .max_by(|(ka, a), (kb, b)| rank(*ka, **a).total_cmp(&rank(*kb, **b)))
             .map(|(_, i)| *i)
             .unwrap_or(g[0]);
         if g.len() > 1 {

@@ -26,7 +26,7 @@ pub(crate) async fn sync_status() -> Res<SyncStatus> {
 pub(crate) fn apply_role(app: &AppHandle) {
     let s = Settings::load();
     let state = app.state::<AppState>();
-    let mut mdns = state.mdns.lock().unwrap();
+    let mut mdns = state.mdns.lock().unwrap_or_else(|p| p.into_inner());
     if s.sync.role != siftshot::config::Role::Main {
         *mdns = None; // stop advertising; the server refuses requests while not main
         return;
@@ -82,7 +82,7 @@ pub(crate) fn set_sync(
 /// Main library: show a 6-digit code a travel machine types to pair (valid 10 minutes).
 #[tauri::command]
 pub(crate) fn pair_code(state: State<AppState>) -> String {
-    state.pair.lock().unwrap().open()
+    state.pair.lock().unwrap_or_else(|p| p.into_inner()).open()
 }
 
 /// Travel machine: pair with a main library found on the network.
@@ -136,7 +136,7 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
                     failed: rep.failed.clone(),
                     error: None,
                 };
-                *app.state::<AppState>().last_sync.lock().unwrap() = Some(rep);
+                *app.state::<AppState>().last_sync.lock().unwrap_or_else(|p| p.into_inner()) = Some(rep);
                 done(d);
             }
             Err(e) => done(blank(peer.name.clone(), format!("{e:#}"))),
@@ -154,10 +154,10 @@ pub(crate) fn sync_cancel(state: State<AppState>) {
 #[tauri::command]
 pub(crate) async fn sync_free(app: AppHandle, keep: siftshot::config::Keep) -> Res<(usize, u64)> {
     tauri::async_runtime::spawn_blocking(move || {
-        let rep = app.state::<AppState>().last_sync.lock().unwrap().clone().ok_or("Sync first.")?;
+        let rep = app.state::<AppState>().last_sync.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or("Sync first.")?;
         let s = Settings::load();
         let r = siftshot::sync::free(&s, &rep, keep, s.sync.keep_days).map_err(err)?;
-        *app.state::<AppState>().last_sync.lock().unwrap() = None;
+        *app.state::<AppState>().last_sync.lock().unwrap_or_else(|p| p.into_inner()) = None;
         Ok(r)
     })
     .await
