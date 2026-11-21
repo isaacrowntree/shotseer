@@ -1,116 +1,103 @@
 # siftshot
 
-Import camera cards **once**, into folders by **the day you shot them**, with photos and videos going wherever you want.
+Import camera cards **once**, into folders by **the day you shot them**, then sift, tag and develop them, on Windows and macOS.
 
-**Siftshot** (the desktop app) waits in the tray. Insert a Sony card and one window opens on an import view: every shot on the card grouped by day, what's new versus what's already in your library, and the photo and video presets beside it, which you can change for this import or save as your default. A library browser shows your days, shots and camera details. `siftshot` (the CLI) does the same from a terminal on Windows, macOS and Linux.
+**Siftshot** (the desktop app) waits in the tray (Windows) or the menu bar (macOS). Insert a camera card (Sony, DJI, GoPro, a phone) and it opens on an import view: every shot grouped by day, what's new versus already in your library, where photos and videos will go. Then a library browser with culling, local-AI search and tags, a GPU develop module and exports. Travel with a laptop and it hands everything to your main library when you're home. `siftshot` (the CLI) does the import side from any terminal.
 
-> Status: early but end-to-end tested. See *Testing*.
+> Status: early, used daily, end-to-end tested. Not yet released.
 
 ## Rules
 
 1. **The card is read-only.** siftshot never writes to or deletes from it. You reformat in-camera.
-2. **Shot date, not file name.** Every file goes to `<library>/{year}/{date}`, using the EXIF `DateTimeOriginal` (photos), or for video the Sony XML `CreationDate` or the clip's own MP4 recording time (DJI, GoPro, phones). Shots before 05:00 count as the previous day, so a night shoot stays in one folder.
-3. **Idempotent.** Re-inserting a card copies only what's new. Dedupe is by content, so it survives card reformats (which reset `DSC00001` and `100MSDCF`), files you copied in by hand, and folders you have renamed or moved.
-4. **Rename day folders freely.** Rename `2026-11-08` to `2026-11-08 Fiesta del Sol` and later imports for that day still land in it.
-5. **Photos and videos are separate.** Each has its own destination (usually video lives on another drive), its own on/off switch and its own folder layout.
-6. **RAW + JPEG or RAW only.** Camera JPEGs/HEIFs that have a RAW twin are optional. JPEGs without a RAW are always kept. Sony video XML sidecars are optional.
-7. **Never overwrite.** Name clashes get a suffix (`DSC00012_1.ARW`), applied to the RAW and its JPEG alike. Copies go to a temp file, are size-checked, then renamed into place, so an interrupted import resumes cleanly.
+2. **Shot date, not file name.** Every file goes to `<library>/{year}/{date}`, from the EXIF `DateTimeOriginal` (photos), the Sony XML `CreationDate` or the clip's own MP4 recording time (DJI, GoPro, phones). Shots before 05:00 count as the previous day, so a night shoot stays together.
+3. **Idempotent.** Re-inserting a card copies only what's new. Dedupe is by content, so it survives card reformats, files copied in by hand, and renamed or moved folders.
+4. **Rename day folders freely.** `2026-11-08` → `2026-11-08 Fiesta del Sol`: later imports for that day still land in it.
+5. **Photos and videos are separate.** Each has its own destination, switch and layout. Video folders can carry the event: `2026/2026-11-21 Harbour Wedding - North Beach`.
+6. **RAW + JPEG or RAW only.** Camera JPEGs with a RAW twin are optional; lone JPEGs are always kept.
+7. **Never overwrite, always verify.** Name clashes get a suffix on the RAW and its JPEG alike; every copy is re-read and checksummed; an interrupted import resumes cleanly.
 
-Library state lives in `<library>/.siftshot/` (an import ledger and a hash cache), so it travels with the drive between machines.
+Library state lives in `<library>/.siftshot/` (import ledger, hash cache, flags, edits, AI index), so it travels with the drive.
+
+## The app
+
+Tauri 2 with a Svelte 5 + TypeScript frontend. It looks and behaves native on each platform:
+
+| | Windows | macOS |
+|---|---|---|
+| Window | Windows 11 title bar over Mica, Snap Layouts | Inset traffic lights, sidebar vibrancy |
+| Menus | Tray icon menu | Full menu bar (File, Edit, View, Go, Window); a short menu bar icon menu (open, cards, quit) |
+| Shell | Explorer "Open in Siftshot", Open with | Finder Open With; Install Command Line Tool |
+| AI | ONNX Runtime: CUDA on NVIDIA, DirectML on other GPUs | MLX on the Apple GPU |
+| Video previews | ffmpeg (first frame, true colours) | ffmpeg with VideoToolbox |
+| Install | One-click Setup.exe with splash | Drag-to-Applications DMG |
+
+- **Import:** any camera card; several cards at once import together. Each day can name its photo folder and its video folder separately. Live preview of what goes where, a space meter, progress you can cancel, then eject.
+- **Library:** years, days (with their event names), shots, a full-size viewer with camera details, culling (bursts, blur, misfires, suggested picks), pick/reject flags.
+- **Local AI:** SigLIP 2 image embeddings on your machine: search by what's in the photo, tags, and a taste model trained on your own picks.
+- **Develop:** straighten, crop, exposure, white balance, contrast, highlights/shadows, saturation; the preview is a WebGL shader with the same maths as the export renderer.
+- **Main library and travel:** see below.
+- **Updates:** the app and its components update themselves (see *Installer, updates, components*).
+
+## Main library and travel computers
+
+Nominate one computer as the **main library** (Sync in the sidebar) and the others as **travel computers**. Away from home, a travel computer imports as usual. Back on the home network it finds the main library over Bonjour, and after a one-time pairing code sends it everything new: content-deduplicated, written into the main library's dated folders (reusing a day folder you renamed), every byte verified, flags and edits carried across. Then you choose: free the space (the default), keep the last 30 days, or keep everything. The protocol is plain HTTP + JSON (`src/sync.rs`), so other platforms can join later.
 
 ## CLI
 
 ```sh
-siftshot import --dry-run                       # auto-detect the card (Sony, DJI, GoPro…), show the plan
-siftshot import H:\ --photos F:\Photos --videos J:\Videos
-siftshot import --raw-only --no-videos          # one-off: skip videos this time
-siftshot organize F:\Photos\100MSDCF --dry-run  # move an old DCIM dump into the dated layout
+siftshot import --dry-run                       # auto-detect the card, show the plan
+siftshot import H:\ --photos D:\Photos\Library --videos J:\Videos
 siftshot import H:\ --video-event "2026-11-21=Harbour Wedding - North Beach"
-                                                # videos → J:\Videos\2026\2026-11-21 Harbour Wedding - North Beach
+siftshot organize F:\Photos\100MSDCF --dry-run  # move an old DCIM dump into the dated layout
+siftshot sync status | role main | serve | pair <code> | push
 siftshot components --install                   # fetch the latest ffmpeg / AI runtime / AI model
+siftshot index <library>                        # local AI: embed, tag, learn your taste
 siftshot info DSC00012.ARW                      # what siftshot reads from a file
-siftshot config                                 # where the presets live
 ```
 
-## Library
+On Windows the installer puts it on your PATH as `siftshot-cli`; on macOS use Siftshot › Install Command Line Tool.
 
-`siftshot` is also a Rust crate. Each stage of the pipeline is a separate module: `card` (detection and scanning) → `media` (classification and shot time, without full-file reads) → `library` (content index and ledger) → `plan` (what goes where) → `plan::execute`.
+## Installer, updates, components
 
-## Desktop app
+Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click per-user installer (no wizard, no admin) on Windows, a DMG on macOS. It checks once a day, offers what's new, and applies small delta updates on restart. Heavy dependencies aren't bundled: on first run (or Settings › Updates & components) it downloads the **latest** of each, skipping anything already on the computer:
 
-`app/` is a Tauri 2 app: a Rust backend over the `siftshot` crate, with a **Svelte 5 + TypeScript** frontend (`app/frontend`, Vite, component-scoped CSS) rendered by the system webview (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux). Windows gets a Windows 11 title bar over Mica with Snap Layouts; macOS keeps its traffic lights inset; Linux keeps its native frame. Icons follow the platform: Fluent UI System Icons on Windows, Lucide elsewhere.
+| Component | Windows | macOS |
+|---|---|---|
+| ffmpeg | BtbN LGPL build | native Apple Silicon build |
+| AI runtime | ONNX Runtime from PyPI (+ NVIDIA CUDA/cuDNN/cuBLAS on NVIDIA) | MLX, built in |
+| AI model | onnx-community SigLIP 2 (fp16) | Google's SigLIP 2 weights (vision half, one range request) |
 
-- **First run** opens a preset sheet with defaults already filled in: your Pictures and Videos folders, `{year}/{date}`, RAW + JPEG, and clips + XML.
-- **Card inserted** (any camera card: Sony, DJI, GoPro, phones) brings the window up on the import view. Several cards in at once import together in one pass. Each day can name its photo folder and, separately, its video folder (`2026-11-21 Harbour Wedding - North Beach`: videos need more than a date to be found again). Change a destination, switch photos or videos off, or choose RAW only, and the preview updates live. A space meter warns before a drive fills up. Import asks for confirmation, then shows progress you can cancel.
-- **Library** shows years and days (renamed folders like `2026-11-08 Fiesta del Sol` show their event name), then shots, then a full-size viewer with the camera, lens, focal length, aperture, shutter speed and ISO.
-- **Video previews** are the clip's own first frame through ffmpeg, in the colours the camera recorded (a card's thumbnail file is often toned differently).
-- **Thumbnails** come from the JPEG previews cameras embed in RAWs (including DNG 1.7's JPEG XL previews), decoded at reduced size and cached, so a card shows up in seconds.
-- **Closing the window** keeps Siftshot in the tray. "Start with Windows" launches it hidden.
+Policy: always the latest, no backwards compatibility, degrade gracefully when something is missing. Decisions and their measurements are in [docs/adr](docs/adr/README.md); the research behind culling, looks and levelling is in [docs/research](docs/research/README.md).
+
+## Building and testing
+
+All project tasks run through `cargo xtask` (the same on Windows, macOS, Linux and WSL):
 
 ```sh
-pnpm --dir app/frontend install && pnpm --dir app/frontend build      # the UI → app/dist
-cargo build --release -p siftshot-app --target x86_64-pc-windows-gnu   # Windows, from Linux/WSL
-cargo build --release -p siftshot-app                                  # native (Linux needs webkit2gtk-4.1 + libayatana-appindicator dev packages)
+cargo xtask check          # fmt, clippy, svelte-check, all tests (what CI runs)
+cargo xtask app            # build the desktop app (from WSL: for Windows)
+cargo xtask e2e            # drive the real Windows app on a synthetic card
+cargo xtask package        # installer + update feed (Velopack; DMG on macOS)
+cargo xtask mac <task>     # run a task on a Mac build host over SSH
+cargo xtask help
 ```
+
+- `cargo test`: the import pipeline against synthetic cards (`src/testkit.rs`: real TIFF/JPEG/EXIF structures, RAWs with embedded previews, real clips), the import preview and library browsing, and sync between two libraries over a real localhost server.
+- `cargo xtask e2e`: drives `Siftshot.exe` through `tauri-driver` and Edge WebDriver: first run, import, re-import, library, viewer, develop (GPU and Rust renders must match), export, tidy-up, light theme, with screenshots of each step.
+- The frontend's TypeScript types are generated from the Rust types (ts-rs) by `cargo test`; CI fails if they drift.
+
+Building needs Rust, Node (frontend), and for the app the platform webview (WebView2 / WKWebView). Cross-building Windows from Linux needs mingw-w64; macOS builds need Xcode with its Metal toolchain (MLX). See [CLAUDE.md](CLAUDE.md) for the full setup.
 
 ## Performance
 
-Measured with `cargo run --release --example bench -- <folder> [n] [library]` on a Core Ultra 9 285K (24 threads) with an RTX 4070 Ti (Sony A7 V RAWs):
+On a Core Ultra 9 285K with an RTX 4070 Ti (Sony A7 V RAWs; `cargo run --release --example bench`), and an M3 Pro:
 
-| Step | Before | Now | How |
-|---|---|---|---|
-| Grid thumbnail | 27 ms | 3.8 ms | the RAW's own 1616 px preview instead of the 33 MP one; SIMD resize |
-| AI indexing | 24 /s | 155 /s | fp16 model with fused attention on DirectML (discrete GPU); decoding overlaps the GPU |
-| Develop slider | ~150 ms + IPC | < 1 frame | WebGL2 shader (same maths as the export renderer, checked in the UI test) |
-| Develop open (2400 px) | 130 ms | 55 ms | SIMD resize |
-| Export render + encode | 96 + 53 ms per 4 MP | 20 + 12.5 ms | lookup tables instead of `powf`; SIMD JPEG encoder |
-| Import | read, then write + flush | overlapped | the next photos are read off the card while the current one is written |
-
-Culling still judges sharpness on the full-size preview (a camera's small preview hides soft focus).
-
-## Testing
-
-- `cargo test`: end-to-end tests of the import pipeline against synthetic Sony cards built on disk (real TIFF/JPEG/EXIF structures, clips with XML and thumbnails). They cover shot-date folders and the 5 am rollover, idempotent re-import, a card that never changes, name clashes after a reformat, RAW-only, renamed day folders, content dedupe against hand-copied files, cancel and resume, photos off/videos only, and organising an old DCIM dump.
-- `SIFTSHOT_TEST_CARD=/mnt/h cargo test -- --ignored`: a read-only check against a real card. Every photo must have an EXIF date, and every file must plan.
-- `e2e/`: drives the real `Siftshot.exe` on Windows through `tauri-driver` and Edge WebDriver, written in Rust with `fantoccini`. It runs first-run setup, then the import view of a fixture card mounted as `S:`, then the confirm step, the import itself (checking the files on disk), a re-run showing 0 new, then the library, the day view, the viewer, and the light theme. It checks layout too (no sideways-scrolling panes, the viewer bar not covered, no frontend errors) and saves screenshots of each step. `cargo xtask e2e` builds a synthetic fixture card (or uses a real card's folder), fetches the drivers and runs it.
-
-Test hooks (environment variables): `SIFTSHOT_CONFIG` (settings file), `SIFTSHOT_CARD_ROOTS` (only treat these roots as cards), `SIFTSHOT_DEFAULT_PHOTOS` / `SIFTSHOT_DEFAULT_VIDEOS` (first-run defaults).
-
-## Roadmap
-
-- Culling: blur, misfire and closed-eye suggestions.
-- Burst and bracket grouping: similar frames within a time window, auto-labelled, pick the best.
-- Choosing individual shots to import, not just whole cards.
-- XMP sidecars, so ratings and labels show up in Lightroom, darktable and Capture One.
-
-## Components (downloaded on first run)
-
-The installer only holds Siftshot itself. On first run, or any time from Settings → Updates & components, Siftshot fetches what it needs at the **latest** versions, like SVP's installer, and skips anything already on the PC:
-
-| Component | From | Notes |
-|---|---|---|
-| ffmpeg | BtbN's LGPL Windows builds (GitHub) | Skipped when an ffmpeg at least as new is on PATH |
-| AI runtime | ONNX Runtime wheels on PyPI | NVIDIA GPU: `onnxruntime-gpu` plus the CUDA, cuDNN and cuBLAS packages it requires, resolved from its own metadata. Other GPUs: the DirectML build |
-| AI model | `onnx-community/siglip2-base-patch16-512-ONNX` (Hugging Face) | Same weights and embeddings as `models/export_siglip.py` (cosine 1.0) |
-
-They live in `%LOCALAPPDATA%\siftshot\components\`; uninstalling removes them. `siftshot components` shows installed vs latest.
-
-## Installer and updates
-
-Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click, per-user `Setup.exe` with a branded splash (no wizard, no admin), installed to `%LOCALAPPDATA%\SiftshotApp`. Once a release feed exists, the app checks it once a day, along with its components, offers what's newer, and applies small delta updates on restart. Policy: always the latest, no backwards compatibility, degrade gracefully ([ADR 0001](docs/adr/0001-always-latest-degrade-not-compat.md), [0002](docs/adr/0002-velopack-installer-and-self-update.md), [0003](docs/adr/0003-components-downloaded-at-latest.md)).
-
-```sh
-cargo xtask package           # → target/velopack/Releases/SiftshotApp-win-Setup.exe + update feed (DMG on macOS)
-SIFTSHOT_UPDATE_URL=<folder or URL> Siftshot.exe --update-now   # test an update without the UI
-```
-
-Packaging needs the .NET SDK and `dotnet tool install -g vpk`. The artwork (`app/installer/*.html`) renders with `cargo xtask art`. All project tasks: `cargo xtask help`.
-
-## Building the CLI
-
-```sh
-cargo build --release                                  # native
-cargo build --release --target x86_64-pc-windows-gnu   # Windows from Linux (needs mingw-w64)
-```
+| | |
+|---|---|
+| Grid thumbnail | 3.8 ms (the RAW's own 1616 px preview, SIMD resize) |
+| AI indexing | 227 images/s on CUDA; 22 /s with MLX on an M3 Pro (10× ONNX Runtime there) |
+| Develop slider | under one frame (WebGL2) |
+| Export render + encode | 20 + 12.5 ms per 4 MP |
+| Import | card reads overlap writes |
 
 MIT licensed.

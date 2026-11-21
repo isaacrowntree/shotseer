@@ -20,6 +20,12 @@ fn feed() -> String {
     std::env::var("SIFTSHOT_UPDATE_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| FEED.to_string())
 }
 
+/// Installed by the Siftshot installer (not a dev build run from target/).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn installed() -> bool {
+    manager().is_some()
+}
+
 /// None when this copy wasn't installed by Velopack (a dev build run from target/): it can't self-update.
 fn manager() -> Option<UpdateManager> {
     UpdateManager::new(AutoSource::new(&feed()), None, None).ok()
@@ -110,14 +116,16 @@ fn stamp() {
 }
 
 /// Velopack's install/update/uninstall hooks. Must run first thing in main().
-pub fn velopack_hooks(unregister: fn()) {
+pub fn velopack_hooks(unregister: fn(), cli_on_path: fn(bool)) {
     #[allow(unused_mut)]
     let mut app = velopack::VelopackApp::build();
     // Windows has an uninstaller; on macOS the app is dragged to the Bin, so there's no hook.
     #[cfg(windows)]
     {
+        app = app.on_after_install_fast_callback(move |_| cli_on_path(true));
         app = app.on_before_uninstall_fast_callback(move |_| {
             unregister();
+            cli_on_path(false);
             // Downloaded components go with the app; the library, settings and AI index stay.
             let _ = std::fs::remove_dir_all(siftshot::components::root());
             let run = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
@@ -128,7 +136,7 @@ pub fn velopack_hooks(unregister: fn()) {
         });
     }
     #[cfg(not(windows))]
-    let _ = unregister;
+    let _ = (unregister, cli_on_path);
     app.run();
 }
 

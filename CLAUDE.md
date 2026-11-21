@@ -5,19 +5,21 @@ Decisions with their reasons are in `docs/adr/` (read the index there before cha
 
 ## What it is
 
-Rust workspace, MIT. `src/` is the `siftshot` library and CLI (`src/main.rs`, binary `siftshot`). `app/` is the Tauri 2 desktop app (`Siftshot`) with a Svelte 5 + TypeScript frontend in `app/frontend`. `e2e/` drives the real Windows app. `examples/` are benchmarks and checks.
+Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src/` is the `siftshot` library; `src/main.rs` + `src/cli/` the CLI (binary `siftshot`, one file per command family). `app/` is the Tauri 2 desktop app (`Siftshot`): `app/src/` has one module per feature (import, library, develop, ai, cull, tidy, sync, updates, tray, settings, open) sharing `prelude.rs`, and `app/src/platform/{windows,macos,linux}.rs` for OS integration (Explorer menus, eject via `eject.ps1`, the Mac menu bar, CLI on PATH). The Svelte 5 + TypeScript frontend is in `app/frontend` (`lib/state.svelte.ts` core + `sync`, `updates`, `tidy` feature modules). `e2e/` drives the real Windows app; `xtask/` runs every project task; `examples/` are benchmarks and checks; `docs/adr` decisions, `docs/research` the experiments behind them.
 
-| Module | Job |
+| Library module | Job |
 |---|---|
 | `card` | find camera cards (Sony, DJI, GoPro, phones: `find_cards`), scan them |
 | `media` | classify files, shot time (EXIF, Sony XML, MP4 `mvhd`) |
-| `library` | content index (BLAKE3), import ledger `imported.tsv`, flags |
+| `library` | content index (BLAKE3), import ledger `imported.tsv`, flags; `skip_dir` (never walk into Photos libraries) |
 | `plan` | what goes where; `execute` copies + verifies. `video_names` names video day folders |
+| `browse` | what the UI shows without a UI: cards, shots, the import preview, library days (tested) |
+| `api` | the app's other wire types; with `browse`, `config` etc. they generate `app/frontend/src/lib/bindings/*.ts` (ts-rs, on `cargo test`): change Rust, never the bindings |
 | `preview`, `dng`, `ljpeg`, `develop`, `video` | thumbnails, DNG raw develop, edits, video frames via ffmpeg |
-| `ml`, `mlx_siglip` | SigLIP 2 embeddings: ONNX Runtime (Windows/Linux), MLX (macOS) |
+| `ml/` (`embed`, `tags`, `taste`, `store`, `index`), `mlx_siglip` | SigLIP 2: ONNX Runtime (Windows/Linux), MLX (macOS) |
 | `components` | download ffmpeg / AI runtime / AI model at their latest versions |
 | `sync` | main library ⇄ travel machine over HTTP + Bonjour |
-| `app/src/update.rs` | Velopack self-update and hooks |
+| `testkit` | synthetic cards (structural files, or real pictures and clips) for tests and the UI fixture |
 
 ## Rules for changes
 

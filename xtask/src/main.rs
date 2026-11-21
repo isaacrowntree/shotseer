@@ -159,6 +159,10 @@ fn check() -> Result<()> {
     run(c.args(["--", "-D", "warnings"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0"))?;
     run(cargo().args(["test", "-q"]))?;
     // The tests regenerate the frontend's TypeScript types (ts-rs): they must be committed as generated.
+    // (Copies without git history, like the Mac's synced source, skip this.)
+    if !root().join(".git").exists() {
+        return Ok(());
+    }
     run(Command::new("git").current_dir(root()).args(["diff", "--exit-code", "--stat", "--", "app/frontend/src/lib/bindings"]))
 }
 
@@ -420,7 +424,7 @@ fn mac(task: &[String]) -> Result<()> {
     ui()?; // the Mac has no node: send it the built frontend
     run(Command::new("rsync")
         .current_dir(root())
-        .args(["-az", "--delete", "--exclude", "target", "--exclude", "node_modules", "--exclude", ".git", "--exclude", "research"])
+        .args(["-az", "--delete", "--exclude", "target", "--exclude", "node_modules", "--exclude", ".git"])
         .arg("./")
         .arg(format!("{host}:src/siftshot/")))?;
     let cmd = format!(

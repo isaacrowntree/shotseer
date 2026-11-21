@@ -63,6 +63,7 @@ export class AppState {
     listen<ComponentsDone>("components-done", (d) => this.comp.onDone(d));
     // Menu bar (Mac) and tray menu items.
     listen<string>("menu", (id) => this.onMenu(id));
+    listen<string>("toast", (msg) => this.showToast(msg));
     listen<SyncProgress>("sync-progress", (p) => { this.sync.progress = p; });
     listen<SyncDone>("sync-done", (d) => { this.sync.progress = null; this.sync.done = d; this.sync.error = d.error; });
     listen<string>("sync-error", (e) => this.showToast(e, true));

@@ -53,7 +53,7 @@ pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
 
 fn main() {
     // Velopack's install / update / uninstall hooks run (and exit) here, before anything else.
-    update::velopack_hooks(unregister_explorer_menu);
+    update::velopack_hooks(unregister_explorer_menu, cli_on_path);
     if std::env::args().any(|a| a == "--update-now") {
         update::update_now_and_exit();
     }
@@ -130,6 +130,11 @@ fn main() {
         ])
         .setup(move |app| {
             update::spawn_checker(app.handle().clone());
+            // Installs from before the PATH hook existed get siftshot-cli on PATH too (idempotent).
+            #[cfg(windows)]
+            if update::installed() {
+                cli_on_path(true);
+            }
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
             // Keep "Start with Windows" pointing at this install (the installer's path, kept across updates).
