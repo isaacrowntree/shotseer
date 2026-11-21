@@ -177,8 +177,27 @@ pub fn find_sony_cards() -> Vec<PathBuf> {
 ///
 /// For a card root this looks in `DCIM/` and `[PRIVATE/]M4ROOT/CLIP/`; for any
 /// other folder it walks everything below it.
+///
+/// On a card, files are grouped into shots by their place on the card (`dcim/100msdcf/dsc00001`),
+/// not the card's mount point, so two cards scanned together (a Sony body writing RAW to slot 1
+/// and JPEG to slot 2) still pair each RAW with its JPEG.
 pub fn scan(root: &Path) -> Vec<Item> {
-    scan_with(root, true)
+    let mut items = scan_with(root, true);
+    if is_camera_card(root) {
+        for i in &mut items {
+            let stem = i.group.rsplit('/').next().unwrap_or_default().to_string();
+            let dir = i
+                .path
+                .parent()
+                .and_then(|d| d.strip_prefix(root).ok())
+                .map(|d| d.to_string_lossy().replace('\\', "/").to_ascii_lowercase());
+            if let Some(dir) = dir {
+                let dir = dir.strip_prefix("private/").unwrap_or(&dir);
+                i.group = format!("{dir}/{stem}");
+            }
+        }
+    }
+    items
 }
 
 /// Like [`scan`]; with `recursive = false` only files directly inside a

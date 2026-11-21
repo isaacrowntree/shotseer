@@ -14,7 +14,7 @@ use crate::media::classify;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use walkdir::WalkDir;
@@ -132,15 +132,7 @@ impl Library {
                 }
             }
         }
-        let mut ledger = HashMap::new();
-        if let Ok(f) = File::open(state.join("imported.tsv")) {
-            for line in BufReader::new(f).lines().map_while(Result::ok) {
-                let mut cols = line.split('\t');
-                if let Some(k) = cols.next() {
-                    ledger.insert(k.to_string(), cols.next().unwrap_or("").to_string());
-                }
-            }
-        }
+        let ledger = std::fs::read(state.join("imported.tsv")).map(|b| parse_ledger(&b)).unwrap_or_default();
         Ok(Library { root: root.to_path_buf(), by_size, hash_cache, hash_cache_dirty: false, ledger, existing })
     }
 
@@ -180,22 +172,24 @@ impl Library {
 
     /// Is a file with identical content already in the library? Returns its path.
     /// Only hashes when a same-size file exists, so the common case costs nothing.
+    ///
+    /// One bad file never fails it: a source that can't be read isn't a known duplicate (its copy
+    /// reports its own error), and a library file that can't be read (gone, locked, damaged) is
+    /// just not a match.
     pub fn find_duplicate(&mut self, src: &Path, size: u64) -> Result<Option<PathBuf>> {
-        let Some(cands) = self.by_size.get(&size).cloned() else { return Ok(None) };
-        let src_hash = hash_file(src)?;
-        for c in cands {
-            if self.library_hash(&c)? == src_hash {
-                return Ok(Some(c));
-            }
+        if !self.by_size.contains_key(&size) {
+            return Ok(None);
         }
-        Ok(None)
+        let Ok(src_hash) = hash_file(src) else { return Ok(None) };
+        self.find_by_hash(&src_hash, size)
     }
 
     /// A library file with exactly this content (BLAKE3 hex + size), if there is one.
+    /// Library files that can't be read are skipped.
     pub fn find_by_hash(&mut self, hash: &str, size: u64) -> Result<Option<PathBuf>> {
         let Some(cands) = self.by_size.get(&size).cloned() else { return Ok(None) };
         for c in cands {
-            if c.is_file() && self.library_hash(&c)? == hash {
+            if c.is_file() && self.library_hash(&c).is_ok_and(|h| h == hash) {
                 return Ok(Some(c));
             }
         }
@@ -211,11 +205,37 @@ impl Library {
     }
 
     /// Record a file as imported (appends immediately, so an interrupted import resumes cleanly).
+    /// The line goes down in one write and is synced, so a crash can at worst leave one torn last
+    /// line, which [`Library::open`] ignores and the next record cuts off before appending.
     pub fn record(&mut self, key: &str, dest: &Path, size: u64) -> Result<()> {
         let state = self.root.join(STATE_DIR);
         std::fs::create_dir_all(&state)?;
-        let mut f = OpenOptions::new().create(true).append(true).open(state.join("imported.tsv"))?;
-        writeln!(f, "{key}\t{}", self.rel(dest))?;
+        // Read + write (not append): Windows only lets a handle with write access truncate.
+        let mut f = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(state.join("imported.tsv"))?;
+        let mut len = f.metadata()?.len();
+        if len > 0 {
+            // A torn last line (a crash mid-write): cut it off, back to the last complete line.
+            let tail = len.min(64 * 1024);
+            let mut buf = vec![0u8; tail as usize];
+            f.seek(SeekFrom::Start(len - tail))?;
+            f.read_exact(&mut buf)?;
+            if buf.last() != Some(&b'\n') {
+                match buf.iter().rposition(|&b| b == b'\n') {
+                    Some(i) => len = len - tail + i as u64 + 1,
+                    None if tail == len => len = 0,
+                    None => {
+                        // a 64 KB "line": not ours to cut, just end it
+                        f.seek(SeekFrom::Start(len))?;
+                        f.write_all(b"\n")?;
+                        len += 1;
+                    }
+                }
+                f.set_len(len)?;
+            }
+        }
+        f.seek(SeekFrom::Start(len))?;
+        f.write_all(format!("{key}\t{}\n", self.rel(dest)).as_bytes())?;
+        f.sync_data()?;
         self.ledger.insert(key.to_string(), self.rel(dest));
         self.existing.insert(key_path(dest));
         self.by_size.entry(size).or_default().push(dest.to_path_buf());
@@ -272,6 +292,52 @@ impl Library {
         }
         want
     }
+}
+
+/// The import ledger's lines (key → where it went). A last line without its newline is a write a
+/// crash cut short: it's ignored (that file is simply imported again, which dedupe makes harmless).
+fn parse_ledger(b: &[u8]) -> HashMap<String, String> {
+    let text = String::from_utf8_lossy(b);
+    let complete = text.rfind('\n').map(|i| &text[..i]).unwrap_or("");
+    let mut ledger = HashMap::new();
+    for line in complete.lines() {
+        let mut cols = line.split('\t');
+        if let Some(k) = cols.next().filter(|k| !k.is_empty()) {
+            ledger.insert(k.to_string(), cols.next().unwrap_or("").to_string());
+        }
+    }
+    ledger
+}
+
+/// Take these keys out of a library's import ledger (an undone merge moved those files back out),
+/// so organising or importing them again isn't skipped as "already imported". Atomic: the ledger
+/// is rewritten beside itself, synced, then renamed over the old one. Returns how many went.
+pub fn forget(root: &Path, keys: &HashSet<String>) -> Result<usize> {
+    let p = root.join(STATE_DIR).join("imported.tsv");
+    let Ok(b) = std::fs::read(&p) else { return Ok(0) };
+    let text = String::from_utf8_lossy(&b);
+    let mut out = String::with_capacity(text.len());
+    let mut dropped = 0;
+    for line in text.split_inclusive('\n') {
+        if !line.ends_with('\n') {
+            continue; // a torn last line (see parse_ledger)
+        }
+        if keys.contains(line.trim_end_matches(['\n', '\r']).split('\t').next().unwrap_or("")) {
+            dropped += 1;
+        } else {
+            out.push_str(line);
+        }
+    }
+    if dropped == 0 {
+        return Ok(0);
+    }
+    let tmp = p.with_extension("tsv.tmp");
+    let mut f = File::create(&tmp)?;
+    f.write_all(out.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, &p)?;
+    Ok(dropped)
 }
 
 // ---------- your flags (pick / reject), stored with the library ----------

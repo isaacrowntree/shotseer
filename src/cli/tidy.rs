@@ -63,7 +63,7 @@ pub fn run_merge(
     println!("Reading files…");
     let plan = merge::plan_merge_named(&dumps, &named, &export_folders, &o)?;
     let gb = |b: u64| human_bytes(b);
-    let dup_bytes: u64 = plan.duplicates.iter().filter_map(|(f, _)| std::fs::metadata(f).ok()).map(|m| m.len()).sum();
+    let dup_bytes = plan.duplicate_bytes(); // exact copies only: twins held beside them may be the only copy
     let mut days: Vec<String> = plan.originals.copies.iter().filter_map(|c| c.target.parent().map(|p| p.display().to_string())).collect();
     days.sort();
     days.dedup();
@@ -78,7 +78,14 @@ pub fn run_merge(
         );
     }
     println!("Exports → exports:     {} files, {}", plan.exports.len(), gb(plan.export_bytes()));
-    println!("Duplicates left as is: {} files, {}", plan.duplicates.len(), gb(dup_bytes));
+    let held = plan.duplicates.len() - plan.exact_duplicates().count();
+    println!("Duplicates left as is: {} files, {}", plan.exact_duplicates().count(), gb(dup_bytes));
+    if held > 0 {
+        println!("    + {held} JPEG/.xmp twins staying beside their duplicate RAWs (not duplicates themselves)");
+    }
+    if !plan.already_imported.is_empty() {
+        println!("Already organised:     {} files (the library has them), left as is", plan.already_imported.len());
+    }
     println!("Videos left as is:     {} files", plan.left.len());
     if let Some(c) = &lightroom {
         let cat = siftshot::lightroom::Catalog::open_read_only(c)?;

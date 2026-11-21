@@ -294,92 +294,86 @@ fn scan(
     Some(Decoded { width, height, components: nc, data: out })
 }
 
+/// A tiny lossless-JPEG encoder (predictor 1–7, fixed 5-bit codes) for tests: round-trips the
+/// decoder and builds synthetic DNG tiles.
+#[doc(hidden)]
+pub fn encode(data: &[u16], width: usize, height: usize, nc: usize, precision: u8, predictor: u8) -> Vec<u8> {
+    let mut out = vec![0xFF, 0xD8];
+    let mut sof =
+        vec![0xFF, 0xC3, 0, (8 + 3 * nc) as u8, precision, (height >> 8) as u8, height as u8, (width >> 8) as u8, width as u8, nc as u8];
+    for c in 0..nc {
+        sof.extend([c as u8 + 1, 0x11, 0]);
+    }
+    out.extend(sof);
+    // DHT: 17 symbols (0..=16), all 5-bit codes.
+    let mut counts = [0u8; 16];
+    counts[4] = 17;
+    let mut dht = vec![0xFF, 0xC4, 0, (2 + 1 + 16 + 17) as u8, 0x00];
+    dht.extend(counts);
+    dht.extend(0..=16u8);
+    out.extend(dht);
+    let mut sos = vec![0xFF, 0xDA, 0, (6 + 2 * nc) as u8, nc as u8];
+    for c in 0..nc {
+        sos.extend([c as u8 + 1, 0x00]);
+    }
+    sos.extend([predictor, 0, 0]);
+    out.extend(sos);
+    let (mut acc, mut n) = (0u64, 0u32);
+    let mut bytes = vec![];
+    let mut put = |v: u32, k: u32, bytes: &mut Vec<u8>| {
+        acc = (acc << k) | v as u64;
+        n += k;
+        while n >= 8 {
+            let b = (acc >> (n - 8)) as u8;
+            bytes.push(b);
+            if b == 0xFF {
+                bytes.push(0);
+            }
+            n -= 8;
+        }
+    };
+    let row = width * nc;
+    for y in 0..height {
+        for x in 0..width {
+            for c in 0..nc {
+                let k = y * row + x * nc + c;
+                let pred: i32 = if y == 0 && x == 0 {
+                    1 << (precision - 1)
+                } else if y == 0 {
+                    data[k - nc] as i32
+                } else if x == 0 {
+                    data[k - row] as i32
+                } else {
+                    let (ra, rb, rc) = (data[k - nc] as i32, data[k - row] as i32, data[k - row - nc] as i32);
+                    match predictor {
+                        1 => ra,
+                        2 => rb,
+                        3 => rc,
+                        4 => ra + rb - rc,
+                        5 => ra + ((rb - rc) >> 1),
+                        6 => rb + ((ra - rc) >> 1),
+                        _ => (ra + rb) >> 1,
+                    }
+                };
+                let diff = ((data[k] as i32 - pred) as i16) as i32;
+                let s = if diff == 0 { 0 } else { 32 - diff.unsigned_abs().leading_zeros() };
+                put(s, 5, &mut bytes);
+                if s > 0 && s < 16 {
+                    let bits = if diff < 0 { (diff - 1) as u32 & ((1 << s) - 1) } else { diff as u32 };
+                    put(bits, s, &mut bytes);
+                }
+            }
+        }
+    }
+    put(0x7F, 7, &mut bytes); // pad with ones
+    out.extend(bytes);
+    out.extend([0xFF, 0xD9]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    /// A tiny lossless-JPEG encoder (predictor 1–7, fixed 5-bit codes) to round-trip the decoder.
-    fn encode(data: &[u16], width: usize, height: usize, nc: usize, precision: u8, predictor: u8) -> Vec<u8> {
-        let mut out = vec![0xFF, 0xD8];
-        let mut sof = vec![
-            0xFF,
-            0xC3,
-            0,
-            (8 + 3 * nc) as u8,
-            precision,
-            (height >> 8) as u8,
-            height as u8,
-            (width >> 8) as u8,
-            width as u8,
-            nc as u8,
-        ];
-        for c in 0..nc {
-            sof.extend([c as u8 + 1, 0x11, 0]);
-        }
-        out.extend(sof);
-        // DHT: 17 symbols (0..=16), all 5-bit codes.
-        let mut counts = [0u8; 16];
-        counts[4] = 17;
-        let mut dht = vec![0xFF, 0xC4, 0, (2 + 1 + 16 + 17) as u8, 0x00];
-        dht.extend(counts);
-        dht.extend(0..=16u8);
-        out.extend(dht);
-        let mut sos = vec![0xFF, 0xDA, 0, (6 + 2 * nc) as u8, nc as u8];
-        for c in 0..nc {
-            sos.extend([c as u8 + 1, 0x00]);
-        }
-        sos.extend([predictor, 0, 0]);
-        out.extend(sos);
-        let (mut acc, mut n) = (0u64, 0u32);
-        let mut bytes = vec![];
-        let mut put = |v: u32, k: u32, bytes: &mut Vec<u8>| {
-            acc = (acc << k) | v as u64;
-            n += k;
-            while n >= 8 {
-                let b = (acc >> (n - 8)) as u8;
-                bytes.push(b);
-                if b == 0xFF {
-                    bytes.push(0);
-                }
-                n -= 8;
-            }
-        };
-        let row = width * nc;
-        for y in 0..height {
-            for x in 0..width {
-                for c in 0..nc {
-                    let k = y * row + x * nc + c;
-                    let pred: i32 = if y == 0 && x == 0 {
-                        1 << (precision - 1)
-                    } else if y == 0 {
-                        data[k - nc] as i32
-                    } else if x == 0 {
-                        data[k - row] as i32
-                    } else {
-                        let (ra, rb, rc) = (data[k - nc] as i32, data[k - row] as i32, data[k - row - nc] as i32);
-                        match predictor {
-                            1 => ra,
-                            2 => rb,
-                            3 => rc,
-                            4 => ra + rb - rc,
-                            5 => ra + ((rb - rc) >> 1),
-                            6 => rb + ((ra - rc) >> 1),
-                            _ => (ra + rb) >> 1,
-                        }
-                    };
-                    let diff = ((data[k] as i32 - pred) as i16) as i32;
-                    let s = if diff == 0 { 0 } else { 32 - diff.unsigned_abs().leading_zeros() };
-                    put(s, 5, &mut bytes);
-                    if s > 0 && s < 16 {
-                        let bits = if diff < 0 { (diff - 1) as u32 & ((1 << s) - 1) } else { diff as u32 };
-                        put(bits, s, &mut bytes);
-                    }
-                }
-            }
-        }
-        put(0x7F, 7, &mut bytes); // pad with ones
-        out.extend(bytes);
-        out.extend([0xFF, 0xD9]);
-        out
-    }
+    use super::encode;
 
     #[test]
     fn round_trips_every_predictor_with_two_components() {

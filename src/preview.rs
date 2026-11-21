@@ -193,7 +193,14 @@ pub fn decode(path: &Path, max: u32) -> Option<RgbImage> {
 
 /// Like [`decode`], but a RAW's preview must be at least `source` px on its long edge
 /// (u32::MAX = always the full-size one, e.g. when judging sharpness).
+///
+/// A decoder that panics on a damaged file (ours or a dependency's) gives `None`, so indexing,
+/// culling, develop and the CLI carry on with the next file instead of going down with this one.
 pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_unguarded(path, max, source))).unwrap_or(None)
+}
+
+fn decode_unguarded(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
     let kind = classify(path)?;
     let (img, orientation) = match kind {
         Kind::Xmp => return None,

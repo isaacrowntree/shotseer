@@ -49,6 +49,15 @@ function fillScale(w: number, h: number, deg: number) {
   return Math.max((w * c + h * s) / w, (w * s + h * c) / h);
 }
 
+/** The crop clamped inside the frame, as develop::clamp_crop: x, y in 0..1, w, h > 0, x + w <= 1,
+ *  y + h <= 1; anything not a finite number, or nothing left, means no crop. */
+export function clampCrop(c: readonly number[] | null | undefined): [number, number, number, number] | null {
+  if (!c || c.length !== 4 || c.some((v) => !Number.isFinite(v))) return null;
+  const x = Math.min(Math.max(c[0], 0), 1), y = Math.min(Math.max(c[1], 0), 1);
+  const w = Math.min(c[2], 1 - x), h = Math.min(c[3], 1 - y);
+  return w > 0 && h > 0 ? [x, y, w, h] : null;
+}
+
 export class GlDevelop {
   private gl: WebGL2RenderingContext;
   private prog: WebGLProgram;
@@ -103,7 +112,7 @@ export class GlDevelop {
   render(e: Edit, withCrop: boolean) {
     if (!this.w) return;
     const gl = this.gl, u = this.u, { w, h } = this;
-    const [cx, cy, cw, ch] = withCrop && e.crop ? e.crop : [0, 0, 1, 1];
+    const [cx, cy, cw, ch] = (withCrop && clampCrop(e.crop)) || [0, 0, 1, 1];
     const ow = Math.max(1, Math.round(w * cw)), oh = Math.max(1, Math.round(h * ch));
     if (this.canvas.width !== ow || this.canvas.height !== oh) { this.canvas.width = ow; this.canvas.height = oh; }
     gl.viewport(0, 0, ow, oh);

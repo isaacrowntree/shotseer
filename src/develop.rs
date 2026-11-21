@@ -35,6 +35,39 @@ impl Edit {
     pub fn is_identity(&self) -> bool {
         *self == Edit::default()
     }
+
+    /// Every value in its range, NaN/∞ → neutral, the crop inside the frame (or none). Applied
+    /// wherever edits come in (loaded, saved, received over sync), so a damaged or hostile
+    /// edits.json can't ask the renderer for a 5 TB image.
+    pub fn sanitize(&self) -> Edit {
+        let r = |v: f32, lim: f32| if v.is_finite() { v.clamp(-lim, lim) } else { 0.0 };
+        Edit {
+            angle: r(self.angle, 45.0),
+            crop: self.crop.and_then(clamp_crop),
+            exposure: r(self.exposure, 4.0),
+            contrast: r(self.contrast, 100.0),
+            highlights: r(self.highlights, 100.0),
+            shadows: r(self.shadows, 100.0),
+            temp: r(self.temp, 100.0),
+            tint: r(self.tint, 100.0),
+            vibrance: r(self.vibrance, 100.0),
+            saturation: r(self.saturation, 100.0),
+        }
+    }
+}
+
+/// A crop (x, y, w, h as fractions of the frame) clamped inside the frame: x, y in 0…1, w, h > 0,
+/// x + w ≤ 1, y + h ≤ 1. Not a number anywhere, or nothing left → no crop. Mirrored in
+/// `app/frontend/src/lib/gldevelop.ts` (`clampCrop`).
+pub fn clamp_crop(c: [f32; 4]) -> Option<[f32; 4]> {
+    if c.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let x = c[0].clamp(0.0, 1.0);
+    let y = c[1].clamp(0.0, 1.0);
+    let w = c[2].min(1.0 - x);
+    let h = c[3].min(1.0 - y);
+    (w > 0.0 && h > 0.0).then_some([x, y, w, h])
 }
 
 /// Scale that makes a W×H image, rotated by `deg`, still fill a W×H frame (no empty corners).
@@ -47,6 +80,7 @@ fn fill_scale(w: f32, h: f32, deg: f32) -> f32 {
 /// Straighten + crop, by inverse mapping each output pixel (bilinear).
 pub fn geometry(src: &RgbImage, e: &Edit) -> RgbImage {
     let (w, h) = (src.width() as f32, src.height() as f32);
+    let e = &e.sanitize();
     if e.angle == 0.0 && e.crop.is_none() {
         return src.clone();
     }
@@ -264,10 +298,13 @@ pub fn edits_path(library: &Path) -> PathBuf {
 }
 
 pub fn load_edits(library: &Path) -> HashMap<String, Edit> {
-    std::fs::read(edits_path(library)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let all: HashMap<String, Edit> =
+        std::fs::read(edits_path(library)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    all.into_iter().map(|(k, e)| (k, e.sanitize())).collect()
 }
 
 pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
+    let e = &e.sanitize();
     let root = crate::library::root_of(file).context("not in a siftshot library")?;
     let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let mut all = load_edits(&root);

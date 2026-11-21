@@ -129,14 +129,21 @@ pub struct StreamSummary {
     pub free_bytes: Option<u64>,
     pub backup: Option<PathBuf>,
     pub backup_free_bytes: Option<u64>,
+    /// Bytes written to the backup drive: the new files' mirrors plus repairs of missing mirrors.
+    pub backup_bytes: u64,
     /// Day folders that will receive files (relative to dest).
     pub days: Vec<String>,
 }
 
 impl StreamSummary {
     pub fn fits(&self) -> bool {
-        let ok = |free: Option<u64>| free.is_none_or(|f| f > self.new_bytes + 512 * 1024 * 1024);
-        ok(self.free_bytes) && (self.backup.is_none() || ok(self.backup_free_bytes))
+        let ok = |free: Option<u64>, need: u64| free.is_none_or(|f| f > need + 512 * 1024 * 1024);
+        (self.new_bytes == 0 || ok(self.free_bytes, self.new_bytes))
+            && (self.backup.is_none() || self.backup_bytes == 0 || ok(self.backup_free_bytes, self.backup_bytes))
+    }
+    /// Anything to write at all (new files, or backup repairs)?
+    pub fn has_work(&self) -> bool {
+        self.new_files > 0 || self.backup_bytes > 0
     }
 }
 
@@ -208,8 +215,15 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
     }
 
     // Companions: a camera JPEG/HEIF beside its RAW, an XML sidecar beside its clip. (A HEIC beside a
-    // Live Photo .MOV is a photo in its own right, not a companion.)
-    let raw_groups: HashSet<&str> = items.iter().filter(|i| i.kind == Kind::Raw).map(|i| i.group.as_str()).collect();
+    // Live Photo .MOV is a photo in its own right, not a companion.) Groups can span two cards (a
+    // Sony body writing RAW to one slot and JPEG to the other), so a JPEG is a RAW's twin only when
+    // they were taken in the same moment: two bodies' DSC00001 on two cards are different shots.
+    let raw_times: HashMap<&str, Vec<NaiveDateTime>> = items.iter().filter(|i| i.kind == Kind::Raw).fold(HashMap::new(), |mut m, i| {
+        m.entry(i.group.as_str()).or_default().push(i.taken);
+        m
+    });
+    let has_raw_twin =
+        |i: &Item| raw_times.get(i.group.as_str()).is_some_and(|ts| ts.iter().any(|t| (*t - i.taken).num_seconds().abs() <= 2));
     let video_groups: HashSet<&str> = items.iter().filter(|i| i.kind == Kind::Video).map(|i| i.group.as_str()).collect();
     // The same file twice in one import (two card slots recording the same shots, a folder with copies).
     let mut planned: HashMap<String, PathBuf> = HashMap::new();
@@ -223,40 +237,45 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             skipped.push((item, Skip::StreamOff));
             continue;
         };
-        if opts.only_groups.as_ref().is_some_and(|g| !g.contains(&item.group)) {
+        if opts.only_groups.as_ref().is_some_and(|g| !g.contains(&item.shot_id())) {
             skipped.push((item, Skip::NotSelected));
             continue;
         }
-        let companion = (item.kind == Kind::Jpeg && raw_groups.contains(item.group.as_str()))
-            || (item.kind == Kind::Sidecar && video_groups.contains(item.group.as_str()));
+        let companion =
+            (item.kind == Kind::Jpeg && has_raw_twin(&item)) || (item.kind == Kind::Sidecar && video_groups.contains(item.group.as_str()));
         if companion && !so.keep_companions {
             skipped.push((item, Skip::CompanionOff));
             continue;
         }
         let lib = libs.get_mut(&stream).unwrap();
-        // Already in the library: but if a backup is set and its copy is missing (that backup failed),
-        // plan just the backup, so a failed mirror never stays failed.
-        let mut repair_backup = |primary: Option<PathBuf>, item: &Item| {
+        // Already in the library: but if a backup is set and its copy is missing or isn't this file
+        // (that backup failed or clashed), plan the backup again, so a failed mirror never stays failed.
+        let mut repair_backup = |lib: &mut Library, primary: Option<PathBuf>, item: &Item| {
             if let (Some(b), Some(p)) = (&so.backup, primary.filter(|p| p.is_file())) {
                 let bk = b.join(p.strip_prefix(&so.dest).unwrap_or(&p));
-                if !bk.exists() {
+                if !backup_matches(lib, &p, &bk) {
                     backup_repairs.push(Copy { item: item.clone(), stream, target: p, backup: Some(bk), backup_only: true });
                 }
             }
         };
-        if lib.in_ledger(&item.ledger_key()) {
-            repair_backup(lib.ledger_path(&item.ledger_key()), &item);
+        let key = item.ledger_key();
+        // Reorganising (move): a ledger entry whose file is no longer where it went (an undone merge,
+        // a file moved back out by hand) doesn't count; that file isn't in the library any more.
+        let gone = opts.mode == Mode::Move && lib.ledger_path(&key).is_some_and(|p| !p.exists());
+        if lib.in_ledger(&key) && !gone {
+            let at = lib.ledger_path(&key);
+            repair_backup(lib, at, &item);
             skipped.push((item, Skip::AlreadyImported));
             continue;
         }
         if let Some(dup) = lib.find_duplicate(&item.path, item.size)? {
-            repair_backup(Some(dup.clone()), &item);
+            repair_backup(lib, Some(dup.clone()), &item);
             skipped.push((item, Skip::Duplicate(dup)));
             continue;
         }
-        let key = item.ledger_key();
         if let Some(first) = planned.get(&key)
-            && crate::library::hash_file(first).ok() == crate::library::hash_file(&item.path).ok()
+            && let (Ok(a), Ok(b)) = (crate::library::hash_file(first), crate::library::hash_file(&item.path))
+            && a == b
         {
             skipped.push((item.clone(), Skip::Duplicate(first.clone())));
             continue;
@@ -266,14 +285,19 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
     }
 
     // Assign targets group by group so a RAW and its JPEG share a name suffix.
-    let mut by_group: BTreeMap<(Stream, String), Vec<Item>> = BTreeMap::new();
+    // A group spanning two cards can hold two different files of one name (two bodies' DSC00001):
+    // each later one of a name opens its own sub-group, so it gets its own suffix.
+    let mut by_group: BTreeMap<(Stream, String, usize), Vec<Item>> = BTreeMap::new();
+    let mut names_seen: HashMap<(Stream, String, String), usize> = HashMap::new();
     for (item, s) in keep {
-        by_group.entry((s, item.group.clone())).or_default().push(item);
+        let seen = names_seen.entry((s, item.group.clone(), item.name.to_lowercase())).or_default();
+        by_group.entry((s, item.group.clone(), *seen)).or_default().push(item);
+        *seen += 1;
     }
     let mut planned: HashSet<String> = HashSet::new();
     let mut day_dirs: HashMap<(Stream, PathBuf), PathBuf> = HashMap::new();
     let mut copies = Vec::new();
-    for ((stream, _), group) in by_group {
+    for ((stream, _, _), group) in by_group {
         let so = opts.stream(stream).unwrap();
         let lib = &libs[&stream];
         let day = group[0].taken - Duration::hours(opts.day_starts_at_hour as i64);
@@ -307,20 +331,31 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
                 format!("{stem}_{n}{ext}")
             }
         };
-        let taken = |p: &Path| lib.exists(p) || p.exists() || planned.contains(&crate::library::key_path(p));
+        // Taken in the library, on disk, by this plan, or on the backup drive (where a clash would
+        // refuse the mirror).
+        let backup_of = |p: &Path| so.backup.as_ref().map(|b| b.join(p.strip_prefix(&so.dest).unwrap_or(p)));
+        let taken = |p: &Path| {
+            lib.exists(p) || p.exists() || planned.contains(&crate::library::key_path(p)) || backup_of(p).is_some_and(|b| b.exists())
+        };
         let n =
             (0..10_000).find(|&n| group.iter().all(|i| !taken(&dir.join(name_for(i, n))))).context("could not find a free file name")?;
         for item in group {
             let target = dir.join(name_for(&item, n));
             planned.insert(crate::library::key_path(&target));
-            let backup = so.backup.as_ref().map(|b| b.join(target.strip_prefix(&so.dest).unwrap_or(&target)));
+            let backup = backup_of(&target);
             copies.push(Copy { item, stream, target, backup, backup_only: false });
         }
     }
     copies.sort_by(|a, b| a.item.taken.cmp(&b.item.taken).then(a.item.name.cmp(&b.item.name)));
 
+    for c in &backup_repairs {
+        summary.get_mut(&c.stream).unwrap().backup_bytes += c.item.size;
+    }
     for c in copies.iter().filter(|c| !c.backup_only) {
         let sum = summary.get_mut(&c.stream).unwrap();
+        if c.backup.is_some() {
+            sum.backup_bytes += c.item.size;
+        }
         sum.new_files += 1;
         sum.new_bytes += c.item.size;
         let rel = c.target.parent().unwrap().strip_prefix(&libs[&c.stream].root).unwrap_or(c.target.parent().unwrap());
@@ -395,10 +430,12 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         let lib = plan.libs.get_mut(&c.stream).unwrap();
         let log = plan.move_log.clone();
         match transfer(&c.item, &c.target, plan.mode, verify, pre).and_then(|v| {
-            // Moves are logged the moment they land (before anything else can fail), for undo.
+            // Moves are logged the moment they land (before anything else can fail), for undo,
+            // with the ledger key, so undo can take the file back out of the ledger too.
             if let Some(l) = &log {
                 let mut f = std::fs::OpenOptions::new().create(true).append(true).open(l)?;
-                std::io::Write::write_all(&mut f, format!("{}\t{}\n", c.item.path.display(), c.target.display()).as_bytes())?;
+                let line = format!("{}\t{}\t{}\n", c.item.path.display(), c.target.display(), c.item.ledger_key());
+                std::io::Write::write_all(&mut f, line.as_bytes())?;
                 f.sync_data()?;
             }
             lib.record(&c.item.ledger_key(), &c.target, c.item.size)?;
@@ -522,6 +559,17 @@ fn write_verified(
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".{}.siftshot-part", target.file_name().unwrap().to_string_lossy()));
+    // Whatever goes wrong below (a read error, a full or unplugged drive, a mismatch), the hidden
+    // part file goes with it; only the final rename disarms this.
+    struct PartFile<'a>(Option<&'a Path>);
+    impl Drop for PartFile<'_> {
+        fn drop(&mut self) {
+            if let Some(p) = self.0 {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+    let mut guard = PartFile(Some(&tmp));
     let hash = match pre {
         Some(p) => {
             let mut f = std::fs::File::create(&tmp)?;
@@ -533,20 +581,33 @@ fn write_verified(
     };
     let got = std::fs::metadata(&tmp)?.len();
     if got != size {
-        let _ = std::fs::remove_file(&tmp);
         bail!("size mismatch after copy ({got} != {size})");
     }
     if verify && crate::library::hash_file(&tmp)? != hash {
-        let _ = std::fs::remove_file(&tmp);
         bail!("checksum mismatch after copy: the file on disk differs from the card");
     }
     std::fs::File::options().write(true).open(&tmp)?.set_times(std::fs::FileTimes::new().set_modified(mtime))?;
     if target.exists() {
-        let _ = std::fs::remove_file(&tmp);
         bail!("{} already exists (refusing to overwrite)", target.display());
     }
     std::fs::rename(&tmp, target)?;
+    guard.0 = None;
     Ok(verify)
+}
+
+/// Is `backup` already a mirror of the library file `primary`? Same size and modification time
+/// (mirrors carry the original's), else same content. A missing file, or a different photo that
+/// happens to sit at that path, is not.
+fn backup_matches(lib: &mut Library, primary: &Path, backup: &Path) -> bool {
+    let (Ok(b), Ok(p)) = (std::fs::metadata(backup), std::fs::metadata(primary)) else { return false };
+    if b.len() != p.len() {
+        return false;
+    }
+    let secs = |m: &std::fs::Metadata| m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
+    if secs(&b).is_some() && secs(&b) == secs(&p) {
+        return true;
+    }
+    matches!((lib.library_hash(primary), crate::library::hash_file(backup)), (Ok(x), Ok(y)) if x == y)
 }
 
 /// Mirror a freshly imported file to the backup drive (read from the primary copy, not the card).
@@ -613,10 +674,18 @@ impl Plan {
                     }
                     if !sum.fits() {
                         s += &format!(
-                            "    ⚠ NOT ENOUGH SPACE: needs {}, {} free\n",
+                            "    ⚠ NOT ENOUGH SPACE: needs {}, {} free",
                             human_bytes(sum.new_bytes),
                             human_bytes(sum.free_bytes.unwrap_or(0))
                         );
+                        if sum.backup.is_some() {
+                            s += &format!(
+                                "; backup needs {}, {} free",
+                                human_bytes(sum.backup_bytes),
+                                human_bytes(sum.backup_free_bytes.unwrap_or(0))
+                            );
+                        }
+                        s += "\n";
                     }
                 }
             }
@@ -625,7 +694,7 @@ impl Plan {
     }
 
     pub fn fits(&self) -> bool {
-        self.summary.values().all(|s| s.new_files == 0 || s.fits())
+        self.summary.values().all(|s| !s.has_work() || s.fits())
     }
 }
 
@@ -670,5 +739,34 @@ mod copy_tests {
         let t = std::time::SystemTime::now();
         assert!(write_verified(&src, &d.path().join("b"), data.len() as u64, t, true, Some(pre)).unwrap());
         assert_eq!(std::fs::read(d.path().join("b")).unwrap(), data);
+    }
+
+    #[test]
+    fn a_failed_copy_leaves_no_part_file() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("out");
+        // A read error once the part file exists (a folder opens, then can't be read as a file).
+        let unreadable = d.path().join("folder");
+        std::fs::create_dir(&unreadable).unwrap();
+        let t = std::time::SystemTime::now();
+        assert!(write_verified(&unreadable, &out.join("a.ARW"), 10, t, true, None).is_err());
+        // A size mismatch.
+        let src = d.path().join("src.ARW");
+        std::fs::write(&src, b"twelve bytes").unwrap();
+        assert!(write_verified(&src, &out.join("b.ARW"), 99, t, true, None).is_err());
+        let left: Vec<_> = std::fs::read_dir(&out).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(left.is_empty(), "left behind: {left:?}");
+    }
+
+    #[test]
+    fn backup_space_counts_repairs() {
+        let s = StreamSummary {
+            backup: Some(PathBuf::from("B")),
+            backup_free_bytes: Some(1 << 30),
+            backup_bytes: 10 << 30, // nothing new, but 10 GB of missing mirrors to repair
+            ..Default::default()
+        };
+        assert!(s.has_work());
+        assert!(!s.fits());
     }
 }
