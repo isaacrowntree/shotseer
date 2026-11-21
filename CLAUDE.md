@@ -34,38 +34,34 @@ Rust workspace, MIT. `src/` is the `siftshot` library and CLI (`src/main.rs`, bi
 
 ## Build and test
 
+Every task goes through **`cargo xtask`** (`xtask/src/main.rs`; same on Windows, macOS, Linux, WSL). In this WSL shell put `~/.cargo/bin` on PATH first.
+
 ```sh
-# Windows (cross-compiled from WSL); npm/npx aren't on PATH, call node directly
-cd app/frontend && /usr/bin/node node_modules/vite/bin/vite.js build && node node_modules/svelte-check/bin/svelte-check
-cargo test                                                       # library, import e2e, sync over localhost (tests/sync.rs)
-cargo build --release --target x86_64-pc-windows-gnu --bin siftshot     # CLI
-cargo build --release -p siftshot-app --target x86_64-pc-windows-gnu    # app (embeds app/dist)
-e2e/prepare.sh && SIFTSHOT_E2E=1 cargo test -p siftshot-e2e --release -- --nocapture
-#   drives the real Windows app on a synthetic card (examples/fixture_card.rs, src/testkit.rs); `prepare.sh /mnt/h`
-#   uses a real card instead and adds the checks that need real photos (AI search finds portraits)
+cargo xtask check          # fmt, clippy (lib, CLI, app: for Windows from WSL), svelte-check, all tests: what CI runs
+cargo xtask ui             # frontend → app/dist (pnpm if present, else node + local Vite; WSL has no pnpm)
+cargo xtask app            # desktop app for this OS (from WSL: Windows)
+cargo xtask e2e [card-dir] # the Windows UI test: synthetic card (examples/fixture_card.rs, src/testkit.rs) by default;
+                           #   a real card's folder adds the checks that need real photos (AI search finds portraits)
+cargo xtask package [ver]  # installers + update feed (Velopack; DMG on macOS)
+cargo xtask art            # re-render app/installer/*.png from their .html (headless Edge/Chrome)
+cargo xtask mac <task>     # push the source + built frontend to the Mac and run the task there (e.g. `mac package`)
+cargo test                 # quick: library, import e2e, sync over localhost (tests/sync.rs)
 ```
 
-- The app crate only builds for Windows/macOS (no webkit dev packages in WSL): check it with `cargo check -p siftshot-app --target x86_64-pc-windows-gnu`.
+- The app crate only builds for Windows/macOS here (no webkit dev packages in WSL); `cargo xtask check` checks it for Windows.
 - Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).
 - Windows benchmarks: copy `target/x86_64-pc-windows-gnu/release/examples/<x>.exe` to `%TEMP%` and run it there (`examples/bench.rs`, `vframe.rs`, `colorcheck.rs`, `dngdev.rs`).
 
-```sh
-# macOS (on the Mac)
-export PATH=$HOME/.local/bin:$HOME/.cargo/bin:$PATH MACOSX_DEPLOYMENT_TARGET=14.0
-cargo build --release --bin siftshot
-cd app && cargo tauri build --bundles app -c '{"build":{"beforeBuildCommand":""},"bundle":{"active":true}}'
-#   → target/release/bundle/macos/Siftshot.app (frontend: build app/dist on the PC and rsync it)
-cargo run --release --example mlxcheck -- x.f32 ref.f32 8      # MLX encoder vs reference embeddings
-```
+On the Mac (via `cargo xtask mac …` or there directly): `cargo build --release --bin siftshot`; `cargo run --release --example mlxcheck -- x.f32 ref.f32 8` checks the MLX encoder against reference embeddings.
 
 MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`); a failed CMake run leaves a stale cache: `rm -rf target/release/build/mlx-sys-*`.
 
 ## Packaging and updates (ADR 0002)
 
-- Windows: `PATH=$HOME/.cargo/bin:$PATH scripts/package.sh [version]` builds and runs `vpk "[win]" pack` (.NET SDK in `~/.dotnet`, `vpk` in `~/.dotnet/tools`). Output `target/velopack/Releases/` (`SiftshotApp-win-Setup.exe`, nupkgs with deltas, `releases.win.json`).
+- `cargo xtask package` (Windows from WSL: `vpk "[win]" pack`; on the Mac: `cargo xtask mac package`). Needs the .NET SDK in `~/.dotnet` and `vpk` in `~/.dotnet/tools` on the machine that packs. Output `target/velopack/Releases/` (`SiftshotApp-win-Setup.exe`, nupkgs, `releases.win.json`) or `target/velopack-mac/` (`Siftshot-<ver>.dmg`, feed). Rebuilding a version already in the feed clears that feed (Velopack refuses duplicates): bump the version for anything you'll ship.
 - Install id is **`SiftshotApp`** (`%LOCALAPPDATA%\SiftshotApp`). `Siftshot` would be the same folder as the data dir `%LOCALAPPDATA%\siftshot`; `io.github.siftshot` holds the WebView2 profile. Never let an installer touch `%LOCALAPPDATA%\siftshot`.
-- Bump `app/Cargo.toml` and `app/tauri.conf.json` versions together. Test an update without the UI: build the next version into a folder, then `SIFTSHOT_UPDATE_URL=<that folder> Siftshot.exe --update-now` (it applies and restarts hidden). The installed app checks the feed (GitHub Releases, quiet until public) once a day.
-- Installer splash: `app/installer/splash.html`, rendered by `app/installer/render-splash.sh` (headless Edge).
+- The version lives once, in the root `Cargo.toml` `[workspace.package]` (lib, CLI, app and installers all read it). Test an update without the UI: build the next version into a folder, then `SIFTSHOT_UPDATE_URL=<that folder> Siftshot.exe --update-now` (it applies and restarts hidden). The installed app checks the feed (GitHub Releases, quiet until public) once a day.
+- Installer artwork: `app/installer/splash.html` and `dmg-background.html` → PNGs with `cargo xtask art`.
 - macOS: Velopack Mac packaging must run on the Mac (`vpk pack` there). Ad-hoc signing for now (only Apple Development certs exist).
 
 ## Components (ADR 0003, 0004)

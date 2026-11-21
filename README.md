@@ -72,7 +72,7 @@ Culling still judges sharpness on the full-size preview (a camera's small previe
 
 - `cargo test`: end-to-end tests of the import pipeline against synthetic Sony cards built on disk (real TIFF/JPEG/EXIF structures, clips with XML and thumbnails). They cover shot-date folders and the 5 am rollover, idempotent re-import, a card that never changes, name clashes after a reformat, RAW-only, renamed day folders, content dedupe against hand-copied files, cancel and resume, photos off/videos only, and organising an old DCIM dump.
 - `SIFTSHOT_TEST_CARD=/mnt/h cargo test -- --ignored`: a read-only check against a real card. Every photo must have an EXIF date, and every file must plan.
-- `e2e/`: drives the real `Siftshot.exe` on Windows through `tauri-driver` and Edge WebDriver, written in Rust with `fantoccini`. It runs first-run setup, then the import view of a fixture card mounted as `S:`, then the confirm step, the import itself (checking the files on disk), a re-run showing 0 new, then the library, the day view, the viewer, and the light theme. It checks layout too (no sideways-scrolling panes, the viewer bar not covered, no frontend errors) and saves screenshots of each step. `e2e/prepare.sh <card>` builds the fixture and fetches drivers. Then run `SIFTSHOT_E2E=1 cargo test -p siftshot-e2e -- --nocapture`.
+- `e2e/`: drives the real `Siftshot.exe` on Windows through `tauri-driver` and Edge WebDriver, written in Rust with `fantoccini`. It runs first-run setup, then the import view of a fixture card mounted as `S:`, then the confirm step, the import itself (checking the files on disk), a re-run showing 0 new, then the library, the day view, the viewer, and the light theme. It checks layout too (no sideways-scrolling panes, the viewer bar not covered, no frontend errors) and saves screenshots of each step. `cargo xtask e2e` builds a synthetic fixture card (or uses a real card's folder), fetches the drivers and runs it.
 
 Test hooks (environment variables): `SIFTSHOT_CONFIG` (settings file), `SIFTSHOT_CARD_ROOTS` (only treat these roots as cards), `SIFTSHOT_DEFAULT_PHOTOS` / `SIFTSHOT_DEFAULT_VIDEOS` (first-run defaults).
 
@@ -100,11 +100,11 @@ They live in `%LOCALAPPDATA%\siftshot\components\`; uninstalling removes them. `
 Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click, per-user `Setup.exe` with a branded splash (no wizard, no admin), installed to `%LOCALAPPDATA%\SiftshotApp`. Once a release feed exists, the app checks it once a day, along with its components, offers what's newer, and applies small delta updates on restart. Policy: always the latest, no backwards compatibility, degrade gracefully ([ADR 0001](docs/adr/0001-always-latest-degrade-not-compat.md), [0002](docs/adr/0002-velopack-installer-and-self-update.md), [0003](docs/adr/0003-components-downloaded-at-latest.md)).
 
 ```sh
-scripts/package.sh            # → target/velopack/Releases/SiftshotApp-win-Setup.exe + update feed (from WSL/Linux)
+cargo xtask package           # → target/velopack/Releases/SiftshotApp-win-Setup.exe + update feed (DMG on macOS)
 SIFTSHOT_UPDATE_URL=<folder or URL> Siftshot.exe --update-now   # test an update without the UI
 ```
 
-Packaging needs the .NET SDK and `dotnet tool install -g vpk`. The splash is `app/installer/splash.html`, rendered by `app/installer/render-splash.sh`.
+Packaging needs the .NET SDK and `dotnet tool install -g vpk`. The artwork (`app/installer/*.html`) renders with `cargo xtask art`. All project tasks: `cargo xtask help`.
 
 ## Building the CLI
 

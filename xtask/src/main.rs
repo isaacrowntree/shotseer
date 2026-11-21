@@ -1,0 +1,429 @@
+//! siftshot's project tasks, the same on Windows, macOS, Linux and WSL: `cargo xtask <task>`.
+//!
+//! ```text
+//! check            fmt, clippy (library, CLI, app), svelte-check, tests: what CI runs
+//! ui               build the frontend (app/dist)
+//! app              build the desktop app for this OS (from WSL: for Windows)
+//! package [ver]    installers + update feed: Velopack on Windows (also from WSL), Velopack + DMG on macOS
+//! e2e [card]       drive the real Windows app (synthetic card, or a real card's folder) (Windows/WSL)
+//! art              render the installer splash and DMG background (headless Edge/Chrome)
+//! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
+//! ```
+//! Read CLAUDE.md for the machines and tools these expect.
+
+use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const WIN: &str = "x86_64-pc-windows-gnu";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let r = match args.first().map(String::as_str) {
+        Some("check") => check(),
+        Some("ui") => ui(),
+        Some("app") => app(),
+        Some("package") => package(args.get(1).cloned()),
+        Some("e2e") => e2e(args.get(1).map(PathBuf::from)),
+        Some("art") => art(),
+        Some("mac") => mac(&args[1..]),
+        _ => {
+            println!(
+                "{}",
+                include_str!("main.rs").lines().skip(3).take(7).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
+            );
+            Ok(())
+        }
+    };
+    if let Err(e) = r {
+        eprintln!("xtask: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+// ---------- helpers ----------
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+fn run(cmd: &mut Command) -> Result<()> {
+    let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    eprintln!("» {} {}", Path::new(cmd.get_program()).file_name().unwrap_or_default().to_string_lossy(), args.join(" "));
+    let s = cmd.status().with_context(|| format!("starting {:?}", cmd.get_program()))?;
+    if !s.success() {
+        bail!("{:?} failed ({s})", cmd.get_program());
+    }
+    Ok(())
+}
+
+fn output(cmd: &mut Command) -> Result<String> {
+    let o = cmd.output().with_context(|| format!("starting {:?}", cmd.get_program()))?;
+    if !o.status.success() {
+        bail!("{:?} failed: {}", cmd.get_program(), String::from_utf8_lossy(&o.stderr));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+fn cargo() -> Command {
+    let mut c = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    c.current_dir(root());
+    c
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default())
+}
+
+fn version() -> Result<String> {
+    let toml = std::fs::read_to_string(root().join("Cargo.toml"))?;
+    let ws = toml.split("[workspace.package]").nth(1).context("no [workspace.package] in Cargo.toml")?;
+    let v = ws.lines().find_map(|l| l.strip_prefix("version = ")).context("no workspace version")?;
+    Ok(v.trim_matches('"').to_string())
+}
+
+fn wsl() -> bool {
+    std::env::var_os("WSL_DISTRO_NAME").is_some()
+}
+
+/// A Linux path as Windows sees it (WSL), or unchanged.
+fn win_path(p: &Path) -> Result<String> {
+    if wsl() { output(Command::new("wslpath").arg("-w").arg(p)) } else { Ok(p.display().to_string()) }
+}
+
+/// %TEMP% of the Windows side, as a path this process can use.
+fn windows_temp() -> Result<PathBuf> {
+    if !wsl() {
+        return Ok(std::env::temp_dir());
+    }
+    let t = output(Command::new("cmd.exe").args(["/c", "echo %TEMP%"]))?;
+    Ok(PathBuf::from(output(Command::new("wslpath").arg("-u").arg(t.trim()))?))
+}
+
+fn which(exe: &str) -> Option<PathBuf> {
+    let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ""] } else { &[""] };
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .flat_map(|d| exts.iter().map(move |e| d.join(format!("{exe}{e}"))))
+        .find(|p| p.is_file())
+}
+
+fn vpk() -> Result<Command> {
+    let dotnet = std::env::var_os("DOTNET_ROOT").map(PathBuf::from).unwrap_or_else(|| home().join(".dotnet"));
+    let exe = which("vpk").unwrap_or_else(|| dotnet.join("tools").join(if cfg!(windows) { "vpk.exe" } else { "vpk" }));
+    if !exe.exists() {
+        bail!("vpk not found: install the .NET SDK, then `dotnet tool install -g vpk`");
+    }
+    let mut c = Command::new(exe);
+    c.env("DOTNET_ROOT", dotnet).current_dir(root());
+    Ok(c)
+}
+
+// ---------- tasks ----------
+
+/// The frontend → app/dist. pnpm when installed, else node + the local Vite (this WSL has no pnpm).
+fn ui() -> Result<()> {
+    let fe = root().join("app/frontend");
+    if let Some(pnpm) = which("pnpm") {
+        if !fe.join("node_modules").is_dir() {
+            run(Command::new(&pnpm).current_dir(&fe).args(["install", "--frozen-lockfile"]))?;
+        }
+        return run(Command::new(pnpm).current_dir(&fe).arg("build"));
+    }
+    match which("node") {
+        Some(node) if fe.join("node_modules").is_dir() => {
+            run(Command::new(node).current_dir(&fe).args(["node_modules/vite/bin/vite.js", "build"]))
+        }
+        _ if root().join("app/dist/index.html").is_file() => {
+            eprintln!("xtask: no node/pnpm here; using the existing app/dist (built elsewhere)");
+            Ok(())
+        }
+        _ => bail!("no node/pnpm to build the frontend, and no app/dist"),
+    }
+}
+
+fn check() -> Result<()> {
+    run(cargo().args(["fmt", "--all", "--check"]))?;
+    run(cargo().args(["clippy", "-q", "--all-targets", "--", "-D", "warnings"]))?;
+    run(cargo().args(["clippy", "-q", "-p", "xtask", "--", "-D", "warnings"]))?;
+    let fe = root().join("app/frontend");
+    if let Some(node) = which("node").filter(|_| fe.join("node_modules").is_dir()) {
+        run(Command::new(node).current_dir(&fe).args(["node_modules/svelte-check/bin/svelte-check", "--fail-on-warnings"]))?;
+    }
+    ui()?;
+    // The app needs a webview: check it for Windows from WSL, natively elsewhere.
+    let mut c = cargo();
+    c.args(["clippy", "-q", "-p", "siftshot-app"]);
+    if wsl() {
+        c.args(["--target", WIN]);
+    }
+    run(c.args(["--", "-D", "warnings"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0"))?;
+    run(cargo().args(["test", "-q"]))
+}
+
+fn app() -> Result<()> {
+    ui()?;
+    let mut c = cargo();
+    c.args(["build", "-q", "--release", "-p", "siftshot-app"]);
+    if wsl() {
+        c.args(["--target", WIN]);
+    }
+    run(c.env("MACOSX_DEPLOYMENT_TARGET", "14.0"))
+}
+
+fn package(ver: Option<String>) -> Result<()> {
+    let v = match ver {
+        Some(v) => v,
+        None => version()?,
+    };
+    if cfg!(target_os = "macos") { package_mac(&v) } else { package_windows(&v) }
+}
+
+/// Windows (natively or from WSL): Velopack Setup.exe + update feed in target/velopack/Releases.
+/// Install id SiftshotApp: "Siftshot" is the data folder's name on case-insensitive Windows (ADR 0002).
+fn package_windows(v: &str) -> Result<()> {
+    let cross = !cfg!(windows);
+    let rel = if cross { root().join("target").join(WIN).join("release") } else { root().join("target/release") };
+    ui()?;
+    let tgt: &[&str] = if cross { &["--target", WIN] } else { &[] };
+    run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]).args(tgt))?;
+    // Never leave siftshot.exe beside Siftshot.exe: Windows paths ignore case.
+    let pack = root().join("target/velopack/pack");
+    let _ = std::fs::remove_dir_all(&pack);
+    std::fs::create_dir_all(&pack)?;
+    std::fs::rename(rel.join("siftshot.exe"), pack.join("siftshot-cli.exe"))?;
+    run(cargo().args(["build", "-q", "--release", "-p", "siftshot-app"]).args(tgt))?;
+    for f in ["Siftshot.exe", "WebView2Loader.dll"] {
+        std::fs::copy(rel.join(f), pack.join(f)).with_context(|| f.to_string())?;
+    }
+    let out = root().join("target/velopack/Releases");
+    if std::fs::read_to_string(out.join("releases.win.json")).is_ok_and(|j| j.contains(&format!("\"Version\":\"{v}\""))) {
+        eprintln!("xtask: {v} already packed; clearing {}", out.display());
+        std::fs::remove_dir_all(&out)?;
+    }
+    let mut c = vpk()?;
+    if cross {
+        c.arg("[win]");
+    }
+    run(c
+        .args(["pack", "--packId", "SiftshotApp", "--packVersion", v, "--packTitle", "Siftshot", "--packAuthors", "siftshot contributors"])
+        .arg("--packDir")
+        .arg(&pack)
+        .args(["--mainExe", "Siftshot.exe", "--icon", "app/icons/icon.ico", "--splashImage", "app/installer/splash.png"])
+        .args([
+            "--splashProgressColor",
+            "#F0B23E",
+            "--runtime",
+            "win-x64",
+            "--framework",
+            "webview2",
+            "--outputDir",
+            "target/velopack/Releases",
+        ]))?;
+    println!("→ {}", root().join("target/velopack/Releases").display());
+    Ok(())
+}
+
+/// macOS: Siftshot.app (+ siftshot-cli inside) → Velopack feed → drag-to-Applications DMG.
+fn package_mac(v: &str) -> Result<()> {
+    let tools = format!("{0}/.local/bin:{0}/.cargo/bin:{0}/.dotnet/tools:{1}", home().display(), std::env::var("PATH").unwrap_or_default());
+    // SAFETY: single-threaded task runner, before spawning anything.
+    unsafe { std::env::set_var("PATH", &tools) };
+    unsafe { std::env::set_var("MACOSX_DEPLOYMENT_TARGET", "14.0") };
+    ui()?;
+    run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]))?;
+    run(cargo().current_dir(root().join("app")).args([
+        "tauri",
+        "build",
+        "--bundles",
+        "app",
+        "-c",
+        r#"{"build":{"beforeBuildCommand":""},"bundle":{"active":true}}"#,
+    ]))?;
+    let app = root().join("target/release/bundle/macos/Siftshot.app");
+    std::fs::copy(root().join("target/release/siftshot"), app.join("Contents/MacOS/siftshot-cli"))?;
+    run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app))?;
+    let out = root().join("target/velopack-mac");
+    // Velopack refuses a version already in the feed: rebuilding one starts the feed over.
+    if std::fs::read_to_string(out.join("releases.osx.json")).is_ok_and(|j| j.contains(&format!("\"Version\":\"{v}\""))) {
+        eprintln!("xtask: {v} already packed; clearing {}", out.display());
+        std::fs::remove_dir_all(&out)?;
+    }
+    std::fs::create_dir_all(&out)?;
+    let mut c = vpk()?;
+    c.args(["pack", "--packId", "SiftshotApp", "--packVersion", v, "--packTitle", "Siftshot", "--packAuthors", "siftshot contributors"])
+        .arg("--packDir")
+        .arg(&app)
+        .args(["--mainExe", "Siftshot", "--bundleId", "io.github.siftshot", "--noInst"])
+        .arg("--icon")
+        .arg(app.join("Contents/Resources/Siftshot.icns"))
+        .arg("--outputDir")
+        .arg(&out);
+    if which("zstd").is_none() {
+        c.args(["--delta", "None"]); // delta packages need zstd
+    }
+    run(&mut c)?;
+    // The DMG holds the Velopack-prepared app, re-sealed (Velopack adds its updater after signing).
+    let stage = out.join("stage");
+    let _ = std::fs::remove_dir_all(&stage);
+    run(Command::new("ditto").args(["-x", "-k"]).arg(out.join("SiftshotApp-osx-Portable.zip")).arg(&stage))?;
+    let staged = stage.join("Siftshot.app");
+    run(Command::new("xattr").arg("-cr").arg(&staged))?;
+    run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&staged))?;
+    run(Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(&staged))?;
+    let dmg = out.join(format!("Siftshot-{v}.dmg"));
+    let _ = std::fs::remove_file(&dmg);
+    run(Command::new("uvx")
+        .current_dir(root())
+        .args(["--quiet", "dmgbuild", "-s", "app/installer/dmg_settings.py", "-D"])
+        .arg(format!("app={}", staged.display()))
+        .args(["-D", "background=app/installer/dmg-background.png", "Siftshot"])
+        .arg(&dmg))?;
+    std::fs::remove_dir_all(&stage)?;
+    println!("→ {}", dmg.display());
+    Ok(())
+}
+
+/// The Windows UI test: fixture card, matching WebDriver, fresh app build, then the test.
+fn e2e(card: Option<PathBuf>) -> Result<()> {
+    if !(cfg!(windows) || wsl()) {
+        bail!("the UI test drives the Windows app: run it on Windows or WSL");
+    }
+    let w = windows_temp()?.join("siftshot-e2e");
+    std::fs::create_dir_all(w.join("drivers"))?;
+    let real_marker = w.join("real-card");
+    match card {
+        None => {
+            run(cargo().args(["run", "-q", "--release", "--example", "fixture_card", "--"]).arg(w.join("card")))?;
+            let _ = std::fs::remove_file(&real_marker);
+        }
+        Some(src) => {
+            real_card_fixture(&src, &w.join("card"))?;
+            std::fs::write(&real_marker, b"")?;
+        }
+    }
+    edge_driver(&w.join("drivers"))?;
+    if !w.join("drivers/tauri-driver.exe").is_file() {
+        run(cargo().args(["install", "-q", "tauri-driver", "--locked", "--target", WIN, "--root"]).arg(w.join("drivers/td")))?;
+        std::fs::copy(w.join("drivers/td/bin/tauri-driver.exe"), w.join("drivers/tauri-driver.exe"))?;
+    }
+    app()?;
+    let rel = if wsl() { root().join("target").join(WIN).join("release") } else { root().join("target/release") };
+    std::fs::copy(rel.join("Siftshot.exe"), w.join("Siftshot.exe"))?;
+    run(cargo().args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"]).env("SIFTSHOT_E2E", "1"))
+}
+
+/// 16 RAW+JPEG pairs spread across a real Sony card, plus three clip stubs (XML, thumbnail, first 2 MB).
+fn real_card_fixture(src: &Path, dst: &Path) -> Result<()> {
+    let _ = std::fs::remove_dir_all(dst);
+    let dcim = dst.join("DCIM/100MSDCF");
+    std::fs::create_dir_all(&dcim)?;
+    std::fs::create_dir_all(dst.join("M4ROOT/CLIP"))?;
+    std::fs::create_dir_all(dst.join("M4ROOT/THMBNL"))?;
+    let mut raws: Vec<PathBuf> = std::fs::read_dir(src.join("DCIM"))?
+        .flatten()
+        .flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("arw")))
+        .collect();
+    raws.sort();
+    let step = (raws.len() / 16).max(1);
+    for raw in raws.iter().step_by(step).take(16) {
+        for ext in ["ARW", "JPG"] {
+            let f = raw.with_extension(ext);
+            if f.is_file() {
+                std::fs::copy(&f, dcim.join(f.file_name().unwrap()))?;
+            }
+        }
+    }
+    let mut clips: Vec<PathBuf> = std::fs::read_dir(src.join("M4ROOT/CLIP"))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")))
+        .collect();
+    clips.sort();
+    for c in clips.iter().take(3) {
+        let stem = c.file_stem().unwrap().to_string_lossy().to_string();
+        std::fs::copy(src.join(format!("M4ROOT/CLIP/{stem}M01.XML")), dst.join(format!("M4ROOT/CLIP/{stem}M01.XML")))?;
+        std::fs::copy(src.join(format!("M4ROOT/THMBNL/{stem}T01.JPG")), dst.join(format!("M4ROOT/THMBNL/{stem}T01.JPG")))?;
+        let mut head = vec![0u8; 2_000_000];
+        let n = std::io::Read::read(&mut std::fs::File::open(c)?, &mut head)?;
+        std::fs::write(dst.join(format!("M4ROOT/CLIP/{stem}.MP4")), &head[..n])?;
+    }
+    Ok(())
+}
+
+/// msedgedriver must match the installed WebView2 runtime exactly.
+fn edge_driver(dir: &Path) -> Result<()> {
+    let key = r"HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+    let want = output(Command::new("powershell.exe").args(["-NoProfile", "-Command", &format!("(Get-ItemProperty '{key}').pv")]))?;
+    let exe = dir.join("msedgedriver.exe");
+    if output(Command::new(&exe).arg("--version")).is_ok_and(|v| v.contains(&want)) {
+        return Ok(());
+    }
+    let zip = dir.join("edgedriver.zip");
+    run(Command::new("curl")
+        .args(["-fsSL", "-o"])
+        .arg(&zip)
+        .arg(format!("https://msedgedriver.microsoft.com/{want}/edgedriver_win64.zip")))?;
+    let mut a = zip::ZipArchive::new(std::fs::File::open(&zip)?)?;
+    std::io::copy(&mut a.by_name("msedgedriver.exe")?, &mut std::fs::File::create(&exe)?)?;
+    Ok(())
+}
+
+/// Render app/installer/*.html with a headless Chromium (Edge on Windows/WSL, Chrome or Edge on macOS).
+fn art() -> Result<()> {
+    let browser = [
+        "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .find(|p| p.is_file())
+    .or_else(|| which("chromium").or_else(|| which("google-chrome")))
+    .context("no Edge/Chrome/Chromium for rendering")?;
+    // A Windows browser can only read Windows paths: work in the Windows temp folder.
+    let tmp = if browser.to_string_lossy().ends_with(".exe") { windows_temp()? } else { std::env::temp_dir() }.join("siftshot-art");
+    std::fs::create_dir_all(&tmp)?;
+    let inst = root().join("app/installer");
+    for (html, w, h, outs) in [
+        ("splash.html", 560, 340, vec![(1, "splash.png")]),
+        ("dmg-background.html", 640, 400, vec![(1, "dmg-background.png"), (2, "dmg-background@2x.png")]),
+    ] {
+        std::fs::copy(inst.join(html), tmp.join(html))?;
+        for (scale, out) in outs {
+            let shot = tmp.join(out);
+            let url = format!("file:///{}", win_path(&tmp.join(html))?.replace('\\', "/"));
+            let _ = Command::new(&browser)
+                .args(["--headless=new", "--disable-gpu", "--hide-scrollbars"])
+                .arg(format!("--force-device-scale-factor={scale}"))
+                .arg(format!("--window-size={w},{h}"))
+                .arg(format!("--screenshot={}", win_path(&shot)?))
+                .arg(url)
+                .output();
+            std::fs::copy(&shot, inst.join(out)).with_context(|| format!("rendering {out}"))?;
+            println!("→ app/installer/{out}");
+        }
+    }
+    Ok(())
+}
+
+/// Run a task on the Mac build host: push the source (and the built frontend), then `cargo xtask <task>` there.
+fn mac(task: &[String]) -> Result<()> {
+    let host = std::env::var("SIFTSHOT_MAC")
+        .ok()
+        .or_else(|| std::fs::read_to_string(home().join("mac")).ok().map(|s| s.trim().to_string()))
+        .context("set SIFTSHOT_MAC=user@host (or put it in ~/mac)")?;
+    ui()?; // the Mac has no node: send it the built frontend
+    run(Command::new("rsync")
+        .current_dir(root())
+        .args(["-az", "--delete", "--exclude", "target", "--exclude", "node_modules", "--exclude", ".git", "--exclude", "research"])
+        .arg("./")
+        .arg(format!("{host}:src/siftshot/")))?;
+    let cmd = format!(
+        "export PATH=$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.dotnet/tools:$PATH; cd ~/src/siftshot && cargo xtask {}",
+        task.join(" ")
+    );
+    run(Command::new("ssh").args(["-o", "BatchMode=yes", &host, &cmd]))
+}

@@ -1,0 +1,10 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition = "2024"
+publish = false
+description = "siftshot's project tasks: `cargo xtask help`"
+
+[dependencies]
+anyhow = "1.0.104"
+zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
