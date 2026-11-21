@@ -23,6 +23,13 @@ fn feed() -> String {
 /// Installed by the Siftshot installer (not a dev build run from target/).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn installed() -> bool {
+    // macOS: an app run from the DMG or from a quarantine copy (App Translocation) isn't installed.
+    #[cfg(target_os = "macos")]
+    if !std::env::current_exe()
+        .is_ok_and(|e| e.starts_with("/Applications") || e.starts_with(dirs::home_dir().unwrap_or_default().join("Applications")))
+    {
+        return false;
+    }
     manager().is_some()
 }
 

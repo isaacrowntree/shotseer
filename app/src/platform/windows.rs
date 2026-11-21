@@ -88,6 +88,7 @@ pub(crate) fn unregister_explorer_menu() {
         r"Software\Classes\Siftshot.Photo",
         r"Software\Classes\Applications\Siftshot.exe",
         r"Software\Siftshot",
+        r"Software\Classes\siftshot", // the siftshot:// link scheme
     ] {
         let _ = hkcu.delete_subkey_all(k);
     }
@@ -105,7 +106,13 @@ pub(crate) fn cli_on_path(add: bool) {
     };
     let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string())) else { return };
     let Ok(env) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags("Environment", KEY_READ | KEY_SET_VALUE) else { return };
-    let cur: String = env.get_value("Path").unwrap_or_default();
+    // Only "not there yet" means empty; any other read failure must never lead to a write
+    // (that would replace the user's whole PATH).
+    let cur: String = match env.get_value("Path") {
+        Ok(v) => v,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return,
+    };
     let mut parts: Vec<&str> = cur.split(';').filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case(&dir)).collect();
     if add {
         parts.push(&dir);
@@ -132,7 +139,13 @@ pub(crate) fn cli_on_path(add: bool) {
 /// Eject the volume at `root` (see eject.ps1).
 pub(crate) fn eject_volume(root: &Path) -> bool {
     use std::os::windows::process::CommandExt;
-    let letter = root.display().to_string().chars().next().unwrap_or('?');
+    // Only a plain drive root ("H:\\") is ever ejected; the letter goes into a script.
+    let s = root.display().to_string();
+    let mut c = s.chars();
+    let (Some(letter), Some(':')) = (c.next(), c.next()) else { return false };
+    if !letter.is_ascii_alphabetic() || c.any(|ch| ch != '\\' && ch != '/') {
+        return false;
+    }
     let script = include_str!("eject.ps1").replace("__LETTER__", &letter.to_string());
     std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])

@@ -55,8 +55,9 @@ pub(crate) async fn pick_folder(app: AppHandle, title: String, start: Option<Str
 }
 
 #[tauri::command]
-pub(crate) fn free_space(path: String) -> Option<u64> {
-    Path::new(&path).ancestors().find(|p| p.exists()).and_then(fs4_free)
+pub(crate) async fn free_space(path: String) -> Option<u64> {
+    // A sleeping or network drive can take seconds to answer: never on the UI thread.
+    tauri::async_runtime::spawn_blocking(move || Path::new(&path).ancestors().find(|p| p.exists()).and_then(fs4_free)).await.ok().flatten()
 }
 
 pub(crate) fn fs4_free(p: &Path) -> Option<u64> {
@@ -75,6 +76,6 @@ pub(crate) fn open_path(app: AppHandle, path: String) -> Res<()> {
 }
 
 #[tauri::command]
-pub(crate) fn exif(path: String) -> Option<siftshot::media::Meta> {
-    siftshot::media::read_meta(Path::new(&path))
+pub(crate) async fn exif(path: String) -> Option<siftshot::media::Meta> {
+    tauri::async_runtime::spawn_blocking(move || siftshot::media::read_meta(Path::new(&path))).await.ok().flatten()
 }
