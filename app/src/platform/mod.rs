@@ -26,15 +26,40 @@ pub(crate) fn leave_cards() {
     }
 }
 
+/// The card being ejected right now: thumbnails and the media server leave it alone meanwhile,
+/// so Siftshot itself never holds a file open on it.
+static EJECTING_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Is `p` on the card that's being ejected?
+pub(crate) fn being_ejected(p: &Path) -> bool {
+    EJECTING.load(Ordering::SeqCst)
+        && EJECTING_ROOT.lock().unwrap_or_else(|p| p.into_inner()).as_deref().is_some_and(|r| crate::paths::is_under(p, r))
+}
+
 /// Safely eject a card. Returns true once the volume is gone.
 ///
 /// Windows: card readers that report as removable get the shell's Eject verb; readers that
 /// report as fixed disks (e.g. ProGrade CFexpress/SD) have no Eject verb, so eject.ps1 asks Plug
 /// and Play to eject the reader's USB device instead, as "Safely Remove Hardware" does.
 pub(crate) fn eject(root: &Path) -> bool {
+    /// Clears the ejecting state however eject ends (even by a panic).
+    struct Ejecting;
+    impl Drop for Ejecting {
+        fn drop(&mut self) {
+            *EJECTING_ROOT.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            EJECTING.store(false, Ordering::SeqCst);
+        }
+    }
+    *EJECTING_ROOT.lock().unwrap_or_else(|p| p.into_inner()) = Some(root.to_path_buf());
     EJECTING.store(true, Ordering::SeqCst);
+    let _guard = Ejecting;
     leave_cards();
-    let ok = eject_volume(root);
-    EJECTING.store(false, Ordering::SeqCst);
-    ok
+    crate::media::stop_live_under(root);
+    // A thumbnail or storyboard that was mid-read when the eject began holds the card for a
+    // moment longer: one retry a second later.
+    eject_volume(root) || {
+        std::thread::sleep(Duration::from_secs(1));
+        crate::media::stop_live_under(root);
+        eject_volume(root)
+    }
 }

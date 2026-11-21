@@ -48,13 +48,15 @@ impl Pool {
 fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let uri = req.uri();
     let raw = uri.path().trim_start_matches('/');
-    let path = PathBuf::from(percent_decode_str(raw).decode_utf8_lossy().into_owned());
-    // Local files only: a \\server\share path would make Windows send credentials to that server.
     let origin = req.headers().get("Origin").and_then(|o| o.to_str().ok()).unwrap_or("");
     let cors = if APP_ORIGINS.contains(&origin) { origin } else { "null" }.to_string();
-    let s = path.to_string_lossy();
-    if s.starts_with("\\\\") || s.starts_with("//") || s.starts_with("\\\\?\\UNC") {
-        return Response::builder().status(403).body(vec![]).unwrap();
+    // Local files only: a \\server\share path would make Windows send credentials to that server.
+    let Some(path) = crate::paths::local_path(&percent_decode_str(raw).decode_utf8_lossy()) else {
+        return Response::builder().status(403).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap();
+    };
+    // Hands off a card while it's being ejected (an open file would make the eject fail).
+    if crate::platform::being_ejected(&path) {
+        return Response::builder().status(503).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap();
     }
     let w: u32 = uri
         .query()

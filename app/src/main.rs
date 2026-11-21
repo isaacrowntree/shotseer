@@ -8,6 +8,7 @@ mod import;
 mod library;
 mod media;
 mod open;
+mod paths;
 mod platform;
 mod prelude;
 mod settings;
@@ -73,10 +74,18 @@ fn main() {
     if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // A second launch (Explorer menu, link) hands its arguments to the running Siftshot.
-            match args.iter().skip(1).find_map(|a| resolve_open(a)) {
-                Some(p) => request_open(app, p),
-                None => show_main(app),
-            }
+            // siftshot:// links also reach the deep-link plugin's on_open_url (single-instance's
+            // deep-link feature), which handles them: skip them here so a link opens once.
+            let is_link = |a: &String| a.trim().trim_matches('"').get(..9).is_some_and(|s| s.eq_ignore_ascii_case("siftshot:"));
+            let had_link = args.iter().skip(1).any(is_link);
+            let args: Vec<String> = args.into_iter().skip(1).filter(|a| !is_link(a)).collect();
+            // Checking a path touches the disk (a sleeping drive takes seconds): off the main thread.
+            let app = app.clone();
+            std::thread::spawn(move || match args.iter().find_map(|a| resolve_open(a)) {
+                Some(p) => request_open(&app, p),
+                None if !had_link => show_main(&app),
+                None => {}
+            });
         }));
     }
     builder
@@ -87,7 +96,7 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .manage(AppState::default())
         .register_asynchronous_uri_scheme_protocol("thumb", move |_ctx, request, responder| pool.serve(request, responder))
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(serial_writes(tauri::generate_handler![
             app_info,
             components_check,
             media::video_source,
@@ -120,6 +129,7 @@ fn main() {
             run_merge,
             undo_merge,
             take_pending_open,
+            ack_open,
             cull_day,
             set_flag,
             ai_status,
@@ -130,7 +140,7 @@ fn main() {
             save_edit,
             auto_straighten,
             export_photos,
-        ])
+        ]))
         .setup(move |app| {
             media::start();
             update::spawn_checker(app.handle().clone());
@@ -164,7 +174,9 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             mac_menu(app)?;
-            let menu = tray_menu(app.handle(), &card::find_cards())?;
+            // No cards yet: looking would wait on every drive (a sleeping one takes seconds). The
+            // card watcher's first pass, a moment later, fills them in.
+            let menu = tray_menu(app.handle(), &[])?;
             // macOS: a monochrome "template" icon the menu bar tints for light/dark; elsewhere the app icon.
             #[cfg(target_os = "macos")]
             let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
@@ -190,17 +202,22 @@ fn main() {
             if start_hidden && let Some(w) = app.get_webview_window("main") {
                 let _ = w.hide();
             }
-            spawn_card_watcher(app.handle().clone());
+            spawn_card_watcher(app.handle().clone(), start_hidden);
             if let Some(lib) = Settings::load().photos.dest.filter(|d| d.is_dir()) {
                 thumbs::warm_library(lib);
             }
             spawn_indexer(app.handle().clone());
             // Opened with a file/folder/link on the command line?
-            if let Some(p) = std::env::args().skip(1).find_map(|a| resolve_open(&a)) {
-                *app.state::<AppState>().pending_open.lock().unwrap_or_else(|p| p.into_inner()) = Some(p.display().to_string());
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                }
+            // Checking the path touches the disk: off the main thread (request_open stores it for
+            // a UI that isn't listening yet).
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            if !args.is_empty() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    if let Some(p) = args.iter().find_map(|a| resolve_open(a)) {
+                        request_open(&handle, p);
+                    }
+                });
             }
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -240,9 +257,11 @@ fn main() {
                 show_main(_app);
             }
             // macOS delivers Finder "Open With" and double-clicks as Opened events, not arguments.
+            // Only file:// here: siftshot:// links arrive as Opened too, and the deep-link plugin
+            // already hands those to on_open_url.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &_event
-                && let Some(p) = urls.iter().find_map(|u| u.to_file_path().ok().or_else(|| resolve_open(u.as_str())))
+                && let Some(p) = urls.iter().filter(|u| u.scheme() == "file").find_map(|u| u.to_file_path().ok())
             {
                 request_open(_app, p);
             }

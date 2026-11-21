@@ -12,6 +12,11 @@ pub(crate) fn unregister_explorer_menu() {}
 /// Link /usr/local/bin/siftshot to the CLI inside the app bundle, as VS Code's "Install 'code'
 /// command" does. macOS asks for an administrator password (the folder belongs to the system).
 fn install_cli() -> Result<(), String> {
+    // A copy running from the DMG or from App Translocation's random folder would leave a link
+    // that breaks as soon as the DMG is ejected or the app moved.
+    if !crate::update::installed() {
+        return Err("Move Siftshot to Applications first, then open it from there.".into());
+    }
     let cli = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("siftshot-cli");
     if !cli.is_file() {
         return Err("siftshot-cli isn't in this copy of Siftshot".into());
