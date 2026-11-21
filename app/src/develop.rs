@@ -10,12 +10,13 @@ pub(crate) static DEV_CACHE: std::sync::Mutex<Option<(String, image::RgbImage)>>
 #[tauri::command]
 pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit, max: u32) -> Res<String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let local = local_path(&path).ok_or("Not a local file.")?;
         let src = {
             let mut c = DEV_CACHE.lock().unwrap_or_else(|p| p.into_inner());
             match c.as_ref() {
                 Some((p, img)) if *p == path => img.clone(),
                 _ => {
-                    let img = siftshot::preview::decode(Path::new(&path), max.clamp(400, 2400)).ok_or("Couldn't read this photo")?;
+                    let img = siftshot::preview::decode(&local, max.clamp(400, 2400)).ok_or("Couldn't read this photo")?;
                     *c = Some((path.clone(), img.clone()));
                     img
                 }
@@ -33,20 +34,24 @@ pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit,
 
 #[tauri::command]
 pub(crate) async fn get_edit(path: String) -> siftshot::develop::Edit {
-    tauri::async_runtime::spawn_blocking(move || siftshot::develop::edit_for(Path::new(&path))).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).map(|p| siftshot::develop::edit_for(&p)).unwrap_or_default())
+        .await
+        .unwrap_or_default()
 }
 
-// set_flag and save_edit stay synchronous on purpose: they're small writes whose order matters
-// (two quick edits must land in the order made).
-
+/// Runs on the writer thread, in the order edits were made (see `serial_writes`).
 #[tauri::command]
 pub(crate) fn save_edit(path: String, edit: siftshot::develop::Edit) -> Res<()> {
-    siftshot::develop::save_edit(Path::new(&path), &edit).map_err(err)
+    let p = local_path(&path).ok_or("Not a local file.")?;
+    siftshot::develop::save_edit(&p, &edit).map_err(err)
 }
 
 #[tauri::command]
 pub(crate) async fn auto_straighten(path: String) -> Option<f32> {
-    tauri::async_runtime::spawn_blocking(move || siftshot::develop::auto_straighten(Path::new(&path))).await.ok().flatten()
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::develop::auto_straighten(&p)))
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/.
@@ -56,7 +61,7 @@ pub(crate) async fn export_photos(app: AppHandle, paths: Vec<String>, quality: u
         let s = Settings::load();
         let mut out = vec![];
         for (i, p) in paths.iter().enumerate() {
-            let p = PathBuf::from(p);
+            let p = local_path(p).ok_or("Not a local file.")?;
             let root = siftshot::library::root_of(&p).ok_or("This photo isn't in a siftshot library")?;
             let exports_root = s.exports.clone().unwrap_or_else(|| root.parent().unwrap_or(&root).join("Exports"));
             let day = p.parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();

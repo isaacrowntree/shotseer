@@ -11,13 +11,29 @@
   </array>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.photography</string>
-  <!-- Finder's Open With: Siftshot opens photos, clips and folders (as an alternative, never the default). -->
+  <!-- Finder's Open With: Siftshot opens photos, clips and folders (as an alternative, never the default).
+       This is the only place document types are declared: Tauri merges this file last, so a
+       bundle.fileAssociations list in tauri.macos.conf.json would be overwritten by it.
+       Extensions as well as UTIs, for formats macOS has no UTI for on a given version (CR3, HIF). -->
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
       <key>CFBundleTypeName</key><string>Photo</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>arw</string>
+        <string>dng</string>
+        <string>cr3</string>
+        <string>nef</string>
+        <string>raf</string>
+        <string>hif</string>
+        <string>heic</string>
+        <string>heif</string>
+        <string>jpg</string>
+        <string>jpeg</string>
+      </array>
       <key>LSItemContentTypes</key>
       <array>
         <string>public.camera-raw-image</string>
@@ -32,6 +48,12 @@
       <key>CFBundleTypeName</key><string>Video</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>mp4</string>
+        <string>mov</string>
+        <string>mts</string>
+      </array>
       <key>LSItemContentTypes</key>
       <array>
         <string>public.mpeg-4</string>

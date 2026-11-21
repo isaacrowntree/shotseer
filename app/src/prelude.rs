@@ -19,6 +19,7 @@ pub(crate) use tauri_plugin_autostart::ManagerExt as _;
 pub(crate) use tauri_plugin_dialog::DialogExt;
 pub(crate) use tauri_plugin_opener::OpenerExt;
 
+pub(crate) use crate::paths::local_path;
 pub(crate) use crate::{AppState, Res, err, mdns_sd_handle, thumbs, update};
 pub(crate) use crate::{
     ai::*, cull::*, develop::*, import::*, library::*, open::*, platform::*, settings::*, sync::*, tidy::*, tray::*, updates::*,

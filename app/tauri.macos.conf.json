@@ -20,21 +20,6 @@
     ]
   },
   "bundle": {
-    "fileAssociations": [
-      {
-        "ext": [
-          "arw",
-          "dng",
-          "cr3",
-          "nef",
-          "raf",
-          "hif"
-        ],
-        "name": "Camera RAW",
-        "role": "Viewer",
-        "description": "Camera RAW photo"
-      }
-    ],
     "macOS": {
       "minimumSystemVersion": "14.0"
     }

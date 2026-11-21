@@ -13,19 +13,19 @@ pub(crate) fn resolve_open(arg: &str) -> Option<PathBuf> {
             .split_once('?')
             .and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("path=")))
             .unwrap_or_else(|| rest.strip_prefix("open/").unwrap_or(rest));
-        let p = PathBuf::from(percent_encoding::percent_decode_str(&raw.replace('+', " ")).decode_utf8_lossy().into_owned());
+        let s = percent_encoding::percent_decode_str(&raw.replace('+', " ")).decode_utf8_lossy().into_owned();
         // A web page can fire siftshot:// links: never let one point at a network share (touching
         // \\server\share makes Windows send the user's credentials to that server).
-        let s = p.to_string_lossy();
-        if s.starts_with("\\\\") || s.starts_with("//") || !p.is_absolute() {
-            return None;
-        }
+        let p = local_path(&s)?;
         return p.exists().then_some(p);
     }
     let p = PathBuf::from(arg);
     (!arg.starts_with('-') && p.exists()).then_some(p)
 }
 
+/// Hand a path to the UI: stored (for a UI that isn't listening yet, which collects it with
+/// `take_pending_open`) and announced with "open-path" (a listening UI answers with `ack_open`,
+/// so the stored copy is never opened a second time or replayed on reload).
 pub(crate) fn request_open(app: &AppHandle, p: PathBuf) {
     let s = p.display().to_string();
     *app.state::<AppState>().pending_open.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.clone());
@@ -36,4 +36,13 @@ pub(crate) fn request_open(app: &AppHandle, p: PathBuf) {
 #[tauri::command]
 pub(crate) fn take_pending_open(state: State<AppState>) -> Option<String> {
     state.pending_open.lock().unwrap_or_else(|p| p.into_inner()).take()
+}
+
+/// The UI opened `path` from an "open-path" event: it's no longer pending.
+#[tauri::command]
+pub(crate) fn ack_open(state: State<AppState>, path: String) {
+    let mut pending = state.pending_open.lock().unwrap_or_else(|p| p.into_inner());
+    if pending.as_deref() == Some(path.as_str()) {
+        *pending = None;
+    }
 }

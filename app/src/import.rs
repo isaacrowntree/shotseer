@@ -34,6 +34,40 @@ pub(crate) async fn preview_import(app: AppHandle, root: String, settings: Setti
     .map_err(err)?
 }
 
+/// A finished import that copied nothing, with one error.
+fn failed(root: &Path, e: String) -> DoneDto {
+    DoneDto {
+        root: root.display().to_string(),
+        copied: 0,
+        bytes: 0,
+        verified: 0,
+        backed_up: 0,
+        ejected: false,
+        eject_note: None,
+        cancelled: false,
+        errors: vec![(root.display().to_string(), e)],
+        folders: vec![],
+    }
+}
+
+/// Holds the import/merge slot for the import worker. However the worker ends, even by a panic
+/// in the middle of copying, the slot is released (or "already running" would stick until a
+/// restart); a panic also tells the UI the import ended, with an error.
+struct Slot {
+    app: AppHandle,
+    root: PathBuf,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *self.app.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        if std::thread::panicking() {
+            let e = "The import stopped unexpectedly. Files already copied are verified; run the import again to finish.";
+            let _ = self.app.emit("import-done", failed(&self.root, e.to_string()));
+        }
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // mirrors the frontend's startImport() call
 pub(crate) fn start_import(
@@ -55,13 +89,12 @@ pub(crate) fn start_import(
         }
         *slot = Some(progress.clone());
     }
+    let root = PathBuf::from(root);
+    let slot = Slot { app: app.clone(), root: root.clone() };
     if remember && let Err(e) = settings.save() {
-        *state.progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        drop(slot);
         return Err(err(e));
     }
-    let root = PathBuf::from(root);
-    let items = scan_roots(&state, &root, false);
-    let first = roots_of(&root).into_iter().next().unwrap_or(root.clone());
     let mut opts = PlanOptions::from_settings(&settings);
     opts.mode = Mode::Copy;
     opts.only_groups = selection.map(|v| v.into_iter().collect());
@@ -70,30 +103,21 @@ pub(crate) fn start_import(
     let eject_after = settings.eject;
     let app2 = app.clone();
     std::thread::spawn(move || {
-        let result = plan::build_from_items(&first, items, &opts);
-        let plan = match result {
+        let slot = slot; // released when this thread ends, however it ends
+        // Always a fresh scan, on this thread: the card in this slot may have been swapped since
+        // the preview (same drive letter, different card), and a scan is cheap next to the copy.
+        let items = scan_roots(&app2.state::<AppState>(), &root, true);
+        let first = roots_of(&root).into_iter().next().unwrap_or(root.clone());
+        let plan = match plan::build_from_items(&first, items, &opts) {
             Ok(p) => p,
             Err(e) => {
-                *app2.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
-                let _ = app2.emit(
-                    "import-done",
-                    DoneDto {
-                        root: root.display().to_string(),
-                        copied: 0,
-                        bytes: 0,
-                        verified: 0,
-                        backed_up: 0,
-                        ejected: false,
-                        eject_note: None,
-                        cancelled: false,
-                        errors: vec![(root.display().to_string(), err(e))],
-                        folders: vec![],
-                    },
-                );
+                drop(slot);
+                let _ = app2.emit("import-done", failed(&root, err(e)));
                 return;
             }
         };
         let mut folders: Vec<String> = plan.copies.iter().filter_map(|c| c.target.parent().map(|p| p.display().to_string())).collect();
+        folders.sort();
         folders.dedup();
         // Progress ticker.
         let ticker = {
@@ -126,7 +150,7 @@ pub(crate) fn start_import(
         // Try every card, even after one fails (each needs its own attempt).
         let ejected = try_eject && roots_of(&root).iter().map(|r| eject(r)).collect::<Vec<bool>>().into_iter().all(|ok| ok);
         // The slot stays claimed until the eject is over, so nothing starts on a card being ejected.
-        *app2.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        drop(slot);
         let eject_note = (try_eject && !ejected).then(|| {
             format!(
                 "{} wouldn't eject a card because another program still has it open. \

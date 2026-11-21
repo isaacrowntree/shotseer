@@ -16,19 +16,26 @@ pub(crate) fn defaults() -> Settings {
 }
 
 #[tauri::command]
-pub(crate) fn app_info(app: AppHandle, state: State<AppState>) -> AppInfo {
-    let first_run = !Settings::path().exists();
-    AppInfo {
-        settings: if first_run { defaults() } else { Settings::load() },
-        first_run,
-        defaults: defaults(),
-        cards: state.cards.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|c| card_info(c)).collect(),
-        importing: state.progress.lock().unwrap_or_else(|p| p.into_inner()).is_some(),
-        autostart: app.autolaunch().is_enabled().unwrap_or(false),
-        settings_path: Settings::path().display().to_string(),
-        version: env!("CARGO_PKG_VERSION").into(),
-        needs_components: siftshot::video::ffmpeg().is_none() || !siftshot::ml::available(),
-    }
+pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
+    // Reads settings, looks at the cards and for ffmpeg: disk work, never on the main thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let first_run = !Settings::path().exists();
+        let cards: Vec<PathBuf> = state.cards.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        AppInfo {
+            settings: if first_run { defaults() } else { Settings::load() },
+            first_run,
+            defaults: defaults(),
+            cards: cards.iter().map(|c| card_info(c)).collect(),
+            importing: state.progress.lock().unwrap_or_else(|p| p.into_inner()).is_some(),
+            autostart: app.autolaunch().is_enabled().unwrap_or(false),
+            settings_path: Settings::path().display().to_string(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            needs_components: siftshot::video::ffmpeg().is_none() || !siftshot::ml::available(),
+        }
+    })
+    .await
+    .map_err(err)
 }
 
 #[tauri::command]
@@ -65,17 +72,34 @@ pub(crate) fn fs4_free(p: &Path) -> Option<u64> {
     siftshot::plan::free_space(p)
 }
 
+/// Show a local file or folder in Explorer / Finder.
 #[tauri::command]
-pub(crate) fn reveal(app: AppHandle, path: String) -> Res<()> {
-    app.opener().reveal_item_in_dir(&path).map_err(err)
+pub(crate) async fn reveal(app: AppHandle, path: String) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = local_path(&path).filter(|p| p.exists()).ok_or("Not a local file or folder.")?;
+        app.opener().reveal_item_in_dir(&p).map_err(err)
+    })
+    .await
+    .map_err(err)?
 }
 
+/// Open a local folder, photo or clip with its default app. Nothing else: the webview must never
+/// be able to run a program (`open_path("…/x.exe")`) or open a document of some other kind.
 #[tauri::command]
-pub(crate) fn open_path(app: AppHandle, path: String) -> Res<()> {
-    app.opener().open_path(path, None::<&str>).map_err(err)
+pub(crate) async fn open_path(app: AppHandle, path: String) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = local_path(&path).ok_or("Not a local file or folder.")?;
+        let media = matches!(siftshot::media::classify(&p), Some(Kind::Raw | Kind::Jpeg | Kind::Video | Kind::Rendered)) && p.is_file();
+        if !(p.is_dir() || media) {
+            return Err("Siftshot only opens folders, photos and clips.".to_string());
+        }
+        app.opener().open_path(p.display().to_string(), None::<&str>).map_err(err)
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
 pub(crate) async fn exif(path: String) -> Option<siftshot::media::Meta> {
-    tauri::async_runtime::spawn_blocking(move || siftshot::media::read_meta(Path::new(&path))).await.ok().flatten()
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::media::read_meta(&p))).await.ok().flatten()
 }

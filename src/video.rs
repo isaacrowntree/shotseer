@@ -61,7 +61,18 @@ pub fn frame(path: &Path, max: u32) -> Option<RgbImage> {
 
 /// Run a tool, returning its stdout if it succeeds within `limit` (a damaged file or a stuck
 /// network drive must not hang a thumbnail worker forever); otherwise it's killed.
-pub fn run_for(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> {
+pub fn run_for(cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> {
+    let (ok, buf) = run_limited(cmd, limit)?;
+    (ok && !buf.is_empty()).then_some(buf)
+}
+
+/// Run a tool that writes a file rather than stdout: did it succeed within `limit`? (Killed if not.)
+pub fn run_ok_for(cmd: Command, limit: std::time::Duration) -> bool {
+    run_limited(cmd, limit).is_some_and(|(ok, _)| ok)
+}
+
+/// (succeeded in time, stdout).
+fn run_limited(mut cmd: Command, limit: std::time::Duration) -> Option<(bool, Vec<u8>)> {
     use std::io::Read;
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
@@ -83,7 +94,7 @@ pub fn run_for(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> 
         }
     };
     let buf = reader.join().ok()?;
-    (ok && !buf.is_empty()).then_some(buf)
+    Some((ok, buf))
 }
 
 // ---------- playback: probing, scrub storyboards, a live preview stream ----------
@@ -99,8 +110,13 @@ pub fn ffprobe() -> Option<PathBuf> {
 #[ts(export)]
 pub struct VideoInfo {
     pub duration: f64,
+    // As displayed: a clip recorded rotated by ±90° (phones held upright) has its sides swapped.
     pub width: u32,
     pub height: u32,
+    /// Recorded rotated by ±90° (ffmpeg turns it upright when decoding in software).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub rotated: bool,
     pub fps: f64,
     /// e.g. "hevc", "h264"
     pub codec: String,
@@ -141,10 +157,14 @@ pub fn probe(path: &Path) -> anyhow::Result<VideoInfo> {
     };
     let has_audio = streams.iter().any(|s| s["codec_type"] == "audio");
     let audio = if has_audio { ", mp4a.40.2" } else { "" };
+    let rotated = is_rotated_quarter(v);
+    let (w, h) = (v["width"].as_u64().unwrap_or(0) as u32, v["height"].as_u64().unwrap_or(0) as u32);
+    let (width, height) = if rotated { (h, w) } else { (w, h) };
     Ok(VideoInfo {
         duration: num(&j["format"]["duration"]).or_else(|| num(&v["duration"])).unwrap_or(0.0),
-        width: v["width"].as_u64().unwrap_or(0) as u32,
-        height: v["height"].as_u64().unwrap_or(0) as u32,
+        width,
+        height,
+        rotated,
         fps,
         needs_preview: mime.is_none(),
         mime: mime.map(|m| format!("video/mp4; codecs=\"{m}{audio}\"")),
@@ -152,6 +172,31 @@ pub fn probe(path: &Path) -> anyhow::Result<VideoInfo> {
         pix_fmt,
         has_audio,
     })
+}
+
+/// Does ffprobe's video stream say it's displayed turned by ±90° (display matrix side data, or
+/// the older `rotate` tag)?
+fn is_rotated_quarter(v: &serde_json::Value) -> bool {
+    let side = v["side_data_list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|s| s["rotation"].as_f64().or_else(|| s["rotation"].as_str().and_then(|r| r.parse().ok())));
+    let tag = v["tags"]["rotate"].as_str().and_then(|r| r.parse::<f64>().ok());
+    side.or(tag).is_some_and(|deg| (deg.round() as i64).rem_euclid(180) == 90)
+}
+
+/// The preview stream's frame size: 1280 px on the long edge, the clip's displayed aspect, even sides.
+fn preview_size(info: &VideoInfo) -> (u32, u32) {
+    let even = |x: f64| ((x / 2.0).round() as u32 * 2).max(2);
+    let (w, h) = (info.width as f64, info.height as f64);
+    if w <= 0.0 || h <= 0.0 {
+        (1280, 720)
+    } else if w >= h {
+        (1280, even(1280.0 * h / w))
+    } else {
+        (even(1280.0 * w / h), 1280)
+    }
 }
 
 /// Scrub thumbnails: one sprite of up to 100 frames (10 × 10) spread over the clip.
@@ -176,7 +221,7 @@ pub fn storyboard(path: &Path, info: &VideoInfo, cache: &Path) -> anyhow::Result
     let ff = ffmpeg().ok_or_else(|| anyhow::anyhow!("ffmpeg isn't installed"))?;
     let md = std::fs::metadata(path)?;
     let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-    let key = blake3::hash(format!("sb1|{}|{}|{mtime}", path.display(), md.len()).as_bytes()).to_hex();
+    let key = blake3::hash(format!("sb2|{}|{}|{mtime}", path.display(), md.len()).as_bytes()).to_hex();
     std::fs::create_dir_all(cache)?;
     let image = cache.join(format!("{}.jpg", &key[..32]));
     let (tile_w, cols) = (160u32, 10u32);
@@ -196,15 +241,11 @@ pub fn storyboard(path: &Path, info: &VideoInfo, cache: &Path) -> anyhow::Result
     if info.duration > 120.0 {
         cmd.args(["-skip_frame", "nokey"]);
     }
-    let ok = cmd
-        .arg("-i")
-        .arg(path)
-        .args(["-map", "0:v:0", "-an", "-vf", &vf, "-frames:v", "1", "-q:v", "5", "-y"])
-        .arg(&tmp)
-        .stdin(Stdio::null())
-        .status()?
-        .success();
+    cmd.arg("-i").arg(path).args(["-map", "0:v:0", "-an", "-vf", &vf, "-frames:v", "1", "-q:v", "5", "-y"]).arg(&tmp);
+    // Bounded: a damaged clip or a stalled drive must not hold a media server thread forever.
+    let ok = run_ok_for(cmd, std::time::Duration::from_secs(180));
     if !ok || !tmp.is_file() {
+        let _ = std::fs::remove_file(&tmp);
         anyhow::bail!("couldn't make the storyboard for {}", path.display());
     }
     std::fs::rename(&tmp, &image)?;
@@ -213,7 +254,7 @@ pub fn storyboard(path: &Path, info: &VideoInfo, cache: &Path) -> anyhow::Result
 
 /// The ways siftshot can turn a clip into a browser-playable stream, fastest first.
 /// Each is tried until one produces output (and remembered for this run).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pipeline {
     /// Intel Quick Sync: decode (incl. Sony 10-bit 4:2:2 HEVC), scale and encode on the iGPU.
     Qsv,
@@ -258,6 +299,11 @@ pub fn pipelines() -> Vec<Pipeline> {
 /// stdout, with timestamps that continue from `start`, ready for Media Source Extensions.
 pub fn live_command(path: &Path, start: f64, info: &VideoInfo, p: Pipeline) -> Option<Command> {
     let ff = ffmpeg()?;
+    // Quick Sync frames stay on the GPU, where ffmpeg's automatic rotation can't turn them: a
+    // rotated clip (a phone held upright) goes through a pipeline that decodes in software.
+    if p == Pipeline::Qsv && info.rotated {
+        return None;
+    }
     let mut c = command(ff);
     c.args(["-nostdin", "-v", "error"]);
     let s = format!("{start:.3}");
@@ -270,10 +316,12 @@ pub fn live_command(path: &Path, start: f64, info: &VideoInfo, p: Pipeline) -> O
     if info.has_audio {
         c.args(["-map", "0:a:0", "-c:a", "aac", "-b:a", "160k", "-ac", "2"]);
     }
-    let even = |w: u32| if info.width >= info.height { (1280, -2) } else { (-2, w as i32) };
-    let (w, h) = even(1280);
+    // Explicit even sides in the clip's displayed aspect (portrait, 4:3, 17:9 keep their shape).
+    let (w, h) = preview_size(info);
     match p {
-        Pipeline::Qsv => c.args(["-vf", "vpp_qsv=w=1280:h=720:framerate=25:format=nv12", "-c:v", "h264_qsv", "-b:v", "6M", "-g", "25"]),
+        Pipeline::Qsv => {
+            c.args(["-vf", &format!("vpp_qsv=w={w}:h={h}:framerate=25:format=nv12"), "-c:v", "h264_qsv", "-b:v", "6M", "-g", "25"])
+        }
         Pipeline::VideoToolbox => {
             c.args(["-vf", &format!("fps=25,scale={w}:{h}"), "-c:v", "h264_videotoolbox", "-b:v", "6M", "-g", "25", "-realtime", "1"])
         }
@@ -298,4 +346,42 @@ pub fn live_command(path: &Path, start: f64, info: &VideoInfo, p: Pipeline) -> O
     c.args(["-output_ts_offset", &s, "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]);
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     Some(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(width: u32, height: u32) -> VideoInfo {
+        VideoInfo {
+            duration: 1.0,
+            width,
+            height,
+            rotated: false,
+            fps: 25.0,
+            codec: "hevc".into(),
+            pix_fmt: "yuv422p10le".into(),
+            has_audio: false,
+            mime: None,
+            needs_preview: true,
+        }
+    }
+
+    #[test]
+    fn preview_keeps_the_shape() {
+        assert_eq!(preview_size(&info(3840, 2160)), (1280, 720));
+        assert_eq!(preview_size(&info(2160, 3840)), (720, 1280));
+        assert_eq!(preview_size(&info(4096, 2160)), (1280, 676)); // 17:9
+        assert_eq!(preview_size(&info(1440, 1080)), (1280, 960)); // 4:3
+        assert_eq!(preview_size(&info(0, 0)), (1280, 720));
+    }
+
+    #[test]
+    fn rotation() {
+        let side = serde_json::json!({"side_data_list": [{"side_data_type": "Display Matrix", "rotation": -90}]});
+        assert!(is_rotated_quarter(&side));
+        assert!(is_rotated_quarter(&serde_json::json!({"tags": {"rotate": "270"}})));
+        assert!(!is_rotated_quarter(&serde_json::json!({"tags": {"rotate": "180"}})));
+        assert!(!is_rotated_quarter(&serde_json::json!({})));
+    }
 }

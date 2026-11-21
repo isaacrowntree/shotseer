@@ -40,12 +40,7 @@ pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Men
 pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
-        "quit" => {
-            if let Some(p) = app.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
-                p.cancel.store(true, Ordering::Relaxed);
-            }
-            app.exit(0)
-        }
+        "quit" => quit_after_import(app),
         "tray-sync" | "tray-updates" | "tray-settings" => {
             show_main(app);
             let _ = app.emit("menu", id.trim_start_matches("tray-").to_string());
@@ -58,10 +53,37 @@ pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
     }
 }
 
-pub(crate) fn spawn_card_watcher(app: AppHandle) {
+/// Quit, but not in the middle of a copy: cancel a running import or merge and give it up to
+/// ten seconds (off the main thread) to stop cleanly, so no half-written file is left behind.
+pub(crate) fn quit_after_import(app: &AppHandle) {
+    let running = app
+        .state::<AppState>()
+        .progress
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .map(|p| p.cancel.store(true, Ordering::Relaxed))
+        .is_some();
+    if !running {
+        return app.exit(0);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let t = std::time::Instant::now();
+        while t.elapsed() < Duration::from_secs(10) && app.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        app.exit(0);
+    });
+}
+
+pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
     std::thread::spawn(move || {
         let mut stamp = ledger_stamp();
         let mut tick = 0u32;
+        // Cards already in when Siftshot starts hidden (at login) are offered, but don't pop the window up.
+        let mut quiet = start_hidden;
         loop {
             tick += 1;
             if tick.is_multiple_of(15) {
@@ -94,9 +116,12 @@ pub(crate) fn spawn_card_watcher(app: AppHandle) {
                 }
             }
             for c in added {
-                show_main(&app);
+                if !quiet {
+                    show_main(&app);
+                }
                 let _ = app.emit("card-inserted", card_info(&c));
             }
+            quiet = false;
             std::thread::sleep(Duration::from_secs(2));
         }
     });
