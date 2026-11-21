@@ -170,8 +170,11 @@ struct HsvTable {
 
 impl HsvTable {
     fn new(dims: &[f64], data: Vec<f64>, encoding: Option<f64>) -> Option<HsvTable> {
-        let (hues, sats, vals) = (*dims.first()? as usize, *dims.get(1)? as usize, (*dims.get(2).unwrap_or(&1.0) as usize).max(1));
-        if hues == 0 || sats < 2 || data.len() < hues * sats * vals * 3 {
+        // Real profiles are at most 90×30×… ; a damaged file can claim anything (NaN, 2^63).
+        let dim = |v: f64, max: usize| (v.is_finite() && v >= 0.0 && v <= max as f64).then_some(v as usize);
+        let (hues, sats, vals) = (dim(*dims.first()?, 360)?, dim(*dims.get(1)?, 64)?, dim(*dims.get(2).unwrap_or(&1.0), 64)?.max(1));
+        let n = hues.checked_mul(sats)?.checked_mul(vals)?.checked_mul(3)?;
+        if hues == 0 || sats < 2 || data.len() != n {
             return None;
         }
         Some(HsvTable { hues, sats, vals, data: data.iter().map(|&v| v as f32).collect(), srgb_vals: encoding == Some(1.0) })
@@ -315,20 +318,32 @@ fn read_cfa<R: Read + Seek>(t: &Tiff, r: &mut R, sub: &[Entry]) -> Option<Raw> {
     }
     let black_v = get(0xC61A).map(|e| reals(t, r, e)).unwrap_or_default();
     let white = get(0xC61D).map(|e| reals(t, r, e)).and_then(|v| v.first().copied()).unwrap_or(65535.0);
+    // Sizes from tags: whole pixels inside the image, or the file is refused (a damaged header can
+    // claim 1e30 or NaN; `as usize` would saturate and the sums below overflow).
+    let px = |v: f64, max: usize| (v.is_finite() && v >= 0.0 && v <= max as f64).then_some(v as usize);
     let area = get(0xC68D).map(|e| reals(t, r, e)).unwrap_or_default(); // top, left, bottom, right
-    let (at, al) = if area.len() == 4 { (area[0] as usize, area[1] as usize) } else { (0, 0) };
+    let (at, al, ab, ar) = if area.len() == 4 {
+        (px(area[0], height)?, px(area[1], width)?, px(area[2], height)?, px(area[3], width)?)
+    } else {
+        (0, 0, height, width)
+    };
     let co = get(0xC61F).map(|e| reals(t, r, e)).unwrap_or_default();
     let cs = get(0xC620).map(|e| reals(t, r, e)).unwrap_or_default();
-    let (cx, cy) = if co.len() == 2 { (co[0] as usize, co[1] as usize) } else { (0, 0) };
-    let aw = if area.len() == 4 { (area[3] as usize).checked_sub(al)? } else { width };
-    let ah = if area.len() == 4 { (area[2] as usize).checked_sub(at)? } else { height };
-    let (cw, ch) = if cs.len() == 2 { (cs[0] as usize, cs[1] as usize) } else { (aw.checked_sub(cx)?, ah.checked_sub(cy)?) };
+    let (cx, cy) = if co.len() == 2 { (px(co[0], width)?, px(co[1], height)?) } else { (0, 0) };
+    let aw = ar.checked_sub(al)?;
+    let ah = ab.checked_sub(at)?;
+    let (cw, ch) = if cs.len() == 2 { (px(cs[0], width)?, px(cs[1], height)?) } else { (aw.checked_sub(cx)?, ah.checked_sub(cy)?) };
     if cw == 0 || ch == 0 {
         return None;
     }
 
-    // Read every tile's bytes, then decode tiles in parallel.
     // One read for the whole span of tiles (they're stored together), then slice.
+    let across = width.div_ceil(tw);
+    let down = height.div_ceil(th);
+    // Exactly one tile per slot: more (or repeated offsets) would be decoded for nothing.
+    if offs.is_empty() || offs.len() != lens.len() || offs.len() > across.checked_mul(down)? {
+        return None;
+    }
     let lo = offs.iter().copied().fold(f64::MAX, f64::min) as u64;
     let hi = offs.iter().zip(&lens).map(|(o, l)| (o + l) as u64).max()?;
     if hi <= lo || hi - lo > 1 << 30 {
@@ -342,28 +357,32 @@ fn read_cfa<R: Read + Seek>(t: &Tiff, r: &mut R, sub: &[Entry]) -> Option<Raw> {
         .zip(&lens)
         .map(|(&o, &l)| span.get((o as u64 - lo) as usize..(o as u64 - lo + l as u64) as usize))
         .collect::<Option<_>>()?;
-    let across = width.div_ceil(tw);
-    let tiles: Vec<Option<crate::ljpeg::Decoded>> = blobs.par_iter().map(|b| crate::ljpeg::decode_limited(b, tw * th * 2)).collect();
-    drop(span);
-    let mut full = vec![0u16; width * height];
-    for (k, tile) in tiles.into_iter().enumerate() {
-        let tile = tile?;
-        let samples = tile.width * tile.components;
-        if samples < tw.min(width) || tile.height == 0 {
-            return None; // a tile smaller than its slot
-        }
-        let (tx, ty) = ((k % across) * tw, (k / across) * th);
-        for y in 0..tile.height.min(th) {
-            let yy = ty + y;
-            if yy >= height {
-                break;
+    // Each tile holds at most tw×th samples per sample-per-pixel.
+    let spp = get(0x0115).map(|e| t.int(e) as usize).unwrap_or(1).clamp(1, 4);
+    let max_tile = tw.checked_mul(th)?.checked_mul(spp)?;
+    let mut full = vec![0u16; width.checked_mul(height)?];
+    // Decode a band of tiles at a time (in parallel across bands) and copy each tile into the frame
+    // as soon as it's decoded, so memory stays at the frame plus one tile per thread.
+    full.par_chunks_mut(width * th).enumerate().try_for_each(|(band, rows)| -> Option<()> {
+        let ty = band * th;
+        for col in 0..across {
+            let Some(blob) = blobs.get(band * across + col) else { break };
+            let tile = crate::ljpeg::decode_limited(blob, max_tile)?;
+            let samples = tile.width * tile.components;
+            if samples < tw.min(width) || tile.height == 0 {
+                return None; // a tile smaller than its slot
             }
+            let tx = col * tw;
             let n = samples.min(tw).min(width.saturating_sub(tx));
-            full[yy * width + tx..yy * width + tx + n].copy_from_slice(&tile.data[y * samples..y * samples + n]);
+            for y in 0..tile.height.min(th).min(height - ty) {
+                rows[y * width + tx..y * width + tx + n].copy_from_slice(tile.data.get(y * samples..y * samples + n)?);
+            }
         }
-    }
+        Some(())
+    })?;
+    drop(span);
     // Black level per CFA position (BlackLevelRepeatDim is 1x1 or 2x2 in practice).
-    let (ox, oy) = (al + cx, at + cy);
+    let (ox, oy) = (al.checked_add(cx)?, at.checked_add(cy)?);
     let black_at = |x: usize, y: usize| -> f32 {
         let (sx, sy) = (ox + x - al, oy + y - at);
         match black_v.len() {
@@ -374,7 +393,7 @@ fn read_cfa<R: Read + Seek>(t: &Tiff, r: &mut R, sub: &[Entry]) -> Option<Raw> {
     };
     let black = [[black_at(0, 0), black_at(1, 0)], [black_at(0, 1), black_at(1, 1)]];
     let scale = black.map(|r| r.map(|b| 1.0 / (white as f32 - b).max(1.0)));
-    if ox + cw > width || oy + ch > height {
+    if ox.checked_add(cw)? > width || oy.checked_add(ch)? > height {
         return None;
     }
     let p = |x: usize, y: usize| pat[((y + oy - at) & 1) * 2 + ((x + ox - al) & 1)] as u8;
@@ -428,6 +447,7 @@ impl Raw {
 
 /// Develop a DNG to sRGB, at most `max` px on the long edge (not yet oriented).
 pub fn develop(path: &Path, max: u32) -> Option<RgbImage> {
+    let max = max.max(1);
     let (mut f, t) = open_tiff(path)?;
     let e0 = t.ifd(&mut f, t.ifd0);
     let sub_offs = e0.iter().find(|e| e.tag == 0x014A).map(|e| t.ints(&mut f, e)).unwrap_or_default();
@@ -526,12 +546,15 @@ pub fn develop(path: &Path, max: u32) -> Option<RgbImage> {
     let look = HsvTable::new(&ifd.get(0xC725), ifd.get(0xC726), ifd.one(0xC7A4));
     let exposure = ifd.one(0xC62A).unwrap_or(0.0) + if look.is_some() { ifd.one(0xC7A5).unwrap_or(0.0) } else { 0.0 };
     let gain = 2f32.powf(exposure as f32);
-    let curve = ifd.get(0xC6FC); // ProfileToneCurve: x0, y0, x1, y1, …
+    // ProfileToneCurve: x0, y0, x1, y1, … (real ones have a few hundred points; a damaged file
+    // can claim a million, so more than 4096 is refused and the curve treated as absent).
+    let curve = ifd.get(0xC6FC);
+    let curve = if curve.len() / 2 > 4096 || curve.iter().any(|v| !v.is_finite()) { vec![] } else { curve };
+    let pts: Vec<(f32, f32)> = curve.as_chunks::<2>().0.iter().map(|c| (c[0] as f32, c[1] as f32)).collect();
     let tone_lut: Vec<f32> = (0..=4096)
         .map(|i| {
             let x = i as f32 / 4096.0;
-            if curve.len() >= 4 {
-                let pts: Vec<(f32, f32)> = curve.as_chunks::<2>().0.iter().map(|c| (c[0] as f32, c[1] as f32)).collect();
+            if pts.len() >= 2 {
                 let k = pts.partition_point(|p| p.0 < x).clamp(1, pts.len() - 1);
                 let (a, b) = (pts[k - 1], pts[k]);
                 a.1 + (b.1 - a.1) * ((x - a.0) / (b.0 - a.0).max(1e-6)).clamp(0.0, 1.0)
@@ -559,8 +582,8 @@ pub fn develop(path: &Path, max: u32) -> Option<RgbImage> {
     let block = if (max as usize) * 2 > long + 2 {
         1
     } else {
-        let mut b = 2;
-        while long / (b * 2) >= max as usize {
+        let mut b = 2usize;
+        while b < 1 << 16 && long / (b * 2) >= max as usize {
             b *= 2;
         }
         b

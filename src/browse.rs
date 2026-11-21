@@ -131,11 +131,12 @@ pub fn kind_str(k: Kind) -> &'static str {
     }
 }
 
-/// Fold files into shots (RAW + JPEG twins, clip + XML).
+/// Fold files into shots (RAW + JPEG twins, clip + XML). Photos and clips never share a shot: a
+/// Live Photo's HEIC and MOV are two, each going to its own library.
 pub fn shots_from(items: &[Item]) -> Vec<(String, Vec<&Item>)> {
     let mut groups: BTreeMap<String, Vec<&Item>> = BTreeMap::new();
     for i in items {
-        groups.entry(i.group.clone()).or_default().push(i);
+        groups.entry(i.shot_id()).or_default().push(i);
     }
     let mut v: Vec<_> = groups.into_iter().collect();
     v.sort_by(|a, b| a.1[0].taken.cmp(&b.1[0].taken).then(a.0.cmp(&b.0)));

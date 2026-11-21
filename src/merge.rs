@@ -78,14 +78,26 @@ pub struct MergePlan {
     pub originals: Plan,
     /// Exports to move: (from, to).
     pub exports: Vec<(PathBuf, PathBuf)>,
-    /// Identical copies left where they are: (file, the copy that is kept).
+    /// Identical copies left where they are: (file, the copy that is kept). An empty kept path marks
+    /// a twin (JPEG, .xmp) left beside its duplicate RAW: it has no identical copy of its own.
     pub duplicates: Vec<(PathBuf, PathBuf)>,
+    /// Files the library's ledger says were organised before (and are still there), left in place.
+    pub already_imported: Vec<PathBuf>,
     /// Files left alone (videos, unknown types).
     pub left: Vec<PathBuf>,
     pub dumps: Vec<PathBuf>,
 }
 
 impl MergePlan {
+    /// Exact duplicates only: files with an identical copy kept elsewhere (safe to delete later).
+    /// Twins left beside a duplicate are not counted: they may be the only copy.
+    pub fn exact_duplicates(&self) -> impl Iterator<Item = &(PathBuf, PathBuf)> {
+        self.duplicates.iter().filter(|(_, kept)| !kept.as_os_str().is_empty())
+    }
+    /// Bytes of [`MergePlan::exact_duplicates`].
+    pub fn duplicate_bytes(&self) -> u64 {
+        self.exact_duplicates().filter_map(|(f, _)| std::fs::metadata(f).ok()).map(|m| m.len()).sum()
+    }
     pub fn original_bytes(&self) -> u64 {
         self.originals.copies.iter().map(|c| c.item.size).sum()
     }
@@ -189,16 +201,18 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
             }
         }
     }
-    // A duplicate RAW takes its whole group with it (its JPEG/xmp twins stay together). A duplicate
-    // JPEG alone doesn't: its RAW and the RAW's .xmp edits still move together.
-    let dup_groups: HashSet<String> =
-        drop.iter().filter(|&&i| originals[i].kind == Kind::Raw).map(|&i| originals[i].group.clone()).collect();
+    // A duplicate primary (the RAW, or the picture of a group without one) takes its whole group
+    // with it (its JPEG/xmp twins stay together). A duplicate JPEG beside a unique RAW doesn't: that
+    // RAW and its .xmp edits still move together.
+    let raw_groups: HashSet<String> = originals.iter().filter(|i| i.kind == Kind::Raw).map(|i| i.group.clone()).collect();
+    let is_primary = |i: &Item| i.kind == Kind::Raw || (matches!(i.kind, Kind::Jpeg | Kind::Rendered) && !raw_groups.contains(&i.group));
+    let dup_groups: HashSet<String> = drop.iter().filter(|&&i| is_primary(&originals[i])).map(|&i| originals[i].group.clone()).collect();
     let mut kept_items = vec![];
     for (i, it) in originals.into_iter().enumerate() {
         if drop.contains(&i) {
             continue;
         }
-        if dup_groups.contains(&it.group) && !matches!(it.kind, Kind::Raw) {
+        if dup_groups.contains(&it.group) && !is_primary(&it) {
             // twin of a dropped duplicate: stays with it
             duplicates.push((it.path.clone(), PathBuf::new()));
             continue;
@@ -218,15 +232,28 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
     };
     let anchor = dumps.first().cloned().unwrap_or_else(|| o.library.clone());
     let mut originals = plan::build_from_items(&anchor, kept_items, &opts)?;
-    // Anything the library already has (by content) is a duplicate too…
+    // Anything the library already has (by content) is a duplicate too, and anything its ledger
+    // says was organised before (and is still where it went) is reported as such…
     let mut stay_groups: HashSet<String> = HashSet::new();
+    let mut already_imported = vec![];
     for (it, why) in &originals.skipped {
-        if let plan::Skip::Duplicate(d) = why {
-            duplicates.push((it.path.clone(), d.clone()));
+        let holds = match why {
+            plan::Skip::Duplicate(d) => {
+                duplicates.push((it.path.clone(), d.clone()));
+                true
+            }
+            plan::Skip::AlreadyImported => {
+                already_imported.push(it.path.clone());
+                true
+            }
+            _ => false,
+        };
+        // …and when that's the shot's primary file, its .xmp / JPEG twins stay with it rather than
+        // moving alone. A duplicate JPEG never holds back a unique RAW.
+        if holds && is_primary(it) {
             stay_groups.insert(it.group.clone());
         }
     }
-    // …and its .xmp / JPEG twins stay with it rather than moving alone.
     if !stay_groups.is_empty() {
         let (stay, go): (Vec<_>, Vec<_>) = originals.copies.drain(..).partition(|c| stay_groups.contains(&c.item.group));
         originals.copies = go;
@@ -238,7 +265,7 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
             duplicates.push((c.item.path, PathBuf::new()));
         }
     }
-    Ok(MergePlan { originals, exports, duplicates, left, dumps: dumps.to_vec() })
+    Ok(MergePlan { originals, exports, duplicates, already_imported, left, dumps: dumps.to_vec() })
 }
 
 fn free_name(want: &Path, taken: &mut HashSet<PathBuf>) -> PathBuf {
@@ -361,19 +388,22 @@ fn remove_empty_dirs(root: &Path) {
     }
 }
 
-/// Undo a merge from its log: move every file back, restore the catalog backup.
+/// Undo a merge from its log: move every file back, take the originals it moved back out of the
+/// library's import ledger (so organising them again works), restore the catalog backup.
 pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
     let text = std::fs::read_to_string(log)?;
     let mut catalog: Option<(PathBuf, PathBuf)> = None;
-    let mut moves = vec![];
+    // (from, to, ledger key: originals only, exports aren't in the ledger)
+    let mut moves: Vec<(PathBuf, PathBuf, Option<String>)> = vec![];
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("# catalog\t") {
             let (c, b) = rest.split_once('\t').context("bad catalog line")?;
             catalog = Some((c.into(), b.into()));
-        } else if !line.starts_with('#')
-            && let Some((f, t)) = line.split_once('\t')
-        {
-            moves.push((PathBuf::from(f), PathBuf::from(t)));
+        } else if !line.starts_with('#') {
+            let mut cols = line.split('\t');
+            if let (Some(f), Some(t)) = (cols.next(), cols.next()) {
+                moves.push((PathBuf::from(f), PathBuf::from(t), cols.next().filter(|k| !k.is_empty()).map(str::to_string)));
+            }
         }
     }
     if let Some((c, _)) = &catalog
@@ -383,11 +413,22 @@ pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
     }
     let mut errors = vec![];
     let mut n = 0;
-    for (f, t) in moves.iter().rev() {
+    let mut forget: HashSet<String> = HashSet::new();
+    for (f, t, key) in moves.iter().rev() {
         match move_file(t, f, true) {
-            Ok(()) => n += 1,
+            Ok(()) => {
+                n += 1;
+                forget.extend(key.clone());
+            }
             Err(e) => errors.push((t.clone(), format!("{e:#}"))),
         }
+    }
+    // The log lives in `<library>/.siftshot/`.
+    if let Some(library) = log.parent().filter(|d| d.file_name().is_some_and(|n| n == STATE_DIR)).and_then(Path::parent)
+        && !forget.is_empty()
+        && let Err(e) = crate::library::forget(library, &forget)
+    {
+        errors.push((library.join(STATE_DIR).join("imported.tsv"), format!("taking the moved-back files out of the ledger: {e:#}")));
     }
     if let Some((c, b)) = catalog {
         std::fs::copy(&b, &c).with_context(|| format!("restoring catalog from {}", b.display()))?;

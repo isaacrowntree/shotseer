@@ -120,6 +120,13 @@ impl Item {
         })
     }
 
+    /// The shot this file belongs to, as the import view shows it and its selection names it: the
+    /// group key, except that a clip and its sidecar are a shot of their own even when a photo
+    /// shares the name (a Live Photo's HEIC and MOV land in different libraries).
+    pub fn shot_id(&self) -> String {
+        if self.kind.is_video() { format!("{}#video", self.group) } else { self.group.clone() }
+    }
+
     /// Cheap identity that survives card reformats: name + size + shot time.
     /// Two different photos practically never collide on all three.
     pub fn ledger_key(&self) -> String {
@@ -193,13 +200,17 @@ pub fn shot_time(path: &Path) -> Option<NaiveDateTime> {
 
 /// Open a JPEG or TIFF-based file and locate its TIFF header.
 pub(crate) fn open_tiff(path: &Path) -> Option<(BufReader<File>, Tiff)> {
-    let mut r = BufReader::with_capacity(16 * 1024, File::open(path).ok()?);
-    let mut magic = [0u8; 4];
+    let f = File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let mut r = BufReader::with_capacity(16 * 1024, f);
+    let mut magic = [0u8; 8];
     r.read_exact(&mut magic).ok()?;
     let base = if magic[0] == 0xFF && magic[1] == 0xD8 {
         find_jpeg_exif(&mut r)?
     } else if &magic[..2] == b"II" || &magic[..2] == b"MM" {
         0
+    } else if &magic[4..8] == b"ftyp" {
+        find_bmff_exif(&mut r, len)? // HEIF / HEIC / Sony HIF
     } else {
         return None;
     };
@@ -266,6 +277,111 @@ fn find_jpeg_exif<R: Read + Seek>(r: &mut R) -> Option<u64> {
             }
         }
         pos += 2 + len;
+    }
+    None
+}
+
+/// A big-endian unsigned integer of `n` (0…8) bytes at the reader's position.
+fn read_be<R: Read>(r: &mut R, n: usize) -> Option<u64> {
+    if n > 8 {
+        return None;
+    }
+    let mut b = [0u8; 8];
+    r.read_exact(&mut b[8 - n..]).ok()?;
+    Some(u64::from_be_bytes(b))
+}
+
+/// The ISO-BMFF box of type `want` among the boxes between `start` and `end`: (payload, box end).
+fn bmff_child<R: Read + Seek>(r: &mut R, start: u64, end: u64, want: &[u8; 4]) -> Option<(u64, u64)> {
+    let mut at = start;
+    for _ in 0..1024 {
+        if at.checked_add(8)? > end {
+            return None;
+        }
+        r.seek(SeekFrom::Start(at)).ok()?;
+        let mut h = [0u8; 8];
+        r.read_exact(&mut h).ok()?;
+        let (mut size, mut head) = (u32::from_be_bytes(h[..4].try_into().ok()?) as u64, 8);
+        if size == 1 {
+            size = read_be(r, 8)?;
+            head = 16;
+        } else if size == 0 {
+            size = end - at;
+        }
+        let next = at.checked_add(size)?;
+        if size < head || next > end {
+            return None;
+        }
+        if &h[4..8] == want {
+            return Some((at + head, next));
+        }
+        at = next;
+    }
+    None
+}
+
+/// HEIF / HEIC / Sony HIF: the `Exif` item, found through `meta` → `iinf` (which item) and `iloc`
+/// (where it is); returns the offset of its TIFF header. Reads a few hundred bytes.
+fn find_bmff_exif<R: Read + Seek>(r: &mut R, len: u64) -> Option<u64> {
+    let (meta, meta_end) = bmff_child(r, 0, len, b"meta")?;
+    let inside = meta.checked_add(4)?; // a full box: version + flags first
+    // iinf: which item is the Exif block.
+    let (iinf, iinf_end) = bmff_child(r, inside, meta_end, b"iinf")?;
+    r.seek(SeekFrom::Start(iinf)).ok()?;
+    let v = read_be(r, 4)? >> 24;
+    let count = read_be(r, if v == 0 { 2 } else { 4 })?;
+    let mut at = iinf + if v == 0 { 6 } else { 8 };
+    let mut exif_id = None;
+    for _ in 0..count.min(4096) {
+        let Some((infe, next)) = bmff_child(r, at, iinf_end, b"infe") else { break };
+        r.seek(SeekFrom::Start(infe)).ok()?;
+        let iv = read_be(r, 4)? >> 24;
+        if iv >= 2 {
+            let id = read_be(r, if iv == 2 { 2 } else { 4 })?;
+            let _protection = read_be(r, 2)?;
+            let mut ty = [0u8; 4];
+            r.read_exact(&mut ty).ok()?;
+            if &ty == b"Exif" {
+                exif_id = Some(id);
+                break;
+            }
+        }
+        at = next;
+    }
+    let exif_id = exif_id?;
+    // iloc: where that item's bytes are (construction method 0: an offset into the file).
+    let (iloc, _) = bmff_child(r, inside, meta_end, b"iloc")?;
+    r.seek(SeekFrom::Start(iloc)).ok()?;
+    let v = read_be(r, 4)? >> 24;
+    let sizes = read_be(r, 2)?;
+    let (off_size, len_size, base_size, idx_size) =
+        ((sizes >> 12) as usize & 15, (sizes >> 8) as usize & 15, (sizes >> 4) as usize & 15, sizes as usize & 15);
+    let idx_size = if v == 1 || v == 2 { idx_size } else { 0 };
+    let items = read_be(r, if v < 2 { 2 } else { 4 })?;
+    for _ in 0..items.min(65536) {
+        let id = read_be(r, if v < 2 { 2 } else { 4 })?;
+        let method = if v == 1 || v == 2 { read_be(r, 2)? & 15 } else { 0 };
+        let _data_ref = read_be(r, 2)?;
+        let base = read_be(r, base_size)?;
+        let extents = read_be(r, 2)?;
+        let mut first = None;
+        for _ in 0..extents {
+            read_be(r, idx_size)?;
+            let off = read_be(r, off_size)?;
+            let _len = read_be(r, len_size)?;
+            first.get_or_insert(off);
+        }
+        if id == exif_id {
+            if method != 0 {
+                return None;
+            }
+            // The item starts with a 4-byte offset to the TIFF header (past "Exif\0\0").
+            let item = base.checked_add(first?)?;
+            r.seek(SeekFrom::Start(item)).ok()?;
+            let skip = read_be(r, 4)?;
+            let tiff = item.checked_add(4)?.checked_add(skip)?;
+            return (tiff.checked_add(8)? <= len).then_some(tiff);
+        }
     }
     None
 }
@@ -424,6 +540,10 @@ pub fn mp4_time(path: &Path) -> Option<NaiveDateTime> {
     if unix < 946_684_800 {
         return None;
     }
+    // TODO: this converts with this computer's *current* zone rules, so a clip shot across a DST
+    // change (or imported in another zone than it was shot in) lands an hour or more off its
+    // camera-local time. Kept as is for now; a fix needs the camera's offset (e.g. from photos
+    // shot alongside), not the importing machine's.
     Some(DateTime::from_timestamp(unix, 0)?.with_timezone(&Local).naive_local())
 }
 

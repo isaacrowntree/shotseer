@@ -90,7 +90,6 @@ pub(crate) async fn plan_old_imports(
         let (dumps, named, export_folders) = (p(&dumps), p(&named), p(&export_folders));
         let o = siftshot::merge::MergeOptions::new(PathBuf::from(&library), PathBuf::from(&exports), &s);
         let plan = siftshot::merge::plan_merge_named(&dumps, &named, &export_folders, &o).map_err(err)?;
-        let size = |f: &Path| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
         let drive = |p: &Path| p.components().next().map(|c| c.as_os_str().to_owned());
         let lib_drive = drive(Path::new(&library));
         let mut per: Vec<DumpSummary> = dumps
@@ -117,7 +116,7 @@ pub(crate) async fn plan_old_imports(
                 per[i].exports += 1;
             }
         }
-        for (f, _) in &plan.duplicates {
+        for (f, _) in plan.exact_duplicates() {
             if let Some(i) = find(&mut per, f) {
                 per[i].duplicates += 1;
             }
@@ -147,8 +146,8 @@ pub(crate) async fn plan_old_imports(
             days: days.len(),
             exports: plan.exports.len(),
             export_bytes: plan.export_bytes(),
-            duplicates: plan.duplicates.len(),
-            duplicate_bytes: plan.duplicates.iter().map(|(f, _)| size(f)).sum(),
+            duplicates: plan.exact_duplicates().count(),
+            duplicate_bytes: plan.duplicate_bytes(), // exact copies only: twins held beside them may be the only copy
             videos_left: plan.left.len(),
             cross_drive_bytes: plan.originals.copies.iter().filter(|c| drive(&c.item.path) != lib_drive).map(|c| c.item.size).sum(),
             library_free: siftshot::plan::free_space(Path::new(&library)),

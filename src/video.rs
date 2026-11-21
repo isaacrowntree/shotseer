@@ -132,7 +132,8 @@ pub struct VideoInfo {
 pub fn probe(path: &Path) -> anyhow::Result<VideoInfo> {
     let fp = ffprobe().ok_or_else(|| anyhow::anyhow!("ffprobe isn't installed (Settings › Updates & components)"))?;
     let mut cmd = command(&fp);
-    cmd.args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"]).arg(path);
+    // `-i`: the path is always an input, even one that starts with "-" or looks like an option.
+    cmd.args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format", "-i"]).arg(path);
     let out =
         run_for(cmd, std::time::Duration::from_secs(30)).ok_or_else(|| anyhow::anyhow!("ffprobe couldn't read {}", path.display()))?;
     let j: serde_json::Value = serde_json::from_slice(&out)?;
