@@ -41,9 +41,22 @@
   $effect(() => {
     if (!canvas) { gl?.dispose(); gl = null; return; }
     try { gl = new GlDevelop(canvas); } catch { glFailed = true; gl = null; }
+    // Give the GPU context back when the canvas goes (WebView2 allows only a few at once).
+    return () => { gl?.dispose(); gl = null; };
   });
+  // The pending save carries its own path and edit, taken when the change was made: stepping to the
+  // next photo flushes it, so an edit can never land on the wrong photo or be lost.
+  let pendingSave: { path: string; edit: Edit } | null = null;
+  function flushSave() {
+    clearTimeout(saveTimer);
+    const p = pendingSave;
+    pendingSave = null;
+    if (p) api.saveEdit(p.path, p.edit).catch((e) => app.showToast(`Couldn't save the edit: ${e}`, true));
+  }
+  $effect(() => () => flushSave()); // leaving the viewer
   $effect(() => {
     const s = shot;
+    flushSave();
     if (!developing || !editable) { devSrc = null; return; }
     cropping = false;
     glShot = null;
@@ -75,8 +88,8 @@
     edit = e;
     queueRender();
     clearTimeout(saveTimer);
-    const s = shot;
-    saveTimer = setTimeout(() => api.saveEdit(s.view, $state.snapshot(edit) as Edit).catch(() => {}), 400);
+    pendingSave = { path: shot.view, edit: $state.snapshot(e) as Edit };
+    saveTimer = setTimeout(flushSave, 400);
   }
   export function toggleDevelop() {
     if (!editable) return;

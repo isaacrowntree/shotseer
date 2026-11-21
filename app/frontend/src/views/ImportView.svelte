@@ -42,6 +42,9 @@
   <Zoom />
 </div>
 
+{#if p && imp.error}
+  <p class="banner-err" role="alert">Couldn't refresh this card: {imp.error}. What's shown may be out of date.</p>
+{/if}
 {#if !p}
   {#if imp.error}
     <div class="empty"><h2>Couldn't read this card</h2><p>{imp.error}</p></div>
@@ -105,6 +108,7 @@
 {/if}
 
 <style>
+  .banner-err { margin: 0 24px 8px; padding: 8px 12px; border-radius: 8px; background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); }
   .days { padding: 4px 24px 48px; }
   .day { content-visibility: auto; contain-intrinsic-size: auto 600px; }
   .day-head { position: sticky; top: 63px; z-index: 2; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 18px 0 10px; background: linear-gradient(var(--bg) 70%, transparent); }
