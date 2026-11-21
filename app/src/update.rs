@@ -39,22 +39,50 @@ fn manager() -> Option<UpdateManager> {
 }
 
 pub fn check_app() -> (AppUpdate, Option<UpdateInfo>) {
+    let (a, info, _) = check_app_reach();
+    (a, info)
+}
+
+/// Whether a check got an answer from the feed.
+#[derive(PartialEq)]
+enum Reach {
+    /// Not installed by the installer: nothing to check.
+    NotTried,
+    /// The feed answered (including "no such feed": 404 until the repository is public).
+    Answered,
+    /// Couldn't get through (offline, DNS, timeout).
+    Offline,
+}
+
+fn check_app_reach() -> (AppUpdate, Option<UpdateInfo>, Reach) {
     let mut out = AppUpdate { current: env!("CARGO_PKG_VERSION").to_string(), ..Default::default() };
-    let Some(um) = manager() else { return (out, None) };
+    let Some(um) = manager() else { return (out, None, Reach::NotTried) };
     out.installed = true;
     out.current = um.get_current_version_as_string();
     out.pending = um.get_update_pending_restart().map(|a| a.Version);
     match um.check_for_updates() {
         Ok(UpdateCheck::UpdateAvailable(info)) => {
             out.available = Some(info.TargetFullRelease.Version.clone());
-            (out, Some(*info))
+            (out, Some(*info), Reach::Answered)
         }
-        Ok(_) => (out, None),
+        Ok(_) => (out, None, Reach::Answered),
+        // No feed published (yet): not an error worth showing, and nothing to offer.
+        Err(e) if http_status(&e).is_some_and(|c| c == 404 || c == 403 || c == 410) => (out, None, Reach::Answered),
         Err(e) => {
+            let reach =
+                if http_status(&e).is_some() || !matches!(e, velopack::Error::Network(_)) { Reach::Answered } else { Reach::Offline };
             out.error = Some(e.to_string());
-            (out, None)
+            (out, None, reach)
         }
     }
+}
+
+/// The HTTP status a feed request was refused with, if that's what went wrong.
+fn http_status(e: &velopack::Error) -> Option<u16> {
+    let velopack::Error::Network(n) = e else { return None };
+    let velopack::NetworkError::Http(h) = &**n else { return None };
+    // ureq: "http status: 404" (the app doesn't depend on ureq to match the variant).
+    h.to_string().strip_prefix("http status: ")?.trim().parse().ok()
 }
 
 /// Download the newest release (deltas when possible), then restart into it.
@@ -74,8 +102,10 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
     um.download_updates(&info, Some(tx)).map_err(|e| e.to_string())?;
     let _ = ticker.join();
     let _ = app.emit("app-update-progress", 100i16);
-    um.apply_updates_and_restart(&*info).map_err(|e| e.to_string())?;
-    // Velopack's updater takes over once we're gone.
+    // The updater waits for this process to exit, then applies and restarts. (Velopack's
+    // apply_updates_and_restart calls exit() itself, which would skip Tauri's teardown and leave a
+    // dead tray icon behind; app.exit runs it.)
+    um.wait_exit_then_apply_updates(&*info, false, true, Vec::<String>::new()).map_err(|e| e.to_string())?;
     app.exit(0);
     Ok(())
 }
@@ -90,17 +120,25 @@ pub fn spawn_checker(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(60));
         loop {
             if due() {
-                let (a, _) = check_app();
+                let (a, _, reach) = check_app_reach();
                 let rows = siftshot::components::check();
-                // Stamp only a check that reached everything; offline, try again next hour.
-                let offline = a.error.is_some() || rows.iter().any(|s| s.note.as_deref().is_some_and(|n| n.starts_with("Couldn't check")));
-                if !offline {
+                // Stamp once the internet answered (a missing feed or one source down still counts);
+                // fully offline, try again next hour.
+                let comps_reached = rows.iter().any(|s| s.latest.is_some());
+                if reach == Reach::Answered || comps_reached {
                     stamp();
                 }
-                let comps: Vec<String> =
-                    rows.into_iter().filter(|s| matches!(s.action, "install" | "update")).map(|s| s.title.to_string()).collect();
-                if a.available.is_some() || !comps.is_empty() {
-                    let _ = app.emit("updates-available", Available { app: a.available, components: comps });
+                let comps: Vec<(String, String)> = rows
+                    .into_iter()
+                    .filter(|s| matches!(s.action, "install" | "update"))
+                    .map(|s| (s.title.to_string(), s.latest.unwrap_or_default()))
+                    .collect();
+                let what = Available { app: a.available, components: comps.iter().map(|c| c.0.clone()).collect() };
+                // Once per day at most, and never the same offer twice.
+                let key = format!("{:?} {comps:?}", what.app);
+                if (what.app.is_some() || !what.components.is_empty()) && should_announce(&key) {
+                    let _ = app.emit("updates-available", what);
+                    announced(&key);
                 }
             }
             std::thread::sleep(Duration::from_secs(3600));
@@ -124,6 +162,25 @@ fn stamp() {
     let _ = std::fs::write(f, chrono::Local::now().to_rfc3339());
 }
 
+/// What the last "updates available" offer was (the versions), beside the check stamp; its
+/// modification time is when it was made.
+fn announced_file() -> std::path::PathBuf {
+    siftshot::components::root().with_file_name("last-update-offer")
+}
+
+fn should_announce(key: &str) -> bool {
+    let f = announced_file();
+    let same = std::fs::read_to_string(&f).is_ok_and(|k| k == key);
+    let recent = std::fs::metadata(&f).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < DAY));
+    !same && !recent
+}
+
+fn announced(key: &str) {
+    let f = announced_file();
+    let _ = std::fs::create_dir_all(f.parent().unwrap_or(std::path::Path::new(".")));
+    let _ = std::fs::write(f, key);
+}
+
 /// Velopack's install/update/uninstall hooks. Must run first thing in main().
 pub fn velopack_hooks(unregister: fn(), cli_on_path: fn(bool)) {
     #[allow(unused_mut)]
@@ -132,21 +189,27 @@ pub fn velopack_hooks(unregister: fn(), cli_on_path: fn(bool)) {
     #[cfg(windows)]
     {
         app = app.on_after_install_fast_callback(move |_| cli_on_path(true));
+        // Velopack kills this hook after ~30 s: the quick registry work first, the (multi-GB)
+        // components last.
         app = app.on_before_uninstall_fast_callback(move |_| {
-            unregister();
-            cli_on_path(false);
-            // Downloaded components go with the app; the library, settings and AI index stay.
-            let _ = std::fs::remove_dir_all(siftshot::components::root());
             let run = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
                 .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", winreg::enums::KEY_SET_VALUE);
             if let Ok(k) = run {
                 let _ = k.delete_value("Siftshot");
             }
+            unregister();
+            cli_on_path(false);
+            // Downloaded components go with the app; the library, settings and AI index stay.
+            // Always the default folder: SIFTSHOT_COMPONENTS could point anywhere.
+            let _ = std::fs::remove_dir_all(siftshot::components::default_root());
         });
     }
     #[cfg(not(windows))]
     let _ = (unregister, cli_on_path);
     app.run();
+    // A normal start: swap in components that were downloaded while their old copy was in use
+    // (and undo interrupted installs) before anything loads them.
+    siftshot::components::recover_all();
 }
 
 /// `Siftshot.exe --update-now`: update without the UI (scripts, and testing the feed).

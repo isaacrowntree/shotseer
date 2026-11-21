@@ -88,14 +88,10 @@ pub fn run_for(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> 
 
 // ---------- playback: probing, scrub storyboards, a live preview stream ----------
 
-/// ffprobe beside the ffmpeg in use (both ship together), else on PATH.
+/// ffprobe beside the ffmpeg in use (both ship together), else on PATH (and Homebrew/MacPorts on macOS).
 pub fn ffprobe() -> Option<PathBuf> {
     let exe = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
-    ffmpeg()
-        .and_then(|f| f.parent())
-        .map(|d| d.join(exe))
-        .filter(|p| p.is_file())
-        .or_else(|| std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(exe)).find(|p| p.is_file()))
+    ffmpeg().and_then(|f| f.parent()).map(|d| d.join(exe)).filter(|p| p.is_file()).or_else(|| crate::components::which("ffprobe"))
 }
 
 /// What the player needs to know about a clip.

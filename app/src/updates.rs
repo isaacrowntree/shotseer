@@ -11,8 +11,17 @@ pub(crate) async fn updates_check() -> Res<UpdatesDto> {
         .map_err(err)
 }
 
+/// An import or merge is running: updating or restarting now would cut it off.
+fn busy(state: &AppState) -> Res<()> {
+    if state.progress.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+        return Err("An import or merge is running. Restart once it has finished.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
-pub(crate) fn app_update_install(app: AppHandle) -> Res<()> {
+pub(crate) fn app_update_install(app: AppHandle, state: State<AppState>) -> Res<()> {
+    busy(&state)?;
     std::thread::spawn(move || {
         if let Err(e) = update::install_app(&app) {
             let _ = app.emit("app-update-error", e);
@@ -39,12 +48,13 @@ pub(crate) fn components_install(app: AppHandle) -> Res<()> {
                 let _ = app.emit("components-progress", ComponentProgress { id: id.into(), got, total, what: what.into() });
             }
         });
-        let (installed, error) = match r {
-            Ok(v) => (v, None),
-            Err(e) => (vec![], Some(format!("{e:#}"))),
-        };
-        let restart = siftshot::ml::runtime_loaded()
-            && installed.iter().any(|i| i == siftshot::components::RUNTIME || i == siftshot::components::MODEL);
+        let error = (!r.errors.is_empty()).then(|| r.errors.join("\n"));
+        // Downloaded but still in use (Windows locks a loaded ONNX Runtime): swapped in at the next
+        // start. Or swapped in, but the old runtime is already loaded in this process.
+        let restart = !r.restart.is_empty()
+            || (siftshot::ml::runtime_loaded()
+                && r.installed.iter().any(|i| i == siftshot::components::RUNTIME || i == siftshot::components::MODEL));
+        let installed = r.installed;
         if !installed.is_empty() && !restart {
             spawn_indexer(app.clone());
         }
@@ -54,6 +64,7 @@ pub(crate) fn components_install(app: AppHandle) -> Res<()> {
 }
 
 #[tauri::command]
-pub(crate) fn restart_app(app: AppHandle) {
+pub(crate) fn restart_app(app: AppHandle, state: State<AppState>) -> Res<()> {
+    busy(&state)?;
     app.restart();
 }

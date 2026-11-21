@@ -13,7 +13,7 @@
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -26,9 +26,13 @@ const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
 const UA: &str = concat!("siftshot/", env!("CARGO_PKG_VERSION"), " (+https://github.com/siftshot)");
 
 pub fn root() -> PathBuf {
-    std::env::var_os("SIFTSHOT_COMPONENTS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("components"))
+    std::env::var_os("SIFTSHOT_COMPONENTS").map(PathBuf::from).unwrap_or_else(default_root)
+}
+
+/// The components folder without the `SIFTSHOT_COMPONENTS` override: what the uninstaller
+/// removes (an override could point anywhere).
+pub fn default_root() -> PathBuf {
+    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("components")
 }
 
 pub fn dir(id: &str) -> PathBuf {
@@ -48,23 +52,95 @@ pub struct Installed {
 
 /// What's installed for `id`, only if every file it lists is still there (a half-deleted or
 /// antivirus-quarantined install counts as missing, so it's reinstalled rather than half-used).
+/// Read-only: repairs happen in [`recover_all`] and in installs, under the component's lock.
 pub fn installed(id: &str) -> Option<Installed> {
-    recover(id);
-    let i: Installed = serde_json::from_slice(&std::fs::read(dir(id).join("component.json")).ok()?).ok()?;
-    i.files.iter().all(|f| dir(id).join(f).is_file()).then_some(i)
+    complete(&dir(id))
 }
 
-/// Finish or undo an install that was interrupted mid-swap: a parked `.old` with no current
-/// version is put back; leftover staging folders are removed.
+/// The `component.json` in `folder`, if every file it lists is there.
+fn complete(folder: &Path) -> Option<Installed> {
+    let i: Installed = serde_json::from_slice(&std::fs::read(folder.join("component.json")).ok()?).ok()?;
+    i.files.iter().all(|f| folder.join(f).is_file()).then_some(i)
+}
+
+/// (installed, parked old copy, staging) folders of a component.
+fn folders(id: &str) -> (PathBuf, PathBuf, PathBuf) {
+    (dir(id), root().join(format!("{id}.old")), root().join(format!("{id}.new")))
+}
+
+/// The version of a finished download of `id` that's waiting for a restart to be swapped in.
+fn pending(id: &str) -> Option<String> {
+    complete(&folders(id).2).map(|i| i.version)
+}
+
+/// `<id>.lock`: one installer at a time, shared by the app and the CLI. None while another
+/// holds it (released when the returned file is dropped).
+fn lock(id: &str) -> Result<Option<std::fs::File>> {
+    std::fs::create_dir_all(root())?;
+    let f = std::fs::File::create(root().join(format!("{id}.lock")))?;
+    Ok(f.try_lock().is_ok().then_some(f))
+}
+
+/// Call once at startup (app and CLI), before anything loads a component: swaps in installs
+/// that were waiting for a restart, undoes swaps cut off midway and clears leftovers.
+/// Components being installed right now (their lock is held) are left alone.
+pub fn recover_all() {
+    if !root().is_dir() {
+        return;
+    }
+    for id in [FFMPEG, RUNTIME, MODEL] {
+        if let Ok(Some(_held)) = lock(id) {
+            recover(id);
+        }
+    }
+    // Stray downloads in the root (older builds downloaded there; downloads now go in `<id>.new`).
+    for e in std::fs::read_dir(root()).into_iter().flatten().flatten() {
+        let p = e.path();
+        let stray = p.extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x, "part" | "whl" | "zip"));
+        if stray && p.is_file() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// Finish or undo an interrupted install. The caller holds `<id>.lock`.
 fn recover(id: &str) {
-    let (target, old, stage) = (dir(id), root().join(format!("{id}.old")), root().join(format!("{id}.new")));
-    if !target.join("component.json").is_file() && old.join("component.json").is_file() {
+    let (target, old, stage) = folders(id);
+    // Cut off mid-swap: the current copy is gone but the parked one is whole.
+    if complete(&target).is_none() && complete(&old).is_some() {
         let _ = std::fs::remove_dir_all(&target);
         let _ = std::fs::rename(&old, &target);
-    } else if target.join("component.json").is_file() {
+    }
+    if complete(&stage).is_some() {
+        // A finished install that couldn't be swapped in last time (its files were in use).
+        if let Err(e) = swap(id) {
+            eprintln!("siftshot: {id} is downloaded but can't be swapped in yet: {e}");
+        }
+    } else {
+        let _ = std::fs::remove_dir_all(&stage);
+    }
+    if complete(&target).is_some() {
         let _ = std::fs::remove_dir_all(&old); // was in use when last replaced
     }
-    let _ = std::fs::remove_dir_all(stage);
+}
+
+/// Swap `<id>.new` in for `<id>`. On failure what was installed stays installed, and so does the
+/// stage. (On Windows a folder holding a loaded DLL or a running exe can't be renamed.)
+fn swap(id: &str) -> std::io::Result<()> {
+    let (target, old, stage) = folders(id);
+    let _ = std::fs::remove_dir_all(&old);
+    if target.exists() {
+        std::fs::rename(&target, &old)?;
+    }
+    if let Err(e) = std::fs::rename(&stage, &target) {
+        // Put the working version back rather than leave nothing.
+        if old.exists() {
+            let _ = std::fs::rename(&old, &target);
+        }
+        return Err(e);
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
 }
 
 /// One row of the components list.
@@ -87,8 +163,8 @@ pub struct Status {
 
 #[derive(Debug, Clone)]
 enum Plan {
-    /// Download a zip and keep the files whose names match.
-    Zip { url: String, keep: Vec<&'static str>, sha256: Option<String> },
+    /// Download zips and keep the files whose names match, all in one component.
+    Zips { zips: Vec<Zip>, keep: Vec<&'static str> },
     /// Download wheels (zips) and keep every shared library in them, flattened.
     Wheels(Vec<(String, String, Option<String>)>),
     /// Download single files: (url, saved name, sha256).
@@ -96,6 +172,15 @@ enum Plan {
     /// Take only the tensors whose names start with `prefix` out of a remote safetensors file
     /// (one HTTP range request, as they're stored together) and save them as `file`.
     TensorSlice { url: String, prefix: String, file: String },
+}
+
+#[derive(Debug, Clone)]
+struct Zip {
+    url: String,
+    /// The published sha256: of the zip, or of the one program in it (osxexperts doesn't say which).
+    sha256: Option<String>,
+    /// Expected size in bytes (checked when there's no checksum).
+    size: Option<u64>,
 }
 
 // ---------- hardware ----------
@@ -116,7 +201,8 @@ pub fn has_nvidia() -> bool {
     }
 }
 
-fn which(exe: &str) -> Option<PathBuf> {
+/// A program on PATH (and, on macOS, in the Homebrew and MacPorts folders).
+pub fn which(exe: &str) -> Option<PathBuf> {
     let names: Vec<String> = if cfg!(windows) { vec![format!("{exe}.exe")] } else { vec![exe.to_string()] };
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     // An app opened from Finder gets a minimal PATH: look where Homebrew and MacPorts put tools too.
@@ -188,36 +274,81 @@ fn get_json(url: &str) -> Result<Value> {
     Ok(serde_json::from_str(&s)?)
 }
 
-/// Download to `dest` (via a .part file), reporting bytes as they arrive; with `sha256`, the
-/// content must match it (else nothing is kept).
-fn download(url: &str, dest: &Path, sha256: Option<&str>, progress: &mut dyn FnMut(u64)) -> Result<()> {
+/// Size of a remote file from a HEAD request's Content-Length.
+fn remote_size(url: &str) -> Result<u64> {
+    let r = agent().head(url).call().with_context(|| format!("HEAD {url}"))?;
+    r.headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse().ok())
+        .ok_or_else(|| anyhow!("{url}: no Content-Length"))
+}
+
+/// GET bytes `a..=b` of `url`, refusing a server that ignores the range (it would send the
+/// whole file: 1.5 GB for the Mac model).
+fn get_range(url: &str, a: u64, b: u64) -> Result<ureq::http::Response<ureq::Body>> {
+    let r = agent().get(url).header("Range", &format!("bytes={a}-{b}")).call().with_context(|| format!("GET {url}"))?;
+    let cr = r.headers().get("content-range").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if r.status().as_u16() != 206 || !(cr.is_empty() || cr.starts_with(&format!("bytes {a}-"))) {
+        bail!("{url} didn't honour the byte range request (HTTP {}, Content-Range {cr:?})", r.status().as_u16());
+    }
+    Ok(r)
+}
+
+fn hex(d: &[u8]) -> String {
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn sha256_file(p: &Path) -> Result<String> {
     use sha2::Digest;
     let mut h = sha2::Sha256::new();
+    std::io::copy(&mut std::fs::File::open(p)?, &mut h)?;
+    Ok(hex(&h.finalize()))
+}
+
+/// Download to `dest` (via a .part file next to it), reporting bytes as they arrive; with
+/// `sha256` the content must match it, with `size` its length. Nothing is left behind on
+/// failure. Returns the content's sha256.
+fn download(url: &str, dest: &Path, sha256: Option<&str>, size: Option<u64>, progress: &mut dyn FnMut(u64)) -> Result<String> {
     let tmp = dest.with_extension("part");
-    let mut r = agent().get(url).call().with_context(|| format!("GET {url}"))?;
-    let mut body = r.body_mut().with_config().limit(u64::MAX).reader();
-    let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = body.read(&mut buf)?;
-        if n == 0 {
-            break;
+    let r = (|| -> Result<String> {
+        use sha2::Digest;
+        let mut h = sha2::Sha256::new();
+        let mut r = agent().get(url).call().with_context(|| format!("GET {url}"))?;
+        let mut body = r.body_mut().with_config().limit(u64::MAX).reader();
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        let mut buf = vec![0u8; 1 << 20];
+        let mut got = 0u64;
+        loop {
+            let n = body.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            f.write_all(&buf[..n])?;
+            h.update(&buf[..n]);
+            got += n as u64;
+            progress(n as u64);
         }
-        f.write_all(&buf[..n])?;
-        h.update(&buf[..n]);
-        progress(n as u64);
-    }
-    f.flush()?;
-    drop(f);
-    if let Some(want) = sha256.filter(|w| !w.is_empty()) {
-        let got = h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
-        if !got.eq_ignore_ascii_case(want) {
-            let _ = std::fs::remove_file(&tmp);
+        f.flush()?;
+        drop(f);
+        let digest = hex(&h.finalize());
+        if let Some(want) = sha256.filter(|w| !w.is_empty())
+            && !digest.eq_ignore_ascii_case(want)
+        {
             bail!("{url} didn't match its published checksum (damaged or tampered download)");
         }
+        if let Some(want) = size.filter(|&n| n > 0)
+            && got != want
+        {
+            bail!("{url}: got {got} bytes, expected {want} (download cut short?)");
+        }
+        std::fs::rename(&tmp, dest)?;
+        Ok(digest)
+    })();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    std::fs::rename(&tmp, dest)?;
-    Ok(())
+    r
 }
 
 // ---------- latest versions ----------
@@ -245,43 +376,305 @@ fn vparse(v: &str) -> Vec<u64> {
     v.split('.').map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)).collect()
 }
 
-/// `~=13.0` → [13.0, 14); `~=9.0` → [9.0, 10); `>=x` → [x, ∞); `==x` → x only.
+/// Compare release numbers with the shorter one padded with zeros (2.0 == 2.0.0).
+fn vcmp(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
+    (0..a.len().max(b.len()))
+        .map(|i| a.get(i).unwrap_or(&0).cmp(b.get(i).unwrap_or(&0)))
+        .find(|o| o.is_ne())
+        .unwrap_or(std::cmp::Ordering::Equal)
+}
+
+/// PEP 440 specifiers, release numbers only: `~=13.0` → [13.0, 14); `~=9.10.2` → [9.10.2, 9.11);
+/// `==12.8.*` any 12.8.x; `!=`, `<`, `<=`, `>`, `>=`; `===` exact text. Comma = and.
 fn satisfies(v: &str, spec: &str) -> bool {
-    let v = vparse(v);
+    use std::cmp::Ordering::*;
+    let vs = v.trim();
+    let v = vparse(vs);
+    let prefix = |p: &str| {
+        let p = vparse(p);
+        (0..p.len()).all(|i| v.get(i).copied().unwrap_or(0) == p[i])
+    };
     spec.split(',').map(str::trim).filter(|s| !s.is_empty()).all(|s| {
-        if let Some(x) = s.strip_prefix("~=") {
+        let after = |op: &str| s.strip_prefix(op).map(str::trim);
+        if let Some(x) = after("===") {
+            vs == x
+        } else if let Some(x) = after("~=") {
             let x = vparse(x);
             let mut hi = x[..x.len().saturating_sub(1).max(1)].to_vec();
             if let Some(l) = hi.last_mut() {
                 *l += 1;
             }
-            v >= x && v < hi
-        } else if let Some(x) = s.strip_prefix(">=") {
-            v >= vparse(x)
-        } else if let Some(x) = s.strip_prefix("==") {
+            vcmp(&v, &x) != Less && vcmp(&v, &hi) == Less
+        } else if let Some(x) = after("==") {
             match x.strip_suffix(".*") {
-                Some(prefix) => v.starts_with(&vparse(prefix)), // ==12.8.* : any 12.8.x
-                None => v == vparse(x),
+                Some(p) => prefix(p), // ==12.8.* : any 12.8.x
+                None => vcmp(&v, &vparse(x)) == Equal,
             }
-        } else if let Some(x) = s.strip_prefix("<=") {
-            v <= vparse(x)
-        } else if let Some(x) = s.strip_prefix('<') {
-            v < vparse(x)
-        } else if let Some(x) = s.strip_prefix('>') {
-            v > vparse(x)
+        } else if let Some(x) = after("!=") {
+            match x.strip_suffix(".*") {
+                Some(p) => !prefix(p),
+                None => vcmp(&v, &vparse(x)) != Equal,
+            }
+        } else if let Some(x) = after(">=") {
+            vcmp(&v, &vparse(x)) != Less
+        } else if let Some(x) = after("<=") {
+            vcmp(&v, &vparse(x)) != Greater
+        } else if let Some(x) = after("<") {
+            vcmp(&v, &vparse(x)) == Less
+        } else if let Some(x) = after(">") {
+            vcmp(&v, &vparse(x)) == Greater
         } else {
             true
         }
     })
 }
 
+// ---------- requirements and environment markers (PEP 508) ----------
+
+/// One `Requires-Dist` line: `nvidia-cudnn-cu13[x]~=9.0; extra == "cudnn"`.
+#[derive(Debug, Clone, PartialEq)]
+struct Req {
+    /// Normalised: lower case, `_` and `.` as `-`.
+    name: String,
+    extras: Vec<String>,
+    spec: String,
+    marker: String,
+}
+
+fn normalize(name: &str) -> String {
+    name.trim().to_ascii_lowercase().replace(['_', '.'], "-")
+}
+
+fn parse_req(line: &str) -> Option<Req> {
+    let (body, marker) = line.split_once(';').map(|(a, b)| (a.trim(), b.trim())).unwrap_or((line.trim(), ""));
+    let name: String = body.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
+    if name.is_empty() {
+        return None;
+    }
+    let mut rest = body[name.len()..].trim();
+    let mut extras = Vec::new();
+    if let Some(r) = rest.strip_prefix('[') {
+        let (inside, after) = r.split_once(']')?;
+        extras = inside.split(',').map(normalize).filter(|x| !x.is_empty()).collect();
+        rest = after.trim();
+    }
+    if rest.starts_with('@') {
+        return None; // a direct URL reference, not something PyPI resolves
+    }
+    let spec = rest.trim_start_matches('(').trim_end_matches(')').trim().to_string();
+    Some(Req { name: normalize(&name), extras, spec, marker: marker.to_string() })
+}
+
+/// The environment markers are evaluated against: the platform siftshot runs on, as a
+/// CPython 3.13 there would report it (the wheels' DLLs don't care which Python).
+#[derive(Debug, Clone, Copy)]
+struct MarkerEnv {
+    platform_system: &'static str,
+    sys_platform: &'static str,
+    platform_machine: &'static str,
+    os_name: &'static str,
+}
+
+impl MarkerEnv {
+    const WINDOWS: Self = Self { platform_system: "Windows", sys_platform: "win32", platform_machine: "AMD64", os_name: "nt" };
+    const MAC: Self = Self { platform_system: "Darwin", sys_platform: "darwin", platform_machine: "arm64", os_name: "posix" };
+    const LINUX: Self = Self { platform_system: "Linux", sys_platform: "linux", platform_machine: "x86_64", os_name: "posix" };
+
+    fn host() -> Self {
+        if cfg!(windows) {
+            Self::WINDOWS
+        } else if cfg!(target_os = "macos") {
+            Self::MAC
+        } else {
+            Self::LINUX
+        }
+    }
+
+    fn var(&self, name: &str, extra: &str) -> Option<String> {
+        Some(
+            match name {
+                "extra" => extra,
+                "platform_system" => self.platform_system,
+                "sys_platform" => self.sys_platform,
+                "platform_machine" => self.platform_machine,
+                "os_name" => self.os_name,
+                "python_version" => "3.13",
+                "python_full_version" => "3.13.0",
+                "implementation_name" => "cpython",
+                "platform_python_implementation" => "CPython",
+                "implementation_version" => "3.13.0",
+                _ => return None,
+            }
+            .to_string(),
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Open,
+    Close,
+    Str(String),
+    Word(String),
+    Op(&'static str),
+}
+
+fn marker_tokens(s: &str) -> Option<Vec<Tok>> {
+    let c: Vec<char> = s.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        let rest: String = c[i..c.len().min(i + 3)].iter().collect();
+        match c[i] {
+            w if w.is_whitespace() => i += 1,
+            '(' => {
+                out.push(Tok::Open);
+                i += 1
+            }
+            ')' => {
+                out.push(Tok::Close);
+                i += 1
+            }
+            q @ ('"' | '\'') => {
+                let end = c[i + 1..].iter().position(|&x| x == q)? + i + 1;
+                out.push(Tok::Str(c[i + 1..end].iter().collect()));
+                i = end + 1;
+            }
+            w if w.is_ascii_alphanumeric() || w == '_' => {
+                let n = c[i..].iter().take_while(|x| x.is_ascii_alphanumeric() || matches!(x, '_' | '.')).count();
+                out.push(Tok::Word(c[i..i + n].iter().collect()));
+                i += n;
+            }
+            _ => {
+                let op = ["===", "==", "!=", "<=", ">=", "~=", "<", ">"].into_iter().find(|o| rest.starts_with(o))?;
+                out.push(Tok::Op(op));
+                i += op.len();
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Recursive descent over `or` / `and` / parentheses / comparisons.
+struct MarkerParser<'a> {
+    t: &'a [Tok],
+    i: usize,
+    env: &'a MarkerEnv,
+    extra: &'a str,
+}
+
+impl MarkerParser<'_> {
+    fn word(&self, w: &str) -> bool {
+        matches!(self.t.get(self.i), Some(Tok::Word(x)) if x == w)
+    }
+    fn or(&mut self) -> Option<bool> {
+        let mut v = self.and()?;
+        while self.word("or") {
+            self.i += 1;
+            v |= self.and()?;
+        }
+        Some(v)
+    }
+    fn and(&mut self) -> Option<bool> {
+        let mut v = self.atom()?;
+        while self.word("and") {
+            self.i += 1;
+            v &= self.atom()?;
+        }
+        Some(v)
+    }
+    fn value(&mut self) -> Option<(String, bool)> {
+        let r = match self.t.get(self.i)? {
+            Tok::Str(s) => (s.clone(), false),
+            Tok::Word(w) => (self.env.var(w, self.extra)?, w.contains("version")),
+            _ => return None,
+        };
+        self.i += 1;
+        Some(r)
+    }
+    fn atom(&mut self) -> Option<bool> {
+        if self.t.get(self.i) == Some(&Tok::Open) {
+            self.i += 1;
+            let v = self.or()?;
+            (self.t.get(self.i) == Some(&Tok::Close)).then_some(())?;
+            self.i += 1;
+            return Some(v);
+        }
+        let is_extra = self.word("extra");
+        let (l, lver) = self.value()?;
+        let op: &str = match self.t.get(self.i)? {
+            Tok::Op(o) => o,
+            Tok::Word(w) if w == "in" => "in",
+            Tok::Word(w) if w == "not" && matches!(self.t.get(self.i + 1), Some(Tok::Word(x)) if x == "in") => {
+                self.i += 1;
+                "not in"
+            }
+            _ => return None,
+        };
+        self.i += 1;
+        let is_extra = is_extra || self.word("extra");
+        let (r, rver) = self.value()?;
+        Some(match op {
+            "in" => r.contains(&l),
+            "not in" => !r.contains(&l),
+            _ if is_extra => {
+                let eq = normalize(&l) == normalize(&r);
+                if op == "!=" { !eq } else { eq }
+            }
+            // Versions (python_version …) compare as versions; everything else as text.
+            _ if (lver || rver) && op != "===" => {
+                if lver {
+                    satisfies(&l, &format!("{op}{r}"))
+                } else {
+                    satisfies(&r, &format!("{}{l}", flip(op)))
+                }
+            }
+            "==" | "===" => l == r,
+            "!=" => l != r,
+            "<" => l < r,
+            "<=" => l <= r,
+            ">" => l > r,
+            ">=" => l >= r,
+            _ => return None,
+        })
+    }
+}
+
+/// `a op b` as `b flip(op) a`.
+fn flip(op: &str) -> &str {
+    match op {
+        "<" => ">",
+        ">" => "<",
+        "<=" => ">=",
+        ">=" => "<=",
+        o => o,
+    }
+}
+
+/// Does `marker` hold here, for a package installed with `extras`? An unreadable marker counts
+/// as not met. Empty = always.
+fn marker_holds(marker: &str, env: &MarkerEnv, extras: &[String]) -> bool {
+    if marker.trim().is_empty() {
+        return true;
+    }
+    let Some(t) = marker_tokens(marker) else { return false };
+    let eval = |extra: &str| {
+        let mut p = MarkerParser { t: &t, i: 0, env, extra };
+        p.or().filter(|_| p.i == t.len()).unwrap_or(false)
+    };
+    eval("") || extras.iter().any(|x| eval(x))
+}
+
+/// Fetches a JSON document by URL (the network; canned documents in tests).
+type Fetch<'a> = &'a mut dyn FnMut(&str) -> Result<Value>;
+
 /// Newest release of a PyPI package (matching `spec`) that has a wheel for this platform.
-fn pypi_latest(name: &str, spec: &str) -> Result<(Wheel, Value)> {
-    let j = get_json(&format!("https://pypi.org/pypi/{name}/json"))?;
+fn pypi_latest(name: &str, spec: &str, fetch: Fetch) -> Result<(Wheel, Value)> {
+    let j = fetch(&format!("https://pypi.org/pypi/{name}/json"))?;
     let rel = j["releases"].as_object().ok_or_else(|| anyhow!("{name}: no releases"))?;
     let mut versions: Vec<&String> =
         rel.keys().filter(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.') && satisfies(v, spec)).collect();
-    versions.sort_by_key(|v| vparse(v));
+    versions.sort_by(|a, b| vcmp(&vparse(a), &vparse(b)));
     let py = ["cp313", "cp312", "py3"];
     for v in versions.into_iter().rev() {
         let files = rel[v].as_array().cloned().unwrap_or_default();
@@ -298,7 +691,7 @@ fn pypi_latest(name: &str, spec: &str) -> Result<(Wheel, Value)> {
             py.iter().position(|p| n.contains(&format!("-{p}-"))).unwrap_or(9)
         });
         if let Some(f) = best {
-            let meta = get_json(&format!("https://pypi.org/pypi/{name}/{v}/json"))?;
+            let meta = fetch(&format!("https://pypi.org/pypi/{name}/{v}/json"))?;
             return Ok((
                 Wheel {
                     name: name.into(),
@@ -311,11 +704,12 @@ fn pypi_latest(name: &str, spec: &str) -> Result<(Wheel, Value)> {
             ));
         }
     }
-    bail!("{name}: no {} wheel for {spec}", plat_wheel_tag())
+    bail!("{name}: no {} wheel for {}", plat_wheel_tag(), if spec.is_empty() { "any version" } else { spec })
 }
 
 /// ONNX Runtime and, for the CUDA build, every NVIDIA package it (transitively) asks for.
-fn resolve_runtime(nvidia: bool) -> Result<Vec<Wheel>> {
+/// Returns the wheels and notes about constraints that couldn't all be met.
+fn resolve_runtime(nvidia: bool) -> Result<(Vec<Wheel>, Vec<String>)> {
     let top = if cfg!(target_os = "macos") || cfg!(not(any(windows, target_os = "linux"))) {
         "onnxruntime"
     } else if nvidia {
@@ -325,36 +719,97 @@ fn resolve_runtime(nvidia: bool) -> Result<Vec<Wheel>> {
     } else {
         "onnxruntime"
     };
-    let extras: HashSet<&str> = ["cuda", "cudnn"].into_iter().collect();
-    let mut out: Vec<Wheel> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut queue: Vec<(String, String)> = vec![(top.into(), String::new())];
-    while let Some((name, spec)) = queue.pop() {
-        if !seen.insert(name.clone()) {
-            continue;
+    resolve(top, &["cuda", "cudnn"], &MarkerEnv::host(), &mut |u| get_json(u))
+}
+
+/// Breadth-first: collect every specifier each package is asked for, then resolve each package
+/// once against all of them. Repeats until nothing changes (a deeper requirement can tighten a
+/// package picked earlier). When no release satisfies every specifier, the nearest parent's
+/// (the shallowest, e.g. ONNX Runtime's own `~=13.0`) wins and a note says so.
+fn resolve(top: &str, top_extras: &[&str], env: &MarkerEnv, fetch: Fetch) -> Result<(Vec<Wheel>, Vec<String>)> {
+    use std::collections::{HashMap, VecDeque};
+    let mut cache: HashMap<String, Value> = HashMap::new();
+    let mut get = |u: &str| -> Result<Value> {
+        if let Some(v) = cache.get(u) {
+            return Ok(v.clone());
         }
-        let (w, meta) = pypi_latest(&name, &spec)?;
-        for req in meta["info"]["requires_dist"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            let (body, marker) = req.split_once(';').map(|(a, b)| (a.trim(), b.trim())).unwrap_or((req.trim(), ""));
-            let n: String = body.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.').collect();
-            // Only NVIDIA's runtime libraries; Python packages (numpy, protobuf…) aren't needed outside Python.
-            if !n.starts_with("nvidia-") {
+        let v = fetch(u)?;
+        cache.insert(u.to_string(), v.clone());
+        Ok(v)
+    };
+    // name → (wheel, metadata, the combined specifier it was picked for, a note if it couldn't be met)
+    type Pick = (Wheel, Value, String, Option<String>);
+    let mut picked: HashMap<String, Pick> = HashMap::new();
+    let key = |l: &[(String, String)]| l.iter().map(|(s, _)| s.as_str()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+    // What the previous pass found each package asked for, in full (a package is visited before
+    // deeper requirements on it are seen, so each pass picks with the previous pass's lists).
+    let mut last_specs: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let mut last_extras: HashMap<String, Vec<String>> = HashMap::new();
+    for _ in 0..8 {
+        let mut changed = false;
+        // name → [(specifier, parent)] in breadth-first order; name → extras asked for.
+        let mut specs: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        let mut extras: HashMap<String, Vec<String>> = HashMap::new();
+        extras.insert(top.into(), top_extras.iter().map(|x| x.to_string()).collect());
+        let mut order: Vec<String> = Vec::new();
+        let mut queue: VecDeque<String> = VecDeque::from([top.to_string()]);
+        while let Some(name) = queue.pop_front() {
+            if order.contains(&name) {
                 continue;
             }
-            let wanted = marker.is_empty()
-                || extras.iter().any(|x| marker.contains(&format!("extra == \"{x}\"")) || marker.contains(&format!("extra == '{x}'")))
-                || (cfg!(windows) && (marker.contains("Windows") || marker.contains("win32")) && !marker.contains("extra"));
-            let excluded = marker.contains("platform_system == \"Linux\"")
-                || marker.contains("sys_platform == \"linux\"")
-                || marker.contains("Darwin");
-            if wanted && !excluded {
-                let spec = body[n.len()..].trim().trim_matches(['(', ')']).to_string();
-                queue.push((n, spec));
+            order.push(name.clone());
+            let asked = last_specs.get(&name).or(specs.get(&name)).cloned().unwrap_or_default();
+            let want = key(&asked);
+            if picked.get(&name).is_none_or(|p| p.2 != want) {
+                changed = true;
+                let mut note = None;
+                let pick = match pypi_latest(&name, &want, &mut get) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        // Nothing satisfies them all: take the nearest parent's constraint.
+                        let Some((s, parent)) = asked.iter().find(|(s, _)| !s.is_empty()).filter(|(s, _)| *s != want) else {
+                            return Err(e);
+                        };
+                        let p = pypi_latest(&name, s, &mut get)?;
+                        note = Some(format!("{name}: no release satisfies all of {want}; using {} for {parent}'s {s}", p.0.version));
+                        p
+                    }
+                };
+                picked.insert(name.clone(), (pick.0, pick.1, want, note));
+            }
+            let x = last_extras.get(&name).or(extras.get(&name)).cloned().unwrap_or_default();
+            let meta = &picked[&name].1;
+            for req in meta["info"]["requires_dist"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(parse_req) {
+                // Only NVIDIA's runtime libraries; Python packages (numpy, protobuf…) aren't needed outside Python.
+                if !req.name.starts_with("nvidia-") || !marker_holds(&req.marker, env, &x) {
+                    continue;
+                }
+                let list = specs.entry(req.name.clone()).or_default();
+                if !list.iter().any(|(s, p)| *s == req.spec && *p == name) {
+                    list.push((req.spec.clone(), name.clone()));
+                }
+                let ex = extras.entry(req.name.clone()).or_default();
+                for e in req.extras {
+                    if !ex.contains(&e) {
+                        ex.push(e);
+                    }
+                }
+                queue.push_back(req.name);
             }
         }
-        out.push(w);
+        // Settled when every package was picked for everything asked of it in this pass.
+        changed |= order.iter().any(|n| {
+            picked[n].2 != key(specs.get(n).map(Vec::as_slice).unwrap_or_default())
+                || extras.get(n).is_some_and(|e| last_extras.get(n).is_none_or(|l| e.iter().any(|x| !l.contains(x))))
+        });
+        last_specs = specs;
+        last_extras = extras;
+        if !changed {
+            let notes = order.iter().filter_map(|n| picked[n].3.clone()).collect();
+            return Ok((order.iter().map(|n| picked[n].0.clone()).collect(), notes));
+        }
     }
-    Ok(out)
+    bail!("{top}: its dependencies' version constraints didn't settle")
 }
 
 /// Newest BtbN LGPL ffmpeg release build for Windows: (version "8.1", build date, url, size).
@@ -386,6 +841,16 @@ fn ffmpeg_latest() -> Result<(String, String, String, u64, Option<String>)> {
 
 /// What's installed, what's newest, and what to do — one row per component. Needs the internet.
 pub fn check() -> Vec<Status> {
+    let mut rows = check_rows();
+    for s in &mut rows {
+        if pending(s.id).is_some_and(|v| s.latest.as_ref() == Some(&v)) {
+            s.note = Some("Downloaded: restart Siftshot to finish installing".into());
+        }
+    }
+    rows
+}
+
+fn check_rows() -> Vec<Status> {
     let mut out = Vec::new();
     let nvidia = has_nvidia();
 
@@ -411,7 +876,7 @@ pub fn check() -> Vec<Status> {
                 let want = vparse(&ver);
                 s.latest = Some(latest.clone());
                 s.size = size;
-                if s.installed.is_none() && sys.as_ref().is_some_and(|(_, v)| vec![v.0 as u64, v.1 as u64] >= want) {
+                if s.installed.is_none() && sys.as_ref().is_some_and(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want).is_ge()) {
                     let (p, v) = sys.unwrap();
                     s.action = "system";
                     s.note = Some(format!("Using ffmpeg {}.{} already on this PC ({})", v.0, v.1, p.display()));
@@ -421,7 +886,10 @@ pub fn check() -> Vec<Status> {
                         Some(i) if *i != latest => "update",
                         _ => "ok",
                     };
-                    s.plan = Some(Plan::Zip { url, keep: vec!["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"], sha256 });
+                    s.plan = Some(Plan::Zips {
+                        zips: vec![Zip { url, sha256, size: Some(size) }],
+                        keep: vec!["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"],
+                    });
                 }
             }
             Err(e) => {
@@ -431,13 +899,13 @@ pub fn check() -> Vec<Status> {
         }
     } else if cfg!(target_os = "macos") {
         match ffmpeg_latest_mac() {
-            Ok((ver, url)) => {
+            Ok((ver, zips)) => {
                 let want = vparse(&ver);
                 let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
                 s.latest = Some(ver.clone());
-                s.size = 30 << 20;
+                s.size = zips.iter().filter_map(|z| z.size).sum();
                 if s.installed.is_none()
-                    && sys.as_ref().is_some_and(|(_, v)| vec![v.0 as u64, v.1 as u64] >= want[..2.min(want.len())].to_vec())
+                    && sys.as_ref().is_some_and(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want[..2.min(want.len())]).is_ge())
                 {
                     let (p, v) = sys.unwrap();
                     s.action = "system";
@@ -448,7 +916,7 @@ pub fn check() -> Vec<Status> {
                         Some(i) if *i != ver => "update",
                         _ => "ok",
                     };
-                    s.plan = Some(Plan::Zip { url, keep: vec!["ffmpeg", "ffprobe"], sha256: None });
+                    s.plan = Some(Plan::Zips { zips, keep: vec!["ffmpeg", "ffprobe"] });
                 }
             }
             Err(e) => {
@@ -507,7 +975,10 @@ pub fn check() -> Vec<Status> {
         plan: None,
     };
     match resolve_runtime(nvidia) {
-        Ok(wheels) => {
+        Ok((wheels, notes)) => {
+            if !notes.is_empty() {
+                s.note = Some(notes.join("; "));
+            }
             let latest = wheels.iter().map(|w| format!("{} {}", w.name, w.version)).collect::<Vec<_>>().join(", ");
             s.size = wheels.iter().map(|w| w.size).sum();
             s.action = match &s.installed {
@@ -575,10 +1046,41 @@ pub fn check() -> Vec<Status> {
     out
 }
 
-/// Newest native Apple Silicon ffmpeg from osxexperts.net (VideoToolbox enabled): (version, url).
-fn ffmpeg_latest_mac() -> Result<(String, String)> {
+/// Newest native Apple Silicon ffmpeg from osxexperts.net (VideoToolbox enabled): the version
+/// and its zips. ffprobe is a separate `ffprobe{digits}arm.zip` there; both land in one component.
+fn ffmpeg_latest_mac() -> Result<(String, Vec<Zip>)> {
     let mut r = agent().get("https://www.osxexperts.net/").call()?;
     let page = r.body_mut().with_config().limit(8 << 20).read_to_string()?;
+    let (ver, digits) = osxexperts_newest(&page)?;
+    let mut zips = Vec::new();
+    for tool in ["ffmpeg", "ffprobe"] {
+        let file = format!("{tool}{digits}arm.zip");
+        if tool != "ffmpeg" && !page.contains(&file) {
+            continue; // no ffprobe for this build: previews still work, clip details come from ffmpeg
+        }
+        let url = format!("https://www.osxexperts.net/{file}");
+        let sha256 = osxexperts_checksum(&page, &file);
+        let size = remote_size(&url).ok();
+        if sha256.is_none() && size.is_none() {
+            bail!("{file}: no published checksum and no size to check it against");
+        }
+        zips.push(Zip { url, sha256, size });
+    }
+    Ok((ver, zips))
+}
+
+/// The SHA256 printed under a download link on osxexperts.net ("SHA256 checksum of FFmpeg file : …"),
+/// looked for between that link and the next download.
+fn osxexperts_checksum(page: &str, file: &str) -> Option<String> {
+    let at = page.find(file)? + file.len();
+    let rest = &page[at..];
+    let window = &rest[..rest.find(".zip").unwrap_or(rest.len())];
+    let after = &window[window.to_ascii_lowercase().find("checksum")?..];
+    after.split(|c: char| !c.is_ascii_hexdigit()).find(|w| w.len() == 64).map(str::to_ascii_lowercase)
+}
+
+/// The newest arm64 build listed: (version "9.0.2", the digits in its file name "902").
+fn osxexperts_newest(page: &str) -> Result<(String, String)> {
     let mut best: Option<(Vec<u64>, String)> = None;
     for part in page.split("ffmpeg").skip(1) {
         // …/ffmpeg902arm.zip → "902" → 9.0.2
@@ -594,9 +1096,7 @@ fn ffmpeg_latest_mac() -> Result<(String, String)> {
         }
     }
     let (ver, digits) = best.ok_or_else(|| anyhow!("no Apple Silicon ffmpeg build listed"))?;
-    let v = ver.iter().map(u64::to_string).collect::<Vec<_>>().join(".");
-    debug_assert!(!v.is_empty());
-    Ok((v, format!("https://www.osxexperts.net/ffmpeg{digits}arm.zip")))
+    Ok((ver.iter().map(u64::to_string).collect::<Vec<_>>().join("."), digits))
 }
 
 pub const MAC_MODEL_FILE: &str = "siglip2-vision.safetensors";
@@ -652,40 +1152,91 @@ fn mac_model() -> Status {
 /// Progress: (component id, bytes done, bytes total, what's happening).
 pub type Progress<'a> = &'a mut dyn FnMut(&str, u64, u64, &str);
 
-/// Install or update every component in `rows` whose action is "install" or "update".
-pub fn install(rows: &[Status], progress: Progress) -> Result<Vec<String>> {
-    let mut done = Vec::new();
-    for s in rows.iter().filter(|s| matches!(s.action, "install" | "update")) {
-        let Some(plan) = &s.plan else { continue };
-        install_one(s, plan, progress).with_context(|| format!("installing {}", s.title))?;
-        done.push(s.id.to_string());
-    }
-    Ok(done)
+/// What [`install`] did.
+#[derive(Debug, Clone, Default)]
+pub struct Report {
+    /// Installed and in use from now on.
+    pub installed: Vec<String>,
+    /// Downloaded, but the copy in use couldn't be replaced while siftshot runs (Windows keeps
+    /// a loaded DLL's folder locked): swapped in at the next start.
+    pub restart: Vec<String>,
+    /// One message per component that failed (the others were still installed).
+    pub errors: Vec<String>,
 }
 
-fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
+enum Outcome {
+    Installed,
+    Restart,
+}
+
+/// Install or update every component in `rows` whose action is "install" or "update". One
+/// failing doesn't stop the others.
+pub fn install(rows: &[Status], progress: Progress) -> Report {
+    let mut r = Report::default();
+    for s in rows.iter().filter(|s| matches!(s.action, "install" | "update")) {
+        let Some(plan) = &s.plan else { continue };
+        match install_one(s, plan, progress) {
+            Ok(Outcome::Installed) => r.installed.push(s.id.to_string()),
+            Ok(Outcome::Restart) => r.restart.push(s.id.to_string()),
+            Err(e) => r.errors.push(format!("Installing {}: {e:#}", s.title)),
+        }
+    }
+    r
+}
+
+fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<Outcome> {
     let id = s.id;
     // One installer at a time across processes (the app and the CLI share this folder).
-    std::fs::create_dir_all(root())?;
-    let lock = std::fs::File::create(root().join(format!("{id}.lock")))?;
-    if lock.try_lock().is_err() {
-        bail!("{} is already being installed by another siftshot", s.title);
-    }
+    let Some(_held) = lock(id)? else { bail!("it's already being installed by another siftshot") };
+    recover(id);
     let latest = s.latest.clone().unwrap_or_default();
+    let total = s.size.max(1);
+    if installed(id).is_some_and(|i| i.version == latest) {
+        progress(id, total, total, "Installed");
+        return Ok(Outcome::Installed); // a download waiting for a restart was just swapped in
+    }
+    if pending(id).is_some_and(|v| v == latest) {
+        progress(id, total, total, "Downloaded: restart Siftshot to finish");
+        return Ok(Outcome::Restart);
+    }
     // Build in a fresh folder, then swap it in, so a failed download never breaks a working install.
-    let target = dir(id);
-    let stage = root().join(format!("{id}.new"));
+    let stage = folders(id).2;
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage)?;
-    let total = s.size.max(1);
+    let built = build(id, plan, &stage, total, progress).and_then(|(detail, files)| {
+        let meta = Installed { version: latest, detail, files };
+        // Written last: its presence marks the stage as finished.
+        Ok(std::fs::write(stage.join("component.json"), serde_json::to_vec_pretty(&meta)?)?)
+    });
+    if let Err(e) = built {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(e);
+    }
+    match swap(id) {
+        Ok(()) => {
+            progress(id, total, total, "Installed");
+            Ok(Outcome::Installed)
+        }
+        Err(e) => {
+            // In use (on Windows, ONNX Runtime's DLLs once loaded): keep the finished download;
+            // recover_all() swaps it in at the next start.
+            eprintln!("siftshot: {id} downloaded; swapping it in waits for a restart ({e})");
+            progress(id, total, total, "Downloaded: restart Siftshot to finish");
+            Ok(Outcome::Restart)
+        }
+    }
+}
+
+/// Download and unpack `plan` into `stage`: (detail, files kept). Downloads land in the stage too,
+/// so a failure leaves nothing behind once the stage is removed.
+fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) -> Result<(String, Vec<String>)> {
     let mut got = 0u64;
     let mut files: Vec<String> = Vec::new();
-
     let detail = match plan {
         Plan::Files(list) => {
             for (url, name, sha) in list {
                 progress(id, got, total, &format!("Downloading {name}"));
-                download(url, &stage.join(name), sha.as_deref(), &mut |n| {
+                download(url, &stage.join(name), sha.as_deref(), None, &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
@@ -702,63 +1253,63 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
             files.push(file.clone());
             url.clone()
         }
-        Plan::Zip { url, keep, sha256 } => {
-            let zip = root().join(format!("{id}.zip"));
-            progress(id, 0, total, "Downloading");
-            download(url, &zip, sha256.as_deref(), &mut |n| {
-                got += n;
-                progress(id, got, total, "");
-            })?;
-            progress(id, got, total, "Unpacking");
-            files = extract(&zip, &stage, |n| keep.iter().any(|k| n.eq_ignore_ascii_case(k)))?;
-            let _ = std::fs::remove_file(&zip);
-            url.rsplit('/').next().unwrap_or("").to_string()
+        Plan::Zips { zips, keep } => {
+            let mut names = Vec::new();
+            for z in zips {
+                let name = z.url.rsplit('/').next().unwrap_or("download.zip").to_string();
+                let zip = stage.join(format!("{name}.download"));
+                progress(id, got, total, &format!("Downloading {name}"));
+                let digest = download(&z.url, &zip, None, z.size, &mut |n| {
+                    got += n;
+                    progress(id, got, total, "");
+                })?;
+                progress(id, got, total, &format!("Unpacking {name}"));
+                let new = extract(&zip, stage, |n| keep.iter().any(|k| n.eq_ignore_ascii_case(k)));
+                let _ = std::fs::remove_file(&zip);
+                let new = new?;
+                // A published checksum may be of the zip (BtbN) or of the program inside (osxexperts).
+                if let Some(want) = z.sha256.as_deref().filter(|w| !w.is_empty()) {
+                    let inner = || new.iter().any(|f| sha256_file(&stage.join(f)).is_ok_and(|h| h.eq_ignore_ascii_case(want)));
+                    if !digest.eq_ignore_ascii_case(want) && !inner() {
+                        bail!("{} didn't match its published checksum (damaged or tampered download)", z.url);
+                    }
+                }
+                files.extend(new);
+                names.push(name);
+            }
+            names.join(", ")
         }
         Plan::Wheels(list) => {
             let mut names = Vec::new();
             for (url, label, sha) in list {
-                let whl = root().join(format!("{label}.whl"));
+                let whl = stage.join(format!("{label}.whl"));
                 progress(id, got, total, &format!("Downloading {label}"));
-                download(url, &whl, sha.as_deref(), &mut |n| {
+                download(url, &whl, sha.as_deref(), None, &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
                 progress(id, got, total, &format!("Unpacking {label}"));
-                files.extend(extract(&whl, &stage, is_shared_lib)?);
+                let new = extract(&whl, stage, is_shared_lib);
                 let _ = std::fs::remove_file(&whl);
+                files.extend(new?);
                 names.push(label.clone());
             }
             names.join(", ")
         }
     };
-    let meta = Installed { version: latest, detail, files };
-    std::fs::write(stage.join("component.json"), serde_json::to_vec_pretty(&meta)?)?;
-    // Swap. A runtime DLL in use (the app has it loaded) can't be replaced; park the old folder.
-    let old = root().join(format!("{id}.old"));
-    let _ = std::fs::remove_dir_all(&old);
-    if target.exists() {
-        std::fs::rename(&target, &old).context("the old version is in use — close siftshot's AI work and try again")?;
-    }
-    if let Err(e) = std::fs::rename(&stage, &target) {
-        // Put the working version back rather than leave nothing.
-        if old.exists() {
-            let _ = std::fs::rename(&old, &target);
-        }
-        return Err(e.into());
-    }
-    let _ = std::fs::remove_dir_all(&old);
-    progress(id, total, total, "Installed");
-    Ok(())
+    files.sort();
+    files.dedup();
+    Ok((detail, files))
 }
 
 /// Read a remote safetensors header; return the (start, end) data span and the header for the
 /// tensors named `prefix…`, with offsets rebased to that span.
 fn slice_header(url: &str, prefix: &str) -> Result<(u64, u64, u64, serde_json::Map<String, Value>)> {
-    let mut r = agent().get(url).header("Range", "bytes=0-7").call()?;
+    let mut r = get_range(url, 0, 7)?;
     let mut n = [0u8; 8];
     r.body_mut().as_reader().read_exact(&mut n)?;
     let hlen = u64::from_le_bytes(n);
-    let mut r = agent().get(url).header("Range", &format!("bytes=8-{}", 7 + hlen)).call()?;
+    let mut r = get_range(url, 8, 7 + hlen)?;
     let h: Value = serde_json::from_str(&r.body_mut().with_config().limit(hlen + 1).read_to_string()?)?;
     let mut picked: Vec<(String, Value)> = h
         .as_object()
@@ -797,7 +1348,7 @@ fn tensor_slice(url: &str, prefix: &str, dest: &Path, progress: &mut dyn FnMut(u
     let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
     f.write_all(&(hjson.len() as u64).to_le_bytes())?;
     f.write_all(&hjson)?;
-    let mut r = agent().get(url).header("Range", &format!("bytes={}-{}", base + start, base + end - 1)).call()?;
+    let mut r = get_range(url, base + start, base + end - 1)?;
     let mut body = r.body_mut().with_config().limit(u64::MAX).reader();
     let mut buf = vec![0u8; 1 << 20];
     let mut got = 0u64;
@@ -892,5 +1443,223 @@ mod spec_tests {
         assert!(!satisfies("12.9.0", "==12.8.*"));
         assert!(satisfies("3.0", ""));
         assert!(satisfies("2.0", "<=2.0") && !satisfies("2.0", "<2.0") && !satisfies("2.0", ">2.0"));
+    }
+}
+
+#[cfg(test)]
+mod resolver_tests {
+    use super::*;
+
+    #[test]
+    fn versions_pad_trailing_zeros() {
+        assert!(satisfies("2.0.0", "==2.0") && satisfies("2.0", "==2.0.0"));
+        assert!(satisfies("2", ">=2.0.0") && !satisfies("2", ">2.0.0"));
+        assert!(satisfies("13.0", "~=13.0.0") && !satisfies("13.1", "~=13.0.0"));
+        assert!(satisfies("12", "==12.0.*") && !satisfies("12", "==12.1.*"));
+    }
+
+    #[test]
+    fn not_equal_and_arbitrary_equality() {
+        assert!(!satisfies("1.2.0", "!=1.2") && satisfies("1.2.1", "!=1.2"));
+        assert!(!satisfies("1.2.7", "!=1.2.*") && satisfies("1.3", "!=1.2.*"));
+        assert!(satisfies("1.0", ">=1, !=1.5, <2") && !satisfies("1.5.0", ">=1, !=1.5, <2"));
+        assert!(satisfies("1.0", "===1.0") && !satisfies("1.0.0", "===1.0"));
+    }
+
+    #[test]
+    fn requirement_names_drop_extras() {
+        let r = parse_req("Nvidia_CUDNN.cu13[x, y]~=9.0; extra == \"cudnn\"").unwrap();
+        assert_eq!(r.name, "nvidia-cudnn-cu13");
+        assert_eq!(r.extras, ["x", "y"]);
+        assert_eq!(r.spec, "~=9.0");
+        assert_eq!(r.marker, "extra == \"cudnn\"");
+        let r = parse_req("nvidia-cublas (>=13.0)").unwrap();
+        assert_eq!((r.name.as_str(), r.spec.as_str(), r.marker.as_str()), ("nvidia-cublas", ">=13.0", ""));
+        assert!(parse_req("pkg @ https://example.com/pkg.whl").is_none());
+    }
+
+    // Markers as published on PyPI (onnxruntime-gpu 1.32.0, torch 2.15.0, cuda-toolkit 13.5.0).
+    const TOOLKIT: &str = r#"(sys_platform == "linux" and platform_machine == "aarch64" or sys_platform == "linux" and platform_machine == "x86_64" or sys_platform == "win32" and platform_machine == "ARM64" or sys_platform == "win32" and platform_machine == "AMD64") and extra == "all""#;
+    const TOOLKIT_LINUX_ONLY: &str = r#"(sys_platform == "linux" and platform_machine == "aarch64" or sys_platform == "linux" and platform_machine == "x86_64") and extra == "all""#;
+
+    #[test]
+    fn markers() {
+        let (w, l, m) = (MarkerEnv::WINDOWS, MarkerEnv::LINUX, MarkerEnv::MAC);
+        let ex = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Extras (onnxruntime-gpu).
+        assert!(marker_holds(r#"extra == "cuda""#, &w, &ex(&["cuda", "cudnn"])));
+        assert!(!marker_holds(r#"extra == "quantization""#, &w, &ex(&["cuda", "cudnn"])));
+        assert!(!marker_holds(r#"extra == "cuda""#, &w, &[]));
+        assert!(marker_holds("", &w, &[]));
+        // Platform (torch): != is not a substring match on "Windows".
+        assert!(!marker_holds(r#"platform_system != "Windows""#, &w, &[]));
+        assert!(marker_holds(r#"platform_system != "Windows""#, &l, &[]));
+        assert!(marker_holds(r#"platform_system == "Linux""#, &l, &[]) && !marker_holds(r#"platform_system == "Linux""#, &w, &[]));
+        // Single quotes; python_version compares as a version.
+        assert!(marker_holds(r#"platform_system == 'Linux' and python_version < "3.15""#, &l, &[]));
+        assert!(!marker_holds(r#"platform_system == "Linux" and python_version < "3.13""#, &l, &[]));
+        assert!(marker_holds("python_version >= '3.9'", &w, &[]));
+        // Parentheses, or, platform_machine (cuda-toolkit).
+        assert!(marker_holds(TOOLKIT, &w, &ex(&["all"])) && !marker_holds(TOOLKIT, &w, &[]));
+        assert!(!marker_holds(TOOLKIT, &m, &ex(&["all"])));
+        assert!(!marker_holds(TOOLKIT_LINUX_ONLY, &w, &ex(&["all"])) && marker_holds(TOOLKIT_LINUX_ONLY, &l, &ex(&["all"])));
+        assert!(marker_holds(r#"os_name == "nt" and sys_platform == "win32""#, &w, &[]));
+        assert!(marker_holds(r#""arm" in platform_machine"#, &m, &[]) && marker_holds(r#"'arm' not in platform_machine"#, &w, &[]));
+        // Unreadable: not met.
+        assert!(!marker_holds(r#"platform_system == "Windows" and"#, &w, &[]));
+        assert!(!marker_holds(r#"weird_var == "x""#, &w, &[]));
+    }
+
+    type Fake<'a> = &'a [(&'a str, &'a [(&'a str, &'a [&'a str])])];
+    type Releases = Vec<(String, Vec<String>)>;
+
+    /// A fake PyPI: name → [(version, requires_dist)].
+    fn pypi(pkgs: Fake) -> impl FnMut(&str) -> Result<Value> {
+        let pkgs: Vec<(String, Releases)> = pkgs
+            .iter()
+            .map(|(n, vs)| (n.to_string(), vs.iter().map(|(v, r)| (v.to_string(), r.iter().map(|s| s.to_string()).collect())).collect()))
+            .collect();
+        move |url: &str| {
+            let path = url.strip_prefix("https://pypi.org/pypi/").unwrap().strip_suffix("/json").unwrap();
+            let (name, ver) = path.split_once('/').map_or((path, None), |(n, v)| (n, Some(v)));
+            let (_, vs) = pkgs.iter().find(|(n, _)| n == name).ok_or_else(|| anyhow!("404 {name}"))?;
+            Ok(match ver {
+                Some(v) => serde_json::json!({ "info": { "requires_dist": vs.iter().find(|(x, _)| x == v).unwrap().1 } }),
+                None => {
+                    let rel: serde_json::Map<String, Value> = vs
+                        .iter()
+                        .map(|(v, _)| {
+                            let f = format!("{name}-{v}-py3-none-{}_x86_64.whl", plat_wheel_tag());
+                            (v.clone(), serde_json::json!([{ "filename": f, "url": format!("https://x/{f}"), "size": 1 }]))
+                        })
+                        .collect();
+                    serde_json::json!({ "releases": rel })
+                }
+            })
+        }
+    }
+
+    fn picks(w: &[Wheel]) -> Vec<String> {
+        let mut v: Vec<String> = w.iter().map(|w| format!("{} {}", w.name, w.version)).collect();
+        v.sort();
+        v
+    }
+
+    const ORT: &[&str] = &[
+        "numpy>=1.21.6",
+        "nvidia-cuda-nvrtc~=13.0; extra == \"cuda\"",
+        "nvidia-cudnn-cu13~=9.0; extra == \"cudnn\"",
+        "nvidia-nccl-cu13==2.30.7; platform_system == \"Linux\"",
+        "nvidia-quant~=1.0; extra == \"quantization\"",
+    ];
+
+    #[test]
+    fn every_specifier_counts_not_just_the_first_seen() {
+        // cudnn → cublas → nvrtc with no version: ONNX Runtime's own ~=13.0 must still hold.
+        let mut f = pypi(&[
+            ("onnxruntime-gpu", &[("1.32.0", ORT)]),
+            ("nvidia-cudnn-cu13", &[("9.28.1.4", &["nvidia-cublas"]), ("10.0", &[])]),
+            ("nvidia-cublas", &[("13.10.1.6", &["nvidia-cuda-nvrtc"])]),
+            ("nvidia-cuda-nvrtc", &[("13.0.88", &[]), ("14.0.1", &[])]),
+        ]);
+        let (w, notes) = resolve("onnxruntime-gpu", &["cuda", "cudnn"], &MarkerEnv::WINDOWS, &mut f).unwrap();
+        assert_eq!(
+            picks(&w),
+            ["nvidia-cublas 13.10.1.6", "nvidia-cuda-nvrtc 13.0.88", "nvidia-cudnn-cu13 9.28.1.4", "onnxruntime-gpu 1.32.0"]
+        );
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn a_deeper_constraint_tightens_an_earlier_pick() {
+        let mut f = pypi(&[
+            ("onnxruntime-gpu", &[("1.32.0", ORT)]),
+            ("nvidia-cudnn-cu13", &[("9.28.1.4", &["nvidia-cublas"])]),
+            ("nvidia-cublas", &[("13.10.1.6", &["nvidia-cuda-nvrtc<13.0.50"])]),
+            ("nvidia-cuda-nvrtc", &[("13.0.10", &[]), ("13.0.88", &[]), ("14.0.1", &[])]),
+        ]);
+        let (w, notes) = resolve("onnxruntime-gpu", &["cuda", "cudnn"], &MarkerEnv::WINDOWS, &mut f).unwrap();
+        assert!(picks(&w).contains(&"nvidia-cuda-nvrtc 13.0.10".to_string()));
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn conflicting_constraints_prefer_the_nearest_parent() {
+        let mut f = pypi(&[
+            ("onnxruntime-gpu", &[("1.32.0", ORT)]),
+            ("nvidia-cudnn-cu13", &[("9.28.1.4", &["nvidia-cublas"])]),
+            ("nvidia-cublas", &[("13.10.1.6", &["nvidia-cuda-nvrtc>=14"])]),
+            ("nvidia-cuda-nvrtc", &[("13.0.88", &[]), ("14.0.1", &[])]),
+        ]);
+        let (w, notes) = resolve("onnxruntime-gpu", &["cuda", "cudnn"], &MarkerEnv::WINDOWS, &mut f).unwrap();
+        assert!(picks(&w).contains(&"nvidia-cuda-nvrtc 13.0.88".to_string()));
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("onnxruntime-gpu") && notes[0].contains("~=13.0"), "{notes:?}");
+    }
+
+    #[test]
+    fn linux_only_and_unrequested_extras_are_skipped() {
+        // nvidia-nccl-cu13 (Linux only) and nvidia-quant (extra "quantization") aren't in this
+        // fake PyPI: asking for them would fail.
+        let mut f = pypi(&[
+            ("onnxruntime-gpu", &[("1.32.0", ORT)]),
+            ("nvidia-cudnn-cu13", &[("9.28.1.4", &[])]),
+            ("nvidia-cuda-nvrtc", &[("13.0.88", &[])]),
+        ]);
+        let (w, _) = resolve("onnxruntime-gpu", &["cuda", "cudnn"], &MarkerEnv::WINDOWS, &mut f).unwrap();
+        assert_eq!(w.len(), 3);
+    }
+
+    #[test]
+    fn osxexperts_page() {
+        let page = r#"<a href="https://www.osxexperts.net/ffmpeg902arm.zip" class="btn">Download ffmpeg 9.0.2 (Apple Silicon)</a>
+            <p><br>SHA256 checksum of FFmpeg file : 6deb2860c3dc0c08e0f96bab119196c024103046fa3cc7ef72e3a77797d8553c<br>Source used to compile : <a href="https://github.com/FFmpeg/FFmpeg/tree/release/6.1">here</a></p>
+            <a href="https://www.osxexperts.net/ffmpeg80intel.zip">Download ffmpeg 8.0 (Intel)</a>
+            <p><br>SHA256 checksum of FFmpeg file: df3f1e3facdc1ae0ad0bd898cdfb072fbc9641bf47b11f172844525a05db8d11<br></p>
+            <a href="https://www.osxexperts.net/ffprobe902arm.zip">Download ffprobe 9.0.2 (Apple Silicon)</a>
+            <p><br>Source used : <a href="x">here</a></p>
+            <a href="https://www.osxexperts.net/ffmpeg81arm.zip">Download ffmpeg 8.1 (Apple Silicon)</a>"#;
+        assert_eq!(osxexperts_newest(page).unwrap(), ("9.0.2".to_string(), "902".to_string()));
+        assert_eq!(
+            osxexperts_checksum(page, "ffmpeg902arm.zip").as_deref(),
+            Some("6deb2860c3dc0c08e0f96bab119196c024103046fa3cc7ef72e3a77797d8553c")
+        );
+        // No checksum before the next download: none (not the Intel build's).
+        assert_eq!(osxexperts_checksum(page, "ffprobe902arm.zip"), None);
+    }
+
+    #[test]
+    fn recover_swaps_in_a_finished_stage_and_clears_strays() {
+        let tmp = std::env::temp_dir().join(format!("siftshot-recover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        // SAFETY: no other lib test reads SIFTSHOT_COMPONENTS or the components folder.
+        unsafe { std::env::set_var("SIFTSHOT_COMPONENTS", &tmp) };
+        let write = |d: &Path, v: &str| {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("a.bin"), v).unwrap();
+            let meta = Installed { version: v.into(), detail: String::new(), files: vec!["a.bin".into()] };
+            std::fs::write(d.join("component.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+        };
+        let (target, _, stage) = folders(MODEL);
+        write(&target, "1");
+        write(&stage, "2");
+        std::fs::write(tmp.join("x.whl.part"), "").unwrap();
+        // installed() is read-only: the stage stays until recovery runs.
+        assert_eq!(installed(MODEL).unwrap().version, "1");
+        assert!(stage.exists());
+        // While someone holds the lock, recovery leaves it alone.
+        let held = lock(MODEL).unwrap().unwrap();
+        recover_all();
+        assert_eq!(installed(MODEL).unwrap().version, "1");
+        drop(held);
+        recover_all();
+        assert_eq!(installed(MODEL).unwrap().version, "2");
+        assert!(!stage.exists() && !tmp.join("x.whl.part").exists());
+        // An unfinished stage (no component.json) is just removed.
+        std::fs::create_dir_all(&stage).unwrap();
+        recover_all();
+        assert!(!stage.exists());
+        unsafe { std::env::remove_var("SIFTSHOT_COMPONENTS") };
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
