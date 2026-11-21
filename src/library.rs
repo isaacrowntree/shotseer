@@ -37,10 +37,23 @@ pub fn library_id(root: &Path) -> Result<String> {
     Ok(id)
 }
 
-/// Folders siftshot never walks into: its own state, Windows system folders, and macOS app
-/// libraries (Apple Photos, Photo Booth, Aperture, Lightroom previews). Reading inside a
-/// `.photoslibrary` makes macOS ask for Photos access, which siftshot doesn't need.
+/// Folders siftshot never walks into: its own state, Windows system folders, macOS app
+/// libraries (Apple Photos, Photo Booth, Aperture, Lightroom previews), and another siftshot
+/// library nested inside the one being walked (a folder below the walk's root with its own
+/// `.siftshot`, e.g. a travel machine's library inside the main one on a shared drive: its files
+/// belong to that library, not this one). Reading inside a `.photoslibrary` makes macOS ask for
+/// Photos access, which siftshot doesn't need.
 pub fn skip_dir(e: &walkdir::DirEntry) -> bool {
+    skip_app_dir(e) || is_nested_library(e)
+}
+
+/// A folder below the walk's root that is a siftshot library of its own.
+pub fn is_nested_library(e: &walkdir::DirEntry) -> bool {
+    e.depth() > 0 && e.file_type().is_dir() && e.path().join(STATE_DIR).is_dir()
+}
+
+/// [`skip_dir`] without the nested-library rule: state, system and app-library folders only.
+pub fn skip_app_dir(e: &walkdir::DirEntry) -> bool {
     if !e.file_type().is_dir() {
         return false;
     }

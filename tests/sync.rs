@@ -1,39 +1,99 @@
 //! Main library ⇄ travel machine, end to end over a real HTTP server on localhost:
-//! pairing (wrong code refused), sending (content dedupe, renamed day folder reused, new day
-//! folder keeps the travel name), every byte verified, flags and edits remapped, a second send
-//! that sends nothing, and freeing the travel copies.
+//! pairing (wrong code refused, five attempts per code), sending (content dedupe, renamed day
+//! folder reused, new day folder keeps the travel name, non-ASCII and Windows-illegal names),
+//! every byte verified, flags and edits remapped, a second send that sends nothing, freeing the
+//! travel copies; and the safety rails: a relaying impostor can't make anything be freed, a
+//! missing library folder is never recreated, overlapping libraries are refused, a stalled
+//! client doesn't block the server.
 
 use siftshot::config::{Keep, Role, Settings};
 use siftshot::sync;
 use std::fs;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+/// The device id lives beside the settings file `SIFTSHOT_CONFIG` names, and is read on every
+/// call: set it once for the whole process (never while another test reads it), and run the
+/// sync tests one at a time.
+fn serial() -> MutexGuard<'static, ()> {
+    static CONFIG: OnceLock<tempfile::TempDir> = OnceLock::new();
+    static LOCK: Mutex<()> = Mutex::new(());
+    let guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    CONFIG.get_or_init(|| {
+        let d = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("SIFTSHOT_CONFIG", d.path().join("this-process.json")) };
+        d
+    });
+    guard
+}
 
 fn write(p: &Path, bytes: &[u8]) {
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, bytes).unwrap();
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+/// A main library's settings at `cfg`.
+fn main_settings(cfg: &Path, photos: Option<PathBuf>, videos: Option<PathBuf>) {
+    let mut ms = Settings::default();
+    ms.photos.dest = photos;
+    ms.videos.dest = videos;
+    ms.sync.role = Role::Main;
+    ms.sync.device_name = "Main".into();
+    ms.save_to(cfg).unwrap();
+}
+
+struct Served {
+    addr: String,
+    pair: Arc<Mutex<sync::PairWindow>>,
+    events: Arc<Mutex<Vec<sync::ServerEvent>>>,
+}
+
+/// Serve the main library whose settings are at `cfg` on a free localhost port.
+fn serve(cfg: &Path, idle: Duration) -> Served {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let pair = Arc::new(Mutex::new(sync::PairWindow::default()));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    {
+        let (pair, events, cfg) = (pair.clone(), events.clone(), cfg.to_path_buf());
+        std::thread::spawn(move || sync::serve_listener(listener, idle, cfg, pair, Arc::new(move |e| events.lock().unwrap().push(e))));
+    }
+    assert_eq!(sync::get_hello(&addr).unwrap().role, Role::Main);
+    Served { addr, pair, events }
+}
+
+fn travel_settings(photos: PathBuf, videos: Option<PathBuf>) -> Settings {
+    let mut ts = Settings::default();
+    ts.photos.dest = Some(photos);
+    ts.videos.dest = videos;
+    ts.sync.device_name = "Travel".into();
+    ts
+}
+
+fn pair(srv: &Served, ts: &mut Settings) -> siftshot::config::Peer {
+    let code = srv.pair.lock().unwrap().open();
+    sync::pair_settings(&srv.addr, &code, ts).unwrap()
+}
+
+fn push(addr: &str, peer: &siftshot::config::Peer, ts: &Settings) -> anyhow::Result<sync::Report> {
+    sync::push(addr, peer, ts, &mut |_, _, _, _, _| {}, &AtomicBool::new(false))
 }
 
 #[test]
 fn travel_machine_hands_everything_to_the_main_library() {
+    let _g = serial();
     let t = tempfile::tempdir().unwrap();
-    // Keep the device id (stored beside the settings) out of the real config folder.
-    unsafe { std::env::set_var("SIFTSHOT_CONFIG", t.path().join("this-process.json")) };
 
     // Main library: already has DSC1 (in a day folder renamed after the shoot).
     let main = t.path().join("main");
     let main_cfg = t.path().join("main.json");
     write(&main.join("Photos/2026/2026-11-21 Baptisms/DSC1.ARW"), b"raw one");
-    let mut ms = Settings::default();
-    ms.photos.dest = Some(main.join("Photos"));
-    ms.videos.dest = Some(main.join("Videos"));
-    ms.sync.role = Role::Main;
-    ms.sync.device_name = "Main".into();
-    ms.save_to(&main_cfg).unwrap();
+    write(&main.join("Videos/.siftshot/library-id"), b"main-videos");
+    main_settings(&main_cfg, Some(main.join("Photos")), Some(main.join("Videos")));
 
     // Travel machine: DSC1 (same bytes), DSC2 + JPEG twin (a flag and an edit), a clip on a new day.
     let trav = t.path().join("travel");
@@ -44,47 +104,31 @@ fn travel_machine_hands_everything_to_the_main_library() {
     write(&trav.join("Videos/2026/2026-11-22 Surf/C0001.MP4"), &vec![7u8; 3 << 20]);
     write(&trav.join("Photos/.siftshot/flags.json"), format!(r#"{{"{day}/DSC2.ARW": "pick"}}"#).as_bytes());
     write(&trav.join("Photos/.siftshot/edits.json"), format!(r#"{{"{day}/DSC2.ARW": {{"exposure": 0.5}}}}"#).as_bytes());
-    let mut ts = Settings::default();
-    ts.photos.dest = Some(trav.join("Photos"));
-    ts.videos.dest = Some(trav.join("Videos"));
-    ts.sync.device_name = "Travel".into();
+    let mut ts = travel_settings(trav.join("Photos"), Some(trav.join("Videos")));
 
-    // Serve the main library.
-    let port = free_port();
-    let pair = Arc::new(Mutex::new(sync::PairWindow::default()));
-    let code = pair.lock().unwrap().open();
-    let events = Arc::new(Mutex::new(Vec::new()));
-    {
-        let (pair, events, cfg) = (pair.clone(), events.clone(), main_cfg.clone());
-        std::thread::spawn(move || sync::serve_on(port, cfg, pair, Arc::new(move |e| events.lock().unwrap().push(e)), || ()));
-    }
-    let addr = format!("127.0.0.1:{port}");
-    for _ in 0..50 {
-        if sync::get_hello(&addr).is_ok() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert_eq!(sync::get_hello(&addr).unwrap().role, Role::Main);
+    let srv = serve(&main_cfg, sync::IDLE_TIMEOUT);
+    let addr = srv.addr.clone();
+    let code = srv.pair.lock().unwrap().open();
 
-    // An impostor (no pairing secret) can't prove itself; a made-up token is refused.
+    // An impostor (no pairing secret) gets no signed answer; a made-up secret is refused.
     let fake = siftshot::config::Peer { id: siftshot::config::device_id(), name: "Main".into(), token: "not-the-token".into(), addr: None };
     assert!(sync::prove(&addr, &fake).is_err(), "unpaired: nothing to prove against");
 
-    // Pairing: a wrong code is refused, the shown code works once.
+    // Pairing: a wrong code is refused, the shown code works.
     assert!(sync::pair_settings(&addr, "000000", &mut ts).is_err());
     let peer = sync::pair_settings(&addr, &code, &mut ts).unwrap();
     assert_eq!((peer.name.as_str(), ts.sync.role), ("Main", Role::Travel));
     assert_eq!(Settings::load_from(&main_cfg).sync.peers.len(), 1, "the main library remembers the travel machine");
+    assert_eq!(Settings::load_from(&main_cfg).sync.peers[0].token, peer.token, "both sides hold the same secret");
+    assert!(sync::pair_settings(&addr, &code, &mut ts.clone()).is_err(), "a code works once");
     assert!(sync::prove(&addr, &peer).is_ok(), "the real main library proves itself");
     assert!(sync::prove(&addr, &fake).is_err(), "a wrong secret doesn't");
     let mut liar = peer.clone();
     liar.token = "x".repeat(64);
-    assert!(sync::push(&addr, &liar, &ts, &mut |_, _, _, _, _| {}, &std::sync::atomic::AtomicBool::new(false)).is_err());
+    assert!(push(&addr, &liar, &ts).is_err());
 
     // Send.
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    let rep = sync::push(&addr, &peer, &ts, &mut |_, _, _, _, _| {}, &cancel).unwrap();
+    let rep = push(&addr, &peer, &ts).unwrap();
     assert!(rep.failed.is_empty(), "{:?}", rep.failed);
     assert_eq!(rep.sent.len(), 4);
     assert_eq!(rep.sent.iter().filter(|s| !s.existed).count(), 3, "DSC1 was already there");
@@ -99,7 +143,7 @@ fn travel_machine_hands_everything_to_the_main_library() {
     assert!(edits.contains("2026/2026-11-21 Baptisms/DSC2.ARW") && edits.contains("0.5"), "{edits}");
 
     // Sending again sends nothing.
-    let again = sync::push(&addr, &peer, &ts, &mut |_, _, _, _, _| {}, &cancel).unwrap();
+    let again = push(&addr, &peer, &ts).unwrap();
     assert_eq!((again.sent.len(), again.bytes_sent), (4, 0));
     assert!(again.sent.iter().all(|s| s.existed));
 
@@ -109,6 +153,23 @@ fn travel_machine_hands_everything_to_the_main_library() {
     // DSC2.JPG lost on the main side and DSC2.ARW edited here both stay.
     fs::remove_file(main.join("Photos/2026/2026-11-21 Baptisms/DSC2.JPG")).unwrap();
     fs::write(trav.join(format!("Photos/{day}/DSC2.ARW")), b"raw two, edited").unwrap();
+
+    // A device in the middle (e.g. answering Bonjour as the main library) that relays to the
+    // real one but turns "not there" into "there": its answers no longer carry a valid
+    // signature, so nothing is freed.
+    let tampering = relay(&addr, Relay::Tamper);
+    let err = sync::free(&tampering, &peer, &again, Keep::Free, 30).unwrap_err();
+    assert!(format!("{err:#}").contains("didn't sign"), "{err:#}");
+    for f in ["DSC1.ARW", "DSC2.ARW", "DSC2.JPG"] {
+        assert!(trav.join(format!("Photos/{day}/{f}")).exists(), "{f} kept");
+    }
+    assert!(trav.join("Videos/2026/2026-11-22 Surf/C0001.MP4").exists());
+    // Relaying unchanged is harmless: it is just the real main library answering.
+    assert!(sync::prove(&relay(&addr, Relay::Honest), &peer).is_ok());
+    // A recorded request can't be played again.
+    let err = sync::prove(&relay(&addr, Relay::Replay), &peer).unwrap_err();
+    assert!(format!("{err:#}").contains("replayed"), "{err:#}");
+
     let (n, bytes) = sync::free(&addr, &peer, &again, Keep::Free, 30).unwrap();
     assert_eq!(n, 2, "DSC1.ARW and the clip");
     assert_eq!(bytes, (7 + (3 << 20)) as u64);
@@ -118,10 +179,120 @@ fn travel_machine_hands_everything_to_the_main_library() {
     assert!(sync::media_files(&trav.join("Photos")).is_empty() && sync::media_files(&trav.join("Videos")).is_empty());
     assert!(!trav.join("Videos/2026").exists(), "emptied day and year folders are removed");
     assert!(trav.join("Photos/.siftshot").exists(), "library state stays");
+    let tflags = fs::read_to_string(trav.join("Photos/.siftshot/flags.json")).unwrap();
+    assert!(tflags.contains("DSC2.ARW"), "a kept file keeps its flag: {tflags}");
 
-    let ev = events.lock().unwrap();
+    let ev = srv.events.lock().unwrap();
     assert!(ev.iter().any(|e| matches!(e, sync::ServerEvent::Paired { .. })));
     assert_eq!(ev.iter().filter(|e| matches!(e, sync::ServerEvent::Received { existed: false, .. })).count(), 3);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Relay {
+    Honest,
+    /// Flip every "false" in /v2/verify answers to "true".
+    Tamper,
+    /// Send each request twice, answer with the second reply.
+    Replay,
+}
+
+/// A man in the middle on localhost: forwards each request to `to` and its answer back.
+fn relay(to: &str, mode: Relay) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let to = to.to_string();
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let to = to.clone();
+            std::thread::spawn(move || {
+                let mut c = c;
+                let req = read_message(&mut c);
+                let verify = String::from_utf8_lossy(&req).starts_with("POST /v2/verify");
+                let mut resp = vec![];
+                for _ in 0..if mode == Relay::Replay { 2 } else { 1 } {
+                    let mut up = TcpStream::connect(&to).unwrap();
+                    up.write_all(&req).unwrap();
+                    resp.clear();
+                    up.read_to_end(&mut resp).unwrap();
+                }
+                if mode == Relay::Tamper && verify {
+                    resp = String::from_utf8_lossy(&resp).replace("false", "true ").into_bytes(); // same length
+                }
+                let _ = c.write_all(&resp);
+            });
+        }
+    });
+    addr
+}
+
+/// One HTTP request (head + Content-Length body), as bytes.
+fn read_message(c: &mut TcpStream) -> Vec<u8> {
+    let mut buf = vec![];
+    let mut b = [0u8; 1];
+    while !buf.ends_with(b"\r\n\r\n") {
+        if c.read(&mut b).unwrap() == 0 {
+            return buf;
+        }
+        buf.push(b[0]);
+    }
+    let head = String::from_utf8_lossy(&buf).to_lowercase();
+    let len: usize = head.lines().find_map(|l| l.strip_prefix("content-length:")).map(|v| v.trim().parse().unwrap()).unwrap_or(0);
+    let mut body = vec![0u8; len];
+    c.read_exact(&mut body).unwrap();
+    buf.extend(body);
+    buf
+}
+
+#[test]
+fn foreign_names_are_kept_or_made_legal_everywhere() {
+    let _g = serial();
+    assert_eq!(sync::sanitize_rel("2026/Photo 12:30.jpg").unwrap(), "2026/Photo 12_30.jpg");
+    assert_eq!(sync::sanitize_rel("Trip. /a?b*.JPG").unwrap(), "Trip/a_b_.JPG", "trailing dots and spaces go");
+    assert_eq!(sync::sanitize_rel("x/CON.txt").unwrap(), "x/CON_.txt");
+    assert_eq!(sync::sanitize_rel("x/com1").unwrap(), "x/com1_");
+    assert_eq!(sync::sanitize_rel("x/LPT².jpg").unwrap(), "x/LPT²_.jpg");
+    assert_eq!(sync::sanitize_rel("CONIN$/CONOUT$.log").unwrap(), "CONIN$_/CONOUT$_.log");
+    assert_eq!(sync::sanitize_rel("console/COM10.jpg").unwrap(), "console/COM10.jpg", "not reserved");
+    assert_eq!(sync::sanitize_rel("東京旅行/IMG_1.JPG").unwrap(), "東京旅行/IMG_1.JPG");
+    for bad in [
+        "../x.jpg",
+        "a/../../x",
+        "/etc/x",
+        "\\\\nas\\x",
+        "C:/x.jpg",
+        "c:x.jpg",
+        "a//b.jpg",
+        "./a.jpg",
+        ".siftshot/flags.json",
+        "a/.SiftShot/x",
+        "",
+    ] {
+        assert!(sync::sanitize_rel(bad).is_err(), "{bad}");
+    }
+
+    // End to end: non-ASCII folders (one whose first 10 bytes split a character) and a macOS-legal
+    // name that Windows forbids.
+    let t = tempfile::tempdir().unwrap();
+    let main = t.path().join("main/Photos");
+    write(&main.join(".siftshot/library-id"), b"main-photos");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(main.clone()), None);
+    let trav = t.path().join("travel/Photos");
+    write(&trav.join("2026/東京旅行/IMG1.JPG"), b"tokyo");
+    write(&trav.join("2026/2026-11-23 Vacances été/Photo 12:30.JPG"), b"ete");
+    write(&trav.join("2026/Été à Noël /DSC9.JPG"), b"noel");
+    let mut ts = travel_settings(trav.clone(), None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert!(rep.failed.is_empty(), "{:?}", rep.failed);
+    assert_eq!(fs::read(main.join("2026/東京旅行/IMG1.JPG")).unwrap(), b"tokyo");
+    assert_eq!(fs::read(main.join("2026/2026-11-23 Vacances été/Photo 12_30.JPG")).unwrap(), b"ete");
+    assert_eq!(fs::read(main.join("2026/Été à Noël/DSC9.JPG")).unwrap(), b"noel");
+    let mains: Vec<&str> = rep.sent.iter().map(|s| s.main_rel.as_str()).collect();
+    assert!(mains.contains(&"2026/2026-11-23 Vacances été/Photo 12_30.JPG"), "the main library's name is what's remembered: {mains:?}");
+    // …so freeing finds them all.
+    assert_eq!(sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap().0, 3);
 }
 
 #[test]
@@ -137,41 +308,127 @@ fn damaged_uploads_are_refused_and_leave_nothing_behind() {
 }
 
 #[test]
-fn pairing_closes_after_five_wrong_codes_and_same_storage_is_refused() {
+fn pairing_closes_after_five_attempts_and_same_storage_is_refused() {
+    let _g = serial();
     let t = tempfile::tempdir().unwrap();
-    unsafe { std::env::set_var("SIFTSHOT_CONFIG", t.path().join("this-process.json")) };
     let lib = t.path().join("Photos");
     fs::create_dir_all(lib.join(".siftshot")).unwrap();
     write(&lib.join("2026/2026-11-21/DSC1.ARW"), b"raw one");
     let cfg = t.path().join("main.json");
-    let mut ms = Settings::default();
-    ms.photos.dest = Some(lib.clone());
-    ms.videos.dest = None;
-    ms.sync.role = Role::Main;
-    ms.save_to(&cfg).unwrap();
-    let port = free_port();
-    let pair = Arc::new(Mutex::new(sync::PairWindow::default()));
-    let code = pair.lock().unwrap().open();
-    {
-        let (pair, cfg) = (pair.clone(), cfg.clone());
-        std::thread::spawn(move || sync::serve_on(port, cfg, pair, Arc::new(|_| {}), || ()));
-    }
-    let addr = format!("127.0.0.1:{port}");
-    for _ in 0..50 {
-        if sync::get_hello(&addr).is_ok() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let mut ts = Settings::default();
-    ts.photos.dest = Some(lib.clone()); // the same folder as the main library: e.g. a shared or synced drive
+    main_settings(&cfg, Some(lib.clone()), None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let code = srv.pair.lock().unwrap().open();
+    let mut ts = travel_settings(lib.clone(), None); // the same folder as the main library: e.g. a shared or synced drive
     for _ in 0..5 {
-        assert!(sync::pair_settings(&addr, "111111", &mut ts).is_err());
+        assert!(sync::pair_settings(&srv.addr, "111111", &mut ts).is_err());
     }
-    assert!(sync::pair_settings(&addr, &code, &mut ts).is_err(), "five wrong guesses close the window");
-    let code = pair.lock().unwrap().open();
-    let peer = sync::pair_settings(&addr, &code, &mut ts).unwrap();
-    let err = sync::push(&addr, &peer, &ts, &mut |_, _, _, _, _| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap_err();
+    assert!(sync::pair_settings(&srv.addr, &code, &mut ts).is_err(), "five attempts close the window");
+    assert!(Settings::load_from(&cfg).sync.peers.is_empty(), "no wrong attempt paired anything");
+    let peer = pair(&srv, &mut ts);
+    let err = push(&srv.addr, &peer, &ts).unwrap_err();
     assert!(format!("{err:#}").contains("same storage"), "{err:#}");
     assert!(lib.join("2026/2026-11-21/DSC1.ARW").exists());
+}
+
+#[test]
+fn a_missing_or_empty_library_folder_is_never_recreated_or_filled() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let photos = t.path().join("main/Photos");
+    write(&photos.join("2026/2026-11-20/OLD.JPG"), b"old");
+    let unplugged = t.path().join("Volumes/Videos"); // its parent exists, as /Volumes does
+    fs::create_dir_all(unplugged.parent().unwrap()).unwrap();
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(photos.clone()), Some(unplugged.clone()));
+    let trav = t.path().join("travel");
+    write(&trav.join("Photos/2026/2026-11-21/A.JPG"), b"a photo");
+    write(&trav.join("Videos/2026/2026-11-21/C1.MP4"), b"a clip");
+    let mut ts = travel_settings(trav.join("Photos"), Some(trav.join("Videos")));
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert_eq!(rep.sent.len(), 1, "the photo goes: {:?}", rep.failed);
+    assert_eq!(rep.failed.len(), 1, "the clip has nowhere to go: {:?}", rep.failed);
+    assert!(!unplugged.exists(), "an unplugged drive's folder isn't recreated");
+
+    // An empty folder (an unmounted mount point) isn't a library either.
+    fs::create_dir_all(&unplugged).unwrap();
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert_eq!(rep.failed.len(), 1, "{:?}", rep.failed);
+    assert_eq!(fs::read_dir(&unplugged).unwrap().count(), 0, "nothing written into an empty mount point");
+    assert!(trav.join("Videos/2026/2026-11-21/C1.MP4").exists());
+
+    // The photo library vanishing after it was opened: verify refuses, nothing is freed.
+    let moved = t.path().join("main/Photos-away");
+    fs::rename(&photos, &moved).unwrap();
+    fs::create_dir_all(&photos).unwrap();
+    let freed = sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap();
+    assert_eq!(freed, (0, 0));
+    assert!(trav.join("Photos/2026/2026-11-21/A.JPG").exists());
+    assert_eq!(fs::read_dir(&photos).unwrap().count(), 0, "the empty stand-in isn't written to");
+}
+
+#[test]
+fn overlapping_libraries_are_refused() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    // Main library on a shared drive, with the travel machine's library inside it.
+    let nas = t.path().join("nas/Photos");
+    write(&nas.join("2026/2026-11-21/MAIN.JPG"), b"main's");
+    write(&nas.join("Laptop/2026/2026-11-21/LAPTOP.JPG"), b"laptop's");
+    write(&nas.join("Laptop/.siftshot/library-id"), b"laptop-photos");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(nas.clone()), None);
+    // The main library's own walks skip the nested one: its files aren't the main library's.
+    let mine = sync::media_files(&nas);
+    assert_eq!(mine, vec![nas.join("2026/2026-11-21/MAIN.JPG")]);
+    assert_eq!(siftshot::library::Library::open(&nas, &[]).unwrap().file_count(), 1);
+
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let mut ts = travel_settings(nas.join("Laptop"), None);
+    let peer = pair(&srv, &mut ts);
+    let err = push(&srv.addr, &peer, &ts).unwrap_err();
+    assert!(format!("{err:#}").contains("overlap"), "travel inside main: {err:#}");
+
+    // The other way round: the main library's folder inside the travel machine's.
+    let main_id = sync::prove(&srv.addr, &peer).unwrap()["photos"].clone();
+    let trav = t.path().join("travel/Photos");
+    write(&trav.join("2026/2026-11-22/T.JPG"), b"travel's");
+    write(&trav.join("Backup/Main/.siftshot/library-id"), main_id.as_bytes());
+    let ts = travel_settings(trav.clone(), None);
+    let err = push(&srv.addr, &peer, &ts).unwrap_err();
+    assert!(format!("{err:#}").contains("overlap"), "main inside travel: {err:#}");
+    assert!(nas.join("Laptop/2026/2026-11-21/LAPTOP.JPG").exists());
+}
+
+#[test]
+fn a_stalled_client_doesnt_block_the_server() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let lib = t.path().join("Photos");
+    write(&lib.join(".siftshot/library-id"), b"main-photos");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(lib), None);
+    let srv = serve(&cfg, Duration::from_millis(800));
+    // More silent connections than the server serves at once, and one that stops mid-body.
+    let mut silent: Vec<TcpStream> = (0..sync::MAX_CONNECTIONS + 4).map(|_| TcpStream::connect(&srv.addr).unwrap()).collect();
+    let mut partial = TcpStream::connect(&srv.addr).unwrap();
+    partial.write_all(b"POST /v2/have HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n{\"stream\":").unwrap();
+    let start = Instant::now();
+    assert_eq!(sync::get_hello(&srv.addr).unwrap().role, Role::Main, "served once the stalled ones time out");
+    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    // The server hangs up on them.
+    for s in silent.iter_mut().chain([&mut partial]) {
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut buf = [0u8; 512];
+        let closed = loop {
+            match s.read(&mut buf) {
+                Ok(0) => break true,
+                Ok(_) => continue, // an error answer, then the close
+                Err(e) => break e.kind() == std::io::ErrorKind::ConnectionReset,
+            }
+        };
+        assert!(closed, "a stalled connection is dropped");
+    }
 }
