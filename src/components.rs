@@ -117,9 +117,13 @@ pub fn has_nvidia() -> bool {
 }
 
 fn which(exe: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
     let names: Vec<String> = if cfg!(windows) { vec![format!("{exe}.exe")] } else { vec![exe.to_string()] };
-    std::env::split_paths(&path).flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    // An app opened from Finder gets a minimal PATH: look where Homebrew and MacPorts put tools too.
+    if cfg!(target_os = "macos") {
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"].map(PathBuf::from));
+    }
+    dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
 }
 
 fn quiet(exe: &Path) -> Command {

@@ -59,7 +59,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
         .quit()
         .build()?;
     let file = SubmenuBuilder::new(app, "File")
-        .item(&item("import", "Import from Card…", "Cmd+I")?)
+        .item(&item("import", "Import from Card…", "Shift+Cmd+I")?) // as in Lightroom and Photos (⌘I is Get Info)
         .item(&item("open-folder", "Open Folder…", "Cmd+O")?)
         .separator()
         .item(&item("sync", "Main Library & Travel…", "Shift+Cmd+S")?)
@@ -77,8 +77,12 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
         .fullscreen()
         .build()?;
     let go = SubmenuBuilder::new(app, "Go").item(&item("back", "Back", "Cmd+[")?).item(&item("forward", "Forward", "Cmd+]")?).build()?;
-    let window = SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().build()?;
-    let help = SubmenuBuilder::new(app, "Help").build()?; // macOS adds its menu search here
+    let window =
+        SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().separator().bring_all_to_front().build()?;
+    let help = SubmenuBuilder::new(app, "Help").build()?;
+    // Tell macOS which menus these are: it lists open windows in Window, and adds menu search to Help.
+    window.set_as_windows_menu_for_nsapp()?;
+    help.set_as_help_menu_for_nsapp()?;
     let menu = MenuBuilder::new(app).items(&[&siftshot, &file, &edit, &view, &go, &window, &help]).build()?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, e| {

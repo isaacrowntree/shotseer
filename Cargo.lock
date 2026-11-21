@@ -5432,6 +5432,7 @@ dependencies = [
  "jpeg-decoder",
  "jpeg-encoder",
  "jxl-oxide",
+ "libc",
  "little_exif",
  "mdns-sd",
  "mlx-rs",
