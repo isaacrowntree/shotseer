@@ -67,6 +67,13 @@ fn main() {
     }
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     leave_cards();
+    // Under test, a WebView2 profile of its own (next to the test's settings file), so the test never
+    // reads or changes the installed app's remembered UI state. Set before any thread starts.
+    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some()
+        && let Some(dir) = std::env::var_os("SIFTSHOT_CONFIG").map(PathBuf::from).and_then(|c| c.parent().map(|d| d.join("webview")))
+    {
+        unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir) };
+    }
     let pool = thumbs::Pool::new();
 
     let mut builder = tauri::Builder::default();

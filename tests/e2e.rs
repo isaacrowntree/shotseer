@@ -379,8 +379,11 @@ fn library_days_list_folders_newest_first_with_a_cover() {
 #[test]
 fn several_cards_travel_as_one_source() {
     use siftshot::browse;
-    let joined = std::path::PathBuf::from("H:\\|M:\\");
-    assert_eq!(browse::roots_of(&joined), [std::path::PathBuf::from("H:\\"), std::path::PathBuf::from("M:\\")]);
+    // Two synthetic cards (never real drive letters: a test must not touch the user's card readers).
+    let t = tempfile::tempdir().unwrap();
+    let (a, b) = (Card::new(&t.path().join("a")), Card::new(&t.path().join("b")));
+    let joined = std::path::PathBuf::from(format!("{}|{}", a.root.display(), b.root.display()));
+    assert_eq!(browse::roots_of(&joined), [a.root.clone(), b.root.clone()]);
     assert!(browse::card_info(&joined).label.starts_with("2 cards: "));
 }
 
