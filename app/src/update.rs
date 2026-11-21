@@ -8,7 +8,7 @@
 //! Once a day, in the background, both are checked; anything newer is *offered*
 //! (an "updates available" event the UI turns into a prompt). Nothing installs unasked.
 
-use serde::Serialize;
+use siftshot::api::{AppUpdate, Available};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, sources::AutoSource};
@@ -23,18 +23,6 @@ fn feed() -> String {
 /// None when this copy wasn't installed by Velopack (a dev build run from target/): it can't self-update.
 fn manager() -> Option<UpdateManager> {
     UpdateManager::new(AutoSource::new(&feed()), None, None).ok()
-}
-
-#[derive(Serialize, Clone, Default)]
-pub struct AppUpdate {
-    pub current: String,
-    /// Newer version on the feed, if any.
-    pub available: Option<String>,
-    /// Installed by the Siftshot installer (so it can update itself).
-    pub installed: bool,
-    /// Downloaded and waiting for a restart.
-    pub pending: Option<String>,
-    pub error: Option<String>,
 }
 
 pub fn check_app() -> (AppUpdate, Option<UpdateInfo>) {
@@ -77,12 +65,6 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
     // Velopack's updater takes over once we're gone.
     app.exit(0);
     Ok(())
-}
-
-#[derive(Serialize, Clone)]
-pub struct Available {
-    pub app: Option<String>,
-    pub components: Vec<String>,
 }
 
 /// Check once a day. The time of the last check is kept on disk, so restarts and reboots

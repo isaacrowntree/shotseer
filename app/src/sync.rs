@@ -4,16 +4,6 @@ use crate::prelude::*;
 
 // ---------- main library ⇄ travel machine ----------
 
-#[derive(Serialize)]
-pub(crate) struct SyncStatus {
-    pub(crate) role: siftshot::config::Role,
-    pub(crate) name: String,
-    pub(crate) peers: Vec<(String, Option<String>)>,
-    pub(crate) found: Vec<siftshot::sync::Found>,
-    pub(crate) keep: siftshot::config::Keep,
-    pub(crate) keep_days: u32,
-}
-
 #[tauri::command]
 pub(crate) async fn sync_status() -> Res<SyncStatus> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -99,26 +89,6 @@ pub(crate) fn pair_code(state: State<AppState>) -> String {
 #[tauri::command]
 pub(crate) async fn pair_with(addr: String, code: String) -> Res<String> {
     tauri::async_runtime::spawn_blocking(move || siftshot::sync::pair(&addr, &code).map(|p| p.name).map_err(err)).await.map_err(err)?
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct SyncProgress {
-    pub(crate) files_done: usize,
-    pub(crate) files_total: usize,
-    pub(crate) bytes_done: u64,
-    pub(crate) bytes_total: u64,
-    pub(crate) current: String,
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct SyncDone {
-    pub(crate) main: String,
-    pub(crate) files: usize,
-    pub(crate) sent: usize,
-    pub(crate) bytes_sent: u64,
-    pub(crate) freeable: u64,
-    pub(crate) failed: Vec<(String, String)>,
-    pub(crate) error: Option<String>,
 }
 
 /// Travel machine: send everything new to the main library (progress events, then sync-done).

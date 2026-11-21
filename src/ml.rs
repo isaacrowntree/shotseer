@@ -10,6 +10,7 @@ use ort::session::Session;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use ts_rs::TS;
 
 pub const DIM: usize = 768;
 pub const SIZE: u32 = 512;
@@ -331,7 +332,8 @@ pub struct Tagger {
     bias: f32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
 pub struct TagScore {
     pub tag: String,
     pub group: String,

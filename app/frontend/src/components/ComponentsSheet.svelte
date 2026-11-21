@@ -39,7 +39,7 @@
           <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={c.appProgress}><span style:width={`${c.appProgress}%`}></span></div>
           <span class="what">{c.appProgress < 100 ? `Downloading… ${c.appProgress}%` : "Restarting into the new version…"}</span>
         {:else if a.available}
-          <button class="btn primary small" type="button" id="app-update" onclick={() => app.updateApp()} disabled={c.installing}>Update and restart</button>
+          <button class="btn primary small" type="button" id="app-update" onclick={() => app.comp.updateApp()} disabled={c.installing}>Update and restart</button>
         {/if}
       </section>
     {/if}
@@ -71,7 +71,7 @@
     {#if c.restart}
       <button class="btn primary" type="button" onclick={() => api.restartApp()}>Restart Siftshot</button>
     {:else if todo.length}
-      <button class="btn primary" type="button" id="components-install" onclick={() => app.installComponents()} disabled={c.installing || c.checking}>
+      <button class="btn primary" type="button" id="components-install" onclick={() => app.comp.install()} disabled={c.installing || c.checking}>
         {c.installing ? "Installing…" : `${todo.some((r) => r.action === "install") ? "Install" : "Update"} (${gb(bytes)})`}
       </button>
     {/if}

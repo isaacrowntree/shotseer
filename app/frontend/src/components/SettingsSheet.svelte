@@ -18,7 +18,7 @@
     dlg.close();
     const wasFirst = first;
     app.settingsOpen = false;
-    if (wasFirst && app.info?.needs_components) app.openComponents();
+    if (wasFirst && app.info?.needs_components) app.comp.show();
   }
 </script>
 
@@ -44,7 +44,7 @@
         <label class="check"><input type="checkbox" id="set-verify" bind:checked={work.verify} />Verify every copy (re-read and compare checksums)</label>
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
-        <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.openComponents()}>Updates & components…</button>
+        <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.comp.show()}>Updates & components…</button>
           <span class="hint">Siftshot, ffmpeg and the AI runtime, kept at their latest versions.</span></div>
         <span class="hint mono">{app.info?.settings_path}</span>
       </section>

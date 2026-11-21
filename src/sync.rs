@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use ts_rs::TS;
 
 pub const PORT: u16 = 47821;
 
@@ -36,8 +37,9 @@ pub fn port() -> u16 {
 }
 pub const SERVICE: &str = "_siftshot._tcp.local.";
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Stream {
     Photos,
     Videos,
@@ -285,8 +287,9 @@ impl PairWindow {
 }
 
 /// Events the server reports (to the UI).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "lowercase")]
+#[ts(export)]
 pub enum ServerEvent {
     Paired { name: String },
     Receiving { from: String, rel: String, size: u64 },
@@ -469,7 +472,8 @@ pub fn advertise(s: &Settings) -> Result<mdns_sd::ServiceDaemon> {
 }
 
 /// A main library seen on the network.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
 pub struct Found {
     pub id: String,
     pub name: String,

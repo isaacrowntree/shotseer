@@ -4,23 +4,6 @@ use crate::prelude::*;
 
 // ---------- culling ----------
 
-#[derive(Serialize)]
-pub(crate) struct CullDto {
-    pub(crate) id: String,
-    pub(crate) stack: Option<usize>,
-    pub(crate) stack_size: usize,
-    pub(crate) best: bool,
-    pub(crate) blurry: bool,
-    pub(crate) misfire: bool,
-    pub(crate) pick: bool,
-    pub(crate) reasons: Vec<String>,
-    /// Your own flag: "pick" | "reject" (overrides the suggestion).
-    pub(crate) flag: Option<String>,
-    /// You have exported this shot before.
-    pub(crate) exported: bool,
-    pub(crate) path: String,
-}
-
 #[tauri::command]
 pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
     tauri::async_runtime::spawn_blocking(move || {

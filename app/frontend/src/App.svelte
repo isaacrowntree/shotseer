@@ -94,7 +94,7 @@
   <div class="center">
     <main id="main" class="main" tabindex="-1" bind:this={main}>
       {#if v.kind === "import" && app.imp}<ImportView />
-      {:else if v.kind === "tidy" && app.tidy && app.old}<TidyView />
+      {:else if v.kind === "tidy" && app.tidy.job && app.tidy.old}<TidyView />
       {:else if v.kind === "sync"}<SyncView />
       {:else if v.kind === "search"}<SearchView query={v.query} />
       {:else if v.kind === "library" && v.day}<DayView stream={v.stream} day={v.day} />

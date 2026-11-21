@@ -7,6 +7,7 @@ use chrono::{DateTime, Local, NaiveDateTime};
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use ts_rs::TS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -127,8 +128,10 @@ impl Item {
 }
 
 /// Camera metadata shown in the viewer (all optional; RAW and JPEG both carry it).
-#[derive(Debug, Clone, Default, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, TS)]
+#[ts(export)]
 pub struct Meta {
+    #[ts(type = "string | null")]
     pub taken: Option<NaiveDateTime>,
     /// EXIF orientation 1..8 (6 = rotate 90° CW, 8 = 90° CCW, 3 = 180°).
     pub orientation: u16,

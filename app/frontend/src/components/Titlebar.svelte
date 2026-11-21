@@ -11,7 +11,7 @@
   const menus: Record<string, () => Item[]> = {
     File: () => [
       { label: "Import from card", run: () => app.cards[0] && app.openImport(app.cards[0]), disabled: !app.cards.length },
-      { label: "Old imports…", run: () => app.old?.dumps.length && app.showTidy(), disabled: !app.old?.dumps.length },
+      { label: "Old imports…", run: () => app.tidy.old?.dumps.length && app.tidy.show(), disabled: !app.tidy.old?.dumps.length },
       "sep",
       { label: "Settings…", keys: "Ctrl+,", run: () => (app.settingsOpen = "normal") },
       "sep",

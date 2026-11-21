@@ -23,7 +23,7 @@
 
 <div class="toolbar"><h1>Main library &amp; travel</h1>
   <span class="spacer"></span>
-  <button class="btn" type="button" onclick={() => app.refreshSync()} disabled={sy.loading}>{sy.loading ? "Looking…" : "Refresh"}</button>
+  <button class="btn" type="button" onclick={() => app.sync.refresh()} disabled={sy.loading}>{sy.loading ? "Looking…" : "Refresh"}</button>
 </div>
 
 <div class="page">
@@ -33,11 +33,11 @@
     <section class="card">
       <h2>This computer</h2>
       <label class="name">Name on the network
-        <input type="text" bind:value={name} maxlength="60" spellcheck="false" onchange={() => app.setRole(st.role, name)} />
+        <input type="text" bind:value={name} maxlength="60" spellcheck="false" onchange={() => app.sync.setRole(st.role, name)} />
       </label>
       <div class="roles" role="radiogroup" aria-label="This computer's role">
         {#each roles as r (r.id)}
-          <button type="button" role="radio" class="role" aria-checked={st.role === r.id} onclick={() => app.setRole(r.id, name)} data-role={r.id}>
+          <button type="button" role="radio" class="role" aria-checked={st.role === r.id} onclick={() => app.sync.setRole(r.id, name)} data-role={r.id}>
             <b>{r.title}</b><span>{r.text}</span>
           </button>
         {/each}
@@ -56,7 +56,7 @@
           <div class="code" aria-live="polite"><span class="mono">{sy.code.slice(0, 3)} {sy.code.slice(3)}</span>
             <p>On the travel computer, open Sync, choose <b>Travel computer</b>, and type this code. It works for 10 minutes.</p></div>
         {:else}
-          <button class="btn primary" type="button" onclick={() => app.showPairCode()}>Pair a travel computer</button>
+          <button class="btn primary" type="button" onclick={() => app.sync.showPairCode()}>Pair a travel computer</button>
         {/if}
         <p class="hint">Shots arrive into this computer's library folders, checked byte for byte. Siftshot needs to be running here (it waits in the {navigator.userAgent.includes("Mac") ? "menu bar" : "tray"}).</p>
       </section>
@@ -70,7 +70,7 @@
                 <span><b>{f.name}</b> <span class="muted mono">{f.addr}</span></span>
                 <input type="text" inputmode="numeric" placeholder="6-digit code" maxlength="7" bind:value={codes[f.id]} />
                 <button class="btn primary" type="button" disabled={(codes[f.id] ?? "").replace(/\D/g, "").length !== 6}
-                  onclick={() => app.pairWith(f.addr, (codes[f.id] ?? "").replace(/\D/g, ""))}>Pair</button>
+                  onclick={() => app.sync.pairWith(f.addr, (codes[f.id] ?? "").replace(/\D/g, ""))}>Pair</button>
               </div>
             {/each}
             <p class="hint">On the main library, open Sync and choose <b>Pair a travel computer</b> to get the code.</p>
@@ -80,7 +80,7 @@
           <details><summary>Enter its address instead</summary>
             <div class="found"><input type="text" placeholder="192.168.1.20" bind:value={manual} />
               <input type="text" inputmode="numeric" placeholder="6-digit code" maxlength="7" bind:value={codes["manual"]} />
-              <button class="btn" type="button" onclick={() => app.pairWith(manual.includes(":") ? manual : `${manual}:47821`, (codes["manual"] ?? "").replace(/\D/g, ""))}>Pair</button></div>
+              <button class="btn" type="button" onclick={() => app.sync.pairWith(manual.includes(":") ? manual : `${manual}:47821`, (codes["manual"] ?? "").replace(/\D/g, ""))}>Pair</button></div>
           </details>
         </section>
       {:else}
@@ -93,7 +93,7 @@
             <p class="what mono">{fmtN(sy.progress.files_done)} / {fmtN(sy.progress.files_total)} · {gb(sy.progress.bytes_done)} of {gb(sy.progress.bytes_total)} · {sy.progress.current}</p>
             <button class="btn" type="button" onclick={() => api_cancel()}>Stop</button>
           {:else}
-            <button class="btn primary" type="button" id="sync-send" onclick={() => app.syncPush()}>Send new shots</button>
+            <button class="btn primary" type="button" id="sync-send" onclick={() => app.sync.push()}>Send new shots</button>
           {/if}
           {#if sy.error}<p class="err" role="alert">{sy.error}</p>{/if}
           {#if sy.done && !sy.done.error}
@@ -109,7 +109,7 @@
                   <label><input type="radio" bind:group={keep} value="recent" /> Keep the last {st.keep_days} days, free the rest</label>
                   <label><input type="radio" bind:group={keep} value="all" /> Keep everything</label>
                 </fieldset>
-                <button class="btn primary" type="button" id="sync-free" onclick={() => app.syncFree(keep)}>{keep === "all" ? "Done" : "Free space"}</button>
+                <button class="btn primary" type="button" id="sync-free" onclick={() => app.sync.free(keep)}>{keep === "all" ? "Done" : "Free space"}</button>
               {/if}
             </div>
           {/if}

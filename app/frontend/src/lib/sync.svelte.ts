@@ -1,0 +1,66 @@
+// Main library ⇄ travel machine: this computer's role, pairing, sending, freeing space.
+import { api } from "./api";
+import type { AppState } from "./state.svelte";
+import type { Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus } from "./types";
+
+export class SyncFeature {
+  status = $state<SyncStatus | null>(null);
+  loading = $state(false);
+  code = $state<string | null>(null);
+  progress = $state<SyncProgress | null>(null);
+  done = $state<SyncDone | null>(null);
+  freed = $state<[number, number] | null>(null);
+  error = $state<string | null>(null);
+  received = 0;
+  receivingFrom: string | null = null;
+  constructor(private app: AppState) {}
+
+  async show() {
+    this.app.navigate({ kind: "sync" });
+    await this.refresh();
+  }
+  async refresh() {
+    this.loading = true;
+    try { this.status = await api.syncStatus(); } catch (e) { this.error = String(e); }
+    this.loading = false;
+  }
+  async setRole(role: Role, name: string | null = null) {
+    try { await api.setSync(role, name, null); } catch (e) { this.app.showToast(String(e), true); }
+    this.code = null;
+    await this.refresh();
+  }
+  async showPairCode() { this.code = await api.pairCode(); }
+  async pairWith(addr: string, code: string) {
+    try {
+      const name = await api.pairWith(addr, code);
+      this.app.showToast(`Paired with ${name}. This computer sends its shots there.`);
+      await this.refresh();
+      return true;
+    } catch (e) { this.app.showToast(String(e), true); return false; }
+  }
+  async push() {
+    this.done = null; this.freed = null; this.error = null;
+    this.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Finding the main library…" };
+    try { await api.syncPush(); } catch (e) { this.progress = null; this.error = String(e); }
+  }
+  async free(keep: Keep) {
+    try {
+      this.freed = await api.syncFree(keep);
+      await this.app.refreshLibraries();
+      this.app.dayCache.clear();
+    } catch (e) { this.app.showToast(String(e), true); }
+  }
+  private receivedTimer: ReturnType<typeof setTimeout> | undefined;
+  onServerEvent(e: ServerEvent) {
+    if (e.kind === "paired") { this.app.showToast(`Paired with ${e.name}.`); this.code = null; this.refresh(); }
+    else if (e.kind === "received" && !e.existed) {
+      this.received++; this.receivingFrom = e.from;
+      clearTimeout(this.receivedTimer);
+      // One quiet notice per batch, once arrivals pause.
+      this.receivedTimer = setTimeout(() => {
+        this.app.showToast(`Received ${this.received.toLocaleString()} new shots from ${this.receivingFrom}.`);
+        this.received = 0; this.app.refreshLibraries(); this.app.dayCache.clear();
+      }, 4000);
+    } else if (e.kind === "failed") this.app.showToast(`${e.from}: ${e.rel} failed (${e.error})`, true);
+  }
+}

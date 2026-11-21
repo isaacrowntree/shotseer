@@ -26,7 +26,7 @@ pub(crate) fn app_info(app: AppHandle, state: State<AppState>) -> AppInfo {
         importing: state.progress.lock().unwrap().is_some(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         settings_path: Settings::path().display().to_string(),
-        version: env!("CARGO_PKG_VERSION"),
+        version: env!("CARGO_PKG_VERSION").into(),
         needs_components: siftshot::video::ffmpeg().is_none() || !siftshot::ml::available(),
     }
 }

@@ -9,8 +9,10 @@ use crate::plan::{Plan, Skip, Stream};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use ts_rs::TS;
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
 pub struct CardInfo {
     pub root: String,
     pub label: String,
@@ -40,7 +42,8 @@ pub fn card_info(p: &Path) -> CardInfo {
     CardInfo { label, root: s }
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
 pub struct FileDto {
     pub path: String,
     pub name: String,
@@ -48,13 +51,16 @@ pub struct FileDto {
     pub size: u64,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
 pub struct Shot {
     pub id: String,
     pub name: String,
     pub taken: String,
     /// "raw" | "raw+jpeg" | "jpeg" | "video"
+    #[ts(type = "\"raw\" | \"raw+jpeg\" | \"jpeg\" | \"video\"")]
     pub kind: String,
+    #[ts(type = "\"photos\" | \"videos\"")]
     pub stream: &'static str,
     pub files: Vec<FileDto>,
     /// File to make the thumbnail from (RAW > JPEG > video).
@@ -73,7 +79,8 @@ pub struct Shot {
     pub new_bytes: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export)]
 pub struct DayGroup {
     /// YYYY-MM-DD (after the day-start rollover)
     pub day: String,
@@ -87,7 +94,8 @@ pub struct DayGroup {
     pub video_folder_exists: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export, rename = "StreamSum")]
 pub struct StreamDto {
     pub found: usize,
     pub new_files: usize,
@@ -101,7 +109,8 @@ pub struct StreamDto {
     pub days: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export)]
 pub struct ImportPreview {
     pub card: CardInfo,
     pub days: Vec<DayGroup>,
@@ -283,7 +292,8 @@ pub fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Setting
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
+#[ts(export, rename = "LibDay")]
 pub struct Day {
     /// Folder name, e.g. "2026-11-08 Fiesta del Sol"
     pub name: String,

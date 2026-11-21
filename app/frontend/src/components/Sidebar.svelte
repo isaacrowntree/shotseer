@@ -52,15 +52,15 @@
 
     <Panel id="sync-panel" title="Sync">
       <ul id="sync-nav" class="nav-list">
-        <li><NavItem icon="sync" current={v.kind === "sync"} onclick={() => app.showSync()} attrs={{ "data-sync": "1" }}>
+        <li><NavItem icon="sync" current={v.kind === "sync"} onclick={() => app.sync.show()} attrs={{ "data-sync": "1" }}>
           {app.sync.status?.role === "main" ? "Main library" : app.sync.status?.role === "travel" ? `Send to ${app.sync.status.peers[0]?.[0] ?? "main library"}` : "Main library & travel"}
         </NavItem></li>
       </ul>
     </Panel>
 
-    <Panel id="tidy" title="Tidy up" hidden={!app.old?.dumps.length} attrs={{ id: "tidy-section" }}>
+    <Panel id="tidy" title="Tidy up" hidden={!app.tidy.old?.dumps.length} attrs={{ id: "tidy-section" }}>
       <ul id="tidy" class="nav-list">
-        <li><NavItem icon="tidy" current={v.kind === "tidy"} onclick={() => app.showTidy()} count={fmtN(app.old?.dumps.length ?? 0)}>Old imports</NavItem></li>
+        <li><NavItem icon="tidy" current={v.kind === "tidy"} onclick={() => app.tidy.show()} count={fmtN(app.tidy.old?.dumps.length ?? 0)}>Old imports</NavItem></li>
       </ul>
     </Panel>
   </nav>

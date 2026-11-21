@@ -4,16 +4,6 @@ use crate::prelude::*;
 
 // ---------- commands: tidy up old imports ----------
 
-#[derive(Serialize)]
-pub(crate) struct OldImports {
-    pub(crate) library: Option<String>,
-    pub(crate) exports: Option<String>,
-    pub(crate) dumps: Vec<String>,
-    pub(crate) export_folders: Vec<String>,
-    pub(crate) catalogs: Vec<String>,
-    pub(crate) lightroom: Option<String>,
-}
-
 pub(crate) fn library_and_exports(s: &Settings) -> (Option<PathBuf>, Option<PathBuf>) {
     let lib = s.photos.dest.clone();
     let exp = s.exports.clone().or_else(|| lib.as_ref().map(|l| l.parent().unwrap_or(l).join("Exports")));
@@ -82,38 +72,6 @@ pub(crate) async fn find_old_imports(app: AppHandle) -> Res<OldImports> {
     })
     .await
     .map_err(err)?
-}
-
-#[derive(Serialize)]
-pub(crate) struct DumpSummary {
-    pub(crate) path: String,
-    pub(crate) originals: usize,
-    pub(crate) original_bytes: u64,
-    pub(crate) exports: usize,
-    pub(crate) duplicates: usize,
-    pub(crate) videos_left: usize,
-}
-
-#[derive(Serialize)]
-pub(crate) struct MergeSummary {
-    pub(crate) library: String,
-    pub(crate) exports_root: String,
-    pub(crate) dumps: Vec<DumpSummary>,
-    pub(crate) originals: usize,
-    pub(crate) original_bytes: u64,
-    pub(crate) days: usize,
-    pub(crate) exports: usize,
-    pub(crate) export_bytes: u64,
-    pub(crate) duplicates: usize,
-    pub(crate) duplicate_bytes: u64,
-    pub(crate) videos_left: usize,
-    pub(crate) cross_drive_bytes: u64,
-    pub(crate) library_free: Option<u64>,
-    pub(crate) lightroom: Option<String>,
-    pub(crate) lightroom_total: usize,
-    pub(crate) lightroom_tracked: usize,
-    pub(crate) lightroom_open: bool,
-    pub(crate) sample: Vec<(String, String)>,
 }
 
 #[tauri::command]
@@ -213,17 +171,6 @@ pub(crate) async fn plan_old_imports(
     })
     .await
     .map_err(err)?
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct MergeDone {
-    pub(crate) moved: usize,
-    pub(crate) exports_moved: usize,
-    pub(crate) errors: Vec<(String, String)>,
-    pub(crate) log: Option<String>,
-    pub(crate) relinked: Option<usize>,
-    pub(crate) backup: Option<String>,
-    pub(crate) failed: Option<String>,
 }
 
 #[tauri::command]

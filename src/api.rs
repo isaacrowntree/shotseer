@@ -1,0 +1,218 @@
+//! The shapes the desktop app sends its UI (Tauri command results and events), beside the ones
+//! in [`crate::browse`]. TypeScript definitions are generated from these (ts-rs, on `cargo test`)
+//! into `app/frontend/src/lib/bindings/`, so the frontend can't drift from the Rust side.
+
+use crate::browse::{CardInfo, Shot};
+use crate::config::Settings;
+use serde::Serialize;
+use ts_rs::TS;
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct AppInfo {
+    pub settings: Settings,
+    pub first_run: bool,
+    pub defaults: Settings,
+    pub cards: Vec<CardInfo>,
+    pub importing: bool,
+    pub autostart: bool,
+    pub settings_path: String,
+    pub version: String,
+    /// ffmpeg or the AI runtime/model isn't installed yet: offer the components setup.
+    pub needs_components: bool,
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export, rename = "Progress")]
+pub struct ProgressDto {
+    pub files_done: u64,
+    pub files_total: u64,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub current: String,
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export, rename = "ImportDone")]
+pub struct DoneDto {
+    pub root: String,
+    pub copied: usize,
+    pub bytes: u64,
+    pub verified: usize,
+    pub backed_up: usize,
+    pub ejected: bool,
+    /// Set when an eject was asked for but Windows refused it.
+    pub eject_note: Option<String>,
+    pub cancelled: bool,
+    pub errors: Vec<(String, String)>,
+    pub folders: Vec<String>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct UpdatesDto {
+    pub app: AppUpdate,
+    pub components: Vec<crate::components::Status>,
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
+pub struct ComponentProgress {
+    pub id: String,
+    pub got: u64,
+    pub total: u64,
+    pub what: String,
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
+pub struct ComponentsDone {
+    pub installed: Vec<String>,
+    pub error: Option<String>,
+    /// The AI runtime changed after it was already loaded: a restart picks it up.
+    pub restart: bool,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, rename = "Cull")]
+pub struct CullDto {
+    pub id: String,
+    pub stack: Option<usize>,
+    pub stack_size: usize,
+    pub best: bool,
+    pub blurry: bool,
+    pub misfire: bool,
+    pub pick: bool,
+    pub reasons: Vec<String>,
+    /// Your own flag: "pick" | "reject" (overrides the suggestion).
+    pub flag: Option<String>,
+    /// You have exported this shot before.
+    pub exported: bool,
+    pub path: String,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct AiStatus {
+    pub available: bool,
+    pub indexed: usize,
+    pub models_dir: String,
+    pub taste: Option<(usize, usize)>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct SearchResult {
+    pub tag: Option<String>,
+    pub shots: Vec<Shot>,
+}
+
+#[derive(Serialize, Clone, Default, TS)]
+#[ts(export)]
+pub struct AppUpdate {
+    pub current: String,
+    /// Newer version on the feed, if any.
+    pub available: Option<String>,
+    /// Installed by the Siftshot installer (so it can update itself).
+    pub installed: bool,
+    /// Downloaded and waiting for a restart.
+    pub pending: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export, rename = "UpdatesAvailable")]
+pub struct Available {
+    pub app: Option<String>,
+    pub components: Vec<String>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct OldImports {
+    pub library: Option<String>,
+    pub exports: Option<String>,
+    pub dumps: Vec<String>,
+    pub export_folders: Vec<String>,
+    pub catalogs: Vec<String>,
+    pub lightroom: Option<String>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct DumpSummary {
+    pub path: String,
+    pub originals: usize,
+    pub original_bytes: u64,
+    pub exports: usize,
+    pub duplicates: usize,
+    pub videos_left: usize,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct MergeSummary {
+    pub library: String,
+    pub exports_root: String,
+    pub dumps: Vec<DumpSummary>,
+    pub originals: usize,
+    pub original_bytes: u64,
+    pub days: usize,
+    pub exports: usize,
+    pub export_bytes: u64,
+    pub duplicates: usize,
+    pub duplicate_bytes: u64,
+    pub videos_left: usize,
+    pub cross_drive_bytes: u64,
+    pub library_free: Option<u64>,
+    pub lightroom: Option<String>,
+    pub lightroom_total: usize,
+    pub lightroom_tracked: usize,
+    pub lightroom_open: bool,
+    pub sample: Vec<(String, String)>,
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
+pub struct MergeDone {
+    pub moved: usize,
+    pub exports_moved: usize,
+    pub errors: Vec<(String, String)>,
+    pub log: Option<String>,
+    pub relinked: Option<usize>,
+    pub backup: Option<String>,
+    pub failed: Option<String>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct SyncStatus {
+    pub role: crate::config::Role,
+    pub name: String,
+    pub peers: Vec<(String, Option<String>)>,
+    pub found: Vec<crate::sync::Found>,
+    pub keep: crate::config::Keep,
+    pub keep_days: u32,
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
+pub struct SyncProgress {
+    pub files_done: usize,
+    pub files_total: usize,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub current: String,
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
+pub struct SyncDone {
+    pub main: String,
+    pub files: usize,
+    pub sent: usize,
+    pub bytes_sent: u64,
+    pub freeable: u64,
+    pub failed: Vec<(String, String)>,
+    pub error: Option<String>,
+}
