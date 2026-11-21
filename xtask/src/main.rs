@@ -289,7 +289,8 @@ fn package_mac(v: &str) -> Result<()> {
     let _ = std::fs::remove_file(&link);
     #[cfg(unix)]
     std::os::unix::fs::symlink("../Resources/mlx.metallib", &link)?;
-    run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app))?;
+    let id = mac_identity();
+    signing(Command::new("codesign").args(["--force", "--deep", "--sign", &id]).arg(&app), &id)?;
     let out = root().join("target/velopack-mac");
     // Velopack refuses a version already in the feed: rebuilding one starts the feed over.
     if std::fs::read_to_string(out.join("releases.osx.json")).is_ok_and(|j| j.contains(&format!("\"Version\":\"{v}\""))) {
@@ -302,9 +303,8 @@ fn package_mac(v: &str) -> Result<()> {
         .arg("--packDir")
         .arg(&app)
         .args(["--mainExe", "Siftshot", "--bundleId", "io.github.siftshot", "--noInst"])
-        // Sign after Velopack adds its updater, so the update packages carry a sealed app too
-        // ("-" = ad-hoc, until there's a Developer ID).
-        .args(["--signAppIdentity", "-"])
+        // Sign after Velopack adds its updater, so the update packages carry a sealed app too.
+        .args(["--signAppIdentity", &id])
         .arg("--icon")
         .arg(app.join("Contents/Resources/Siftshot.icns"))
         .arg("--outputDir")
@@ -312,14 +312,14 @@ fn package_mac(v: &str) -> Result<()> {
     if which("zstd").is_none() {
         c.args(["--delta", "None"]); // delta packages need zstd
     }
-    run(&mut c)?;
+    signing(&mut c, &id)?;
     // The DMG holds the Velopack-prepared app, re-sealed (Velopack adds its updater after signing).
     let stage = out.join("stage");
     let _ = std::fs::remove_dir_all(&stage);
     run(Command::new("ditto").args(["-x", "-k"]).arg(out.join("SiftshotApp-osx-Portable.zip")).arg(&stage))?;
     let staged = stage.join("Siftshot.app");
     run(Command::new("xattr").arg("-cr").arg(&staged))?;
-    run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&staged))?;
+    signing(Command::new("codesign").args(["--force", "--deep", "--sign", &id]).arg(&staged), &id)?;
     run(Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(&staged))?;
     let dmg = out.join(format!("Siftshot-{v}.dmg"));
     let _ = std::fs::remove_file(&dmg);
@@ -465,6 +465,84 @@ fn art() -> Result<()> {
             std::fs::copy(&shot, inst.join(out)).with_context(|| format!("rendering {out}"))?;
             println!("→ app/installer/{out}");
         }
+    }
+    Ok(())
+}
+
+/// The code-signing identity for the Mac app: `SIFTSHOT_MAC_IDENTITY`, or the certificate
+/// fingerprint in `~/.siftshot-signing` on the build Mac (kept out of the repo), else ad-hoc ("-").
+/// A real identity keeps the app's signature stable across builds, so macOS remembers the
+/// permissions given to it (ad-hoc builds look like a new app every time).
+fn mac_identity() -> String {
+    std::env::var("SIFTSHOT_MAC_IDENTITY")
+        .ok()
+        .or_else(|| std::fs::read_to_string(home().join(".siftshot-signing")).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "-".into())
+}
+
+/// Run a command that signs with `identity`. Over SSH the login keychain (the certificate's private
+/// key) is locked, so a real identity's commands run in the logged-in session instead, through a
+/// short-lived launch agent; their output and exit status are relayed here.
+fn signing(cmd: &mut Command, identity: &str) -> Result<()> {
+    if identity == "-" || std::env::var_os("SSH_CONNECTION").is_none() {
+        return run(cmd);
+    }
+    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let mut line = vec![q(&cmd.get_program().to_string_lossy())];
+    line.extend(cmd.get_args().map(|a| q(&a.to_string_lossy())));
+    eprintln!("» (in the logged-in session) {}", line.join(" "));
+    let dir = std::env::temp_dir().join(format!("siftshot-sign-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let (log, done) = (dir.join("log"), dir.join("done"));
+    let cwd = cmd.get_current_dir().map(Path::to_path_buf).unwrap_or_else(root);
+    let mut env = String::new();
+    for k in ["PATH", "DOTNET_ROOT", "MACOSX_DEPLOYMENT_TARGET", "HOME"] {
+        if let Some(v) =
+            cmd.get_envs().find(|(n, _)| *n == k).and_then(|(_, v)| v).map(|v| v.to_os_string()).or_else(|| std::env::var_os(k))
+        {
+            env.push_str(&format!("export {k}={}\n", q(&v.to_string_lossy())));
+        }
+    }
+    let script = dir.join("run.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "{env}cd {} || exit 1\n{} > {} 2>&1\necho $? > {}\n",
+            q(&cwd.to_string_lossy()),
+            line.join(" "),
+            q(&log.to_string_lossy()),
+            q(&done.to_string_lossy())
+        ),
+    )?;
+    let label = format!("io.github.siftshot.sign.{}", std::process::id());
+    let plist = dir.join("agent.plist");
+    std::fs::write(
+        &plist,
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Label</key><string>{label}</string>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>{}</string></array></dict></plist>"#,
+            script.display()
+        ),
+    )?;
+    let uid = output(Command::new("id").arg("-u"))?.trim().to_string();
+    let domain = format!("gui/{uid}");
+    run(Command::new("launchctl").args(["bootstrap", &domain]).arg(&plist))?;
+    let _ = Command::new("launchctl").args(["kickstart", &format!("{domain}/{label}")]).status();
+    let start = std::time::Instant::now();
+    while !done.exists() && start.elapsed() < std::time::Duration::from_secs(3600) {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let _ = Command::new("launchctl").args(["bootout", &format!("{domain}/{label}")]).status();
+    eprint!("{}", std::fs::read_to_string(&log).unwrap_or_default());
+    let code = std::fs::read_to_string(&done).unwrap_or_default().trim().to_string();
+    let _ = std::fs::remove_dir_all(&dir);
+    if code != "0" {
+        bail!("{:?} failed in the logged-in session (exit {code:?})", cmd.get_program());
     }
     Ok(())
 }

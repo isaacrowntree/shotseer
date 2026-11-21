@@ -64,7 +64,7 @@ MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent M
 - Install id is **`SiftshotApp`** (`%LOCALAPPDATA%\SiftshotApp`). `Siftshot` would be the same folder as the data dir `%LOCALAPPDATA%\siftshot`; `io.github.siftshot` holds the WebView2 profile. Never let an installer touch `%LOCALAPPDATA%\siftshot`.
 - The version lives once, in the root `Cargo.toml` `[workspace.package]` (lib, CLI, app and installers all read it). Test an update without the UI: build the next version into a folder, then `SIFTSHOT_UPDATE_URL=<that folder> Siftshot.exe --update-now` (it applies and restarts hidden). The installed app checks the feed (GitHub Releases, quiet until public) once a day.
 - Installer artwork: `app/installer/splash.html` and `dmg-background.html` → PNGs with `cargo xtask art`.
-- macOS: Velopack Mac packaging must run on the Mac (`vpk pack` there). Ad-hoc signing for now (only Apple Development certs exist).
+- macOS: Velopack Mac packaging must run on the Mac (`vpk pack` there). Signed with the owner's Apple Development certificate, whose fingerprint is in `~/.siftshot-signing` on the Mac (or `SIFTSHOT_MAC_IDENTITY`; neither is in the repo; without them it's ad-hoc). A stable signature is what makes macOS remember Siftshot's privacy permissions across updates. Over SSH the login keychain is locked, so `xtask` runs the signing commands in the logged-in session through a temporary launch agent (someone must be logged in on the Mac). Not notarised yet.
 
 ## Components (ADR 0003, 0004)
 
