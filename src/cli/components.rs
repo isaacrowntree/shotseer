@@ -4,6 +4,8 @@ use crate::*;
 
 pub fn components(install: bool) -> Result<()> {
     use siftshot::components as c;
+    // Finish installs that were waiting for a restart (or undo interrupted ones) before reporting.
+    c::recover_all();
     println!("NVIDIA GPU: {}\nChecking for the latest versions…", if c::has_nvidia() { "yes" } else { "no" });
     let rows = c::check();
     for r in &rows {
@@ -21,13 +23,20 @@ pub fn components(install: bool) -> Result<()> {
         return Ok(());
     }
     let mut last = std::time::Instant::now();
-    let done = c::install(&rows, &mut |id, got, total, what| {
+    let report = c::install(&rows, &mut |id, got, total, what| {
         if !what.is_empty() || last.elapsed().as_millis() > 500 {
             last = std::time::Instant::now();
             print!("\r{id}: {} / {} {what:<40}", human_bytes(got), human_bytes(total));
             std::io::stdout().flush().ok();
         }
-    })?;
-    println!("\nInstalled: {}", if done.is_empty() { "nothing to do".into() } else { done.join(", ") });
+    });
+    let nothing = report.installed.is_empty() && report.restart.is_empty() && report.errors.is_empty();
+    println!("\nInstalled: {}", if nothing { "nothing to do".into() } else { report.installed.join(", ") });
+    if !report.restart.is_empty() {
+        println!("Downloaded, swapped in when siftshot next starts (in use now): {}", report.restart.join(", "));
+    }
+    if !report.errors.is_empty() {
+        anyhow::bail!("{}", report.errors.join("\n"));
+    }
     Ok(())
 }
