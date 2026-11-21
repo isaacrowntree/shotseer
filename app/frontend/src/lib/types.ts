@@ -49,6 +49,18 @@ export interface DayGroup { day: string; label: string; shots: Shot[]; folder: s
 export interface ComponentStatus { id: string; title: string; purpose: string; installed: string | null; latest: string | null; size: number; action: "ok" | "install" | "update" | "system" | "error"; note: string | null }
 export interface AppUpdate { current: string; available: string | null; installed: boolean; pending: string | null; error: string | null }
 export interface UpdatesAvailable { app: string | null; components: string[] }
+export type Role = "standalone" | "main" | "travel";
+export type Keep = "free" | "recent" | "all";
+export interface Found { id: string; name: string; addr: string }
+export interface SyncStatus { role: Role; name: string; peers: [string, string | null][]; found: Found[]; keep: Keep; keep_days: number }
+export interface SyncProgress { files_done: number; files_total: number; bytes_done: number; bytes_total: number; current: string }
+export interface SyncDone { main: string; files: number; sent: number; bytes_sent: number; freeable: number; failed: [string, string][]; error: string | null }
+export type ServerEvent =
+  | { kind: "paired"; name: string }
+  | { kind: "receiving"; from: string; rel: string; size: number }
+  | { kind: "received"; from: string; rel: string; existed: boolean }
+  | { kind: "failed"; from: string; rel: string; error: string }
+  | { kind: "meta"; from: string; flags: number; edits: number };
 export interface ComponentProgress { id: string; got: number; total: number; what: string }
 export interface ComponentsDone { installed: string[]; error: string | null; restart: boolean }
 export interface StreamSum {

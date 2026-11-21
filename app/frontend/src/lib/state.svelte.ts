@@ -2,13 +2,14 @@
 import { api, listen } from "./api";
 import { clone, store } from "./format";
 import type {
-  AppInfo, AppUpdate, CardInfo, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
+  AppInfo, AppUpdate, CardInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
 
 export type View =
   | { kind: "library"; stream: Stream; day?: LibDay | null; month?: { key: string; label: string; year: string; days: LibDay[] } | null }
   | { kind: "import"; root: string }
   | { kind: "tidy" }
+  | { kind: "sync" }
   | { kind: "search"; query: string };
 
 export interface ImportState {
@@ -50,6 +51,9 @@ class AppState {
   tidy = $state<TidyState | null>(null);
   viewer = $state<{ list: Shot[]; index: number } | null>(null);
   settingsOpen = $state<false | "first" | "normal">(false);
+  sync = $state<{ status: SyncStatus | null; loading: boolean; code: string | null; progress: SyncProgress | null; done: SyncDone | null; freed: [number, number] | null; error: string | null; received: number; receivingFrom: string | null }>({
+    status: null, loading: false, code: null, progress: null, done: null, freed: null, error: null, received: 0, receivingFrom: null,
+  });
   comp = $state<{ app: AppUpdate | null; appProgress: number | null; open: boolean; rows: ComponentStatus[] | null; checking: boolean; installing: boolean; progress: Record<string, ComponentProgress>; error: string | null; restart: boolean; done: boolean }>({
     app: null, appProgress: null, open: false, rows: null, checking: false, installing: false, progress: {}, error: null, restart: false, done: false,
   });
@@ -70,6 +74,19 @@ class AppState {
     listen<CardInfo>("card-inserted", (c) => this.openImport(this.cards.length > 1 ? this.allCards() ?? c : c));
     listen<ComponentProgress>("components-progress", (p) => { this.comp.progress = { ...this.comp.progress, [p.id]: p }; });
     listen<ComponentsDone>("components-done", (d) => this.onComponentsDone(d));
+    // Mac menu bar items.
+    listen<string>("menu", (id) => {
+      if (id === "settings") this.settingsOpen = "normal";
+      else if (id === "updates") this.openComponents();
+      else if (id === "sync") this.showSync();
+      else if (id === "bigger") this.setTile(this.tile + 24);
+      else if (id === "smaller") this.setTile(this.tile - 24);
+    });
+    listen<SyncProgress>("sync-progress", (p) => { this.sync.progress = p; });
+    listen<SyncDone>("sync-done", (d) => { this.sync.progress = null; this.sync.done = d; this.sync.error = d.error; });
+    listen<string>("sync-error", (e) => this.showToast(e, true));
+    listen<string>("main-found", (name) => this.showToast(`${name} is on this network.`, false, ["Send new shots", () => { this.showSync(); this.syncPush(); }]));
+    listen<ServerEvent>("sync-server", (e) => this.onServerEvent(e));
     listen<number>("app-update-progress", (p) => { this.comp.appProgress = p; });
     listen<string>("app-update-error", (e) => { this.comp.appProgress = null; this.comp.error = e; });
     listen<UpdatesAvailable>("updates-available", (u) => {
@@ -83,6 +100,7 @@ class AppState {
     listen<string>("open-path", (p) => this.openPath(p));
     listen<[number, number]>("ai-progress", (p) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
     this.refreshAi();
+    this.refreshSync(); // the sidebar shows this computer's role
     if (this.cards.length) this.openImport(this.allCards() ?? this.cards[0]);
     await this.refreshLibraries();
     if (this.info.first_run) this.settingsOpen = "first";
@@ -195,6 +213,56 @@ class AppState {
   allCards(): CardInfo | null {
     if (this.cards.length < 2) return null;
     return { root: this.cards.map((c) => c.root).join("|"), label: `All ${this.cards.length} cards` };
+  }
+
+  // ---------- main library ⇄ travel machine ----------
+  async showSync() {
+    this.navigate({ kind: "sync" });
+    await this.refreshSync();
+  }
+  async refreshSync() {
+    this.sync.loading = true;
+    try { this.sync.status = await api.syncStatus(); } catch (e) { this.sync.error = String(e); }
+    this.sync.loading = false;
+  }
+  async setRole(role: Role, name: string | null = null) {
+    try { await api.setSync(role, name, null); } catch (e) { this.showToast(String(e), true); }
+    this.sync.code = null;
+    await this.refreshSync();
+  }
+  async showPairCode() { this.sync.code = await api.pairCode(); }
+  async pairWith(addr: string, code: string) {
+    try {
+      const name = await api.pairWith(addr, code);
+      this.showToast(`Paired with ${name}. This computer sends its shots there.`);
+      await this.refreshSync();
+      return true;
+    } catch (e) { this.showToast(String(e), true); return false; }
+  }
+  async syncPush() {
+    this.sync.done = null; this.sync.freed = null; this.sync.error = null;
+    this.sync.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Finding the main library…" };
+    try { await api.syncPush(); } catch (e) { this.sync.progress = null; this.sync.error = String(e); }
+  }
+  async syncFree(keep: Keep) {
+    try {
+      this.sync.freed = await api.syncFree(keep);
+      await this.refreshLibraries();
+      this.dayCache.clear();
+    } catch (e) { this.showToast(String(e), true); }
+  }
+  private receivedTimer: ReturnType<typeof setTimeout> | undefined;
+  onServerEvent(e: ServerEvent) {
+    if (e.kind === "paired") { this.showToast(`Paired with ${e.name}.`); this.sync.code = null; this.refreshSync(); }
+    else if (e.kind === "received" && !e.existed) {
+      this.sync.received++; this.sync.receivingFrom = e.from;
+      clearTimeout(this.receivedTimer);
+      // One quiet notice per batch, once arrivals pause.
+      this.receivedTimer = setTimeout(() => {
+        this.showToast(`Received ${this.sync.received.toLocaleString()} new shots from ${this.sync.receivingFrom}.`);
+        this.sync.received = 0; this.refreshLibraries(); this.dayCache.clear();
+      }, 4000);
+    } else if (e.kind === "failed") this.showToast(`${e.from}: ${e.rel} failed (${e.error})`, true);
   }
 
   // ---------- components (ffmpeg, AI runtime, model) ----------

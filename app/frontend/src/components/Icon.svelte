@@ -12,6 +12,7 @@
   import fFilm from "@fluentui/svg-icons/icons/filmstrip_20_regular.svg?raw";
   import fFolder from "@fluentui/svg-icons/icons/folder_20_regular.svg?raw";
   import fCalendar from "@fluentui/svg-icons/icons/calendar_20_regular.svg?raw";
+  import fSync from "@fluentui/svg-icons/icons/arrow_sync_20_regular.svg?raw";
   import lPhotos from "lucide-static/icons/images.svg?raw";
   import lVideos from "lucide-static/icons/clapperboard.svg?raw";
   import lCard from "lucide-static/icons/camera.svg?raw";
@@ -22,11 +23,12 @@
   import lFilm from "lucide-static/icons/film.svg?raw";
   import lFolder from "lucide-static/icons/folder.svg?raw";
   import lCalendar from "lucide-static/icons/calendar.svg?raw";
+  import lSync from "lucide-static/icons/refresh-cw.svg?raw";
 
   const SETS = {
     photos: [fPhotos, lPhotos], videos: [fVideos, lVideos], card: [fCard, lCard], tidy: [fTidy, lTidy],
     settings: [fSettings, lSettings], back: [fBack, lBack], close: [fClose, lClose], film: [fFilm, lFilm],
-    folder: [fFolder, lFolder], calendar: [fCalendar, lCalendar],
+    folder: [fFolder, lFolder], calendar: [fCalendar, lCalendar], sync: [fSync, lSync],
   } as const;
   export type IconName = keyof typeof SETS;
   const pick = platform === "windows" ? 0 : 1;

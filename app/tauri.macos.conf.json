@@ -34,6 +34,9 @@
         "role": "Viewer",
         "description": "Camera RAW photo"
       }
-    ]
+    ],
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    }
   }
 }
