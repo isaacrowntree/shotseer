@@ -210,7 +210,10 @@ impl Settings {
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d)?;
         }
-        std::fs::write(p, serde_json::to_string_pretty(self)?)?;
+        // Write then rename: a reader (the sync server re-reads settings per request) never sees half a file.
+        let tmp = p.with_extension(format!("tmp{}", std::process::id()));
+        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
+        std::fs::rename(&tmp, p)?;
         Ok(())
     }
 }

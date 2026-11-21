@@ -34,29 +34,35 @@ pub(crate) fn apply_role(app: &AppHandle) {
     if mdns.is_some() {
         return;
     }
+    drop(mdns);
     static SERVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if !SERVING.swap(true, Ordering::SeqCst) {
-        let (pair, app2) = (state.pair.clone(), app.clone());
-        std::thread::spawn(move || {
-            let app3 = app2.clone();
-            let events = Arc::new(move |e: siftshot::sync::ServerEvent| {
-                if matches!(e, siftshot::sync::ServerEvent::Received { existed: false, .. }) {
-                    spawn_indexer(app3.clone());
-                }
-                let _ = app3.emit("sync-server", e);
-            });
-            if let Err(e) = siftshot::sync::serve(pair, events) {
-                let _ = app2.emit("sync-error", format!("{e:#}"));
-                SERVING.store(false, Ordering::SeqCst);
+    if SERVING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (pair, app2) = (state.pair.clone(), app.clone());
+    std::thread::spawn(move || {
+        let app3 = app2.clone();
+        let events = Arc::new(move |e: siftshot::sync::ServerEvent| {
+            if matches!(e, siftshot::sync::ServerEvent::Received { existed: false, .. }) {
+                spawn_indexer(app3.clone());
+            }
+            let _ = app3.emit("sync-server", e);
+        });
+        let app4 = app2.clone();
+        // Advertise only once the port is ours, so travel machines never find a library that isn't listening.
+        let r = siftshot::sync::serve(pair, events, move || match siftshot::sync::advertise(&Settings::load()) {
+            Ok(d) => *app4.state::<AppState>().mdns.lock().unwrap_or_else(|p| p.into_inner()) = Some(mdns_sd_handle::Handle(d)),
+            Err(e) => {
+                let _ = app4.emit("sync-error", format!("Couldn't announce on the network: {e:#}"));
             }
         });
-    }
-    match siftshot::sync::advertise(&s) {
-        Ok(d) => *mdns = Some(mdns_sd_handle::Handle(d)),
-        Err(e) => {
-            let _ = app.emit("sync-error", format!("Couldn't announce on the network: {e:#}"));
+        // Stopped (or never started): stop advertising and allow a later retry.
+        *app2.state::<AppState>().mdns.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        SERVING.store(false, Ordering::SeqCst);
+        if let Err(e) = r {
+            let _ = app2.emit("sync-error", format!("{e:#}"));
         }
-    }
+    });
 }
 
 #[tauri::command]
@@ -94,9 +100,20 @@ pub(crate) async fn pair_with(addr: String, code: String) -> Res<String> {
 /// Travel machine: send everything new to the main library (progress events, then sync-done).
 #[tauri::command]
 pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
+    static PUSHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if PUSHING.swap(true, Ordering::SeqCst) {
+        return Err("Already sending to the main library.".into());
+    }
     state.sync_cancel.store(false, Ordering::SeqCst);
     let cancel = state.sync_cancel.clone();
     std::thread::spawn(move || {
+        struct Done;
+        impl Drop for Done {
+            fn drop(&mut self) {
+                PUSHING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _done = Done;
         let s = Settings::load();
         let done = |d: SyncDone| {
             let _ = app.emit("sync-done", d);
@@ -156,7 +173,11 @@ pub(crate) async fn sync_free(app: AppHandle, keep: siftshot::config::Keep) -> R
     tauri::async_runtime::spawn_blocking(move || {
         let rep = app.state::<AppState>().last_sync.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or("Sync first.")?;
         let s = Settings::load();
-        let r = siftshot::sync::free(&s, &rep, keep, s.sync.keep_days).map_err(err)?;
+        let peer = s.sync.peers.first().cloned().ok_or("Not paired with a main library.")?;
+        // The main library must be here to confirm, file by file, that it has each one right now.
+        let addr =
+            siftshot::sync::locate(&peer).ok_or_else(|| format!("{} isn't on this network, so nothing can be freed yet.", peer.name))?;
+        let r = siftshot::sync::free(&addr, &peer, &rep, keep, s.sync.keep_days).map_err(err)?;
         *app.state::<AppState>().last_sync.lock().unwrap_or_else(|p| p.into_inner()) = None;
         Ok(r)
     })
