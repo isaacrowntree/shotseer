@@ -95,7 +95,7 @@ impl Item {
         let exif = match kind {
             Kind::Raw | Kind::Jpeg | Kind::Rendered => meta.and_then(|m| m.taken),
             Kind::Sidecar => sony_xml_time(path),
-            Kind::Video => sidecar_for(path).and_then(|x| sony_xml_time(&x)).or_else(|| mp4_time(path)),
+            Kind::Video => sidecar_for(path).and_then(|x| sony_xml_time(&x)).or_else(|| dji_name_time(path)).or_else(|| mp4_time(path)),
             Kind::Xmp => None,
         };
         let taken_exact = exif.is_some();
@@ -397,6 +397,15 @@ pub fn sony_xml_time(path: &Path) -> Option<NaiveDateTime> {
     let i = s.find("<CreationDate value=\"")? + 21;
     let v = s.get(i..i + 19)?;
     NaiveDateTime::parse_from_str(v, "%Y-%m-%dT%H:%M:%S").ok()
+}
+
+/// DJI names files after the camera-local time they started: `DJI_20261121083216_0005_D.MP4`.
+/// That matches how photos' EXIF times work (camera clock), unlike the MP4's UTC time.
+pub fn dji_name_time(path: &Path) -> Option<NaiveDateTime> {
+    let name = path.file_name()?.to_string_lossy();
+    let rest = name.strip_prefix("DJI_")?;
+    let digits = rest.get(..14).filter(|d| d.bytes().all(|b| b.is_ascii_digit()))?;
+    NaiveDateTime::parse_from_str(digits, "%Y%m%d%H%M%S").ok()
 }
 
 /// When a QuickTime/MP4 clip started recording, from its `moov/mvhd` box (stored as UTC,
