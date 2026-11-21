@@ -56,6 +56,9 @@ pub struct PlanOptions {
     pub only_groups: Option<HashSet<String>>,
     /// Event names for new day folders, keyed by "YYYY-MM-DD": 2026-11-08 → "2026-11-08 Fiesta del Sol".
     pub day_names: HashMap<String, String>,
+    /// Event names for new VIDEO day folders only (photos keep `day_names`), same keys plus
+    /// "*" for every day: 2026-11-21 → "2026-11-21 Harbour Wedding - North Beach".
+    pub video_names: HashMap<String, String>,
     /// Re-read and checksum every copy.
     pub verify: bool,
 }
@@ -77,6 +80,7 @@ impl PlanOptions {
             mode: Mode::Copy,
             only_groups: None,
             day_names: HashMap::new(),
+            video_names: HashMap::new(),
             verify: s.verify,
         }
     }
@@ -253,7 +257,11 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             .or_insert_with(|| {
                 let d = lib.day_dir(&rel);
                 // A new day folder takes the event name typed at import; existing folders are kept as they are.
-                match opts.day_names.get(&date_key).map(|n| folder_safe(n)).filter(|n| !n.is_empty()) {
+                let named = match stream {
+                    Stream::Videos => opts.video_names.get(&date_key).or(opts.video_names.get("*")).or(opts.day_names.get(&date_key)),
+                    Stream::Photos => opts.day_names.get(&date_key),
+                };
+                match named.map(|n| folder_safe(n)).filter(|n| !n.is_empty()) {
                     Some(name) if !d.exists() => {
                         let base = d.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
                         d.with_file_name(format!("{base} {name}"))

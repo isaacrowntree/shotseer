@@ -381,6 +381,21 @@ fn names_new_day_folders_but_never_renames_existing_ones() {
 }
 
 #[test]
+fn video_event_names_only_the_video_folders() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.shot("DSC00001", "2026:11:21 09:30:00", false, "a").clip("C0001", "2026-11-21T09:06:00+10:00", "v");
+    let (photos, videos) = (t.path().join("Photos"), t.path().join("Videos"));
+    let s = settings(&photos, Some(&videos));
+    let mut opts = PlanOptions::from_settings(&s);
+    opts.video_names.insert("*".into(), "Harbour Wedding - North Beach".into());
+    plan::execute(plan::build(&card.root, &opts).unwrap(), &Progress::default());
+    assert_eq!(files_under(&photos), ["2026/2026-11-21/DSC00001.ARW"]);
+    assert!(files_under(&videos).iter().all(|f| f.starts_with("2026/2026-11-21 Harbour Wedding - North Beach/")));
+    assert!(files_under(&videos).iter().any(|f| f.ends_with("C0001.MP4")));
+}
+
+#[test]
 fn backup_mirrors_the_layout_and_verifies() {
     let t = tempfile::tempdir().unwrap();
     let card = Card::new(&t.path().join("card"));

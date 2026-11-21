@@ -161,6 +161,11 @@ struct Overrides {
     /// Don't copy Sony video XML sidecars (remembered).
     #[arg(long)]
     no_sidecars: bool,
+    /// Name the new video day folders after the event, e.g. "Harbour Wedding - North Beach"
+    /// → 2026/2026-11-21 Harbour Wedding - North Beach. Prefix "YYYY-MM-DD=" to name one
+    /// day only (repeatable). Photos keep plain dated folders.
+    #[arg(long = "video-event", value_name = "[DATE=]NAME")]
+    video_events: Vec<String>,
 }
 
 impl Overrides {
@@ -190,6 +195,13 @@ impl Overrides {
         }
         if self.no_videos {
             o.videos = None;
+        }
+        for e in &self.video_events {
+            let (day, name) = match e.split_once('=') {
+                Some((d, n)) if chrono::NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").is_ok() => (d.trim().to_string(), n),
+                _ => ("*".to_string(), e.as_str()),
+            };
+            o.video_names.insert(day, name.trim().to_string());
         }
     }
 }
