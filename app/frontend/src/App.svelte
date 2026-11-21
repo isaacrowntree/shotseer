@@ -7,6 +7,7 @@
   import Loupe from "./components/Loupe.svelte";
   import SettingsSheet from "./components/SettingsSheet.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
+  import ComponentsSheet from "./components/ComponentsSheet.svelte";
   import Toast from "./components/Toast.svelte";
   import LibraryView from "./views/LibraryView.svelte";
   import DayView from "./views/DayView.svelte";
@@ -104,6 +105,7 @@
 
 {#if app.settingsOpen}<SettingsSheet />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}
+{#if app.comp.open}<ComponentsSheet />{/if}
 <Toast />
 
 <style>

@@ -193,6 +193,11 @@ pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
     let (img, orientation) = match kind {
         Kind::Xmp => return None,
         Kind::Video | Kind::Sidecar => {
+            // The clip's own first frame; the camera's card thumbnail only when ffmpeg is missing.
+            let vid = if kind == Kind::Sidecar { video_for_sidecar(path) } else { Some(path.to_path_buf()) };
+            if let Some(img) = vid.and_then(|v| crate::video::frame(&v, max)) {
+                return Some(fit(img, max));
+            }
             let th = sony_clip_thumbnail(path).or_else(|| library_video_thumb(path))?;
             (decode_jpeg(&std::fs::read(th).ok()?, max)?, 1)
         }
@@ -233,6 +238,13 @@ pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
         }
     };
     Some(orient(fit(img, max), orientation))
+}
+
+/// `C0001M01.XML` → `C0001.MP4` beside it.
+fn video_for_sidecar(xml: &Path) -> Option<PathBuf> {
+    let stem = xml.file_stem()?.to_string_lossy();
+    let base = stem.get(..stem.len().checked_sub(3)?)?;
+    ["MP4", "mp4", "MOV", "mov"].iter().map(|e| xml.with_file_name(format!("{base}.{e}"))).find(|p| p.is_file())
 }
 
 /// Clips copied into a library carry their card thumbnail in `.siftshot/thumbs`.

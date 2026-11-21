@@ -26,6 +26,7 @@ export interface AppInfo {
   autostart: boolean;
   settings_path: string;
   version: string;
+  needs_components: boolean;
 }
 export interface FileDto { path: string; name: string; kind: string; size: number }
 export interface Shot {
@@ -44,7 +45,10 @@ export interface Shot {
   new_files: number;
   new_bytes: number;
 }
-export interface DayGroup { day: string; label: string; shots: Shot[]; folder: string | null; folder_exists: boolean }
+export interface DayGroup { day: string; label: string; shots: Shot[]; folder: string | null; folder_exists: boolean; video_folder: string | null; video_folder_exists: boolean }
+export interface ComponentStatus { id: string; title: string; purpose: string; installed: string | null; latest: string | null; size: number; action: "ok" | "install" | "update" | "system" | "error"; note: string | null }
+export interface ComponentProgress { id: string; got: number; total: number; what: string }
+export interface ComponentsDone { installed: string[]; error: string | null; restart: boolean }
 export interface StreamSum {
   found: number;
   new_files: number;

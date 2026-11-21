@@ -142,9 +142,39 @@ struct CardInfo {
     label: String,
 }
 
+/// Several cards imported together travel as one "root": their paths joined with '|'
+/// (a character no Windows or macOS path can contain).
+const MULTI: char = '|';
+
+fn roots_of(root: &Path) -> Vec<PathBuf> {
+    root.to_string_lossy().split(MULTI).filter(|s| !s.is_empty()).map(PathBuf::from).collect()
+}
+
 fn card_info(p: &Path) -> CardInfo {
     let s = p.display().to_string();
-    CardInfo { label: format!("Sony card {}", s.trim_end_matches(['\\', '/'])), root: s }
+    let drive = |r: &Path| r.display().to_string().trim_end_matches(['\\', '/']).to_string();
+    let roots = roots_of(p);
+    let label = if roots.len() > 1 {
+        format!("{} cards: {}", roots.len(), roots.iter().map(|r| format!("{} {}", card::card_brand(r), drive(r))).collect::<Vec<_>>().join(" + "))
+    } else {
+        format!("{} card {}", card::card_brand(p), drive(p))
+    };
+    CardInfo { label, root: s }
+}
+
+/// Every file on every card in `root`, using (and filling) the scan cache.
+fn scan_roots(state: &AppState, root: &Path, rescan: bool) -> Vec<Item> {
+    let mut all = Vec::new();
+    for r in roots_of(root) {
+        let cached = (!rescan).then(|| state.scans.lock().unwrap().get(&r).cloned()).flatten();
+        let items = cached.unwrap_or_else(|| {
+            let i = card::scan(&r);
+            state.scans.lock().unwrap().insert(r.clone(), i.clone());
+            i
+        });
+        all.extend(items);
+    }
+    all
 }
 
 #[derive(Serialize)]
@@ -157,6 +187,8 @@ struct AppInfo {
     autostart: bool,
     settings_path: String,
     version: &'static str,
+    /// ffmpeg or the AI runtime/model isn't installed yet: offer the components setup.
+    needs_components: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -201,6 +233,9 @@ struct DayGroup {
     /// Photo folder this day lands in (relative), and whether it already exists.
     folder: Option<String>,
     folder_exists: bool,
+    /// Video folder this day lands in (relative to the video library), if the day has new clips.
+    video_folder: Option<String>,
+    video_folder_exists: bool,
 }
 
 #[derive(Serialize)]
@@ -316,6 +351,7 @@ fn app_info(app: AppHandle, state: State<AppState>) -> AppInfo {
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         settings_path: Settings::path().display().to_string(),
         version: env!("CARGO_PKG_VERSION"),
+        needs_components: siftshot::video::ffmpeg().is_none() || !siftshot::ml::available(),
     }
 }
 
@@ -374,19 +410,10 @@ async fn preview_import(app: AppHandle, root: String, settings: Settings, rescan
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let root = PathBuf::from(root);
-        let items = {
-            let cached = (!rescan).then(|| state.scans.lock().unwrap().get(&root).cloned()).flatten();
-            match cached {
-                Some(i) => i,
-                None => {
-                    let i = card::scan(&root);
-                    state.scans.lock().unwrap().insert(root.clone(), i.clone());
-                    i
-                }
-            }
-        };
+        let items = scan_roots(&state, &root, rescan);
         let opts = PlanOptions::from_settings(&settings);
-        let plan = plan::build_from_items(&root, items.clone(), &opts).map_err(err)?;
+        let first = roots_of(&root).into_iter().next().unwrap_or(root.clone());
+        let plan = plan::build_from_items(&first, items.clone(), &opts).map_err(err)?;
         Ok(preview_from(&root, &items, &plan, &settings))
     })
     .await
@@ -482,10 +509,11 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
         days: days
             .into_iter()
             .map(|(d, shots)| {
-                let folder = shots.iter().find(|s| s.stream == "photos").and_then(|s| s.target.clone())
-                    .or_else(|| shots.iter().find_map(|s| s.target.clone()));
-                let folder_exists = folder.as_ref().and_then(|f| folder_exists.get(f)).copied().unwrap_or(false);
-                DayGroup { day: d.format("%Y-%m-%d").to_string(), label: day_label(d), shots, folder, folder_exists }
+                let folder = shots.iter().find(|s| s.stream == "photos").and_then(|s| s.target.clone());
+                let video_folder = shots.iter().find(|s| s.stream == "videos").and_then(|s| s.target.clone());
+                let exists = |f: &Option<String>| f.as_ref().and_then(|f| folder_exists.get(f)).copied().unwrap_or(false);
+                let (fe, vfe) = (exists(&folder), exists(&video_folder));
+                DayGroup { day: d.format("%Y-%m-%d").to_string(), label: day_label(d), shots, folder, folder_exists: fe, video_folder, video_folder_exists: vfe }
             })
             .collect(),
         photos: stream(Stream::Photos),
@@ -528,6 +556,7 @@ fn start_import(
     remember: bool,
     selection: Option<Vec<String>>,
     day_names: HashMap<String, String>,
+    video_names: Option<HashMap<String, String>>,
 ) -> Res<()> {
     if state.progress.lock().unwrap().is_some() {
         return Err("An import is already running.".into());
@@ -536,17 +565,19 @@ fn start_import(
         settings.save().map_err(err)?;
     }
     let root = PathBuf::from(root);
-    let items = state.scans.lock().unwrap().get(&root).cloned().unwrap_or_else(|| card::scan(&root));
+    let items = scan_roots(&state, &root, false);
+    let first = roots_of(&root).into_iter().next().unwrap_or(root.clone());
     let mut opts = PlanOptions::from_settings(&settings);
     opts.mode = Mode::Copy;
     opts.only_groups = selection.map(|v| v.into_iter().collect());
     opts.day_names = day_names;
+    opts.video_names = video_names.unwrap_or_default();
     let eject_after = settings.eject;
     let progress = Arc::new(Progress::default());
     *state.progress.lock().unwrap() = Some(progress.clone());
     let app2 = app.clone();
     std::thread::spawn(move || {
-        let result = plan::build_from_items(&root, items, &opts);
+        let result = plan::build_from_items(&first, items, &opts);
         let plan = match result {
             Ok(p) => p,
             Err(e) => {
@@ -593,9 +624,10 @@ fn start_import(
         }
         // Eject only after a clean, complete import.
         let try_eject = eject_after && !out.cancelled && out.errors.is_empty();
-        let ejected = try_eject && eject(&root);
+        // Every card in the batch (several cards in one reader eject together anyway).
+        let ejected = try_eject && roots_of(&root).iter().fold(true, |ok, r| eject(r) && ok);
         let eject_note = (try_eject && !ejected).then(|| {
-            "Windows wouldn't eject the card because another program still has it open. \
+            "Windows wouldn't eject a card because another program still has it open. \
              Everything copied and verified, and siftshot only reads cards, so it's safe to pull out."
                 .to_string()
         });
@@ -1216,17 +1248,91 @@ async fn search_tag(query: String) -> Res<SearchResult> {
 }
 
 /// Index new shots in the background (after imports, and at startup).
+static INDEXING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set when new shots arrive while an index run is already going, so it runs once more after.
+static INDEX_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn spawn_indexer(app: AppHandle) {
+    if INDEXING.swap(true, Ordering::SeqCst) {
+        INDEX_AGAIN.store(true, Ordering::SeqCst);
+        return;
+    }
     std::thread::spawn(move || {
-        let Some(lib) = photo_library() else { return };
-        if !siftshot::ml::available() {
-            return;
+        loop {
+            INDEX_AGAIN.store(false, Ordering::SeqCst);
+            let Some(lib) = photo_library() else { break };
+            if !siftshot::ml::available() {
+                break;
+            }
+            let _ = siftshot::ml::index_library(&lib, None, |d, total| {
+                let _ = app.emit("ai-progress", (d, total));
+            });
+            let _ = app.emit("ai-progress", (0usize, 0usize));
+            if !INDEX_AGAIN.load(Ordering::SeqCst) {
+                break;
+            }
         }
-        let _ = siftshot::ml::index_library(&lib, None, |d, total| {
-            let _ = app.emit("ai-progress", (d, total));
-        });
-        let _ = app.emit("ai-progress", (0usize, 0usize));
+        INDEXING.store(false, Ordering::SeqCst);
     });
+}
+
+/// The photo library's import ledger changed (e.g. an import from the command line): index it.
+fn ledger_stamp() -> Option<std::time::SystemTime> {
+    let lib = photo_library()?;
+    std::fs::metadata(lib.join(siftshot::library::STATE_DIR).join("imported.tsv")).ok()?.modified().ok()
+}
+
+// ---------- components (ffmpeg, AI runtime, model) ----------
+
+#[tauri::command]
+async fn components_check() -> Res<Vec<siftshot::components::Status>> {
+    tauri::async_runtime::spawn_blocking(siftshot::components::check).await.map_err(err)
+}
+
+#[derive(Serialize, Clone)]
+struct ComponentProgress {
+    id: String,
+    got: u64,
+    total: u64,
+    what: String,
+}
+
+#[derive(Serialize, Clone)]
+struct ComponentsDone {
+    installed: Vec<String>,
+    error: Option<String>,
+    /// The AI runtime changed after it was already loaded: a restart picks it up.
+    restart: bool,
+}
+
+#[tauri::command]
+fn components_install(app: AppHandle) -> Res<()> {
+    std::thread::spawn(move || {
+        let rows = siftshot::components::check();
+        let mut last = std::time::Instant::now();
+        let r = siftshot::components::install(&rows, &mut |id, got, total, what| {
+            if !what.is_empty() || last.elapsed().as_millis() > 200 {
+                last = std::time::Instant::now();
+                let _ = app.emit("components-progress", ComponentProgress { id: id.into(), got, total, what: what.into() });
+            }
+        });
+        let (installed, error) = match r {
+            Ok(v) => (v, None),
+            Err(e) => (vec![], Some(format!("{e:#}"))),
+        };
+        let restart = siftshot::ml::runtime_loaded()
+            && installed.iter().any(|i| i == siftshot::components::RUNTIME || i == siftshot::components::MODEL);
+        if !installed.is_empty() && !restart {
+            spawn_indexer(app.clone());
+        }
+        let _ = app.emit("components-done", ComponentsDone { installed, error, restart });
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.restart();
 }
 
 // ---------- develop ----------
@@ -1316,12 +1422,22 @@ fn show_main(app: &AppHandle) {
 
 fn spawn_card_watcher(app: AppHandle) {
     std::thread::spawn(move || {
+        let mut stamp = ledger_stamp();
+        let mut tick = 0u32;
         loop {
+            tick += 1;
+            if tick % 15 == 0 {
+                let now = ledger_stamp();
+                if now != stamp {
+                    stamp = now;
+                    spawn_indexer(app.clone());
+                }
+            }
             if EJECTING.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(500));
                 continue;
             }
-            let now = card::find_sony_cards();
+            let now = card::find_cards();
             let state = app.state::<AppState>();
             let (added, changed) = {
                 let mut cards = state.cards.lock().unwrap();
@@ -1377,6 +1493,9 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol("thumb", move |_ctx, request, responder| pool.serve(request, responder))
         .invoke_handler(tauri::generate_handler![
             app_info,
+            components_check,
+            components_install,
+            restart_app,
             save_settings,
             set_autostart,
             pick_folder,

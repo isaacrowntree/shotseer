@@ -11,12 +11,12 @@
   const keep = (s: Shot) => imp.filter === "all" || (imp.filter === "new" ? s.status === "new" : s.status !== "new");
   const sections = $derived.by(() => {
     if (!p) return [];
-    const out: { day: string; shots: Shot[]; newIds: string[]; folder: string; exists: boolean; targets: string[] }[] = [];
+    const out: { day: string; shots: Shot[]; newIds: string[]; folder: string; exists: boolean; targets: string[]; video: string; videoExists: boolean }[] = [];
     for (const d of p.days) {
       const shots = d.shots.filter(keep);
       if (!shots.length) continue;
       const targets = [...new Set(shots.filter((s) => s.target).map((s) => s.target!))];
-      out.push({ day: d.day, shots, newIds: shots.filter((s) => s.status === "new").map((s) => s.id), folder: d.folder || targets[0] || "", exists: d.folder_exists, targets });
+      out.push({ day: d.day, shots, newIds: shots.filter((s) => s.status === "new").map((s) => s.id), folder: d.folder || "", exists: d.folder_exists, targets, video: d.video_folder || "", videoExists: d.video_folder_exists });
     }
     return out;
   });
@@ -26,7 +26,7 @@
 </script>
 
 <div class="toolbar">
-  <h1>{imp.card.label}</h1>
+  <h1>{p?.card.label ?? imp.card.label}</h1>
   {#if p}<span class="meta num">{fmtN(p.total_shots)} shots · {fmtN(p.new_shots)} new</span>{/if}
   {#if flows.length}
     <span class="flow"><span class="arrow" aria-hidden="true">→</span>
@@ -65,14 +65,32 @@
           {/if}
           <h2>{dayName(sec.day).date}</h2>
           <span class="meta">{plural(sec.shots.length, "shot")}{sec.newIds.length && sec.newIds.length !== sec.shots.length ? ` · ${fmtN(sec.newIds.length)} new` : ""}{!sec.newIds.length ? " · already in library" : ""}</span>
-          {#if sec.newIds.length && sec.folder}
-            {#if sec.exists}
-              <span class="dest-chip" title="This day already has a folder in your library"><b>→ </b>{sec.folder}</span>
-            {:else}
-              <input class="shoot-name" type="text" id={`name-${sec.day}`} placeholder="Name this shoot" maxlength="80" spellcheck="false"
-                aria-label={`Name for ${sec.day}`} bind:value={imp.names[sec.day]} />
-              <span class="dest-chip"><b>→ </b><span class="chip-path">{chipPath(sec.folder, imp.names[sec.day])}</span></span>
-            {/if}
+          {#if sec.newIds.length && (sec.folder || sec.video)}
+            <div class="dests">
+              {#if sec.folder}
+                <div class="dest"><span class="dest-kind">Photos</span>
+                  {#if sec.exists}
+                    <span class="dest-chip" title="This day already has a folder in your library"><b>→ </b>{sec.folder}</span>
+                  {:else}
+                    <input class="shoot-name" type="text" id={`name-${sec.day}`} placeholder="Name (optional)" maxlength="80" spellcheck="false"
+                      aria-label={`Photo folder name for ${sec.day}`} bind:value={imp.names[sec.day]} />
+                    <span class="dest-chip"><b>→ </b><span class="chip-path">{chipPath(sec.folder, imp.names[sec.day])}</span></span>
+                  {/if}
+                </div>
+              {/if}
+              {#if sec.video}
+                <div class="dest"><span class="dest-kind">Videos</span>
+                  {#if sec.videoExists}
+                    <span class="dest-chip" title="This day already has a video folder"><b>→ </b>{sec.video}</span>
+                  {:else}
+                    <input class="shoot-name video" type="text" id={`vname-${sec.day}`} placeholder="Event - Place" maxlength="100" spellcheck="false"
+                      title="Videos need more than a date: e.g. Harbour Wedding - North Beach"
+                      aria-label={`Video folder name for ${sec.day}`} bind:value={imp.videoNames[sec.day]} />
+                    <span class="dest-chip"><b>→ </b><span class="chip-path">{chipPath(sec.video, imp.videoNames[sec.day])}</span></span>
+                  {/if}
+                </div>
+              {/if}
+            </div>
           {/if}
         </header>
         <Grid>
@@ -94,6 +112,11 @@
   .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
   .dest-chip { font: 400 var(--step--1) var(--font-mono); color: var(--muted); background: var(--well); padding: 2px 8px; border-radius: 99px; }
   .dest-chip b { color: var(--accent); font-weight: 600; }
+  .dests { display: grid; gap: 6px; flex-basis: 100%; }
+  .dest { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .dest-kind { width: 4.5rem; color: var(--muted); font-size: var(--step--1); }
+  .shoot-name.video { width: 22rem; }
+  .shoot-name.video:placeholder-shown { border-color: var(--accent); }
   .shoot-name { min-width: 0; width: 15rem; padding: 4px 8px; border-radius: 6px; border: 1px dashed var(--line); background: transparent; color: var(--fg); }
   .shoot-name:hover { border-color: var(--faint); }
   .shoot-name:focus { border-style: solid; border-color: var(--accent); outline: none; background: var(--well); }

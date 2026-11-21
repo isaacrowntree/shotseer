@@ -16,7 +16,9 @@
       try { await app.saveSettings($state.snapshot(work) as Settings, autostart); } catch (err) { app.showToast(String(err), true); return; }
     }
     dlg.close();
+    const wasFirst = first;
     app.settingsOpen = false;
+    if (wasFirst && app.info?.needs_components) app.openComponents();
   }
 </script>
 
@@ -24,7 +26,7 @@
   <form method="dialog" onsubmit={save}>
     <header>
       <h1>{first ? "Set up Siftshot" : "Settings"}</h1>
-      <p>{first ? "Siftshot waits in the tray for a Sony card and files every shot by the day it was taken. These defaults are filled in. Change anything you like; you can also adjust them on each import." : "Your default preset. Each import starts from these, and you can change them there too."}</p>
+      <p>{first ? "Siftshot waits in the tray for a camera card and files every shot by the day it was taken. These defaults are filled in. Change anything you like; you can also adjust them on each import." : "Your default preset. Each import starts from these, and you can change them there too."}</p>
     </header>
     <div class="body">
       <div class="cols">
@@ -42,6 +44,8 @@
         <label class="check"><input type="checkbox" id="set-verify" bind:checked={work.verify} />Verify every copy (re-read and compare checksums)</label>
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
+        <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.openComponents()}>Components: ffmpeg, AI…</button>
+          <span class="hint">Check for updates to video and AI support.</span></div>
         <span class="hint mono">{app.info?.settings_path}</span>
       </section>
     </div>
