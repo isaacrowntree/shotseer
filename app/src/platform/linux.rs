@@ -1,0 +1,9 @@
+//! Linux: ejecting cards (through GIO, as file managers do).
+
+use crate::prelude::*;
+
+pub(crate) fn eject_volume(root: &Path) -> bool {
+    std::process::Command::new("gio").args(["mount", "-e"]).arg(root).status().is_ok_and(|s| s.success())
+}
+
+pub(crate) fn unregister_explorer_menu() {}

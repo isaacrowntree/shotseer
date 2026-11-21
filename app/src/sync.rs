@@ -1,0 +1,218 @@
+//! Main library and travel machines: role, pairing, serving, sending, freeing space.
+
+use crate::prelude::*;
+
+// ---------- main library ⇄ travel machine ----------
+
+#[derive(Serialize)]
+pub(crate) struct SyncStatus {
+    pub(crate) role: siftshot::config::Role,
+    pub(crate) name: String,
+    pub(crate) peers: Vec<(String, Option<String>)>,
+    pub(crate) found: Vec<siftshot::sync::Found>,
+    pub(crate) keep: siftshot::config::Keep,
+    pub(crate) keep_days: u32,
+}
+
+#[tauri::command]
+pub(crate) async fn sync_status() -> Res<SyncStatus> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let s = Settings::load();
+        let me = siftshot::config::device_id();
+        SyncStatus {
+            role: s.sync.role,
+            name: s.sync.device_name.clone(),
+            peers: s.sync.peers.iter().map(|p| (p.name.clone(), p.addr.clone())).collect(),
+            found: siftshot::sync::discover(2).into_iter().filter(|f| f.id != me).collect(),
+            keep: s.sync.keep,
+            keep_days: s.sync.keep_days,
+        }
+    })
+    .await
+    .map_err(err)
+}
+
+/// Start (or stop) serving as the main library, to match the saved role.
+pub(crate) fn apply_role(app: &AppHandle) {
+    let s = Settings::load();
+    let state = app.state::<AppState>();
+    let mut mdns = state.mdns.lock().unwrap();
+    if s.sync.role != siftshot::config::Role::Main {
+        *mdns = None; // stop advertising; the server refuses requests while not main
+        return;
+    }
+    if mdns.is_some() {
+        return;
+    }
+    static SERVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !SERVING.swap(true, Ordering::SeqCst) {
+        let (pair, app2) = (state.pair.clone(), app.clone());
+        std::thread::spawn(move || {
+            let app3 = app2.clone();
+            let events = Arc::new(move |e: siftshot::sync::ServerEvent| {
+                if matches!(e, siftshot::sync::ServerEvent::Received { existed: false, .. }) {
+                    spawn_indexer(app3.clone());
+                }
+                let _ = app3.emit("sync-server", e);
+            });
+            if let Err(e) = siftshot::sync::serve(pair, events) {
+                let _ = app2.emit("sync-error", format!("{e:#}"));
+                SERVING.store(false, Ordering::SeqCst);
+            }
+        });
+    }
+    match siftshot::sync::advertise(&s) {
+        Ok(d) => *mdns = Some(mdns_sd_handle::Handle(d)),
+        Err(e) => {
+            let _ = app.emit("sync-error", format!("Couldn't announce on the network: {e:#}"));
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) fn set_sync(
+    app: AppHandle,
+    role: siftshot::config::Role,
+    name: Option<String>,
+    keep: Option<siftshot::config::Keep>,
+) -> Res<()> {
+    let mut s = Settings::load();
+    s.sync.role = role;
+    if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
+        s.sync.device_name = n.trim().to_string();
+    }
+    if let Some(k) = keep {
+        s.sync.keep = k;
+    }
+    s.save().map_err(err)?;
+    apply_role(&app);
+    Ok(())
+}
+
+/// Main library: show a 6-digit code a travel machine types to pair (valid 10 minutes).
+#[tauri::command]
+pub(crate) fn pair_code(state: State<AppState>) -> String {
+    state.pair.lock().unwrap().open()
+}
+
+/// Travel machine: pair with a main library found on the network.
+#[tauri::command]
+pub(crate) async fn pair_with(addr: String, code: String) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || siftshot::sync::pair(&addr, &code).map(|p| p.name).map_err(err)).await.map_err(err)?
+}
+
+#[derive(Serialize, Clone)]
+pub(crate) struct SyncProgress {
+    pub(crate) files_done: usize,
+    pub(crate) files_total: usize,
+    pub(crate) bytes_done: u64,
+    pub(crate) bytes_total: u64,
+    pub(crate) current: String,
+}
+
+#[derive(Serialize, Clone)]
+pub(crate) struct SyncDone {
+    pub(crate) main: String,
+    pub(crate) files: usize,
+    pub(crate) sent: usize,
+    pub(crate) bytes_sent: u64,
+    pub(crate) freeable: u64,
+    pub(crate) failed: Vec<(String, String)>,
+    pub(crate) error: Option<String>,
+}
+
+/// Travel machine: send everything new to the main library (progress events, then sync-done).
+#[tauri::command]
+pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
+    state.sync_cancel.store(false, Ordering::SeqCst);
+    let cancel = state.sync_cancel.clone();
+    std::thread::spawn(move || {
+        let s = Settings::load();
+        let done = |d: SyncDone| {
+            let _ = app.emit("sync-done", d);
+        };
+        let blank =
+            |main: String, e: String| SyncDone { main, files: 0, sent: 0, bytes_sent: 0, freeable: 0, failed: vec![], error: Some(e) };
+        let Some(peer) = s.sync.peers.first().cloned() else {
+            return done(blank(String::new(), "Not paired with a main library yet.".into()));
+        };
+        let Some(addr) = siftshot::sync::locate(&peer) else {
+            return done(blank(peer.name.clone(), format!("{} isn't on this network right now.", peer.name)));
+        };
+        let mut last = std::time::Instant::now();
+        let r = siftshot::sync::push(
+            &addr,
+            &peer,
+            &s,
+            &mut |i, n, b, bt, what| {
+                if last.elapsed().as_millis() > 200 || i == n {
+                    last = std::time::Instant::now();
+                    let _ = app.emit(
+                        "sync-progress",
+                        SyncProgress { files_done: i, files_total: n, bytes_done: b, bytes_total: bt, current: what.to_string() },
+                    );
+                }
+            },
+            &cancel,
+        );
+        match r {
+            Ok(rep) => {
+                let d = SyncDone {
+                    main: rep.main.clone(),
+                    files: rep.sent.len(),
+                    sent: rep.sent.iter().filter(|x| !x.existed).count(),
+                    bytes_sent: rep.bytes_sent,
+                    freeable: rep.freeable(),
+                    failed: rep.failed.clone(),
+                    error: None,
+                };
+                *app.state::<AppState>().last_sync.lock().unwrap() = Some(rep);
+                done(d);
+            }
+            Err(e) => done(blank(peer.name.clone(), format!("{e:#}"))),
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn sync_cancel(state: State<AppState>) {
+    state.sync_cancel.store(true, Ordering::SeqCst);
+}
+
+/// Travel machine, after a sync: free copies the main library verifiably has, as the user chose.
+#[tauri::command]
+pub(crate) async fn sync_free(app: AppHandle, keep: siftshot::config::Keep) -> Res<(usize, u64)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let rep = app.state::<AppState>().last_sync.lock().unwrap().clone().ok_or("Sync first.")?;
+        let s = Settings::load();
+        let r = siftshot::sync::free(&s, &rep, keep, s.sync.keep_days).map_err(err)?;
+        *app.state::<AppState>().last_sync.lock().unwrap() = None;
+        Ok(r)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Travel machine: every few minutes, see whether the main library is on this network.
+pub(crate) fn spawn_home_watch(app: AppHandle) {
+    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut was_home = false;
+        loop {
+            let s = Settings::load();
+            if s.sync.role == siftshot::config::Role::Travel
+                && let Some(peer) = s.sync.peers.first()
+            {
+                let home = siftshot::sync::locate(peer).is_some();
+                if home && !was_home {
+                    let _ = app.emit("main-found", peer.name.clone());
+                }
+                was_home = home;
+            }
+            std::thread::sleep(Duration::from_secs(180));
+        }
+    });
+}
