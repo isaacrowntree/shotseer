@@ -249,8 +249,12 @@ pub fn run_exports_reorg(
             }
             moves.push((f, t));
         }
-        if let Some(st) = &store {
-            st.rename_prefix(&rel(from), &rel(to))?;
+        // The folder has moved: a failed AI index update (re-embedded later) must not stop the
+        // flags and the export record from following it.
+        if let Some(st) = &store
+            && let Err(e) = st.rename_prefix(&rel(from), &rel(to))
+        {
+            eprintln!("  warning: AI index not updated for {}: {e:#}", to.display());
         }
     }
     std::fs::write(state.join("flags.json"), serde_json::to_vec_pretty(&flags)?)?;
