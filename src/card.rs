@@ -141,7 +141,7 @@ pub fn scan_with(root: &Path, recursive: bool) -> Vec<Item> {
     let mut items: Vec<Item> = dirs
         .iter()
         .filter(|d| d.is_dir())
-        .flat_map(|d| WalkDir::new(d).max_depth(if recursive || is_camera_card(root) { usize::MAX } else { 1 }).into_iter().flatten())
+        .flat_map(|d| WalkDir::new(d).max_depth(if recursive || is_camera_card(root) { usize::MAX } else { 1 }).into_iter().filter_entry(|e| !crate::library::skip_dir(e)).flatten())
         .filter(|e| e.file_type().is_file())
         .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| Item::from_path(e.path()))

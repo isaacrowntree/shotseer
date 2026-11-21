@@ -573,7 +573,7 @@ pub fn library_shots(library: &Path) -> Vec<PathBuf> {
         .min_depth(1)
         .max_depth(3)
         .into_iter()
-        .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.') && !crate::library::skip_dir(e))
         .flatten()
         .filter(|e| e.file_type().is_dir())
         .map(|e| e.into_path())

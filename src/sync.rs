@@ -672,7 +672,7 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
 pub fn media_files(root: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = walkdir::WalkDir::new(root)
         .into_iter()
-        .filter_entry(|e| e.file_name() != library::STATE_DIR)
+        .filter_entry(|e| !library::skip_dir(e))
         .flatten()
         .filter(|e| e.file_type().is_file() && classify(e.path()).is_some())
         .map(|e| e.into_path())

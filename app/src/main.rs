@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::Menu;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as _;
@@ -371,8 +371,10 @@ fn day_label(day: chrono::NaiveDate) -> String {
 fn defaults() -> Settings {
     let mut s = Settings::default();
     // SIFTSHOT_DEFAULT_PHOTOS / _VIDEOS override the first-run defaults (used by the UI tests).
-    s.photos.dest = std::env::var_os("SIFTSHOT_DEFAULT_PHOTOS").map(PathBuf::from).or_else(dirs::picture_dir);
-    s.videos.dest = std::env::var_os("SIFTSHOT_DEFAULT_VIDEOS").map(PathBuf::from).or_else(dirs::video_dir);
+    // macOS keeps the Photos library inside ~/Pictures: give siftshot its own folders there.
+    let sub = |d: Option<PathBuf>| if cfg!(target_os = "macos") { d.map(|d| d.join("Siftshot")) } else { d };
+    s.photos.dest = std::env::var_os("SIFTSHOT_DEFAULT_PHOTOS").map(PathBuf::from).or_else(|| sub(dirs::picture_dir()));
+    s.videos.dest = std::env::var_os("SIFTSHOT_DEFAULT_VIDEOS").map(PathBuf::from).or_else(|| sub(dirs::video_dir()));
     s.photos.backup = std::env::var_os("SIFTSHOT_DEFAULT_PHOTOS_BACKUP").map(PathBuf::from);
     s
 }
@@ -784,7 +786,7 @@ async fn library_days(root: String) -> Res<Vec<LibDay>> {
         let mut out = vec![];
         let walker = walkdir::WalkDir::new(&root).min_depth(1).max_depth(3).into_iter().filter_entry(|e| {
             let n = e.file_name().to_string_lossy();
-            !n.starts_with('.') && n != "$RECYCLE.BIN" && n != "System Volume Information"
+            !n.starts_with('.') && !siftshot::library::skip_dir(e)
         });
         for e in walker.flatten().filter(|e| e.file_type().is_dir()) {
             let Ok(rd) = std::fs::read_dir(e.path()) else { continue };
@@ -1672,10 +1674,55 @@ fn set_flag(path: String, flag: Option<String>) -> Res<()> {
 // ---------- tray, window, card watcher ----------
 
 fn show_main(app: &AppHandle) {
+    // macOS: a Dock icon only while the window is open; otherwise Siftshot lives in the menu bar.
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+    }
+}
+
+/// The tray / menu bar icon's menu: open, inserted cards, sync, updates, settings, quit.
+fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder};
+    let mut m = MenuBuilder::new(app).item(&MenuItemBuilder::with_id("open", "Open Siftshot").build(app)?);
+    if !cards.is_empty() {
+        m = m.separator();
+        for c in cards {
+            let label = format!("Import from {}…", card_info(c).label);
+            m = m.item(&MenuItemBuilder::with_id(format!("card:{}", c.display()), label).build(app)?);
+        }
+    }
+    let settings = if cfg!(target_os = "macos") { "Settings…" } else { "Settings" };
+    m.separator()
+        .item(&MenuItemBuilder::with_id("tray-sync", "Main Library & Travel…").build(app)?)
+        .item(&MenuItemBuilder::with_id("tray-updates", "Check for Updates…").build(app)?)
+        .item(&MenuItemBuilder::with_id("tray-settings", settings).build(app)?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?)
+        .build()
+}
+
+fn on_tray_menu(app: &AppHandle, id: &str) {
+    match id {
+        "open" => show_main(app),
+        "quit" => {
+            if let Some(p) = app.state::<AppState>().progress.lock().unwrap().as_ref() {
+                p.cancel.store(true, Ordering::Relaxed);
+            }
+            app.exit(0)
+        }
+        "tray-sync" | "tray-updates" | "tray-settings" => {
+            show_main(app);
+            let _ = app.emit("menu", id.trim_start_matches("tray-").to_string());
+        }
+        id if id.starts_with("card:") => {
+            show_main(app);
+            let _ = app.emit("card-inserted", card_info(Path::new(&id["card:".len()..])));
+        }
+        _ => {}
     }
 }
 
@@ -1763,6 +1810,9 @@ fn spawn_card_watcher(app: AppHandle) {
             };
             if changed {
                 let _ = app.emit("cards", now.iter().map(|c| card_info(c)).collect::<Vec<_>>());
+                if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app, &now)) {
+                    let _ = tray.set_menu(Some(menu));
+                }
             }
             for c in added {
                 show_main(&app);
@@ -1874,9 +1924,7 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             mac_menu(app)?;
-            let open = MenuItem::with_id(app, "open", "Open Siftshot", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Siftshot", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let menu = tray_menu(app.handle(), &card::find_cards())?;
             // macOS: a monochrome "template" icon the menu bar tints for light/dark; elsewhere the app icon.
             #[cfg(target_os = "macos")]
             let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
@@ -1887,18 +1935,13 @@ fn main() {
                 .icon_as_template(cfg!(target_os = "macos"))
                 .tooltip("Siftshot: waiting for a camera card")
                 .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, e| match e.id.as_ref() {
-                    "open" => show_main(app),
-                    "quit" => {
-                        if let Some(p) = app.state::<AppState>().progress.lock().unwrap().as_ref() {
-                            p.cancel.store(true, Ordering::Relaxed);
-                        }
-                        app.exit(0)
-                    }
-                    _ => {}
-                })
+                // macOS: a menu bar extra opens its menu on click. Windows: click opens the window, right-click the menu.
+                .show_menu_on_left_click(cfg!(target_os = "macos"))
+                .on_menu_event(|app, e| on_tray_menu(app, e.id.as_ref()))
                 .on_tray_icon_event(|tray, e| {
+                    #[cfg(target_os = "macos")]
+                    let _ = (&tray, &e);
+                    #[cfg(not(target_os = "macos"))]
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
                         show_main(tray.app_handle());
                     }
@@ -1908,6 +1951,8 @@ fn main() {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();
                 }
+                #[cfg(target_os = "macos")]
+                let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
             spawn_card_watcher(app.handle().clone());
             if let Some(lib) = Settings::load().photos.dest.filter(|d| d.is_dir()) {
@@ -1943,6 +1988,8 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
                 let _ = w.hide();
+                #[cfg(target_os = "macos")]
+                let _ = w.app_handle().set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
         })
         .build(tauri::generate_context!())
