@@ -42,7 +42,7 @@ pub(crate) async fn find_old_imports(app: AppHandle) -> Res<OldImports> {
         let s = Settings::load();
         let (lib, exp) = library_and_exports(&s);
         let skip: Vec<PathBuf> = lib.iter().chain(exp.iter()).cloned().collect();
-        let cards: Vec<PathBuf> = app.state::<AppState>().cards.lock().unwrap().clone();
+        let cards: Vec<PathBuf> = app.state::<AppState>().cards.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let roots = dump_search_roots(lib.as_deref());
         let dumps: Vec<PathBuf> =
             siftshot::merge::find_dumps(&roots, &skip).into_iter().filter(|d| !cards.iter().any(|c| d.starts_with(c))).collect();
@@ -166,7 +166,7 @@ pub(crate) async fn plan_old_imports(
                 .collect(),
             dumps: per,
         };
-        *app.state::<AppState>().merge_plan.lock().unwrap() = Some((plan, o, lightroom.map(PathBuf::from)));
+        *app.state::<AppState>().merge_plan.lock().unwrap_or_else(|p| p.into_inner()) = Some((plan, o, lightroom.map(PathBuf::from)));
         Ok(summary)
     })
     .await
@@ -175,17 +175,17 @@ pub(crate) async fn plan_old_imports(
 
 #[tauri::command]
 pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
-    let Some((plan, o, lr)) = state.merge_plan.lock().unwrap().take() else {
+    let Some((plan, o, lr)) = state.merge_plan.lock().unwrap_or_else(|p| p.into_inner()).take() else {
         return Err("Check the plan again before merging.".into());
     };
     if let Some(c) = &lr
         && siftshot::lightroom::lock_file(c).exists()
     {
-        *state.merge_plan.lock().unwrap() = Some((plan, o, lr.clone()));
+        *state.merge_plan.lock().unwrap_or_else(|p| p.into_inner()) = Some((plan, o, lr.clone()));
         return Err("Lightroom is open. Quit Lightroom, then merge.".into());
     }
     let progress = Arc::new(Progress::default());
-    *state.progress.lock().unwrap() = Some(progress.clone());
+    *state.progress.lock().unwrap_or_else(|p| p.into_inner()) = Some(progress.clone());
     let app2 = app.clone();
     std::thread::spawn(move || {
         let ticker = {
@@ -199,7 +199,7 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
                             files_total: p.files_total.load(Ordering::Relaxed),
                             bytes_done: p.bytes_done.load(Ordering::Relaxed),
                             bytes_total: p.bytes_total.load(Ordering::Relaxed),
-                            current: p.current.lock().unwrap().clone(),
+                            current: p.current.lock().unwrap_or_else(|p| p.into_inner()).clone(),
                         },
                     );
                     std::thread::sleep(Duration::from_millis(300));
@@ -207,7 +207,7 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
             })
         };
         let result = siftshot::merge::execute(plan, &o, lr.as_deref(), &progress);
-        *app2.state::<AppState>().progress.lock().unwrap() = None;
+        *app2.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
         drop(progress);
         let _ = ticker.join();
         let done = match result {

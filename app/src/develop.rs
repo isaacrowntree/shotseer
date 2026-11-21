@@ -11,7 +11,7 @@ pub(crate) static DEV_CACHE: std::sync::Mutex<Option<(String, image::RgbImage)>>
 pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit, max: u32) -> Res<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let src = {
-            let mut c = DEV_CACHE.lock().unwrap();
+            let mut c = DEV_CACHE.lock().unwrap_or_else(|p| p.into_inner());
             match c.as_ref() {
                 Some((p, img)) if *p == path => img.clone(),
                 _ => {

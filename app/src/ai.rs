@@ -52,7 +52,7 @@ pub(crate) async fn search_tag(query: String) -> Res<SearchResult> {
                 Some((p, lib.join(rel)))
             })
             .collect();
-        hits.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+        hits.sort_by(|a, b| b.0.total_cmp(&a.0));
         hits.truncate(600);
         let items: Vec<Item> = hits.iter().filter_map(|(_, p)| Item::from_path(p)).collect();
         let mut shots: Vec<Shot> = items.iter().map(|i| make_shot(&i.group, &[i])).collect();

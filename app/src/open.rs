@@ -22,12 +22,12 @@ pub(crate) fn resolve_open(arg: &str) -> Option<PathBuf> {
 
 pub(crate) fn request_open(app: &AppHandle, p: PathBuf) {
     let s = p.display().to_string();
-    *app.state::<AppState>().pending_open.lock().unwrap() = Some(s.clone());
+    *app.state::<AppState>().pending_open.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.clone());
     show_main(app);
     let _ = app.emit("open-path", s);
 }
 
 #[tauri::command]
 pub(crate) fn take_pending_open(state: State<AppState>) -> Option<String> {
-    state.pending_open.lock().unwrap().take()
+    state.pending_open.lock().unwrap_or_else(|p| p.into_inner()).take()
 }

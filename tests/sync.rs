@@ -107,3 +107,15 @@ fn travel_machine_hands_everything_to_the_main_library() {
     assert!(ev.iter().any(|e| matches!(e, sync::ServerEvent::Paired { .. })));
     assert_eq!(ev.iter().filter(|e| matches!(e, sync::ServerEvent::Received { existed: false, .. })).count(), 3);
 }
+
+#[test]
+fn damaged_uploads_are_refused_and_leave_nothing_behind() {
+    let t = tempfile::tempdir().unwrap();
+    let good = blake3::hash(b"the real bytes").to_hex().to_string();
+    // Wrong content for the announced hash, and a short upload.
+    assert!(sync::stage(&mut &b"other bytes!!!"[..], t.path(), "x/DSC1.ARW", &good, 14).is_err());
+    assert!(sync::stage(&mut &b"the real"[..], t.path(), "x/DSC1.ARW", &good, 14).is_err());
+    assert_eq!(fs::read_dir(t.path()).unwrap().count(), 0, "no partial files left");
+    let ok = sync::stage(&mut &b"the real bytes"[..], t.path(), "x/DSC1.ARW", &good, 14).unwrap();
+    assert_eq!(fs::read(ok).unwrap(), b"the real bytes");
+}

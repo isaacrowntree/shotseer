@@ -76,7 +76,7 @@ impl Tagger {
             })
             .filter(|s| s.p >= min_p)
             .collect();
-        out.sort_by(|a, b| b.p.partial_cmp(&a.p).unwrap());
+        out.sort_by(|a, b| b.p.total_cmp(&a.p));
         out
     }
 }

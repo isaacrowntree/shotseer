@@ -6,10 +6,10 @@ use crate::prelude::*;
 pub(crate) fn scan_roots(state: &AppState, root: &Path, rescan: bool) -> Vec<Item> {
     let mut all = Vec::new();
     for r in roots_of(root) {
-        let cached = (!rescan).then(|| state.scans.lock().unwrap().get(&r).cloned()).flatten();
+        let cached = (!rescan).then(|| state.scans.lock().unwrap_or_else(|p| p.into_inner()).get(&r).cloned()).flatten();
         let items = cached.unwrap_or_else(|| {
             let i = card::scan(&r);
-            state.scans.lock().unwrap().insert(r.clone(), i.clone());
+            state.scans.lock().unwrap_or_else(|p| p.into_inner()).insert(r.clone(), i.clone());
             i
         });
         all.extend(items);
@@ -46,7 +46,7 @@ pub(crate) fn start_import(
     day_names: HashMap<String, String>,
     video_names: Option<HashMap<String, String>>,
 ) -> Res<()> {
-    if state.progress.lock().unwrap().is_some() {
+    if state.progress.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
         return Err("An import is already running.".into());
     }
     if remember {
@@ -62,14 +62,14 @@ pub(crate) fn start_import(
     opts.video_names = video_names.unwrap_or_default();
     let eject_after = settings.eject;
     let progress = Arc::new(Progress::default());
-    *state.progress.lock().unwrap() = Some(progress.clone());
+    *state.progress.lock().unwrap_or_else(|p| p.into_inner()) = Some(progress.clone());
     let app2 = app.clone();
     std::thread::spawn(move || {
         let result = plan::build_from_items(&first, items, &opts);
         let plan = match result {
             Ok(p) => p,
             Err(e) => {
-                *app2.state::<AppState>().progress.lock().unwrap() = None;
+                *app2.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
                 let _ = app2.emit(
                     "import-done",
                     DoneDto {
@@ -102,7 +102,7 @@ pub(crate) fn start_import(
                             files_total: p.files_total.load(Ordering::Relaxed),
                             bytes_done: p.bytes_done.load(Ordering::Relaxed),
                             bytes_total: p.bytes_total.load(Ordering::Relaxed),
-                            current: p.current.lock().unwrap().clone(),
+                            current: p.current.lock().unwrap_or_else(|p| p.into_inner()).clone(),
                         },
                     );
                     std::thread::sleep(Duration::from_millis(250));
@@ -110,7 +110,7 @@ pub(crate) fn start_import(
             })
         };
         let out = plan::execute(plan, &progress);
-        *app2.state::<AppState>().progress.lock().unwrap() = None;
+        *app2.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
         drop(progress);
         let _ = ticker.join();
         if out.copied > 0 {
@@ -147,7 +147,7 @@ pub(crate) fn start_import(
 
 #[tauri::command]
 pub(crate) fn cancel_import(state: State<AppState>) {
-    if let Some(p) = state.progress.lock().unwrap().as_ref() {
+    if let Some(p) = state.progress.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
         p.cancel.store(true, Ordering::Relaxed);
     }
 }
