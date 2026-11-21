@@ -19,7 +19,7 @@
   <nav>
     <Panel id="devices" title="Devices">
       <ul id="cards" class="nav-list">
-        {#each app.cards as c (c.root)}
+        {#each app.cards.length > 1 ? [app.allCards()!, ...app.cards] : app.cards as c (c.root)}
           {@const n = app.imp && app.imp.card.root === c.root && app.imp.preview ? app.imp.preview.new_shots : 0}
           <li>
             <NavItem icon="card" current={v.kind === "import" && v.root === c.root} onclick={() => app.openImport(c)} attrs={{ "data-card": c.root }}>
@@ -28,7 +28,7 @@
             {#if n}<span class="pill num">{fmtN(n)}</span>{/if}
           </li>
         {:else}
-          <li class="nav-empty">Insert a Sony card to import</li>
+          <li class="nav-empty">Insert a camera card to import</li>
         {/each}
       </ul>
     </Panel>

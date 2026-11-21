@@ -2,7 +2,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
-  AiStatus, AppInfo, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
+  AiStatus, AppInfo, ComponentStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
 } from "./types";
 
 export const listen = <T>(ev: string, fn: (p: T) => void) => tauriListen<T>(ev, (e) => fn(e.payload));
@@ -17,8 +17,11 @@ export const api = {
   openPath: (path: string) => invoke<void>("open_path", { path }),
   exif: (path: string) => invoke<Meta | null>("exif", { path }),
   previewImport: (root: string, settings: Settings, rescan: boolean) => invoke<ImportPreview>("preview_import", { root, settings, rescan }),
-  startImport: (root: string, settings: Settings, remember: boolean, selection: string[] | null, dayNames: Record<string, string>) =>
-    invoke<void>("start_import", { root, settings, remember, selection, dayNames }),
+  startImport: (root: string, settings: Settings, remember: boolean, selection: string[] | null, dayNames: Record<string, string>, videoNames: Record<string, string>) =>
+    invoke<void>("start_import", { root, settings, remember, selection, dayNames, videoNames }),
+  componentsCheck: () => invoke<ComponentStatus[]>("components_check"),
+  componentsInstall: () => invoke<void>("components_install"),
+  restartApp: () => invoke<void>("restart_app"),
   cancelImport: () => invoke<void>("cancel_import"),
   libraryDays: (root: string) => invoke<LibDay[]>("library_days", { root }),
   libraryDay: (path: string) => invoke<Shot[]>("library_day", { path }),

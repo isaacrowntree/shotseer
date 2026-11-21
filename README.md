@@ -9,7 +9,7 @@ Import camera cards **once**, into folders by **the day you shot them**, with ph
 ## Rules
 
 1. **The card is read-only.** siftshot never writes to or deletes from it. You reformat in-camera.
-2. **Shot date, not file name.** Every file goes to `<library>/{year}/{date}`, using the EXIF `DateTimeOriginal` (photos) or the Sony XML `CreationDate` (video). Shots before 05:00 count as the previous day, so a night shoot stays in one folder.
+2. **Shot date, not file name.** Every file goes to `<library>/{year}/{date}`, using the EXIF `DateTimeOriginal` (photos), or for video the Sony XML `CreationDate` or the clip's own MP4 recording time (DJI, GoPro, phones). Shots before 05:00 count as the previous day, so a night shoot stays in one folder.
 3. **Idempotent.** Re-inserting a card copies only what's new. Dedupe is by content, so it survives card reformats (which reset `DSC00001` and `100MSDCF`), files you copied in by hand, and folders you have renamed or moved.
 4. **Rename day folders freely.** Rename `2026-11-08` to `2026-11-08 Fiesta del Sol` and later imports for that day still land in it.
 5. **Photos and videos are separate.** Each has its own destination (usually video lives on another drive), its own on/off switch and its own folder layout.
@@ -21,10 +21,13 @@ Library state lives in `<library>/.siftshot/` (an import ledger and a hash cache
 ## CLI
 
 ```sh
-siftshot import --dry-run                       # auto-detect the Sony card, show the plan
+siftshot import --dry-run                       # auto-detect the card (Sony, DJI, GoPro…), show the plan
 siftshot import H:\ --photos F:\Photos --videos J:\Videos
 siftshot import --raw-only --no-videos          # one-off: skip videos this time
 siftshot organize F:\Photos\100MSDCF --dry-run  # move an old DCIM dump into the dated layout
+siftshot import H:\ --video-event "2026-11-21=Grace City Church Baptisms - Malabar Beach"
+                                                # videos → J:\Videos\2026\2026-11-21 Grace City Church Baptisms - Malabar Beach
+siftshot components --install                   # fetch the latest ffmpeg / AI runtime / AI model
 siftshot info DSC00012.ARW                      # what siftshot reads from a file
 siftshot config                                 # where the presets live
 ```
@@ -38,8 +41,9 @@ siftshot config                                 # where the presets live
 `app/` is a Tauri 2 app: a Rust backend over the `siftshot` crate, with a **Svelte 5 + TypeScript** frontend (`app/frontend`, Vite, component-scoped CSS) rendered by the system webview (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux). Windows gets a Windows 11 title bar over Mica with Snap Layouts; macOS keeps its traffic lights inset; Linux keeps its native frame. Icons follow the platform: Fluent UI System Icons on Windows, Lucide elsewhere.
 
 - **First run** opens a preset sheet with defaults already filled in: your Pictures and Videos folders, `{year}/{date}`, RAW + JPEG, and clips + XML.
-- **Card inserted** brings the window up on the import view. Change a destination, switch photos or videos off, or choose RAW only, and the preview updates live. A space meter warns before a drive fills up. Import asks for confirmation, then shows progress you can cancel.
+- **Card inserted** (any camera card: Sony, DJI, GoPro, phones) brings the window up on the import view. Several cards in at once import together in one pass. Each day can name its photo folder and, separately, its video folder (`2026-11-21 Grace City Church Baptisms - Malabar Beach`: videos need more than a date to be found again). Change a destination, switch photos or videos off, or choose RAW only, and the preview updates live. A space meter warns before a drive fills up. Import asks for confirmation, then shows progress you can cancel.
 - **Library** shows years and days (renamed folders like `2026-11-08 Fiesta del Sol` show their event name), then shots, then a full-size viewer with the camera, lens, focal length, aperture, shutter speed and ISO.
+- **Video previews** are the clip's own first frame through ffmpeg, in the colours the camera recorded (a card's thumbnail file is often toned differently).
 - **Thumbnails** come from the JPEG previews cameras embed in RAWs (including DNG 1.7's JPEG XL previews), decoded at reduced size and cached, so a card shows up in seconds.
 - **Closing the window** keeps Siftshot in the tray. "Start with Windows" launches it hidden.
 
@@ -78,6 +82,27 @@ Test hooks (environment variables): `SIFTSHOT_CONFIG` (settings file), `SIFTSHOT
 - Burst and bracket grouping: similar frames within a time window, auto-labelled, pick the best.
 - Choosing individual shots to import, not just whole cards.
 - XMP sidecars, so ratings and labels show up in Lightroom, darktable and Capture One.
+
+## Components (downloaded on first run)
+
+The installer is small (about 18 MB). On first run, or any time from Settings → Components, Siftshot fetches what it needs at the **latest** versions, like SVP's installer, and skips anything already on the PC:
+
+| Component | From | Notes |
+|---|---|---|
+| ffmpeg | BtbN's LGPL Windows builds (GitHub) | Skipped when an ffmpeg at least as new is on PATH |
+| AI runtime | ONNX Runtime wheels on PyPI | NVIDIA GPU: `onnxruntime-gpu` plus the CUDA, cuDNN and cuBLAS packages it requires, resolved from its own metadata. Other GPUs: the DirectML build |
+| AI model | `onnx-community/siglip2-base-patch16-512-ONNX` (Hugging Face) | Same weights and embeddings as `models/export_siglip.py` (cosine 1.0) |
+
+They live in `%LOCALAPPDATA%\siftshot\components\`; uninstalling removes them. `siftshot components` shows installed vs latest.
+
+## Building the installer
+
+```sh
+cargo build --release --target x86_64-pc-windows-gnu --bin siftshot
+cp target/x86_64-pc-windows-gnu/release/siftshot.exe app/binaries/siftshot-cli-x86_64-pc-windows-gnu.exe
+rm target/x86_64-pc-windows-gnu/release/siftshot.exe   # beside Siftshot.exe, makensis can pick it up by mistake
+(cd app && cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis -c '{"build":{"beforeBuildCommand":""}}')
+```
 
 ## Building the CLI
 

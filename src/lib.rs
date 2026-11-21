@@ -12,9 +12,11 @@
 //! Nothing in this crate ever writes to or deletes from the source card.
 
 pub mod card;
+pub mod components;
 pub mod config;
 pub mod develop;
 pub mod dng;
+pub mod video;
 pub mod exports;
 pub mod cull;
 pub mod library;

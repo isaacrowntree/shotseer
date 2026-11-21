@@ -1,0 +1,476 @@
+{
+ "model": "google/siglip2-base-patch16-512",
+ "logit_scale": 112.54814147949219,
+ "logit_bias": -16.771509170532227,
+ "tags": [
+  {
+   "group": "people",
+   "tag": "portrait"
+  },
+  {
+   "group": "people",
+   "tag": "group photo"
+  },
+  {
+   "group": "people",
+   "tag": "people at a party"
+  },
+  {
+   "group": "people",
+   "tag": "people dancing at a party"
+  },
+  {
+   "group": "people",
+   "tag": "couple"
+  },
+  {
+   "group": "people",
+   "tag": "group of people"
+  },
+  {
+   "group": "people",
+   "tag": "crowd"
+  },
+  {
+   "group": "people",
+   "tag": "child"
+  },
+  {
+   "group": "people",
+   "tag": "baby"
+  },
+  {
+   "group": "people",
+   "tag": "family"
+  },
+  {
+   "group": "people",
+   "tag": "selfie"
+  },
+  {
+   "group": "people",
+   "tag": "bride and groom"
+  },
+  {
+   "group": "people",
+   "tag": "friends laughing"
+  },
+  {
+   "group": "dance",
+   "tag": "salsa dancing"
+  },
+  {
+   "group": "dance",
+   "tag": "bachata dancing"
+  },
+  {
+   "group": "dance",
+   "tag": "kizomba dancing"
+  },
+  {
+   "group": "dance",
+   "tag": "ballroom dancing"
+  },
+  {
+   "group": "dance",
+   "tag": "dance performance on stage"
+  },
+  {
+   "group": "dance",
+   "tag": "dance class"
+  },
+  {
+   "group": "dance",
+   "tag": "couple dancing"
+  },
+  {
+   "group": "dance",
+   "tag": "hip hop dance"
+  },
+  {
+   "group": "dance",
+   "tag": "ballet"
+  },
+  {
+   "group": "events",
+   "tag": "wedding"
+  },
+  {
+   "group": "events",
+   "tag": "birthday party"
+  },
+  {
+   "group": "events",
+   "tag": "concert"
+  },
+  {
+   "group": "events",
+   "tag": "music festival"
+  },
+  {
+   "group": "events",
+   "tag": "nightclub"
+  },
+  {
+   "group": "events",
+   "tag": "DJ performing"
+  },
+  {
+   "group": "events",
+   "tag": "band playing music"
+  },
+  {
+   "group": "events",
+   "tag": "singer on stage"
+  },
+  {
+   "group": "events",
+   "tag": "award ceremony"
+  },
+  {
+   "group": "events",
+   "tag": "church service"
+  },
+  {
+   "group": "events",
+   "tag": "baptism"
+  },
+  {
+   "group": "events",
+   "tag": "graduation"
+  },
+  {
+   "group": "sport",
+   "tag": "surfing"
+  },
+  {
+   "group": "sport",
+   "tag": "swimming"
+  },
+  {
+   "group": "sport",
+   "tag": "bodyboarding"
+  },
+  {
+   "group": "sport",
+   "tag": "hiking"
+  },
+  {
+   "group": "sport",
+   "tag": "running"
+  },
+  {
+   "group": "sport",
+   "tag": "cycling"
+  },
+  {
+   "group": "sport",
+   "tag": "skateboarding"
+  },
+  {
+   "group": "sport",
+   "tag": "rock climbing"
+  },
+  {
+   "group": "sport",
+   "tag": "yoga"
+  },
+  {
+   "group": "nature",
+   "tag": "leaves"
+  },
+  {
+   "group": "nature",
+   "tag": "plants"
+  },
+  {
+   "group": "nature",
+   "tag": "close-up of a plant"
+  },
+  {
+   "group": "nature",
+   "tag": "beach"
+  },
+  {
+   "group": "nature",
+   "tag": "ocean waves"
+  },
+  {
+   "group": "nature",
+   "tag": "rock pool"
+  },
+  {
+   "group": "nature",
+   "tag": "sunset"
+  },
+  {
+   "group": "nature",
+   "tag": "sunrise"
+  },
+  {
+   "group": "nature",
+   "tag": "mountains"
+  },
+  {
+   "group": "nature",
+   "tag": "forest"
+  },
+  {
+   "group": "nature",
+   "tag": "waterfall"
+  },
+  {
+   "group": "nature",
+   "tag": "river"
+  },
+  {
+   "group": "nature",
+   "tag": "lake"
+  },
+  {
+   "group": "nature",
+   "tag": "snow"
+  },
+  {
+   "group": "nature",
+   "tag": "desert"
+  },
+  {
+   "group": "nature",
+   "tag": "flowers"
+  },
+  {
+   "group": "nature",
+   "tag": "trees"
+  },
+  {
+   "group": "nature",
+   "tag": "clouds"
+  },
+  {
+   "group": "nature",
+   "tag": "starry night sky"
+  },
+  {
+   "group": "places",
+   "tag": "city at night"
+  },
+  {
+   "group": "places",
+   "tag": "city street"
+  },
+  {
+   "group": "places",
+   "tag": "skyline"
+  },
+  {
+   "group": "places",
+   "tag": "architecture"
+  },
+  {
+   "group": "places",
+   "tag": "church interior"
+  },
+  {
+   "group": "places",
+   "tag": "restaurant"
+  },
+  {
+   "group": "places",
+   "tag": "cafe"
+  },
+  {
+   "group": "places",
+   "tag": "bar"
+  },
+  {
+   "group": "places",
+   "tag": "living room"
+  },
+  {
+   "group": "places",
+   "tag": "studio backdrop"
+  },
+  {
+   "group": "places",
+   "tag": "park"
+  },
+  {
+   "group": "places",
+   "tag": "garden"
+  },
+  {
+   "group": "places",
+   "tag": "harbour"
+  },
+  {
+   "group": "places",
+   "tag": "bridge"
+  },
+  {
+   "group": "places",
+   "tag": "temple"
+  },
+  {
+   "group": "places",
+   "tag": "market"
+  },
+  {
+   "group": "places",
+   "tag": "airport"
+  },
+  {
+   "group": "places",
+   "tag": "road trip"
+  },
+  {
+   "group": "animals",
+   "tag": "dog"
+  },
+  {
+   "group": "animals",
+   "tag": "cat"
+  },
+  {
+   "group": "animals",
+   "tag": "bird"
+  },
+  {
+   "group": "animals",
+   "tag": "seagull"
+  },
+  {
+   "group": "animals",
+   "tag": "horse"
+  },
+  {
+   "group": "animals",
+   "tag": "cow"
+  },
+  {
+   "group": "animals",
+   "tag": "fish"
+  },
+  {
+   "group": "animals",
+   "tag": "insect"
+  },
+  {
+   "group": "animals",
+   "tag": "butterfly"
+  },
+  {
+   "group": "things",
+   "tag": "car"
+  },
+  {
+   "group": "things",
+   "tag": "motorbike"
+  },
+  {
+   "group": "things",
+   "tag": "boat"
+  },
+  {
+   "group": "things",
+   "tag": "food"
+  },
+  {
+   "group": "things",
+   "tag": "drinks"
+  },
+  {
+   "group": "things",
+   "tag": "cake"
+  },
+  {
+   "group": "things",
+   "tag": "musical instrument"
+  },
+  {
+   "group": "things",
+   "tag": "microphone"
+  },
+  {
+   "group": "things",
+   "tag": "camera"
+  },
+  {
+   "group": "light",
+   "tag": "stage lighting"
+  },
+  {
+   "group": "light",
+   "tag": "golden hour light"
+  },
+  {
+   "group": "light",
+   "tag": "blue hour"
+  },
+  {
+   "group": "light",
+   "tag": "night photography"
+  },
+  {
+   "group": "light",
+   "tag": "backlit silhouette"
+  },
+  {
+   "group": "light",
+   "tag": "low light"
+  },
+  {
+   "group": "light",
+   "tag": "neon lights"
+  },
+  {
+   "group": "light",
+   "tag": "fireworks"
+  },
+  {
+   "group": "shot",
+   "tag": "landscape"
+  },
+  {
+   "group": "shot",
+   "tag": "close-up of a face"
+  },
+  {
+   "group": "shot",
+   "tag": "full body shot"
+  },
+  {
+   "group": "shot",
+   "tag": "wide landscape"
+  },
+  {
+   "group": "shot",
+   "tag": "aerial view"
+  },
+  {
+   "group": "shot",
+   "tag": "black and white photo"
+  },
+  {
+   "group": "shot",
+   "tag": "macro photo"
+  },
+  {
+   "group": "shot",
+   "tag": "long exposure"
+  },
+  {
+   "group": "shot",
+   "tag": "motion blur"
+  },
+  {
+   "group": "shot",
+   "tag": "candid moment"
+  },
+  {
+   "group": "shot",
+   "tag": "posed photo"
+  }
+ ],
+ "dim": 768
+}

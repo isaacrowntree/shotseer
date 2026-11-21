@@ -18,14 +18,46 @@ pub const MODEL_FILE: &str = "siglip2-base-512-vision.onnx";
 /// fp16 with fused attention (ONNX Runtime contrib ops): ~5× faster on DirectML, same embeddings.
 pub const MODEL_FILE_FAST: &str = "siglip2-base-512-vision-fp16-fused.onnx";
 
-/// The fastest installed build of the model for this platform.
+/// The fastest installed build of the model for this platform: a locally exported fused build if
+/// there is one, else the downloaded component (same weights and embeddings), else the fp32 export.
 pub fn model_path() -> PathBuf {
     let d = models_dir();
     let fast = d.join(MODEL_FILE_FAST);
     if cfg!(windows) && fast.is_file() && std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu") {
         return fast;
     }
+    if let Some(m) = crate::components::model_file() {
+        return m;
+    }
     if d.join(MODEL_FILE).is_file() { d.join(MODEL_FILE) } else { fast }
+}
+
+/// The ONNX Runtime library: the downloaded component, else one placed in the models folder.
+fn runtime_path() -> PathBuf {
+    crate::components::runtime_dir()
+        .map(|d| d.join(runtime_file()))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| models_dir().join(runtime_file()))
+}
+
+/// Is this the CUDA build (NVIDIA)?
+#[cfg_attr(not(windows), allow(dead_code))]
+fn runtime_has_cuda() -> bool {
+    let lib = runtime_path();
+    let dir = lib.parent().unwrap_or(Path::new("."));
+    ["onnxruntime_providers_cuda.dll", "libonnxruntime_providers_cuda.so"].iter().any(|f| dir.join(f).is_file())
+}
+
+/// The tag vocabulary ships inside siftshot; written next to the models on first use.
+fn ensure_tags() {
+    let d = models_dir();
+    for (name, bytes) in [("tags.json", &include_bytes!("../models/tags.json")[..]), ("tags.f32", &include_bytes!("../models/tags.f32")[..])] {
+        let p = d.join(name);
+        if !p.is_file() {
+            let _ = std::fs::create_dir_all(&d);
+            let _ = std::fs::write(&p, bytes);
+        }
+    }
 }
 
 pub fn models_dir() -> PathBuf {
@@ -46,15 +78,30 @@ fn runtime_file() -> &'static str {
 
 /// Is everything needed for local AI on disk?
 pub fn available() -> bool {
-    let d = models_dir();
-    d.join(runtime_file()).is_file() && model_path().is_file() && d.join("tags.json").is_file()
+    ensure_tags();
+    runtime_path().is_file() && model_path().is_file() && models_dir().join("tags.json").is_file()
+}
+
+/// Has ONNX Runtime been loaded in this process (so a new runtime needs a restart)?
+pub fn runtime_loaded() -> bool {
+    ENV.get().is_some()
 }
 
 static ENV: OnceLock<std::result::Result<ort::environment::Environment, String>> = OnceLock::new();
 
 fn init_runtime() -> Result<&'static ort::environment::Environment> {
     let r = ENV.get_or_init(|| {
-        let lib = models_dir().join(runtime_file());
+        let lib = runtime_path();
+        // The CUDA provider finds cuDNN / cuBLAS / the CUDA runtime beside it through PATH.
+        if let Some(dir) = lib.parent() {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let mut parts: Vec<PathBuf> = vec![dir.to_path_buf()];
+            parts.extend(std::env::split_paths(&path));
+            if let Ok(joined) = std::env::join_paths(parts) {
+                // SAFETY: set once, before ONNX Runtime (or anything else of ours) loads libraries.
+                unsafe { std::env::set_var("PATH", joined) };
+            }
+        }
         ort::init_from(&lib)
             .map_err(|e| format!("loading {}: {e}", lib.display()))
             .and_then(|b| b.with_name("siftshot").build().map_err(|e| e.to_string()))
@@ -74,6 +121,8 @@ pub struct Backend {
 
 pub struct Embedder {
     session: Session,
+    /// "embedding" (our export, unit length) or "pooler_output" (onnx-community export).
+    output: String,
     pub backend: Backend,
 }
 
@@ -97,7 +146,9 @@ impl Embedder {
         };
         // Prefer the GPU; fall back to the CPU if the accelerator isn't usable.
         #[cfg(windows)]
-        let gpu = {
+        let gpu = if runtime_has_cuda() {
+            ("CUDA", vec![ort::ep::CUDA::default().build()])
+        } else {
             use ort::ep::directml::{DeviceFilter, PerformancePreference};
             // The discrete GPU, not an integrated one that happens to drive the display.
             let dml = ort::ep::DirectML::default().with_performance_preference(PerformancePreference::HighPerformance).with_device_filter(DeviceFilter::Gpu);
@@ -107,13 +158,17 @@ impl Embedder {
         let gpu = ("Core ML", vec![ort::ep::CoreML::default().build()]);
         #[cfg(all(unix, not(target_os = "macos")))]
         let gpu = ("CUDA", vec![ort::ep::CUDA::default().build()]);
+        let output = |s: &Session| {
+            let names: Vec<String> = s.outputs().iter().map(|o| o.name().to_string()).collect();
+            names.iter().find(|n| *n == "embedding").or(names.iter().find(|n| *n == "pooler_output")).cloned().unwrap_or_else(|| names[0].clone())
+        };
         if std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu") {
             if let Ok(session) = try_ep(gpu.1) {
-                return Ok(Embedder { session, backend: Backend { name: gpu.0.into() } });
+                return Ok(Embedder { output: output(&session), session, backend: Backend { name: gpu.0.into() } });
             }
         }
         let session = try_ep(vec![]).with_context(|| format!("loading {}", model.display()))?;
-        Ok(Embedder { session, backend: Backend { name: "CPU".into() } })
+        Ok(Embedder { output: output(&session), session, backend: Backend { name: "CPU".into() } })
     }
 
     /// Inference only, on a blank batch (for benchmarks).
@@ -136,8 +191,10 @@ impl Embedder {
             return Ok(out);
         }
         let input = ort::value::Tensor::from_array(([batch.ok.len(), 3, SIZE as usize, SIZE as usize], batch.data.into_boxed_slice())).map_err(e)?;
-        let outputs = self.session.run(ort::inputs!["pixel_values" => input]).map_err(e)?;
-        let (_, emb) = outputs["embedding"].try_extract_tensor::<f32>().map_err(e)?;
+        // Only fetch the embedding (the onnx-community model also returns every patch's hidden state).
+        let opts = ort::session::RunOptions::new().map_err(e)?.with_outputs(ort::session::OutputSelector::no_default().with(self.output.as_str()));
+        let outputs = self.session.run_with_options(ort::inputs!["pixel_values" => input], &opts).map_err(e)?;
+        let (_, emb) = outputs[self.output.as_str()].try_extract_tensor::<f32>().map_err(e)?;
         for (b, &i) in batch.ok.iter().enumerate() {
             let mut v = emb[b * DIM..(b + 1) * DIM].to_vec();
             // The fp16 model's output is unit length to ~1e-4; make it exact.

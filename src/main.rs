@@ -129,10 +129,15 @@ enum Cmd {
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Wait for a Sony card in the terminal and offer to import it (what the tray does).
+    /// Wait for a camera card in the terminal and offer to import it (what the tray does).
     Watch,
     /// Show the saved presets and where they live.
     Config,
+    /// Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model.
+    Components {
+        #[arg(long)]
+        install: bool,
+    },
     /// Show what siftshot reads from files: kind, shot time and where it came from.
     Info { files: Vec<PathBuf> },
 }
@@ -211,6 +216,7 @@ fn main() {
     let r = match cli.cmd {
         None => watch(),
         Some(Cmd::Watch) => watch(),
+        Some(Cmd::Components { install }) => components(install),
         Some(Cmd::Config) => {
             println!("{}\n{}", Settings::path().display(), serde_json::to_string_pretty(&Settings::load()).unwrap());
             Ok(())
@@ -336,9 +342,9 @@ fn ask_path(q: &str) -> Option<PathBuf> {
 fn run_import(source: Option<PathBuf>, o: Overrides, dry_run: bool, yes: bool, mode: Mode, recursive: bool) -> Result<()> {
     let source = match source {
         Some(s) => s,
-        None => match card::find_sony_cards().as_slice() {
+        None => match card::find_cards().as_slice() {
             [one] => one.clone(),
-            [] => bail!("no Sony card found — insert one or pass a folder"),
+            [] => bail!("no camera card found — insert one or pass a folder"),
             many => bail!("several cards found, pick one: {many:?}"),
         },
     };
@@ -411,21 +417,45 @@ fn run_import(source: Option<PathBuf>, o: Overrides, dry_run: bool, yes: bool, m
     Ok(())
 }
 
+fn components(install: bool) -> Result<()> {
+    use siftshot::components as c;
+    println!("NVIDIA GPU: {}\nChecking for the latest versions…", if c::has_nvidia() { "yes" } else { "no" });
+    let rows = c::check();
+    for r in &rows {
+        println!("\n{} [{}]\n  installed: {}\n  latest:    {}\n  download:  {}{}", r.title, r.action,
+            r.installed.as_deref().unwrap_or("-"), r.latest.as_deref().unwrap_or("-"), human_bytes(r.size),
+            r.note.as_deref().map(|n| format!("\n  note:      {n}")).unwrap_or_default());
+    }
+    if !install {
+        return Ok(());
+    }
+    let mut last = std::time::Instant::now();
+    let done = c::install(&rows, &mut |id, got, total, what| {
+        if !what.is_empty() || last.elapsed().as_millis() > 500 {
+            last = std::time::Instant::now();
+            print!("\r{id}: {} / {} {what:<40}", human_bytes(got), human_bytes(total));
+            std::io::stdout().flush().ok();
+        }
+    })?;
+    println!("\nInstalled: {}", if done.is_empty() { "nothing to do".into() } else { done.join(", ") });
+    Ok(())
+}
+
 fn watch() -> Result<()> {
-    println!("Waiting for a Sony card… (Ctrl+C to stop)");
-    let mut seen: Vec<PathBuf> = card::find_sony_cards();
+    println!("Waiting for a camera card… (Ctrl+C to stop)");
+    let mut seen: Vec<PathBuf> = card::find_cards();
     if !seen.is_empty() {
         println!("Already inserted: {seen:?} — re-insert, or run `siftshot import`.");
     }
     loop {
         std::thread::sleep(std::time::Duration::from_secs(2));
-        let now = card::find_sony_cards();
+        let now = card::find_cards();
         for c in now.iter().filter(|c| !seen.contains(c)) {
-            println!("\nSony card at {}", c.display());
+            println!("\nCard at {}", c.display());
             if let Err(e) = run_import(Some(c.clone()), Overrides::default(), false, false, Mode::Copy, true) {
                 eprintln!("error: {e:#}");
             }
-            println!("\nWaiting for a Sony card…");
+            println!("\nWaiting for a camera card…");
         }
         seen = now;
     }

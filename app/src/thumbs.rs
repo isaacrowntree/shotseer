@@ -66,7 +66,14 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
 fn cache_file(path: &Path, w: u32) -> Option<PathBuf> {
     let md = std::fs::metadata(path).ok()?;
     let mt = md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let key = blake3::hash(format!("v3|{}|{}|{}|{}", path.display(), md.len(), mt, w).as_bytes()).to_hex();
+    // Videos: a real frame once ffmpeg is installed, the card's thumbnail before that.
+    let ver = match siftshot::media::classify(path) {
+        Some(siftshot::media::Kind::Video | siftshot::media::Kind::Sidecar) => {
+            if siftshot::video::ffmpeg().is_some() { "v4f" } else { "v3" }
+        }
+        _ => "v3",
+    };
+    let key = blake3::hash(format!("{ver}|{}|{}|{}|{}", path.display(), md.len(), mt, w).as_bytes()).to_hex();
     Some(dirs::cache_dir()?.join("siftshot").join("thumbs").join(&key[..2]).join(format!("{}.jpg", &key[..32])))
 }
 

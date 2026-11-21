@@ -17,6 +17,54 @@ pub fn is_sony_card(root: &Path) -> bool {
     has_msdcf || root.join("M4ROOT").is_dir() || root.join("PRIVATE/M4ROOT").is_dir()
 }
 
+/// A camera's DCIM layout: DCF folders (100MSDCF, 100CANON, 100GOPRO, 100MEDIA…) or DJI's (DJI_001).
+/// Stricter than "has a DCIM folder", so a fixed drive that merely holds a DCIM dump isn't a card.
+pub fn has_camera_dcim(root: &Path) -> bool {
+    std::fs::read_dir(root.join("DCIM"))
+        .map(|rd| {
+            rd.flatten().filter(|e| e.path().is_dir()).any(|e| {
+                let n = e.file_name().to_string_lossy().to_ascii_uppercase();
+                (n.len() == 8 && n[..3].chars().all(|c| c.is_ascii_digit()) && n[3..].chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                    || (n.starts_with("DJI_") && n[4..].chars().all(|c| c.is_ascii_digit()))
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// What made this card, for labels: "Sony", "DJI", "GoPro"… or "Camera".
+pub fn card_brand(root: &Path) -> &'static str {
+    if is_sony_card(root) {
+        return "Sony";
+    }
+    let names: Vec<String> = std::fs::read_dir(root.join("DCIM"))
+        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_ascii_uppercase()).collect())
+        .unwrap_or_default();
+    let has = |s: &str| names.iter().any(|n| n.contains(s));
+    if has("DJI") || root.join("MISC").join("THM").is_dir() {
+        "DJI"
+    } else if has("GOPRO") {
+        "GoPro"
+    } else if has("CANON") {
+        "Canon"
+    } else if has("NIKON") || has("NCZ_") {
+        "Nikon"
+    } else if has("APPLE") {
+        "iPhone"
+    } else {
+        "Camera"
+    }
+}
+
+/// Every camera card currently mounted (Sony, DJI, GoPro, phones in mass-storage mode…).
+/// Honours `SIFTSHOT_CARD_ROOTS` like [`find_sony_cards`].
+pub fn find_cards() -> Vec<PathBuf> {
+    let roots = match std::env::var("SIFTSHOT_CARD_ROOTS") {
+        Ok(v) if !v.is_empty() => v.split(';').filter(|s| !s.is_empty()).map(PathBuf::from).collect(),
+        _ => candidate_roots(),
+    };
+    roots.into_iter().filter(|r| is_sony_card(r) || has_camera_dcim(r)).collect()
+}
+
 /// Any card-like root (has a DCIM folder) — used when a path is given explicitly.
 pub fn is_camera_card(root: &Path) -> bool {
     is_sony_card(root) || root.join("DCIM").is_dir()

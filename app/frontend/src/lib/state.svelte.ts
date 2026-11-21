@@ -2,7 +2,7 @@
 import { api, listen } from "./api";
 import { clone, store } from "./format";
 import type {
-  AppInfo, CardInfo, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
+  AppInfo, CardInfo, ComponentProgress, ComponentsDone, ComponentStatus, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
 
 export type View =
@@ -24,6 +24,8 @@ export interface ImportState {
   sel: Set<string> | null;
   seenNew: Set<string>;
   names: Record<string, string>;
+  /** Event names for the day's VIDEO folder ("Grace City Church Baptisms - Malabar Beach"). */
+  videoNames: Record<string, string>;
 }
 
 export interface TidyState {
@@ -48,6 +50,9 @@ class AppState {
   tidy = $state<TidyState | null>(null);
   viewer = $state<{ list: Shot[]; index: number } | null>(null);
   settingsOpen = $state<false | "first" | "normal">(false);
+  comp = $state<{ open: boolean; rows: ComponentStatus[] | null; checking: boolean; installing: boolean; progress: Record<string, ComponentProgress>; error: string | null; restart: boolean; done: boolean }>({
+    open: false, rows: null, checking: false, installing: false, progress: {}, error: null, restart: false, done: false,
+  });
   confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void }>(null);
   toast = $state<null | { msg: string; err: boolean; action?: [string, () => void] }>(null);
   tile = $state<number>(store.get("tile", 168));
@@ -61,7 +66,10 @@ class AppState {
     this.settings = this.info.settings;
     this.cards = this.info.cards;
     listen<CardInfo[]>("cards", (c) => (this.cards = c));
-    listen<CardInfo>("card-inserted", (c) => this.openImport(c));
+    // A new card: import it together with any other cards already in (one pass, one set of names).
+    listen<CardInfo>("card-inserted", (c) => this.openImport(this.cards.length > 1 ? this.allCards() ?? c : c));
+    listen<ComponentProgress>("components-progress", (p) => { this.comp.progress = { ...this.comp.progress, [p.id]: p }; });
+    listen<ComponentsDone>("components-done", (d) => this.onComponentsDone(d));
     listen<Progress>("import-progress", (p) => { if (this.imp) this.imp.progress = p; });
     listen<ImportDone>("import-done", (d) => this.onImportDone(d));
     listen<Progress>("merge-progress", (p) => { if (this.tidy) this.tidy.progress = p; });
@@ -69,9 +77,10 @@ class AppState {
     listen<string>("open-path", (p) => this.openPath(p));
     listen<[number, number]>("ai-progress", (p) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
     this.refreshAi();
-    if (this.cards.length) this.openImport(this.cards[0]);
+    if (this.cards.length) this.openImport(this.allCards() ?? this.cards[0]);
     await this.refreshLibraries();
     if (this.info.first_run) this.settingsOpen = "first";
+    else if (this.info.needs_components) this.openComponents();
     const pending = await api.takePendingOpen().catch(() => null);
     if (pending) this.openPath(pending);
   }
@@ -176,6 +185,39 @@ class AppState {
     }
   }
 
+  /** Every inserted card as one import source (null when there's only one). */
+  allCards(): CardInfo | null {
+    if (this.cards.length < 2) return null;
+    return { root: this.cards.map((c) => c.root).join("|"), label: `All ${this.cards.length} cards` };
+  }
+
+  // ---------- components (ffmpeg, AI runtime, model) ----------
+  async openComponents() {
+    this.comp.open = true;
+    if (this.comp.installing) return;
+    this.comp.checking = true;
+    this.comp.error = null;
+    try { this.comp.rows = await api.componentsCheck(); } catch (e) { this.comp.error = String(e); }
+    this.comp.checking = false;
+  }
+  async installComponents() {
+    this.comp.installing = true;
+    this.comp.done = false;
+    this.comp.error = null;
+    this.comp.progress = {};
+    try { await api.componentsInstall(); } catch (e) { this.comp.installing = false; this.comp.error = String(e); }
+  }
+  async onComponentsDone(d: ComponentsDone) {
+    this.comp.installing = false;
+    this.comp.error = d.error;
+    this.comp.restart = d.restart;
+    this.comp.done = !d.error;
+    try { this.comp.rows = await api.componentsCheck(); } catch { /* keep the old list */ }
+    this.info = await api.appInfo();
+    this.refreshAi();
+    this.dayCache.clear();
+  }
+
   // ---------- import ----------
   async openImport(card: CardInfo) {
     this.hideToast();
@@ -183,7 +225,7 @@ class AppState {
     if (this.imp && this.imp.card.root === card.root && this.imp.progress) return;
     this.imp = {
       card, work: clone(this.settings!), preview: null, remember: true, filter: "all", loading: true,
-      progress: null, done: null, error: null, sel: null, seenNew: new Set(), names: {},
+      progress: null, done: null, error: null, sel: null, seenNew: new Set(), names: {}, videoNames: {},
     };
     await this.loadPreview(true);
   }
@@ -240,7 +282,9 @@ class AppState {
       const allNew = imp.preview!.days.flatMap((d) => d.shots).filter((x) => x.status === "new");
       const selection = allNew.every((x) => imp.sel!.has(x.id)) ? null : [...imp.sel!];
       const dayNames = Object.fromEntries(Object.entries(imp.names).filter(([, v]) => v.trim()));
-      await api.startImport(imp.card.root, $state.snapshot(imp.work) as Settings, imp.remember, selection, dayNames);
+      // Every day gets an entry (blank = plain date), so a photo folder name never spills onto the videos.
+      const videoNames = Object.fromEntries(imp.preview!.days.map((d) => [d.day, (imp.videoNames[d.day] ?? "").trim()]));
+      await api.startImport(imp.card.root, $state.snapshot(imp.work) as Settings, imp.remember, selection, dayNames, videoNames);
       if (imp.remember) this.settings = clone($state.snapshot(imp.work) as Settings);
       imp.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Preparing…" };
       imp.done = null;

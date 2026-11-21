@@ -96,7 +96,7 @@ impl Item {
         let exif = match kind {
             Kind::Raw | Kind::Jpeg | Kind::Rendered => meta.and_then(|m| m.taken),
             Kind::Sidecar => sony_xml_time(path),
-            Kind::Video => sidecar_for(path).and_then(|x| sony_xml_time(&x)),
+            Kind::Video => sidecar_for(path).and_then(|x| sony_xml_time(&x)).or_else(|| mp4_time(path)),
             Kind::Xmp => None,
         };
         let taken_exact = exif.is_some();
@@ -381,4 +381,50 @@ pub fn sony_xml_time(path: &Path) -> Option<NaiveDateTime> {
     let i = s.find("<CreationDate value=\"")? + 21;
     let v = s.get(i..i + 19)?;
     NaiveDateTime::parse_from_str(v, "%Y-%m-%dT%H:%M:%S").ok()
+}
+
+/// When a QuickTime/MP4 clip started recording, from its `moov/mvhd` box (stored as UTC,
+/// shown in this computer's time zone). Walks box headers only, so a 17 GB clip costs a few reads.
+pub fn mp4_time(path: &Path) -> Option<NaiveDateTime> {
+    let mut f = File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let (moov, moov_len) = find_box(&mut f, 0, len, b"moov")?;
+    let (mvhd, _) = find_box(&mut f, moov, moov + moov_len, b"mvhd")?;
+    f.seek(SeekFrom::Start(mvhd)).ok()?;
+    let mut b = [0u8; 12];
+    f.read_exact(&mut b).ok()?;
+    let secs = if b[0] == 1 { u64::from_be_bytes(b[4..12].try_into().ok()?) } else { u32::from_be_bytes(b[4..8].try_into().ok()?) as u64 };
+    // Seconds since 1904-01-01 UTC; 0 (or anything before 2000) means the camera didn't set it.
+    let unix = secs.checked_sub(2_082_844_800)? as i64;
+    if unix < 946_684_800 {
+        return None;
+    }
+    Some(DateTime::from_timestamp(unix, 0)?.with_timezone(&Local).naive_local())
+}
+
+/// Find a child box by type between `start` and `end`; returns (payload offset, payload length).
+fn find_box(f: &mut File, start: u64, end: u64, want: &[u8; 4]) -> Option<(u64, u64)> {
+    let mut at = start;
+    while at + 8 <= end {
+        f.seek(SeekFrom::Start(at)).ok()?;
+        let mut h = [0u8; 16];
+        f.read_exact(&mut h[..8]).ok()?;
+        let mut size = u32::from_be_bytes(h[..4].try_into().ok()?) as u64;
+        let mut head = 8;
+        if size == 1 {
+            f.read_exact(&mut h[8..16]).ok()?;
+            size = u64::from_be_bytes(h[8..16].try_into().ok()?);
+            head = 16;
+        } else if size == 0 {
+            size = end - at;
+        }
+        if size < head {
+            return None;
+        }
+        if &h[4..8] == want {
+            return Some((at + head, size - head));
+        }
+        at += size;
+    }
+    None
 }
