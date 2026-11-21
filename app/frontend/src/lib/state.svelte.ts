@@ -55,7 +55,13 @@ export class AppState {
 
   // ---------- boot ----------
   async boot() {
-    this.info = await api.appInfo();
+    // A slow drive can make the first read fail: try a few times before giving up.
+    for (let i = 0; ; i++) {
+      try { this.info = await api.appInfo(); break; } catch (e) {
+        if (i >= 4) { this.showToast(`Siftshot couldn't start: ${e}`, true); throw e; }
+        await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+      }
+    }
     this.settings = this.info.settings;
     this.cards = this.info.cards;
     listen<CardInfo[]>("cards", (c) => (this.cards = c));
@@ -81,7 +87,9 @@ export class AppState {
     listen<ImportDone>("import-done", (d) => this.onImportDone(d));
     listen<Progress>("merge-progress", (p) => { if (this.tidy.job) this.tidy.job.progress = p; });
     listen<MergeDone>("merge-done", (d) => this.tidy.onDone(d));
-    listen<string>("open-path", (p) => this.openPath(p));
+    // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
+    // event or is waiting at startup (take_pending_open).
+    listen<string>("open-path", (p) => { api.ackOpen(p).catch(() => {}); this.openOnce(p); });
     listen<[number, number]>("ai-progress", (p) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
     this.refreshAi();
     this.sync.refresh(); // the sidebar shows this computer's role
@@ -90,7 +98,7 @@ export class AppState {
     if (this.info.first_run) this.settingsOpen = "first";
     else if (this.info.needs_components) this.comp.show();
     const pending = await api.takePendingOpen().catch(() => null);
-    if (pending) this.openPath(pending);
+    if (pending) this.openOnce(pending);
   }
 
   // ---------- navigation history (mouse back/forward, Alt+←/→, Backspace) ----------
@@ -175,8 +183,15 @@ export class AppState {
   }
 
   // Open a file or folder from Explorer or a siftshot:// link: its day, then the photo in the loupe.
+  private lastOpen = { path: "", at: 0 };
+  /** Open a path from outside, ignoring the same path arriving twice within a second (event + pending). */
+  private openOnce(path: string) {
+    const now = Date.now();
+    if (path === this.lastOpen.path && now - this.lastOpen.at < 1000) return;
+    this.lastOpen = { path, at: now };
+    this.openPath(path);
+  }
   async openPath(path: string) {
-    await api.takePendingOpen().catch(() => null);
     const isFile = /\.[A-Za-z0-9]{2,5}$/.test(path);
     const dir = isFile ? path.replace(/[\\/][^\\/]+$/, "") : path;
     const norm = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
