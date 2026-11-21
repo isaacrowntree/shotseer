@@ -18,14 +18,13 @@ jobs:
         with: { components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo clippy -p xtask -- -D warnings
+      - run: cargo clippy --all-targets --workspace --exclude siftshot-app -- -D warnings
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile
-      - run: pnpm --dir app/frontend exec svelte-check
+      - run: pnpm --dir app/frontend exec svelte-check --fail-on-warnings
       - run: pnpm --dir app/frontend build
 
   build:
