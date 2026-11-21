@@ -15,8 +15,16 @@
 //! | `GET /v1/hello` | – | [`Hello`] |
 //! | `POST /v1/pair` | [`PairRequest`] (6-digit code shown on the main machine) | [`PairReply`] |
 //! | `POST /v1/have` | [`HaveRequest`]: stream + (hash, size) list | for each: the main library's path, or null |
+//! | `POST /v1/prove` | [`ProveRequest`]: travel id + nonce | [`ProveReply`]: a MAC proving the server holds the pairing secret, its library ids |
 //! | `PUT /v1/file?stream&rel&hash&size&mtime` | file bytes | [`FileReply`]: where it landed |
 //! | `POST /v1/meta` | [`Meta`]: flags and edits keyed by main-library paths | `{}` |
+//! | `POST /v1/verify` | [`VerifyRequest`]: files + nonce | for each: re-read from disk now, ok?, with a MAC |
+//!
+//! Safety: the travel machine sends its token only after the server proves (MAC over a fresh
+//! nonce) that it holds the same pairing secret, refuses to sync with its own storage (library
+//! ids), and frees a file only if the main library re-read that exact content from disk just
+//! now (MAC-signed) and the local file still hashes the same. Plain HTTP on a home LAN: an
+//! eavesdropper could read photos in transit, but can't impersonate either side.
 
 use crate::config::{Keep, Peer, Role, Settings};
 use crate::library::{self, Library, hash_file};
@@ -99,6 +107,63 @@ pub struct Meta {
     pub edits: HashMap<String, crate::develop::Edit>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProveRequest {
+    pub id: String,
+    pub nonce: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProveReply {
+    pub mac: String,
+    /// The main library's storage ids per stream (see `library::library_id`).
+    pub libraries: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifyItem {
+    pub main_rel: String,
+    pub hash: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifyRequest {
+    pub stream: Stream,
+    pub nonce: String,
+    pub items: Vec<VerifyItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Verified {
+    pub ok: bool,
+    pub mac: String,
+}
+
+/// A MAC keyed by the pairing token: only the two paired machines can make or check it.
+fn mac(token: &str, parts: &[&str]) -> String {
+    let key = blake3::hash(token.as_bytes());
+    let mut h = blake3::Hasher::new_keyed(key.as_bytes());
+    for p in parts {
+        h.update(&(p.len() as u64).to_le_bytes());
+        h.update(p.as_bytes());
+    }
+    h.finalize().to_hex().to_string()
+}
+
+/// Constant-time string equality (tokens, MACs).
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+fn nonce() -> String {
+    format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
+}
+
+fn is_hash(h: &str) -> bool {
+    h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 fn rel_of(root: &Path, p: &Path) -> String {
     p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
 }
@@ -115,11 +180,36 @@ impl Receiver {
         let mut libs = HashMap::new();
         for st in [Stream::Photos, Stream::Videos] {
             if let Some(r) = st.root(s) {
-                std::fs::create_dir_all(&r)?;
+                // A library folder not made yet is created; an unplugged drive is never replaced by a
+                // fresh empty folder (that stream is just unavailable until it's back).
+                if !r.is_dir() {
+                    if r.parent().is_some_and(Path::is_dir) {
+                        std::fs::create_dir_all(&r)?;
+                    } else {
+                        continue;
+                    }
+                }
+                // Uploads interrupted by a crash or power cut leave staging files behind.
+                if let Ok(rd) = std::fs::read_dir(r.join(library::STATE_DIR).join("incoming")) {
+                    for e in rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "part")) {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
                 libs.insert(st, Library::open(&r, &[])?);
             }
         }
+        if libs.is_empty() {
+            bail!("none of this computer's library folders are available (drive unplugged?)");
+        }
         Ok(Receiver { libs })
+    }
+
+    /// Re-read a file from disk now (no cache) and say whether it is exactly this content.
+    pub fn verify(&mut self, st: Stream, item: &VerifyItem) -> bool {
+        let Ok(lib) = self.lib(st) else { return false };
+        let Ok(rel) = safe_rel(&item.main_rel) else { return false };
+        let p = lib.root.join(rel);
+        std::fs::metadata(&p).is_ok_and(|m| m.len() == item.size) && hash_file(&p).is_ok_and(|h| h == item.hash)
     }
 
     fn lib(&mut self, st: Stream) -> Result<&mut Library> {
@@ -204,7 +294,11 @@ impl Receiver {
 /// Stream an upload into `dir`, hashing as it arrives, then re-read it from disk: only a file
 /// whose size and BLAKE3 match on disk is returned. Runs without any lock (uploads overlap).
 pub fn stage(body: &mut dyn Read, dir: &Path, rel: &str, hash: &str, size: u64) -> Result<PathBuf> {
+    if !is_hash(hash) {
+        bail!("{rel}: bad checksum format");
+    }
     let tmp = dir.join(format!("{hash}-{}.part", uuid::Uuid::new_v4().simple()));
+    let mut body = body.take(size + 1); // never more than announced (+1 to notice a longer body)
     let mut h = blake3::Hasher::new();
     let mut got = 0u64;
     let written = (|| -> Result<()> {
@@ -247,7 +341,17 @@ fn safe_rel(rel: &str) -> Result<PathBuf> {
         if c.is_empty() || c == "." {
             continue;
         }
-        if c == ".." || c.contains(':') || c == library::STATE_DIR {
+        let lower = c.to_ascii_lowercase();
+        let stem = lower.split('.').next().unwrap_or("");
+        let reserved = ["con", "prn", "aux", "nul"].contains(&stem)
+            || ((stem.starts_with("com") || stem.starts_with("lpt")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit());
+        if c == ".."
+            || lower == library::STATE_DIR
+            || c.ends_with('.')
+            || c.ends_with(' ')
+            || reserved
+            || c.chars().any(|ch| ch.is_control() || "<>:\"|?*".contains(ch))
+        {
             bail!("refusing path {rel}");
         }
         out.push(c);
@@ -287,6 +391,7 @@ fn target_dir(lib: &Library, rel: &Path) -> PathBuf {
 #[derive(Default)]
 pub struct PairWindow {
     pub code: Option<(String, std::time::Instant)>,
+    wrong: u32,
 }
 
 impl PairWindow {
@@ -294,12 +399,19 @@ impl PairWindow {
         let n = uuid::Uuid::new_v4().as_u128() % 1_000_000;
         let code = format!("{n:06}");
         self.code = Some((code.clone(), std::time::Instant::now()));
+        self.wrong = 0;
         code
     }
+    /// The shown code, once. Five wrong guesses close the window (show a new code to retry).
     fn take(&mut self, code: &str) -> bool {
-        let ok = self.code.as_ref().is_some_and(|(c, t)| c == code && t.elapsed().as_secs() < 600);
+        let ok = self.code.as_ref().is_some_and(|(c, t)| same(c, code) && t.elapsed().as_secs() < 600);
         if ok {
             self.code = None;
+        } else if self.code.is_some() {
+            self.wrong += 1;
+            if self.wrong >= 5 {
+                self.code = None;
+            }
         }
         ok
     }
@@ -319,16 +431,31 @@ pub enum ServerEvent {
 
 /// Serve the main library on the LAN until the process exits. Settings are re-read on each
 /// request (pairing adds peers; changing role to non-main makes it refuse).
-pub fn serve(pair: Arc<Mutex<PairWindow>>, on_event: Arc<dyn Fn(ServerEvent) + Send + Sync>) -> Result<()> {
-    serve_on(port(), Settings::path(), pair, on_event)
+pub fn serve(pair: Arc<Mutex<PairWindow>>, on_event: Arc<dyn Fn(ServerEvent) + Send + Sync>, ready: impl FnOnce()) -> Result<()> {
+    serve_on(port(), Settings::path(), pair, on_event, ready)
+}
+
+/// The main library's open libraries, reopened when the folders change or the index is a few
+/// minutes old (so files imported here since aren't uploaded again as duplicates).
+struct Cached {
+    recv: Receiver,
+    roots: (Option<PathBuf>, Option<PathBuf>),
+    opened: std::time::Instant,
 }
 
 /// [`serve`] on a given port with the settings kept at `config` (tests run both ends in one process).
-pub fn serve_on(port: u16, config: PathBuf, pair: Arc<Mutex<PairWindow>>, on_event: Arc<dyn Fn(ServerEvent) + Send + Sync>) -> Result<()> {
+pub fn serve_on(
+    port: u16,
+    config: PathBuf,
+    pair: Arc<Mutex<PairWindow>>,
+    on_event: Arc<dyn Fn(ServerEvent) + Send + Sync>,
+    ready: impl FnOnce(),
+) -> Result<()> {
     let server = Arc::new(tiny_http::Server::http(("0.0.0.0", port)).map_err(|e| anyhow!("can't listen on port {port}: {e}"))?);
-    let recv: Arc<Mutex<Option<Receiver>>> = Arc::new(Mutex::new(None));
+    ready(); // listening: now it's safe to advertise
+    let recv: Arc<Mutex<Option<Cached>>> = Arc::new(Mutex::new(None));
     let config = Arc::new(config);
-    // A fixed pool: a few travel machines' uploads overlap; a flood of requests can't spawn threads without limit.
+    // A fixed pool of request handlers (tiny_http itself still accepts connections on its own threads).
     let workers: Vec<_> = (0..WORKERS)
         .map(|_| {
             let (server, pair, recv, on_event, config) = (server.clone(), pair.clone(), recv.clone(), on_event.clone(), config.clone());
@@ -354,9 +481,13 @@ fn fail(code: u16, msg: impl std::fmt::Display) -> tiny_http::Response<std::io::
     json(&serde_json::json!({ "error": msg.to_string() })).with_status_code(code)
 }
 
-fn read_json<T: for<'de> Deserialize<'de>>(req: &mut tiny_http::Request) -> Result<T> {
+/// Read a JSON body of at most `limit` bytes.
+fn read_json<T: for<'de> Deserialize<'de>>(req: &mut tiny_http::Request, limit: u64) -> Result<T> {
     let mut s = String::new();
-    req.as_reader().take(256 << 20).read_to_string(&mut s)?;
+    req.as_reader().take(limit + 1).read_to_string(&mut s)?;
+    if s.len() as u64 > limit {
+        bail!("request too large");
+    }
     Ok(serde_json::from_str(&s)?)
 }
 
@@ -364,7 +495,7 @@ fn handle(
     mut req: tiny_http::Request,
     config: &Path,
     pair: &Mutex<PairWindow>,
-    recv: &Mutex<Option<Receiver>>,
+    recv: &Mutex<Option<Cached>>,
     on_event: &(dyn Fn(ServerEvent) + Send + Sync),
 ) -> Result<()> {
     let settings = Settings::load_from(config);
@@ -379,11 +510,11 @@ fn handle(
         return Ok(req.respond(fail(409, "this computer isn't the main library"))?);
     }
     if path == "/v1/pair" && *req.method() == tiny_http::Method::Post {
-        let p: PairRequest = read_json(&mut req)?;
+        let p: PairRequest = read_json(&mut req, 4096)?;
         if !pair.lock().unwrap().take(p.code.trim()) {
             return Ok(req.respond(fail(403, "wrong or expired code"))?);
         }
-        let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        let token = nonce();
         let mut s = Settings::load_from(config);
         s.sync.peers.retain(|x| x.id != p.id);
         s.sync.peers.push(Peer { id: p.id.clone(), name: p.name.clone(), token: token.clone(), addr: None });
@@ -391,22 +522,42 @@ fn handle(
         on_event(ServerEvent::Paired { name: p.name.clone() });
         return Ok(req.respond(json(&PairReply { id: crate::config::device_id(), name: settings.sync.device_name.clone(), token }))?);
     }
+    // The server proves it holds the pairing secret before a travel machine sends its token.
+    if path == "/v1/prove" && *req.method() == tiny_http::Method::Post {
+        let p: ProveRequest = read_json(&mut req, 4096)?;
+        let Some(peer) = settings.sync.peers.iter().find(|x| x.id == p.id && !x.token.is_empty()) else {
+            return Ok(req.respond(fail(401, "not paired"))?);
+        };
+        let mut libraries = HashMap::new();
+        for st in [Stream::Photos, Stream::Videos] {
+            if let Some(r) = st.root(&settings).filter(|r| r.is_dir()) {
+                libraries.insert(format!("{st:?}").to_lowercase(), library::library_id(&r)?);
+            }
+        }
+        let reply = ProveReply { mac: mac(&peer.token, &["server", &p.nonce]), libraries };
+        return Ok(req.respond(json(&reply))?);
+    }
     // Everything else needs a paired travel machine's token.
     let auth = req.headers().iter().find(|h| h.field.equiv("Authorization")).map(|h| h.value.as_str().to_string()).unwrap_or_default();
-    let Some(peer) = settings.sync.peers.iter().find(|p| !p.token.is_empty() && auth == format!("Bearer {}", p.token)).cloned() else {
+    let Some(peer) = settings.sync.peers.iter().find(|p| !p.token.is_empty() && same(&auth, &format!("Bearer {}", p.token))).cloned()
+    else {
         return Ok(req.respond(fail(401, "not paired"))?);
     };
-    // The libraries are opened once and shared; each call holds them only briefly.
+    // The libraries are shared between requests; each call holds them only briefly.
+    let roots = (Stream::Photos.root(&settings), Stream::Videos.root(&settings));
+    let refresh = path == "/v1/have"; // the start of a push: pick up files imported here since
     let with_recv = |f: &mut dyn FnMut(&mut Receiver) -> Result<()>| -> Result<()> {
         let mut guard = recv.lock().unwrap_or_else(|p| p.into_inner());
-        if guard.is_none() {
-            *guard = Some(Receiver::open(&settings)?);
+        let stale = guard.as_ref().is_none_or(|c| c.roots != roots || (refresh && c.opened.elapsed().as_secs() > 120));
+        if stale {
+            *guard = None;
+            *guard = Some(Cached { recv: Receiver::open(&settings)?, roots: roots.clone(), opened: std::time::Instant::now() });
         }
-        f(guard.as_mut().expect("opened above"))
+        f(&mut guard.as_mut().expect("opened above").recv)
     };
     match (req.method().clone(), path) {
         (tiny_http::Method::Post, "/v1/have") => {
-            let h: HaveRequest = read_json(&mut req)?;
+            let h: HaveRequest = read_json(&mut req, 64 << 20)?;
             let mut have = None;
             let r = with_recv(&mut |r| {
                 have = Some(r.have(h.stream, &h.items)?);
@@ -425,6 +576,9 @@ fn handle(
             };
             let rel = q.get("rel").cloned().unwrap_or_default();
             let hash = q.get("hash").cloned().unwrap_or_default();
+            if !is_hash(&hash) || safe_rel(&rel).is_err() {
+                return Ok(req.respond(fail(400, "bad file name or checksum"))?);
+            }
             let size: u64 = q.get("size").and_then(|s| s.parse().ok()).unwrap_or(0);
             let mtime: Option<i64> = q.get("mtime").and_then(|s| s.parse().ok());
             on_event(ServerEvent::Receiving { from: peer.name.clone(), rel: rel.clone(), size });
@@ -455,7 +609,7 @@ fn handle(
             }
         }
         (tiny_http::Method::Post, "/v1/meta") => {
-            let m: Meta = read_json(&mut req)?;
+            let m: Meta = read_json(&mut req, 64 << 20)?;
             match with_recv(&mut |r| r.apply_meta(&m)) {
                 Ok(()) => {
                     on_event(ServerEvent::Meta { from: peer.name.clone(), flags: m.flags.len(), edits: m.edits.len() });
@@ -463,6 +617,21 @@ fn handle(
                 }
                 Err(e) => req.respond(fail(500, format!("{e:#}")))?,
             }
+        }
+        (tiny_http::Method::Post, "/v1/verify") => {
+            let v: VerifyRequest = read_json(&mut req, 64 << 20)?;
+            let mut out = Vec::with_capacity(v.items.len());
+            for item in &v.items {
+                // Each file is re-read from disk under the lock only for its own check.
+                let mut ok = false;
+                let _ = with_recv(&mut |r| {
+                    ok = r.verify(v.stream, item);
+                    Ok(())
+                });
+                let m = mac(&peer.token, &["verify", &v.nonce, &item.main_rel, &item.hash, if ok { "1" } else { "0" }]);
+                out.push(Verified { ok, mac: m });
+            }
+            req.respond(json(&out))?
         }
         _ => req.respond(fail(404, "unknown call"))?,
     }
@@ -565,6 +734,7 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(None)
         .timeout_connect(Some(std::time::Duration::from_secs(5)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(120)))
         .http_status_as_error(false)
         .build()
         .into()
@@ -604,18 +774,32 @@ pub fn pair_settings(addr: &str, code: &str, s: &mut Settings) -> Result<Peer> {
 
 /// Where the paired main library is now: Bonjour first (addresses change), else the last address.
 pub fn locate(peer: &Peer) -> Option<String> {
-    if let Some(f) = discover(3).into_iter().find(|f| f.id == peer.id) {
-        return Some(f.addr);
+    // Only an address that proves it holds our pairing secret counts (ids are public).
+    let found = discover(3).into_iter().filter(|f| f.id == peer.id).map(|f| f.addr);
+    found.chain(peer.addr.clone()).find(|a| prove(a, peer).is_ok())
+}
+
+/// Make the main library prove it holds the pairing secret (a MAC over a fresh nonce), before
+/// any token or file goes to it. Returns its library storage ids.
+pub fn prove(addr: &str, peer: &Peer) -> Result<HashMap<String, String>> {
+    let n = nonce();
+    let req = ProveRequest { id: crate::config::device_id(), nonce: n.clone() };
+    let r: ProveReply = check(agent().post(&format!("http://{addr}/v1/prove")).send_json(&req)?)?;
+    if !same(&r.mac, &mac(&peer.token, &["server", &n])) {
+        bail!("{addr} isn't {} (it couldn't prove it was paired with this computer)", peer.name);
     }
-    peer.addr.clone().filter(|a| get_hello(a).is_ok_and(|h| h.id == peer.id))
+    Ok(r.libraries)
 }
 
 /// One file the travel machine has, and what happened to it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Sent {
     pub stream: Stream,
-    /// Path in this (travel) library.
+    /// Path in this (travel) library, relative and absolute.
     pub rel: String,
+    pub path: PathBuf,
+    /// Content checksum (BLAKE3) when sent.
+    pub hash: String,
     /// Path in the main library.
     pub main_rel: String,
     pub size: u64,
@@ -644,6 +828,20 @@ pub type Progress<'a> = &'a mut dyn FnMut(usize, usize, u64, u64, &str);
 /// Send everything the main library lacks; returns what it now verifiably has.
 pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &std::sync::atomic::AtomicBool) -> Result<Report> {
     let a = agent();
+    // The server proves itself before our token is sent, and mustn't be our own storage.
+    let theirs = prove(addr, peer)?;
+    for st in [Stream::Photos, Stream::Videos] {
+        if let Some(root) = st.root(s).filter(|r| r.is_dir()) {
+            let mine = library::library_id(&root)?;
+            if theirs.values().any(|t| *t == mine) {
+                bail!(
+                    "this computer's {} library and {}'s are the same storage (a shared or synced folder): nothing to send, and freeing space would delete the only copy",
+                    format!("{st:?}").to_lowercase(),
+                    peer.name
+                );
+            }
+        }
+    }
     let auth = format!("Bearer {}", peer.token);
     let mut rep = Report { main: peer.name.clone(), ..Default::default() };
     // 1. What we have, by content.
@@ -687,7 +885,7 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
         }
         let rel = rel_of(root, f);
         if let Some(main_rel) = have {
-            rep.sent.push(Sent { stream: *st, rel, main_rel, size: *size, existed: true });
+            rep.sent.push(Sent { stream: *st, rel, path: f.clone(), hash: hash.clone(), main_rel, size: *size, existed: true });
             continue;
         }
         progress(i, total, done_bytes, total_bytes, &rel);
@@ -714,7 +912,15 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
             Ok(r) => {
                 done_bytes += size;
                 rep.bytes_sent += if r.existed { 0 } else { *size };
-                rep.sent.push(Sent { stream: *st, rel, main_rel: r.rel, size: *size, existed: r.existed });
+                rep.sent.push(Sent {
+                    stream: *st,
+                    rel,
+                    path: f.clone(),
+                    hash: hash.clone(),
+                    main_rel: r.rel,
+                    size: *size,
+                    existed: r.existed,
+                });
             }
             Err(e) => rep.failed.push((rel, format!("{e:#}"))),
         }
@@ -754,40 +960,81 @@ pub fn media_files(root: &Path) -> Vec<PathBuf> {
     v
 }
 
-/// After a sync: free this machine's copies of files the main library verifiably has, per `keep`.
-/// Flags/edits for freed files are dropped here (they live on the main library now); the import
+/// After a sync, free this machine's copies the main library has, per `keep`. A file is deleted only
+/// if (1) the main library, which must prove it holds the pairing secret, re-reads that exact content
+/// from its disk right now and signs the answer, and (2) the local file still has the content that was
+/// sent. Flags/edits for freed files are dropped here (they live on the main library now); the import
 /// ledger stays, so the same card is never imported twice. Returns (files, bytes) freed.
-pub fn free(s: &Settings, rep: &Report, keep: Keep, keep_days: u32) -> Result<(usize, u64)> {
+pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -> Result<(usize, u64)> {
     if keep == Keep::All {
         return Ok((0, 0));
     }
     let cutoff = chrono::Local::now().date_naive() - chrono::Duration::days(keep_days as i64);
-    let (mut n, mut bytes) = (0, 0);
+    let candidates: Vec<&Sent> = rep
+        .sent
+        .iter()
+        .filter(|x| {
+            keep != Keep::Recent
+                || !x
+                    .rel
+                    .split('/')
+                    .find_map(|c| c.get(..10).and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()))
+                    .is_some_and(|d| d >= cutoff)
+        })
+        .collect();
+    // (2) first: local content unchanged since it was sent (re-hashed now, no cache).
+    let local: Vec<&Sent> = candidates.into_iter().filter(|x| hash_file(&x.path).is_ok_and(|h| h == x.hash)).collect();
+    // (1) the main library confirms each file, signed.
+    prove(addr, peer)?;
+    let a = agent();
+    let auth = format!("Bearer {}", peer.token);
+    let mut confirmed: Vec<&Sent> = vec![];
     for st in [Stream::Photos, Stream::Videos] {
-        let Some(root) = st.root(s) else { continue };
+        let group: Vec<&Sent> = local.iter().copied().filter(|x| x.stream == st).collect();
+        for chunk in group.chunks(500) {
+            let n = nonce();
+            let req = VerifyRequest {
+                stream: st,
+                nonce: n.clone(),
+                items: chunk.iter().map(|x| VerifyItem { main_rel: x.main_rel.clone(), hash: x.hash.clone(), size: x.size }).collect(),
+            };
+            let got: Vec<Verified> = check(a.post(&format!("http://{addr}/v1/verify")).header("Authorization", &auth).send_json(&req)?)?;
+            if got.len() != chunk.len() {
+                bail!("{} answered for {} of {} files", peer.name, got.len(), chunk.len());
+            }
+            for (x, v) in chunk.iter().zip(got) {
+                let expect = mac(&peer.token, &["verify", &n, &x.main_rel, &x.hash, if v.ok { "1" } else { "0" }]);
+                if !same(&v.mac, &expect) {
+                    bail!("{}'s confirmation didn't check out; nothing was freed", peer.name);
+                }
+                if v.ok {
+                    confirmed.push(x);
+                }
+            }
+        }
+    }
+    let (mut n, mut bytes) = (0, 0);
+    let mut by_root: HashMap<PathBuf, Vec<&Sent>> = HashMap::new();
+    for x in confirmed {
+        let root = x.path.ancestors().find(|a| a.join(library::STATE_DIR).is_dir()).map(Path::to_path_buf).unwrap_or_default();
+        by_root.entry(root).or_default().push(x);
+    }
+    for (root, files) in by_root {
         let mut dirs = std::collections::BTreeSet::new();
         let mut flags = library::load_flags(&root);
         let mut edits = crate::develop::load_edits(&root);
-        for x in rep.sent.iter().filter(|x| x.stream == st) {
-            let p = root.join(safe_rel(&x.rel)?);
-            if keep == Keep::Recent {
-                let day = x.rel.split('/').find_map(|c| c.get(..10).and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()));
-                if day.is_some_and(|d| d >= cutoff) {
-                    continue;
-                }
-            }
-            // Only free what is still exactly what the main library verified.
-            if std::fs::metadata(&p).ok().map(|m| m.len()) != Some(x.size) {
-                continue;
-            }
-            std::fs::remove_file(&p).with_context(|| format!("removing {}", p.display()))?;
+        for x in files {
+            std::fs::remove_file(&x.path).with_context(|| format!("removing {}", x.path.display()))?;
             flags.remove(&x.rel);
             edits.remove(&x.rel);
-            if let Some(d) = p.parent() {
+            if let Some(d) = x.path.parent() {
                 dirs.insert(d.to_path_buf());
             }
             n += 1;
             bytes += x.size;
+        }
+        if root.as_os_str().is_empty() {
+            continue;
         }
         let state = root.join(library::STATE_DIR);
         std::fs::write(state.join("flags.json"), serde_json::to_vec_pretty(&flags)?)?;

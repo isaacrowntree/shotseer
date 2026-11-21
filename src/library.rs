@@ -21,6 +21,22 @@ use walkdir::WalkDir;
 
 pub const STATE_DIR: &str = ".siftshot";
 
+/// A random id for this library's storage (in `.siftshot/library-id`), so two machines can tell
+/// whether they're looking at the same drive or synced folder.
+pub fn library_id(root: &Path) -> Result<String> {
+    let p = root.join(STATE_DIR).join("library-id");
+    if let Ok(s) = std::fs::read_to_string(&p) {
+        let s = s.trim().to_string();
+        if !s.is_empty() {
+            return Ok(s);
+        }
+    }
+    std::fs::create_dir_all(p.parent().unwrap_or(root))?;
+    let id = uuid::Uuid::new_v4().to_string();
+    std::fs::write(&p, &id)?;
+    Ok(id)
+}
+
 /// Folders siftshot never walks into: its own state, Windows system folders, and macOS app
 /// libraries (Apple Photos, Photo Booth, Aperture, Lightroom previews). Reading inside a
 /// `.photoslibrary` makes macOS ask for Photos access, which siftshot doesn't need.

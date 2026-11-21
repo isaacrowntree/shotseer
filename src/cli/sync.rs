@@ -35,9 +35,12 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
             }
             let pair = std::sync::Arc::new(std::sync::Mutex::new(sync::PairWindow::default()));
             let code = pair.lock().unwrap().open();
-            let _mdns = sync::advertise(&s)?;
-            println!("Main library \"{}\" listening on port {}. Pairing code (10 min): {code}", s.sync.device_name, sync::port());
-            sync::serve(pair, std::sync::Arc::new(|e| println!("{}", serde_json::to_string(&e).unwrap_or_default())))?;
+            let mdns = std::sync::Mutex::new(None);
+            sync::serve(pair, std::sync::Arc::new(|e| println!("{}", serde_json::to_string(&e).unwrap_or_default())), || {
+                // Advertise only once the port is ours.
+                *mdns.lock().unwrap() = sync::advertise(&s).ok();
+                println!("Main library \"{}\" listening on port {}. Pairing code (10 min): {code}", s.sync.device_name, sync::port());
+            })?;
         }
         SyncCmd::Pair { code, addr } => {
             let addr = match addr {
@@ -112,7 +115,7 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 }
             };
             if let Some(k) = keep {
-                let (n, b) = sync::free(&s, &rep, k, s.sync.keep_days)?;
+                let (n, b) = sync::free(&addr, &peer, &rep, k, s.sync.keep_days)?;
                 println!("Freed {} ({n} files).", human_bytes(b));
             }
         }
