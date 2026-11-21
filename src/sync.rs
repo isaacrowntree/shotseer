@@ -298,14 +298,18 @@ pub enum ServerEvent {
 /// Serve the main library on the LAN until the process exits. Settings are re-read on each
 /// request (pairing adds peers; changing role to non-main makes it refuse).
 pub fn serve(pair: Arc<Mutex<PairWindow>>, on_event: Arc<dyn Fn(ServerEvent) + Send + Sync>) -> Result<()> {
-    let server = tiny_http::Server::http(("0.0.0.0", port())).map_err(|e| anyhow!("can't listen on port {}: {e}", port()))?;
+    serve_on(port(), Settings::path(), pair, on_event)
+}
+
+/// [`serve`] on a given port with the settings kept at `config` (tests run both ends in one process).
+pub fn serve_on(port: u16, config: PathBuf, pair: Arc<Mutex<PairWindow>>, on_event: Arc<dyn Fn(ServerEvent) + Send + Sync>) -> Result<()> {
+    let server = tiny_http::Server::http(("0.0.0.0", port)).map_err(|e| anyhow!("can't listen on port {port}: {e}"))?;
     let recv: Arc<Mutex<Option<Receiver>>> = Arc::new(Mutex::new(None));
+    let config = Arc::new(config);
     for req in server.incoming_requests() {
-        let pair = pair.clone();
-        let recv = recv.clone();
-        let on_event = on_event.clone();
+        let (pair, recv, on_event, config) = (pair.clone(), recv.clone(), on_event.clone(), config.clone());
         std::thread::spawn(move || {
-            let _ = handle(req, &pair, &recv, &*on_event);
+            let _ = handle(req, &config, &pair, &recv, &*on_event);
         });
     }
     Ok(())
@@ -328,11 +332,12 @@ fn read_json<T: for<'de> Deserialize<'de>>(req: &mut tiny_http::Request) -> Resu
 
 fn handle(
     mut req: tiny_http::Request,
+    config: &Path,
     pair: &Mutex<PairWindow>,
     recv: &Mutex<Option<Receiver>>,
     on_event: &(dyn Fn(ServerEvent) + Send + Sync),
 ) -> Result<()> {
-    let settings = Settings::load();
+    let settings = Settings::load_from(config);
     let url = req.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let q: HashMap<String, String> =
@@ -349,10 +354,10 @@ fn handle(
             return Ok(req.respond(fail(403, "wrong or expired code"))?);
         }
         let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-        let mut s = Settings::load();
+        let mut s = Settings::load_from(config);
         s.sync.peers.retain(|x| x.id != p.id);
         s.sync.peers.push(Peer { id: p.id.clone(), name: p.name.clone(), token: token.clone(), addr: None });
-        s.save()?;
+        s.save_to(config)?;
         on_event(ServerEvent::Paired { name: p.name.clone() });
         return Ok(req.respond(json(&PairReply { id: crate::config::device_id(), name: settings.sync.device_name.clone(), token }))?);
     }
@@ -528,12 +533,18 @@ pub fn get_hello(addr: &str) -> Result<Hello> {
 /// Pair with a main library using the code it shows. Saves it as this machine's main library.
 pub fn pair(addr: &str, code: &str) -> Result<Peer> {
     let mut s = Settings::load();
+    let peer = pair_settings(addr, code, &mut s)?;
+    s.save()?;
+    Ok(peer)
+}
+
+/// [`pair`] into the given settings, without saving them.
+pub fn pair_settings(addr: &str, code: &str, s: &mut Settings) -> Result<Peer> {
     let req = PairRequest { code: code.trim().into(), id: crate::config::device_id(), name: s.sync.device_name.clone() };
     let r: PairReply = check(agent().post(&format!("http://{addr}/v1/pair")).send_json(&req)?)?;
     let peer = Peer { id: r.id, name: r.name, token: r.token, addr: Some(addr.into()) };
     s.sync.peers = vec![peer.clone()];
     s.sync.role = Role::Travel;
-    s.save()?;
     Ok(peer)
 }
 

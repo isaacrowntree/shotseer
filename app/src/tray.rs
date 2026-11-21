@@ -5,9 +5,6 @@ use crate::prelude::*;
 // ---------- tray, window, card watcher ----------
 
 pub(crate) fn show_main(app: &AppHandle) {
-    // macOS: a Dock icon only while the window is open; otherwise Siftshot lives in the menu bar.
-    #[cfg(target_os = "macos")]
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -26,7 +23,11 @@ pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Men
             m = m.item(&MenuItemBuilder::with_id(format!("card:{}", c.display()), label).build(app)?);
         }
     }
-    let settings = if cfg!(target_os = "macos") { "Settings…" } else { "Settings" };
+    // macOS: the top menu bar has everything else (Chrome-style), so the icon's menu stays short.
+    if cfg!(target_os = "macos") {
+        return m.separator().item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?).build();
+    }
+    let settings = "Settings";
     m.separator()
         .item(&MenuItemBuilder::with_id("tray-sync", "Main Library & Travel…").build(app)?)
         .item(&MenuItemBuilder::with_id("tray-updates", "Check for Updates…").build(app)?)

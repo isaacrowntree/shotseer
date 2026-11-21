@@ -74,14 +74,8 @@ class AppState {
     listen<CardInfo>("card-inserted", (c) => this.openImport(this.cards.length > 1 ? this.allCards() ?? c : c));
     listen<ComponentProgress>("components-progress", (p) => { this.comp.progress = { ...this.comp.progress, [p.id]: p }; });
     listen<ComponentsDone>("components-done", (d) => this.onComponentsDone(d));
-    // Mac menu bar items.
-    listen<string>("menu", (id) => {
-      if (id === "settings") this.settingsOpen = "normal";
-      else if (id === "updates") this.openComponents();
-      else if (id === "sync") this.showSync();
-      else if (id === "bigger") this.setTile(this.tile + 24);
-      else if (id === "smaller") this.setTile(this.tile - 24);
-    });
+    // Menu bar (Mac) and tray menu items.
+    listen<string>("menu", (id) => this.onMenu(id));
     listen<SyncProgress>("sync-progress", (p) => { this.sync.progress = p; });
     listen<SyncDone>("sync-done", (d) => { this.sync.progress = null; this.sync.done = d; this.sync.error = d.error; });
     listen<string>("sync-error", (e) => this.showToast(e, true));
@@ -213,6 +207,27 @@ class AppState {
   allCards(): CardInfo | null {
     if (this.cards.length < 2) return null;
     return { root: this.cards.map((c) => c.root).join("|"), label: `All ${this.cards.length} cards` };
+  }
+
+  // ---------- menus ----------
+  async onMenu(id: string) {
+    if (id === "settings") this.settingsOpen = "normal";
+    else if (id === "updates") this.openComponents();
+    else if (id === "sync") this.showSync();
+    else if (id === "bigger") this.setTile(this.tile + 24);
+    else if (id === "smaller") this.setTile(this.tile - 24);
+    else if (id === "view-photos") this.showLibrary("photos");
+    else if (id === "view-videos") this.showLibrary("videos");
+    else if (id === "back") this.back();
+    else if (id === "forward") this.forward();
+    else if (id === "import") {
+      const c = this.allCards() ?? this.cards[0];
+      if (c) this.openImport(c);
+      else this.showToast("Insert a camera card to import.");
+    } else if (id === "open-folder") {
+      const p = await api.pickFolder("Open a folder in Siftshot", null);
+      if (p) this.openPath(p);
+    }
   }
 
   // ---------- main library ⇄ travel machine ----------

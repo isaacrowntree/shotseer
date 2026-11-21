@@ -184,13 +184,22 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        Self::load_from(&Self::path())
     }
 
     pub fn save(&self) -> anyhow::Result<()> {
-        let p = Self::path();
-        std::fs::create_dir_all(p.parent().unwrap())?;
-        std::fs::write(&p, serde_json::to_string_pretty(self)?)?;
+        self.save_to(&Self::path())
+    }
+
+    pub fn load_from(p: &std::path::Path) -> Self {
+        std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    pub fn save_to(&self, p: &std::path::Path) -> anyhow::Result<()> {
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(p, serde_json::to_string_pretty(self)?)?;
         Ok(())
     }
 }

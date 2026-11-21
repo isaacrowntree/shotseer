@@ -175,12 +175,8 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            if start_hidden {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
-                }
-                #[cfg(target_os = "macos")]
-                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            if start_hidden && let Some(w) = app.get_webview_window("main") {
+                let _ = w.hide();
             }
             spawn_card_watcher(app.handle().clone());
             if let Some(lib) = Settings::load().photos.dest.filter(|d| d.is_dir()) {
@@ -216,8 +212,6 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
                 let _ = w.hide();
-                #[cfg(target_os = "macos")]
-                let _ = w.app_handle().set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
         })
         .build(tauri::generate_context!())
