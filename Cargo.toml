@@ -14,7 +14,7 @@ default-members = ["."]
 
 # The one version for the library, CLI and app (installers and the sync handshake report it).
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 
 [dependencies]
 anyhow = "1.0.104"
