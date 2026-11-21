@@ -169,9 +169,14 @@ fn check() -> Result<()> {
     if git {
         let _ = std::fs::remove_dir_all(&bindings);
     }
-    run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
+    let tested = run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]));
     if !git {
-        return Ok(());
+        return tested;
+    }
+    if tested.is_err() {
+        // Don't leave the frontend without its types when the tests didn't get to write them.
+        let _ = Command::new("git").current_dir(root()).args(["checkout", "--", "app/frontend/src/lib/bindings"]).status();
+        return tested;
     }
     let out = Command::new("git").current_dir(root()).args(["status", "--porcelain", "--", "app/frontend/src/lib/bindings"]).output()?;
     let drift = String::from_utf8_lossy(&out.stdout);
@@ -264,6 +269,10 @@ fn package_mac(v: &str) -> Result<()> {
     ]))?;
     let app = root().join("target/release/bundle/macos/Siftshot.app");
     std::fs::copy(root().join("target/release/siftshot"), app.join("Contents/MacOS/siftshot-cli"))?;
+    // MLX's GPU kernels: MLX looks beside the executable first. Without this the AI only works on
+    // the build Mac (whose build folder path is baked in).
+    let metallib = newest_metallib().context("no mlx.metallib in target/release/build (is MLX built?)")?;
+    std::fs::copy(&metallib, app.join("Contents/MacOS/mlx.metallib"))?;
     run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app))?;
     let out = root().join("target/velopack-mac");
     // Velopack refuses a version already in the feed: rebuilding one starts the feed over.
@@ -277,6 +286,9 @@ fn package_mac(v: &str) -> Result<()> {
         .arg("--packDir")
         .arg(&app)
         .args(["--mainExe", "Siftshot", "--bundleId", "io.github.siftshot", "--noInst"])
+        // Sign after Velopack adds its updater, so the update packages carry a sealed app too
+        // ("-" = ad-hoc, until there's a Developer ID).
+        .args(["--signAppIdentity", "-"])
         .arg("--icon")
         .arg(app.join("Contents/Resources/Siftshot.icns"))
         .arg("--outputDir")
@@ -332,6 +344,11 @@ fn e2e(card: Option<PathBuf>) -> Result<()> {
     app()?;
     let rel = if wsl() { root().join("target").join(WIN).join("release") } else { root().join("target/release") };
     std::fs::copy(rel.join("Siftshot.exe"), w.join("Siftshot.exe"))?;
+    // The CLI for this host (the test reads exported files' metadata with it), named so it can never
+    // be confused with Siftshot.exe on a case-insensitive disk.
+    run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]))?;
+    let exe = if cfg!(windows) { "siftshot.exe" } else { "siftshot" };
+    std::fs::copy(root().join("target/release").join(exe), w.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" }))?;
     run(cargo().args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"]).env("SIFTSHOT_E2E", "1"))
 }
 
@@ -434,6 +451,26 @@ fn art() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The mlx.metallib from the most recent MLX build.
+fn newest_metallib() -> Option<PathBuf> {
+    let build = root().join("target/release/build");
+    std::fs::read_dir(&build)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("mlx-sys"))
+        .flat_map(|e| {
+            let p = e.path();
+            // mlx-sys-<hash>/out/build/lib or mlx-sys/<hash>/out/build/lib
+            let mut v = vec![p.join("out/build/lib/mlx.metallib")];
+            if let Ok(rd) = std::fs::read_dir(&p) {
+                v.extend(rd.flatten().map(|x| x.path().join("out/build/lib/mlx.metallib")));
+            }
+            v
+        })
+        .filter(|p| p.is_file())
+        .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
 }
 
 /// Run a task on the Mac build host: push the source (and the built frontend), then `cargo xtask <task>` there.

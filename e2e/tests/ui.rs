@@ -35,14 +35,39 @@ fn local(p: &str) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())
 }
 
-fn subst(args: &[&str]) {
-    let _ = Command::new(if cfg!(windows) { "cmd" } else { "cmd.exe" }).arg("/c").arg("subst").args(args).output();
+fn cmd(args: &[&str]) -> std::process::Output {
+    Command::new(if cfg!(windows) { "cmd" } else { "cmd.exe" }).arg("/c").args(args).output().expect("cmd")
+}
+
+/// The drive letter the test card is mounted on: the first one not in use, chosen once. Only a
+/// mapping this test made is ever removed (never a drive or `subst` of the user's).
+static CARD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+fn card_letter() -> &'static str {
+    CARD.get_or_init(|| {
+        ["S", "T", "U", "V", "W", "Q", "R", "P"]
+            .iter()
+            .map(|l| format!("{l}:"))
+            .find(|l| String::from_utf8_lossy(&cmd(&[&format!(r"if exist {l}\ (echo used) else (echo free)")]).stdout).contains("free"))
+            .expect("a free drive letter for the test card")
+    })
+}
+static MOUNTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn mount_card(dir: &str) {
+    let l = card_letter();
+    let o = cmd(&["subst", l, dir]);
+    assert!(o.status.success(), "subst {l} {dir}: {}", String::from_utf8_lossy(&o.stdout));
+    MOUNTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+fn unmount_card() {
+    if MOUNTED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let _ = cmd(&["subst", card_letter(), "/D"]);
+    }
 }
 
 struct Driver(Child);
 impl Drop for Driver {
     fn drop(&mut self) {
-        subst(&["S:", "/D"]); // never leave a fake "Sony card" mounted
+        unmount_card(); // never leave a fake "Sony card" mounted
 
         let _ = self.0.kill();
         // Only processes started from the test folder: never the user's own Siftshot.
@@ -100,7 +125,9 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
 
 /// Read a file's metadata with the siftshot CLI built for this host.
 fn siftshot_meta(p: &Path) -> String {
-    let exe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/release/siftshot");
+    // Built for this host by `cargo xtask e2e` (as siftshot-cli: never confused with Siftshot.exe).
+    let wd = std::env::var("SIFTSHOT_E2E_DIR").expect("SIFTSHOT_E2E_DIR");
+    let exe = local(&format!(r"{wd}\siftshot-cli{}", if cfg!(windows) { ".exe" } else { "" }));
     let o = Command::new(exe).arg("info").arg(p).output().expect("siftshot info");
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
@@ -135,10 +162,10 @@ async fn first_run_import_and_browse() {
     std::fs::create_dir_all(run.join("shots")).unwrap();
     let shots = run.join("shots");
 
-    // Fresh, isolated state: no settings file → first-run sheet; only the S: test card is seen.
+    // Fresh, isolated state: no settings file → first-run sheet; only the test card is seen.
     let env = [
         ("SIFTSHOT_CONFIG", format!(r"{run_w}\settings.json")),
-        ("SIFTSHOT_CARD_ROOTS", r"S:\".to_string()),
+        ("SIFTSHOT_CARD_ROOTS", format!(r"{}\", card_letter())),
         ("SIFTSHOT_DEFAULT_PHOTOS", format!(r"{run_w}\Photos")),
         ("SIFTSHOT_DEFAULT_VIDEOS", format!(r"{run_w}\Videos")),
         ("SIFTSHOT_DEFAULT_PHOTOS_BACKUP", format!(r"{run_w}\Backup\Photos")),
@@ -165,8 +192,7 @@ async fn first_run_import_and_browse() {
     )
     .unwrap();
     // Mount the fixture card as S: (removed again when the test ends).
-    subst(&["S:", "/D"]);
-    subst(&["S:", &format!(r"{wd}\card")]);
+    mount_card(&format!(r"{wd}\card"));
     let mut cmd = Command::new(local(&format!(r"{wd}\drivers\tauri-driver.exe")));
     cmd.args(["--native-driver", &format!(r"{wd}\drivers\msedgedriver.exe")]);
     let mut wslenv = std::env::var("WSLENV").unwrap_or_default();
@@ -176,11 +202,21 @@ async fn first_run_import_and_browse() {
     }
     cmd.env("WSLENV", wslenv.trim_start_matches(':'));
     let _driver = Driver(cmd.spawn().expect("start tauri-driver"));
-    tokio::time::sleep(Duration::from_secs(2)).await;
 
     let mut caps = serde_json::Map::new();
     caps.insert("tauri:options".into(), json!({ "application": format!(r"{wd}\Siftshot.exe") }));
-    let c = ClientBuilder::rustls().unwrap().capabilities(caps).connect("http://127.0.0.1:4444").await.expect("connect to tauri-driver");
+    // The driver takes a moment to listen (longer on a cold start): retry for up to 30 s.
+    let mut c = None;
+    for _ in 0..60 {
+        match ClientBuilder::rustls().unwrap().capabilities(caps.clone()).connect("http://127.0.0.1:4444").await {
+            Ok(x) => {
+                c = Some(x);
+                break;
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
+        }
+    }
+    let c = c.expect("connect to tauri-driver");
 
     // 1. First run: the preset sheet opens with sane defaults filled in.
     wait_js(&c, "document.querySelector('#settings')?.open", 20, |v| v == &json!(true)).await;
@@ -204,7 +240,8 @@ async fn first_run_import_and_browse() {
     assert_eq!(saved["photos"]["dest"], json!(format!(r"{run_w}\Photos")));
 
     // 2. The test card opens in the import view with everything new.
-    wait_js(&c, "document.querySelector('#main .toolbar h1')?.textContent", 20, |v| v == &json!(r"Sony card S:")).await;
+    wait_js(&c, "document.querySelector('#main .toolbar h1')?.textContent", 20, |v| v == &json!(format!("Sony card {}", card_letter())))
+        .await;
     let label =
         wait_js(&c, "document.querySelector('#import-btn')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Import ")))
             .await;
@@ -426,8 +463,15 @@ async fn first_run_import_and_browse() {
     // Video player: an H.264 clip plays natively; Sony-style 10-bit 4:2:2 HEVC plays through the live
     // preview stream (ffmpeg → fragmented MP4 → Media Source), seeks, and shows scrub thumbnails.
     let videos: Vec<PathBuf> = walk_files(&run.join("Videos")).into_iter().filter(|p| p.extension().is_some_and(|e| e == "MP4")).collect();
-    for (clip, preview) in [("C2039.MP4", false), ("C2041.MP4", true)] {
-        let Some(local_clip) = videos.iter().find(|p| p.file_name().is_some_and(|n| n == clip)) else { panic!("{clip} imported") };
+    // A real card's clips (all Sony 4:2:2) only need to play; the synthetic card has one of each kind.
+    let real_card = local(&format!(r"{wd}\real-card")).exists();
+    let cases: Vec<(String, Option<bool>)> = if real_card {
+        videos.first().map(|v| (v.file_name().unwrap().to_string_lossy().into_owned(), None)).into_iter().collect()
+    } else {
+        vec![("C2039.MP4".into(), Some(false)), ("C2041.MP4".into(), Some(true))]
+    };
+    for (clip, want_preview) in cases {
+        let Some(local_clip) = videos.iter().find(|p| p.file_name().is_some_and(|n| *n == *clip)) else { panic!("{clip} imported") };
         let rel = local_clip.strip_prefix(&run).unwrap().to_string_lossy().replace('/', "\\");
         js(&c, &format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(format!(r"{run_w}\{rel}")))).await;
         wait_js(&c, "!!document.querySelector('#viewer .player video')", 20, |v| v == &json!(true)).await;
@@ -435,7 +479,10 @@ async fn first_run_import_and_browse() {
         let t = wait_js(&c, "document.querySelector('.player video').currentTime", 40, |v| v.as_f64().unwrap_or(0.0) > 1.0).await;
         let badge = js(&c, "return !!document.querySelector('.player .badge')").await;
         println!("video {clip}: playing at {t}, preview stream: {badge}");
-        assert_eq!(badge, json!(preview), "{clip}: native playback vs preview stream");
+        if let Some(p) = want_preview {
+            assert_eq!(badge, json!(p), "{clip}: native playback vs preview stream");
+        }
+        let preview = badge == json!(true);
         // Jump to 50% with the "5" key, as on YouTube: playback continues from there.
         js(&c, "document.querySelector('.player').dispatchEvent(new KeyboardEvent('keydown', {key: '5', bubbles: true})); return 1").await;
         wait_js(&c, "document.querySelector('.player video').currentTime", 30, |v| v.as_f64().unwrap_or(0.0) > 3.3).await;
@@ -450,7 +497,6 @@ async fn first_run_import_and_browse() {
     }
 
     // Local AI: search the (auto-indexed) library by tag. Needs real photos (`cargo xtask e2e <card-dir>`).
-    let real_card = local(&format!(r"{wd}\real-card")).exists();
     if real_card && js(&c, "return !document.querySelector('#search').disabled").await == json!(true) {
         wait_js(&c, "!document.querySelector('.sidebar .ai')", 60, |v| v == &json!(true)).await; // indexing finished
         js(&c, "const i = document.querySelector('#search'); i.value = 'portrait'; i.dispatchEvent(new Event('input')); i.form.requestSubmit(); return 1").await;
@@ -497,7 +543,7 @@ async fn first_run_import_and_browse() {
     assert_eq!(std::fs::read_dir(&old).unwrap().flatten().filter(|e| e.path().is_file()).count(), 3, "undo put the dump back");
 
     // 8. Pull the card: the sidebar says so and the app returns to the library.
-    subst(&["S:", "/D"]);
+    unmount_card();
     wait_js(&c, "document.querySelector('#cards .nav-empty')?.textContent", 15, |v| v.is_string()).await;
     click(&c, "#libraries li:nth-child(2) button").await;
     wait_js(&c, "document.querySelectorAll('.day-card img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
