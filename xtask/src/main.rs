@@ -271,8 +271,15 @@ fn package_mac(v: &str) -> Result<()> {
     std::fs::copy(root().join("target/release/siftshot"), app.join("Contents/MacOS/siftshot-cli"))?;
     // MLX's GPU kernels: MLX looks beside the executable first. Without this the AI only works on
     // the build Mac (whose build folder path is baked in).
+    // It lives in Resources (sealed by the bundle's resource seal) with a link beside the executable:
+    // a data file inside Contents/MacOS gets an extended-attribute signature that the update
+    // package's zip loses, which would break the signature of every updated copy.
     let metallib = newest_metallib().context("no mlx.metallib in target/release/build (is MLX built?)")?;
-    std::fs::copy(&metallib, app.join("Contents/MacOS/mlx.metallib"))?;
+    std::fs::copy(&metallib, app.join("Contents/Resources/mlx.metallib"))?;
+    let link = app.join("Contents/MacOS/mlx.metallib");
+    let _ = std::fs::remove_file(&link);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../Resources/mlx.metallib", &link)?;
     run(Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&app))?;
     let out = root().join("target/velopack-mac");
     // Velopack refuses a version already in the feed: rebuilding one starts the feed over.
