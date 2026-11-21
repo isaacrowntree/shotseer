@@ -414,7 +414,7 @@ pub fn mp4_time(path: &Path) -> Option<NaiveDateTime> {
     let mut f = File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     let (moov, moov_len) = find_box(&mut f, 0, len, b"moov")?;
-    let (mvhd, _) = find_box(&mut f, moov, moov + moov_len, b"mvhd")?;
+    let (mvhd, _) = find_box(&mut f, moov, moov.checked_add(moov_len)?, b"mvhd")?;
     f.seek(SeekFrom::Start(mvhd)).ok()?;
     let mut b = [0u8; 12];
     f.read_exact(&mut b).ok()?;
@@ -430,7 +430,11 @@ pub fn mp4_time(path: &Path) -> Option<NaiveDateTime> {
 /// Find a child box by type between `start` and `end`; returns (payload offset, payload length).
 fn find_box(f: &mut File, start: u64, end: u64, want: &[u8; 4]) -> Option<(u64, u64)> {
     let mut at = start;
-    while at + 8 <= end {
+    // At most a few thousand boxes; every step must move forward and stay inside `end`.
+    for _ in 0..4096 {
+        if at.checked_add(8)? > end {
+            return None;
+        }
         f.seek(SeekFrom::Start(at)).ok()?;
         let mut h = [0u8; 16];
         f.read_exact(&mut h[..8]).ok()?;
@@ -443,13 +447,14 @@ fn find_box(f: &mut File, start: u64, end: u64, want: &[u8; 4]) -> Option<(u64, 
         } else if size == 0 {
             size = end - at;
         }
-        if size < head {
+        let next = at.checked_add(size)?;
+        if size < head || next > end {
             return None;
         }
         if &h[4..8] == want {
             return Some((at + head, size - head));
         }
-        at += size;
+        at = next;
     }
     None
 }

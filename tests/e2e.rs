@@ -467,3 +467,38 @@ fn a_different_file_at_the_backup_path_is_refused_not_trusted() {
     assert_eq!(out.backed_up, 0);
     assert!(out.errors.iter().any(|(_, e)| e.contains("different content")), "{:?}", out.errors);
 }
+
+/// Damaged files (truncated, bytes flipped) must never panic or hang the decoders.
+#[test]
+fn damaged_files_never_crash_the_decoders() {
+    let t = tempfile::tempdir().unwrap();
+    let pic = siftshot::preview::encode_jpeg(&siftshot::testkit::picture(1, 320, 200), 80).unwrap();
+    let raw = siftshot::testkit::raw_bytes("2026:11:08 12:00:00", Some(&pic), b"x");
+    let jpg = siftshot::testkit::with_exif(&pic, "2026:11:08 12:00:00");
+    let mut seed = 0x9E3779B97F4A7C15u64;
+    let mut rnd = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for (name, good) in [("a.ARW", &raw), ("a.DNG", &raw), ("a.JPG", &jpg), ("a.MP4", &raw)] {
+        for round in 0..60 {
+            let mut b = good.clone();
+            if round % 3 == 0 {
+                b.truncate((rnd() as usize) % b.len().max(1));
+            }
+            for _ in 0..(1 + rnd() % 8) {
+                let i = (rnd() as usize) % b.len().max(1);
+                if let Some(x) = b.get_mut(i) {
+                    *x = rnd() as u8;
+                }
+            }
+            let p = t.path().join(name);
+            fs::write(&p, &b).unwrap();
+            let _ = siftshot::preview::decode(&p, 256);
+            let _ = siftshot::media::shot_time(&p);
+            let _ = siftshot::ljpeg::decode(&b);
+        }
+    }
+}

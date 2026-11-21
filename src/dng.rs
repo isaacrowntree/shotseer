@@ -302,12 +302,16 @@ fn read_cfa<R: Read + Seek>(t: &Tiff, r: &mut R, sub: &[Entry]) -> Option<Raw> {
     }
     let tw = t.int(get(0x0142)?) as usize;
     let th = t.int(get(0x0143)?) as usize;
+    // Sanity before any allocation: a damaged or hostile header can claim anything.
+    if tw == 0 || th == 0 || width == 0 || height == 0 || width.checked_mul(height)? > 400_000_000 || tw.checked_mul(th)? > 64 << 20 {
+        return None;
+    }
     let offs = reals(t, r, get(0x0144)?);
     let lens = reals(t, r, get(0x0145)?);
     let pat = reals(t, r, get(0x828E)?);
     let dim = get(0x828D).map(|e| reals(t, r, e)).unwrap_or(vec![2.0, 2.0]);
-    if dim != [2.0, 2.0] || pat.len() != 4 {
-        return None; // Bayer only
+    if dim != [2.0, 2.0] || pat.len() != 4 || pat.iter().any(|&c| !(0.0..=2.0).contains(&c)) {
+        return None; // RGB Bayer only (CMYG and other CFAs aren't developed)
     }
     let black_v = get(0xC61A).map(|e| reals(t, r, e)).unwrap_or_default();
     let white = get(0xC61D).map(|e| reals(t, r, e)).and_then(|v| v.first().copied()).unwrap_or(65535.0);
@@ -316,9 +320,12 @@ fn read_cfa<R: Read + Seek>(t: &Tiff, r: &mut R, sub: &[Entry]) -> Option<Raw> {
     let co = get(0xC61F).map(|e| reals(t, r, e)).unwrap_or_default();
     let cs = get(0xC620).map(|e| reals(t, r, e)).unwrap_or_default();
     let (cx, cy) = if co.len() == 2 { (co[0] as usize, co[1] as usize) } else { (0, 0) };
-    let aw = if area.len() == 4 { area[3] as usize - al } else { width };
-    let ah = if area.len() == 4 { area[2] as usize - at } else { height };
-    let (cw, ch) = if cs.len() == 2 { (cs[0] as usize, cs[1] as usize) } else { (aw - cx, ah - cy) };
+    let aw = if area.len() == 4 { (area[3] as usize).checked_sub(al)? } else { width };
+    let ah = if area.len() == 4 { (area[2] as usize).checked_sub(at)? } else { height };
+    let (cw, ch) = if cs.len() == 2 { (cs[0] as usize, cs[1] as usize) } else { (aw.checked_sub(cx)?, ah.checked_sub(cy)?) };
+    if cw == 0 || ch == 0 {
+        return None;
+    }
 
     // Read every tile's bytes, then decode tiles in parallel.
     // One read for the whole span of tiles (they're stored together), then slice.
@@ -336,12 +343,15 @@ fn read_cfa<R: Read + Seek>(t: &Tiff, r: &mut R, sub: &[Entry]) -> Option<Raw> {
         .map(|(&o, &l)| span.get((o as u64 - lo) as usize..(o as u64 - lo + l as u64) as usize))
         .collect::<Option<_>>()?;
     let across = width.div_ceil(tw);
-    let tiles: Vec<Option<crate::ljpeg::Decoded>> = blobs.par_iter().map(|b| crate::ljpeg::decode(b)).collect();
+    let tiles: Vec<Option<crate::ljpeg::Decoded>> = blobs.par_iter().map(|b| crate::ljpeg::decode_limited(b, tw * th * 2)).collect();
     drop(span);
     let mut full = vec![0u16; width * height];
     for (k, tile) in tiles.into_iter().enumerate() {
         let tile = tile?;
         let samples = tile.width * tile.components;
+        if samples < tw.min(width) || tile.height == 0 {
+            return None; // a tile smaller than its slot
+        }
         let (tx, ty) = ((k % across) * tw, (k / across) * th);
         for y in 0..tile.height.min(th) {
             let yy = ty + y;
@@ -556,6 +566,9 @@ pub fn develop(path: &Path, max: u32) -> Option<RgbImage> {
         b
     };
     let (w0, h0) = (raw.w / block.max(1), raw.h / block.max(1));
+    if w0 == 0 || h0 == 0 {
+        return None;
+    }
     let to_srgb: [[f32; 3]; 3] = PROPHOTO_TO_SRGB.map(|r| r.map(|v| v as f32));
     let mut out = RgbImage::new(w0 as u32, h0 as u32);
     out.par_chunks_mut(w0 * 3).enumerate().for_each(|(y, orow)| {

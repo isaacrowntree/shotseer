@@ -41,18 +41,49 @@ pub fn frame(path: &Path, max: u32) -> Option<RgbImage> {
     let vf = format!(
         "scale='min(iw,{m})':'min(ih,{m})':force_original_aspect_ratio=decrease:in_range=auto:out_range=pc:flags=bicubic,format=rgb24"
     );
-    let out = command(ff)
-        .args(["-nostdin", "-v", "error", "-threads", "4", "-i"])
-        .arg(path)
-        .args(["-map", "0:v:0", "-frames:v", "1", "-vf", &vf, "-f", "image2pipe", "-c:v", "ppm", "-"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() || out.stdout.is_empty() {
-        return None;
-    }
-    image::load_from_memory_with_format(&out.stdout, image::ImageFormat::Pnm).ok().map(|i| i.to_rgb8())
+    let mut cmd = command(ff);
+    cmd.args(["-nostdin", "-v", "error", "-threads", "4", "-i"]).arg(path).args([
+        "-map",
+        "0:v:0",
+        "-frames:v",
+        "1",
+        "-vf",
+        &vf,
+        "-f",
+        "image2pipe",
+        "-c:v",
+        "ppm",
+        "-",
+    ]);
+    let out = run_for(cmd, std::time::Duration::from_secs(30))?;
+    image::load_from_memory_with_format(&out, image::ImageFormat::Pnm).ok().map(|i| i.to_rgb8())
+}
+
+/// Run a tool, returning its stdout if it succeeds within `limit` (a damaged file or a stuck
+/// network drive must not hang a thumbnail worker forever); otherwise it's killed.
+pub fn run_for(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = vec![];
+        let _ = out.read_to_end(&mut buf);
+        buf
+    });
+    let t = std::time::Instant::now();
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st.success(),
+            Ok(None) if t.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    let buf = reader.join().ok()?;
+    (ok && !buf.is_empty()).then_some(buf)
 }
 
 // ---------- playback: probing, scrub storyboards, a live preview stream ----------
@@ -88,15 +119,11 @@ pub struct VideoInfo {
 
 pub fn probe(path: &Path) -> anyhow::Result<VideoInfo> {
     let fp = ffprobe().ok_or_else(|| anyhow::anyhow!("ffprobe isn't installed (Settings › Updates & components)"))?;
-    let out = command(&fp)
-        .args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"])
-        .arg(path)
-        .stdin(Stdio::null())
-        .output()?;
-    if !out.status.success() {
-        anyhow::bail!("ffprobe couldn't read {}: {}", path.display(), String::from_utf8_lossy(&out.stderr).trim());
-    }
-    let j: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let mut cmd = command(&fp);
+    cmd.args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"]).arg(path);
+    let out =
+        run_for(cmd, std::time::Duration::from_secs(30)).ok_or_else(|| anyhow::anyhow!("ffprobe couldn't read {}", path.display()))?;
+    let j: serde_json::Value = serde_json::from_slice(&out)?;
     let streams = j["streams"].as_array().cloned().unwrap_or_default();
     let v = streams.iter().find(|s| s["codec_type"] == "video").ok_or_else(|| anyhow::anyhow!("no video stream"))?;
     let num = |s: &serde_json::Value| s.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| s.as_f64());
