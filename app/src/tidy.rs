@@ -213,7 +213,12 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
                 }
             })
         };
-        let result = siftshot::merge::execute(plan, &o, lr.as_deref(), &progress);
+        // A panic mid-merge must still free the slot and tell the UI (the undo log covers what moved).
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| siftshot::merge::execute(plan, &o, lr.as_deref(), &progress)))
+                .unwrap_or_else(|_| {
+                    Err(anyhow::anyhow!("the merge stopped unexpectedly; what moved is in the merge log (Undo puts it back)"))
+                });
         *app2.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
         drop(progress);
         let _ = ticker.join();

@@ -42,6 +42,7 @@ export const api = {
   runMerge: () => invoke<void>("run_merge"),
   undoMerge: (log: string) => invoke<[number, [string, string][]]>("undo_merge", { log }),
   takePendingOpen: () => invoke<string | null>("take_pending_open"),
+  ackOpen: (path: string) => invoke<void>("ack_open", { path }),
   cullDay: (path: string) => invoke<Cull[]>("cull_day", { path }),
   aiStatus: () => invoke<AiStatus>("ai_status"),
   developPreview: (path: string, edit: Edit, max: number) => invoke<string>("develop_preview", { path, edit, max }),
