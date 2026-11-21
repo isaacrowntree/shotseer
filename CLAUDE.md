@@ -37,10 +37,12 @@ Rust workspace, MIT. `src/` is the `siftshot` library and CLI (`src/main.rs`, bi
 ```sh
 # Windows (cross-compiled from WSL); npm/npx aren't on PATH, call node directly
 cd app/frontend && /usr/bin/node node_modules/vite/bin/vite.js build && node node_modules/svelte-check/bin/svelte-check
-cargo test                                                       # library + import e2e (synthetic cards)
+cargo test                                                       # library, import e2e, sync over localhost (tests/sync.rs)
 cargo build --release --target x86_64-pc-windows-gnu --bin siftshot     # CLI
 cargo build --release -p siftshot-app --target x86_64-pc-windows-gnu    # app (embeds app/dist)
-SIFTSHOT_E2E=1 cargo test -p siftshot-e2e --release -- --nocapture       # drives the real Windows app (see e2e/prepare.sh)
+e2e/prepare.sh && SIFTSHOT_E2E=1 cargo test -p siftshot-e2e --release -- --nocapture
+#   drives the real Windows app on a synthetic card (examples/fixture_card.rs, src/testkit.rs); `prepare.sh /mnt/h`
+#   uses a real card instead and adds the checks that need real photos (AI search finds portraits)
 ```
 
 - The app crate only builds for Windows/macOS (no webkit dev packages in WSL): check it with `cargo check -p siftshot-app --target x86_64-pc-windows-gnu`.

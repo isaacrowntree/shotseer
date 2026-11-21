@@ -6,116 +6,10 @@
 
 use siftshot::config::Settings;
 use siftshot::plan::{self, Mode, PlanOptions, Progress, Skip};
+use siftshot::testkit::*;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::Ordering;
-
-// ---------- fixture builders ----------
-
-/// Minimal little-endian TIFF: IFD0 { Make, Model, Orientation, ExifIFD } → Exif { DateTimeOriginal }.
-fn tiff_bytes(taken: &str, payload: &[u8]) -> Vec<u8> {
-    let mut b: Vec<u8> = b"II*\0".to_vec();
-    b.extend(8u32.to_le_bytes()); // IFD0 at 8
-    let make = b"SONY\0";
-    let model = b"ILCE-7M5\0";
-    // IFD0: 4 entries
-    let ifd0_len = 2 + 4 * 12 + 4;
-    let exif_off = 8 + ifd0_len;
-    let exif_len = 2 + 12 + 4;
-    let data_off = exif_off + exif_len;
-    let make_off = data_off;
-    let model_off = make_off + make.len();
-    let dt_off = model_off + model.len();
-    let entry = |b: &mut Vec<u8>, tag: u16, ty: u16, count: u32, val: u32| {
-        b.extend(tag.to_le_bytes());
-        b.extend(ty.to_le_bytes());
-        b.extend(count.to_le_bytes());
-        b.extend(val.to_le_bytes());
-    };
-    b.extend(4u16.to_le_bytes());
-    entry(&mut b, 0x010F, 2, make.len() as u32, make_off as u32);
-    entry(&mut b, 0x0110, 2, model.len() as u32, model_off as u32);
-    entry(&mut b, 0x0112, 3, 1, 1);
-    entry(&mut b, 0x8769, 4, 1, exif_off as u32);
-    b.extend(0u32.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    entry(&mut b, 0x9003, 2, 20, dt_off as u32);
-    b.extend(0u32.to_le_bytes());
-    b.extend(make);
-    b.extend(model);
-    let mut dt = taken.as_bytes().to_vec();
-    dt.push(0);
-    assert_eq!(dt.len(), 20);
-    b.extend(dt);
-    b.extend(payload);
-    b
-}
-
-/// JPEG = SOI + APP1 "Exif\0\0" + TIFF + EOI.
-fn jpeg_bytes(taken: &str, payload: &[u8]) -> Vec<u8> {
-    let tiff = tiff_bytes(taken, &[]);
-    let mut b = vec![0xFF, 0xD8, 0xFF, 0xE1];
-    b.extend(((tiff.len() + 8) as u16).to_be_bytes());
-    b.extend(b"Exif\0\0");
-    b.extend(tiff);
-    b.extend([0xFF, 0xFE]); // COM segment carrying the payload, so contents differ
-    b.extend(((payload.len() + 2) as u16).to_be_bytes());
-    b.extend(payload);
-    b.extend([0xFF, 0xD9]);
-    b
-}
-
-struct Card {
-    root: PathBuf,
-}
-
-impl Card {
-    fn new(root: &Path) -> Card {
-        fs::create_dir_all(root.join("DCIM/100MSDCF")).unwrap();
-        Card { root: root.to_path_buf() }
-    }
-    /// A RAW (+ optional JPEG twin). `taken` is "YYYY:MM:DD HH:MM:SS"; `seed` makes content unique.
-    fn shot(&self, name: &str, taken: &str, jpeg: bool, seed: &str) -> &Self {
-        let d = self.root.join("DCIM/100MSDCF");
-        fs::write(d.join(format!("{name}.ARW")), tiff_bytes(taken, format!("raw-{seed}").repeat(50).as_bytes())).unwrap();
-        if jpeg {
-            fs::write(d.join(format!("{name}.JPG")), jpeg_bytes(taken, format!("jpg-{seed}").as_bytes())).unwrap();
-        }
-        self
-    }
-    fn lone_jpeg(&self, name: &str, taken: &str, seed: &str) -> &Self {
-        fs::write(self.root.join(format!("DCIM/100MSDCF/{name}.JPG")), jpeg_bytes(taken, seed.as_bytes())).unwrap();
-        self
-    }
-    /// A Sony clip: CLIP/<name>.MP4 + <name>M01.XML (+ THMBNL/<name>T01.JPG). `created` is ISO-8601 with offset.
-    fn clip(&self, name: &str, created: &str, seed: &str) -> &Self {
-        let clip = self.root.join("M4ROOT/CLIP");
-        let th = self.root.join("M4ROOT/THMBNL");
-        fs::create_dir_all(&clip).unwrap();
-        fs::create_dir_all(&th).unwrap();
-        fs::write(clip.join(format!("{name}.MP4")), format!("mp4-{seed}").repeat(100)).unwrap();
-        fs::write(
-            clip.join(format!("{name}M01.XML")),
-            format!(
-                "<?xml version=\"1.0\"?>\n<NonRealTimeMeta>\n\t<Duration value=\"48\"/>\n\t<CreationDate value=\"{created}\"/>\n</NonRealTimeMeta>\n"
-            ),
-        )
-        .unwrap();
-        fs::write(th.join(format!("{name}T01.JPG")), jpeg_bytes("2026:10:30 10:00:00", b"thumb")).unwrap();
-        self
-    }
-    /// Every byte on the card, for "the card was not modified" checks.
-    fn snapshot(&self) -> Vec<(PathBuf, Vec<u8>)> {
-        let mut v: Vec<_> = walkdir::WalkDir::new(&self.root)
-            .into_iter()
-            .flatten()
-            .filter(|e| e.file_type().is_file())
-            .map(|e| (e.path().to_path_buf(), fs::read(e.path()).unwrap()))
-            .collect();
-        v.sort();
-        v
-    }
-}
 
 fn settings(photos: &Path, videos: Option<&Path>) -> Settings {
     let mut s = Settings::default();
@@ -488,4 +382,15 @@ fn several_cards_travel_as_one_source() {
     let joined = std::path::PathBuf::from("H:\\|M:\\");
     assert_eq!(browse::roots_of(&joined), [std::path::PathBuf::from("H:\\"), std::path::PathBuf::from("M:\\")]);
     assert!(browse::card_info(&joined).label.starts_with("2 cards: "));
+}
+
+#[test]
+fn testkit_photos_decode_like_camera_files() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.photo("DSC00001", "2026:11:08 12:00:00", 7, (1200, 800), 1);
+    let raw = card.root.join("DCIM/100MSDCF/DSC00001.ARW");
+    let img = siftshot::preview::decode(&raw, 600).expect("the RAW's embedded preview decodes");
+    assert_eq!(img.dimensions(), (600, 400));
+    assert_eq!(siftshot::media::read_meta(&raw).unwrap().model.as_deref(), Some("ILCE-7M5"));
 }

@@ -211,7 +211,17 @@ async fn first_run_import_and_browse() {
     println!("import button: {label}");
     let meta = js(&c, "return document.querySelector('#main .toolbar .meta')?.textContent").await;
     assert_eq!(meta, json!("19 shots · 19 new"), "16 RAW+JPEG pairs + 3 clips");
-    assert_eq!(label, json!("Import 38 files · 812 MB"));
+    // Everything on the card is new: every photo, plus each clip and its XML (not the THMBNL thumbnails).
+    let card_root = local(&format!(r"{wd}\card"));
+    let to_import: Vec<PathBuf> = walk_files(&card_root)
+        .into_iter()
+        .filter(|p| !p.components().any(|c| c.as_os_str() == "THMBNL"))
+        .filter(|p| p.extension().is_some_and(|e| ["arw", "jpg", "mp4", "xml"].contains(&e.to_string_lossy().to_lowercase().as_str())))
+        .collect();
+    let bytes: u64 = to_import.iter().map(|p| std::fs::metadata(p).unwrap().len()).sum();
+    let size =
+        if bytes >= 1_000_000_000 { format!("{:.1} GB", bytes as f64 / 1e9) } else { format!("{} MB", (bytes as f64 / 1e6).round()) };
+    assert_eq!(label, json!(format!("Import {} files · {size}", to_import.len())));
 
     // Untick one photo (a RAW+JPEG pair): totals drop by two files.
     click(&c, "section.day:nth-of-type(2) .tile .pick").await;
@@ -372,7 +382,8 @@ async fn first_run_import_and_browse() {
 
     // 100% zoom on the in-camera preview, then Esc back to fit.
     click(&c, "#viewer-img").await;
-    wait_js(&c, "document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 3000)
+    // Full resolution: larger than the 2560 px picture the viewer fits to the screen.
+    wait_js(&c, "document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 2560)
         .await;
     shot(&c, &shots, "07b-viewer-100").await;
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
@@ -412,8 +423,9 @@ async fn first_run_import_and_browse() {
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'g'})); return 1").await;
     wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
 
-    // Local AI: search the (auto-indexed) library by tag.
-    if js(&c, "return !document.querySelector('#search').disabled").await == json!(true) {
+    // Local AI: search the (auto-indexed) library by tag. Needs real photos (e2e/prepare.sh <card>).
+    let real_card = local(&format!(r"{wd}\real-card")).exists();
+    if real_card && js(&c, "return !document.querySelector('#search').disabled").await == json!(true) {
         wait_js(&c, "!document.querySelector('.sidebar .ai')", 60, |v| v == &json!(true)).await; // indexing finished
         js(&c, "const i = document.querySelector('#search'); i.value = 'portrait'; i.dispatchEvent(new Event('input')); i.form.requestSubmit(); return 1").await;
         let n = wait_js(&c, "document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| {

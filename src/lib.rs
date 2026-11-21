@@ -31,6 +31,7 @@ pub mod picks;
 pub mod plan;
 pub mod preview;
 pub mod sync;
+pub mod testkit;
 pub mod video;
 
 pub use config::Settings;
