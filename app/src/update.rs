@@ -83,13 +83,15 @@ pub fn spawn_checker(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(60));
         loop {
             if due() {
-                stamp();
                 let (a, _) = check_app();
-                let comps: Vec<String> = siftshot::components::check()
-                    .into_iter()
-                    .filter(|s| matches!(s.action, "install" | "update"))
-                    .map(|s| s.title.to_string())
-                    .collect();
+                let rows = siftshot::components::check();
+                // Stamp only a check that reached everything; offline, try again next hour.
+                let offline = a.error.is_some() || rows.iter().any(|s| s.note.as_deref().is_some_and(|n| n.starts_with("Couldn't check")));
+                if !offline {
+                    stamp();
+                }
+                let comps: Vec<String> =
+                    rows.into_iter().filter(|s| matches!(s.action, "install" | "update")).map(|s| s.title.to_string()).collect();
                 if a.available.is_some() || !comps.is_empty() {
                     let _ = app.emit("updates-available", Available { app: a.available, components: comps });
                 }

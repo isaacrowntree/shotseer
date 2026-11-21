@@ -36,9 +36,14 @@ pub struct TagScore {
 
 impl Tagger {
     pub fn load() -> Result<Tagger> {
+        // Built in (they're small and tied to this build's model); a newer pair in the models
+        // folder wins, for experimenting.
         let d = models_dir();
-        let f: TagFile = serde_json::from_slice(&std::fs::read(d.join("tags.json"))?)?;
-        let raw = std::fs::read(d.join("tags.f32"))?;
+        let (json, raw) = match (std::fs::read(d.join("tags.json")), std::fs::read(d.join("tags.f32"))) {
+            (Ok(j), Ok(r)) => (j, r),
+            _ => (include_bytes!("../../models/tags.json").to_vec(), include_bytes!("../../models/tags.f32").to_vec()),
+        };
+        let f: TagFile = serde_json::from_slice(&json)?;
         if raw.len() != f.tags.len() * f.dim * 4 || f.dim != DIM {
             bail!("tags.f32 does not match tags.json");
         }
