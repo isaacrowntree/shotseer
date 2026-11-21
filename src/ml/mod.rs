@@ -24,6 +24,9 @@ pub use tags::*;
 pub use taste::*;
 
 pub const DIM: usize = 768;
+/// What the stored vectors are: bump when the model or preprocessing changes, and every
+/// library re-embeds (ADR 0001). All current routes (ONNX fp32/fp16, MLX) give the same vectors.
+pub const EMBED_VERSION: &str = MODEL_FILE; // the tag rows already carry
 pub const SIZE: u32 = 512;
 /// The model's identity (recorded with each embedding). Several builds of it may be installed:
 pub const MODEL_FILE: &str = "siglip2-base-512-vision.onnx";

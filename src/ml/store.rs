@@ -9,6 +9,15 @@ pub struct Store {
     root: PathBuf,
 }
 
+/// A stored vector, only if it's whole and sane (a damaged row is re-embedded, never used).
+fn decode(blob: &[u8]) -> Option<Vec<f32>> {
+    if blob.len() != DIM * 4 {
+        return None;
+    }
+    let v: Vec<f32> = blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    v.iter().all(|x| x.is_finite()).then_some(v)
+}
+
 fn file_stamp(p: &Path) -> (i64, i64) {
     let md = std::fs::metadata(p).ok();
     let size = md.as_ref().map(|m| m.len() as i64).unwrap_or(0);
@@ -48,37 +57,55 @@ impl Store {
         let blob: Vec<u8> = self
             .conn
             .query_row(
-                "SELECT vec FROM embeddings WHERE rel = ?1 AND size = ?2 AND mtime = ?3",
-                rusqlite::params![self.rel(p), size, mt],
+                "SELECT vec FROM embeddings WHERE rel = ?1 AND size = ?2 AND mtime = ?3 AND model = ?4",
+                rusqlite::params![self.rel(p), size, mt, EMBED_VERSION],
                 |r| r.get(0),
             )
             .ok()?;
-        Some(blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+        decode(&blob)
     }
 
     pub fn put(&self, p: &Path, v: &[f32]) -> Result<()> {
+        if v.len() != DIM || !v.iter().all(|x| x.is_finite()) {
+            return Ok(()); // a failed inference: leave it to be retried
+        }
         let (size, mt) = file_stamp(p);
         let blob: Vec<u8> = v.iter().flat_map(|f| f.to_le_bytes()).collect();
         self.conn.execute(
             "INSERT OR REPLACE INTO embeddings (rel, size, mtime, model, vec) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![self.rel(p), size, mt, MODEL_FILE, blob],
+            rusqlite::params![self.rel(p), size, mt, EMBED_VERSION, blob],
         )?;
         Ok(())
     }
 
     /// Every cached embedding: (relpath, vector).
     pub fn all(&self) -> Vec<(String, Vec<f32>)> {
-        let mut st = match self.conn.prepare("SELECT rel, vec FROM embeddings") {
+        let mut st = match self.conn.prepare("SELECT rel, vec FROM embeddings WHERE model = ?1") {
             Ok(s) => s,
             Err(_) => return vec![],
         };
-        st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
-            .map(|rows| {
-                rows.flatten()
-                    .map(|(rel, b)| (rel, b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()))
-                    .collect()
-            })
+        st.query_map([EMBED_VERSION], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
+            .map(|rows| rows.flatten().filter_map(|(rel, b)| Some((rel, decode(&b)?))).collect())
             .unwrap_or_default()
+    }
+
+    /// Forget embeddings of files no longer in the library (deleted, freed after a sync). Only
+    /// while the library is actually there, so an unplugged drive never empties the index.
+    pub fn prune(&self) -> Result<usize> {
+        if !self.root.join(crate::library::STATE_DIR).is_dir() {
+            return Ok(0);
+        }
+        let rels: Vec<String> = {
+            let mut st = self.conn.prepare("SELECT rel FROM embeddings")?;
+            st.query_map([], |r| r.get(0))?.flatten().collect()
+        };
+        let gone: Vec<&String> = rels.iter().filter(|r| !self.root.join(r.as_str()).exists()).collect();
+        self.conn.execute_batch("BEGIN")?;
+        for r in &gone {
+            self.conn.execute("DELETE FROM embeddings WHERE rel = ?1", [r])?;
+        }
+        self.conn.execute_batch("COMMIT")?;
+        Ok(gone.len())
     }
 
     /// A folder was renamed: keep its embeddings (paths are stored relative to the library).

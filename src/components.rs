@@ -46,8 +46,25 @@ pub struct Installed {
     pub files: Vec<String>,
 }
 
+/// What's installed for `id`, only if every file it lists is still there (a half-deleted or
+/// antivirus-quarantined install counts as missing, so it's reinstalled rather than half-used).
 pub fn installed(id: &str) -> Option<Installed> {
-    serde_json::from_slice(&std::fs::read(dir(id).join("component.json")).ok()?).ok()
+    recover(id);
+    let i: Installed = serde_json::from_slice(&std::fs::read(dir(id).join("component.json")).ok()?).ok()?;
+    i.files.iter().all(|f| dir(id).join(f).is_file()).then_some(i)
+}
+
+/// Finish or undo an install that was interrupted mid-swap: a parked `.old` with no current
+/// version is put back; leftover staging folders are removed.
+fn recover(id: &str) {
+    let (target, old, stage) = (dir(id), root().join(format!("{id}.old")), root().join(format!("{id}.new")));
+    if !target.join("component.json").is_file() && old.join("component.json").is_file() {
+        let _ = std::fs::remove_dir_all(&target);
+        let _ = std::fs::rename(&old, &target);
+    } else if target.join("component.json").is_file() {
+        let _ = std::fs::remove_dir_all(&old); // was in use when last replaced
+    }
+    let _ = std::fs::remove_dir_all(stage);
 }
 
 /// One row of the components list.
@@ -71,11 +88,11 @@ pub struct Status {
 #[derive(Debug, Clone)]
 enum Plan {
     /// Download a zip and keep the files whose names match.
-    Zip { url: String, keep: Vec<&'static str> },
+    Zip { url: String, keep: Vec<&'static str>, sha256: Option<String> },
     /// Download wheels (zips) and keep every shared library in them, flattened.
-    Wheels(Vec<(String, String)>),
-    /// Download single files: (url, saved name).
-    Files(Vec<(String, String)>),
+    Wheels(Vec<(String, String, Option<String>)>),
+    /// Download single files: (url, saved name, sha256).
+    Files(Vec<(String, String, Option<String>)>),
     /// Take only the tensors whose names start with `prefix` out of a remote safetensors file
     /// (one HTTP range request, as they're stored together) and save them as `file`.
     TensorSlice { url: String, prefix: String, file: String },
@@ -155,6 +172,7 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(None)
         .timeout_connect(Some(std::time::Duration::from_secs(20)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
         .user_agent(UA)
         .build()
         .into()
@@ -166,8 +184,11 @@ fn get_json(url: &str) -> Result<Value> {
     Ok(serde_json::from_str(&s)?)
 }
 
-/// Download to `dest` (via a .part file), reporting bytes as they arrive.
-fn download(url: &str, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()> {
+/// Download to `dest` (via a .part file), reporting bytes as they arrive; with `sha256`, the
+/// content must match it (else nothing is kept).
+fn download(url: &str, dest: &Path, sha256: Option<&str>, progress: &mut dyn FnMut(u64)) -> Result<()> {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
     let tmp = dest.with_extension("part");
     let mut r = agent().get(url).call().with_context(|| format!("GET {url}"))?;
     let mut body = r.body_mut().with_config().limit(u64::MAX).reader();
@@ -179,10 +200,18 @@ fn download(url: &str, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()>
             break;
         }
         f.write_all(&buf[..n])?;
+        h.update(&buf[..n]);
         progress(n as u64);
     }
     f.flush()?;
     drop(f);
+    if let Some(want) = sha256.filter(|w| !w.is_empty()) {
+        let got = h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        if !got.eq_ignore_ascii_case(want) {
+            let _ = std::fs::remove_file(&tmp);
+            bail!("{url} didn't match its published checksum (damaged or tampered download)");
+        }
+    }
     std::fs::rename(&tmp, dest)?;
     Ok(())
 }
@@ -205,6 +234,7 @@ struct Wheel {
     version: String,
     url: String,
     size: u64,
+    sha256: Option<String>,
 }
 
 fn vparse(v: &str) -> Vec<u64> {
@@ -264,6 +294,7 @@ fn pypi_latest(name: &str, spec: &str) -> Result<(Wheel, Value)> {
                     version: v.clone(),
                     url: f["url"].as_str().unwrap_or("").into(),
                     size: f["size"].as_u64().unwrap_or(0),
+                    sha256: f["digests"]["sha256"].as_str().map(str::to_string),
                 },
                 meta,
             ));
@@ -316,9 +347,9 @@ fn resolve_runtime(nvidia: bool) -> Result<Vec<Wheel>> {
 }
 
 /// Newest BtbN LGPL ffmpeg release build for Windows: (version "8.1", build date, url, size).
-fn ffmpeg_latest() -> Result<(String, String, String, u64)> {
+fn ffmpeg_latest() -> Result<(String, String, String, u64, Option<String>)> {
     let j = get_json("https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest")?;
-    let mut best: Option<(Vec<u64>, String, String, String, u64)> = None;
+    let mut best: Option<(Vec<u64>, String, String, String, u64, Option<String>)> = None;
     for a in j["assets"].as_array().into_iter().flatten() {
         let n = a["name"].as_str().unwrap_or("");
         // ffmpeg-n8.1-latest-win64-lgpl-8.1.zip
@@ -330,11 +361,12 @@ fn ffmpeg_latest() -> Result<(String, String, String, u64)> {
         let key = vparse(&ver);
         if best.as_ref().is_none_or(|b| key > b.0) {
             let date = a["updated_at"].as_str().unwrap_or("").get(..10).unwrap_or("").to_string();
-            best = Some((key, ver, date, a["browser_download_url"].as_str().unwrap_or("").into(), a["size"].as_u64().unwrap_or(0)));
+            let sha = a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_string);
+            best = Some((key, ver, date, a["browser_download_url"].as_str().unwrap_or("").into(), a["size"].as_u64().unwrap_or(0), sha));
         }
     }
     let b = best.ok_or_else(|| anyhow!("no ffmpeg build found"))?;
-    Ok((b.1, b.2, b.3, b.4))
+    Ok((b.1, b.2, b.3, b.4, b.5))
 }
 
 // ---------- check ----------
@@ -358,8 +390,10 @@ pub fn check() -> Vec<Status> {
     };
     if cfg!(windows) {
         match ffmpeg_latest() {
-            Ok((ver, date, url, size)) => {
-                let latest = format!("{ver} ({date})");
+            Ok((ver, date, url, size, sha256)) => {
+                // BtbN rebuilds each release branch nightly: the version is what counts, not the build date.
+                let latest = ver.clone();
+                let _ = date;
                 let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
                 let want = vparse(&ver);
                 s.latest = Some(latest.clone());
@@ -374,7 +408,7 @@ pub fn check() -> Vec<Status> {
                         Some(i) if *i != latest => "update",
                         _ => "ok",
                     };
-                    s.plan = Some(Plan::Zip { url, keep: vec!["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"] });
+                    s.plan = Some(Plan::Zip { url, keep: vec!["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"], sha256 });
                 }
             }
             Err(e) => {
@@ -401,7 +435,7 @@ pub fn check() -> Vec<Status> {
                         Some(i) if *i != ver => "update",
                         _ => "ok",
                     };
-                    s.plan = Some(Plan::Zip { url, keep: vec!["ffmpeg", "ffprobe"] });
+                    s.plan = Some(Plan::Zip { url, keep: vec!["ffmpeg", "ffprobe"], sha256: None });
                 }
             }
             Err(e) => {
@@ -469,7 +503,7 @@ pub fn check() -> Vec<Status> {
                 _ => "ok",
             };
             s.latest = Some(latest);
-            s.plan = Some(Plan::Wheels(wheels.into_iter().map(|w| (w.url, format!("{}-{}", w.name, w.version))).collect()));
+            s.plan = Some(Plan::Wheels(wheels.into_iter().map(|w| (w.url, format!("{}-{}", w.name, w.version), w.sha256)).collect()));
         }
         Err(e) => {
             s.action = if s.installed.is_some() { "ok" } else { "error" };
@@ -497,7 +531,8 @@ pub fn check() -> Vec<Status> {
             let entry = j.as_array().into_iter().flatten().find(|f| f["path"].as_str() == Some(&format!("onnx/{file}")));
             match entry {
                 Some(f) => {
-                    let oid = f["lfs"]["oid"].as_str().or(f["oid"].as_str()).unwrap_or("").get(..12).unwrap_or("").to_string();
+                    let full = f["lfs"]["oid"].as_str().map(str::to_string); // LFS oid = the file's sha256
+                    let oid = full.as_deref().or(f["oid"].as_str()).unwrap_or("").get(..12).unwrap_or("").to_string();
                     let latest = format!("{file} @ {oid}");
                     s.size = f["size"].as_u64().unwrap_or(0);
                     s.action = match &s.installed {
@@ -506,8 +541,11 @@ pub fn check() -> Vec<Status> {
                         _ => "ok",
                     };
                     s.latest = Some(latest);
-                    s.plan =
-                        Some(Plan::Files(vec![(format!("https://huggingface.co/{HF_REPO}/resolve/main/onnx/{file}"), file.to_string())]));
+                    s.plan = Some(Plan::Files(vec![(
+                        format!("https://huggingface.co/{HF_REPO}/resolve/main/onnx/{file}"),
+                        file.to_string(),
+                        full,
+                    )]));
                 }
                 None => {
                     s.action = if s.installed.is_some() { "ok" } else { "error" };
@@ -517,7 +555,7 @@ pub fn check() -> Vec<Status> {
         }
         Err(e) => {
             s.action = if s.installed.is_some() { "ok" } else { "error" };
-            s.note = Some(format!("Couldn't reach Hugging Face: {e:#}"));
+            s.note = Some(format!("Couldn't check Hugging Face: {e:#}"));
         }
     }
     out.push(s);
@@ -535,13 +573,16 @@ fn ffmpeg_latest_mac() -> Result<(String, String)> {
         if digits.len() < 2 || !part[digits.len()..].starts_with("arm.zip") {
             continue;
         }
-        let ver: Vec<u64> = digits.chars().map(|c| c.to_digit(10).unwrap_or(0) as u64).collect();
+        // One digit per part, except a two-digit major from 10 on ("1001" → 10.0.1).
+        let d: Vec<u64> = digits.chars().map(|c| c.to_digit(10).unwrap_or(0) as u64).collect();
+        let ver: Vec<u64> = if d[0] == 1 && d.len() >= 3 { [vec![10 + d[1]], d[2..].to_vec()].concat() } else { d };
         if best.as_ref().is_none_or(|b| ver > b.0) {
             best = Some((ver, digits));
         }
     }
     let (ver, digits) = best.ok_or_else(|| anyhow!("no Apple Silicon ffmpeg build listed"))?;
     let v = ver.iter().map(u64::to_string).collect::<Vec<_>>().join(".");
+    debug_assert!(!v.is_empty());
     Ok((v, format!("https://www.osxexperts.net/ffmpeg{digits}arm.zip")))
 }
 
@@ -587,7 +628,7 @@ fn mac_model() -> Status {
         }
         Err(e) => {
             s.action = if s.installed.is_some() { "ok" } else { "error" };
-            s.note = Some(format!("Couldn't reach Hugging Face: {e:#}"));
+            s.note = Some(format!("Couldn't check Hugging Face: {e:#}"));
         }
     }
     s
@@ -611,6 +652,12 @@ pub fn install(rows: &[Status], progress: Progress) -> Result<Vec<String>> {
 
 fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
     let id = s.id;
+    // One installer at a time across processes (the app and the CLI share this folder).
+    std::fs::create_dir_all(root())?;
+    let lock = std::fs::File::create(root().join(format!("{id}.lock")))?;
+    if lock.try_lock().is_err() {
+        bail!("{} is already being installed by another siftshot", s.title);
+    }
     let latest = s.latest.clone().unwrap_or_default();
     // Build in a fresh folder, then swap it in, so a failed download never breaks a working install.
     let target = dir(id);
@@ -623,9 +670,9 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
 
     let detail = match plan {
         Plan::Files(list) => {
-            for (url, name) in list {
+            for (url, name, sha) in list {
                 progress(id, got, total, &format!("Downloading {name}"));
-                download(url, &stage.join(name), &mut |n| {
+                download(url, &stage.join(name), sha.as_deref(), &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
@@ -642,10 +689,10 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
             files.push(file.clone());
             url.clone()
         }
-        Plan::Zip { url, keep } => {
+        Plan::Zip { url, keep, sha256 } => {
             let zip = root().join(format!("{id}.zip"));
             progress(id, 0, total, "Downloading");
-            download(url, &zip, &mut |n| {
+            download(url, &zip, sha256.as_deref(), &mut |n| {
                 got += n;
                 progress(id, got, total, "");
             })?;
@@ -656,10 +703,10 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
         }
         Plan::Wheels(list) => {
             let mut names = Vec::new();
-            for (url, label) in list {
+            for (url, label, sha) in list {
                 let whl = root().join(format!("{label}.whl"));
                 progress(id, got, total, &format!("Downloading {label}"));
-                download(url, &whl, &mut |n| {
+                download(url, &whl, sha.as_deref(), &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
@@ -679,7 +726,13 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
     if target.exists() {
         std::fs::rename(&target, &old).context("the old version is in use — close siftshot's AI work and try again")?;
     }
-    std::fs::rename(&stage, &target)?;
+    if let Err(e) = std::fs::rename(&stage, &target) {
+        // Put the working version back rather than leave nothing.
+        if old.exists() {
+            let _ = std::fs::rename(&old, &target);
+        }
+        return Err(e.into());
+    }
     let _ = std::fs::remove_dir_all(&old);
     progress(id, total, total, "Installed");
     Ok(())

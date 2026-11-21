@@ -17,6 +17,7 @@ default-members = ["."]
 version = "0.1.4"
 
 [dependencies]
+sha2 = "0.10"
 anyhow = "1.0.104"
 blake3 = "1.8.7"
 chrono = { version = "0.4.45", features = ["serde"] }

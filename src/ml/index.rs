@@ -42,20 +42,21 @@ pub fn library_shots(library: &Path) -> Vec<PathBuf> {
 /// Embed whatever isn't cached yet. `progress(done, total)` is called per batch.
 pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl FnMut(usize, usize)) -> Result<(usize, Backend)> {
     // One indexer per library at a time (the app and the CLI may both try).
-    let lock = library.join(crate::library::STATE_DIR).join("index.lock");
-    let _guard = match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock) {
-        Ok(_) => LockGuard(lock),
-        Err(_) if lock.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default().as_secs() > 6 * 3600) => {
-            let _ = std::fs::remove_file(&lock); // stale lock from a crash
-            std::fs::File::create(&lock)?;
-            LockGuard(lock)
-        }
-        Err(_) => bail!("another siftshot is already indexing this library"),
-    };
+    // An OS lock: released by the OS if this process dies, so a crash never blocks indexing.
+    std::fs::create_dir_all(library.join(crate::library::STATE_DIR))?;
+    let lock = std::fs::File::create(library.join(crate::library::STATE_DIR).join("index.lock"))?;
+    if lock.try_lock().is_err() {
+        bail!("another siftshot is already indexing this library");
+    }
     let store = Store::open(library)?;
+    let _ = store.prune();
     let mut todo: Vec<PathBuf> = library_shots(library).into_iter().filter(|p| store.get(p).is_none()).collect();
     if let Some(l) = limit {
         todo.truncate(l);
+    }
+    if todo.is_empty() {
+        // Nothing to do: don't load (or require) the model at all.
+        return Ok((0, Backend { name: "none needed".into() }));
     }
     let mut emb = Embedder::load()?;
     let backend = emb.backend.clone();
@@ -162,11 +163,4 @@ pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) 
     let full = Taste::train(&x, &y);
     full.save(library)?;
     Ok((full, if tot > 0.0 { hit / tot } else { 0.0 }, if tot > 0.0 { base / tot } else { 0.0 }))
-}
-
-struct LockGuard(PathBuf);
-impl Drop for LockGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
 }
