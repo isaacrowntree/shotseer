@@ -9,7 +9,11 @@ pub(crate) fn photo_library() -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub(crate) fn ai_status() -> AiStatus {
+pub(crate) async fn ai_status() -> Res<AiStatus> {
+    tauri::async_runtime::spawn_blocking(ai_status_now).await.map_err(err)
+}
+
+fn ai_status_now() -> AiStatus {
     let lib = photo_library();
     AiStatus {
         available: siftshot::ml::available(),
@@ -25,7 +29,11 @@ pub(crate) fn tagger() -> Option<&'static siftshot::ml::Tagger> {
 }
 
 #[tauri::command]
-pub(crate) fn shot_tags(path: String) -> Vec<siftshot::ml::TagScore> {
+pub(crate) async fn shot_tags(path: String) -> Vec<siftshot::ml::TagScore> {
+    tauri::async_runtime::spawn_blocking(move || shot_tags_now(path)).await.unwrap_or_default()
+}
+
+fn shot_tags_now(path: String) -> Vec<siftshot::ml::TagScore> {
     let p = PathBuf::from(&path);
     let Some(root) = siftshot::library::root_of(&p) else { return vec![] };
     let (Ok(store), Some(t)) = (siftshot::ml::Store::open(&root), tagger()) else { return vec![] };

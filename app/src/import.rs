@@ -46,11 +46,18 @@ pub(crate) fn start_import(
     day_names: HashMap<String, String>,
     video_names: Option<HashMap<String, String>>,
 ) -> Res<()> {
-    if state.progress.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
-        return Err("An import is already running.".into());
+    // Claim the one import/merge slot atomically (two clicks, or an import racing a merge).
+    let progress = Arc::new(Progress::default());
+    {
+        let mut slot = state.progress.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.is_some() {
+            return Err("An import or merge is already running.".into());
+        }
+        *slot = Some(progress.clone());
     }
-    if remember {
-        settings.save().map_err(err)?;
+    if remember && let Err(e) = settings.save() {
+        *state.progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        return Err(err(e));
     }
     let root = PathBuf::from(root);
     let items = scan_roots(&state, &root, false);
@@ -61,8 +68,6 @@ pub(crate) fn start_import(
     opts.day_names = day_names;
     opts.video_names = video_names.unwrap_or_default();
     let eject_after = settings.eject;
-    let progress = Arc::new(Progress::default());
-    *state.progress.lock().unwrap_or_else(|p| p.into_inner()) = Some(progress.clone());
     let app2 = app.clone();
     std::thread::spawn(move || {
         let result = plan::build_from_items(&first, items, &opts);
@@ -110,8 +115,7 @@ pub(crate) fn start_import(
             })
         };
         let out = plan::execute(plan, &progress);
-        *app2.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        drop(progress);
+        drop(progress); // the ticker stops; the slot itself stays claimed
         let _ = ticker.join();
         if out.copied > 0 {
             spawn_indexer(app2.clone());
@@ -121,10 +125,14 @@ pub(crate) fn start_import(
         // Every card in the batch (several cards in one reader eject together anyway).
         // Try every card, even after one fails (each needs its own attempt).
         let ejected = try_eject && roots_of(&root).iter().map(|r| eject(r)).collect::<Vec<bool>>().into_iter().all(|ok| ok);
+        // The slot stays claimed until the eject is over, so nothing starts on a card being ejected.
+        *app2.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
         let eject_note = (try_eject && !ejected).then(|| {
-            "Windows wouldn't eject a card because another program still has it open. \
-             Everything copied and verified, and siftshot only reads cards, so it's safe to pull out."
-                .to_string()
+            format!(
+                "{} wouldn't eject a card because another program still has it open. \
+                 Everything copied and verified, and Siftshot only reads cards, so it's safe to pull out.",
+                if cfg!(target_os = "macos") { "macOS" } else { "Windows" }
+            )
         });
         let _ = app2.emit(
             "import-done",

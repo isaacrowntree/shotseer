@@ -16,9 +16,19 @@ fn install_cli() -> Result<(), String> {
     if !cli.is_file() {
         return Err("siftshot-cli isn't in this copy of Siftshot".into());
     }
-    let sh = format!("mkdir -p /usr/local/bin && ln -sf '{}' /usr/local/bin/siftshot", cli.display().to_string().replace('\'', ""));
-    let script = format!("do shell script \"{}\" with administrator privileges", sh.replace('"', "\\\""));
-    let out = std::process::Command::new("osascript").arg("-e").arg(script).output().map_err(|e| e.to_string())?;
+    // The path goes in as an argument and is shell-quoted by AppleScript itself, never spliced in.
+    let out = std::process::Command::new("osascript")
+        .args([
+            "-e",
+            "on run argv",
+            "-e",
+            "do shell script \"mkdir -p /usr/local/bin && ln -sf \" & quoted form of (item 1 of argv) & \" /usr/local/bin/siftshot\" with administrator privileges",
+            "-e",
+            "end run",
+        ])
+        .arg(&cli)
+        .output()
+        .map_err(|e| e.to_string())?;
     if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
@@ -74,11 +84,15 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
     app.on_menu_event(|app, e| {
         let id = e.id().as_ref();
         if id == "install-cli" {
-            let msg = match install_cli() {
-                Ok(()) => "Installed: type `siftshot` in Terminal.".to_string(),
-                Err(e) => format!("Couldn't install the command line tool: {e}"),
-            };
-            let _ = app.emit("toast", msg);
+            // The password prompt can sit there for minutes: not on the main thread.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let msg = match install_cli() {
+                    Ok(()) => "Installed: type `siftshot` in Terminal.".to_string(),
+                    Err(e) => format!("Couldn't install the command line tool: {e}"),
+                };
+                let _ = app.emit("toast", msg);
+            });
             return;
         }
         const UI: &[&str] =

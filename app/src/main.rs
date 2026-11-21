@@ -141,8 +141,11 @@ fn main() {
             }
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
+            // Only a real install registers itself with the OS (a dev build or a test run must never
+            // repoint the user's links, menus or login item at itself).
+            let real = update::installed() && std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none();
             // Keep "Start with Windows" pointing at this install (the installer's path, kept across updates).
-            {
+            if real {
                 use tauri_plugin_autostart::ManagerExt;
                 let al = app.autolaunch();
                 if al.is_enabled().unwrap_or(false) {
@@ -201,17 +204,22 @@ fn main() {
             }
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
-                #[cfg(windows)]
-                let _ = app.deep_link().register_all();
+                if real {
+                    let _ = app.deep_link().register_all();
+                }
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |e| {
-                    if let Some(p) = e.urls().iter().find_map(|u| resolve_open(u.as_str())) {
-                        request_open(&handle, p);
-                    }
+                    // Checking the path touches the disk: off the main thread.
+                    let (handle, urls) = (handle.clone(), e.urls().iter().map(|u| u.to_string()).collect::<Vec<_>>());
+                    std::thread::spawn(move || {
+                        if let Some(p) = urls.iter().find_map(|u| resolve_open(u)) {
+                            request_open(&handle, p);
+                        }
+                    });
                 });
             }
             #[cfg(windows)]
-            if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() {
+            if real {
                 register_explorer_menu();
             }
             Ok(())

@@ -185,7 +185,14 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
         return Err("Lightroom is open. Quit Lightroom, then merge.".into());
     }
     let progress = Arc::new(Progress::default());
-    *state.progress.lock().unwrap_or_else(|p| p.into_inner()) = Some(progress.clone());
+    {
+        let mut slot = state.progress.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.is_some() {
+            *state.merge_plan.lock().unwrap_or_else(|p| p.into_inner()) = Some((plan, o, lr));
+            return Err("An import is running. Merge when it's finished.".into());
+        }
+        *slot = Some(progress.clone());
+    }
     let app2 = app.clone();
     std::thread::spawn(move || {
         let ticker = {

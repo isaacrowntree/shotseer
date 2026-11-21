@@ -32,9 +32,12 @@ pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit,
 }
 
 #[tauri::command]
-pub(crate) fn get_edit(path: String) -> siftshot::develop::Edit {
-    siftshot::develop::edit_for(Path::new(&path))
+pub(crate) async fn get_edit(path: String) -> siftshot::develop::Edit {
+    tauri::async_runtime::spawn_blocking(move || siftshot::develop::edit_for(Path::new(&path))).await.unwrap_or_default()
 }
+
+// set_flag and save_edit stay synchronous on purpose: they're small writes whose order matters
+// (two quick edits must land in the order made).
 
 #[tauri::command]
 pub(crate) fn save_edit(path: String, edit: siftshot::develop::Edit) -> Res<()> {
