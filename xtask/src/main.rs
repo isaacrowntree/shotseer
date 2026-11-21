@@ -259,6 +259,10 @@ fn package_mac(v: &str) -> Result<()> {
     unsafe { std::env::set_var("MACOSX_DEPLOYMENT_TARGET", "14.0") };
     ui()?;
     run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]))?;
+    // macOS disks ignore case: target/release/siftshot (CLI) and Siftshot (app) are one file, so
+    // the app build would overwrite the CLI. Set the CLI aside first.
+    let cli = root().join("target/siftshot-cli");
+    std::fs::copy(root().join("target/release/siftshot"), &cli)?;
     run(cargo().current_dir(root().join("app")).args([
         "tauri",
         "build",
@@ -268,7 +272,12 @@ fn package_mac(v: &str) -> Result<()> {
         r#"{"build":{"beforeBuildCommand":""},"bundle":{"active":true}}"#,
     ]))?;
     let app = root().join("target/release/bundle/macos/Siftshot.app");
-    std::fs::copy(root().join("target/release/siftshot"), app.join("Contents/MacOS/siftshot-cli"))?;
+    std::fs::copy(&cli, app.join("Contents/MacOS/siftshot-cli"))?;
+    // Guard: it must really be the CLI (not a second copy of the app).
+    let out = Command::new(app.join("Contents/MacOS/siftshot-cli")).arg("--version").output()?;
+    if !out.status.success() || !String::from_utf8_lossy(&out.stdout).to_lowercase().contains("siftshot") {
+        bail!("Contents/MacOS/siftshot-cli isn't the CLI");
+    }
     // MLX's GPU kernels: MLX looks beside the executable first. Without this the AI only works on
     // the build Mac (whose build folder path is baked in).
     // It lives in Resources (sealed by the bundle's resource seal) with a link beside the executable:
