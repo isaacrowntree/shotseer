@@ -17,20 +17,6 @@ pub(crate) fn scan_roots(state: &AppState, root: &Path, rescan: bool) -> Vec<Ite
     all
 }
 
-#[derive(Serialize)]
-pub(crate) struct AppInfo {
-    pub(crate) settings: Settings,
-    pub(crate) first_run: bool,
-    pub(crate) defaults: Settings,
-    pub(crate) cards: Vec<CardInfo>,
-    pub(crate) importing: bool,
-    pub(crate) autostart: bool,
-    pub(crate) settings_path: String,
-    pub(crate) version: &'static str,
-    /// ffmpeg or the AI runtime/model isn't installed yet: offer the components setup.
-    pub(crate) needs_components: bool,
-}
-
 // ---------- commands: import ----------
 
 #[tauri::command]
@@ -46,30 +32,6 @@ pub(crate) async fn preview_import(app: AppHandle, root: String, settings: Setti
     })
     .await
     .map_err(err)?
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct ProgressDto {
-    pub(crate) files_done: u64,
-    pub(crate) files_total: u64,
-    pub(crate) bytes_done: u64,
-    pub(crate) bytes_total: u64,
-    pub(crate) current: String,
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct DoneDto {
-    pub(crate) root: String,
-    pub(crate) copied: usize,
-    pub(crate) bytes: u64,
-    pub(crate) verified: usize,
-    pub(crate) backed_up: usize,
-    pub(crate) ejected: bool,
-    /// Set when an eject was asked for but Windows refused it.
-    pub(crate) eject_note: Option<String>,
-    pub(crate) cancelled: bool,
-    pub(crate) errors: Vec<(String, String)>,
-    pub(crate) folders: Vec<String>,
 }
 
 #[tauri::command]

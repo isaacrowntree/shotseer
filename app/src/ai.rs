@@ -4,14 +4,6 @@ use crate::prelude::*;
 
 // ---------- local AI: tags, search, taste ----------
 
-#[derive(Serialize)]
-pub(crate) struct AiStatus {
-    pub(crate) available: bool,
-    pub(crate) indexed: usize,
-    pub(crate) models_dir: String,
-    pub(crate) taste: Option<(usize, usize)>,
-}
-
 pub(crate) fn photo_library() -> Option<PathBuf> {
     Settings::load().photos.dest.filter(|d| d.is_dir())
 }
@@ -38,12 +30,6 @@ pub(crate) fn shot_tags(path: String) -> Vec<siftshot::ml::TagScore> {
     let Some(root) = siftshot::library::root_of(&p) else { return vec![] };
     let (Ok(store), Some(t)) = (siftshot::ml::Store::open(&root), tagger()) else { return vec![] };
     store.get(&p).map(|e| t.describe(&e)).unwrap_or_default()
-}
-
-#[derive(Serialize)]
-pub(crate) struct SearchResult {
-    pub(crate) tag: Option<String>,
-    pub(crate) shots: Vec<Shot>,
 }
 
 /// Find shots by tag across the whole library ("surfing", "sunset", "salsa").

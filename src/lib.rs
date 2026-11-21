@@ -11,6 +11,7 @@
 //!
 //! Nothing in this crate ever writes to or deletes from the source card.
 
+pub mod api;
 pub mod browse;
 pub mod card;
 pub mod components;

@@ -157,7 +157,9 @@ fn check() -> Result<()> {
         c.args(["--target", WIN]);
     }
     run(c.args(["--", "-D", "warnings"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0"))?;
-    run(cargo().args(["test", "-q"]))
+    run(cargo().args(["test", "-q"]))?;
+    // The tests regenerate the frontend's TypeScript types (ts-rs): they must be committed as generated.
+    run(Command::new("git").current_dir(root()).args(["diff", "--exit-code", "--stat", "--", "app/frontend/src/lib/bindings"]))
 }
 
 fn app() -> Result<()> {

@@ -1,10 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use ts_rs::TS;
 
 /// Preset for one kind of media. Every field can be overridden per import;
 /// an override is remembered, so "last place used" is always the default.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(default)]
+#[ts(export)]
 pub struct Preset {
     /// Import this kind at all.
     pub enabled: bool,
@@ -27,8 +29,9 @@ impl Default for Preset {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(default)]
+#[ts(export)]
 pub struct Settings {
     pub photos: Preset,
     pub videos: Preset,
@@ -50,8 +53,9 @@ pub struct Settings {
 }
 
 /// What this computer is in a main-library + travel-machine setup.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Role {
     /// Just this computer.
     #[default]
@@ -63,8 +67,9 @@ pub enum Role {
 }
 
 /// What a travel machine does with its copies once the main library has them (verified).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum Keep {
     /// Free the space (the default), after you confirm.
     #[default]
@@ -76,8 +81,9 @@ pub enum Keep {
 }
 
 /// A paired computer.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
 #[serde(default)]
+#[ts(export)]
 pub struct Peer {
     pub id: String,
     pub name: String,
@@ -87,8 +93,9 @@ pub struct Peer {
     pub addr: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(default)]
+#[ts(export)]
 pub struct SyncSettings {
     pub role: Role,
     /// This computer's display name (its id is [`device_id`], kept beside the settings).

@@ -23,4 +23,5 @@ pub(crate) use crate::{AppState, Res, err, mdns_sd_handle, thumbs, update};
 pub(crate) use crate::{
     ai::*, cull::*, develop::*, import::*, library::*, open::*, platform::*, settings::*, sync::*, tidy::*, tray::*, updates::*,
 };
+pub(crate) use siftshot::api::*;
 pub(crate) use siftshot::browse::*;

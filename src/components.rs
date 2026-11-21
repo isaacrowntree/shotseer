@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use ts_rs::TS;
 
 pub const FFMPEG: &str = "ffmpeg";
 pub const RUNTIME: &str = "ai-runtime";
@@ -50,7 +51,8 @@ pub fn installed(id: &str) -> Option<Installed> {
 }
 
 /// One row of the components list.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "ComponentStatus")]
 pub struct Status {
     pub id: &'static str,
     pub title: &'static str,

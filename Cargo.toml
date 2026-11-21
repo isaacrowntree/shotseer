@@ -38,6 +38,7 @@ uuid = { version = "1.29.3", features = ["v4"] }
 walkdir = "2.5.0"
 ureq = { version = "3.1.4", features = ["json"] }
 tiny_http = "0.12"
+ts-rs = "12"
 mdns-sd = "0.13"
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
 

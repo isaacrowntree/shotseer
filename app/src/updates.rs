@@ -4,12 +4,6 @@ use crate::prelude::*;
 
 // ---------- updates: the app (Velopack) and its components ----------
 
-#[derive(Serialize)]
-pub(crate) struct UpdatesDto {
-    pub(crate) app: update::AppUpdate,
-    pub(crate) components: Vec<siftshot::components::Status>,
-}
-
 #[tauri::command]
 pub(crate) async fn updates_check() -> Res<UpdatesDto> {
     tauri::async_runtime::spawn_blocking(|| UpdatesDto { app: update::check_app().0, components: siftshot::components::check() })
@@ -32,22 +26,6 @@ pub(crate) fn app_update_install(app: AppHandle) -> Res<()> {
 #[tauri::command]
 pub(crate) async fn components_check() -> Res<Vec<siftshot::components::Status>> {
     tauri::async_runtime::spawn_blocking(siftshot::components::check).await.map_err(err)
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct ComponentProgress {
-    pub(crate) id: String,
-    pub(crate) got: u64,
-    pub(crate) total: u64,
-    pub(crate) what: String,
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct ComponentsDone {
-    pub(crate) installed: Vec<String>,
-    pub(crate) error: Option<String>,
-    /// The AI runtime changed after it was already loaded: a restart picks it up.
-    pub(crate) restart: bool,
 }
 
 #[tauri::command]
