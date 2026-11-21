@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Edit } from "../lib/types";
-  let { edit, cropping, aspect, ruler, onchange, oncrop, onaspect, onruler, onreset, onexport, exporting }: {
-    edit: Edit; cropping: boolean; aspect: string; ruler: boolean;
+  let { edit, disabled = false, cropping, aspect, ruler, onchange, oncrop, onaspect, onruler, onreset, onexport, exporting }: {
+    edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; ruler: boolean;
     onchange: (e: Edit) => void; oncrop: () => void; onaspect: (a: string) => void;
     onruler: () => void; onreset: () => void; onexport: () => void; exporting: boolean;
   } = $props();
@@ -26,7 +26,7 @@
   const ASPECTS = [["free", "Free"], ["original", "Original"], ["1", "1:1"], ["0.8", "4:5"], ["1.5", "3:2"], ["1.7778", "16:9"], ["0.5625", "9:16"]];
 </script>
 
-<aside class="develop" aria-label="Develop">
+<aside class="develop" class:disabled aria-label="Develop" aria-busy={disabled} inert={disabled}>
   <section>
     <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>R</kbd></button></div>
     <div class="seg aspects" role="group" aria-label="Aspect ratio">
@@ -56,6 +56,7 @@
 
 <style>
   .develop { width: 300px; display: flex; flex-direction: column; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; color: oklch(0.92 0 0); }
+  .develop.disabled { opacity: 0.55; }
   section { display: grid; gap: 8px; padding: 14px 16px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .head { display: flex; align-items: center; justify-content: space-between; }
   h3 { margin: 0; font: 600 var(--step-0) var(--font-ui); letter-spacing: 0.02em; color: oklch(0.85 0 0); }

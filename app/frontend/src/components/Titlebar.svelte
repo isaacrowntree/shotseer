@@ -10,7 +10,7 @@
   type Item = { label: string; keys?: string; run: () => void; disabled?: boolean } | "sep";
   const menus: Record<string, () => Item[]> = {
     File: () => [
-      { label: "Import from card", run: () => app.cards[0] && app.openImport(app.cards[0]), disabled: !app.cards.length },
+      { label: "Import from card", run: () => { const c = app.allCards() ?? app.cards[0]; if (c) app.openImport(c); }, disabled: !app.cards.length },
       { label: "Old imports…", run: () => app.tidy.old?.dumps.length && app.tidy.show(), disabled: !app.tidy.old?.dumps.length },
       "sep",
       { label: "Settings…", keys: "Ctrl+,", run: () => (app.settingsOpen = "normal") },
@@ -36,7 +36,9 @@
   }
 </script>
 
-<svelte:window onclick={(e) => { if (!(e.target as HTMLElement).closest(".menus")) open = null; }} onkeydown={(e) => e.key === "Escape" && (open = null)} />
+<!-- Capture phase: Escape that closes a menu is the menu's alone (the app would also close the viewer etc.). -->
+<svelte:window onclick={(e) => { if (!(e.target as HTMLElement).closest(".menus")) open = null; }}
+  onkeydowncapture={(e) => { if (e.key === "Escape" && open) { open = null; e.preventDefault(); e.stopPropagation(); } }} />
 
 {#if platform !== "linux"}
   <header class="titlebar chrome" class:mac={platform === "mac"} data-tauri-drag-region>

@@ -40,10 +40,16 @@ export class TidyFeature {
     t.loading = false;
   }
   async start() {
+    const t = this.job!;
+    // Set before the call returns: a small merge can report done first.
+    t.progress = { files_done: 0, files_total: t.summary!.originals, bytes_done: 0, bytes_total: 0, current: "Starting…" };
+    t.done = null;
     try {
       await api.runMerge();
-      this.job!.progress = { files_done: 0, files_total: this.job!.summary!.originals, bytes_done: 0, bytes_total: 0, current: "Starting…" };
-    } catch (e) { this.app.showToast(String(e), true); }
+    } catch (e) {
+      if (!t.done) t.progress = null;
+      this.app.showToast(String(e), true);
+    }
   }
   async onDone(d: MergeDone) {
     const t = this.job;

@@ -249,7 +249,8 @@ export class AppState {
     }
     this.hideToast();
     this.navigate({ kind: "import", root: card.root });
-    if (this.imp && this.imp.card.root === card.root && this.imp.progress) return;
+    // The same card again (sidebar, File → Import, menu): keep its names, picks and progress.
+    if (this.imp && this.imp.card.root === card.root) return;
     this.imp = {
       card, work: clone(this.settings!), preview: null, remember: true, filter: "all", loading: true,
       progress: null, done: null, error: null, sel: null, seenNew: new Set(), names: {}, videoNames: {},
@@ -311,11 +312,17 @@ export class AppState {
       const dayNames = Object.fromEntries(Object.entries(imp.names).filter(([, v]) => v.trim()));
       // Every day gets an entry (blank = plain date), so a photo folder name never spills onto the videos.
       const videoNames = Object.fromEntries(imp.preview!.days.map((d) => [d.day, (imp.videoNames[d.day] ?? "").trim()]));
-      await api.startImport(imp.card.root, $state.snapshot(imp.work) as Settings, imp.remember, selection, dayNames, videoNames);
-      if (imp.remember) this.settings = clone($state.snapshot(imp.work) as Settings);
+      // Running before the call returns: a quick import (or a plan that fails) can report done first.
       imp.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Preparing…" };
       imp.done = null;
       this.running = imp;
+      try {
+        await api.startImport(imp.card.root, $state.snapshot(imp.work) as Settings, imp.remember, selection, dayNames, videoNames);
+      } catch (e) {
+        if (this.running === imp) { this.running = null; imp.progress = null; }
+        throw e;
+      }
+      if (imp.remember) this.settings = clone($state.snapshot(imp.work) as Settings);
     } catch (e) { this.showToast(String(e), true); }
   }
   async onImportDone(d: ImportDone) {

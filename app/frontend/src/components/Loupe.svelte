@@ -4,7 +4,8 @@
   import { app } from "../lib/state.svelte";
   import { api, thumbUrl } from "../lib/api";
   import { fmtBytes, fmtN, store } from "../lib/format";
-  import { NO_EDIT, type Edit, type Meta, type TagScore } from "../lib/types";
+  import { untrack } from "svelte";
+  import { NO_EDIT, type Edit, type Meta, type Shot, type TagScore } from "../lib/types";
   import Icon from "./Icon.svelte";
   import DevelopPanel from "./DevelopPanel.svelte";
   import CropOverlay from "./CropOverlay.svelte";
@@ -23,7 +24,12 @@
   // ---- Develop ----
   let developing = $state(store.get("developing", false));
   let edit = $state<Edit>({ ...NO_EDIT });
+  // Whose settings `edit` holds: until this shot's getEdit returns, the panel is off and changes are
+  // ignored, so the previous photo's settings can never be saved onto this one.
+  let editFor = $state<Shot | null>(null);
+  const editLoaded = $derived(editFor === shot);
   let cropping = $state(false);
+  let cropShot: Shot | null = null; // the photo the crop being drawn belongs to
   let ruler = $state(false);
   let aspect = $state("free");
   let exporting = $state(false);
@@ -53,12 +59,30 @@
     pendingSave = null;
     if (p) api.saveEdit(p.path, p.edit).catch((e) => app.showToast(`Couldn't save the edit: ${e}`, true));
   }
-  $effect(() => () => flushSave()); // leaving the viewer
+  /** A crop being drawn is kept (like Lightroom) when you step, close or leave Develop. */
+  function commitCrop() {
+    if (!cropping) return;
+    cropping = false; ruler = false;
+    const s = cropShot;
+    cropShot = null;
+    if (!s || editFor !== s) return; // its settings never loaded: nothing safe to save
+    const c = crop;
+    const e = { ...($state.snapshot(edit) as Edit), crop: c[2] > 0.999 && c[3] > 0.999 ? null : ([...c] as [number, number, number, number]) };
+    if (s === shot) edit = e;
+    clearTimeout(saveTimer);
+    pendingSave = { path: s.view, edit: e };
+    saveTimer = setTimeout(flushSave, 400);
+  }
+  $effect(() => () => { commitCrop(); flushSave(); }); // leaving the viewer
+  let lastShot: Shot | null = null;
   $effect(() => {
     const s = shot;
-    flushSave();
+    untrack(() => {
+      commitCrop();
+      flushSave();
+      if (s !== lastShot) { lastShot = s; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; }
+    });
     if (!developing || !editable) { devSrc = null; return; }
-    cropping = false;
     glShot = null;
     if (!glFailed) {
       const im = new Image();
@@ -69,7 +93,14 @@
         try { gl.setImage(im); glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
       };
     }
-    api.getEdit(s.view).then((e) => { if (shot === s) { edit = { ...NO_EDIT, ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); } });
+    if (untrack(() => editFor) !== s) {
+      api.getEdit(s.view).then((e) => {
+        if (shot !== s) return;
+        edit = { ...NO_EDIT, ...e }; editFor = s;
+        crop = e.crop ?? [0, 0, 1, 1];
+        queueRender();
+      }).catch((e) => { if (shot === s) app.showToast(`Couldn't read the edit: ${e}`, true); });
+    } else untrack(queueRender);
   });
   function queueRender() {
     if (gl && glShot === shot) {
@@ -85,6 +116,7 @@
     }, 50);
   }
   function changed(e: Edit) {
+    if (!editLoaded) return;
     edit = e;
     queueRender();
     clearTimeout(saveTimer);
@@ -93,13 +125,14 @@
   }
   export function toggleDevelop() {
     if (!editable) return;
+    if (developing) commitCrop();
     developing = !developing; store.set("developing", developing);
-    if (!developing) { cropping = false; devSrc = null; }
+    if (!developing) { flushSave(); devSrc = null; }
   }
   export function toggleCrop() {
     if (!developing) toggleDevelop();
-    if (cropping) { changed({ ...edit, crop: crop[2] > 0.999 && crop[3] > 0.999 ? null : crop }); cropping = false; ruler = false; }
-    else { crop = edit.crop ?? [0, 0, 1, 1]; cropping = true; }
+    if (cropping) commitCrop();
+    else { crop = edit.crop ?? [0, 0, 1, 1]; cropShot = shot; cropping = true; }
     queueRender();
   }
   export function leaveTools() {
@@ -177,7 +210,10 @@
     if (el && strip) strip.scrollLeft = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
   });
 
-  export function step(d: number) { v.index = (v.index + d + v.list.length) % v.list.length; }
+  export function step(d: number) { go(v.index + d); }
+  function go(i: number) { commitCrop(); flushSave(); v.index = (i + v.list.length) % v.list.length; }
+  /** Back to the grid, keeping a crop being drawn. */
+  export function close() { commitCrop(); flushSave(); app.viewer = null; }
   export function toggleFilm() { film = !film; store.set("filmstrip", film); }
   export function unzoom() { if (!zoomed) return false; zoomed = false; src = thumbUrl(shot.view, 2560); return true; }
   function zoom(e: MouseEvent) {
@@ -207,7 +243,7 @@
 
 <section id="viewer" class="viewer" class:dev={developing && editable} aria-label="Photo">
   <header class="bar">
-    <button class="btn ghost" id="viewer-close" type="button" onclick={() => (app.viewer = null)}><Icon name="back" /> Grid <kbd>G</kbd></button>
+    <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>G</kbd></button>
     <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}</span>
     <span class="spacer"></span>
     {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>D</kbd></button>{/if}
@@ -235,14 +271,14 @@
     <button class="btn" type="button" onclick={() => api.reveal(shot.thumb)}>Show in folder</button>
   </footer>
   {#if developing && editable}
-    <DevelopPanel {edit} {cropping} {aspect} {exporting} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
+    <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {exporting} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
       {ruler} onruler={toggleRuler} onreset={() => { crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); }} onexport={exportThis} />
   {/if}
   <div class="filmstrip" id="filmstrip" role="listbox" aria-label="Filmstrip" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>
     {#each v.list as s, i (s.id + i)}
       <button class="film" class:dim={dimmed(i)} type="button" role="option" tabindex="-1" title={s.name} aria-selected={i === v.index}
-        style:--ar={(s.aspect || 1.5).toFixed(3)} onclick={() => (v.index = i)}>
+        style:--ar={(s.aspect || 1.5).toFixed(3)} onclick={() => go(i)}>
         <img src={thumbUrl(s.thumb, 240)} alt="" loading="lazy" decoding="async" draggable="false" />
       </button>
     {/each}
