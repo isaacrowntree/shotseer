@@ -25,9 +25,12 @@ pub mod lightroom;
 pub mod media;
 pub mod merge;
 pub mod ml;
+#[cfg(target_os = "macos")]
+pub mod mlx_siglip;
 pub mod picks;
 pub mod plan;
 pub mod preview;
+pub mod sync;
 
 pub use config::Settings;
 pub use plan::{Mode, Plan, PlanOptions, Progress, Stream};

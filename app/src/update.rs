@@ -129,21 +129,25 @@ fn stamp() {
 
 /// Velopack's install/update/uninstall hooks. Must run first thing in main().
 pub fn velopack_hooks(unregister: fn()) {
-    velopack::VelopackApp::build()
-        .on_before_uninstall_fast_callback(move |_| {
+    #[allow(unused_mut)]
+    let mut app = velopack::VelopackApp::build();
+    // Windows has an uninstaller; on macOS the app is dragged to the Bin, so there's no hook.
+    #[cfg(windows)]
+    {
+        app = app.on_before_uninstall_fast_callback(move |_| {
             unregister();
             // Downloaded components go with the app; the library, settings and AI index stay.
             let _ = std::fs::remove_dir_all(siftshot::components::root());
-            #[cfg(windows)]
-            {
-                let run = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
-                    .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", winreg::enums::KEY_SET_VALUE);
-                if let Ok(k) = run {
-                    let _ = k.delete_value("Siftshot");
-                }
+            let run = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+                .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", winreg::enums::KEY_SET_VALUE);
+            if let Ok(k) = run {
+                let _ = k.delete_value("Siftshot");
             }
-        })
-        .run();
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = unregister;
+    app.run();
 }
 
 /// `Siftshot.exe --update-now`: update without the UI (scripts, and testing the feed).
