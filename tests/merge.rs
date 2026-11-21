@@ -78,8 +78,10 @@ fn make_catalog(path: &Path, files: &[&Path]) {
         c.execute("INSERT OR IGNORE INTO AgLibraryRootFolder VALUES (?1, ?2, ?3, 'x', NULL)", params![id, format!("r{id}"), abs]).unwrap();
         let root: i64 = c.query_row("SELECT id_local FROM AgLibraryRootFolder WHERE absolutePath = ?1", [&abs], |r| r.get(0)).unwrap();
         id += 1;
-        c.execute("INSERT OR IGNORE INTO AgLibraryFolder VALUES (?1, ?2, NULL, '', ?3, NULL)", params![id, format!("f{id}"), root]).unwrap();
-        let folder: i64 = c.query_row("SELECT id_local FROM AgLibraryFolder WHERE rootFolder = ?1 AND pathFromRoot = ''", [root], |r| r.get(0)).unwrap();
+        c.execute("INSERT OR IGNORE INTO AgLibraryFolder VALUES (?1, ?2, NULL, '', ?3, NULL)", params![id, format!("f{id}"), root])
+            .unwrap();
+        let folder: i64 =
+            c.query_row("SELECT id_local FROM AgLibraryFolder WHERE rootFolder = ?1 AND pathFromRoot = ''", [root], |r| r.get(0)).unwrap();
         let name = f.file_name().unwrap().to_string_lossy().to_string();
         let (base, ext) = name.rsplit_once('.').unwrap();
         id += 1;
@@ -158,14 +160,15 @@ fn merges_dumps_relinks_lightroom_and_undoes() {
     fs::write(named.join("DSC00002.jpg"), jpeg("2024:06:04 08:00:00", lr, "final")).unwrap();
 
     let catalog = t.path().join("Lightroom Catalog.lrcat");
-    let tracked: Vec<PathBuf> = vec![d1.join("DSC00001.ARW"), d1.join("DSC00002.JPG"), sub.join("DSC09000.ARW"), d2.join("DSC00001.ARW"), d2.join("DSC00099.ARW")];
+    let tracked: Vec<PathBuf> =
+        vec![d1.join("DSC00001.ARW"), d1.join("DSC00002.JPG"), sub.join("DSC09000.ARW"), d2.join("DSC00001.ARW"), d2.join("DSC00099.ARW")];
     make_catalog(&catalog, &tracked.iter().map(PathBuf::as_path).collect::<Vec<_>>());
     let before_catalog = fs::read(&catalog).unwrap();
 
     let library = photos.join("Library");
     let exports = photos.join("Exports");
     let o = MergeOptions::new(library.clone(), exports.clone(), &Settings::default());
-    let dumps = merge::find_dumps(&[photos.clone()], &[library.clone(), exports.clone()]);
+    let dumps = merge::find_dumps(std::slice::from_ref(&photos), &[library.clone(), exports.clone()]);
     assert_eq!(dumps, vec![d1.clone(), d2.clone()]);
     let plan = merge::plan_merge(&dumps, &[photos.join("Export")], &o).unwrap();
     let dups: Vec<String> = plan.duplicates.iter().map(|(f, _)| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
@@ -176,7 +179,8 @@ fn merges_dumps_relinks_lightroom_and_undoes() {
 
     // Lightroom open → refuse before touching anything.
     fs::write(lightroom::lock_file(&catalog), b"").unwrap();
-    let blocked = merge::execute(merge::plan_merge(&dumps, &[photos.join("Export")], &o).unwrap(), &o, Some(&catalog), &Progress::default());
+    let blocked =
+        merge::execute(merge::plan_merge(&dumps, &[photos.join("Export")], &o).unwrap(), &o, Some(&catalog), &Progress::default());
     assert!(blocked.is_err());
     assert!(d1.join("DSC00001.ARW").exists());
     fs::remove_file(lightroom::lock_file(&catalog)).unwrap();
@@ -249,7 +253,7 @@ fn relinks_a_real_catalog_copy() {
         .collect();
     let before = Connection::open(&copy).unwrap().query_row("SELECT count(*) FROM AgLibraryFile", [], |r| r.get::<_, i64>(0)).unwrap();
     let mut cat = lightroom::Catalog::open_for_relink(&copy).unwrap();
-    let r = lightroom::relink(&mut cat, &moves, &[library.clone()]).unwrap();
+    let r = lightroom::relink(&mut cat, &moves, std::slice::from_ref(&library)).unwrap();
     // Names can repeat across dumps (reformat clashes); the unique index forbids two in one folder,
     // which the real merge prevents with suffixes. Here every distinct (folder, name) must relink.
     assert!(r.relinked > 0 && r.relinked <= moves.len());

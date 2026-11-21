@@ -203,11 +203,8 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
     }
 
     // Which groups have a RAW / a video, to decide what counts as a companion.
-    let groups_with_primary: HashSet<&str> = items
-        .iter()
-        .filter(|i| matches!(i.kind, Kind::Raw | Kind::Video))
-        .map(|i| i.group.as_str())
-        .collect();
+    let groups_with_primary: HashSet<&str> =
+        items.iter().filter(|i| matches!(i.kind, Kind::Raw | Kind::Video)).map(|i| i.group.as_str()).collect();
 
     let mut keep: Vec<(Item, Stream)> = Vec::new();
     let mut skipped = Vec::new();
@@ -281,9 +278,8 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             }
         };
         let taken = |p: &Path| lib.exists(p) || p.exists() || planned.contains(&crate::library::key_path(p));
-        let n = (0..10_000)
-            .find(|&n| group.iter().all(|i| !taken(&dir.join(name_for(i, n)))))
-            .context("could not find a free file name")?;
+        let n =
+            (0..10_000).find(|&n| group.iter().all(|i| !taken(&dir.join(name_for(i, n))))).context("could not find a free file name")?;
         for item in group {
             let target = dir.join(name_for(&item, n));
             planned.insert(crate::library::key_path(&target));
@@ -368,12 +364,12 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                         Err(e) => out.errors.push((b.clone(), format!("backup: {e:#}"))),
                     }
                 }
-                if c.item.kind == Kind::Video {
-                    if let Some(th) = crate::preview::sony_clip_thumbnail(&c.item.path) {
-                        let dst = Library::thumb_path(&lib.root, &c.target);
-                        let _ = std::fs::create_dir_all(dst.parent().unwrap());
-                        let _ = std::fs::copy(th, dst);
-                    }
+                if c.item.kind == Kind::Video
+                    && let Some(th) = crate::preview::sony_clip_thumbnail(&c.item.path)
+                {
+                    let dst = Library::thumb_path(&lib.root, &c.target);
+                    let _ = std::fs::create_dir_all(dst.parent().unwrap());
+                    let _ = std::fs::copy(th, dst);
                 }
                 out.copied += 1;
                 out.bytes += c.item.size;
@@ -415,27 +411,29 @@ fn copy_hashed(src: &Path, dst: &Path) -> Result<String> {
     let mut h = blake3::Hasher::new();
     let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<u8>>>(3);
     std::thread::scope(|s| -> Result<()> {
-        s.spawn(move || loop {
-            let mut buf = vec![0u8; 8 << 20];
-            let mut n = 0;
-            // Fill the buffer (reads can come back short).
-            let res = loop {
-                match r.read(&mut buf[n..]) {
-                    Ok(0) => break Ok(()),
-                    Ok(k) => {
-                        n += k;
-                        if n == buf.len() {
-                            break Ok(());
+        s.spawn(move || {
+            loop {
+                let mut buf = vec![0u8; 8 << 20];
+                let mut n = 0;
+                // Fill the buffer (reads can come back short).
+                let res = loop {
+                    match r.read(&mut buf[n..]) {
+                        Ok(0) => break Ok(()),
+                        Ok(k) => {
+                            n += k;
+                            if n == buf.len() {
+                                break Ok(());
+                            }
                         }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(e) => break Err(e),
                     }
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(e) => break Err(e),
+                };
+                buf.truncate(n);
+                let done = n == 0 || res.is_err();
+                if tx.send(res.map(|_| buf)).is_err() || done {
+                    break;
                 }
-            };
-            buf.truncate(n);
-            let done = n == 0 || res.is_err();
-            if tx.send(res.map(|_| buf)).is_err() || done {
-                break;
             }
         });
         for chunk in rx.iter() {
@@ -454,7 +452,14 @@ fn copy_hashed(src: &Path, dst: &Path) -> Result<String> {
 
 /// Write a file via a hidden temp name; optionally re-read and compare checksums.
 /// Returns whether it was verified.
-fn write_verified(src: &Path, target: &Path, size: u64, mtime: std::time::SystemTime, verify: bool, pre: Option<Prefetched>) -> Result<bool> {
+fn write_verified(
+    src: &Path,
+    target: &Path,
+    size: u64,
+    mtime: std::time::SystemTime,
+    verify: bool,
+    pre: Option<Prefetched>,
+) -> Result<bool> {
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".{}.siftshot-part", target.file_name().unwrap().to_string_lossy()));
@@ -523,7 +528,6 @@ fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Pr
     Ok(verified)
 }
 
-
 pub fn human_bytes(b: u64) -> String {
     let gb = b as f64 / 1e9;
     if gb >= 1.0 { format!("{gb:.1} GB") } else { format!("{:.0} MB", b as f64 / 1e6) }
@@ -541,14 +545,7 @@ impl Plan {
             match dest {
                 None => s += &format!("{}: {} on card — off / no destination set\n", stream.label(), sum.found),
                 Some(d) => {
-                    s += &format!(
-                        "{}: {} new ({}) of {} → {}\n",
-                        stream.label(),
-                        sum.new_files,
-                        human_bytes(sum.new_bytes),
-                        sum.found,
-                        d
-                    );
+                    s += &format!("{}: {} new ({}) of {} → {}\n", stream.label(), sum.new_files, human_bytes(sum.new_bytes), sum.found, d);
                     if !sum.days.is_empty() {
                         let shown: Vec<_> = sum.days.iter().take(6).cloned().collect();
                         let more = if sum.days.len() > 6 { format!(" +{} more", sum.days.len() - 6) } else { String::new() };

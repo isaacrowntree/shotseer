@@ -24,7 +24,9 @@ pub fn has_camera_dcim(root: &Path) -> bool {
         .map(|rd| {
             rd.flatten().filter(|e| e.path().is_dir()).any(|e| {
                 let n = e.file_name().to_string_lossy().to_ascii_uppercase();
-                (n.len() == 8 && n[..3].chars().all(|c| c.is_ascii_digit()) && n[3..].chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                (n.len() == 8
+                    && n[..3].chars().all(|c| c.is_ascii_digit())
+                    && n[3..].chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
                     || (n.starts_with("DJI_") && n[4..].chars().all(|c| c.is_ascii_digit()))
             })
         })
@@ -90,13 +92,8 @@ pub fn candidate_roots() -> Vec<PathBuf> {
     #[cfg(not(windows))]
     {
         let user = std::env::var("USER").unwrap_or_default();
-        let parents = [
-            "/Volumes".to_string(),
-            format!("/media/{user}"),
-            format!("/run/media/{user}"),
-            "/media".to_string(),
-            "/mnt".to_string(),
-        ];
+        let parents =
+            ["/Volumes".to_string(), format!("/media/{user}"), format!("/run/media/{user}"), "/media".to_string(), "/mnt".to_string()];
         let mut out = Vec::new();
         for p in parents {
             if let Ok(rd) = std::fs::read_dir(&p) {
@@ -141,7 +138,13 @@ pub fn scan_with(root: &Path, recursive: bool) -> Vec<Item> {
     let mut items: Vec<Item> = dirs
         .iter()
         .filter(|d| d.is_dir())
-        .flat_map(|d| WalkDir::new(d).max_depth(if recursive || is_camera_card(root) { usize::MAX } else { 1 }).into_iter().filter_entry(|e| !crate::library::skip_dir(e)).flatten())
+        .flat_map(|d| {
+            WalkDir::new(d)
+                .max_depth(if recursive || is_camera_card(root) { usize::MAX } else { 1 })
+                .into_iter()
+                .filter_entry(|e| !crate::library::skip_dir(e))
+                .flatten()
+        })
         .filter(|e| e.file_type().is_file())
         .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| Item::from_path(e.path()))

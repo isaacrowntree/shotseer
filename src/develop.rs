@@ -90,7 +90,15 @@ fn bilinear(img: &RgbImage, x: f32, y: f32) -> [u8; 3] {
 
 /// Tone and colour, per pixel. Works in linear light for exposure/WB, display space for contrast.
 pub fn tone(img: &mut RgbImage, e: &Edit) {
-    if e.exposure == 0.0 && e.contrast == 0.0 && e.highlights == 0.0 && e.shadows == 0.0 && e.temp == 0.0 && e.tint == 0.0 && e.vibrance == 0.0 && e.saturation == 0.0 {
+    if e.exposure == 0.0
+        && e.contrast == 0.0
+        && e.highlights == 0.0
+        && e.shadows == 0.0
+        && e.temp == 0.0
+        && e.tint == 0.0
+        && e.vibrance == 0.0
+        && e.saturation == 0.0
+    {
         return;
     }
     // A 3×256 → output LUT isn't enough (channels interact), so do it per pixel; it's cheap.
@@ -110,37 +118,47 @@ pub fn tone(img: &mut RgbImage, e: &Edit) {
         let w = f - i as f32;
         t[i] + (t[i + 1] - t[i]) * w
     };
-    let enc = |v: f32| if v <= 0.0 { 0.0 } else if v < RANGE { lookup(&enc_t, v / RANGE) } else { lin_to_srgb(v) };
-    let dec = |v: f32| lookup(&dec_t, v.clamp(0.0, 1.0));
-    img.par_chunks_mut(3 * 1024).for_each(|chunk| for p in chunk.chunks_exact_mut(3) {
-        let mut r = lin[p[0] as usize] * gain * wr;
-        let mut g = lin[p[1] as usize] * gain * wg;
-        let mut b = lin[p[2] as usize] * gain * wb;
-        // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue.
-        let l = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(1e-6);
-        let ld = enc(l);
-        let ws = (1.0 - ld / 0.5).clamp(0.0, 1.0).powi(2);
-        let wh = ((ld - 0.5) / 0.5).clamp(0.0, 1.0).powi(2);
-        let ld2 = (ld + sh * 0.35 * ws + hi * 0.35 * wh).clamp(0.0, 1.0);
-        let ratio = dec(ld2) / l;
-        r *= ratio;
-        g *= ratio;
-        b *= ratio;
-        // To display space; contrast around mid-grey.
-        let mut c = [enc(r), enc(g), enc(b)];
-        if con != 0.0 {
-            for v in c.iter_mut() {
-                *v = (*v - 0.5) * (1.0 + con) + 0.5;
-            }
+    let enc = |v: f32| {
+        if v <= 0.0 {
+            0.0
+        } else if v < RANGE {
+            lookup(&enc_t, v / RANGE)
+        } else {
+            lin_to_srgb(v)
         }
-        // Vibrance boosts muted colours more; saturation boosts all.
-        let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        let mx = c[0].max(c[1]).max(c[2]);
-        let mn = c[0].min(c[1]).min(c[2]);
-        let s_now = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
-        let amt = 1.0 + sat + vib * (1.0 - s_now);
-        for (i, v) in c.iter().enumerate() {
-            p[i] = ((y + (v - y) * amt).clamp(0.0, 1.0) * 255.0).round() as u8;
+    };
+    let dec = |v: f32| lookup(&dec_t, v.clamp(0.0, 1.0));
+    img.par_chunks_mut(3 * 1024).for_each(|chunk| {
+        for p in chunk.as_chunks_mut::<3>().0 {
+            let mut r = lin[p[0] as usize] * gain * wr;
+            let mut g = lin[p[1] as usize] * gain * wg;
+            let mut b = lin[p[2] as usize] * gain * wb;
+            // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue.
+            let l = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(1e-6);
+            let ld = enc(l);
+            let ws = (1.0 - ld / 0.5).clamp(0.0, 1.0).powi(2);
+            let wh = ((ld - 0.5) / 0.5).clamp(0.0, 1.0).powi(2);
+            let ld2 = (ld + sh * 0.35 * ws + hi * 0.35 * wh).clamp(0.0, 1.0);
+            let ratio = dec(ld2) / l;
+            r *= ratio;
+            g *= ratio;
+            b *= ratio;
+            // To display space; contrast around mid-grey.
+            let mut c = [enc(r), enc(g), enc(b)];
+            if con != 0.0 {
+                for v in c.iter_mut() {
+                    *v = (*v - 0.5) * (1.0 + con) + 0.5;
+                }
+            }
+            // Vibrance boosts muted colours more; saturation boosts all.
+            let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            let mx = c[0].max(c[1]).max(c[2]);
+            let mn = c[0].min(c[1]).min(c[2]);
+            let s_now = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
+            let amt = 1.0 + sat + vib * (1.0 - s_now);
+            for (i, v) in c.iter().enumerate() {
+                p[i] = ((y + (v - y) * amt).clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
         }
     });
 }
@@ -218,7 +236,13 @@ pub fn auto_straighten(path: &Path) -> Option<f32> {
         // Horizontal and vertical lines must agree; perspective (a receding edge, a tilted camera)
         // makes them disagree, and then the honest answer is "not sure".
         (Some(a), Some(b)) if (a.0 + b.0).abs() > 1.5 => return None,
-        (Some(a), Some(b)) => if a.1 >= b.1 { a } else { (-b.0, b.1) },
+        (Some(a), Some(b)) => {
+            if a.1 >= b.1 {
+                a
+            } else {
+                (-b.0, b.1)
+            }
+        }
         (Some(a), None) => a,
         (None, Some(b)) => (-b.0, b.1),
         (None, None) => return None,
@@ -329,7 +353,9 @@ mod tests {
         for x in 0..w {
             let y = (h as f32 / 2.0 + (x as f32 - w as f32 / 2.0) * t.to_radians().tan()).round() as i32;
             for dy in -1..=1 {
-                if let Some(p) = img.get_pixel_mut_checked(x, (y + dy) as u32) { *p = image::Rgb([255, 255, 255]); }
+                if let Some(p) = img.get_pixel_mut_checked(x, (y + dy) as u32) {
+                    *p = image::Rgb([255, 255, 255]);
+                }
             }
         }
         let row_of = |im: &RgbImage, x: u32| (0..im.height()).max_by_key(|&y| im.get_pixel(x, y)[0]).unwrap() as i32;

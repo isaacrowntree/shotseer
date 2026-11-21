@@ -1,6 +1,6 @@
 [package]
 name = "siftshot"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 description = "Idempotent camera-card importer: photos and videos into shot-date folders, never twice"
 license = "MIT"
@@ -11,6 +11,10 @@ categories = ["multimedia::images", "command-line-utilities"]
 members = ["app", "e2e"]
 # The desktop app needs platform webview libraries; build it explicitly with `-p siftshot-app`.
 default-members = ["."]
+
+# The one version for the library, CLI and app (installers and the sync handshake report it).
+[workspace.package]
+version = "0.1.3"
 
 [dependencies]
 anyhow = "1.0.104"

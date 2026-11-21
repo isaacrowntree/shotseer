@@ -14,13 +14,15 @@ fn main() {
     files.par_iter().for_each(|p| {
         let day = p.parent().unwrap().file_name().unwrap().to_string_lossy().to_string();
         let dst = out.join(&day).join(format!("{}.jpg", p.file_stem().unwrap().to_string_lossy()));
-        if !dst.exists() {
-            if let Some(img) = siftshot::preview::decode(p, std::env::var("PREVIEW_PX").ok().and_then(|v| v.parse().ok()).unwrap_or(512)) {
-                std::fs::create_dir_all(dst.parent().unwrap()).ok();
-                img.save(&dst).ok();
-            }
+        if !dst.exists()
+            && let Some(img) = siftshot::preview::decode(p, std::env::var("PREVIEW_PX").ok().and_then(|v| v.parse().ok()).unwrap_or(512))
+        {
+            std::fs::create_dir_all(dst.parent().unwrap()).ok();
+            img.save(&dst).ok();
         }
         let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        if n % 1000 == 0 { eprintln!("{n}/{}", files.len()); }
+        if n.is_multiple_of(1000) {
+            eprintln!("{n}/{}", files.len());
+        }
     });
 }

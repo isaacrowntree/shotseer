@@ -51,7 +51,9 @@ fn runtime_has_cuda() -> bool {
 /// The tag vocabulary ships inside siftshot; written next to the models on first use.
 fn ensure_tags() {
     let d = models_dir();
-    for (name, bytes) in [("tags.json", &include_bytes!("../models/tags.json")[..]), ("tags.f32", &include_bytes!("../models/tags.f32")[..])] {
+    for (name, bytes) in
+        [("tags.json", &include_bytes!("../models/tags.json")[..]), ("tags.f32", &include_bytes!("../models/tags.f32")[..])]
+    {
         let p = d.join(name);
         if !p.is_file() {
             let _ = std::fs::create_dir_all(&d);
@@ -147,7 +149,12 @@ impl Embedder {
         #[cfg(target_os = "macos")]
         if let Some(p) = mlx_model() {
             let m = crate::mlx_siglip::Siglip::load(&p)?;
-            return Ok(Embedder { session: None, mlx: Some(m), output: String::new(), backend: Backend { name: "MLX (Apple GPU)".into() } });
+            return Ok(Embedder {
+                session: None,
+                mlx: Some(m),
+                output: String::new(),
+                backend: Backend { name: "MLX (Apple GPU)".into() },
+            });
         }
         let env = init_runtime()?;
         let model = model_path();
@@ -172,7 +179,9 @@ impl Embedder {
         } else {
             use ort::ep::directml::{DeviceFilter, PerformancePreference};
             // The discrete GPU, not an integrated one that happens to drive the display.
-            let dml = ort::ep::DirectML::default().with_performance_preference(PerformancePreference::HighPerformance).with_device_filter(DeviceFilter::Gpu);
+            let dml = ort::ep::DirectML::default()
+                .with_performance_preference(PerformancePreference::HighPerformance)
+                .with_device_filter(DeviceFilter::Gpu);
             ("DirectML", vec![dml.build()])
         };
         #[cfg(target_os = "macos")]
@@ -181,18 +190,23 @@ impl Embedder {
         let gpu = ("CUDA", vec![ort::ep::CUDA::default().build()]);
         let output = |s: &Session| {
             let names: Vec<String> = s.outputs().iter().map(|o| o.name().to_string()).collect();
-            names.iter().find(|n| *n == "embedding").or(names.iter().find(|n| *n == "pooler_output")).cloned().unwrap_or_else(|| names[0].clone())
+            names
+                .iter()
+                .find(|n| *n == "embedding")
+                .or(names.iter().find(|n| *n == "pooler_output"))
+                .cloned()
+                .unwrap_or_else(|| names[0].clone())
         };
-        if std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu") {
-            if let Ok(session) = try_ep(gpu.1) {
-                return Ok(Embedder {
-                    output: output(&session),
-                    session: Some(session),
-                    #[cfg(target_os = "macos")]
-                    mlx: None,
-                    backend: Backend { name: gpu.0.into() },
-                });
-            }
+        if std::env::var("SIFTSHOT_EP").as_deref() != Ok("cpu")
+            && let Ok(session) = try_ep(gpu.1)
+        {
+            return Ok(Embedder {
+                output: output(&session),
+                session: Some(session),
+                #[cfg(target_os = "macos")]
+                mlx: None,
+                backend: Backend { name: gpu.0.into() },
+            });
         }
         let session = try_ep(vec![]).with_context(|| format!("loading {}", model.display()))?;
         Ok(Embedder {
@@ -235,9 +249,11 @@ impl Embedder {
             return Ok(Self::unit(&emb, &batch.ok, batch.n));
         }
         let Some(session) = self.session.as_mut() else { bail!("no model loaded") };
-        let input = ort::value::Tensor::from_array(([batch.ok.len(), 3, SIZE as usize, SIZE as usize], batch.data.into_boxed_slice())).map_err(e)?;
+        let input = ort::value::Tensor::from_array(([batch.ok.len(), 3, SIZE as usize, SIZE as usize], batch.data.into_boxed_slice()))
+            .map_err(e)?;
         // Only fetch the embedding (the onnx-community model also returns every patch's hidden state).
-        let opts = ort::session::RunOptions::new().map_err(e)?.with_outputs(ort::session::OutputSelector::no_default().with(self.output.as_str()));
+        let opts =
+            ort::session::RunOptions::new().map_err(e)?.with_outputs(ort::session::OutputSelector::no_default().with(self.output.as_str()));
         let outputs = session.run_with_options(ort::inputs!["pixel_values" => input], &opts).map_err(e)?;
         let (_, emb) = outputs[self.output.as_str()].try_extract_tensor::<f32>().map_err(e)?;
         out = Self::unit(emb, &batch.ok, batch.n);
@@ -272,7 +288,8 @@ pub fn prepare(paths: &[PathBuf]) -> Batch {
     let imgs: Vec<Option<Vec<f32>>> = paths
         .par_iter()
         .map(|p| {
-            let img = crate::preview::decode(p, 1024).map(|i| crate::preview::resize(&i, SIZE, SIZE, fast_image_resize::FilterType::Bilinear))?;
+            let img =
+                crate::preview::decode(p, 1024).map(|i| crate::preview::resize(&i, SIZE, SIZE, fast_image_resize::FilterType::Bilinear))?;
             let mut d = vec![0f32; 3 * plane];
             for (k, px) in img.pixels().enumerate() {
                 for c in 0..3 {
@@ -330,7 +347,7 @@ impl Tagger {
         if raw.len() != f.tags.len() * f.dim * 4 || f.dim != DIM {
             bail!("tags.f32 does not match tags.json");
         }
-        let vecs = raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let vecs = raw.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         Ok(Tagger { tags: f.tags, vecs, scale: f.logit_scale, bias: f.logit_bias })
     }
 
@@ -520,9 +537,13 @@ impl Store {
         let (size, mt) = file_stamp(p);
         let blob: Vec<u8> = self
             .conn
-            .query_row("SELECT vec FROM embeddings WHERE rel = ?1 AND size = ?2 AND mtime = ?3", rusqlite::params![self.rel(p), size, mt], |r| r.get(0))
+            .query_row(
+                "SELECT vec FROM embeddings WHERE rel = ?1 AND size = ?2 AND mtime = ?3",
+                rusqlite::params![self.rel(p), size, mt],
+                |r| r.get(0),
+            )
             .ok()?;
-        Some(blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+        Some(blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
     }
 
     pub fn put(&self, p: &Path, v: &[f32]) -> Result<()> {
@@ -537,11 +558,14 @@ impl Store {
 
     /// Every cached embedding: (relpath, vector).
     pub fn all(&self) -> Vec<(String, Vec<f32>)> {
-        let mut st = match self.conn.prepare("SELECT rel, vec FROM embeddings") { Ok(s) => s, Err(_) => return vec![] };
+        let mut st = match self.conn.prepare("SELECT rel, vec FROM embeddings") {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
         st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
             .map(|rows| {
                 rows.flatten()
-                    .map(|(rel, b)| (rel, b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()))
+                    .map(|(rel, b)| (rel, b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()))
                     .collect()
             })
             .unwrap_or_default()
@@ -677,7 +701,11 @@ pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) 
             .filter_map(|(p, pk)| {
                 let e = store.get(p)?;
                 let m = crate::media::read_meta(p);
-                let t = m.as_ref().and_then(|m| m.taken).map(|t| t.and_utc().timestamp_millis() + m.as_ref().and_then(|m| m.subsec_ms).unwrap_or(0) as i64).unwrap_or(0);
+                let t = m
+                    .as_ref()
+                    .and_then(|m| m.taken)
+                    .map(|t| t.and_utc().timestamp_millis() + m.as_ref().and_then(|m| m.subsec_ms).unwrap_or(0) as i64)
+                    .unwrap_or(0);
                 Some((e, *pk, t))
             })
             .collect();

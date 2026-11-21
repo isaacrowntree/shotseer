@@ -29,9 +29,7 @@ impl Kind {
     }
 }
 
-const RAW_EXT: &[&str] = &[
-    "arw", "srf", "sr2", "dng", "cr2", "cr3", "nef", "nrw", "raf", "orf", "rw2", "pef", "srw",
-];
+const RAW_EXT: &[&str] = &["arw", "srf", "sr2", "dng", "cr2", "cr3", "nef", "nrw", "raf", "orf", "rw2", "pef", "srw"];
 const JPEG_EXT: &[&str] = &["jpg", "jpeg", "hif", "heif", "heic"];
 const VIDEO_EXT: &[&str] = &["mp4", "mov", "mts", "m2ts", "avi"];
 
@@ -124,12 +122,7 @@ impl Item {
     /// Cheap identity that survives card reformats: name + size + shot time.
     /// Two different photos practically never collide on all three.
     pub fn ledger_key(&self) -> String {
-        format!(
-            "{}|{}|{}",
-            self.name.to_ascii_uppercase(),
-            self.size,
-            self.taken.format("%Y%m%dT%H%M%S")
-        )
+        format!("{}|{}|{}", self.name.to_ascii_uppercase(), self.size, self.taken.format("%Y%m%dT%H%M%S"))
     }
 }
 
@@ -159,8 +152,26 @@ pub struct Meta {
 
 /// Editors and converters whose files are exports, not camera originals.
 const EDITORS: &[&str] = &[
-    "lightroom", "photoshop", "capture one", "dxo", "darktable", "gimp", "luminar", "snapseed", "affinity",
-    "rawtherapee", "on1", "pixelmator", "picasa", "photo editor", "acdsee", "skylum", "topaz", "canva", "facetune", "vsco",
+    "lightroom",
+    "photoshop",
+    "capture one",
+    "dxo",
+    "darktable",
+    "gimp",
+    "luminar",
+    "snapseed",
+    "affinity",
+    "rawtherapee",
+    "on1",
+    "pixelmator",
+    "picasa",
+    "photo editor",
+    "acdsee",
+    "skylum",
+    "topaz",
+    "canva",
+    "facetune",
+    "vsco",
 ];
 
 impl Meta {
@@ -294,7 +305,9 @@ impl Tiff {
             let mut e = vec![0u8; n * 12 + 4];
             r.read_exact(&mut e).ok()?;
             let entries = e[..n * 12]
-                .chunks_exact(12)
+                .as_chunks::<12>()
+                .0
+                .iter()
                 .map(|c| Entry {
                     tag: self.u16([c[0], c[1]]),
                     ty: self.u16([c[2], c[3]]),

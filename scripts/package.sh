@@ -10,7 +10,7 @@
 # Needs: mingw-w64 cross toolchain, node (frontend), .NET SDK + `dotnet tool install -g vpk`.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-VERSION=${1:-$(grep -m1 '^version' "$ROOT/app/Cargo.toml" | cut -d'"' -f2)}
+VERSION=${1:-$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml")}
 T=x86_64-pc-windows-gnu
 export DOTNET_ROOT=${DOTNET_ROOT:-$HOME/.dotnet}
 VPK=${VPK:-$HOME/.dotnet/tools/vpk}

@@ -5,10 +5,10 @@ mod thumbs;
 mod update;
 
 use serde::Serialize;
+use siftshot::card;
 use siftshot::config::Settings;
 use siftshot::media::{Item, Kind};
 use siftshot::plan::{self, Mode, Plan, PlanOptions, Progress, Skip, Stream};
-use siftshot::card;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -149,7 +149,10 @@ fn register_explorer_menu() {
 /// Undo [`register_explorer_menu`] (the uninstaller calls this).
 #[cfg(windows)]
 fn unregister_explorer_menu() {
-    use winreg::{RegKey, enums::{HKEY_CURRENT_USER, KEY_SET_VALUE}};
+    use winreg::{
+        RegKey,
+        enums::{HKEY_CURRENT_USER, KEY_SET_VALUE},
+    };
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     for ext in [".arw", ".dng", ".jpg", ".jpeg", ".hif", ".heic", ".mp4", ".cr3", ".nef", ".raf"] {
         let _ = hkcu.delete_subkey_all(format!(r"Software\Classes\SystemFileAssociations\{ext}\shell\Siftshot"));
@@ -157,7 +160,13 @@ fn unregister_explorer_menu() {
             let _ = k.delete_value("Siftshot.Photo");
         }
     }
-    for k in [r"Software\Classes\Directory\shell\Siftshot", r"Software\Classes\Directory\Background\shell\Siftshot", r"Software\Classes\Siftshot.Photo", r"Software\Classes\Applications\Siftshot.exe", r"Software\Siftshot"] {
+    for k in [
+        r"Software\Classes\Directory\shell\Siftshot",
+        r"Software\Classes\Directory\Background\shell\Siftshot",
+        r"Software\Classes\Siftshot.Photo",
+        r"Software\Classes\Applications\Siftshot.exe",
+        r"Software\Siftshot",
+    ] {
         let _ = hkcu.delete_subkey_all(k);
     }
     if let Ok(k) = hkcu.open_subkey_with_flags(r"Software\RegisteredApplications", KEY_SET_VALUE) {
@@ -193,7 +202,11 @@ fn card_info(p: &Path) -> CardInfo {
     let drive = |r: &Path| r.display().to_string().trim_end_matches(['\\', '/']).to_string();
     let roots = roots_of(p);
     let label = if roots.len() > 1 {
-        format!("{} cards: {}", roots.len(), roots.iter().map(|r| format!("{} {}", card::card_brand(r), drive(r))).collect::<Vec<_>>().join(" + "))
+        format!(
+            "{} cards: {}",
+            roots.len(),
+            roots.iter().map(|r| format!("{} {}", card::card_brand(r), drive(r))).collect::<Vec<_>>().join(" + ")
+        )
     } else {
         format!("{} card {}", card::card_brand(p), drive(p))
     };
@@ -420,7 +433,7 @@ async fn pick_folder(app: AppHandle, title: String, start: Option<String>) -> Op
 
 #[tauri::command]
 fn free_space(path: String) -> Option<u64> {
-    Path::new(&path).ancestors().find(|p| p.exists()).and_then(|p| fs4_free(p))
+    Path::new(&path).ancestors().find(|p| p.exists()).and_then(fs4_free)
 }
 
 fn fs4_free(p: &Path) -> Option<u64> {
@@ -463,13 +476,10 @@ async fn preview_import(app: AppHandle, root: String, settings: Settings, rescan
 fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -> ImportPreview {
     let mut status: HashMap<&Path, (String, Option<String>)> = HashMap::new();
     let mut folder_exists: HashMap<String, bool> = HashMap::new();
-    let roots: HashMap<Stream, PathBuf> = [
-        (Stream::Photos, settings.photos.dest.clone()),
-        (Stream::Videos, settings.videos.dest.clone()),
-    ]
-    .into_iter()
-    .filter_map(|(s, d)| d.map(|d| (s, d)))
-    .collect();
+    let roots: HashMap<Stream, PathBuf> = [(Stream::Photos, settings.photos.dest.clone()), (Stream::Videos, settings.videos.dest.clone())]
+        .into_iter()
+        .filter_map(|(s, d)| d.map(|d| (s, d)))
+        .collect();
     for c in &plan.copies {
         let rel = c
             .target
@@ -500,11 +510,11 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
         let mut st = "off".to_string();
         let mut target = None;
         for f in files {
-            if let Some((s, _)) = status.get(f.path.as_path()) {
-                if s == "new" {
-                    shot.new_files += 1;
-                    shot.new_bytes += f.size;
-                }
+            if let Some((s, _)) = status.get(f.path.as_path())
+                && s == "new"
+            {
+                shot.new_files += 1;
+                shot.new_bytes += f.size;
             }
         }
         for f in files {
@@ -514,10 +524,8 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
                     target = t.clone();
                     break;
                 }
-                if st == "off" || s == "imported" || s == "duplicate" {
-                    if s != "companion" {
-                        st = s.clone();
-                    }
+                if (st == "off" || s == "imported" || s == "duplicate") && s != "companion" {
+                    st = s.clone();
                 }
             }
         }
@@ -553,7 +561,15 @@ fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -
                 let video_folder = shots.iter().find(|s| s.stream == "videos").and_then(|s| s.target.clone());
                 let exists = |f: &Option<String>| f.as_ref().and_then(|f| folder_exists.get(f)).copied().unwrap_or(false);
                 let (fe, vfe) = (exists(&folder), exists(&video_folder));
-                DayGroup { day: d.format("%Y-%m-%d").to_string(), label: day_label(d), shots, folder, folder_exists: fe, video_folder, video_folder_exists: vfe }
+                DayGroup {
+                    day: d.format("%Y-%m-%d").to_string(),
+                    label: day_label(d),
+                    shots,
+                    folder,
+                    folder_exists: fe,
+                    video_folder,
+                    video_folder_exists: vfe,
+                }
             })
             .collect(),
         photos: stream(Stream::Photos),
@@ -588,6 +604,7 @@ struct DoneDto {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // mirrors the frontend's startImport() call
 fn start_import(
     app: AppHandle,
     state: State<AppState>,
@@ -622,18 +639,21 @@ fn start_import(
             Ok(p) => p,
             Err(e) => {
                 *app2.state::<AppState>().progress.lock().unwrap() = None;
-                let _ = app2.emit("import-done", DoneDto {
-                    root: root.display().to_string(),
-                    copied: 0,
-                    bytes: 0,
-                    verified: 0,
-                    backed_up: 0,
-                    ejected: false,
-                    eject_note: None,
-                    cancelled: false,
-                    errors: vec![(root.display().to_string(), err(e))],
-                    folders: vec![],
-                });
+                let _ = app2.emit(
+                    "import-done",
+                    DoneDto {
+                        root: root.display().to_string(),
+                        copied: 0,
+                        bytes: 0,
+                        verified: 0,
+                        backed_up: 0,
+                        ejected: false,
+                        eject_note: None,
+                        cancelled: false,
+                        errors: vec![(root.display().to_string(), err(e))],
+                        folders: vec![],
+                    },
+                );
                 return;
             }
         };
@@ -644,13 +664,16 @@ fn start_import(
             let (app, p) = (app2.clone(), progress.clone());
             std::thread::spawn(move || {
                 while Arc::strong_count(&p) > 2 {
-                    let _ = app.emit("import-progress", ProgressDto {
-                        files_done: p.files_done.load(Ordering::Relaxed),
-                        files_total: p.files_total.load(Ordering::Relaxed),
-                        bytes_done: p.bytes_done.load(Ordering::Relaxed),
-                        bytes_total: p.bytes_total.load(Ordering::Relaxed),
-                        current: p.current.lock().unwrap().clone(),
-                    });
+                    let _ = app.emit(
+                        "import-progress",
+                        ProgressDto {
+                            files_done: p.files_done.load(Ordering::Relaxed),
+                            files_total: p.files_total.load(Ordering::Relaxed),
+                            bytes_done: p.bytes_done.load(Ordering::Relaxed),
+                            bytes_total: p.bytes_total.load(Ordering::Relaxed),
+                            current: p.current.lock().unwrap().clone(),
+                        },
+                    );
                     std::thread::sleep(Duration::from_millis(250));
                 }
             })
@@ -665,24 +688,28 @@ fn start_import(
         // Eject only after a clean, complete import.
         let try_eject = eject_after && !out.cancelled && out.errors.is_empty();
         // Every card in the batch (several cards in one reader eject together anyway).
-        let ejected = try_eject && roots_of(&root).iter().fold(true, |ok, r| eject(r) && ok);
+        // Try every card, even after one fails (each needs its own attempt).
+        let ejected = try_eject && roots_of(&root).iter().map(|r| eject(r)).collect::<Vec<bool>>().into_iter().all(|ok| ok);
         let eject_note = (try_eject && !ejected).then(|| {
             "Windows wouldn't eject a card because another program still has it open. \
              Everything copied and verified, and siftshot only reads cards, so it's safe to pull out."
                 .to_string()
         });
-        let _ = app2.emit("import-done", DoneDto {
-            root: root.display().to_string(),
-            copied: out.copied,
-            bytes: out.bytes,
-            verified: out.verified,
-            backed_up: out.backed_up,
-            ejected,
-            eject_note,
-            cancelled: out.cancelled,
-            errors: out.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect(),
-            folders,
-        });
+        let _ = app2.emit(
+            "import-done",
+            DoneDto {
+                root: root.display().to_string(),
+                copied: out.copied,
+                bytes: out.bytes,
+                verified: out.verified,
+                backed_up: out.backed_up,
+                ejected,
+                eject_note,
+                cancelled: out.cancelled,
+                errors: out.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect(),
+                folders,
+            },
+        );
     });
     Ok(())
 }
@@ -743,11 +770,11 @@ Start-Sleep -Milliseconds 2500
 if (Test-Path "$L`:\") {{ 'busy' }} else {{ 'ejected' }}
 "#
         );
-        return std::process::Command::new("powershell")
+        std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("ejected"));
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("ejected"))
     }
     #[cfg(target_os = "macos")]
     return std::process::Command::new("diskutil").args(["eject", &r]).status().is_ok_and(|s| s.success());
@@ -815,7 +842,8 @@ async fn library_days(root: String) -> Res<Vec<LibDay>> {
             pool.sort();
             let cover = pool.get(pool.len() / 2).cloned();
             let rel = e.path().strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-            let year = rel.split('/').next().filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit())).unwrap_or("Other").to_string();
+            let year =
+                rel.split('/').next().filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit())).unwrap_or("Other").to_string();
             out.push(LibDay {
                 name: e.file_name().to_string_lossy().into_owned(),
                 rel,
@@ -878,10 +906,10 @@ fn dump_search_roots(lib: Option<&Path>) -> Vec<PathBuf> {
             }
         }
     }
-    if let Some(p) = dirs::picture_dir() {
-        if !roots.contains(&p) {
-            roots.push(p);
-        }
+    if let Some(p) = dirs::picture_dir()
+        && !roots.contains(&p)
+    {
+        roots.push(p);
     }
     roots
 }
@@ -894,10 +922,8 @@ async fn find_old_imports(app: AppHandle) -> Res<OldImports> {
         let skip: Vec<PathBuf> = lib.iter().chain(exp.iter()).cloned().collect();
         let cards: Vec<PathBuf> = app.state::<AppState>().cards.lock().unwrap().clone();
         let roots = dump_search_roots(lib.as_deref());
-        let dumps: Vec<PathBuf> = siftshot::merge::find_dumps(&roots, &skip)
-            .into_iter()
-            .filter(|d| !cards.iter().any(|c| d.starts_with(c)))
-            .collect();
+        let dumps: Vec<PathBuf> =
+            siftshot::merge::find_dumps(&roots, &skip).into_iter().filter(|d| !cards.iter().any(|c| d.starts_with(c))).collect();
         // Export folders sit next to dumps.
         let mut export_folders: Vec<PathBuf> = vec![];
         for d in &dumps {
@@ -980,7 +1006,14 @@ async fn plan_old_imports(
         let mut per: Vec<DumpSummary> = dumps
             .iter()
             .chain(&named)
-            .map(|d| DumpSummary { path: d.display().to_string(), originals: 0, original_bytes: 0, exports: 0, duplicates: 0, videos_left: 0 })
+            .map(|d| DumpSummary {
+                path: d.display().to_string(),
+                originals: 0,
+                original_bytes: 0,
+                exports: 0,
+                duplicates: 0,
+                videos_left: 0,
+            })
             .collect();
         let find = |per: &mut Vec<DumpSummary>, f: &Path| -> Option<usize> { per.iter().position(|d| f.starts_with(&d.path)) };
         for c in &plan.originals.copies {
@@ -1066,11 +1099,11 @@ fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
     let Some((plan, o, lr)) = state.merge_plan.lock().unwrap().take() else {
         return Err("Check the plan again before merging.".into());
     };
-    if let Some(c) = &lr {
-        if siftshot::lightroom::lock_file(c).exists() {
-            *state.merge_plan.lock().unwrap() = Some((plan, o, lr.clone()));
-            return Err("Lightroom is open. Quit Lightroom, then merge.".into());
-        }
+    if let Some(c) = &lr
+        && siftshot::lightroom::lock_file(c).exists()
+    {
+        *state.merge_plan.lock().unwrap() = Some((plan, o, lr.clone()));
+        return Err("Lightroom is open. Quit Lightroom, then merge.".into());
     }
     let progress = Arc::new(Progress::default());
     *state.progress.lock().unwrap() = Some(progress.clone());
@@ -1080,13 +1113,16 @@ fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
             let (app, p) = (app2.clone(), progress.clone());
             std::thread::spawn(move || {
                 while Arc::strong_count(&p) > 2 {
-                    let _ = app.emit("merge-progress", ProgressDto {
-                        files_done: p.files_done.load(Ordering::Relaxed),
-                        files_total: p.files_total.load(Ordering::Relaxed),
-                        bytes_done: p.bytes_done.load(Ordering::Relaxed),
-                        bytes_total: p.bytes_total.load(Ordering::Relaxed),
-                        current: p.current.lock().unwrap().clone(),
-                    });
+                    let _ = app.emit(
+                        "merge-progress",
+                        ProgressDto {
+                            files_done: p.files_done.load(Ordering::Relaxed),
+                            files_total: p.files_total.load(Ordering::Relaxed),
+                            bytes_done: p.bytes_done.load(Ordering::Relaxed),
+                            bytes_total: p.bytes_total.load(Ordering::Relaxed),
+                            current: p.current.lock().unwrap().clone(),
+                        },
+                    );
                     std::thread::sleep(Duration::from_millis(300));
                 }
             })
@@ -1105,7 +1141,9 @@ fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
                 backup: out.relink.as_ref().and_then(|r| r.backup.as_ref()).map(|b| b.display().to_string()),
                 failed: None,
             },
-            Err(e) => MergeDone { moved: 0, exports_moved: 0, errors: vec![], log: None, relinked: None, backup: None, failed: Some(err(e)) },
+            Err(e) => {
+                MergeDone { moved: 0, exports_moved: 0, errors: vec![], log: None, relinked: None, backup: None, failed: Some(err(e)) }
+            }
         };
         let _ = app2.emit("merge-done", done);
     });
@@ -1162,18 +1200,24 @@ async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
         let mut report = siftshot::cull::analyse(&signals, &siftshot::cull::Options::default());
         let root = siftshot::library::root_of(Path::new(&path).join("x").as_path());
         // With a taste model, star only the day's strongest moments (about the share you usually keep).
-        if let Some(root) = &root {
-            if let (Some(taste), Ok(store)) = (siftshot::ml::Taste::load(root), siftshot::ml::Store::open(root)) {
-                let scores: Vec<Option<f32>> = paths.iter().map(|p| store.get(p).map(|e| taste.score(&e))).collect();
-                let mut cand: Vec<(usize, f32)> = report.verdicts.iter().enumerate()
-                    .filter(|(i, v)| v.pick && scores[*i].is_some())
-                    .map(|(i, _)| (i, scores[i].unwrap())).collect();
-                if !cand.is_empty() {
-                    cand.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-                    let keep = ((paths.len() as f32) * 0.15).ceil().max(1.0) as usize;
-                    let top: std::collections::HashSet<usize> = cand.iter().take(keep).map(|c| c.0).collect();
-                    for (i, v) in report.verdicts.iter_mut().enumerate() {
-                        if scores[i].is_some() { v.pick = v.pick && top.contains(&i); }
+        if let Some(root) = &root
+            && let (Some(taste), Ok(store)) = (siftshot::ml::Taste::load(root), siftshot::ml::Store::open(root))
+        {
+            let scores: Vec<Option<f32>> = paths.iter().map(|p| store.get(p).map(|e| taste.score(&e))).collect();
+            let mut cand: Vec<(usize, f32)> = report
+                .verdicts
+                .iter()
+                .enumerate()
+                .filter(|(i, v)| v.pick && scores[*i].is_some())
+                .map(|(i, _)| (i, scores[i].unwrap()))
+                .collect();
+            if !cand.is_empty() {
+                cand.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                let keep = ((paths.len() as f32) * 0.15).ceil().max(1.0) as usize;
+                let top: std::collections::HashSet<usize> = cand.iter().take(keep).map(|c| c.0).collect();
+                for (i, v) in report.verdicts.iter_mut().enumerate() {
+                    if scores[i].is_some() {
+                        v.pick = v.pick && top.contains(&i);
                     }
                 }
             }
@@ -1199,7 +1243,10 @@ async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
                     misfire: v.misfire,
                     pick: v.pick,
                     reasons: v.reasons,
-                    exported: flags.as_ref().and_then(|(root, _)| p.strip_prefix(root).ok()).is_some_and(|r| exported.contains(&r.to_string_lossy().replace('\\', "/"))),
+                    exported: flags
+                        .as_ref()
+                        .and_then(|(root, _)| p.strip_prefix(root).ok())
+                        .is_some_and(|r| exported.contains(&r.to_string_lossy().replace('\\', "/"))),
                     flag,
                     path: p.display().to_string(),
                 }
@@ -1262,7 +1309,7 @@ async fn search_tag(query: String) -> Res<SearchResult> {
         let t = tagger().ok_or("Local AI isn't installed")?;
         let q = query.trim().to_lowercase();
         // Search the tags that are shown; "salsa" finds the merged "partner dancing".
-        let Some(name) = siftshot::ml::shown_name_for(&t, &q) else {
+        let Some(name) = siftshot::ml::shown_name_for(t, &q) else {
             return Ok(SearchResult { tag: None, shots: vec![] });
         };
         let store = siftshot::ml::Store::open(&lib).map_err(err)?;
@@ -1446,16 +1493,30 @@ fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
         let done = |d: SyncDone| {
             let _ = app.emit("sync-done", d);
         };
-        let blank = |main: String, e: String| SyncDone { main, files: 0, sent: 0, bytes_sent: 0, freeable: 0, failed: vec![], error: Some(e) };
-        let Some(peer) = s.sync.peers.first().cloned() else { return done(blank(String::new(), "Not paired with a main library yet.".into())) };
-        let Some(addr) = siftshot::sync::locate(&peer) else { return done(blank(peer.name.clone(), format!("{} isn't on this network right now.", peer.name))) };
+        let blank =
+            |main: String, e: String| SyncDone { main, files: 0, sent: 0, bytes_sent: 0, freeable: 0, failed: vec![], error: Some(e) };
+        let Some(peer) = s.sync.peers.first().cloned() else {
+            return done(blank(String::new(), "Not paired with a main library yet.".into()));
+        };
+        let Some(addr) = siftshot::sync::locate(&peer) else {
+            return done(blank(peer.name.clone(), format!("{} isn't on this network right now.", peer.name)));
+        };
         let mut last = std::time::Instant::now();
-        let r = siftshot::sync::push(&addr, &peer, &s, &mut |i, n, b, bt, what| {
-            if last.elapsed().as_millis() > 200 || i == n {
-                last = std::time::Instant::now();
-                let _ = app.emit("sync-progress", SyncProgress { files_done: i, files_total: n, bytes_done: b, bytes_total: bt, current: what.to_string() });
-            }
-        }, &cancel);
+        let r = siftshot::sync::push(
+            &addr,
+            &peer,
+            &s,
+            &mut |i, n, b, bt, what| {
+                if last.elapsed().as_millis() > 200 || i == n {
+                    last = std::time::Instant::now();
+                    let _ = app.emit(
+                        "sync-progress",
+                        SyncProgress { files_done: i, files_total: n, bytes_done: b, bytes_total: bt, current: what.to_string() },
+                    );
+                }
+            },
+            &cancel,
+        );
         match r {
             Ok(rep) => {
                 let d = SyncDone {
@@ -1504,14 +1565,14 @@ fn spawn_home_watch(app: AppHandle) {
         let mut was_home = false;
         loop {
             let s = Settings::load();
-            if s.sync.role == siftshot::config::Role::Travel {
-                if let Some(peer) = s.sync.peers.first() {
-                    let home = siftshot::sync::locate(peer).is_some();
-                    if home && !was_home {
-                        let _ = app.emit("main-found", peer.name.clone());
-                    }
-                    was_home = home;
+            if s.sync.role == siftshot::config::Role::Travel
+                && let Some(peer) = s.sync.peers.first()
+            {
+                let home = siftshot::sync::locate(peer).is_some();
+                if home && !was_home {
+                    let _ = app.emit("main-found", peer.name.clone());
                 }
+                was_home = home;
             }
             std::thread::sleep(Duration::from_secs(180));
         }
@@ -1785,7 +1846,7 @@ fn spawn_card_watcher(app: AppHandle) {
         let mut tick = 0u32;
         loop {
             tick += 1;
-            if tick % 15 == 0 {
+            if tick.is_multiple_of(15) {
                 let now = ledger_stamp();
                 if now != stamp {
                     stamp = now;
@@ -2009,4 +2070,3 @@ fn main() {
             }
         });
 }
-

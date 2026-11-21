@@ -131,20 +131,20 @@ fn lerp(a: &M3, b: &M3, w: f64) -> M3 {
 /// Colour temperature of an EXIF LightSource code (the DNG calibration illuminants).
 fn illuminant_temp(code: f64) -> f64 {
     match code as u32 {
-        1 | 4 | 9 => 5500.0,   // daylight, flash, fine weather
-        2 | 14 => 4200.0,      // fluorescent, cool white
-        3 | 17 => 2856.0,      // tungsten, standard A
-        10 | 21 => 6504.0,     // cloudy, D65
-        11 | 22 => 7504.0,     // shade, D75
-        12 => 6400.0,          // daylight fluorescent
-        13 => 5000.0,          // day white fluorescent
-        15 => 3450.0,          // white fluorescent
-        16 => 2940.0,          // warm white
-        18 => 4874.0,          // standard B
-        19 => 6774.0,          // standard C
-        20 => 5503.0,          // D55
-        23 => 5003.0,          // D50
-        24 => 3200.0,          // ISO studio tungsten
+        1 | 4 | 9 => 5500.0, // daylight, flash, fine weather
+        2 | 14 => 4200.0,    // fluorescent, cool white
+        3 | 17 => 2856.0,    // tungsten, standard A
+        10 | 21 => 6504.0,   // cloudy, D65
+        11 | 22 => 7504.0,   // shade, D75
+        12 => 6400.0,        // daylight fluorescent
+        13 => 5000.0,        // day white fluorescent
+        15 => 3450.0,        // white fluorescent
+        16 => 2940.0,        // warm white
+        18 => 4874.0,        // standard B
+        19 => 6774.0,        // standard C
+        20 => 5503.0,        // D55
+        23 => 5003.0,        // D50
+        24 => 3200.0,        // ISO studio tungsten
         _ => 5000.0,
     }
 }
@@ -156,7 +156,8 @@ fn xy_to_temp(x: f64, y: f64) -> f64 {
 }
 
 const XYZ_D50_TO_PROPHOTO: M3 = [[1.3459433, -0.2556075, -0.0511118], [-0.5445989, 1.5081673, 0.0205351], [0.0, 0.0, 1.2118128]];
-const PROPHOTO_TO_SRGB: M3 = [[2.0341926, -0.7274198, -0.3067728], [-0.2288135, 1.2317471, -0.0029336], [-0.0085550, -0.1532912, 1.1618462]];
+const PROPHOTO_TO_SRGB: M3 =
+    [[2.0341926, -0.7274198, -0.3067728], [-0.2288135, 1.2317471, -0.0029336], [-0.0085550, -0.1532912, 1.1618462]];
 
 /// A HueSatMap / LookTable: (hue shift °, sat scale, val scale) on an HSV grid.
 struct HsvTable {
@@ -188,7 +189,8 @@ impl HsvTable {
         let hf = h * self.hues as f32 / 6.0;
         let sf = s.clamp(0.0, 1.0) * (self.sats - 1) as f32;
         let vf = vs.clamp(0.0, 1.0) * (self.vals - 1) as f32;
-        let (h0, s0, v0) = (hf.floor() as isize, (sf.floor() as usize).min(self.sats - 2), (vf.floor() as usize).min(self.vals.saturating_sub(2)));
+        let (h0, s0, v0) =
+            (hf.floor() as isize, (sf.floor() as usize).min(self.sats - 2), (vf.floor() as usize).min(self.vals.saturating_sub(2)));
         let (fh, fs, fv) = (hf - h0 as f32, sf - s0 as f32, if self.vals > 1 { vf - v0 as f32 } else { 0.0 });
         let hh = |k: isize| (k.rem_euclid(self.hues as isize)) as usize;
         let (ha, hb) = (hh(h0), hh(h0 + 1));
@@ -260,7 +262,10 @@ fn srgb_gamma(v: f32) -> f32 {
 /// Output curve on sRGB values (0, 8, 16 … 248, 255), fitted so a DNG with no ProfileToneCurve
 /// matches Adobe's own default rendering (the thumbnail DNG Converter writes): mean error
 /// 3.7/255 over 48 photos, vs 21 without it.
-const ADOBE_DEFAULT_CURVE: [u8; 33] = [0, 2, 7, 12, 21, 32, 46, 60, 74, 88, 102, 117, 132, 146, 159, 171, 182, 193, 202, 209, 216, 222, 228, 232, 236, 239, 242, 245, 248, 251, 252, 252, 254];
+const ADOBE_DEFAULT_CURVE: [u8; 33] = [
+    0, 2, 7, 12, 21, 32, 46, 60, 74, 88, 102, 117, 132, 146, 159, 171, 182, 193, 202, 209, 216, 222, 228, 232, 236, 239, 242, 245, 248,
+    251, 252, 252, 254,
+];
 
 fn default_curve(v: f32) -> f32 {
     let x = v.clamp(0.0, 1.0) * 255.0;
@@ -325,7 +330,11 @@ fn read_cfa<R: Read + Seek>(t: &Tiff, r: &mut R, sub: &[Entry]) -> Option<Raw> {
     let mut span = vec![0u8; (hi - lo) as usize];
     r.seek(SeekFrom::Start(t.base + lo)).ok()?;
     r.read_exact(&mut span).ok()?;
-    let blobs: Vec<&[u8]> = offs.iter().zip(&lens).map(|(&o, &l)| span.get((o as u64 - lo) as usize..(o as u64 - lo + l as u64) as usize)).collect::<Option<_>>()?;
+    let blobs: Vec<&[u8]> = offs
+        .iter()
+        .zip(&lens)
+        .map(|(&o, &l)| span.get((o as u64 - lo) as usize..(o as u64 - lo + l as u64) as usize))
+        .collect::<Option<_>>()?;
     let across = width.div_ceil(tw);
     let tiles: Vec<Option<crate::ljpeg::Decoded>> = blobs.par_iter().map(|b| crate::ljpeg::decode(b)).collect();
     drop(span);
@@ -488,12 +497,22 @@ pub fn develop(path: &Path, max: u32) -> Option<RgbImage> {
     let to_pp = mul(&XYZ_D50_TO_PROPHOTO, &cam_to_xyz);
     let to_pp: [[f32; 3]; 3] = to_pp.map(|r| r.map(|v| v as f32));
 
-    let hue_sat = HsvTable::new(&ifd.get(0xC6F9), {
-        // Two maps (one per illuminant) → blend like the matrices.
-        let a = ifd.get(0xC6FA);
-        let b = ifd.get(0xC6FB);
-        if a.len() == b.len() && !b.is_empty() { a.iter().zip(&b).map(|(x, y)| x * w + y * (1.0 - w)).collect() } else if !a.is_empty() { a } else { b }
-    }, ifd.one(0xC7A3));
+    let hue_sat = HsvTable::new(
+        &ifd.get(0xC6F9),
+        {
+            // Two maps (one per illuminant) → blend like the matrices.
+            let a = ifd.get(0xC6FA);
+            let b = ifd.get(0xC6FB);
+            if a.len() == b.len() && !b.is_empty() {
+                a.iter().zip(&b).map(|(x, y)| x * w + y * (1.0 - w)).collect()
+            } else if !a.is_empty() {
+                a
+            } else {
+                b
+            }
+        },
+        ifd.one(0xC7A3),
+    );
     let look = HsvTable::new(&ifd.get(0xC725), ifd.get(0xC726), ifd.one(0xC7A4));
     let exposure = ifd.one(0xC62A).unwrap_or(0.0) + if look.is_some() { ifd.one(0xC7A5).unwrap_or(0.0) } else { 0.0 };
     let gain = 2f32.powf(exposure as f32);
@@ -502,7 +521,7 @@ pub fn develop(path: &Path, max: u32) -> Option<RgbImage> {
         .map(|i| {
             let x = i as f32 / 4096.0;
             if curve.len() >= 4 {
-                let pts: Vec<(f32, f32)> = curve.chunks_exact(2).map(|c| (c[0] as f32, c[1] as f32)).collect();
+                let pts: Vec<(f32, f32)> = curve.as_chunks::<2>().0.iter().map(|c| (c[0] as f32, c[1] as f32)).collect();
                 let k = pts.partition_point(|p| p.0 < x).clamp(1, pts.len() - 1);
                 let (a, b) = (pts[k - 1], pts[k]);
                 a.1 + (b.1 - a.1) * ((x - a.0) / (b.0 - a.0).max(1e-6)).clamp(0.0, 1.0)
@@ -540,7 +559,7 @@ pub fn develop(path: &Path, max: u32) -> Option<RgbImage> {
     let to_srgb: [[f32; 3]; 3] = PROPHOTO_TO_SRGB.map(|r| r.map(|v| v as f32));
     let mut out = RgbImage::new(w0 as u32, h0 as u32);
     out.par_chunks_mut(w0 * 3).enumerate().for_each(|(y, orow)| {
-        for (x, o) in orow.chunks_exact_mut(3).enumerate() {
+        for (x, o) in orow.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let c = raw.pixel(x, y, block);
             let m = |r: &[f32; 3], v: &[f32; 3]| r[0] * v[0] + r[1] * v[1] + r[2] * v[2];
             let mut p = [m(&to_pp[0], &c), m(&to_pp[1], &c), m(&to_pp[2], &c)].map(|v| v.max(0.0));

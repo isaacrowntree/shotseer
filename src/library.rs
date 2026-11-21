@@ -34,7 +34,9 @@ pub fn skip_dir(e: &walkdir::DirEntry) -> bool {
         || n == "$RECYCLE.BIN"
         || n == "System Volume Information"
         || n == "Photo Booth Library"
-        || [".photoslibrary", ".photolibrary", ".migratedphotolibrary", ".aplibrary", ".lrdata", ".lrlibrary"].iter().any(|x| l.ends_with(x))
+        || [".photoslibrary", ".photolibrary", ".migratedphotolibrary", ".aplibrary", ".lrdata", ".lrlibrary"]
+            .iter()
+            .any(|x| l.ends_with(x))
 }
 
 pub struct Library {
@@ -96,20 +98,20 @@ impl Library {
                 continue;
             }
             existing.insert(key_path(e.path()));
-            if classify(e.path()).is_some() {
-                if let Ok(md) = e.metadata() {
-                    by_size.entry(md.len()).or_default().push(e.path().to_path_buf());
-                }
+            if classify(e.path()).is_some()
+                && let Ok(md) = e.metadata()
+            {
+                by_size.entry(md.len()).or_default().push(e.path().to_path_buf());
             }
         }
         let mut hash_cache = HashMap::new();
         if let Ok(f) = File::open(state.join("hashes.tsv")) {
             for line in BufReader::new(f).lines().map_while(Result::ok) {
                 let c: Vec<&str> = line.split('\t').collect();
-                if let [rel, size, mt, h] = c[..] {
-                    if let (Ok(s), Ok(m)) = (size.parse(), mt.parse()) {
-                        hash_cache.insert((rel.to_string(), s, m), h.to_string());
-                    }
+                if let [rel, size, mt, h] = c[..]
+                    && let (Ok(s), Ok(m)) = (size.parse(), mt.parse())
+                {
+                    hash_cache.insert((rel.to_string(), s, m), h.to_string());
                 }
             }
         }
@@ -236,8 +238,7 @@ impl Library {
                 .filter(|e| e.path().is_dir())
                 .filter(|e| {
                     let n = e.file_name().to_string_lossy().to_string();
-                    n.starts_with(&name)
-                        && n[name.len()..].chars().next().is_some_and(|c| " _-".contains(c))
+                    n.starts_with(&name) && n[name.len()..].chars().next().is_some_and(|c| " _-".contains(c))
                 })
                 .map(|e| e.path())
                 .collect();

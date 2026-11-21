@@ -68,9 +68,7 @@ fn cache_file(path: &Path, w: u32) -> Option<PathBuf> {
     let mt = md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
     // Videos: a real frame once ffmpeg is installed, the card's thumbnail before that.
     let ver = match siftshot::media::classify(path) {
-        Some(siftshot::media::Kind::Video | siftshot::media::Kind::Sidecar) => {
-            if siftshot::video::ffmpeg().is_some() { "v4f" } else { "v3" }
-        }
+        Some(siftshot::media::Kind::Video | siftshot::media::Kind::Sidecar) if siftshot::video::ffmpeg().is_some() => "v4f",
         _ => "v3",
     };
     let key = blake3::hash(format!("{ver}|{}|{}|{}|{}", path.display(), md.len(), mt, w).as_bytes()).to_hex();
@@ -79,10 +77,10 @@ fn cache_file(path: &Path, w: u32) -> Option<PathBuf> {
 
 pub fn thumbnail(path: &Path, w: u32) -> Option<Vec<u8>> {
     let cache = cache_file(path, w);
-    if let Some(c) = &cache {
-        if let Ok(b) = std::fs::read(c) {
-            return Some(b);
-        }
+    if let Some(c) = &cache
+        && let Ok(b) = std::fs::read(c)
+    {
+        return Some(b);
     }
     let img = render(path, w)?;
     let out = siftshot::preview::encode_jpeg(&img, 82)?;
@@ -121,11 +119,13 @@ pub fn warm_library(root: PathBuf) {
         let next = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|s| {
             for _ in 0..2 {
-                s.spawn(|| loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(p) = files.get(i) else { break };
-                    if cache_file(p, 400).is_some_and(|c| !c.exists()) {
-                        let _ = thumbnail(p, 400);
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(p) = files.get(i) else { break };
+                        if cache_file(p, 400).is_some_and(|c| !c.exists()) {
+                            let _ = thumbnail(p, 400);
+                        }
                     }
                 });
             }

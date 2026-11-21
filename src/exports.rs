@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const MONTHS: [&str; 12] =
+    ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const SHORT: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /// Names that describe a container, not a shoot.
@@ -30,8 +31,7 @@ pub fn clean_name(name: &str, date: NaiveDate) -> String {
         }
     }
     let mut words: Vec<&str> = name.split_whitespace().collect();
-    loop {
-        let Some(last) = words.last() else { break };
+    while let Some(last) = words.last() {
         let l = last.to_lowercase().trim_end_matches(['.', ',']).to_string();
         let is_year = l == date.year().to_string();
         let m = date.month0() as usize;
@@ -107,10 +107,13 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
         // Already in place: {year}/{YYYY-MM-DD…}/…
         let rel = p.strip_prefix(exports).unwrap().to_path_buf();
         let mut comps = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
-        if let (Some(y), Some(dname)) = (comps.next(), comps.next()) {
-            if y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()) && dname.starts_with(&y) && dname.len() >= 10 {
-                continue;
-            }
+        if let (Some(y), Some(dname)) = (comps.next(), comps.next())
+            && y.len() == 4
+            && y.chars().all(|c| c.is_ascii_digit())
+            && dname.starts_with(&y)
+            && dname.len() >= 10
+        {
+            continue;
         }
         match shoot_of(&p) {
             Some(s) => by_shoot.entry(s).or_default().push((p, d)),
@@ -122,7 +125,10 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
         let Some(date) = files.iter().filter_map(|f| f.1).min() else {
             // No shot dates (metadata stripped on export): file by the year in the name, else Undated.
             let raw = folder.file_name().unwrap().to_string_lossy().into_owned();
-            let year = raw.split_whitespace().rev().find(|w| w.len() == 4 && (w.starts_with("19") || w.starts_with("20")) && w.chars().all(|c| c.is_ascii_digit()));
+            let year = raw
+                .split_whitespace()
+                .rev()
+                .find(|w| w.len() == 4 && (w.starts_with("19") || w.starts_with("20")) && w.chars().all(|c| c.is_ascii_digit()));
             let to = match year {
                 Some(y) => PathBuf::from(y).join(raw.trim_end_matches(y).trim()),
                 None => PathBuf::from("Undated").join(&raw),
@@ -141,14 +147,12 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
             let inner = p.strip_prefix(exports.join(&folder)).unwrap();
             plan.moves.push((p.clone(), exports.join(&to).join(inner)));
             // Library days this shoot was exported from get its name.
-            if let Some(o) = originals.get(p) {
-                if let Some(day) = o.parent() {
-                    if let Some(dn) = day.file_name().map(|n| n.to_string_lossy().into_owned()) {
-                        if let Ok(d) = NaiveDate::parse_from_str(&dn, "%Y-%m-%d") {
-                            day_names.entry(d).or_default().insert(name.clone());
-                        }
-                    }
-                }
+            if let Some(o) = originals.get(p)
+                && let Some(day) = o.parent()
+                && let Some(dn) = day.file_name().map(|n| n.to_string_lossy().into_owned())
+                && let Ok(d) = NaiveDate::parse_from_str(&dn, "%Y-%m-%d")
+            {
+                day_names.entry(d).or_default().insert(name.clone());
             }
         }
         plan.shoots.push(Shoot { from: folder, name, date, files: files.len(), to });
@@ -207,7 +211,10 @@ mod tests {
         assert_eq!(clean_name("Triumph 2016", d), "Triumph 2016");
         assert_eq!(clean_name("2026", d), "2026");
         let s = NaiveDate::from_ymd_opt(2025, 9, 27).unwrap();
-        assert_eq!(clean_name("Silvana Fernando Photoshoot Sept 2025 Suave Pink Party Shoot", s), "Silvana Fernando Photoshoot Sept 2025 Suave Pink Party Shoot");
+        assert_eq!(
+            clean_name("Silvana Fernando Photoshoot Sept 2025 Suave Pink Party Shoot", s),
+            "Silvana Fernando Photoshoot Sept 2025 Suave Pink Party Shoot"
+        );
         assert_eq!(clean_name("Lorella September 2025", s), "Lorella");
         let n = NaiveDate::from_ymd_opt(2025, 11, 1).unwrap();
         assert_eq!(clean_name("Abigail Liam 2025 Print", n), "Abigail Liam Print");

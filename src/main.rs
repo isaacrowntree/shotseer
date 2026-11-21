@@ -293,15 +293,24 @@ fn main() {
             println!("\nEmbedded {n} shots on {} in {:.0}s ({:.1}/s)", backend.name, secs, n as f32 / secs.max(0.001));
             if let Some(ex) = exports {
                 let idx = siftshot::picks::index_originals(&library);
-                let picked: std::collections::HashSet<PathBuf> = siftshot::picks::match_exports(&ex, &idx).into_iter().filter_map(|p| p.original).collect();
+                let picked: std::collections::HashSet<PathBuf> =
+                    siftshot::picks::match_exports(&ex, &idx).into_iter().filter_map(|p| p.original).collect();
                 let (m, prec, base) = ml::train_taste(&library, &picked)?;
-                println!("Taste model: {} shots, {} picks. Held-out days: {:.0}% of its top suggestions were your picks (random {:.0}%).", m.trained_on, m.picks, 100.0 * prec, 100.0 * base);
+                println!(
+                    "Taste model: {} shots, {} picks. Held-out days: {:.0}% of its top suggestions were your picks (random {:.0}%).",
+                    m.trained_on,
+                    m.picks,
+                    100.0 * prec,
+                    100.0 * base
+                );
             }
             if !tag.is_empty() {
                 let tagger = ml::Tagger::load()?;
                 let mut emb = ml::Embedder::load()?;
                 for (p, v) in tag.iter().zip(emb.embed(&tag)?) {
-                    let tags: Vec<String> = v.map(|v| tagger.describe(&v).into_iter().map(|t| format!("{} {:.1}%", t.tag, 100.0 * t.p)).collect()).unwrap_or_default();
+                    let tags: Vec<String> = v
+                        .map(|v| tagger.describe(&v).into_iter().map(|t| format!("{} {:.1}%", t.tag, 100.0 * t.p)).collect())
+                        .unwrap_or_default();
                     println!("  {}: {}", p.display(), tags.join(", "));
                 }
             }
@@ -313,7 +322,12 @@ fn main() {
             println!("Indexed {} originals in {:.0}s", idx.values().map(Vec::len).sum::<usize>(), t.elapsed().as_secs_f32());
             let picks = siftshot::picks::match_exports(&exports, &idx);
             let matched = picks.iter().filter(|p| p.original.is_some()).count();
-            println!("{} exports, {} traced to an original ({:.0}%)", picks.len(), matched, 100.0 * matched as f32 / picks.len().max(1) as f32);
+            println!(
+                "{} exports, {} traced to an original ({:.0}%)",
+                picks.len(),
+                matched,
+                100.0 * matched as f32 / picks.len().max(1) as f32
+            );
             let mut per: std::collections::BTreeMap<String, (usize, usize, std::collections::BTreeSet<String>)> = Default::default();
             for p in &picks {
                 let e = per.entry(p.shoot.clone()).or_default();
@@ -327,7 +341,11 @@ fn main() {
             }
             for (shoot, (n, m, days)) in &per {
                 let d: Vec<_> = days.iter().take(4).cloned().collect();
-                println!("  {shoot:50} {m:>4}/{n:<4} {}{}", d.join(", "), if days.len() > 4 { format!(" +{}", days.len() - 4) } else { String::new() });
+                println!(
+                    "  {shoot:50} {m:>4}/{n:<4} {}{}",
+                    d.join(", "),
+                    if days.len() > 4 { format!(" +{}", days.len() - 4) } else { String::new() }
+                );
             }
             if let Some(j) = json {
                 std::fs::write(&j, serde_json::to_string_pretty(&picks).unwrap_or_default())?;
@@ -344,7 +362,6 @@ fn main() {
         std::process::exit(1);
     }
 }
-
 
 fn ask(q: &str) -> bool {
     print!("{q} [y/N] ");
@@ -480,7 +497,13 @@ fn sync_cmd(cmd: SyncCmd) -> Result<()> {
         }
         SyncCmd::Pair { code, addr } => {
             let addr = match addr {
-                Some(a) => if a.contains(':') { a } else { format!("{a}:{}", sync::PORT) },
+                Some(a) => {
+                    if a.contains(':') {
+                        a
+                    } else {
+                        format!("{a}:{}", sync::PORT)
+                    }
+                }
                 None => match sync::discover(4).as_slice() {
                     [one] => one.addr.clone(),
                     [] => bail!("no main library found on the network; give its address"),
@@ -492,20 +515,37 @@ fn sync_cmd(cmd: SyncCmd) -> Result<()> {
         }
         SyncCmd::Push { then } => {
             let s = Settings::load();
-            let peer = s.sync.peers.first().cloned().ok_or_else(|| anyhow::anyhow!("not paired with a main library: siftshot sync pair <code>"))?;
+            let peer = s
+                .sync
+                .peers
+                .first()
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("not paired with a main library: siftshot sync pair <code>"))?;
             let addr = sync::locate(&peer).ok_or_else(|| anyhow::anyhow!("{} isn't on this network right now", peer.name))?;
             println!("Sending to {} at {addr}…", peer.name);
             let cancel = std::sync::atomic::AtomicBool::new(false);
             let mut last = std::time::Instant::now();
-            let rep = sync::push(&addr, &peer, &s, &mut |i, n, b, bt, what| {
-                if last.elapsed().as_millis() > 300 || i == n {
-                    last = std::time::Instant::now();
-                    print!("\r  {i}/{n} files  {} / {}  {:<50.50}", human_bytes(b), human_bytes(bt), what);
-                    std::io::stdout().flush().ok();
-                }
-            }, &cancel)?;
+            let rep = sync::push(
+                &addr,
+                &peer,
+                &s,
+                &mut |i, n, b, bt, what| {
+                    if last.elapsed().as_millis() > 300 || i == n {
+                        last = std::time::Instant::now();
+                        print!("\r  {i}/{n} files  {} / {}  {:<50.50}", human_bytes(b), human_bytes(bt), what);
+                        std::io::stdout().flush().ok();
+                    }
+                },
+                &cancel,
+            )?;
             let new = rep.sent.iter().filter(|x| !x.existed).count();
-            println!("\n{} now has all {} files ({new} sent, {}); {} failed.", rep.main, rep.sent.len(), human_bytes(rep.bytes_sent), rep.failed.len());
+            println!(
+                "\n{} now has all {} files ({new} sent, {}); {} failed.",
+                rep.main,
+                rep.sent.len(),
+                human_bytes(rep.bytes_sent),
+                rep.failed.len()
+            );
             for (f, e) in &rep.failed {
                 eprintln!("  FAILED {f}: {e}");
             }
@@ -516,7 +556,11 @@ fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 _ => {
                     if rep.sent.is_empty() {
                         None
-                    } else if ask(&format!("Free {} on this computer ({} files the main library has verified)?", human_bytes(rep.freeable()), rep.sent.len())) {
+                    } else if ask(&format!(
+                        "Free {} on this computer ({} files the main library has verified)?",
+                        human_bytes(rep.freeable()),
+                        rep.sent.len()
+                    )) {
                         Some(Keep::Free)
                     } else {
                         None
@@ -537,9 +581,15 @@ fn components(install: bool) -> Result<()> {
     println!("NVIDIA GPU: {}\nChecking for the latest versions…", if c::has_nvidia() { "yes" } else { "no" });
     let rows = c::check();
     for r in &rows {
-        println!("\n{} [{}]\n  installed: {}\n  latest:    {}\n  download:  {}{}", r.title, r.action,
-            r.installed.as_deref().unwrap_or("-"), r.latest.as_deref().unwrap_or("-"), human_bytes(r.size),
-            r.note.as_deref().map(|n| format!("\n  note:      {n}")).unwrap_or_default());
+        println!(
+            "\n{} [{}]\n  installed: {}\n  latest:    {}\n  download:  {}{}",
+            r.title,
+            r.action,
+            r.installed.as_deref().unwrap_or("-"),
+            r.latest.as_deref().unwrap_or("-"),
+            human_bytes(r.size),
+            r.note.as_deref().map(|n| format!("\n  note:      {n}")).unwrap_or_default()
+        );
     }
     if !install {
         return Ok(());
@@ -645,7 +695,11 @@ fn run_merge(
     println!();
     println!("Originals → library:   {} files, {} into {} day folders", plan.originals.copies.len(), gb(plan.original_bytes()), days.len());
     if cross > 0 {
-        println!("    {} of that comes from other drives (copied, verified, then removed); {} free on the library drive", gb(cross), siftshot::plan::free_space(&library).map(gb).unwrap_or("?".into()));
+        println!(
+            "    {} of that comes from other drives (copied, verified, then removed); {} free on the library drive",
+            gb(cross),
+            siftshot::plan::free_space(&library).map(gb).unwrap_or("?".into())
+        );
     }
     println!("Exports → exports:     {} files, {}", plan.exports.len(), gb(plan.export_bytes()));
     println!("Duplicates left as is: {} files, {}", plan.duplicates.len(), gb(dup_bytes));
@@ -688,13 +742,23 @@ fn run_merge(
     let worker = std::thread::spawn(move || merge::execute(plan, &o, lr.as_deref(), &p2));
     while !worker.is_finished() {
         std::thread::sleep(std::time::Duration::from_millis(500));
-        print!("\r  {}/{} originals, {}   ", progress.files_done.load(Ordering::Relaxed), progress.files_total.load(Ordering::Relaxed), human_bytes(progress.bytes_done.load(Ordering::Relaxed)));
+        print!(
+            "\r  {}/{} originals, {}   ",
+            progress.files_done.load(Ordering::Relaxed),
+            progress.files_total.load(Ordering::Relaxed),
+            human_bytes(progress.bytes_done.load(Ordering::Relaxed))
+        );
         std::io::stdout().flush().ok();
     }
     let out = worker.join().unwrap()?;
     println!("\nMoved {} originals and {} exports.", out.moved, out.exports_moved);
     if let Some(r) = &out.relink {
-        println!("Lightroom: relinked {} photos ({} new folders). Catalog backup: {}", r.relinked, r.new_folders, r.backup.as_ref().map(|b| b.display().to_string()).unwrap_or_default());
+        println!(
+            "Lightroom: relinked {} photos ({} new folders). Catalog backup: {}",
+            r.relinked,
+            r.new_folders,
+            r.backup.as_ref().map(|b| b.display().to_string()).unwrap_or_default()
+        );
     }
     println!("Undo log: {}", out.log.display());
     for (p, e) in out.errors.iter().take(20) {
@@ -713,10 +777,8 @@ fn run_cull(dir: &std::path::Path, json: bool) -> Result<()> {
     for i in items.iter().filter(|i| !i.kind.is_video()) {
         groups.entry(i.group.clone()).or_default().push(i);
     }
-    let mut shots: Vec<(String, PathBuf)> = groups
-        .iter()
-        .filter_map(|(_, f)| cull::primary(f).map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), p)))
-        .collect();
+    let mut shots: Vec<(String, PathBuf)> =
+        groups.values().filter_map(|f| cull::primary(f).map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), p))).collect();
     shots.sort_by_key(|(_, p)| siftshot::media::Item::from_path(p).map(|i| i.taken));
     let started = std::time::Instant::now();
     let mut cache = cull::Cache::load();
@@ -747,7 +809,8 @@ fn run_cull(dir: &std::path::Path, json: bool) -> Result<()> {
         v.iter().filter(|x| x.misfire).count()
     );
     for st in &report.stacks {
-        let names: Vec<String> = st.members.iter().map(|&i| if i == st.best { format!("[{}]", shots[i].0) } else { shots[i].0.clone() }).collect();
+        let names: Vec<String> =
+            st.members.iter().map(|&i| if i == st.best { format!("[{}]", shots[i].0) } else { shots[i].0.clone() }).collect();
         println!("  {:?} x{}: {}", st.kind, st.members.len(), names.join(" "));
     }
     for (i, x) in v.iter().enumerate().filter(|(_, x)| x.blurry || x.misfire) {
@@ -774,7 +837,13 @@ fn run_exports_reorg(
     let plan = siftshot::exports::plan(exports, name_days.then_some(library), &originals, settings.day_starts_at_hour);
     println!("\n{} shoots → {}\\{{year}}\\{{date}} {{name}}", plan.shoots.len(), exports.display());
     for sh in &plan.shoots {
-        println!("  {:55} → {}  ({} files{})", sh.from.display().to_string(), sh.to.display(), sh.files, if sh.date == chrono::NaiveDate::MIN { ", no shot dates" } else { "" });
+        println!(
+            "  {:55} → {}  ({} files{})",
+            sh.from.display().to_string(),
+            sh.to.display(),
+            sh.files,
+            if sh.date == chrono::NaiveDate::MIN { ", no shot dates" } else { "" }
+        );
     }
     let loose = plan.moves.len() - plan.shoots.iter().map(|s| s.files).sum::<usize>();
     println!("Loose exports filed by shot date: {loose}");
@@ -800,10 +869,10 @@ fn run_exports_reorg(
         println!("\n(dry run: nothing changed)");
         return Ok(());
     }
-    if let Some(c) = lightroom {
-        if siftshot::lightroom::lock_file(c).exists() {
-            bail!("Lightroom is open. Quit it first.");
-        }
+    if let Some(c) = lightroom
+        && siftshot::lightroom::lock_file(c).exists()
+    {
+        bail!("Lightroom is open. Quit it first.");
     }
     if !yes && !ask("Run it?") {
         return Ok(());
@@ -841,7 +910,8 @@ fn run_exports_reorg(
         if to.exists() {
             continue;
         }
-        let files: Vec<PathBuf> = walkdir::WalkDir::new(from).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
+        let files: Vec<PathBuf> =
+            walkdir::WalkDir::new(from).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
         std::fs::rename(from, to)?;
         let rel = |p: &std::path::Path| p.strip_prefix(library).unwrap().to_string_lossy().replace('\\', "/");
         for f in files {
@@ -863,7 +933,8 @@ fn run_exports_reorg(
     for sh in &plan.shoots {
         // Remove the now-empty old shoot folders (only if empty).
         let old = exports.join(&sh.from);
-        let mut dirs: Vec<PathBuf> = walkdir::WalkDir::new(&old).into_iter().flatten().filter(|e| e.file_type().is_dir()).map(|e| e.into_path()).collect();
+        let mut dirs: Vec<PathBuf> =
+            walkdir::WalkDir::new(&old).into_iter().flatten().filter(|e| e.file_type().is_dir()).map(|e| e.into_path()).collect();
         dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
         for d in dirs {
             let _ = std::fs::remove_dir(d);

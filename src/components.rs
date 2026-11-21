@@ -236,14 +236,17 @@ fn satisfies(v: &str, spec: &str) -> bool {
 fn pypi_latest(name: &str, spec: &str) -> Result<(Wheel, Value)> {
     let j = get_json(&format!("https://pypi.org/pypi/{name}/json"))?;
     let rel = j["releases"].as_object().ok_or_else(|| anyhow!("{name}: no releases"))?;
-    let mut versions: Vec<&String> = rel.keys().filter(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.') && satisfies(v, spec)).collect();
+    let mut versions: Vec<&String> =
+        rel.keys().filter(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.') && satisfies(v, spec)).collect();
     versions.sort_by_key(|v| vparse(v));
     let py = ["cp313", "cp312", "py3"];
     for v in versions.into_iter().rev() {
         let files = rel[v].as_array().cloned().unwrap_or_default();
         let pick = files.iter().filter(|f| {
             let n = f["filename"].as_str().unwrap_or("");
-            n.ends_with(".whl") && n.contains(plat_wheel_tag()) && (n.contains("x86_64") || n.contains("amd64") || n.contains("arm64") || n.contains("universal"))
+            n.ends_with(".whl")
+                && n.contains(plat_wheel_tag())
+                && (n.contains("x86_64") || n.contains("amd64") || n.contains("arm64") || n.contains("universal"))
                 && !f["yanked"].as_bool().unwrap_or(false)
         });
         // Prefer an abi-independent wheel, then the newest CPython one (the DLLs are the same).
@@ -254,7 +257,12 @@ fn pypi_latest(name: &str, spec: &str) -> Result<(Wheel, Value)> {
         if let Some(f) = best {
             let meta = get_json(&format!("https://pypi.org/pypi/{name}/{v}/json"))?;
             return Ok((
-                Wheel { name: name.into(), version: v.clone(), url: f["url"].as_str().unwrap_or("").into(), size: f["size"].as_u64().unwrap_or(0) },
+                Wheel {
+                    name: name.into(),
+                    version: v.clone(),
+                    url: f["url"].as_str().unwrap_or("").into(),
+                    size: f["size"].as_u64().unwrap_or(0),
+                },
                 meta,
             ));
         }
@@ -292,7 +300,9 @@ fn resolve_runtime(nvidia: bool) -> Result<Vec<Wheel>> {
             let wanted = marker.is_empty()
                 || extras.iter().any(|x| marker.contains(&format!("extra == \"{x}\"")) || marker.contains(&format!("extra == '{x}'")))
                 || (cfg!(windows) && (marker.contains("Windows") || marker.contains("win32")) && !marker.contains("extra"));
-            let excluded = marker.contains("platform_system == \"Linux\"") || marker.contains("sys_platform == \"linux\"") || marker.contains("Darwin");
+            let excluded = marker.contains("platform_system == \"Linux\"")
+                || marker.contains("sys_platform == \"linux\"")
+                || marker.contains("Darwin");
             if wanted && !excluded {
                 let spec = body[n.len()..].trim().trim_matches(['(', ')']).to_string();
                 queue.push((n, spec));
@@ -377,7 +387,9 @@ pub fn check() -> Vec<Status> {
                 let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
                 s.latest = Some(ver.clone());
                 s.size = 30 << 20;
-                if s.installed.is_none() && sys.as_ref().is_some_and(|(_, v)| vec![v.0 as u64, v.1 as u64] >= want[..2.min(want.len())].to_vec()) {
+                if s.installed.is_none()
+                    && sys.as_ref().is_some_and(|(_, v)| vec![v.0 as u64, v.1 as u64] >= want[..2.min(want.len())].to_vec())
+                {
                     let (p, v) = sys.unwrap();
                     s.action = "system";
                     s.note = Some(format!("Using ffmpeg {}.{} already on this Mac ({})", v.0, v.1, p.display()));
@@ -400,7 +412,11 @@ pub fn check() -> Vec<Status> {
         s.note = Some(format!("Using {}", p.display()));
     } else {
         s.action = "error";
-        s.note = Some(if cfg!(target_os = "macos") { "Install ffmpeg with Homebrew: brew install ffmpeg".into() } else { "Install ffmpeg with your package manager".into() });
+        s.note = Some(if cfg!(target_os = "macos") {
+            "Install ffmpeg with Homebrew: brew install ffmpeg".into()
+        } else {
+            "Install ffmpeg with your package manager".into()
+        });
     }
     out.push(s);
 
@@ -422,7 +438,13 @@ pub fn check() -> Vec<Status> {
     }
     let mut s = Status {
         id: RUNTIME,
-        title: if nvidia { "AI runtime (NVIDIA CUDA)" } else if cfg!(windows) { "AI runtime (DirectML)" } else { "AI runtime" },
+        title: if nvidia {
+            "AI runtime (NVIDIA CUDA)"
+        } else if cfg!(windows) {
+            "AI runtime (DirectML)"
+        } else {
+            "AI runtime"
+        },
         purpose: if nvidia {
             "ONNX Runtime with NVIDIA CUDA, cuDNN and cuBLAS: runs the AI on your GeForce/RTX card"
         } else {
@@ -482,7 +504,8 @@ pub fn check() -> Vec<Status> {
                         _ => "ok",
                     };
                     s.latest = Some(latest);
-                    s.plan = Some(Plan::Files(vec![(format!("https://huggingface.co/{HF_REPO}/resolve/main/onnx/{file}"), file.to_string())]));
+                    s.plan =
+                        Some(Plan::Files(vec![(format!("https://huggingface.co/{HF_REPO}/resolve/main/onnx/{file}"), file.to_string())]));
                 }
                 None => {
                     s.action = if s.installed.is_some() { "ok" } else { "error" };
@@ -539,7 +562,12 @@ fn mac_model() -> Status {
     let url = format!("https://huggingface.co/{GOOGLE_REPO}/resolve/main/model.safetensors");
     let r = (|| -> Result<(String, u64)> {
         let j = get_json(&format!("https://huggingface.co/api/models/{GOOGLE_REPO}/tree/main"))?;
-        let f = j.as_array().into_iter().flatten().find(|f| f["path"] == "model.safetensors").ok_or_else(|| anyhow!("model.safetensors not found"))?;
+        let f = j
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|f| f["path"] == "model.safetensors")
+            .ok_or_else(|| anyhow!("model.safetensors not found"))?;
         let oid = f["lfs"]["oid"].as_str().unwrap_or("").get(..12).unwrap_or("").to_string();
         let (_, a, b, _) = slice_header(&url, "vision_model.")?;
         Ok((format!("vision @ {oid}"), b - a))
@@ -590,8 +618,8 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
     let total = s.size.max(1);
     let mut got = 0u64;
     let mut files: Vec<String> = Vec::new();
-    let detail;
-    match plan {
+
+    let detail = match plan {
         Plan::Files(list) => {
             for (url, name) in list {
                 progress(id, got, total, &format!("Downloading {name}"));
@@ -601,7 +629,7 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
                 })?;
                 files.push(name.clone());
             }
-            detail = HF_REPO.to_string();
+            HF_REPO.to_string()
         }
         Plan::TensorSlice { url, prefix, file } => {
             progress(id, 0, total, "Downloading the model");
@@ -610,7 +638,7 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
                 progress(id, got, total, "");
             })?;
             files.push(file.clone());
-            detail = url.clone();
+            url.clone()
         }
         Plan::Zip { url, keep } => {
             let zip = root().join(format!("{id}.zip"));
@@ -622,7 +650,7 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
             progress(id, got, total, "Unpacking");
             files = extract(&zip, &stage, |n| keep.iter().any(|k| n.eq_ignore_ascii_case(k)))?;
             let _ = std::fs::remove_file(&zip);
-            detail = url.rsplit('/').next().unwrap_or("").to_string();
+            url.rsplit('/').next().unwrap_or("").to_string()
         }
         Plan::Wheels(list) => {
             let mut names = Vec::new();
@@ -638,9 +666,9 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<()> {
                 let _ = std::fs::remove_file(&whl);
                 names.push(label.clone());
             }
-            detail = names.join(", ");
+            names.join(", ")
         }
-    }
+    };
     let meta = Installed { version: latest, detail, files };
     std::fs::write(stage.join("component.json"), serde_json::to_vec_pretty(&meta)?)?;
     // Swap. A runtime DLL in use (the app has it loaded) can't be replaced; park the old folder.
@@ -689,7 +717,8 @@ fn slice_header(url: &str, prefix: &str) -> Result<(u64, u64, u64, serde_json::M
 fn tensor_slice(url: &str, prefix: &str, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()> {
     let (base, start, end, header) = slice_header(url, prefix)?;
     let span = end - start;
-    if header.values().map(|v| v["data_offsets"][1].as_u64().unwrap_or(0) - v["data_offsets"][0].as_u64().unwrap_or(0)).sum::<u64>() != span {
+    if header.values().map(|v| v["data_offsets"][1].as_u64().unwrap_or(0) - v["data_offsets"][0].as_u64().unwrap_or(0)).sum::<u64>() != span
+    {
         bail!("{prefix}* tensors aren't stored together; can't take them in one piece");
     }
     let mut hjson = serde_json::to_vec(&Value::Object(header))?;

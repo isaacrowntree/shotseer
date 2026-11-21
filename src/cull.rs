@@ -296,11 +296,8 @@ pub struct Cache {
 fn cache_key(p: &Path) -> String {
     let md = std::fs::metadata(p).ok();
     let size = md.as_ref().map(|m| m.len()).unwrap_or(0);
-    let mt = md
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let mt =
+        md.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
     format!("v1|{}|{size}|{mt}", p.display())
 }
 
