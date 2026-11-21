@@ -1,6 +1,6 @@
 [package]
 name = "siftshot-app"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "siftshot desktop app: tray, import view and library browser"
 license = "MIT"
@@ -30,6 +30,7 @@ tauri-plugin-dialog = "2.8.4"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
 walkdir = "2.5.0"
+velopack = "1.2.161"
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = [] }

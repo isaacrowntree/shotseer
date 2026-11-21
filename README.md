@@ -85,7 +85,7 @@ Test hooks (environment variables): `SIFTSHOT_CONFIG` (settings file), `SIFTSHOT
 
 ## Components (downloaded on first run)
 
-The installer is small (about 18 MB). On first run, or any time from Settings → Components, Siftshot fetches what it needs at the **latest** versions, like SVP's installer, and skips anything already on the PC:
+The installer only holds Siftshot itself. On first run, or any time from Settings → Updates & components, Siftshot fetches what it needs at the **latest** versions, like SVP's installer, and skips anything already on the PC:
 
 | Component | From | Notes |
 |---|---|---|
@@ -95,14 +95,16 @@ The installer is small (about 18 MB). On first run, or any time from Settings �
 
 They live in `%LOCALAPPDATA%\siftshot\components\`; uninstalling removes them. `siftshot components` shows installed vs latest.
 
-## Building the installer
+## Installer and updates
+
+Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click, per-user `Setup.exe` with a branded splash (no wizard, no admin), installed to `%LOCALAPPDATA%\SiftshotApp`. Once a release feed exists, the app checks it every few hours, along with its components, offers what's newer, and applies small delta updates on restart. Policy: always the latest, no backwards compatibility, degrade gracefully ([ADR 0001](docs/adr/0001-always-latest-degrade-not-compat.md), [0002](docs/adr/0002-velopack-installer-and-self-update.md), [0003](docs/adr/0003-components-downloaded-at-latest.md)).
 
 ```sh
-cargo build --release --target x86_64-pc-windows-gnu --bin siftshot
-cp target/x86_64-pc-windows-gnu/release/siftshot.exe app/binaries/siftshot-cli-x86_64-pc-windows-gnu.exe
-rm target/x86_64-pc-windows-gnu/release/siftshot.exe   # beside Siftshot.exe, makensis can pick it up by mistake
-(cd app && cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis -c '{"build":{"beforeBuildCommand":""}}')
+scripts/package.sh            # → target/velopack/Releases/SiftshotApp-win-Setup.exe + update feed (from WSL/Linux)
+SIFTSHOT_UPDATE_URL=<folder or URL> Siftshot.exe --update-now   # test an update without the UI
 ```
+
+Packaging needs the .NET SDK and `dotnet tool install -g vpk`. The splash is `app/installer/splash.html`, rendered by `app/installer/render-splash.sh`.
 
 ## Building the CLI
 

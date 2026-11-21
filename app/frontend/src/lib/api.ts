@@ -2,7 +2,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
-  AiStatus, AppInfo, ComponentStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
+  AiStatus, AppInfo, AppUpdate, ComponentStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
 } from "./types";
 
 export const listen = <T>(ev: string, fn: (p: T) => void) => tauriListen<T>(ev, (e) => fn(e.payload));
@@ -20,6 +20,8 @@ export const api = {
   startImport: (root: string, settings: Settings, remember: boolean, selection: string[] | null, dayNames: Record<string, string>, videoNames: Record<string, string>) =>
     invoke<void>("start_import", { root, settings, remember, selection, dayNames, videoNames }),
   componentsCheck: () => invoke<ComponentStatus[]>("components_check"),
+  updatesCheck: () => invoke<{ app: AppUpdate; components: ComponentStatus[] }>("updates_check"),
+  appUpdateInstall: () => invoke<void>("app_update_install"),
   componentsInstall: () => invoke<void>("components_install"),
   restartApp: () => invoke<void>("restart_app"),
   cancelImport: () => invoke<void>("cancel_import"),

@@ -47,6 +47,8 @@ export interface Shot {
 }
 export interface DayGroup { day: string; label: string; shots: Shot[]; folder: string | null; folder_exists: boolean; video_folder: string | null; video_folder_exists: boolean }
 export interface ComponentStatus { id: string; title: string; purpose: string; installed: string | null; latest: string | null; size: number; action: "ok" | "install" | "update" | "system" | "error"; note: string | null }
+export interface AppUpdate { current: string; available: string | null; installed: boolean; pending: string | null; error: string | null }
+export interface UpdatesAvailable { app: string | null; components: string[] }
 export interface ComponentProgress { id: string; got: number; total: number; what: string }
 export interface ComponentsDone { installed: string[]; error: string | null; restart: boolean }
 export interface StreamSum {

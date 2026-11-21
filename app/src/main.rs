@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod thumbs;
+mod update;
 
 use serde::Serialize;
 use siftshot::config::Settings;
@@ -128,6 +129,27 @@ fn register_explorer_menu() {
         SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null());
     }
 }
+
+/// Undo [`register_explorer_menu`] (the uninstaller calls this).
+#[cfg(windows)]
+fn unregister_explorer_menu() {
+    use winreg::{RegKey, enums::{HKEY_CURRENT_USER, KEY_SET_VALUE}};
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    for ext in [".arw", ".dng", ".jpg", ".jpeg", ".hif", ".heic", ".mp4", ".cr3", ".nef", ".raf"] {
+        let _ = hkcu.delete_subkey_all(format!(r"Software\Classes\SystemFileAssociations\{ext}\shell\Siftshot"));
+        if let Ok(k) = hkcu.open_subkey_with_flags(format!(r"Software\Classes\{ext}\OpenWithProgids"), KEY_SET_VALUE) {
+            let _ = k.delete_value("Siftshot.Photo");
+        }
+    }
+    for k in [r"Software\Classes\Directory\shell\Siftshot", r"Software\Classes\Directory\Background\shell\Siftshot", r"Software\Classes\Siftshot.Photo", r"Software\Classes\Applications\Siftshot.exe", r"Software\Siftshot"] {
+        let _ = hkcu.delete_subkey_all(k);
+    }
+    if let Ok(k) = hkcu.open_subkey_with_flags(r"Software\RegisteredApplications", KEY_SET_VALUE) {
+        let _ = k.delete_value("Siftshot");
+    }
+}
+#[cfg(not(windows))]
+fn unregister_explorer_menu() {}
 
 type Res<T> = Result<T, String>;
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -1282,6 +1304,31 @@ fn ledger_stamp() -> Option<std::time::SystemTime> {
     std::fs::metadata(lib.join(siftshot::library::STATE_DIR).join("imported.tsv")).ok()?.modified().ok()
 }
 
+// ---------- updates: the app (Velopack) and its components ----------
+
+#[derive(Serialize)]
+struct UpdatesDto {
+    app: update::AppUpdate,
+    components: Vec<siftshot::components::Status>,
+}
+
+#[tauri::command]
+async fn updates_check() -> Res<UpdatesDto> {
+    tauri::async_runtime::spawn_blocking(|| UpdatesDto { app: update::check_app().0, components: siftshot::components::check() })
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+fn app_update_install(app: AppHandle) -> Res<()> {
+    std::thread::spawn(move || {
+        if let Err(e) = update::install_app(&app) {
+            let _ = app.emit("app-update-error", e);
+        }
+    });
+    Ok(())
+}
+
 // ---------- components (ffmpeg, AI runtime, model) ----------
 
 #[tauri::command]
@@ -1462,6 +1509,11 @@ fn spawn_card_watcher(app: AppHandle) {
 }
 
 fn main() {
+    // Velopack's install / update / uninstall hooks run (and exit) here, before anything else.
+    update::velopack_hooks(unregister_explorer_menu);
+    if std::env::args().any(|a| a == "--update-now") {
+        update::update_now_and_exit();
+    }
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetErrorMode};
@@ -1494,6 +1546,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             components_check,
+            updates_check,
+            app_update_install,
             components_install,
             restart_app,
             save_settings,
@@ -1525,6 +1579,15 @@ fn main() {
             export_photos,
         ])
         .setup(move |app| {
+            update::spawn_checker(app.handle().clone());
+            // Keep "Start with Windows" pointing at this install (the installer's path, kept across updates).
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                let al = app.autolaunch();
+                if al.is_enabled().unwrap_or(false) {
+                    let _ = al.enable();
+                }
+            }
             // Windows 11: our own title bar with native-style caption buttons (Snap Layouts) over Mica.
             // macOS: traffic lights inset into our bar. Linux keeps its native frame.
             #[cfg(any(windows, target_os = "macos"))]

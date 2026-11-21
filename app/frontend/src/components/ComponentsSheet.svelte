@@ -16,12 +16,32 @@
 
 <dialog id="components" class="sheet" bind:this={dlg} oncancel={(e) => { e.preventDefault(); close(); }}>
   <header>
-    <h1>Components</h1>
-    <p>Siftshot downloads what it needs at the latest versions: ffmpeg for video previews, and the AI that powers search, tags and your taste model, set up for your graphics card. Nothing else is installed on your PC.</p>
+    <h1>Updates</h1>
+    <p>Siftshot keeps itself and what it needs at the latest versions: ffmpeg for video previews, and the AI behind search, tags and your taste model, set up for your graphics card. It checks every few hours and asks before installing anything.</p>
   </header>
   <div class="body">
     {#if c.checking && !c.rows}
       <div class="loading"><div class="spinner"></div>Checking for the latest versions…</div>
+    {/if}
+    {#if c.app}
+      {@const a = c.app}
+      <section class="row" data-component="app">
+        <div class="head">
+          <h2>Siftshot</h2>
+          <span class="state {a.available ? 'update' : 'ok'}">{a.pending ? "Restart to finish updating" : a.available ? "Update available" : a.installed ? "Up to date" : "Development build"}</span>
+        </div>
+        <dl>
+          <dt>Installed</dt><dd class="mono">{a.current}</dd>
+          {#if a.available}<dt>Latest</dt><dd class="mono">{a.available}</dd>{/if}
+          {#if !a.installed}<dt></dt><dd class="note">Not installed by the Siftshot installer, so it can't update itself.</dd>{/if}
+        </dl>
+        {#if c.appProgress !== null}
+          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={c.appProgress}><span style:width={`${c.appProgress}%`}></span></div>
+          <span class="what">{c.appProgress < 100 ? `Downloading… ${c.appProgress}%` : "Restarting into the new version…"}</span>
+        {:else if a.available}
+          <button class="btn primary small" type="button" id="app-update" onclick={() => app.updateApp()} disabled={c.installing}>Update and restart</button>
+        {/if}
+      </section>
     {/if}
     {#each c.rows ?? [] as r (r.id)}
       {@const pr = c.progress[r.id]}
@@ -80,6 +100,7 @@
   .note { color: var(--muted); }
   .bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 6px; }
   .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+  .small { justify-self: start; margin-top: 6px; }
   .what { font-size: var(--step--1); color: var(--muted); font-variant-numeric: tabular-nums; }
   .err { color: var(--danger, oklch(0.65 0.2 25)); margin: 0; }
   .ok { color: var(--accent); margin: 0; }

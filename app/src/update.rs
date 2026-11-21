@@ -1,0 +1,144 @@
+//! Keeping Siftshot and its components current (see docs/adr/0001 and 0002).
+//!
+//! * The app updates itself through Velopack: delta downloads from the release feed, applied
+//!   on restart. The feed is GitHub Releases (not public yet, so checks quietly find nothing),
+//!   or `SIFTSHOT_UPDATE_URL` (a URL or a local folder of `vpk pack` output, for testing).
+//! * Components (ffmpeg, AI runtime, AI model) come from `siftshot::components`.
+//!
+//! Every few hours, in the background, both are checked; anything newer is *offered*
+//! (an "updates available" event the UI turns into a prompt). Nothing installs unasked.
+
+use serde::Serialize;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+use velopack::{UpdateCheck, UpdateInfo, UpdateManager, sources::AutoSource};
+
+/// Where releases will be published. Until the repository is public this finds nothing.
+pub const FEED: &str = "https://github.com/isaacrowntree/siftshot";
+
+fn feed() -> String {
+    std::env::var("SIFTSHOT_UPDATE_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| FEED.to_string())
+}
+
+/// None when this copy wasn't installed by Velopack (a dev build run from target/): it can't self-update.
+fn manager() -> Option<UpdateManager> {
+    UpdateManager::new(AutoSource::new(&feed()), None, None).ok()
+}
+
+#[derive(Serialize, Clone, Default)]
+pub struct AppUpdate {
+    pub current: String,
+    /// Newer version on the feed, if any.
+    pub available: Option<String>,
+    /// Installed by the Siftshot installer (so it can update itself).
+    pub installed: bool,
+    /// Downloaded and waiting for a restart.
+    pub pending: Option<String>,
+    pub error: Option<String>,
+}
+
+pub fn check_app() -> (AppUpdate, Option<UpdateInfo>) {
+    let mut out = AppUpdate { current: env!("CARGO_PKG_VERSION").to_string(), ..Default::default() };
+    let Some(um) = manager() else { return (out, None) };
+    out.installed = true;
+    out.current = um.get_current_version_as_string();
+    out.pending = um.get_update_pending_restart().map(|a| a.Version);
+    match um.check_for_updates() {
+        Ok(UpdateCheck::UpdateAvailable(info)) => {
+            out.available = Some(info.TargetFullRelease.Version.clone());
+            (out, Some(*info))
+        }
+        Ok(_) => (out, None),
+        Err(e) => {
+            out.error = Some(e.to_string());
+            (out, None)
+        }
+    }
+}
+
+/// Download the newest release (deltas when possible), then restart into it.
+pub fn install_app(app: &AppHandle) -> Result<(), String> {
+    let um = manager().ok_or("This copy of Siftshot wasn't installed by its installer, so it can't update itself.")?;
+    let info = match um.check_for_updates().map_err(|e| e.to_string())? {
+        UpdateCheck::UpdateAvailable(i) => i,
+        _ => return Err("Siftshot is already up to date.".into()),
+    };
+    let (tx, rx) = std::sync::mpsc::channel::<i16>();
+    let app2 = app.clone();
+    let ticker = std::thread::spawn(move || {
+        for p in rx {
+            let _ = app2.emit("app-update-progress", p);
+        }
+    });
+    um.download_updates(&info, Some(tx)).map_err(|e| e.to_string())?;
+    let _ = ticker.join();
+    let _ = app.emit("app-update-progress", 100i16);
+    um.apply_updates_and_restart(&*info).map_err(|e| e.to_string())?;
+    // Velopack's updater takes over once we're gone.
+    app.exit(0);
+    Ok(())
+}
+
+#[derive(Serialize, Clone)]
+pub struct Available {
+    pub app: Option<String>,
+    pub components: Vec<String>,
+}
+
+/// Check now and then: 1 minute after start, then every 6 hours.
+pub fn spawn_checker(app: AppHandle) {
+    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+        return; // UI tests: never touch the network
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(60));
+        loop {
+            let (a, _) = check_app();
+            let comps: Vec<String> = siftshot::components::check()
+                .into_iter()
+                .filter(|s| matches!(s.action, "install" | "update"))
+                .map(|s| s.title.to_string())
+                .collect();
+            if a.available.is_some() || !comps.is_empty() {
+                let _ = app.emit("updates-available", Available { app: a.available, components: comps });
+            }
+            std::thread::sleep(Duration::from_secs(6 * 3600));
+        }
+    });
+}
+
+/// Velopack's install/update/uninstall hooks. Must run first thing in main().
+pub fn velopack_hooks(unregister: fn()) {
+    velopack::VelopackApp::build()
+        .on_before_uninstall_fast_callback(move |_| {
+            unregister();
+            // Downloaded components go with the app; the library, settings and AI index stay.
+            let _ = std::fs::remove_dir_all(siftshot::components::root());
+            #[cfg(windows)]
+            {
+                let run = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+                    .open_subkey_with_flags(r"Software\Microsoft\Windows\CurrentVersion\Run", winreg::enums::KEY_SET_VALUE);
+                if let Ok(k) = run {
+                    let _ = k.delete_value("Siftshot");
+                }
+            }
+        })
+        .run();
+}
+
+/// `Siftshot.exe --update-now`: update without the UI (scripts, and testing the feed).
+/// Applies silently and restarts hidden in the tray. Exits the process either way.
+pub fn update_now_and_exit() -> ! {
+    let code = (|| -> Result<(), String> {
+        let um = manager().ok_or("not installed by the Siftshot installer")?;
+        match um.check_for_updates().map_err(|e| e.to_string())? {
+            UpdateCheck::UpdateAvailable(info) => {
+                um.download_updates(&info, None).map_err(|e| e.to_string())?;
+                um.apply_updates_and_restart_with_args(&*info, ["--hidden"]).map_err(|e| e.to_string())
+            }
+            _ => Ok(()),
+        }
+    })()
+    .map_or(1, |_| 0);
+    std::process::exit(code)
+}
