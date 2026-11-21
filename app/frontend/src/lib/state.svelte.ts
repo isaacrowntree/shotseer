@@ -2,7 +2,7 @@
 import { api, listen } from "./api";
 import { clone, store } from "./format";
 import type {
-  AppInfo, CardInfo, ComponentProgress, ComponentsDone, ComponentStatus, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
+  AppInfo, AppUpdate, CardInfo, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
 
 export type View =
@@ -50,8 +50,8 @@ class AppState {
   tidy = $state<TidyState | null>(null);
   viewer = $state<{ list: Shot[]; index: number } | null>(null);
   settingsOpen = $state<false | "first" | "normal">(false);
-  comp = $state<{ open: boolean; rows: ComponentStatus[] | null; checking: boolean; installing: boolean; progress: Record<string, ComponentProgress>; error: string | null; restart: boolean; done: boolean }>({
-    open: false, rows: null, checking: false, installing: false, progress: {}, error: null, restart: false, done: false,
+  comp = $state<{ app: AppUpdate | null; appProgress: number | null; open: boolean; rows: ComponentStatus[] | null; checking: boolean; installing: boolean; progress: Record<string, ComponentProgress>; error: string | null; restart: boolean; done: boolean }>({
+    app: null, appProgress: null, open: false, rows: null, checking: false, installing: false, progress: {}, error: null, restart: false, done: false,
   });
   confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void }>(null);
   toast = $state<null | { msg: string; err: boolean; action?: [string, () => void] }>(null);
@@ -70,6 +70,12 @@ class AppState {
     listen<CardInfo>("card-inserted", (c) => this.openImport(this.cards.length > 1 ? this.allCards() ?? c : c));
     listen<ComponentProgress>("components-progress", (p) => { this.comp.progress = { ...this.comp.progress, [p.id]: p }; });
     listen<ComponentsDone>("components-done", (d) => this.onComponentsDone(d));
+    listen<number>("app-update-progress", (p) => { this.comp.appProgress = p; });
+    listen<string>("app-update-error", (e) => { this.comp.appProgress = null; this.comp.error = e; });
+    listen<UpdatesAvailable>("updates-available", (u) => {
+      const what = [u.app ? `Siftshot ${u.app}` : null, ...u.components].filter(Boolean).join(", ");
+      this.showToast(`Updates available: ${what}`, false, ["Review", () => this.openComponents()]);
+    });
     listen<Progress>("import-progress", (p) => { if (this.imp) this.imp.progress = p; });
     listen<ImportDone>("import-done", (d) => this.onImportDone(d));
     listen<Progress>("merge-progress", (p) => { if (this.tidy) this.tidy.progress = p; });
@@ -197,7 +203,7 @@ class AppState {
     if (this.comp.installing) return;
     this.comp.checking = true;
     this.comp.error = null;
-    try { this.comp.rows = await api.componentsCheck(); } catch (e) { this.comp.error = String(e); }
+    try { const u = await api.updatesCheck(); this.comp.app = u.app; this.comp.rows = u.components; } catch (e) { this.comp.error = String(e); }
     this.comp.checking = false;
   }
   async installComponents() {
@@ -206,6 +212,11 @@ class AppState {
     this.comp.error = null;
     this.comp.progress = {};
     try { await api.componentsInstall(); } catch (e) { this.comp.installing = false; this.comp.error = String(e); }
+  }
+  async updateApp() {
+    this.comp.error = null;
+    this.comp.appProgress = 0;
+    try { await api.appUpdateInstall(); } catch (e) { this.comp.appProgress = null; this.comp.error = String(e); }
   }
   async onComponentsDone(d: ComponentsDone) {
     this.comp.installing = false;

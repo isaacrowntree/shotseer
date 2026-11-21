@@ -161,15 +161,6 @@ fn get_json(url: &str) -> Result<Value> {
     Ok(serde_json::from_str(&s)?)
 }
 
-fn head_size(url: &str) -> u64 {
-    agent()
-        .head(url)
-        .call()
-        .ok()
-        .and_then(|r| r.headers().get("x-linked-size").or(r.headers().get("content-length")).and_then(|v| v.to_str().ok()?.parse().ok()))
-        .unwrap_or(0)
-}
-
 /// Download to `dest` (via a .part file), reporting bytes as they arrive.
 fn download(url: &str, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()> {
     let tmp = dest.with_extension("part");
@@ -433,19 +424,28 @@ pub fn check() -> Vec<Status> {
         note: None,
         plan: None,
     };
-    match get_json(&format!("https://huggingface.co/api/models/{HF_REPO}")) {
+    // Versioned by the file's own checksum, so repo edits (README, other files) don't re-download it.
+    match get_json(&format!("https://huggingface.co/api/models/{HF_REPO}/tree/main/onnx")) {
         Ok(j) => {
-            let sha = j["sha"].as_str().unwrap_or("").get(..10).unwrap_or("").to_string();
-            let url = format!("https://huggingface.co/{HF_REPO}/resolve/{sha_full}/onnx/{file}", sha_full = j["sha"].as_str().unwrap_or("main"));
-            let latest = format!("{file} @ {sha}");
-            s.size = head_size(&url);
-            s.action = match &s.installed {
-                None => "install",
-                Some(i) if *i != latest => "update",
-                _ => "ok",
-            };
-            s.latest = Some(latest);
-            s.plan = Some(Plan::Files(vec![(url, file.to_string())]));
+            let entry = j.as_array().into_iter().flatten().find(|f| f["path"].as_str() == Some(&format!("onnx/{file}")));
+            match entry {
+                Some(f) => {
+                    let oid = f["lfs"]["oid"].as_str().or(f["oid"].as_str()).unwrap_or("").get(..12).unwrap_or("").to_string();
+                    let latest = format!("{file} @ {oid}");
+                    s.size = f["size"].as_u64().unwrap_or(0);
+                    s.action = match &s.installed {
+                        None => "install",
+                        Some(i) if *i != latest => "update",
+                        _ => "ok",
+                    };
+                    s.latest = Some(latest);
+                    s.plan = Some(Plan::Files(vec![(format!("https://huggingface.co/{HF_REPO}/resolve/main/onnx/{file}"), file.to_string())]));
+                }
+                None => {
+                    s.action = if s.installed.is_some() { "ok" } else { "error" };
+                    s.note = Some(format!("{file} is no longer in {HF_REPO}"));
+                }
+            }
         }
         Err(e) => {
             s.action = if s.installed.is_some() { "ok" } else { "error" };
