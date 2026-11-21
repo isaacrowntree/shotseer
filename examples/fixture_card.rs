@@ -10,7 +10,8 @@ fn main() {
         card.photo(&format!("DSC{:05}", 9810 + i), &taken, i + 1, (3000, 2000), 8);
     }
     for (i, t) in ["2026-10-30T17:05:12+10:00", "2026-10-30T18:21:40+10:00", "2026-10-30T19:23:11+10:00"].iter().enumerate() {
-        card.video(&format!("C{:04}", 2039 + i), t, 100 + i as u64);
+        // The last clip is 10-bit 4:2:2 HEVC like a Sony A7 V: the player streams a preview for it.
+        card.video_as(&format!("C{:04}", 2039 + i), t, 100 + i as u64, i == 2);
     }
     println!("{}: 16 photo pairs + 3 clips", dir.display());
 }

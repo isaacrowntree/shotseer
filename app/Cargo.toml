@@ -32,6 +32,8 @@ tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
 walkdir = "2.5.0"
 velopack = "1.2.161"
 mdns-sd = "0.13"
+tiny_http = "0.12"
+uuid = { version = "1.29.3", features = ["v4"] }
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = [] }

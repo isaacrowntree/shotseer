@@ -6,6 +6,7 @@ mod cull;
 mod develop;
 mod import;
 mod library;
+mod media;
 mod open;
 mod platform;
 mod prelude;
@@ -89,6 +90,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             components_check,
+            media::video_source,
+            media::video_storyboard,
             sync_status,
             set_sync,
             pair_code,
@@ -129,6 +132,7 @@ fn main() {
             export_photos,
         ])
         .setup(move |app| {
+            media::start();
             update::spawn_checker(app.handle().clone());
             // Installs from before the PATH hook existed get siftshot-cli on PATH too (idempotent).
             #[cfg(windows)]

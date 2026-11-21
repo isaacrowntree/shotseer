@@ -2,7 +2,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
-  AiStatus, AppInfo, AppUpdate, ComponentStatus, Keep, Role, SyncStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
+  AiStatus, AppInfo, AppUpdate, ComponentStatus, PlayerSource, Storyboard, Keep, Role, SyncStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
 } from "./types";
 
 export const listen = <T>(ev: string, fn: (p: T) => void) => tauriListen<T>(ev, (e) => fn(e.payload));
@@ -26,6 +26,8 @@ export const api = {
   syncPush: () => invoke<void>("sync_push"),
   syncCancel: () => invoke<void>("sync_cancel"),
   syncFree: (keep: Keep) => invoke<[number, number]>("sync_free", { keep }),
+  videoSource: (path: string) => invoke<PlayerSource>("video_source", { path }),
+  videoStoryboard: (path: string) => invoke<Storyboard>("video_storyboard", { path }),
   componentsCheck: () => invoke<ComponentStatus[]>("components_check"),
   updatesCheck: () => invoke<{ app: AppUpdate; components: ComponentStatus[] }>("updates_check"),
   appUpdateInstall: () => invoke<void>("app_update_install"),
