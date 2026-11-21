@@ -126,7 +126,7 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
 /// Read a file's metadata with the siftshot CLI built for this host.
 fn siftshot_meta(p: &Path) -> String {
     // Built for this host by `cargo xtask e2e` (as siftshot-cli: never confused with Siftshot.exe).
-    let wd = std::env::var("SIFTSHOT_E2E_DIR").expect("SIFTSHOT_E2E_DIR");
+    let wd = win_dir();
     let exe = local(&format!(r"{wd}\siftshot-cli{}", if cfg!(windows) { ".exe" } else { "" }));
     let o = Command::new(exe).arg("info").arg(p).output().expect("siftshot info");
     String::from_utf8_lossy(&o.stdout).into_owned()
