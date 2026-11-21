@@ -486,7 +486,7 @@ fn mac(task: &[String]) -> Result<()> {
     ui()?; // the Mac has no node: send it the built frontend
     run(Command::new("rsync")
         .current_dir(root())
-        .args(["-az", "--delete", "--exclude", "/target", "--exclude", "node_modules", "--exclude", "/.git", "--exclude", ".DS_Store"])
+        .args(["-az", "--delete", "--exclude", "/target", "--exclude", "node_modules", "--exclude", "/.git", "--exclude", ".DS_Store", "--exclude", "/.claude"])
         .arg("./")
         .arg(format!("{host}:src/siftshot/")))?;
     let cmd = format!(
