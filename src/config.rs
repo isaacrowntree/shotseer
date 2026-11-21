@@ -101,13 +101,7 @@ pub struct SyncSettings {
 
 impl Default for SyncSettings {
     fn default() -> Self {
-        Self {
-            role: Role::Standalone,
-            device_name: hostname(),
-            peers: vec![],
-            keep: Keep::Free,
-            keep_days: 30,
-        }
+        Self { role: Role::Standalone, device_name: hostname(), peers: vec![], keep: Keep::Free, keep_days: 30 }
     }
 }
 
@@ -190,10 +184,7 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        std::fs::read_to_string(Self::path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
     }
 
     pub fn save(&self) -> anyhow::Result<()> {

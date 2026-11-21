@@ -96,7 +96,15 @@ impl Siglip {
     }
 
     fn attend(q: &Array, k: &Array, v: &Array, b: i32, n: i32) -> Result<Array> {
-        let o = fast::scaled_dot_product_attention(q, k, v, (HD as f32).powf(-0.5), None::<fast::ScaledDotProductAttentionMask>, None::<&Array>).map_err(e)?;
+        let o = fast::scaled_dot_product_attention(
+            q,
+            k,
+            v,
+            (HD as f32).powf(-0.5),
+            None::<fast::ScaledDotProductAttentionMask>,
+            None::<&Array>,
+        )
+        .map_err(e)?;
         o.transpose_axes(&[0, 2, 1, 3]).map_err(e)?.reshape(&[b, n, D]).map_err(e)
     }
 

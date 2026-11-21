@@ -167,7 +167,12 @@ pub fn relink(cat: &mut Catalog, moves: &[(PathBuf, PathBuf)], roots: &[PathBuf]
     }
 
     let mut folders: HashMap<(i64, String), i64> = HashMap::new();
-    let mut ensure_folder = |tx: &rusqlite::Transaction, root: i64, rel: &str, report: &mut RelinkReport, alloc: &mut dyn FnMut() -> i64| -> Result<i64> {
+    let mut ensure_folder = |tx: &rusqlite::Transaction,
+                             root: i64,
+                             rel: &str,
+                             report: &mut RelinkReport,
+                             alloc: &mut dyn FnMut() -> i64|
+     -> Result<i64> {
         // Lightroom keeps a row for every level: "", "2026/", "2026/2026-11-08/".
         let mut levels = vec![String::new()];
         let mut acc = String::new();
@@ -183,7 +188,9 @@ pub fn relink(cat: &mut Catalog, moves: &[(PathBuf, PathBuf)], roots: &[PathBuf]
                 continue;
             }
             let existing: Option<i64> = tx
-                .query_row("SELECT id_local FROM AgLibraryFolder WHERE rootFolder = ?1 AND pathFromRoot = ?2", params![root, lvl], |r| r.get(0))
+                .query_row("SELECT id_local FROM AgLibraryFolder WHERE rootFolder = ?1 AND pathFromRoot = ?2", params![root, lvl], |r| {
+                    r.get(0)
+                })
                 .optional()?;
             let id = match existing {
                 Some(id) => id,
@@ -210,7 +217,9 @@ pub fn relink(cat: &mut Catalog, moves: &[(PathBuf, PathBuf)], roots: &[PathBuf]
             continue;
         };
         let to_dir = lr_dir(to.parent().context("no parent")?);
-        let Some((root_abs, root_id)) = root_ids.iter().filter(|(abs, _)| to_dir.to_lowercase().starts_with(&abs.to_lowercase())).max_by_key(|(abs, _)| abs.len()) else {
+        let Some((root_abs, root_id)) =
+            root_ids.iter().filter(|(abs, _)| to_dir.to_lowercase().starts_with(&abs.to_lowercase())).max_by_key(|(abs, _)| abs.len())
+        else {
             bail!("{} is not under a siftshot root", to.display());
         };
         let rel = &to_dir[root_abs.len()..];

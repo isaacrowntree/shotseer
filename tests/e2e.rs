@@ -236,10 +236,7 @@ fn renamed_day_folder_keeps_receiving_that_day() {
     let c2 = Card::new(&t.path().join("card2"));
     c2.shot("DSC00050", "2026:11:08 20:00:00", false, "b");
     run(&c2.root, &s);
-    assert_eq!(
-        files_under(&photos),
-        ["2026/2026-11-08 Fiesta del Sol/DSC00001.ARW", "2026/2026-11-08 Fiesta del Sol/DSC00050.ARW"]
-    );
+    assert_eq!(files_under(&photos), ["2026/2026-11-08 Fiesta del Sol/DSC00001.ARW", "2026/2026-11-08 Fiesta del Sol/DSC00050.ARW"]);
 }
 
 #[test]
@@ -280,7 +277,10 @@ fn cancelled_import_resumes_where_it_stopped() {
     let (planned, out) = run(&card.root, &s);
     assert_eq!((planned, out.copied), (5, 5));
     assert_eq!(run(&card.root, &s).0, 0);
-    assert_eq!(fs::read(photos.join("2026/2026-11-08/DSC00003.ARW")).unwrap(), fs::read(card.root.join("DCIM/100MSDCF/DSC00003.ARW")).unwrap());
+    assert_eq!(
+        fs::read(photos.join("2026/2026-11-08/DSC00003.ARW")).unwrap(),
+        fs::read(card.root.join("DCIM/100MSDCF/DSC00003.ARW")).unwrap()
+    );
 }
 
 #[test]
@@ -374,10 +374,7 @@ fn names_new_day_folders_but_never_renames_existing_ones() {
     opts.day_names.insert("2026-11-09".into(), "Fiesta del Sol day 2".into());
     let p = plan::build(&card.root, &opts).unwrap();
     plan::execute(p, &Progress::default());
-    assert_eq!(
-        files_under(&photos),
-        ["2026/2026-11-08 Fiesta del Sol day 1/DSC00001.ARW", "2026/2026-11-09/DSC00002.ARW"]
-    );
+    assert_eq!(files_under(&photos), ["2026/2026-11-08 Fiesta del Sol day 1/DSC00001.ARW", "2026/2026-11-09/DSC00002.ARW"]);
 }
 
 #[test]

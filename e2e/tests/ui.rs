@@ -19,7 +19,11 @@ fn win_dir() -> String {
     if let Ok(d) = std::env::var("SIFTSHOT_E2E_WINDIR") {
         return d;
     }
-    let out = Command::new(if cfg!(windows) { "cmd" } else { "cmd.exe" }).args(["/c", "echo %TEMP%"]).current_dir(if cfg!(windows) { "." } else { "/mnt/c" }).output().expect("query %TEMP%");
+    let out = Command::new(if cfg!(windows) { "cmd" } else { "cmd.exe" })
+        .args(["/c", "echo %TEMP%"])
+        .current_dir(if cfg!(windows) { "." } else { "/mnt/c" })
+        .output()
+        .expect("query %TEMP%");
     format!(r"{}\siftshot-e2e", String::from_utf8_lossy(&out.stdout).trim())
 }
 /// Same folder as seen from this process (WSL path when running under Linux).
@@ -46,7 +50,8 @@ impl Drop for Driver {
             "Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{}\\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}",
             win_dir()
         );
-        let _ = Command::new(if cfg!(windows) { "powershell" } else { "powershell.exe" }).args(["-NoProfile", "-Command", &script]).output();
+        let _ =
+            Command::new(if cfg!(windows) { "powershell" } else { "powershell.exe" }).args(["-NoProfile", "-Command", &script]).output();
     }
 }
 
@@ -144,7 +149,8 @@ async fn first_run_import_and_browse() {
     let old = run.join("Old").join("1001MSDCF");
     std::fs::create_dir_all(old.join("Export")).unwrap();
     let card_dir = local(&format!(r"{wd}\card\DCIM\100MSDCF"));
-    let mut arws: Vec<PathBuf> = std::fs::read_dir(&card_dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ARW")).collect();
+    let mut arws: Vec<PathBuf> =
+        std::fs::read_dir(&card_dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ARW")).collect();
     arws.sort();
     for a in arws.iter().rev().take(2) {
         // Renamed so they are new to the library (different names, same content would be duplicates).
@@ -153,7 +159,11 @@ async fn first_run_import_and_browse() {
         bytes.extend(b"old-dump");
         std::fs::write(old.join(format!("OLD_{}", a.file_name().unwrap().to_string_lossy())), bytes).unwrap();
     }
-    std::fs::write(old.join(format!("OLD_{}", arws.last().unwrap().with_extension("xmp").file_name().unwrap().to_string_lossy())), b"<x:xmpmeta/>").unwrap();
+    std::fs::write(
+        old.join(format!("OLD_{}", arws.last().unwrap().with_extension("xmp").file_name().unwrap().to_string_lossy())),
+        b"<x:xmpmeta/>",
+    )
+    .unwrap();
     // Mount the fixture card as S: (removed again when the test ends).
     subst(&["S:", "/D"]);
     subst(&["S:", &format!(r"{wd}\card")]);
@@ -195,10 +205,9 @@ async fn first_run_import_and_browse() {
 
     // 2. The test card opens in the import view with everything new.
     wait_js(&c, "document.querySelector('#main .toolbar h1')?.textContent", 20, |v| v == &json!(r"Sony card S:")).await;
-    let label = wait_js(&c, "document.querySelector('#import-btn')?.textContent", 60, |v| {
-        v.as_str().is_some_and(|s| s.starts_with("Import "))
-    })
-    .await;
+    let label =
+        wait_js(&c, "document.querySelector('#import-btn')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Import ")))
+            .await;
     println!("import button: {label}");
     let meta = js(&c, "return document.querySelector('#main .toolbar .meta')?.textContent").await;
     assert_eq!(meta, json!("19 shots · 19 new"), "16 RAW+JPEG pairs + 3 clips");
@@ -206,7 +215,8 @@ async fn first_run_import_and_browse() {
 
     // Untick one photo (a RAW+JPEG pair): totals drop by two files.
     click(&c, "section.day:nth-of-type(2) .tile .pick").await;
-    wait_js(&c, "document.querySelector('#import-btn').textContent", 5, |v| v.as_str().is_some_and(|s| s.starts_with("Import 36 files"))).await;
+    wait_js(&c, "document.querySelector('#import-btn').textContent", 5, |v| v.as_str().is_some_and(|s| s.starts_with("Import 36 files")))
+        .await;
     // Name the first photo day's shoot.
     let day = js(&c, "return document.querySelector('section.day:nth-of-type(2) .shoot-name').id.slice(5)").await;
     let day = day.as_str().unwrap().to_string();
@@ -274,10 +284,9 @@ async fn first_run_import_and_browse() {
     assert_eq!(idx, json!(2), "ArrowRight moves focus");
     shot(&c, &shots, "06-day").await;
     js(&c, "document.activeElement.click(); return 1").await;
-    let exif = wait_js(&c, "document.querySelector('#viewer-exif')?.textContent", 20, |v| {
-        v.as_str().is_some_and(|s| s.contains("ILCE-7M5"))
-    })
-    .await;
+    let exif =
+        wait_js(&c, "document.querySelector('#viewer-exif')?.textContent", 20, |v| v.as_str().is_some_and(|s| s.contains("ILCE-7M5")))
+            .await;
     println!("viewer exif: {exif}");
     tokio::time::sleep(Duration::from_millis(1500)).await; // full-size preview
     let covered = js(&c, "const a = document.querySelector('#viewer-img').getBoundingClientRect(), b = document.querySelector('#viewer-info').getBoundingClientRect(); return a.bottom > b.top + 1").await;
@@ -303,10 +312,17 @@ async fn first_run_import_and_browse() {
     wait_js(&c, "!!document.querySelector('.develop')", 10, |v| v == &json!(true)).await;
     js(&c, "const r = [...document.querySelectorAll('.develop .slider input')].find(i => i.closest('label').textContent.includes('Exposure')); r.value = '0.7'; r.dispatchEvent(new Event('input', {bubbles: true})); return 1").await;
     // Rendered on the GPU (WebGL2), not round-tripped through Rust.
-    wait_js(&c, "(() => { const v = document.querySelector('#viewer-canvas'); return !!v && !v.classList.contains('under') && v.width > 0; })()", 20, |v| v == &json!(true)).await;
+    wait_js(
+        &c,
+        "(() => { const v = document.querySelector('#viewer-canvas'); return !!v && !v.classList.contains('under') && v.width > 0; })()",
+        20,
+        |v| v == &json!(true),
+    )
+    .await;
     shot(&c, &shots, "07c-develop").await;
     click(&c, ".develop footer .btn.primary").await;
-    let exported = wait_js(&c, "document.querySelector('#toast')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Exported"))).await;
+    let exported =
+        wait_js(&c, "document.querySelector('#toast')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Exported"))).await;
     println!("develop: {exported}");
     let ex_dir = run.join("Exports");
     let jpgs: Vec<PathBuf> = walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect();
@@ -321,7 +337,13 @@ async fn first_run_import_and_browse() {
     shot(&c, &shots, "07d-crop").await;
     // Straighten tool: Ctrl+drag along a line that runs 3° downhill to the right → Angle −3.0°.
     js(&c, "const o = document.querySelector('.overlay'), r = o.getBoundingClientRect(); const x0 = r.left + 40, y0 = r.top + r.height / 2, x1 = x0 + 300, y1 = y0 + 300 * Math.tan(3 * Math.PI / 180); const ev = (t, x, y) => o.dispatchEvent(new PointerEvent(t, {clientX: x, clientY: y, ctrlKey: true, bubbles: true, pointerId: 1})); ev('pointerdown', x0, y0); ev('pointermove', x1, y1); ev('pointerup', x1, y1); return 1").await;
-    let ang = wait_js(&c, "[...document.querySelectorAll('.develop .slider')].find(l => l.textContent.includes('Angle')).querySelector('output').textContent", 5, |v| v.as_str() == Some("-3.0°")).await;
+    let ang = wait_js(
+        &c,
+        "[...document.querySelectorAll('.develop .slider')].find(l => l.textContent.includes('Angle')).querySelector('output').textContent",
+        5,
+        |v| v.as_str() == Some("-3.0°"),
+    )
+    .await;
     println!("straighten tool: {ang}");
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'r'})); return 1").await;
     let square = wait_js(&c, "(() => { const i = document.querySelector('#viewer-canvas'); return !document.querySelector('.overlay') && i.width > 0 ? Math.abs(i.width - i.height) : -1; })()", 20, |v| v.as_i64().is_some_and(|d| (0..=2).contains(&d))).await;
@@ -339,16 +361,25 @@ async fn first_run_import_and_browse() {
             std::fs::write(run.join(f), base64::engine::general_purpose::STANDARD.decode(b64).unwrap()).unwrap();
         }
     }
-    assert!(parity["diff"].as_f64().is_some_and(|d| d < 2.0) && parity["signed"].as_array().is_some_and(|v| v.iter().all(|x| x.as_f64().unwrap_or(9.0).abs() < 1.0)) && parity["angle"].as_f64().is_some_and(|a| a < -2.9), "GPU preview matches the export renderer: {parity}");
+    assert!(
+        parity["diff"].as_f64().is_some_and(|d| d < 2.0)
+            && parity["signed"].as_array().is_some_and(|v| v.iter().all(|x| x.as_f64().unwrap_or(9.0).abs() < 1.0))
+            && parity["angle"].as_f64().is_some_and(|a| a < -2.9),
+        "GPU preview matches the export renderer: {parity}"
+    );
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'd'})); return 1").await;
     wait_js(&c, "!document.querySelector('.develop')", 5, |v| v == &json!(true)).await;
 
     // 100% zoom on the in-camera preview, then Esc back to fit.
     click(&c, "#viewer-img").await;
-    wait_js(&c, "document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 3000).await;
+    wait_js(&c, "document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 3000)
+        .await;
     shot(&c, &shots, "07b-viewer-100").await;
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
-    wait_js(&c, "!!document.querySelector('#viewer') && !document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, |v| v == &json!(true)).await;
+    wait_js(&c, "!!document.querySelector('#viewer') && !document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, |v| {
+        v == &json!(true)
+    })
+    .await;
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); return 1").await;
     wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
 
@@ -358,13 +389,26 @@ async fn first_run_import_and_browse() {
     // Deep link: opening a library file (Explorer menu / siftshot:// link) lands on its day, in the loupe.
     let target = js(&c, "return document.querySelector('#libraries li:first-child .sub').textContent").await;
     let photos_root = target.as_str().unwrap().to_string();
-    let want = std::fs::read_dir(local(&format!(r"{photos_root}\{year}"))).unwrap().flatten()
-        .find(|e| e.file_name().to_string_lossy().contains("Fiesta")).unwrap().path();
-    let file = std::fs::read_dir(&want).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".ARW")).max().unwrap();
+    let want = std::fs::read_dir(local(&format!(r"{photos_root}\{year}")))
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().contains("Fiesta"))
+        .unwrap()
+        .path();
+    let file = std::fs::read_dir(&want)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".ARW"))
+        .max()
+        .unwrap();
     let win_file = format!(r"{photos_root}\{year}\{}\{file}", want.file_name().unwrap().to_string_lossy());
     js(&c, &format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(win_file))).await;
     let stem = file.trim_end_matches(".ARW").to_string();
-    wait_js(&c, "!!document.querySelector('#viewer') && document.querySelector('#viewer-title').textContent", 20, |v| v.as_str().is_some_and(|s| s.starts_with(&stem))).await;
+    wait_js(&c, "!!document.querySelector('#viewer') && document.querySelector('#viewer-title').textContent", 20, |v| {
+        v.as_str().is_some_and(|s| s.starts_with(&stem))
+    })
+    .await;
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'g'})); return 1").await;
     wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
 
@@ -372,7 +416,10 @@ async fn first_run_import_and_browse() {
     if js(&c, "return !document.querySelector('#search').disabled").await == json!(true) {
         wait_js(&c, "!document.querySelector('.sidebar .ai')", 60, |v| v == &json!(true)).await; // indexing finished
         js(&c, "const i = document.querySelector('#search'); i.value = 'portrait'; i.dispatchEvent(new Event('input')); i.form.requestSubmit(); return 1").await;
-        let n = wait_js(&c, "document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v.as_str().is_some_and(|s| s.contains("tagged") || s.contains("No tag"))).await;
+        let n = wait_js(&c, "document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| {
+            v.as_str().is_some_and(|s| s.contains("tagged") || s.contains("No tag"))
+        })
+        .await;
         println!("search: {n}");
         assert!(n.as_str().unwrap().contains("tagged portrait"), "search finds portraits: {n}");
         wait_js(&c, "document.querySelectorAll('#main .tile').length", 10, |v| v.as_u64().unwrap_or(0) > 0).await;

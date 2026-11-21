@@ -6,7 +6,8 @@
 //! * exports mixed into dumps (EXIF Software = an editor) → `<exports>/From old dumps/<dump>/…`
 //! * named export folders → `<exports>/<name>/…` as they are
 //! * duplicates (same name, size, shot time and content) → left in place, reported
-//! and keeps a Lightroom catalog pointing at everything that moved.
+//!
+//! It keeps a Lightroom catalog pointing at everything that moved.
 
 use crate::config::Settings;
 use crate::library::{STATE_DIR, hash_file};
@@ -151,8 +152,14 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
 
     for folder in export_folders {
         let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let base = if name.eq_ignore_ascii_case("export") || name.eq_ignore_ascii_case("exports") { o.exports.clone() } else { o.exports.join(&name) };
-        for e in WalkDir::new(folder).into_iter().filter_entry(|e| !crate::library::skip_dir(e)).flatten().filter(|e| e.file_type().is_file()) {
+        let base = if name.eq_ignore_ascii_case("export") || name.eq_ignore_ascii_case("exports") {
+            o.exports.clone()
+        } else {
+            o.exports.join(&name)
+        };
+        for e in
+            WalkDir::new(folder).into_iter().filter_entry(|e| !crate::library::skip_dir(e)).flatten().filter(|e| e.file_type().is_file())
+        {
             if ours(e.path()) || e.file_name().to_string_lossy().starts_with('.') {
                 continue;
             }
@@ -339,7 +346,13 @@ pub fn execute(plan: MergePlan, o: &MergeOptions, catalog: Option<&Path>, progre
 }
 
 fn remove_empty_dirs(root: &Path) {
-    let mut dirs: Vec<PathBuf> = WalkDir::new(root).into_iter().filter_entry(|e| !crate::library::skip_dir(e)).flatten().filter(|e| e.file_type().is_dir()).map(|e| e.into_path()).collect();
+    let mut dirs: Vec<PathBuf> = WalkDir::new(root)
+        .into_iter()
+        .filter_entry(|e| !crate::library::skip_dir(e))
+        .flatten()
+        .filter(|e| e.file_type().is_dir())
+        .map(|e| e.into_path())
+        .collect();
     dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
     for d in dirs {
         let _ = std::fs::remove_dir(&d); // only succeeds when empty
@@ -355,16 +368,16 @@ pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
         if let Some(rest) = line.strip_prefix("# catalog\t") {
             let (c, b) = rest.split_once('\t').context("bad catalog line")?;
             catalog = Some((c.into(), b.into()));
-        } else if !line.starts_with('#') {
-            if let Some((f, t)) = line.split_once('\t') {
-                moves.push((PathBuf::from(f), PathBuf::from(t)));
-            }
+        } else if !line.starts_with('#')
+            && let Some((f, t)) = line.split_once('\t')
+        {
+            moves.push((PathBuf::from(f), PathBuf::from(t)));
         }
     }
-    if let Some((c, _)) = &catalog {
-        if crate::lightroom::lock_file(c).exists() {
-            bail!("Lightroom has the catalog open. Quit Lightroom, then undo again.");
-        }
+    if let Some((c, _)) = &catalog
+        && crate::lightroom::lock_file(c).exists()
+    {
+        bail!("Lightroom has the catalog open. Quit Lightroom, then undo again.");
     }
     let mut errors = vec![];
     let mut n = 0;
@@ -379,4 +392,3 @@ pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
     }
     Ok((n, errors))
 }
-

@@ -17,7 +17,11 @@ pub enum Preview {
     /// A JPEG XL codestream (DNG 1.7 previews).
     Jxl(Vec<u8>),
     /// Uncompressed 8-bit RGB (DNG IFD0 thumbnail).
-    Rgb { width: u32, height: u32, data: Vec<u8> },
+    Rgb {
+        width: u32,
+        height: u32,
+        data: Vec<u8>,
+    },
 }
 
 impl Preview {
@@ -89,10 +93,11 @@ pub fn embedded(path: &Path, want: u32) -> Option<Preview> {
     // JPEGInterchangeFormat doesn't say how big the picture is; read it from the JPEG header.
     for c in cands.iter_mut().filter(|c| c.kind == 0 && c.w == 0) {
         let mut head = vec![0u8; (c.len as usize).min(64 * 1024)];
-        if r.seek(SeekFrom::Start(t.base + c.off)).is_ok() && r.read_exact(&mut head).is_ok() {
-            if let Some((w, h)) = jpeg_size(&head) {
-                (c.w, c.h) = (w, h);
-            }
+        if r.seek(SeekFrom::Start(t.base + c.off)).is_ok()
+            && r.read_exact(&mut head).is_ok()
+            && let Some((w, h)) = jpeg_size(&head)
+        {
+            (c.w, c.h) = (w, h);
         }
     }
     // The smallest preview whose long edge covers `want` (fast to decode), else the largest.
@@ -213,10 +218,11 @@ pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
                 Some(Preview::Jpeg(b)) => jpeg_size(b).is_some_and(|(w, h)| w.max(h) < max.min(source).min(2048) * 9 / 10),
                 Some(Preview::Jxl(_)) => false,
             };
-            if dng && small {
-                if let Some(img) = crate::dng::develop(path, max) {
-                    return Some(orient(img, o));
-                }
+            if dng
+                && small
+                && let Some(img) = crate::dng::develop(path, max)
+            {
+                return Some(orient(img, o));
             }
             let img = match pre? {
                 Preview::Jpeg(b) => decode_jpeg(&b, max)?,
@@ -271,7 +277,9 @@ pub fn decode_jpeg(bytes: &[u8], w: u32) -> Option<RgbImage> {
         jpeg_decoder::PixelFormat::L8 => Some(DynamicImage::ImageLuma8(image::GrayImage::from_raw(sw, sh, px)?).to_rgb8()),
         jpeg_decoder::PixelFormat::CMYK32 => {
             let rgb = px
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .flat_map(|c| {
                     let k = 255 - c[3] as u32;
                     [c[0], c[1], c[2]].map(|v| ((255 - v as u32) * k / 255) as u8)

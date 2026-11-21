@@ -326,15 +326,17 @@ fn read_json<T: for<'de> Deserialize<'de>>(req: &mut tiny_http::Request) -> Resu
     Ok(serde_json::from_str(&s)?)
 }
 
-fn handle(mut req: tiny_http::Request, pair: &Mutex<PairWindow>, recv: &Mutex<Option<Receiver>>, on_event: &(dyn Fn(ServerEvent) + Send + Sync)) -> Result<()> {
+fn handle(
+    mut req: tiny_http::Request,
+    pair: &Mutex<PairWindow>,
+    recv: &Mutex<Option<Receiver>>,
+    on_event: &(dyn Fn(ServerEvent) + Send + Sync),
+) -> Result<()> {
     let settings = Settings::load();
     let url = req.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
-    let q: HashMap<String, String> = query
-        .split('&')
-        .filter_map(|kv| kv.split_once('='))
-        .map(|(k, v)| (k.to_string(), percent_decode(v)))
-        .collect();
+    let q: HashMap<String, String> =
+        query.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), percent_decode(v))).collect();
     if path == "/v1/hello" {
         return Ok(req.respond(json(&hello(&settings)))?);
     }
@@ -455,7 +457,8 @@ pub fn advertise(s: &Settings) -> Result<mdns_sd::ServiceDaemon> {
     let id = crate::config::device_id();
     let host = format!("siftshot-{}.local.", &id[..8]);
     let props = [("id", id.as_str()), ("name", s.sync.device_name.as_str()), ("role", "main")];
-    let info = mdns_sd::ServiceInfo::new(SERVICE, &format!("Siftshot on {}", s.sync.device_name), &host, "", port(), &props[..])?.enable_addr_auto();
+    let info = mdns_sd::ServiceInfo::new(SERVICE, &format!("Siftshot on {}", s.sync.device_name), &host, "", port(), &props[..])?
+        .enable_addr_auto();
     d.register(info)?;
     Ok(d)
 }
@@ -602,7 +605,8 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
         let idx: Vec<usize> = (0..todo.len()).filter(|&i| todo[i].0 == st).collect();
         for chunk in idx.chunks(2000) {
             let req = HaveRequest { stream: st, items: chunk.iter().map(|&i| (todo[i].3.clone(), todo[i].4)).collect() };
-            let have: Vec<Option<String>> = check(a.post(&format!("http://{addr}/v1/have")).header("Authorization", &auth).send_json(&req)?)?;
+            let have: Vec<Option<String>> =
+                check(a.post(&format!("http://{addr}/v1/have")).header("Authorization", &auth).send_json(&req)?)?;
             for (&i, h) in chunk.iter().zip(have) {
                 where_[i] = h;
             }
@@ -622,7 +626,11 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
             continue;
         }
         progress(i, total, done_bytes, total_bytes, &rel);
-        let mtime = std::fs::metadata(f).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
+        let mtime = std::fs::metadata(f)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
         let url = format!(
             "http://{addr}/v1/file?stream={}&rel={}&hash={hash}&size={size}{}",
             if *st == Stream::Videos { "videos" } else { "photos" },

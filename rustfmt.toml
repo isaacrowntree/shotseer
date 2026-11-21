@@ -1,0 +1,3 @@
+# Wide lines suit this codebase (long, flat expressions); Max keeps short calls on one line.
+max_width = 140
+use_small_heuristics = "Max"

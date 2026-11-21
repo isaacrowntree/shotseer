@@ -11,7 +11,7 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.dotnet/tools:$PATH" DOTNET_ROOT="$HOME/.dotnet" MACOSX_DEPLOYMENT_TARGET=14.0
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-VERSION=${1:-$(grep -m1 '^version' "$ROOT/app/Cargo.toml" | cut -d'"' -f2)}
+VERSION=${1:-$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml")}
 cd "$ROOT"
 cargo build -q --release --bin siftshot
 (cd app && cargo tauri build --bundles app -c '{"build":{"beforeBuildCommand":""},"bundle":{"active":true}}' >/dev/null)

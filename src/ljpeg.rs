@@ -32,12 +32,12 @@ impl Huff {
             let n = counts[len - 1] as usize;
             valoff[len] = k as i32 - code;
             for _ in 0..n {
-                if let Some(&sym) = symbols.get(k) {
-                    if len as u32 <= FAST {
-                        let shift = FAST - len as u32;
-                        let start = (code as usize) << shift;
-                        lut[start..start + (1 << shift)].fill(((len as u16) << 8) | sym as u16);
-                    }
+                if let Some(&sym) = symbols.get(k)
+                    && len as u32 <= FAST
+                {
+                    let shift = FAST - len as u32;
+                    let start = (code as usize) << shift;
+                    lut[start..start + (1 << shift)].fill(((len as u16) << 8) | sym as u16);
                 }
                 k += 1;
                 code += 1;
@@ -183,9 +183,7 @@ pub fn decode(b: &[u8]) -> Option<Decoded> {
             }
             0xDA => {
                 let ns = seg[0] as usize;
-                let sel: Vec<usize> = (0..ns)
-                    .map(|k| (seg[2 + k * 2] >> 4) as usize & 3)
-                    .collect();
+                let sel: Vec<usize> = (0..ns).map(|k| (seg[2 + k * 2] >> 4) as usize & 3).collect();
                 let predictor = seg[1 + ns * 2];
                 let pt = (seg[3 + ns * 2] & 15) as u32;
                 let data = unstuff(&b[i + 2 + len..]);
@@ -199,7 +197,16 @@ pub fn decode(b: &[u8]) -> Option<Decoded> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scan(data: &[u8], tables: &[Option<Huff>; 4], sel: &[usize], precision: u32, width: usize, height: usize, predictor: u8, pt: u32) -> Option<Decoded> {
+fn scan(
+    data: &[u8],
+    tables: &[Option<Huff>; 4],
+    sel: &[usize],
+    precision: u32,
+    width: usize,
+    height: usize,
+    predictor: u8,
+    pt: u32,
+) -> Option<Decoded> {
     let nc = sel.len();
     let hts: Vec<&Huff> = sel.iter().map(|&t| tables[t].as_ref()).collect::<Option<_>>()?;
     let row = width * nc;
@@ -211,6 +218,7 @@ fn scan(data: &[u8], tables: &[Option<Huff>; 4], sel: &[usize], precision: u32, 
         let cur = &mut cur_rows[..row];
         let above: Option<&[u16]> = if y > 0 { Some(&prev_rows[(y - 1) * row..]) } else { None };
         for x in 0..width {
+            #[allow(clippy::needless_range_loop)] // c indexes the tables, the output and the predictor alike
             for c in 0..nc {
                 let (len, s) = hts[c].lookup(bits.peek16())?;
                 bits.skip(len);
@@ -266,7 +274,18 @@ mod tests {
     /// A tiny lossless-JPEG encoder (predictor 1–7, fixed 5-bit codes) to round-trip the decoder.
     fn encode(data: &[u16], width: usize, height: usize, nc: usize, precision: u8, predictor: u8) -> Vec<u8> {
         let mut out = vec![0xFF, 0xD8];
-        let mut sof = vec![0xFF, 0xC3, 0, (8 + 3 * nc) as u8, precision, (height >> 8) as u8, height as u8, (width >> 8) as u8, width as u8, nc as u8];
+        let mut sof = vec![
+            0xFF,
+            0xC3,
+            0,
+            (8 + 3 * nc) as u8,
+            precision,
+            (height >> 8) as u8,
+            height as u8,
+            (width >> 8) as u8,
+            width as u8,
+            nc as u8,
+        ];
         for c in 0..nc {
             sof.extend([c as u8 + 1, 0x11, 0]);
         }
