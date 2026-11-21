@@ -394,3 +394,76 @@ fn testkit_photos_decode_like_camera_files() {
     assert_eq!(img.dimensions(), (600, 400));
     assert_eq!(siftshot::media::read_meta(&raw).unwrap().model.as_deref(), Some("ILCE-7M5"));
 }
+
+#[test]
+fn a_failed_backup_is_repaired_on_the_next_run() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.shot("DSC00001", "2026:11:08 12:00:00", true, "a");
+    let (photos, backup) = (t.path().join("Photos"), t.path().join("Backup"));
+    fs::write(&backup, b"a file where the backup folder should be").unwrap(); // the backup can't be written
+    let mut s = settings(&photos, None);
+    s.photos.backup = Some(backup.clone());
+    let p = plan::build(&card.root, &PlanOptions::from_settings(&s)).unwrap();
+    let out = plan::execute(p, &Progress::default());
+    assert_eq!(out.copied, 2, "the library copy still lands");
+    assert_eq!(out.errors.len(), 2, "both backups failed");
+    // The drive problem is fixed: the next run mirrors what's missing, and imports nothing twice.
+    fs::remove_file(&backup).unwrap();
+    let p = plan::build(&card.root, &PlanOptions::from_settings(&s)).unwrap();
+    assert_eq!(p.summary[&plan::Stream::Photos].new_files, 0, "nothing new to import");
+    let out = plan::execute(p, &Progress::default());
+    assert_eq!((out.copied, out.backed_up, out.errors.len()), (0, 2, 0));
+    assert_eq!(files_under(&backup), files_under(&photos));
+}
+
+#[test]
+fn the_same_shot_twice_in_one_import_lands_once() {
+    let t = tempfile::tempdir().unwrap();
+    // Two card slots recording the same shots, imported together as one folder.
+    let (a, b) = (Card::new(&t.path().join("src/slot1")), Card::new(&t.path().join("src/slot2")));
+    a.shot("DSC00001", "2026:11:08 12:00:00", false, "same");
+    b.shot("DSC00001", "2026:11:08 12:00:00", false, "same");
+    let photos = t.path().join("Photos");
+    let s = settings(&photos, None);
+    let p = plan::build(&t.path().join("src"), &PlanOptions::from_settings(&s)).unwrap();
+    plan::execute(p, &Progress::default());
+    assert_eq!(files_under(&photos), ["2026/2026-11-08/DSC00001.ARW"]);
+}
+
+#[test]
+fn live_photo_stills_are_kept_with_companions_off() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    // An iPhone Live Photo: IMG_0001.HEIC (+ its .MOV); and a RAW+JPEG pair.
+    card.lone_jpeg("IMG_0001", "2026:11:08 12:00:00", "still");
+    fs::rename(card.root.join("DCIM/100MSDCF/IMG_0001.JPG"), card.root.join("DCIM/100MSDCF/IMG_0001.HEIC")).unwrap();
+    fs::write(card.root.join("DCIM/100MSDCF/IMG_0001.MOV"), b"live motion").unwrap();
+    card.shot("DSC00002", "2026:11:08 12:01:00", true, "pair");
+    let (photos, videos) = (t.path().join("Photos"), t.path().join("Videos"));
+    let mut s = settings(&photos, Some(&videos));
+    s.photos.keep_companions = false;
+    run(&card.root, &s);
+    let got = files_under(&photos);
+    assert!(got.iter().any(|f| f.ends_with("IMG_0001.HEIC")), "the Live Photo still is a photo, not a companion: {got:?}");
+    assert!(!got.iter().any(|f| f.ends_with("DSC00002.JPG")), "a RAW's JPEG twin is still left out: {got:?}");
+}
+
+#[test]
+fn a_different_file_at_the_backup_path_is_refused_not_trusted() {
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.shot("DSC00001", "2026:11:08 12:00:00", false, "new");
+    let (photos, backup) = (t.path().join("Photos"), t.path().join("Backup"));
+    // An old, different photo of exactly the same size sits at the backup path.
+    let theirs = siftshot::testkit::tiff_bytes("2026:11:08 12:00:00", "raw-old".repeat(50).as_bytes());
+    let ours = fs::read(card.root.join("DCIM/100MSDCF/DSC00001.ARW")).unwrap();
+    assert_eq!(theirs.len(), ours.len());
+    fs::create_dir_all(backup.join("2026/2026-11-08")).unwrap();
+    fs::write(backup.join("2026/2026-11-08/DSC00001.ARW"), &theirs).unwrap();
+    let mut s = settings(&photos, None);
+    s.photos.backup = Some(backup.clone());
+    let out = plan::execute(plan::build(&card.root, &PlanOptions::from_settings(&s)).unwrap(), &Progress::default());
+    assert_eq!(out.backed_up, 0);
+    assert!(out.errors.iter().any(|(_, e)| e.contains("different content")), "{:?}", out.errors);
+}

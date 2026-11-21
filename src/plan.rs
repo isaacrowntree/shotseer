@@ -113,6 +113,9 @@ pub struct Copy {
     pub target: PathBuf,
     /// Second copy (mirror on the backup drive), if a backup is set.
     pub backup: Option<PathBuf>,
+    /// Already in the library, but its backup copy is missing (an earlier backup failed):
+    /// only mirror `target` to `backup`.
+    pub backup_only: bool,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -145,6 +148,8 @@ pub struct Plan {
     pub skipped: Vec<(Item, Skip)>,
     pub summary: BTreeMap<Stream, StreamSummary>,
     libs: HashMap<Stream, Library>,
+    /// Move mode: append "from\tto" here as each file lands (the merge's undo log).
+    pub move_log: Option<PathBuf>,
 }
 
 /// Live progress, shared with a UI thread.
@@ -202,11 +207,15 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         }
     }
 
-    // Which groups have a RAW / a video, to decide what counts as a companion.
-    let groups_with_primary: HashSet<&str> =
-        items.iter().filter(|i| matches!(i.kind, Kind::Raw | Kind::Video)).map(|i| i.group.as_str()).collect();
+    // Companions: a camera JPEG/HEIF beside its RAW, an XML sidecar beside its clip. (A HEIC beside a
+    // Live Photo .MOV is a photo in its own right, not a companion.)
+    let raw_groups: HashSet<&str> = items.iter().filter(|i| i.kind == Kind::Raw).map(|i| i.group.as_str()).collect();
+    let video_groups: HashSet<&str> = items.iter().filter(|i| i.kind == Kind::Video).map(|i| i.group.as_str()).collect();
+    // The same file twice in one import (two card slots recording the same shots, a folder with copies).
+    let mut planned: HashMap<String, PathBuf> = HashMap::new();
 
     let mut keep: Vec<(Item, Stream)> = Vec::new();
+    let mut backup_repairs: Vec<Copy> = Vec::new();
     let mut skipped = Vec::new();
     for item in items.iter().cloned() {
         let stream = Stream::of(item.kind);
@@ -218,20 +227,41 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             skipped.push((item, Skip::NotSelected));
             continue;
         }
-        let companion = matches!(item.kind, Kind::Jpeg | Kind::Sidecar) && groups_with_primary.contains(item.group.as_str());
+        let companion = (item.kind == Kind::Jpeg && raw_groups.contains(item.group.as_str()))
+            || (item.kind == Kind::Sidecar && video_groups.contains(item.group.as_str()));
         if companion && !so.keep_companions {
             skipped.push((item, Skip::CompanionOff));
             continue;
         }
         let lib = libs.get_mut(&stream).unwrap();
+        // Already in the library: but if a backup is set and its copy is missing (that backup failed),
+        // plan just the backup, so a failed mirror never stays failed.
+        let mut repair_backup = |primary: Option<PathBuf>, item: &Item| {
+            if let (Some(b), Some(p)) = (&so.backup, primary.filter(|p| p.is_file())) {
+                let bk = b.join(p.strip_prefix(&so.dest).unwrap_or(&p));
+                if !bk.exists() {
+                    backup_repairs.push(Copy { item: item.clone(), stream, target: p, backup: Some(bk), backup_only: true });
+                }
+            }
+        };
         if lib.in_ledger(&item.ledger_key()) {
+            repair_backup(lib.ledger_path(&item.ledger_key()), &item);
             skipped.push((item, Skip::AlreadyImported));
             continue;
         }
         if let Some(dup) = lib.find_duplicate(&item.path, item.size)? {
+            repair_backup(Some(dup.clone()), &item);
             skipped.push((item, Skip::Duplicate(dup)));
             continue;
         }
+        let key = item.ledger_key();
+        if let Some(first) = planned.get(&key)
+            && crate::library::hash_file(first).ok() == crate::library::hash_file(&item.path).ok()
+        {
+            skipped.push((item.clone(), Skip::Duplicate(first.clone())));
+            continue;
+        }
+        planned.insert(key, item.path.clone());
         keep.push((item, stream));
     }
 
@@ -284,12 +314,12 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             let target = dir.join(name_for(&item, n));
             planned.insert(crate::library::key_path(&target));
             let backup = so.backup.as_ref().map(|b| b.join(target.strip_prefix(&so.dest).unwrap_or(&target)));
-            copies.push(Copy { item, stream, target, backup });
+            copies.push(Copy { item, stream, target, backup, backup_only: false });
         }
     }
     copies.sort_by(|a, b| a.item.taken.cmp(&b.item.taken).then(a.item.name.cmp(&b.item.name)));
 
-    for c in &copies {
+    for c in copies.iter().filter(|c| !c.backup_only) {
         let sum = summary.get_mut(&c.stream).unwrap();
         sum.new_files += 1;
         sum.new_bytes += c.item.size;
@@ -305,7 +335,8 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
     for l in libs.values_mut() {
         l.save_hash_cache()?;
     }
-    Ok(Plan { source: source.to_path_buf(), mode: opts.mode, verify: opts.verify, copies, skipped, summary, libs })
+    copies.extend(backup_repairs);
+    Ok(Plan { source: source.to_path_buf(), mode: opts.mode, verify: opts.verify, copies, skipped, summary, libs, move_log: None })
 }
 
 pub struct Outcome {
@@ -346,8 +377,30 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         }
         let pre = rx.recv().ok().flatten();
         *progress.current.lock().unwrap() = c.item.name.clone();
+        if c.backup_only {
+            // Repair a missing backup from the library copy.
+            if let Some(b) = &c.backup {
+                match backup_copy(&c.target, b, c.item.size, verify) {
+                    Ok(v) => {
+                        out.backed_up += 1;
+                        out.verified += v as usize;
+                    }
+                    Err(e) => out.errors.push((b.clone(), format!("backup: {e:#}"))),
+                }
+            }
+            progress.files_done.fetch_add(1, Ordering::Relaxed);
+            progress.bytes_done.fetch_add(c.item.size, Ordering::Relaxed);
+            continue;
+        }
         let lib = plan.libs.get_mut(&c.stream).unwrap();
+        let log = plan.move_log.clone();
         match transfer(&c.item, &c.target, plan.mode, verify, pre).and_then(|v| {
+            // Moves are logged the moment they land (before anything else can fail), for undo.
+            if let Some(l) = &log {
+                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(l)?;
+                std::io::Write::write_all(&mut f, format!("{}\t{}\n", c.item.path.display(), c.target.display()).as_bytes())?;
+                f.sync_data()?;
+            }
             lib.record(&c.item.ledger_key(), &c.target, c.item.size)?;
             Ok(v)
         }) {
@@ -436,15 +489,21 @@ fn copy_hashed(src: &Path, dst: &Path) -> Result<String> {
                 }
             }
         });
-        for chunk in rx.iter() {
-            let chunk = chunk?;
-            if chunk.is_empty() {
-                break;
+        let rx = rx; // owned here, so it's dropped (unblocking the reader) whatever happens below
+        let written = (|| -> Result<()> {
+            for chunk in rx.iter() {
+                let chunk = chunk?;
+                if chunk.is_empty() {
+                    break;
+                }
+                h.update(&chunk);
+                w.write_all(&chunk)?;
             }
-            h.update(&chunk);
-            w.write_all(&chunk)?;
-        }
-        Ok(())
+            Ok(())
+        })();
+        // A full or unplugged destination: stop the reader before the scope waits for it.
+        drop(rx);
+        written
     })?;
     w.sync_all()?;
     Ok(h.finalize().to_hex().to_string())
@@ -493,10 +552,11 @@ fn write_verified(
 /// Mirror a freshly imported file to the backup drive (read from the primary copy, not the card).
 fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool) -> Result<bool> {
     if let Ok(md) = std::fs::metadata(backup) {
-        if md.len() == size {
+        // Same size isn't enough (uncompressed RAWs are all one size): same content, or refuse.
+        if md.len() == size && crate::library::hash_file(backup)? == crate::library::hash_file(primary)? {
             return Ok(false); // already mirrored
         }
-        bail!("{} exists with a different size", backup.display());
+        bail!("{} already exists with different content", backup.display());
     }
     let mtime = std::fs::metadata(primary)?.modified()?;
     write_verified(primary, backup, size, mtime, verify, None)

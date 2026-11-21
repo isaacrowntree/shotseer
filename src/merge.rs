@@ -189,8 +189,10 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
             }
         }
     }
-    // Drop a duplicate's whole group (its JPEG/xmp twins go with it).
-    let dup_groups: HashSet<String> = drop.iter().map(|&i| originals[i].group.clone()).collect();
+    // A duplicate RAW takes its whole group with it (its JPEG/xmp twins stay together). A duplicate
+    // JPEG alone doesn't: its RAW and the RAW's .xmp edits still move together.
+    let dup_groups: HashSet<String> =
+        drop.iter().filter(|&&i| originals[i].kind == Kind::Raw).map(|&i| originals[i].group.clone()).collect();
     let mut kept_items = vec![];
     for (i, it) in originals.into_iter().enumerate() {
         if drop.contains(&i) {
@@ -304,12 +306,12 @@ pub fn execute(plan: MergePlan, o: &MergeOptions, catalog: Option<&Path>, progre
     }
     log.flush()?;
 
-    let out = plan::execute(plan.originals, progress);
+    drop(log); // execute appends each move as it lands, so a crash mid-merge can still be undone
+    let mut originals = plan.originals;
+    originals.move_log = Some(log_path.clone());
+    let out = plan::execute(originals, progress);
     let mut moves = out.moves.clone();
-    for (f, t) in &moves {
-        writeln!(log, "{}\t{}", f.display(), t.display())?;
-    }
-    log.flush()?;
+    let mut log = std::io::BufWriter::new(std::fs::OpenOptions::new().append(true).open(&log_path)?);
     let mut errors = out.errors;
     let mut exports_moved = 0;
     for (f, t) in &plan.exports {

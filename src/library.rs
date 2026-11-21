@@ -62,7 +62,8 @@ pub struct Library {
     /// (relpath, size, mtime_secs) → hash
     hash_cache: HashMap<(String, u64, i64), String>,
     hash_cache_dirty: bool,
-    ledger: HashSet<String>,
+    /// Import ledger: key → where the file went (relative to the library).
+    ledger: HashMap<String, String>,
     /// Every existing file path (lowercased) for collision checks.
     existing: HashSet<String>,
 }
@@ -131,11 +132,12 @@ impl Library {
                 }
             }
         }
-        let mut ledger = HashSet::new();
+        let mut ledger = HashMap::new();
         if let Ok(f) = File::open(state.join("imported.tsv")) {
             for line in BufReader::new(f).lines().map_while(Result::ok) {
-                if let Some(k) = line.split('\t').next() {
-                    ledger.insert(k.to_string());
+                let mut cols = line.split('\t');
+                if let Some(k) = cols.next() {
+                    ledger.insert(k.to_string(), cols.next().unwrap_or("").to_string());
                 }
             }
         }
@@ -147,7 +149,12 @@ impl Library {
     }
 
     pub fn in_ledger(&self, key: &str) -> bool {
-        self.ledger.contains(key)
+        self.ledger.contains_key(key)
+    }
+
+    /// Where an imported file went (absolute), if the ledger knows.
+    pub fn ledger_path(&self, key: &str) -> Option<PathBuf> {
+        self.ledger.get(key).filter(|r| !r.is_empty()).map(|r| self.root.join(r))
     }
 
     pub fn exists(&self, p: &Path) -> bool {
@@ -209,7 +216,7 @@ impl Library {
         std::fs::create_dir_all(&state)?;
         let mut f = OpenOptions::new().create(true).append(true).open(state.join("imported.tsv"))?;
         writeln!(f, "{key}\t{}", self.rel(dest))?;
-        self.ledger.insert(key.to_string());
+        self.ledger.insert(key.to_string(), self.rel(dest));
         self.existing.insert(key_path(dest));
         self.by_size.entry(size).or_default().push(dest.to_path_buf());
         Ok(())

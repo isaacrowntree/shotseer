@@ -132,6 +132,7 @@ pub fn scan_with(root: &Path, recursive: bool) -> Vec<Item> {
         dirs.push(root.join("DCIM"));
         dirs.push(root.join("M4ROOT/CLIP"));
         dirs.push(root.join("PRIVATE/M4ROOT/CLIP"));
+        dirs.push(root.join("PRIVATE/AVCHD/BDMV/STREAM")); // older Sony / Panasonic AVCHD clips (.MTS)
     } else {
         dirs.push(root.to_path_buf());
     }
@@ -178,7 +179,8 @@ fn is_clip_sidecar(xml: &Path) -> bool {
     if stem.len() < 4 {
         return false;
     }
-    let clip = &stem[..stem.len() - 3];
+    // "C0001M01" → "C0001" (by characters: a non-ASCII name must not split a character).
+    let Some(clip) = stem.char_indices().rev().nth(2).map(|(i, _)| &stem[..i]) else { return false };
     let dir = xml.parent().unwrap_or(Path::new("."));
     ["MP4", "mp4", "MOV", "mov"].iter().any(|e| dir.join(format!("{clip}.{e}")).is_file())
 }
