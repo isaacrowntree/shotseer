@@ -1,6 +1,6 @@
 [package]
 name = "siftshot-app"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "siftshot desktop app: tray, import view and library browser"
 license = "MIT"

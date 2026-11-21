@@ -75,7 +75,7 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
     // Every file with its shot day.
     let files: Vec<(PathBuf, Option<NaiveDate>)> = WalkDir::new(exports)
         .into_iter()
-        .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.') && !crate::library::skip_dir(e))
         .flatten()
         .filter(|e| e.file_type().is_file())
         .map(|e| {

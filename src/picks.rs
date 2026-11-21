@@ -38,7 +38,7 @@ pub struct Pick {
 pub fn index_originals(library: &Path) -> HashMap<(String, NaiveDateTime), Vec<PathBuf>> {
     let files: Vec<PathBuf> = WalkDir::new(library)
         .into_iter()
-        .filter_entry(|e| e.file_name() != crate::library::STATE_DIR)
+        .filter_entry(|e| !crate::library::skip_dir(e))
         .flatten()
         .filter(|e| e.file_type().is_file() && matches!(classify(e.path()), Some(Kind::Raw | Kind::Jpeg)))
         .map(|e| e.into_path())
@@ -61,6 +61,7 @@ pub fn index_originals(library: &Path) -> HashMap<(String, NaiveDateTime), Vec<P
 pub fn match_exports(exports: &Path, idx: &HashMap<(String, NaiveDateTime), Vec<PathBuf>>) -> Vec<Pick> {
     let files: Vec<PathBuf> = WalkDir::new(exports)
         .into_iter()
+        .filter_entry(|e| !crate::library::skip_dir(e))
         .flatten()
         .filter(|e| e.file_type().is_file() && classify(e.path()).is_some_and(|k| !k.is_video() && k != Kind::Xmp))
         .map(|e| e.into_path())

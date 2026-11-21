@@ -106,7 +106,7 @@ pub fn warm_library(root: PathBuf) {
             .min_depth(1)
             .max_depth(3)
             .into_iter()
-            .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.'))
+            .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.') && !siftshot::library::skip_dir(e))
             .flatten()
             .filter(|e| e.file_type().is_dir())
             .map(|e| e.into_path())

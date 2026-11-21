@@ -21,6 +21,22 @@ use walkdir::WalkDir;
 
 pub const STATE_DIR: &str = ".siftshot";
 
+/// Folders siftshot never walks into: its own state, Windows system folders, and macOS app
+/// libraries (Apple Photos, Photo Booth, Aperture, Lightroom previews). Reading inside a
+/// `.photoslibrary` makes macOS ask for Photos access, which siftshot doesn't need.
+pub fn skip_dir(e: &walkdir::DirEntry) -> bool {
+    if !e.file_type().is_dir() {
+        return false;
+    }
+    let n = e.file_name().to_string_lossy();
+    let l = n.to_ascii_lowercase();
+    n == STATE_DIR
+        || n == "$RECYCLE.BIN"
+        || n == "System Volume Information"
+        || n == "Photo Booth Library"
+        || [".photoslibrary", ".photolibrary", ".migratedphotolibrary", ".aplibrary", ".lrdata", ".lrlibrary"].iter().any(|x| l.ends_with(x))
+}
+
 pub struct Library {
     pub root: PathBuf,
     /// size → library files of that size (only these can be duplicates).
@@ -69,8 +85,7 @@ impl Library {
         let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
         let mut existing = HashSet::new();
         let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
-            let n = e.file_name().to_string_lossy();
-            if n == STATE_DIR || n == "$RECYCLE.BIN" || n == "System Volume Information" {
+            if skip_dir(e) {
                 return false;
             }
             let p = e.path();
