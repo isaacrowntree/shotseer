@@ -1,0 +1,90 @@
+# CLAUDE.md: working on siftshot
+
+Everything needed to build, test, package and run siftshot. Read this first; it replaces per-session memory.
+Decisions with their reasons are in `docs/adr/` (read the index there before changing installers, updates, components or AI).
+
+## What it is
+
+Rust workspace, MIT. `src/` is the `siftshot` library and CLI (`src/main.rs`, binary `siftshot`). `app/` is the Tauri 2 desktop app (`Siftshot`) with a Svelte 5 + TypeScript frontend in `app/frontend`. `e2e/` drives the real Windows app. `examples/` are benchmarks and checks.
+
+| Module | Job |
+|---|---|
+| `card` | find camera cards (Sony, DJI, GoPro, phones: `find_cards`), scan them |
+| `media` | classify files, shot time (EXIF, Sony XML, MP4 `mvhd`) |
+| `library` | content index (BLAKE3), import ledger `imported.tsv`, flags |
+| `plan` | what goes where; `execute` copies + verifies. `video_names` names video day folders |
+| `preview`, `dng`, `ljpeg`, `develop`, `video` | thumbnails, DNG raw develop, edits, video frames via ffmpeg |
+| `ml`, `mlx_siglip` | SigLIP 2 embeddings: ONNX Runtime (Windows/Linux), MLX (macOS) |
+| `components` | download ffmpeg / AI runtime / AI model at their latest versions |
+| `sync` | main library ⇄ travel machine over HTTP + Bonjour |
+| `app/src/update.rs` | Velopack self-update and hooks |
+
+## Rules for changes
+
+- **Commits are local only. Never push** until the owner says the repo is public. End commit messages with the attribution lines the session gives you.
+- **Never import, move, sync or delete on the owner's real media drives** (D:, F:, J:, K:, cards) unless he asks for that specific operation in this session. Build and dry-run, then hand over. Test with throwaway libraries in a scratch folder (`SIFTSHOT_CONFIG=<json>` points the app/CLI at a test settings file).
+- **Policy (ADR 0001): always the latest, no backwards compatibility, degrade instead.** Don't add migrations or shims for old formats; version cache keys and rebuild. A missing dependency switches its feature off; the rest works. Library data (photos, ledger, flags, edits) is the exception: never discard it.
+- Every Windows feature should work on macOS (and the reverse), natively: Mac menu bar, ⌘ shortcuts, menu bar template icon, Finder integration. Linux and phones speak the same sync protocol later.
+- The develop maths exists twice: `src/develop.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (WebGL preview). Change both; the UI e2e checks they match.
+
+## Machines
+
+- **Windows PC** (owner's main machine): this WSL2 box (mirrored networking, IP 192.168.4.38). Core Ultra 9 285K (Intel iGPU decodes Sony 10-bit 4:2:2 HEVC via Quick Sync), RTX 4070 Ti (CUDA 13, no 4:2:2 decode). Windows sees WSL ports only where a Hyper-V firewall rule allows (22, 8188); WSL can't receive LAN connections on other ports without an admin prompt.
+- **Mac** (build + test host): M3 Pro, macOS 27. `ssh isaacrowntree@192.168.5.212` with the WSL key (address in `~/mac`; if it changed, the owner runs `ssh isaac@192.168.4.38 cat m|sh` on the Mac, which re-adds the key and reports user@ip). Source is pushed there with `rsync -az --exclude target --exclude node_modules --exclude .git --exclude research ./ <mac>:src/siftshot/` (the Mac's `openrsync` lacks some GNU options; use `scp` for single files with spaces). Tools there: Rust, Xcode 27 + Metal toolchain, CMake via `uv tool install cmake` (PATH needs `~/.local/bin:~/.cargo/bin`), `cargo tauri`. Bench venv: `~/siftbench/.venv`.
+
+## Build and test
+
+```sh
+# Windows (cross-compiled from WSL); npm/npx aren't on PATH, call node directly
+cd app/frontend && /usr/bin/node node_modules/vite/bin/vite.js build && node node_modules/svelte-check/bin/svelte-check
+cargo test                                                       # library + import e2e (synthetic cards)
+cargo build --release --target x86_64-pc-windows-gnu --bin siftshot     # CLI
+cargo build --release -p siftshot-app --target x86_64-pc-windows-gnu    # app (embeds app/dist)
+SIFTSHOT_E2E=1 cargo test -p siftshot-e2e --release -- --nocapture       # drives the real Windows app (see e2e/prepare.sh)
+```
+
+- The app crate only builds for Windows/macOS (no webkit dev packages in WSL): check it with `cargo check -p siftshot-app --target x86_64-pc-windows-gnu`.
+- Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).
+- Windows benchmarks: copy `target/x86_64-pc-windows-gnu/release/examples/<x>.exe` to `%TEMP%` and run it there (`examples/bench.rs`, `vframe.rs`, `colorcheck.rs`, `dngdev.rs`).
+
+```sh
+# macOS (on the Mac)
+export PATH=$HOME/.local/bin:$HOME/.cargo/bin:$PATH MACOSX_DEPLOYMENT_TARGET=14.0
+cargo build --release --bin siftshot
+cd app && cargo tauri build --bundles app -c '{"build":{"beforeBuildCommand":""},"bundle":{"active":true}}'
+#   → target/release/bundle/macos/Siftshot.app (frontend: build app/dist on the PC and rsync it)
+cargo run --release --example mlxcheck -- x.f32 ref.f32 8      # MLX encoder vs reference embeddings
+```
+
+MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`); a failed CMake run leaves a stale cache: `rm -rf target/release/build/mlx-sys-*`.
+
+## Packaging and updates (ADR 0002)
+
+- Windows: `PATH=$HOME/.cargo/bin:$PATH scripts/package.sh [version]` builds and runs `vpk "[win]" pack` (.NET SDK in `~/.dotnet`, `vpk` in `~/.dotnet/tools`). Output `target/velopack/Releases/` (`SiftshotApp-win-Setup.exe`, nupkgs with deltas, `releases.win.json`).
+- Install id is **`SiftshotApp`** (`%LOCALAPPDATA%\SiftshotApp`). `Siftshot` would be the same folder as the data dir `%LOCALAPPDATA%\siftshot`; `io.github.siftshot` holds the WebView2 profile. Never let an installer touch `%LOCALAPPDATA%\siftshot`.
+- Bump `app/Cargo.toml` and `app/tauri.conf.json` versions together. Test an update without the UI: build the next version into a folder, then `SIFTSHOT_UPDATE_URL=<that folder> Siftshot.exe --update-now` (it applies and restarts hidden). The installed app checks the feed (GitHub Releases, quiet until public) once a day.
+- Installer splash: `app/installer/splash.html`, rendered by `app/installer/render-splash.sh` (headless Edge).
+- macOS: Velopack Mac packaging must run on the Mac (`vpk pack` there). Ad-hoc signing for now (only Apple Development certs exist).
+
+## Components (ADR 0003, 0004)
+
+`siftshot components [--install]` (or Settings → Updates & components). Stored in the data dir (`%LOCALAPPDATA%\siftshot\components`, `~/Library/Application Support/siftshot/components`).
+
+| | Windows | macOS |
+|---|---|---|
+| ffmpeg | BtbN LGPL build, newest `nX.Y` (skipped if PATH has one as new) | osxexperts.net arm64 (VideoToolbox) |
+| AI runtime | PyPI: `onnxruntime-gpu` + its `nvidia-*` deps if an NVIDIA driver is present, else `onnxruntime-directml` | none: MLX is compiled in |
+| AI model | `onnx-community/siglip2-base-patch16-512-ONNX` fp16 (versioned by file checksum) | vision tensors of `google/siglip2-base-patch16-512` `model.safetensors`, one HTTP range (374 MB) |
+
+A locally exported fused fp16 model in `<data>/models/` wins on Windows (227/s on CUDA vs ~100/s for the public one). Embeddings are identical across all routes (cosine ≥ 0.9999), so switching never needs a re-index.
+
+## Sync (main library ⇄ travel machine)
+
+`src/sync.rs`: HTTP/1.1 + JSON on port 47821, Bonjour `_siftshot._tcp`, 6-digit pairing code → bearer token. Content dedupe by BLAKE3; received files land in the main library's existing day folder for that date (even renamed) or keep the travel folder's name; every write is re-read and verified; flags and edits follow. Freeing travel copies is the user's choice each time (`Keep::Free` default, `Recent`, `All`). CLI: `siftshot sync status|role|serve|pair|push`. The macOS app declares `NSLocalNetworkUsageDescription` and `NSBonjourServices` in `app/Info.plist`. Tested PC ↔ Mac on 2026-11-21 (Mac as main, because WSL can't receive LAN connections).
+
+## Known facts worth not rediscovering
+
+- Sony A7 V clips are HEVC 10-bit 4:2:2 (Rext): Chromium/WebView2 refuses them (`canPlayType` "no"); DJI 10-bit 4:2:0 plays natively. Sony's card THMBNL JPEGs are darker with clipped highlights, so video previews come from the clip's first frame via ffmpeg.
+- DNGs from Adobe DNG Converter 16 carry only raw camera colour plus a 256 px preview; `dng.rs` develops them (Adobe Standard from the file).
+- The owner's camera clock is UTC+10 without DST. Sony XML times are camera-local; MP4 `mvhd` is UTC.
+- Owner's storage: photo library `D:\Photos\Library`, exports `D:\Photos\Exports`, videos `J:\Videos\{year}\{YYYY-MM-DD} {Event} - {Place}`, Lightroom catalog `I:\Lightroom\Lightroom Catalog-v13-3.lrcat`.

@@ -30,6 +30,22 @@ struct AppState {
     /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
     pending_open: Mutex<Option<String>>,
     cull_cache: Mutex<Option<siftshot::cull::Cache>>,
+    /// Main library: the pairing code window and the Bonjour advertisement (kept alive while main).
+    pair: Arc<Mutex<siftshot::sync::PairWindow>>,
+    mdns: Mutex<Option<mdns_sd_handle::Handle>>,
+    /// Travel machine: the last sync's report (what the main library verifiably has).
+    last_sync: Mutex<Option<siftshot::sync::Report>>,
+    sync_cancel: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Holds the Bonjour advertisement; dropping it stops advertising.
+mod mdns_sd_handle {
+    pub struct Handle(pub mdns_sd::ServiceDaemon);
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            let _ = self.0.shutdown();
+        }
+    }
 }
 
 // ---------- open from Explorer / siftshot:// links ----------
@@ -1304,6 +1320,202 @@ fn ledger_stamp() -> Option<std::time::SystemTime> {
     std::fs::metadata(lib.join(siftshot::library::STATE_DIR).join("imported.tsv")).ok()?.modified().ok()
 }
 
+// ---------- main library ⇄ travel machine ----------
+
+#[derive(Serialize)]
+struct SyncStatus {
+    role: siftshot::config::Role,
+    name: String,
+    peers: Vec<(String, Option<String>)>,
+    found: Vec<siftshot::sync::Found>,
+    keep: siftshot::config::Keep,
+    keep_days: u32,
+}
+
+#[tauri::command]
+async fn sync_status() -> Res<SyncStatus> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let s = Settings::load();
+        let me = siftshot::config::device_id();
+        SyncStatus {
+            role: s.sync.role,
+            name: s.sync.device_name.clone(),
+            peers: s.sync.peers.iter().map(|p| (p.name.clone(), p.addr.clone())).collect(),
+            found: siftshot::sync::discover(2).into_iter().filter(|f| f.id != me).collect(),
+            keep: s.sync.keep,
+            keep_days: s.sync.keep_days,
+        }
+    })
+    .await
+    .map_err(err)
+}
+
+/// Start (or stop) serving as the main library, to match the saved role.
+fn apply_role(app: &AppHandle) {
+    let s = Settings::load();
+    let state = app.state::<AppState>();
+    let mut mdns = state.mdns.lock().unwrap();
+    if s.sync.role != siftshot::config::Role::Main {
+        *mdns = None; // stop advertising; the server refuses requests while not main
+        return;
+    }
+    if mdns.is_some() {
+        return;
+    }
+    static SERVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !SERVING.swap(true, Ordering::SeqCst) {
+        let (pair, app2) = (state.pair.clone(), app.clone());
+        std::thread::spawn(move || {
+            let app3 = app2.clone();
+            let events = Arc::new(move |e: siftshot::sync::ServerEvent| {
+                if matches!(e, siftshot::sync::ServerEvent::Received { existed: false, .. }) {
+                    spawn_indexer(app3.clone());
+                }
+                let _ = app3.emit("sync-server", e);
+            });
+            if let Err(e) = siftshot::sync::serve(pair, events) {
+                let _ = app2.emit("sync-error", format!("{e:#}"));
+                SERVING.store(false, Ordering::SeqCst);
+            }
+        });
+    }
+    match siftshot::sync::advertise(&s) {
+        Ok(d) => *mdns = Some(mdns_sd_handle::Handle(d)),
+        Err(e) => {
+            let _ = app.emit("sync-error", format!("Couldn't announce on the network: {e:#}"));
+        }
+    }
+}
+
+#[tauri::command]
+fn set_sync(app: AppHandle, role: siftshot::config::Role, name: Option<String>, keep: Option<siftshot::config::Keep>) -> Res<()> {
+    let mut s = Settings::load();
+    s.sync.role = role;
+    if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
+        s.sync.device_name = n.trim().to_string();
+    }
+    if let Some(k) = keep {
+        s.sync.keep = k;
+    }
+    s.save().map_err(err)?;
+    apply_role(&app);
+    Ok(())
+}
+
+/// Main library: show a 6-digit code a travel machine types to pair (valid 10 minutes).
+#[tauri::command]
+fn pair_code(state: State<AppState>) -> String {
+    state.pair.lock().unwrap().open()
+}
+
+/// Travel machine: pair with a main library found on the network.
+#[tauri::command]
+async fn pair_with(addr: String, code: String) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || siftshot::sync::pair(&addr, &code).map(|p| p.name).map_err(err)).await.map_err(err)?
+}
+
+#[derive(Serialize, Clone)]
+struct SyncProgress {
+    files_done: usize,
+    files_total: usize,
+    bytes_done: u64,
+    bytes_total: u64,
+    current: String,
+}
+
+#[derive(Serialize, Clone)]
+struct SyncDone {
+    main: String,
+    files: usize,
+    sent: usize,
+    bytes_sent: u64,
+    freeable: u64,
+    failed: Vec<(String, String)>,
+    error: Option<String>,
+}
+
+/// Travel machine: send everything new to the main library (progress events, then sync-done).
+#[tauri::command]
+fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
+    state.sync_cancel.store(false, Ordering::SeqCst);
+    let cancel = state.sync_cancel.clone();
+    std::thread::spawn(move || {
+        let s = Settings::load();
+        let done = |d: SyncDone| {
+            let _ = app.emit("sync-done", d);
+        };
+        let blank = |main: String, e: String| SyncDone { main, files: 0, sent: 0, bytes_sent: 0, freeable: 0, failed: vec![], error: Some(e) };
+        let Some(peer) = s.sync.peers.first().cloned() else { return done(blank(String::new(), "Not paired with a main library yet.".into())) };
+        let Some(addr) = siftshot::sync::locate(&peer) else { return done(blank(peer.name.clone(), format!("{} isn't on this network right now.", peer.name))) };
+        let mut last = std::time::Instant::now();
+        let r = siftshot::sync::push(&addr, &peer, &s, &mut |i, n, b, bt, what| {
+            if last.elapsed().as_millis() > 200 || i == n {
+                last = std::time::Instant::now();
+                let _ = app.emit("sync-progress", SyncProgress { files_done: i, files_total: n, bytes_done: b, bytes_total: bt, current: what.to_string() });
+            }
+        }, &cancel);
+        match r {
+            Ok(rep) => {
+                let d = SyncDone {
+                    main: rep.main.clone(),
+                    files: rep.sent.len(),
+                    sent: rep.sent.iter().filter(|x| !x.existed).count(),
+                    bytes_sent: rep.bytes_sent,
+                    freeable: rep.freeable(),
+                    failed: rep.failed.clone(),
+                    error: None,
+                };
+                *app.state::<AppState>().last_sync.lock().unwrap() = Some(rep);
+                done(d);
+            }
+            Err(e) => done(blank(peer.name.clone(), format!("{e:#}"))),
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn sync_cancel(state: State<AppState>) {
+    state.sync_cancel.store(true, Ordering::SeqCst);
+}
+
+/// Travel machine, after a sync: free copies the main library verifiably has, as the user chose.
+#[tauri::command]
+async fn sync_free(app: AppHandle, keep: siftshot::config::Keep) -> Res<(usize, u64)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let rep = app.state::<AppState>().last_sync.lock().unwrap().clone().ok_or("Sync first.")?;
+        let s = Settings::load();
+        let r = siftshot::sync::free(&s, &rep, keep, s.sync.keep_days).map_err(err)?;
+        *app.state::<AppState>().last_sync.lock().unwrap() = None;
+        Ok(r)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Travel machine: every few minutes, see whether the main library is on this network.
+fn spawn_home_watch(app: AppHandle) {
+    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let mut was_home = false;
+        loop {
+            let s = Settings::load();
+            if s.sync.role == siftshot::config::Role::Travel {
+                if let Some(peer) = s.sync.peers.first() {
+                    let home = siftshot::sync::locate(peer).is_some();
+                    if home && !was_home {
+                        let _ = app.emit("main-found", peer.name.clone());
+                    }
+                    was_home = home;
+                }
+            }
+            std::thread::sleep(Duration::from_secs(180));
+        }
+    });
+}
+
 // ---------- updates: the app (Velopack) and its components ----------
 
 #[derive(Serialize)]
@@ -1467,6 +1679,59 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// The Mac menu bar: the standard Siftshot / File / Edit / View / Window / Help menus.
+/// Items that act in the UI are forwarded to it as a "menu" event.
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{AboutMetadata, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    let item = |id: &str, label: &str, key: Option<&str>| {
+        let b = MenuItemBuilder::with_id(id, label);
+        match key {
+            Some(k) => b.accelerator(k).build(app),
+            None => b.build(app),
+        }
+    };
+    let about = AboutMetadata { comments: Some("Import camera cards, sift and keep your photos.".into()), ..Default::default() };
+    let siftshot = SubmenuBuilder::new(app, "Siftshot")
+        .about(Some(about))
+        .separator()
+        .item(&item("settings", "Settings…", Some("Cmd+,"))?)
+        .item(&item("updates", "Check for Updates…", None)?)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    let file = SubmenuBuilder::new(app, "File")
+        .item(&item("sync", "Main Library & Travel…", Some("Cmd+Shift+S"))?)
+        .separator()
+        .close_window()
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&item("bigger", "Bigger Thumbnails", Some("Cmd+="))?)
+        .item(&item("smaller", "Smaller Thumbnails", Some("Cmd+-"))?)
+        .separator()
+        .fullscreen()
+        .build()?;
+    let window = SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().build()?;
+    let help = SubmenuBuilder::new(app, "Help").build()?;
+    let menu = MenuBuilder::new(app).items(&[&siftshot, &file, &edit, &view, &window, &help]).build()?;
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, e| {
+        let id = e.id().as_ref();
+        if ["settings", "updates", "sync", "bigger", "smaller"].contains(&id) {
+            show_main(app);
+            let _ = app.emit("menu", id.to_string());
+        }
+    });
+    Ok(())
+}
+
 fn spawn_card_watcher(app: AppHandle) {
     std::thread::spawn(move || {
         let mut stamp = ledger_stamp();
@@ -1546,6 +1811,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             components_check,
+            sync_status,
+            set_sync,
+            pair_code,
+            pair_with,
+            sync_push,
+            sync_cancel,
+            sync_free,
             updates_check,
             app_update_install,
             components_install,
@@ -1580,6 +1852,8 @@ fn main() {
         ])
         .setup(move |app| {
             update::spawn_checker(app.handle().clone());
+            apply_role(app.handle());
+            spawn_home_watch(app.handle().clone());
             // Keep "Start with Windows" pointing at this install (the installer's path, kept across updates).
             {
                 use tauri_plugin_autostart::ManagerExt;
@@ -1598,12 +1872,20 @@ fn main() {
                 #[cfg(target_os = "macos")]
                 let _ = w.set_traffic_lights_inset(14.0, 20.0);
             }
+            #[cfg(target_os = "macos")]
+            mac_menu(app)?;
             let open = MenuItem::with_id(app, "open", "Open Siftshot", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Siftshot", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
+            // macOS: a monochrome "template" icon the menu bar tints for light/dark; elsewhere the app icon.
+            #[cfg(target_os = "macos")]
+            let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
+            #[cfg(not(target_os = "macos"))]
+            let tray_icon = app.default_window_icon().cloned().expect("icon");
             TrayIconBuilder::with_id("main")
-                .icon(app.default_window_icon().cloned().expect("icon"))
-                .tooltip("Siftshot: waiting for a Sony card")
+                .icon(tray_icon)
+                .icon_as_template(cfg!(target_os = "macos"))
+                .tooltip("Siftshot: waiting for a camera card")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
@@ -1666,6 +1948,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building siftshot")
         .run(|_app, _event| {
+            // macOS: clicking the Dock icon with the window closed brings it back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &_event {
+                show_main(_app);
+            }
             // macOS delivers Finder "Open With" and double-clicks as Opened events, not arguments.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &_event {

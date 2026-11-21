@@ -2,7 +2,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
-  AiStatus, AppInfo, AppUpdate, ComponentStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
+  AiStatus, AppInfo, AppUpdate, ComponentStatus, Keep, Role, SyncStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
 } from "./types";
 
 export const listen = <T>(ev: string, fn: (p: T) => void) => tauriListen<T>(ev, (e) => fn(e.payload));
@@ -19,6 +19,13 @@ export const api = {
   previewImport: (root: string, settings: Settings, rescan: boolean) => invoke<ImportPreview>("preview_import", { root, settings, rescan }),
   startImport: (root: string, settings: Settings, remember: boolean, selection: string[] | null, dayNames: Record<string, string>, videoNames: Record<string, string>) =>
     invoke<void>("start_import", { root, settings, remember, selection, dayNames, videoNames }),
+  syncStatus: () => invoke<SyncStatus>("sync_status"),
+  setSync: (role: Role, name: string | null, keep: Keep | null) => invoke<void>("set_sync", { role, name, keep }),
+  pairCode: () => invoke<string>("pair_code"),
+  pairWith: (addr: string, code: string) => invoke<string>("pair_with", { addr, code }),
+  syncPush: () => invoke<void>("sync_push"),
+  syncCancel: () => invoke<void>("sync_cancel"),
+  syncFree: (keep: Keep) => invoke<[number, number]>("sync_free", { keep }),
   componentsCheck: () => invoke<ComponentStatus[]>("components_check"),
   updatesCheck: () => invoke<{ app: AppUpdate; components: ComponentStatus[] }>("updates_check"),
   appUpdateInstall: () => invoke<void>("app_update_install"),

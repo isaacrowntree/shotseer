@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Merged into Siftshot.app's Info.plist by Tauri. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Siftshot finds your main photo library on your home network and sends your travel shots to it.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_siftshot._tcp</string>
+  </array>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.photography</string>
+  <key>NSHumanReadableCopyright</key>
+  <string>MIT licensed</string>
+</dict>
+</plist>

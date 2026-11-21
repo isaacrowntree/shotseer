@@ -14,6 +14,7 @@
   import MonthView from "./views/MonthView.svelte";
   import ImportView from "./views/ImportView.svelte";
   import TidyView from "./views/TidyView.svelte";
+  import SyncView from "./views/SyncView.svelte";
   import SearchView from "./views/SearchView.svelte";
 
   let loupe = $state<ReturnType<typeof Loupe>>();
@@ -61,9 +62,10 @@
     const cur = (document.activeElement as HTMLElement | null)?.closest?.(".tile") as HTMLElement | null;
     if (cur && (e.key === "x" || e.key === "X") && cur.querySelector(".pick")) { e.preventDefault(); app.toggleShot(cur.dataset.id!); return; }
     if (cur && (e.key === "e" || e.key === "E")) { e.preventDefault(); cur.click(); return; }
-    if (e.ctrlKey && e.key === ",") { e.preventDefault(); app.settingsOpen = "normal"; return; }
-    if (e.ctrlKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); app.setTile(app.tile + 24); return; }
-    if (e.ctrlKey && e.key === "-") { e.preventDefault(); app.setTile(app.tile - 24); return; }
+    const mod = e.ctrlKey || e.metaKey; // Ctrl on Windows/Linux, ⌘ on a Mac
+    if (mod && e.key === ",") { e.preventDefault(); app.settingsOpen = "normal"; return; }
+    if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); app.setTile(app.tile + 24); return; }
+    if (mod && e.key === "-") { e.preventDefault(); app.setTile(app.tile - 24); return; }
     const tiles = [...document.querySelectorAll("#main .tile")] as HTMLElement[];
     if (!tiles.length || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
     e.preventDefault();
@@ -93,6 +95,7 @@
     <main id="main" class="main" tabindex="-1" bind:this={main}>
       {#if v.kind === "import" && app.imp}<ImportView />
       {:else if v.kind === "tidy" && app.tidy && app.old}<TidyView />
+      {:else if v.kind === "sync"}<SyncView />
       {:else if v.kind === "search"}<SearchView query={v.query} />
       {:else if v.kind === "library" && v.day}<DayView stream={v.stream} day={v.day} />
       {:else if v.kind === "library" && v.month}<MonthView stream={v.stream} month={v.month} />
