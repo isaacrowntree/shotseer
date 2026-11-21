@@ -1,0 +1,16 @@
+//! fixture_card <dir>: the synthetic card the Windows UI test imports (e2e/prepare.sh).
+//! 16 RAW+JPEG pairs (real pictures, 3000×2000, with embedded previews) on 8 Nov 2026 and
+//! 3 Sony clips (real 2 s H.264 if ffmpeg is installed) on 30 Oct 2026.
+fn main() {
+    let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("usage: fixture_card <dir>"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let card = siftshot::testkit::Card::new(&dir);
+    for i in 0..16u64 {
+        let taken = format!("2026:11:08 {:02}:{:02}:00", 14 + i / 6, (i % 6) * 9);
+        card.photo(&format!("DSC{:05}", 9810 + i), &taken, i + 1, (3000, 2000), 8);
+    }
+    for (i, t) in ["2026-10-30T17:05:12+10:00", "2026-10-30T18:21:40+10:00", "2026-10-30T19:23:11+10:00"].iter().enumerate() {
+        card.video(&format!("C{:04}", 2039 + i), t, 100 + i as u64);
+    }
+    println!("{}: 16 photo pairs + 3 clips", dir.display());
+}
