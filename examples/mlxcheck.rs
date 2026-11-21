@@ -3,7 +3,7 @@
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let read =
-        |p: &str| std::fs::read(p).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<f32>>();
+        |p: &str| std::fs::read(p).unwrap().as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect::<Vec<f32>>();
     let (x, r, n) = (read(&a[1]), read(&a[2]), a[3].parse::<usize>().unwrap());
     let p = siftshot::components::dir(siftshot::components::MODEL).join(siftshot::components::MAC_MODEL_FILE);
     let t = std::time::Instant::now();

@@ -425,3 +425,67 @@ fn backup_drive_too_small_blocks_the_import() {
     p.summary.get_mut(&plan::Stream::Photos).unwrap().backup_free_bytes = Some(10);
     assert!(!p.fits());
 }
+
+// ---------- what the UI shows (siftshot::browse) ----------
+
+#[test]
+fn import_preview_folds_twins_into_shots_and_tracks_whats_new() {
+    use siftshot::browse;
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    // A RAW+JPEG pair, a late-night shot that belongs to the previous day (5 am rollover), and a clip.
+    card.shot("DSC00001", "2026:11:08 12:00:00", true, "a").shot("DSC00002", "2026:11:09 02:30:00", false, "b").clip(
+        "C0001",
+        "2026-11-08T19:23:11+10:00",
+        "v",
+    );
+    let (photos, videos) = (t.path().join("Photos"), t.path().join("Videos"));
+    let s = settings(&photos, Some(&videos));
+    let opts = PlanOptions::from_settings(&s);
+    let items = siftshot::card::scan(&card.root);
+    let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s);
+    assert_eq!(p.total_shots, 3, "RAW+JPEG is one shot, the clip + its XML another");
+    assert_eq!(p.new_shots, 3);
+    assert_eq!(p.days.iter().map(|d| d.day.as_str()).collect::<Vec<_>>(), ["2026-11-08"], "02:30 on the 9th is the night of the 8th");
+    let day = &p.days[0];
+    assert_eq!(day.folder.as_deref(), Some("2026/2026-11-08"));
+    assert_eq!(day.video_folder.as_deref(), Some("2026/2026-11-08"));
+    let raw = day.shots.iter().find(|x| x.name == "DSC00001").unwrap();
+    assert_eq!((raw.kind.as_str(), raw.files.len()), ("raw+jpeg", 2));
+    assert!(raw.view.ends_with(".JPG"), "the viewer shows the camera JPEG when there is one");
+    // After importing, the same card previews as already imported.
+    run(&card.root, &s);
+    let items = siftshot::card::scan(&card.root);
+    let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s);
+    assert_eq!(p.new_shots, 0);
+    assert!(p.days[0].shots.iter().all(|x| x.status == "imported"));
+}
+
+#[test]
+fn library_days_list_folders_newest_first_with_a_cover() {
+    use siftshot::browse;
+    let t = tempfile::tempdir().unwrap();
+    let card = Card::new(&t.path().join("card"));
+    card.shot("DSC00001", "2026:11:08 12:00:00", true, "a").shot("DSC00002", "2026:11:08 12:01:00", true, "b").shot(
+        "DSC00003",
+        "2026:11:21 09:00:00",
+        false,
+        "c",
+    );
+    let photos = t.path().join("Photos");
+    run(&card.root, &settings(&photos, None));
+    fs::rename(photos.join("2026/2026-11-08"), photos.join("2026/2026-11-08 Fiesta del Sol")).unwrap();
+    let days = browse::days(&photos);
+    assert_eq!(days.iter().map(|d| (d.name.as_str(), d.shots)).collect::<Vec<_>>(), [("2026-11-21", 1), ("2026-11-08 Fiesta del Sol", 2)]);
+    assert_eq!(days[1].year, "2026");
+    assert!(days[1].cover.as_deref().is_some_and(|c| c.ends_with(".JPG")), "covers prefer the JPEG");
+    assert_eq!(browse::shots_in(&photos.join("2026/2026-11-08 Fiesta del Sol")).len(), 2);
+}
+
+#[test]
+fn several_cards_travel_as_one_source() {
+    use siftshot::browse;
+    let joined = std::path::PathBuf::from("H:\\|M:\\");
+    assert_eq!(browse::roots_of(&joined), [std::path::PathBuf::from("H:\\"), std::path::PathBuf::from("M:\\")]);
+    assert!(browse::card_info(&joined).label.starts_with("2 cards: "));
+}

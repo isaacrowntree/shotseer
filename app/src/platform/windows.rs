@@ -1,0 +1,109 @@
+//! Windows: Explorer integration and ejecting card readers.
+
+use crate::prelude::*;
+
+/// Per-user Explorer entries: "Open in Siftshot" on photos/clips, "Open folder in Siftshot" on folders.
+pub(crate) fn register_explorer_menu() {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    let Ok(exe) = std::env::current_exe() else { return };
+    let exe = exe.display().to_string();
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let add = |base: &str, label: &str, arg: &str| {
+        if let Ok((k, _)) = hkcu.create_subkey(format!(r"Software\Classes\{base}\shell\Siftshot")) {
+            let _ = k.set_value("", &label.to_string());
+            let _ = k.set_value("Icon", &format!("\"{exe}\",0"));
+            if let Ok((cmd, _)) = k.create_subkey("command") {
+                let _ = cmd.set_value("", &format!("\"{exe}\" \"{arg}\""));
+            }
+        }
+    };
+    // Right-click "Open in Siftshot" on photos and clips…
+    for ext in [".arw", ".dng", ".jpg", ".jpeg", ".hif", ".heic", ".mp4", ".cr3", ".nef", ".raf"] {
+        add(&format!(r"SystemFileAssociations\{ext}"), "Open in Siftshot", "%1");
+    }
+    // …but only offer to be the "Open with" app for camera originals (JPEGs stay with your viewer).
+    let exts = [".arw", ".dng", ".hif", ".cr3", ".nef", ".raf"];
+    add("Directory", "Open folder in Siftshot", "%V");
+    add(r"Directory\Background", "Open folder in Siftshot", "%V");
+
+    // Be a proper "Open with" app, so Windows lists Siftshot under Open with and Settings › Default apps.
+    // (Windows lets only the user make an app the default; this just makes Siftshot a choice.)
+    let set = |path: &str, name: &str, val: &str| {
+        if let Ok((k, _)) = hkcu.create_subkey(path) {
+            let _ = k.set_value(name, &val.to_string());
+        }
+    };
+    let prog = r"Software\Classes\Siftshot.Photo";
+    set(prog, "", "Siftshot photo");
+    set(prog, "FriendlyTypeName", "Photo (Siftshot)");
+    set(&format!(r"{prog}\DefaultIcon"), "", &format!("\"{exe}\",0"));
+    set(&format!(r"{prog}\shell\open"), "FriendlyAppName", "Siftshot");
+    set(&format!(r"{prog}\shell\open\command"), "", &format!("\"{exe}\" \"%1\""));
+    let app_key = r"Software\Classes\Applications\Siftshot.exe";
+    set(app_key, "FriendlyAppName", "Siftshot");
+    set(&format!(r"{app_key}\shell\open\command"), "", &format!("\"{exe}\" \"%1\""));
+    let caps = r"Software\Siftshot\Capabilities";
+    set(caps, "ApplicationName", "Siftshot");
+    set(caps, "ApplicationDescription", "Import camera cards and browse your photo library");
+    for ext in exts {
+        set(&format!(r"Software\Classes\{ext}\OpenWithProgids"), "Siftshot.Photo", "");
+        set(&format!(r"{app_key}\SupportedTypes"), ext, "");
+        set(&format!(r"{caps}\FileAssociations"), ext, "Siftshot.Photo");
+    }
+    // Older builds offered Siftshot for JPEG/HEIC/MP4: withdraw that.
+    for ext in [".jpg", ".jpeg", ".heic", ".mp4"] {
+        if let Ok(k) = hkcu.open_subkey_with_flags(format!(r"Software\Classes\{ext}\OpenWithProgids"), winreg::enums::KEY_SET_VALUE) {
+            let _ = k.delete_value("Siftshot.Photo");
+        }
+        for sub in [format!(r"{app_key}\SupportedTypes"), format!(r"{caps}\FileAssociations")] {
+            if let Ok(k) = hkcu.open_subkey_with_flags(sub, winreg::enums::KEY_SET_VALUE) {
+                let _ = k.delete_value(ext);
+            }
+        }
+    }
+    set(r"Software\RegisteredApplications", "Siftshot", caps);
+    // Tell Explorer the associations changed.
+    unsafe {
+        use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+        SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null());
+    }
+}
+
+/// Undo [`register_explorer_menu`] (the uninstaller calls this).
+pub(crate) fn unregister_explorer_menu() {
+    use winreg::{
+        RegKey,
+        enums::{HKEY_CURRENT_USER, KEY_SET_VALUE},
+    };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    for ext in [".arw", ".dng", ".jpg", ".jpeg", ".hif", ".heic", ".mp4", ".cr3", ".nef", ".raf"] {
+        let _ = hkcu.delete_subkey_all(format!(r"Software\Classes\SystemFileAssociations\{ext}\shell\Siftshot"));
+        if let Ok(k) = hkcu.open_subkey_with_flags(format!(r"Software\Classes\{ext}\OpenWithProgids"), KEY_SET_VALUE) {
+            let _ = k.delete_value("Siftshot.Photo");
+        }
+    }
+    for k in [
+        r"Software\Classes\Directory\shell\Siftshot",
+        r"Software\Classes\Directory\Background\shell\Siftshot",
+        r"Software\Classes\Siftshot.Photo",
+        r"Software\Classes\Applications\Siftshot.exe",
+        r"Software\Siftshot",
+    ] {
+        let _ = hkcu.delete_subkey_all(k);
+    }
+    if let Ok(k) = hkcu.open_subkey_with_flags(r"Software\RegisteredApplications", KEY_SET_VALUE) {
+        let _ = k.delete_value("Siftshot");
+    }
+}
+
+/// Eject the volume at `root` (see eject.ps1).
+pub(crate) fn eject_volume(root: &Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    let letter = root.display().to_string().chars().next().unwrap_or('?');
+    let script = include_str!("eject.ps1").replace("__LETTER__", &letter.to_string());
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("ejected"))
+}
