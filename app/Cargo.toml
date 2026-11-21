@@ -37,7 +37,7 @@ mdns-sd = "0.13"
 tauri-build = { version = "2.7.6", features = [] }
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_Diagnostics_Debug", "Win32_UI_Shell"] }
+windows-sys = { version = "0.61.2", features = ["Win32_System_Diagnostics_Debug", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 winreg = "0.56.0"
 
 [features]

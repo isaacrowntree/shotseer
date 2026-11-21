@@ -96,6 +96,39 @@ pub(crate) fn unregister_explorer_menu() {
     }
 }
 
+/// Put (or take) the install folder on the user's PATH, so `siftshot-cli` works in any new terminal.
+/// The folder (`%LOCALAPPDATA%\SiftshotApp\current`) stays the same across updates.
+pub(crate) fn cli_on_path(add: bool) {
+    use winreg::{
+        RegKey,
+        enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE},
+    };
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string())) else { return };
+    let Ok(env) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags("Environment", KEY_READ | KEY_SET_VALUE) else { return };
+    let cur: String = env.get_value("Path").unwrap_or_default();
+    let mut parts: Vec<&str> = cur.split(';').filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case(&dir)).collect();
+    if add {
+        parts.push(&dir);
+    }
+    let new = parts.join(";");
+    if new != cur {
+        // REG_EXPAND_SZ, like Windows writes it, so %VARIABLES% in other entries keep working.
+        let _ = env.set_raw_value(
+            "Path",
+            &winreg::RegValue {
+                bytes: new.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect(),
+                vtype: winreg::enums::RegType::REG_EXPAND_SZ,
+            },
+        );
+        // Tell Explorer (and terminals it starts) that the environment changed.
+        unsafe {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
+            let s: Vec<u16> = "Environment\0".encode_utf16().collect();
+            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, s.as_ptr() as isize, SMTO_ABORTIFHUNG, 2000, std::ptr::null_mut());
+        }
+    }
+}
+
 /// Eject the volume at `root` (see eject.ps1).
 pub(crate) fn eject_volume(root: &Path) -> bool {
     use std::os::windows::process::CommandExt;

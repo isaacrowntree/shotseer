@@ -1,0 +1,9 @@
+//! The `siftshot` command line: one file per command family; `main.rs` holds the arguments.
+
+pub mod ai;
+pub mod components;
+pub mod cull;
+pub mod import;
+pub mod info;
+pub mod sync;
+pub mod tidy;
