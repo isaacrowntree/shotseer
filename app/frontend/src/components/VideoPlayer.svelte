@@ -2,8 +2,8 @@
   // The clip player: native playback when the webview decodes the codec, otherwise a live preview
   // stream (ffmpeg on the GPU → fragmented MP4 → Media Source Extensions) for footage no browser
   // plays (Sony 10-bit 4:2:2 HEVC). Scrub previews come from a storyboard sprite of keyframes.
-  // Keys: Space/K play · J/L ±10 s · ←/→ ±5 s · , . frame step · 0–9 jump · M mute · F full screen
-  //       ↑/↓ volume · Shift+> / Shift+< speed · Home/End.
+  // Keys (like YouTube): Space/K play · J/L ±5 s · , . frame step · 0–9 jump · M mute · F full screen
+  //       ↑/↓ volume · Shift+> / Shift+< speed · Home/End. ←/→ stay the app's previous/next shot.
   import { onDestroy, onMount } from "svelte";
   import { api } from "../lib/api";
   import type { PlayerSource, Storyboard } from "../lib/types";
@@ -35,61 +35,123 @@
   // ---------- live preview stream (Media Source Extensions) ----------
   let ms: MediaSource | null = null;
   let sb: SourceBuffer | null = null;
+  let msUrl: string | null = null;
   let abort: AbortController | null = null;
   let streamGen = 0;
+  // The running stream: where it started and how far its own data reaches (null once it ended).
+  let live: { gen: number; from: number; head: number } | null = null;
+  let destroyed = false;
+  const AHEAD = 90, KEEP_BEHIND = 30, KEEP_AHEAD = 120;
 
   const idle = (b: SourceBuffer) => (b.updating ? new Promise<void>((r) => b.addEventListener("updateend", () => r(), { once: true })) : Promise.resolve());
-  const inBuffer = (t: number) => buffered.some(([a, b]) => t >= a - 0.05 && t < b - 0.2);
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** Whether `t` is buffered (read from the element itself, never a stale copy). */
+  function isBuffered(t: number) {
+    const b = video?.buffered;
+    if (!b) return false;
+    for (let i = 0; i < b.length; i++) if (t >= b.start(i) - 0.05 && t < b.end(i) - 0.2) return true;
+    return false;
+  }
 
   function startPreview() {
-    if (!src) return;
+    if (!src || destroyed) return;
     preview = true;
-    ms = new MediaSource();
-    video.src = URL.createObjectURL(ms);
-    ms.addEventListener("sourceopen", () => {
-      if (!ms || !src) return;
-      ms.duration = src.info.duration || 1;
-      sb = ms.addSourceBuffer(`video/mp4; codecs="avc1.640028${src.info.has_audio ? ", mp4a.40.2" : ""}"`);
+    if (msUrl) URL.revokeObjectURL(msUrl);
+    const m = (ms = new MediaSource());
+    msUrl = URL.createObjectURL(m);
+    video.src = msUrl;
+    m.addEventListener("sourceopen", () => {
+      if (msUrl) { URL.revokeObjectURL(msUrl); msUrl = null; } // attached: the URL isn't needed any more
+      if (destroyed || ms !== m || !src) return;
+      m.duration = src.info.duration || 1;
+      sb = m.addSourceBuffer(`video/mp4; codecs="avc1.640028${src.info.has_audio ? ", mp4a.40.2" : ""}"`);
       sb.mode = "segments";
-      stream(0);
+      want(video.currentTime || 0);
     }, { once: true });
+  }
+
+  /** Make sure `t` is (or is about to be) buffered: start a stream there unless one already covers it. */
+  function want(t: number) {
+    if (!preview || !sb || destroyed || isBuffered(t)) return;
+    if (live && t >= live.from - 0.1 && t <= live.head + 2) return; // the running stream is about to get there
+    stream(t);
+  }
+
+  /** Drop what's far from the playhead (memory, MSE quota); `tight` after a quota error. */
+  async function evict(tight = false) {
+    if (!sb) return false;
+    const t = video.currentTime, b = sb.buffered;
+    const lo = t - (tight ? 5 : KEEP_BEHIND), hi = t + (tight ? AHEAD + 5 : KEEP_AHEAD);
+    const cuts: [number, number][] = [];
+    for (let i = 0; i < b.length; i++) {
+      if (b.start(i) < lo) cuts.push([b.start(i), Math.min(b.end(i), lo)]);
+      if (b.end(i) > hi) cuts.push([Math.max(b.start(i), hi), b.end(i)]);
+    }
+    let removed = false;
+    for (const [a, z] of cuts) {
+      if (z - a < 0.5 || !sb) continue;
+      await idle(sb);
+      try { sb.remove(a, z); removed = true; } catch { return removed; }
+      await idle(sb);
+    }
+    return removed;
+  }
+
+  /** Append one chunk, making room when the buffer is full. */
+  async function append(gen: number, chunk: Uint8Array) {
+    for (;;) {
+      if (gen !== streamGen || !sb) return;
+      await idle(sb);
+      if (gen !== streamGen || !sb) return;
+      try { sb.appendBuffer(chunk as BufferSource); await idle(sb); return; } catch (e) {
+        if ((e as DOMException).name !== "QuotaExceededError") throw e;
+      }
+      // Full: drop what's behind (and far ahead of) the playhead; if nothing can go, wait for playback.
+      if (!(await evict(true))) await sleep(500);
+    }
   }
 
   /** (Re)start the preview stream at `from` seconds and feed it to the buffer as it arrives. */
   async function stream(from: number) {
-    if (!src || !sb) return;
+    if (!src || !sb || destroyed) return;
+    from = Math.max(0, Math.floor(from * 10) / 10); // where the server starts
     const gen = ++streamGen;
     abort?.abort();
-    abort = new AbortController();
-    const signal = abort.signal;
-    await idle(sb);
-    try { sb.abort(); } catch { /* not updating */ } // reset the parser: the new stream starts with its own header
+    const ctl = (abort = new AbortController());
+    live = { gen, from, head: from };
     waiting = true;
     try {
-      const res = await fetch(`${src.live_url}&s=${Math.max(0, Math.floor(from * 10) / 10)}`, { signal });
+      await idle(sb);
+      if (gen !== streamGen) return;
+      try { sb.abort(); } catch { /* not open: nothing to reset */ } // reset the parser: the new stream starts with its own header
+      const res = await fetch(`${src.live_url}&s=${from}`, { signal: ctl.signal });
       if (!res.ok || !res.body) throw new Error(res.status === 503 ? "No way to play this clip on this computer (ffmpeg found no working encoder)." : `Preview stream failed (${res.status}).`);
       const reader = res.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();
-        if (done || gen !== streamGen) break;
+        if (gen !== streamGen || destroyed) return;
+        if (done) break;
         // Don't run too far ahead of the playhead (memory), but keep a generous cushion.
-        while (gen === streamGen && sb && sb.buffered.length && sb.buffered.end(sb.buffered.length - 1) - video.currentTime > 90) {
-          await new Promise((r) => setTimeout(r, 400));
-        }
-        if (gen !== streamGen || !sb) break;
-        await idle(sb);
-        try { sb.appendBuffer(value); } catch (e) {
-          if ((e as DOMException).name === "QuotaExceededError" && video.currentTime > 30) {
-            await idle(sb); sb.remove(0, video.currentTime - 20); await idle(sb); sb.appendBuffer(value);
-          } else throw e;
-        }
-        await idle(sb);
+        while (gen === streamGen && live && live.head - video.currentTime > AHEAD) await sleep(400);
+        if (gen !== streamGen || !sb) return;
+        await evict();
+        await append(gen, value);
+        if (gen !== streamGen || !sb || !live) return;
+        // How far this stream's own contiguous data now reaches.
+        const b = sb.buffered;
+        for (let i = 0; i < b.length; i++) if (b.start(i) <= live.head + 0.25 && b.end(i) >= live.head) live.head = b.end(i);
         refreshBuffered();
       }
+      // The clip's end reached: say so, so playback ends there instead of waiting for more.
+      // (A later append, after a seek, reopens the source by itself.)
+      live = null;
+      if (!sb) return;
+      await idle(sb);
+      if (gen === streamGen && ms?.readyState === "open" && sb && !sb.updating) { try { ms.endOfStream(); } catch { /* closed */ } }
     } catch (e) {
-      if ((e as Error).name !== "AbortError" && gen === streamGen) error = String((e as Error).message ?? e);
+      if ((e as Error).name !== "AbortError" && gen === streamGen && !destroyed) error = String((e as Error).message ?? e);
     } finally {
-      if (gen === streamGen) waiting = false;
+      if (gen === streamGen) { waiting = false; if (live?.gen === gen) live = null; }
     }
   }
 
@@ -97,24 +159,32 @@
   onMount(async () => {
     box.focus({ preventScroll: true });
     try {
-      src = await api.videoSource(path);
-    } catch (e) { error = String(e); return; }
+      const s = await api.videoSource(path);
+      if (destroyed) return;
+      src = s;
+    } catch (e) { if (!destroyed) error = String(e); return; }
     duration = src.info.duration;
     const native = !src.info.needs_preview && !!src.info.mime && video.canPlayType(src.info.mime) !== "";
     if (native) video.src = src.file_url;
     else startPreview();
-    try { story = await api.videoStoryboard(path); } catch { /* scrubbing works without thumbnails */ }
+    try { const st = await api.videoStoryboard(path); if (!destroyed) story = st; } catch { /* scrubbing works without thumbnails */ }
   });
   onDestroy(() => {
+    destroyed = true;
     abort?.abort();
     streamGen++;
+    live = null;
+    clearTimeout(seekTimer);
     if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
     if (ms && ms.readyState === "open") { try { ms.endOfStream(); } catch { /* closed */ } }
+    if (msUrl) { URL.revokeObjectURL(msUrl); msUrl = null; }
+    ms = null; sb = null;
     clearTimeout(hideTimer);
   });
 
   // If the webview turns out not to decode the clip after all, fall back to the preview stream.
   function onError() {
+    if (destroyed) return;
     if (!preview && src) { error = null; startPreview(); }
     else if (!error) error = "This clip can't be played.";
   }
@@ -127,16 +197,28 @@
 
   // ---------- actions ----------
   function toggle() { if (video.paused) video.play().catch(() => {}); else video.pause(); poke(); }
+  // Preview mode: a seek somewhere not buffered starts an ffmpeg, so rapid seeks (held keys) settle
+  // for 150 ms first; the target shows at once and further relative seeks build on it.
+  let seekTo: number | null = null;
+  let seekTimer: ReturnType<typeof setTimeout> | undefined;
+  const now = () => seekTo ?? video.currentTime;
   function seek(t: number) {
     const d = duration || video.duration || 0;
     t = Math.max(0, Math.min(d ? d - 0.05 : t, t));
-    video.currentTime = t;
     time = t;
-    if (preview && !inBuffer(t)) stream(t);
+    clearTimeout(seekTimer);
+    if (preview && !isBuffered(t)) {
+      seekTo = t;
+      seekTimer = setTimeout(() => { seekTo = null; video.currentTime = t; }, 150);
+    } else {
+      seekTo = null;
+      video.currentTime = t; // a preview stream, if one is needed, starts from `seeking`
+    }
     poke();
   }
-  const fps = () => src?.info.fps || 25;
-  function frame(dir: number) { video.pause(); seek(video.currentTime + dir / fps()); }
+  // The preview stream is re-encoded at 25 fps whatever the source.
+  const fps = () => (preview ? 25 : src?.info.fps || 25);
+  function frame(dir: number) { video.pause(); seek(now() + dir / fps()); }
   function setRate(r: number) { rate = video.playbackRate = r; speedOpen = false; poke(); }
   function setVolume(v: number) { volume = video.volume = Math.max(0, Math.min(1, v)); muted = video.muted = volume === 0; poke(); }
   function toggleMute() { muted = video.muted = !video.muted; if (!muted && volume === 0) setVolume(0.5); poke(); }
@@ -144,15 +226,15 @@
     try { if (document.fullscreenElement) await document.exitFullscreen(); else await box.requestFullscreen(); } catch { /* not allowed here */ }
   }
 
+  // ←/→ stay the app's (previous/next shot), and so do modifier combos (Alt+← back, Ctrl+, settings).
   function key(e: KeyboardEvent) {
     if ((e.target as HTMLElement).matches?.("input, select")) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
     const handled = () => { e.preventDefault(); e.stopPropagation(); };
     if (k === " " || k === "k" || k === "K") { handled(); toggle(); }
-    else if (k === "j" || k === "J") { handled(); seek(video.currentTime - 10); }
-    else if (k === "l" || k === "L") { handled(); seek(video.currentTime + 10); }
-    else if (k === "ArrowLeft") { handled(); seek(video.currentTime - 5); }
-    else if (k === "ArrowRight") { handled(); seek(video.currentTime + 5); }
+    else if (k === "j" || k === "J") { handled(); seek(now() - 5); }
+    else if (k === "l" || k === "L") { handled(); seek(now() + 5); }
     else if (k === "," && !e.shiftKey) { handled(); frame(-1); }
     else if (k === "." && !e.shiftKey) { handled(); frame(1); }
     else if (k === ">" || (k === "." && e.shiftKey)) { handled(); setRate(RATES[Math.min(RATES.length - 1, RATES.indexOf(rate) + 1)] ?? 1); }
@@ -216,10 +298,10 @@
   <video bind:this={video} {poster} preload="auto" playsinline
     onclick={toggle} ondblclick={toggleFull}
     onplay={() => { paused = false; poke(); }} onpause={() => { paused = true; controls = true; }}
-    ontimeupdate={() => { if (!dragging) time = video.currentTime; }}
+    ontimeupdate={() => { if (!dragging && seekTo === null) time = video.currentTime; }}
     ondurationchange={() => { if (isFinite(video.duration) && video.duration > 0) duration = video.duration; }}
-    onprogress={refreshBuffered} onwaiting={() => (waiting = true)} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
-    onseeking={() => { if (preview && !inBuffer(video.currentTime)) stream(video.currentTime); }}
+    onprogress={refreshBuffered} onwaiting={() => { waiting = true; if (!video.seeking) want(video.currentTime); }} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
+    onseeking={() => want(video.currentTime)}
     onerror={onError}></video>
 
   {#if waiting && !error}<div class="spin" aria-hidden="true"></div>{/if}
@@ -229,7 +311,7 @@
   {/if}
 
   <div class="controls" role="group" aria-label="Playback">
-    <div class="bar" bind:this={bar} role="slider" tabindex="-1" aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)}
+    <div class="bar" bind:this={bar} role="slider" tabindex="-1" aria-label="Seek (J / L: 5 s)" title="J / L: back / forward 5 s" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)}
       onpointerdown={down} onpointermove={move} onpointerup={up} onpointerleave={() => { if (!dragging) hover = null; }}>
       <div class="track">
         {#each buffered as [a, b] (a)}<span class="buf" style:left={`${(100 * a) / (duration || 1)}%`} style:width={`${(100 * (b - a)) / (duration || 1)}%`}></span>{/each}

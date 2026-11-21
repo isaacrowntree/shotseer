@@ -10,6 +10,12 @@ export class SyncFeature {
   progress = $state<SyncProgress | null>(null);
   done = $state<SyncDone | null>(null);
   freed = $state<[number, number] | null>(null);
+  /** "Keep everything" chosen after this push: nothing to delete, nothing to ask the main library. */
+  keptAll = $state(false);
+  /** A delete pass is running (one at a time). */
+  freeing = $state(false);
+  /** The "delete these files?" question is showing. */
+  confirmFree = $state(false);
   error = $state<string | null>(null);
   pushing = $state(false);
   received = 0;
@@ -42,7 +48,7 @@ export class SyncFeature {
   async push() {
     if (this.pushing) return;
     this.pushing = true;
-    this.done = null; this.freed = null; this.error = null;
+    this.done = null; this.freed = null; this.keptAll = false; this.confirmFree = false; this.error = null;
     this.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Finding the main library…" };
     try { await api.syncPush(); } catch (e) { this.progress = null; this.error = String(e); this.pushing = false; }
   }
@@ -50,11 +56,16 @@ export class SyncFeature {
     this.progress = null; this.done = d; this.error = d.error; this.pushing = false;
   }
   async free(keep: Keep) {
+    this.confirmFree = false;
+    if (keep === "all") { this.keptAll = true; return; } // nothing to delete
+    if (this.freeing) return;
+    this.freeing = true;
     try {
       this.freed = await api.syncFree(keep);
       await this.app.refreshLibraries();
       this.app.dayCache.clear();
     } catch (e) { this.app.showToast(String(e), true); }
+    this.freeing = false;
   }
   private receivedTimer: ReturnType<typeof setTimeout> | undefined;
   onServerEvent(e: ServerEvent) {

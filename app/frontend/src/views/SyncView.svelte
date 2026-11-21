@@ -11,14 +11,15 @@
   let codes = $state<Record<string, string>>({});
   let manual = $state("");
   let keep = $state<Keep>("free");
-  $effect(() => { if (st && !name) name = st.name; });
+  // The field follows the name this computer has (first load, or a change saved), never what's typed.
+  let seeded: string | null = null;
+  $effect(() => { const n = st?.name; if (n != null && n !== seeded) { seeded = n; name = n; } });
   const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(0, Math.round(b / 1e6))} MB`);
   const roles: { id: Role; title: string; text: string }[] = [
     { id: "standalone", title: "Just this computer", text: "No syncing." },
     { id: "main", title: "Main library", text: "Holds your library. Travel computers send their shots here on the home network." },
     { id: "travel", title: "Travel computer", text: "Imports while you're away, then hands everything to the main library when you're home." },
   ];
-  let confirmFree = $state(false);
   // Arrow keys move between the three roles, like native radio buttons.
   function roleKey(e: KeyboardEvent, cur: Role) {
     const i = roles.findIndex((r) => r.id === cur);
@@ -117,6 +118,8 @@
               {#if sy.done.failed.length}<p class="err">{sy.done.failed.length} failed and stay here: {sy.done.failed.slice(0, 3).map((f) => f[0]).join(", ")}{sy.done.failed.length > 3 ? "…" : ""}</p>{/if}
               {#if sy.freed}
                 <p class="ok">Freed {gb(sy.freed[1])} ({fmtN(sy.freed[0])} files). They're safe in {sy.done.main}.</p>
+              {:else if sy.keptAll}
+                <p class="ok">Kept everything on this computer too.</p>
               {:else if sy.done.freeable}
                 <fieldset>
                   <legend>The copies on this computer</legend>
@@ -124,14 +127,14 @@
                   <label><input type="radio" bind:group={keep} value="recent" /> Keep the last {st.keep_days} days, free the rest</label>
                   <label><input type="radio" bind:group={keep} value="all" /> Keep everything</label>
                 </fieldset>
-                {#if confirmFree}
+                {#if sy.confirmFree}
                   <div class="confirm" role="alertdialog" aria-label="Free space">
                     <p>Delete {keep === "free" ? "these" : "the older"} files from this computer? {sy.done.main} keeps its copies, and each file is checked there again right before it's deleted here.</p>
-                    <span><button class="btn danger" type="button" id="sync-free-go" onclick={() => { confirmFree = false; app.sync.free(keep); }}>Delete {keep === "free" ? fmtN(sy.done.files) : "older"} files</button>
-                    <button class="btn" type="button" onclick={() => (confirmFree = false)}>Cancel</button></span>
+                    <span><button class="btn danger" type="button" id="sync-free-go" disabled={sy.freeing} onclick={() => app.sync.free(keep)}>{sy.freeing ? "Deleting…" : "Delete"} {keep === "free" ? fmtN(sy.done.files) : "older"} files</button>
+                    <button class="btn" type="button" disabled={sy.freeing} onclick={() => (sy.confirmFree = false)}>Cancel</button></span>
                   </div>
                 {:else}
-                  <button class="btn primary" type="button" id="sync-free" onclick={() => (keep === "all" ? app.sync.free(keep) : (confirmFree = true))}>{keep === "all" ? "Done" : "Free space…"}</button>
+                  <button class="btn primary" type="button" id="sync-free" disabled={sy.freeing} onclick={() => (keep === "all" ? app.sync.free(keep) : (sy.confirmFree = true))}>{keep === "all" ? "Done" : "Free space…"}</button>
                 {/if}
               {/if}
             </div>

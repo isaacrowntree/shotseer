@@ -50,7 +50,7 @@
     if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); app.forward(); return; }
     if (e.key === "Backspace") { e.preventDefault(); app.back(); return; }
     if (app.viewer) {
-      if (e.key === "Escape" || e.key === "g" || e.key === "G") { e.preventDefault(); if (e.key === "Escape" && (loupe?.unzoom() || loupe?.leaveTools())) return; app.viewer = null; }
+      if (e.key === "Escape" || e.key === "g" || e.key === "G") { e.preventDefault(); if (e.key === "Escape" && (loupe?.unzoom() || loupe?.leaveTools())) return; if (loupe) loupe.close(); else app.viewer = null; }
       else if (e.key === "d" || e.key === "D" || ((e.key === "e" || e.key === "E") && app.viewer)) { e.preventDefault(); loupe?.toggleDevelop(); }
       else if (e.key === "r" || e.key === "R") { e.preventDefault(); loupe?.toggleCrop(); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); loupe?.step(-1); }

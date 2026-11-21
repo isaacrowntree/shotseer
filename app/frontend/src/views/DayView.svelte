@@ -57,9 +57,22 @@
     const c = cull[id];
     if (!c) return;
     const next = c.flag === f ? null : f; // pressing the same key again clears it
-    cull = { ...cull, [id]: { ...c, flag: next } };
-    try { await api.setFlag(c.path, next); } catch (e) { app.showToast(String(e), true); }
+    const before = c.flag;
+    cull = { ...cull, [id]: { ...c, flag: next } }; // shown at once
+    // Saves for one photo run in order (quick P/X/U), so the last key pressed is what's stored.
+    const run = (saving.get(c.path) ?? Promise.resolve()).then(() => api.setFlag(c.path, next));
+    const tail = run.catch(() => {});
+    saving.set(c.path, tail);
+    try { await run; } catch (e) {
+      // Not stored: show what is (unless a later key already changed it again).
+      const now = cull[id];
+      if (now && now.flag === next) cull = { ...cull, [id]: { ...now, flag: before } };
+      app.showToast(String(e), true);
+    } finally {
+      if (saving.get(c.path) === tail) saving.delete(c.path);
+    }
   }
+  const saving = new Map<string, Promise<void>>();
   function keys(e: KeyboardEvent) {
     if (document.querySelector("dialog[open]") || (e.target as HTMLElement).matches?.("input, select, textarea")) return;
     const id = app.viewer ? app.viewer.list[app.viewer.index].id : (document.activeElement as HTMLElement | null)?.closest?.(".tile")?.getAttribute("data-id");
