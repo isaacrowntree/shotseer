@@ -30,7 +30,10 @@ impl Pool {
                 loop {
                     let job = rx.lock().unwrap_or_else(|p| p.into_inner()).recv();
                     let Ok((req, resp)) = job else { break };
-                    resp.respond(handle(&req));
+                    // A decoder panic on one damaged file costs that thumbnail, never the worker.
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(&req)))
+                        .unwrap_or_else(|_| Response::builder().status(500).body(vec![]).unwrap());
+                    resp.respond(r);
                 }
             });
         }
@@ -46,6 +49,13 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let uri = req.uri();
     let raw = uri.path().trim_start_matches('/');
     let path = PathBuf::from(percent_decode_str(raw).decode_utf8_lossy().into_owned());
+    // Local files only: a \\server\share path would make Windows send credentials to that server.
+    let origin = req.headers().get("Origin").and_then(|o| o.to_str().ok()).unwrap_or("");
+    let cors = if APP_ORIGINS.contains(&origin) { origin } else { "null" }.to_string();
+    let s = path.to_string_lossy();
+    if s.starts_with("\\\\") || s.starts_with("//") || s.starts_with("\\\\?\\UNC") {
+        return Response::builder().status(403).body(vec![]).unwrap();
+    }
     let w: u32 = uri
         .query()
         .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("w=")))
@@ -56,12 +66,17 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         Some(bytes) => Response::builder()
             .header("Content-Type", "image/jpeg")
             .header("Cache-Control", "max-age=31536000, immutable")
-            .header("Access-Control-Allow-Origin", "*")
+            .header("Access-Control-Allow-Origin", &cors)
+            .header("Vary", "Origin")
             .body(bytes)
             .unwrap(),
-        None => Response::builder().status(404).header("Access-Control-Allow-Origin", "*").body(vec![]).unwrap(),
+        None => Response::builder().status(404).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap(),
     }
 }
+
+/// The app's own page origins (Windows/Linux, macOS, dev server): only they may read thumbnails
+/// into a canvas (the develop view's WebGL).
+const APP_ORIGINS: &[&str] = &["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost", "http://localhost:1420"];
 
 fn cache_file(path: &Path, w: u32) -> Option<PathBuf> {
     let md = std::fs::metadata(path).ok()?;

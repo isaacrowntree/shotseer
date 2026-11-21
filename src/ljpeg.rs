@@ -22,7 +22,8 @@ struct Huff {
 }
 
 impl Huff {
-    fn new(counts: &[u8; 16], symbols: &[u8]) -> Huff {
+    /// `None` for an impossible (over-full) table, as a damaged file might carry.
+    fn new(counts: &[u8; 16], symbols: &[u8]) -> Option<Huff> {
         let mut lut = [0u16; 1 << FAST];
         let mut maxcode = [-1i32; 17];
         let mut valoff = [0i32; 17];
@@ -32,6 +33,9 @@ impl Huff {
             let n = counts[len - 1] as usize;
             valoff[len] = k as i32 - code;
             for _ in 0..n {
+                if code >= 1 << len {
+                    return None; // more codes of this length than can exist
+                }
                 if let Some(&sym) = symbols.get(k)
                     && len as u32 <= FAST
                 {
@@ -47,7 +51,10 @@ impl Huff {
             }
             code <<= 1;
         }
-        Huff { lut, maxcode, valoff, symbols: symbols.to_vec() }
+        if symbols.iter().any(|&s| s > 16) {
+            return None; // lossless JPEG difference categories are 0..=16
+        }
+        Some(Huff { lut, maxcode, valoff, symbols: symbols.to_vec() })
     }
     /// (length, symbol) of the code at the front of `bits16` (the next 16 bits).
     #[inline]
@@ -142,6 +149,12 @@ fn unstuff(b: &[u8]) -> Vec<u8> {
 }
 
 pub fn decode(b: &[u8]) -> Option<Decoded> {
+    decode_limited(b, 1 << 26)
+}
+
+/// Like [`decode`], refusing images of more than `max_samples` samples (a damaged or hostile
+/// header could claim gigabytes).
+pub fn decode_limited(b: &[u8], max_samples: usize) -> Option<Decoded> {
     if b.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
@@ -160,7 +173,13 @@ pub fn decode(b: &[u8]) -> Option<Decoded> {
         let seg = b.get(i + 4..i + 2 + len)?;
         match m {
             0xC3 => {
+                if seg.len() < 6 {
+                    return None;
+                }
                 precision = seg[0] as u32;
+                if !(2..=16).contains(&precision) {
+                    return None;
+                }
                 height = u16::from_be_bytes([seg[1], seg[2]]) as usize;
                 width = u16::from_be_bytes([seg[3], seg[4]]) as usize;
             }
@@ -172,20 +191,26 @@ pub fn decode(b: &[u8]) -> Option<Decoded> {
                     let counts: [u8; 16] = seg[p + 1..p + 17].try_into().ok()?;
                     let n: usize = counts.iter().map(|&c| c as usize).sum();
                     let syms = seg.get(p + 17..p + 17 + n)?;
-                    tables[id] = Some(Huff::new(&counts, syms));
+                    tables[id] = Some(Huff::new(&counts, syms)?);
                     p += 17 + n;
                 }
             }
             0xDD => {
-                if u16::from_be_bytes([seg[0], seg[1]]) != 0 {
+                if seg.len() < 2 || u16::from_be_bytes([seg[0], seg[1]]) != 0 {
                     return None; // restart intervals: not written by DNG converters
                 }
             }
             0xDA => {
-                let ns = seg[0] as usize;
+                let ns = *seg.first()? as usize;
+                if !(1..=4).contains(&ns) || seg.len() < 4 + 2 * ns {
+                    return None;
+                }
                 let sel: Vec<usize> = (0..ns).map(|k| (seg[2 + k * 2] >> 4) as usize & 3).collect();
                 let predictor = seg[1 + ns * 2];
                 let pt = (seg[3 + ns * 2] & 15) as u32;
+                if pt >= precision || width == 0 || height == 0 || width.checked_mul(height)?.checked_mul(ns)? > max_samples {
+                    return None;
+                }
                 let data = unstuff(&b[i + 2 + len..]);
                 return scan(&data, &tables, &sel, precision, width, height, predictor, pt);
             }

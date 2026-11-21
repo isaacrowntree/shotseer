@@ -228,6 +228,10 @@ pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
                 Preview::Jpeg(b) => decode_jpeg(&b, max)?,
                 Preview::Jxl(b) => {
                     let dec = jxl_oxide::integration::JxlDecoder::new(std::io::Cursor::new(b)).ok()?;
+                    let (w, h) = image::ImageDecoder::dimensions(&dec);
+                    if (w as u64) * (h as u64) > 200_000_000 {
+                        return None;
+                    }
                     DynamicImage::from_decoder(dec).ok()?.to_rgb8()
                 }
                 Preview::Rgb { width, height, data } => RgbImage::from_raw(width, height, data)?,
@@ -267,6 +271,11 @@ fn library_video_thumb(video: &Path) -> Option<PathBuf> {
 pub fn decode_jpeg(bytes: &[u8], w: u32) -> Option<RgbImage> {
     let mut d = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
     d.read_info().ok()?;
+    // A damaged header can claim a 65535² image; real previews are far smaller.
+    let i = d.info()?;
+    if (i.width as u64) * (i.height as u64) > 200_000_000 {
+        return None;
+    }
     let t = w.min(u16::MAX as u32) as u16;
     let (sw, sh) = d.scale(t, t).ok()?;
     let px = d.decode().ok()?;
