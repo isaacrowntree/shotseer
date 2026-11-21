@@ -17,7 +17,7 @@
 <dialog id="components" class="sheet" bind:this={dlg} oncancel={(e) => { e.preventDefault(); close(); }}>
   <header>
     <h1>Updates</h1>
-    <p>Siftshot keeps itself and what it needs at the latest versions: ffmpeg for video previews, and the AI behind search, tags and your taste model, set up for your graphics card. It checks every few hours and asks before installing anything.</p>
+    <p>Siftshot keeps itself and what it needs at the latest versions: ffmpeg for video previews, and the AI behind search, tags and your taste model, set up for your graphics card. It checks once a day and asks before installing anything.</p>
   </header>
   <div class="body">
     {#if c.checking && !c.rows}

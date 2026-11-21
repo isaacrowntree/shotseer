@@ -97,7 +97,7 @@ They live in `%LOCALAPPDATA%\siftshot\components\`; uninstalling removes them. `
 
 ## Installer and updates
 
-Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click, per-user `Setup.exe` with a branded splash (no wizard, no admin), installed to `%LOCALAPPDATA%\SiftshotApp`. Once a release feed exists, the app checks it every few hours, along with its components, offers what's newer, and applies small delta updates on restart. Policy: always the latest, no backwards compatibility, degrade gracefully ([ADR 0001](docs/adr/0001-always-latest-degrade-not-compat.md), [0002](docs/adr/0002-velopack-installer-and-self-update.md), [0003](docs/adr/0003-components-downloaded-at-latest.md)).
+Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click, per-user `Setup.exe` with a branded splash (no wizard, no admin), installed to `%LOCALAPPDATA%\SiftshotApp`. Once a release feed exists, the app checks it once a day, along with its components, offers what's newer, and applies small delta updates on restart. Policy: always the latest, no backwards compatibility, degrade gracefully ([ADR 0001](docs/adr/0001-always-latest-degrade-not-compat.md), [0002](docs/adr/0002-velopack-installer-and-self-update.md), [0003](docs/adr/0003-components-downloaded-at-latest.md)).
 
 ```sh
 scripts/package.sh            # → target/velopack/Releases/SiftshotApp-win-Setup.exe + update feed (from WSL/Linux)

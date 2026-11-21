@@ -5,7 +5,7 @@
 //!   or `SIFTSHOT_UPDATE_URL` (a URL or a local folder of `vpk pack` output, for testing).
 //! * Components (ffmpeg, AI runtime, AI model) come from `siftshot::components`.
 //!
-//! Every few hours, in the background, both are checked; anything newer is *offered*
+//! Once a day, in the background, both are checked; anything newer is *offered*
 //! (an "updates available" event the UI turns into a prompt). Nothing installs unasked.
 
 use serde::Serialize;
@@ -85,7 +85,8 @@ pub struct Available {
     pub components: Vec<String>,
 }
 
-/// Check now and then: 1 minute after start, then every 6 hours.
+/// Check once a day. The time of the last check is kept on disk, so restarts and reboots
+/// don't add checks: a minute after start (if a day has passed), then hourly looks at the clock.
 pub fn spawn_checker(app: AppHandle) {
     if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
         return; // UI tests: never touch the network
@@ -93,18 +94,37 @@ pub fn spawn_checker(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(60));
         loop {
-            let (a, _) = check_app();
-            let comps: Vec<String> = siftshot::components::check()
-                .into_iter()
-                .filter(|s| matches!(s.action, "install" | "update"))
-                .map(|s| s.title.to_string())
-                .collect();
-            if a.available.is_some() || !comps.is_empty() {
-                let _ = app.emit("updates-available", Available { app: a.available, components: comps });
+            if due() {
+                stamp();
+                let (a, _) = check_app();
+                let comps: Vec<String> = siftshot::components::check()
+                    .into_iter()
+                    .filter(|s| matches!(s.action, "install" | "update"))
+                    .map(|s| s.title.to_string())
+                    .collect();
+                if a.available.is_some() || !comps.is_empty() {
+                    let _ = app.emit("updates-available", Available { app: a.available, components: comps });
+                }
             }
-            std::thread::sleep(Duration::from_secs(6 * 3600));
+            std::thread::sleep(Duration::from_secs(3600));
         }
     });
+}
+
+const DAY: Duration = Duration::from_secs(24 * 3600);
+
+fn stamp_file() -> std::path::PathBuf {
+    siftshot::components::root().with_file_name("last-update-check")
+}
+
+fn due() -> bool {
+    std::fs::metadata(stamp_file()).and_then(|m| m.modified()).map_or(true, |t| t.elapsed().map_or(true, |e| e >= DAY))
+}
+
+fn stamp() {
+    let f = stamp_file();
+    let _ = std::fs::create_dir_all(f.parent().unwrap_or(std::path::Path::new(".")));
+    let _ = std::fs::write(f, chrono::Local::now().to_rfc3339());
 }
 
 /// Velopack's install/update/uninstall hooks. Must run first thing in main().
