@@ -5,6 +5,7 @@
     onchange: (e: Edit) => void; oncrop: () => void; onaspect: (a: string) => void;
     onruler: () => void; onreset: () => void; onexport: () => void; exporting: boolean;
   } = $props();
+  const MOD = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl";
   type Key = "exposure" | "contrast" | "highlights" | "shadows" | "temp" | "tint" | "vibrance" | "saturation" | "angle";
   const groups: { title: string; rows: { k: Key; label: string; min: number; max: number; step: number }[] }[] = [
     { title: "Light", rows: [
@@ -35,7 +36,7 @@
       <span>Angle</span><input type="range" min="-15" max="15" step="0.1" value={edit.angle} oninput={(e) => set("angle", +(e.currentTarget as HTMLInputElement).value)} /><output>{fmt("angle", edit.angle)}</output>
     </label>
     <button class="btn small ruler" type="button" aria-pressed={ruler} onclick={onruler}
-      title="Draw along something that should be level or upright: a horizon, table edge or door frame. Ctrl+drag does the same while cropping.">Straighten tool <kbd>Ctrl+drag</kbd></button>
+      title={`Draw along something that should be level or upright: a horizon, table edge or door frame. ${MOD}-drag does the same while cropping.`}>Straighten tool <kbd>{MOD}-drag</kbd></button>
   </section>
   {#each groups as g (g.title)}
     <section>

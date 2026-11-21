@@ -57,6 +57,10 @@ siftshot info DSC00012.ARW                      # what siftshot reads from a fil
 
 On Windows the installer puts it on your PATH as `siftshot-cli`; on macOS use Siftshot › Install Command Line Tool.
 
+### First launch on macOS
+
+Until Siftshot is notarised, macOS doesn't recognise its developer. Drag it to Applications, then the first time: Control-click Siftshot › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**). After that it opens normally and updates itself. Run it from Applications, not from the DMG: a copy run from the disk image can't update itself.
+
 ## Installer, updates, components
 
 Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click per-user installer (no wizard, no admin) on Windows, a DMG on macOS. It checks once a day, offers what's new, and applies small delta updates on restart. Heavy dependencies aren't bundled: on first run (or Settings › Updates & components) it downloads the **latest** of each, skipping anything already on the computer:

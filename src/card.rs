@@ -97,11 +97,42 @@ pub fn candidate_roots() -> Vec<PathBuf> {
         let mut out = Vec::new();
         for p in parents {
             if let Ok(rd) = std::fs::read_dir(&p) {
-                out.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+                // Not the startup disk (/Volumes/Macintosh HD is a link to /), hidden mounts, or
+                // network shares (a sleeping server would stall every card check).
+                out.extend(
+                    rd.flatten()
+                        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                        .map(|e| e.path())
+                        .filter(|p| local_removable_candidate(p)),
+                );
             }
         }
         out
     }
+}
+
+/// A mounted volume worth checking for a camera card: on local storage, and not the startup disk.
+#[cfg(not(windows))]
+fn local_removable_candidate(p: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let root_dev = std::fs::metadata("/").map(|m| m.dev()).ok();
+    if std::fs::metadata(p).map(|m| m.dev()).ok() == root_dev {
+        return false; // the system disk itself (or a plain folder on it)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return false };
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
+            return false;
+        }
+        if st.f_flags & libc::MNT_LOCAL as u32 == 0 {
+            return false;
+        }
+    }
+    true
 }
 
 /// All Sony cards currently mounted.

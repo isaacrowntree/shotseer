@@ -11,6 +11,42 @@
   </array>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.photography</string>
+  <!-- Finder's Open With: Siftshot opens photos, clips and folders (as an alternative, never the default). -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Photo</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.camera-raw-image</string>
+        <string>com.adobe.raw-image</string>
+        <string>com.sony.arw-raw-image</string>
+        <string>public.jpeg</string>
+        <string>public.heic</string>
+        <string>public.heif</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Video</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.mpeg-4</string>
+        <string>com.apple.quicktime-movie</string>
+        <string>public.avchd-mpeg-2-transport-stream</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Folder</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array><string>public.folder</string></array>
+    </dict>
+  </array>
   <key>NSHumanReadableCopyright</key>
   <string>MIT licensed</string>
 </dict>
