@@ -423,7 +423,7 @@ async fn first_run_import_and_browse() {
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'g'})); return 1").await;
     wait_js(&c, "!document.querySelector('#viewer')", 5, |v| v == &json!(true)).await;
 
-    // Local AI: search the (auto-indexed) library by tag. Needs real photos (e2e/prepare.sh <card>).
+    // Local AI: search the (auto-indexed) library by tag. Needs real photos (`cargo xtask e2e <card-dir>`).
     let real_card = local(&format!(r"{wd}\real-card")).exists();
     if real_card && js(&c, "return !document.querySelector('#search').disabled").await == json!(true) {
         wait_js(&c, "!document.querySelector('.sidebar .ai')", 60, |v| v == &json!(true)).await; // indexing finished

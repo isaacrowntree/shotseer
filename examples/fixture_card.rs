@@ -1,4 +1,4 @@
-//! fixture_card <dir>: the synthetic card the Windows UI test imports (e2e/prepare.sh).
+//! fixture_card <dir>: the synthetic card the Windows UI test imports (`cargo xtask e2e`).
 //! 16 RAW+JPEG pairs (real pictures, 3000×2000, with embedded previews) on 8 Nov 2026 and
 //! 3 Sony clips (real 2 s H.264 if ffmpeg is installed) on 30 Oct 2026.
 fn main() {

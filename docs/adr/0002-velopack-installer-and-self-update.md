@@ -22,7 +22,7 @@ Use **Velopack**:
 - The app calls `VelopackApp::build().run()` first thing (`app/src/update.rs`). The uninstall hook removes the Explorer menu entries, the autostart entry and downloaded components (ADR 0003). The user's library, settings and AI index stay.
 - Updates: the feed is GitHub Releases (`update::FEED`). Until the repo is public, checks find nothing and stay quiet. `SIFTSHOT_UPDATE_URL` points at another feed or a local folder of `vpk pack` output for testing. The app checks once a day (the last check time is kept on disk, so restarts don't add checks), offers what it finds, and on "Update and restart" downloads deltas and restarts into the new version.
 - Verified 2026-11-21: an installed 0.1.0 updated itself to 0.1.1 from a local feed with a 1.6 MB delta (full package 31 MB) and restarted in the tray.
-- Packaging: `scripts/package.sh <version>` builds the app and CLI for Windows and runs `vpk [win] pack` (needs the .NET SDK + `vpk`; works from WSL/Linux).
+- Packaging: `cargo xtask package` builds the app and CLI and runs Velopack (`vpk [win] pack` from WSL; `cargo xtask mac package` for the DMG) (needs the .NET SDK + `vpk`; works from WSL/Linux).
 
 ## Consequences
 

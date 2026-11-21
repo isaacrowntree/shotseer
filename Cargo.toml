@@ -8,7 +8,7 @@ keywords = ["photography", "import", "sony", "raw", "dcim"]
 categories = ["multimedia::images", "command-line-utilities"]
 
 [workspace]
-members = ["app", "e2e"]
+members = ["app", "e2e", "xtask"]
 # The desktop app needs platform webview libraries; build it explicitly with `-p siftshot-app`.
 default-members = ["."]
 
