@@ -353,7 +353,9 @@ fn resolve_runtime(nvidia: bool) -> Result<Vec<Wheel>> {
 /// Newest BtbN LGPL ffmpeg release build for Windows: (version "8.1", build date, url, size).
 fn ffmpeg_latest() -> Result<(String, String, String, u64, Option<String>)> {
     let j = get_json("https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest")?;
-    let mut best: Option<(Vec<u64>, String, String, String, u64, Option<String>)> = None;
+    // (version key, version, date, url, size, sha256)
+    type Build = (Vec<u64>, String, String, String, u64, Option<String>);
+    let mut best: Option<Build> = None;
     for a in j["assets"].as_array().into_iter().flatten() {
         let n = a["name"].as_str().unwrap_or("");
         // ffmpeg-n8.1-latest-win64-lgpl-8.1.zip

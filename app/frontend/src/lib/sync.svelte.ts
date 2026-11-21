@@ -11,6 +11,7 @@ export class SyncFeature {
   done = $state<SyncDone | null>(null);
   freed = $state<[number, number] | null>(null);
   error = $state<string | null>(null);
+  pushing = $state(false);
   received = 0;
   receivingFrom: string | null = null;
   constructor(private app: AppState) {}
@@ -21,7 +22,7 @@ export class SyncFeature {
   }
   async refresh() {
     this.loading = true;
-    try { this.status = await api.syncStatus(); } catch (e) { this.error = String(e); }
+    try { this.status = await api.syncStatus(); this.error = null; } catch (e) { this.error = String(e); }
     this.loading = false;
   }
   async setRole(role: Role, name: string | null = null) {
@@ -39,9 +40,14 @@ export class SyncFeature {
     } catch (e) { this.app.showToast(String(e), true); return false; }
   }
   async push() {
+    if (this.pushing) return;
+    this.pushing = true;
     this.done = null; this.freed = null; this.error = null;
     this.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Finding the main library…" };
-    try { await api.syncPush(); } catch (e) { this.progress = null; this.error = String(e); }
+    try { await api.syncPush(); } catch (e) { this.progress = null; this.error = String(e); this.pushing = false; }
+  }
+  onDone(d: SyncDone) {
+    this.progress = null; this.done = d; this.error = d.error; this.pushing = false;
   }
   async free(keep: Keep) {
     try {

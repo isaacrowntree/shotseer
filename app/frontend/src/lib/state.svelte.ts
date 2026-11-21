@@ -39,6 +39,8 @@ export class AppState {
   lib = $state<{ photos: LibDay[]; videos: LibDay[] }>({ photos: [], videos: [] });
   view = $state<View>({ kind: "library", stream: "photos" });
   imp = $state<ImportState | null>(null);
+  /** The import that's copying right now (may not be the one on screen). */
+  running: ImportState | null = null;
   tidy = new TidyFeature(this);
   viewer = $state<{ list: Shot[]; index: number } | null>(null);
   settingsOpen = $state<false | "first" | "normal">(false);
@@ -58,14 +60,14 @@ export class AppState {
     this.cards = this.info.cards;
     listen<CardInfo[]>("cards", (c) => (this.cards = c));
     // A new card: import it together with any other cards already in (one pass, one set of names).
-    listen<CardInfo>("card-inserted", (c) => this.openImport(this.cards.length > 1 ? this.allCards() ?? c : c));
+    listen<CardInfo>("card-inserted", (c) => this.onCardInserted(c));
     listen<ComponentProgress>("components-progress", (p) => { this.comp.progress = { ...this.comp.progress, [p.id]: p }; });
     listen<ComponentsDone>("components-done", (d) => this.comp.onDone(d));
     // Menu bar (Mac) and tray menu items.
     listen<string>("menu", (id) => this.onMenu(id));
     listen<string>("toast", (msg) => this.showToast(msg));
     listen<SyncProgress>("sync-progress", (p) => { this.sync.progress = p; });
-    listen<SyncDone>("sync-done", (d) => { this.sync.progress = null; this.sync.done = d; this.sync.error = d.error; });
+    listen<SyncDone>("sync-done", (d) => this.sync.onDone(d));
     listen<string>("sync-error", (e) => this.showToast(e, true));
     listen<string>("main-found", (name) => this.showToast(`${name} is on this network.`, false, ["Send new shots", () => { this.sync.show(); this.sync.push(); }]));
     listen<ServerEvent>("sync-server", (e) => this.sync.onServerEvent(e));
@@ -75,7 +77,7 @@ export class AppState {
       const what = [u.app ? `Siftshot ${u.app}` : null, ...u.components].filter(Boolean).join(", ");
       this.showToast(`Updates available: ${what}`, false, ["Review", () => this.comp.show()]);
     });
-    listen<Progress>("import-progress", (p) => { if (this.imp) this.imp.progress = p; });
+    listen<Progress>("import-progress", (p) => { if (this.running) this.running.progress = p; });
     listen<ImportDone>("import-done", (d) => this.onImportDone(d));
     listen<Progress>("merge-progress", (p) => { if (this.tidy.job) this.tidy.job.progress = p; });
     listen<MergeDone>("merge-done", (d) => this.tidy.onDone(d));
@@ -105,15 +107,21 @@ export class AppState {
     }
     this.view = v;
   }
+  /** An import page in the history is only worth returning to while that card's import is still here. */
+  private reachable(v: View) {
+    return v.kind !== "import" || this.imp?.card.root === v.root;
+  }
   back() {
     if (this.viewer) { this.viewer = null; return; }
-    const p = this.past.pop();
+    let p = this.past.pop();
+    while (p && !this.reachable(p)) p = this.past.pop();
     if (!p) return;
     this.future.push($state.snapshot(this.view) as View);
     this.view = p;
   }
   forward() {
-    const f = this.future.pop();
+    let f = this.future.pop();
+    while (f && !this.reachable(f)) f = this.future.pop();
     if (!f) return;
     this.past.push($state.snapshot(this.view) as View);
     this.view = f;
@@ -216,7 +224,29 @@ export class AppState {
   }
 
   // ---------- import ----------
+  /** True while the import page holds choices the user made (names, deselected shots) or is copying. */
+  private importBusy() {
+    const imp = this.imp;
+    if (!imp) return false;
+    if (imp.progress) return true;
+    const named = Object.values(imp.names).some((v) => v.trim()) || Object.values(imp.videoNames).some((v) => v.trim());
+    return named || (!!imp.sel && imp.sel.size !== imp.seenNew.size);
+  }
+  private onCardInserted(c: CardInfo) {
+    const card = this.cards.length > 1 ? this.allCards() ?? c : c;
+    // Never throw away an import in progress or one being set up: offer the new card instead.
+    if (this.importBusy() && this.imp?.card.root !== card.root) {
+      this.showToast(`${c.label} inserted.`, false, ["Import it", () => this.openImport(card)]);
+      return;
+    }
+    this.openImport(card);
+  }
   async openImport(card: CardInfo) {
+    if (this.running && this.running.card.root !== card.root) {
+      this.showToast("Another import is copying. Open this card when it finishes.", true);
+      if (this.imp === this.running) this.navigate({ kind: "import", root: this.running.card.root });
+      return;
+    }
     this.hideToast();
     this.navigate({ kind: "import", root: card.root });
     if (this.imp && this.imp.card.root === card.root && this.imp.progress) return;
@@ -285,11 +315,13 @@ export class AppState {
       if (imp.remember) this.settings = clone($state.snapshot(imp.work) as Settings);
       imp.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Preparing…" };
       imp.done = null;
+      this.running = imp;
     } catch (e) { this.showToast(String(e), true); }
   }
   async onImportDone(d: ImportDone) {
-    const imp = this.imp;
-    if (imp && imp.card.root === d.root) { imp.progress = null; imp.done = d; }
+    const imp = this.running?.card.root === d.root ? this.running : this.imp?.card.root === d.root ? this.imp : null;
+    this.running = null;
+    if (imp) { imp.progress = null; imp.done = d; }
     this.showToast(
       d.errors.length ? `Imported ${d.copied.toLocaleString()} files. ${d.errors.length} failed.` : `Imported ${d.copied.toLocaleString()} files.`,
       !!d.errors.length,
@@ -303,10 +335,13 @@ export class AppState {
   async saveSettings(work: Settings, autostart: boolean) {
     await api.saveSettings(work);
     if (autostart !== this.info!.autostart) this.info!.autostart = await api.setAutostart(autostart);
+    const before = this.settings;
     this.settings = work;
     this.info!.first_run = false;
     this.showToast("Settings saved");
-    if (this.imp && !this.imp.progress) { this.imp.work = clone(work); if (this.view.kind === "import") this.loadPreview(false); }
+    // The import page follows new settings only if its own choices hadn't been changed for this import.
+    const untouched = this.imp && JSON.stringify($state.snapshot(this.imp.work)) === JSON.stringify(before);
+    if (this.imp && !this.imp.progress && untouched) { this.imp.work = clone(work); if (this.view.kind === "import") this.loadPreview(false); }
     await this.refreshLibraries();
   }
 }
