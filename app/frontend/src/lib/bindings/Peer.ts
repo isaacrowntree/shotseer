@@ -5,7 +5,8 @@
  */
 export type Peer = { id: string, name: string, 
 /**
- * Shared secret from pairing (sent as a bearer token).
+ * Shared secret agreed at pairing (SPAKE2). Never sent over the network: it keys the signatures
+ * on every request and answer.
  */
 token: string, 
 /**

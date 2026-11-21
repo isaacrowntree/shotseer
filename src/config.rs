@@ -87,7 +87,8 @@ pub enum Keep {
 pub struct Peer {
     pub id: String,
     pub name: String,
-    /// Shared secret from pairing (sent as a bearer token).
+    /// Shared secret agreed at pairing (SPAKE2). Never sent over the network: it keys the signatures
+    /// on every request and answer.
     pub token: String,
     /// Last address it was reached at ("192.168.1.50:47821"); refreshed by Bonjour.
     pub addr: Option<String>,

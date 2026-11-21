@@ -26,6 +26,9 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 r => bail!("role is main, travel or none (not {r})"),
             };
             s.save()?;
+            if s.sync.role == Role::Main {
+                sync::mark_main_libraries(&s)?;
+            }
             println!("This computer is now {:?}.", s.sync.role);
         }
         SyncCmd::Serve => {
