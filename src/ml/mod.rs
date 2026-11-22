@@ -133,7 +133,7 @@ pub fn runtime_loaded() -> bool {
 
 static ENV: OnceLock<std::result::Result<ort::environment::Environment, String>> = OnceLock::new();
 
-fn init_runtime() -> Result<&'static ort::environment::Environment> {
+pub(crate) fn init_runtime() -> Result<&'static ort::environment::Environment> {
     let r = ENV.get_or_init(|| {
         let lib = runtime_path();
         // The CUDA provider finds cuDNN / cuBLAS / the CUDA runtime beside it through PATH.

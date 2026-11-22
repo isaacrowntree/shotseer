@@ -20,6 +20,7 @@ pub mod cull;
 pub mod develop;
 pub mod dng;
 pub mod exports;
+pub mod faces;
 pub mod library;
 pub mod lightroom;
 pub mod ljpeg;

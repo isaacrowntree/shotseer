@@ -5,6 +5,8 @@
 //!   CUDA / cuDNN / cuBLAS runtime (the exact packages ONNX Runtime asks for, from PyPI);
 //!   otherwise the DirectML build (any DirectX 12 GPU). Core ML on macOS, CPU elsewhere.
 //! * **AI model** — SigLIP 2 (onnx-community export on Hugging Face), fp16 for GPUs.
+//! * **Face models** — YuNet (OpenCV Zoo, MIT) and MediaPipe Face Mesh V2 + blendshapes
+//!   (Apache-2.0, ONNX conversions) for culling's eye and face checks. Not on macOS (Vision).
 //!
 //! Everything lands in `<data>/siftshot/components/<id>/` with a `component.json` saying which
 //! version is there. [`check`] asks the internet what's newest; [`install`] fetches what's missing
@@ -22,6 +24,8 @@ use ts_rs::TS;
 pub const FFMPEG: &str = "ffmpeg";
 pub const RUNTIME: &str = "ai-runtime";
 pub const MODEL: &str = "ai-model";
+/// Face detection and landmark models for culling (Windows, Linux; macOS uses Apple's Vision).
+pub const FACES: &str = "face-models";
 const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
 const UA: &str = concat!("siftshot/", env!("CARGO_PKG_VERSION"), " (+https://github.com/siftshot)");
 
@@ -88,7 +92,7 @@ pub fn recover_all() {
     if !root().is_dir() {
         return;
     }
-    for id in [FFMPEG, RUNTIME, MODEL] {
+    for id in [FFMPEG, RUNTIME, MODEL, FACES] {
         if let Ok(Some(_held)) = lock(id) {
             recover(id);
         }
@@ -161,6 +165,9 @@ pub struct Status {
     plan: Option<Plan>,
 }
 
+/// A single-file download: (url, saved name, sha256).
+type FileDl = (String, String, Option<String>);
+
 #[derive(Debug, Clone)]
 enum Plan {
     /// Download zips and keep the files whose names match, all in one component.
@@ -168,7 +175,7 @@ enum Plan {
     /// Download wheels (zips) and keep every shared library in them, flattened.
     Wheels(Vec<(String, String, Option<String>)>),
     /// Download single files: (url, saved name, sha256).
-    Files(Vec<(String, String, Option<String>)>),
+    Files(Vec<FileDl>),
     /// Take only the tensors whose names start with `prefix` out of a remote safetensors file
     /// (one HTTP range request, as they're stored together) and save them as `file`.
     TensorSlice { url: String, prefix: String, file: String },
@@ -1043,7 +1050,90 @@ fn check_rows() -> Vec<Status> {
         }
     }
     out.push(s);
+    out.push(face_models());
     out
+}
+
+/// The OpenCV Zoo YuNet face detector on Hugging Face (MIT).
+const YUNET_REPO: &str = "opencv/face_detection_yunet";
+/// MediaPipe Face Landmarker's mesh and blendshape models as ONNX (Apache-2.0, like the originals;
+/// converted with a numerical-parity check against MediaPipe by the QtMeshEditor project).
+const MEDIAPIPE_REPO: &str = "fernandotonon/QtMeshEditor-models";
+
+/// The newest float YuNet in the repo's file list: `face_detection_yunet_2023mar.onnx` style
+/// names, ordered by (year, month); int8 builds skipped.
+fn newest_yunet(paths: &[&str]) -> Option<String> {
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    paths
+        .iter()
+        .filter_map(|p| {
+            let tag = p.strip_prefix("face_detection_yunet_")?.strip_suffix(".onnx")?;
+            let year: u32 = tag.get(..4)?.parse().ok()?;
+            let rest = tag.get(4..)?;
+            let month = MONTHS.iter().position(|m| rest == *m)?;
+            Some(((year, month), p.to_string()))
+        })
+        .max()
+        .map(|(_, p)| p)
+}
+
+/// The face models: three small files, each checked against its Hugging Face LFS sha256.
+fn face_models() -> Status {
+    let mut s = Status {
+        id: FACES,
+        title: "Face models",
+        purpose: "Finds faces for culling: closed eyes and soft faces (YuNet, MediaPipe Face Mesh)",
+        installed: installed(FACES).map(|i| i.version),
+        latest: None,
+        size: 0,
+        action: "ok",
+        note: None,
+        plan: None,
+    };
+    let r = (|| -> Result<(String, u64, Vec<FileDl>)> {
+        let tree = |repo: &str, dir: &str| get_json(&format!("https://huggingface.co/api/models/{repo}/tree/main{dir}"));
+        let yunet_tree = tree(YUNET_REPO, "")?;
+        let mp_tree = tree(MEDIAPIPE_REPO, "/mocap/face")?;
+        let names: Vec<&str> = yunet_tree.as_array().into_iter().flatten().filter_map(|f| f["path"].as_str()).collect();
+        let yunet = newest_yunet(&names).ok_or_else(|| anyhow!("no YuNet model in {YUNET_REPO}"))?;
+        let mut files = Vec::new();
+        let mut version = Vec::new();
+        let mut size = 0;
+        for (repo, j, path, name) in [
+            (YUNET_REPO, &yunet_tree, yunet.as_str(), crate::faces::YUNET_FILE),
+            (MEDIAPIPE_REPO, &mp_tree, "mocap/face/face_landmarks.onnx", crate::faces::MESH_FILE),
+            (MEDIAPIPE_REPO, &mp_tree, "mocap/face/face_blendshapes.onnx", crate::faces::BLEND_FILE),
+        ] {
+            let f = j
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["path"].as_str() == Some(path))
+                .ok_or_else(|| anyhow!("{path} is no longer in {repo}"))?;
+            let sha = f["lfs"]["oid"].as_str().ok_or_else(|| anyhow!("{path} has no published checksum"))?.to_string();
+            size += f["size"].as_u64().unwrap_or(0);
+            version.push(format!("{} @ {}", path.rsplit('/').next().unwrap_or(path), &sha[..12.min(sha.len())]));
+            files.push((format!("https://huggingface.co/{repo}/resolve/main/{path}"), name.to_string(), Some(sha)));
+        }
+        Ok((version.join(", "), size, files))
+    })();
+    match r {
+        Ok((latest, size, files)) => {
+            s.action = match &s.installed {
+                None => "install",
+                Some(i) if *i != latest => "update",
+                _ => "ok",
+            };
+            s.latest = Some(latest);
+            s.size = size;
+            s.plan = Some(Plan::Files(files));
+        }
+        Err(e) => {
+            s.action = if s.installed.is_some() { "ok" } else { "error" };
+            s.note = Some(format!("Couldn't check Hugging Face: {e:#}"));
+        }
+    }
+    s
 }
 
 /// Newest native Apple Silicon ffmpeg from osxexperts.net (VideoToolbox enabled): the version
@@ -1242,7 +1332,7 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
                 })?;
                 files.push(name.clone());
             }
-            HF_REPO.to_string()
+            if id == FACES { format!("{YUNET_REPO}, {MEDIAPIPE_REPO}") } else { HF_REPO.to_string() }
         }
         Plan::TensorSlice { url, prefix, file } => {
             progress(id, 0, total, "Downloading the model");
@@ -1412,6 +1502,21 @@ pub fn describe(rows: &[Status]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn newest_yunet_by_date() {
+        let names = [
+            "face_detection_yunet_2022mar.onnx",
+            "face_detection_yunet_2023mar.onnx",
+            "face_detection_yunet_2023mar_int8.onnx",
+            "face_detection_yunet_2022dec.onnx",
+            "README.md",
+        ];
+        assert_eq!(newest_yunet(&names).as_deref(), Some("face_detection_yunet_2023mar.onnx"));
+        assert_eq!(
+            newest_yunet(&["face_detection_yunet_2023mar.onnx", "face_detection_yunet_2024jan.onnx"]).as_deref(),
+            Some("face_detection_yunet_2024jan.onnx")
+        );
+    }
     #[test]
     fn version_specs() {
         assert!(satisfies("13.0.88", "~=13.0"));

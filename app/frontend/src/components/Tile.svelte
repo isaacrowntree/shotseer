@@ -11,7 +11,7 @@
     cull?: (Cull & { collapsed: boolean }) | null;
     onexpand?: (() => void) | null;
   } = $props();
-  const rejected = $derived(cull?.flag === "reject" || (!cull?.flag && (cull?.blurry || cull?.misfire)));
+  const rejected = $derived(cull?.flag === "reject" || (!cull?.flag && (cull?.blurry || cull?.misfire || cull?.eyes_closed || cull?.soft_face)));
 
   let loaded = $state(false);
   let measured = $state<number | null>(null);
@@ -38,6 +38,8 @@
       {:else if cull.flag === "reject"}<span class="chip rej" title="You rejected this (X)">Rejected</span>
       {:else if cull.misfire}<span class="chip rej" title={cull.reasons.join("; ")}>Misfire</span>
       {:else if cull.blurry}<span class="chip soft" title={cull.reasons.join("; ")}>Soft</span>
+      {:else if cull.eyes_closed}<span class="chip soft" title={cull.reasons.join("; ")}>Eyes closed</span>
+      {:else if cull.soft_face}<span class="chip soft" title={cull.reasons.join("; ")}>Soft face</span>
       {:else if cull.pick}<span class="chip sug" title="Suggested pick">★</span>{/if}
       {#if cull.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
     </span>
