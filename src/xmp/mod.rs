@@ -1,0 +1,849 @@
+//! Lightroom Classic interop: siftshot's flags, edits and (optionally) AI tags written into the
+//! XMP sidecars Lightroom reads (ADR 0005, research in `docs/research/lightroom-xmp.md`).
+//!
+//! * Flag → `xmpDM:pick` (1 pick, -1 reject), which Lightroom Classic reads and writes since 13.2.
+//! * Edit → `crs:` develop settings (Exposure2012, Contrast2012, Highlights2012, Shadows2012,
+//!   Vibrance, Saturation, Temperature/Tint, the crop and its angle in Lightroom's own geometry).
+//! * AI tags (opt-in) → `lr:hierarchicalSubject` under `siftshot|…` plus `dc:subject`.
+//!
+//! Merge, never clobber: everything else in a sidecar survives byte for byte ([`doc`]), and a
+//! property siftshot owns is only replaced when it is still neutral or still exactly what siftshot
+//! last wrote (remembered in the sidecar under the `siftshot:` namespace). Anything Lightroom
+//! changed since wins, unless the user has just made a newer change in siftshot ([`Force`]).
+//!
+//! Lightroom reads sidecars only for raw files (`DSC00611.xmp`, never `DSC00611.ARW.xmp`) and for
+//! DNGs when the sidecar is newer than the DNG; JPEG/HEIC/TIFF metadata it reads only from inside
+//! the file, which siftshot never modifies, so those are skipped.
+
+pub mod doc;
+
+use crate::develop::Edit;
+use anyhow::{Context, Result};
+use doc::{Doc, Elem, Node, RDF};
+use std::collections::{BTreeSet, HashMap};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub const NS_XMP: &str = "http://ns.adobe.com/xap/1.0/";
+pub const NS_XMPDM: &str = "http://ns.adobe.com/xmp/1.0/DynamicMedia/";
+pub const NS_CRS: &str = "http://ns.adobe.com/camera-raw-settings/1.0/";
+pub const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
+pub const NS_LR: &str = "http://ns.adobe.com/lightroom/1.0/";
+pub const NS_PS: &str = "http://ns.adobe.com/photoshop/1.0/";
+/// Siftshot's own bookkeeping: what it last wrote, so it can tell its values from Lightroom's.
+pub const NS_SIFT: &str = "http://siftshot.github.io/ns/1.0/";
+
+/// The keyword parent AI tags live under in Lightroom (`siftshot|beach`).
+pub const KEYWORD_ROOT: &str = "siftshot";
+/// Lightroom Classic's current process version (written only when a sidecar has none).
+const PROCESS_VERSION: &str = "15.4";
+
+fn prefix_for(uri: &str) -> &'static str {
+    match uri {
+        NS_XMP => "xmp",
+        NS_XMPDM => "xmpDM",
+        NS_CRS => "crs",
+        NS_DC => "dc",
+        NS_LR => "lr",
+        NS_PS => "photoshop",
+        NS_SIFT => "siftshot",
+        _ => "ns",
+    }
+}
+
+// ---------- what siftshot wants in a sidecar ----------
+
+/// AI tags for a photo.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Tags {
+    /// Not wanted: any siftshot keywords siftshot wrote earlier are taken out again.
+    #[default]
+    Off,
+    /// Wanted but not known (no AI model, photo not indexed yet): leave whatever is there.
+    Unknown,
+    Set(Vec<String>),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Want {
+    /// "pick" / "reject" / none.
+    pub flag: Option<String>,
+    pub edit: Edit,
+    pub tags: Tags,
+    /// The photo as siftshot shows it: width / height, and its EXIF orientation. Needed only for
+    /// a straightened or cropped edit (Lightroom's crop is in the sensor's orientation).
+    pub frame: Option<(f64, u16)>,
+}
+
+/// The user has just changed this in siftshot: it is newer than whatever Lightroom wrote.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Force {
+    pub flag: bool,
+    pub develop: bool,
+}
+
+/// The result of merging what siftshot wants into a sidecar.
+#[derive(Debug, Clone, Default)]
+pub struct Merged {
+    /// The new sidecar, or `None` when nothing changes (or nothing needs writing at all).
+    pub xml: Option<String>,
+    /// What changed, for people ("flag pick", "develop", "keywords").
+    pub changes: Vec<String>,
+    /// What siftshot left alone because Lightroom's value is newer, or couldn't carry over.
+    pub kept: Vec<String>,
+}
+
+// ---------- property access on an XMP tree ----------
+
+enum Loc {
+    Attr(Vec<usize>, usize),
+    Child(Vec<usize>, usize),
+}
+
+fn find(d: &Doc, uri: &str, local: &str) -> Option<Loc> {
+    for (path, scope) in d.descriptions() {
+        let e = d.elem(&path);
+        if let Some(i) = e.attrs.iter().position(|a| {
+            let (u, l) = scope.resolve(&a.name);
+            u == uri && l == local
+        }) {
+            return Some(Loc::Attr(path, i));
+        }
+        for (i, c) in e.child_elems() {
+            let (u, l) = scope.with(c).resolve(&c.name);
+            if u == uri && l == local {
+                return Some(Loc::Child(path, i));
+            }
+        }
+    }
+    None
+}
+
+fn child<'a>(d: &'a Doc, path: &[usize], i: usize) -> &'a Elem {
+    match &d.elem(path).children[i] {
+        Node::Elem(e) => e,
+        _ => unreachable!(),
+    }
+}
+
+fn child_mut<'a>(d: &'a mut Doc, path: &[usize], i: usize) -> &'a mut Elem {
+    match &mut d.elem_mut(path).children[i] {
+        Node::Elem(e) => e,
+        _ => unreachable!(),
+    }
+}
+
+/// A simple property's value (attribute or element form).
+fn get(d: &Doc, uri: &str, local: &str) -> Option<String> {
+    match find(d, uri, local)? {
+        Loc::Attr(p, i) => Some(d.elem(&p).attrs[i].value()),
+        Loc::Child(p, i) => {
+            let c = child(d, &p, i);
+            (c.child_elems().next().is_none()).then(|| c.text())
+        }
+    }
+}
+
+/// The description new properties of `uri` go into, declaring the namespace there if needed.
+/// Returns its path and the prefix to use.
+fn home_for(d: &mut Doc, uri: &str) -> Result<(Vec<usize>, String)> {
+    let descs = d.descriptions();
+    if let Some((p, sc)) = descs.iter().find(|(_, sc)| sc.prefix_for(uri).is_some()) {
+        return Ok((p.clone(), sc.prefix_for(uri).unwrap_or_default().to_string()));
+    }
+    let (p, sc) = descs.into_iter().next().context("the XMP has no rdf:Description")?;
+    let want = prefix_for(uri);
+    let mut pfx = want.to_string();
+    let mut n = 1;
+    while sc.has_prefix(&pfx) {
+        n += 1;
+        pfx = format!("{want}{n}");
+    }
+    d.elem_mut(&p).push_attr(&format!("xmlns:{pfx}"), uri);
+    Ok((p, pfx))
+}
+
+/// Set a simple property, keeping its place and form if it exists. Returns whether it changed.
+fn set(d: &mut Doc, uri: &str, local: &str, value: &str) -> Result<bool> {
+    if get(d, uri, local).as_deref() == Some(value) {
+        return Ok(false);
+    }
+    match find(d, uri, local) {
+        Some(Loc::Attr(p, i)) => d.elem_mut(&p).set_attr_value(i, value),
+        Some(Loc::Child(p, i)) => {
+            let c = child_mut(d, &p, i);
+            if c.empty {
+                // `<crs:X/>`: rewrite as an attribute instead.
+                d.elem_mut(&p).remove_child(i);
+                return set(d, uri, local, value);
+            }
+            c.children = vec![Node::Text(doc::escape(value, false))];
+        }
+        None => {
+            let (p, pfx) = home_for(d, uri)?;
+            d.elem_mut(&p).push_attr(&format!("{pfx}:{local}"), value);
+        }
+    }
+    Ok(true)
+}
+
+fn remove(d: &mut Doc, uri: &str, local: &str) -> bool {
+    match find(d, uri, local) {
+        Some(Loc::Attr(p, i)) => d.elem_mut(&p).remove_attr(i),
+        Some(Loc::Child(p, i)) => d.elem_mut(&p).remove_child(i),
+        None => return false,
+    }
+    true
+}
+
+/// The items of an array property (`rdf:Bag` / `rdf:Seq` / `rdf:Alt`).
+fn bag(d: &Doc, uri: &str, local: &str) -> Vec<String> {
+    let Some(Loc::Child(p, i)) = find(d, uri, local) else { return vec![] };
+    let prop = child(d, &p, i);
+    prop.child_elems().flat_map(|(_, arr)| arr.child_elems().map(|(_, li)| li.text()).collect::<Vec<_>>()).collect()
+}
+
+/// Take items out of an array property and add others, leaving every other item as it was.
+/// A bag left empty is removed; a missing one is created.
+fn edit_bag(d: &mut Doc, uri: &str, local: &str, drop: &dyn Fn(&str) -> bool, add: &[String]) -> Result<()> {
+    match find(d, uri, local) {
+        Some(Loc::Child(p, i)) => {
+            let indent = d.indent_of(&[p.as_slice(), &[i]].concat());
+            let prop = child_mut(d, &p, i);
+            let Some(ai) = prop.child_elems().map(|(j, _)| j).next() else { return Ok(()) };
+            let Node::Elem(arr) = &mut prop.children[ai] else { unreachable!() };
+            let gone: Vec<usize> = arr.child_elems().filter(|(_, li)| drop(&li.text())).map(|(j, _)| j).collect();
+            for j in gone.into_iter().rev() {
+                arr.remove_child(j);
+            }
+            let rdf = arr.name.split_once(':').map(|(p, _)| p.to_string()).unwrap_or_else(|| "rdf".into());
+            let arr_indent = format!("{indent} ");
+            for a in add {
+                arr.push_child(doc::fragment(&format!("<{rdf}:li>{}</{rdf}:li>", doc::escape(a, false)))?, &arr_indent);
+            }
+            if arr.child_elems().next().is_none() {
+                d.elem_mut(&p).remove_child(i);
+            }
+        }
+        // Not an array (malformed): leave it rather than guess.
+        Some(Loc::Attr(..)) => {}
+        None if !add.is_empty() => {
+            let (p, pfx) = home_for(d, uri)?;
+            let rdf = d.descriptions().into_iter().find(|(q, _)| *q == p).and_then(|(_, sc)| sc.prefix_for(RDF).map(String::from));
+            let rdf = rdf.unwrap_or_else(|| "rdf".into());
+            let ind = {
+                let base = d.indent_of(&p);
+                format!("{base} ")
+            };
+            let mut xml = format!("<{pfx}:{local}>{ind} <{rdf}:Bag>");
+            for a in add {
+                xml.push_str(&format!("{ind}  <{rdf}:li>{}</{rdf}:li>", doc::escape(a, false)));
+            }
+            xml.push_str(&format!("{ind} </{rdf}:Bag>{ind}</{pfx}:{local}>"));
+            let base = d.indent_of(&p);
+            d.elem_mut(&p).push_child(doc::fragment(&xml)?, &base);
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+// ---------- Lightroom's numbers from siftshot's ----------
+
+/// Lightroom's crop: corners in the unrotated photo, in the sensor's orientation (0…1), plus the
+/// straighten angle. `(L, T)` and `(R, B)` are where the crop's own top-left and bottom-right
+/// corners fall on the original: `source = R(CropAngle) · frame` about the centre (y down),
+/// checked against crops Lightroom made (see the tests).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LrCrop {
+    pub top: f64,
+    pub left: f64,
+    pub bottom: f64,
+    pub right: f64,
+    pub angle: f64,
+}
+
+/// A display-space point (0…1) of a photo shown with EXIF `orientation` → the same point on the
+/// sensor-oriented image (what [`crate::preview::orient`] turns into the display).
+fn to_sensor(u: f64, v: f64, orientation: u16) -> (f64, f64) {
+    match orientation {
+        2 => (1.0 - u, v),
+        3 => (1.0 - u, 1.0 - v),
+        4 => (u, 1.0 - v),
+        5 => (v, u),
+        6 => (v, 1.0 - u),
+        7 => (1.0 - v, 1.0 - u),
+        8 => (1.0 - v, u),
+        _ => (u, v),
+    }
+}
+
+pub fn lr_crop(e: &Edit, aspect: f64, orientation: u16) -> Option<LrCrop> {
+    let e = e.sanitize();
+    if e.angle == 0.0 && e.crop.is_none() {
+        return None;
+    }
+    let [x, y, w, h] = e.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]).map(f64::from);
+    let (a, b) = (to_sensor(x, y, orientation), to_sensor(x + w, y + h, orientation));
+    let (s0, s1, t0, t1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
+    let swap = (5..=8).contains(&orientation);
+    let mirror = matches!(orientation, 2 | 4 | 5 | 7);
+    let (sw, sh) = if swap { (1.0, aspect) } else { (aspect, 1.0) };
+    // siftshot: source = R(-angle) · frame / k (clockwise-positive angle); Lightroom: R(CropAngle).
+    let angle = if mirror { e.angle as f64 } else { -(e.angle as f64) };
+    let k = crate::develop::fill_scale(sw as f32, sh as f32, e.angle) as f64;
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let corner = |fx: f64, fy: f64| {
+        let (px, py) = ((fx - 0.5) * sw / k, (fy - 0.5) * sh / k);
+        ((px * cos - py * sin) / sw + 0.5, (px * sin + py * cos) / sh + 0.5)
+    };
+    let (left, top) = corner(s0, t0);
+    let (right, bottom) = corner(s1, t1);
+    let c = |v: f64| v.clamp(0.0, 1.0);
+    Some(LrCrop { top: c(top), left: c(left), bottom: c(bottom), right: c(right), angle })
+}
+
+/// Lightroom's absolute white balance for a raw, from its as-shot values and siftshot's relative
+/// temp/tint. siftshot multiplies red by 1+0.004·temp and blue by 1−0.004·temp; on the Planckian
+/// locus ln(R/B) moves about 0.00736 per mired (Wien, 610 vs 465 nm), so the shift is converted in
+/// mireds. Tint is taken 1:1 (siftshot ±100 within Lightroom's ±150).
+pub fn lr_white_balance(as_shot_k: f64, as_shot_tint: f64, temp: f32, tint: f32) -> (f64, f64) {
+    let t = temp as f64 * 0.004;
+    let shift = ((1.0 + t) / (1.0 - t)).ln() / 0.00736;
+    let mired = 1e6 / as_shot_k.clamp(2000.0, 50000.0) - shift;
+    let k = if mired <= 20.0 { 50000.0 } else { (1e6 / mired).clamp(2000.0, 50000.0) };
+    (k.round(), (as_shot_tint + tint as f64).round().clamp(-150.0, 150.0))
+}
+
+fn fmt_int(v: f64) -> String {
+    let r = v.round() as i64;
+    if r == 0 { "0".into() } else { format!("{r:+}") }
+}
+
+fn fmt_frac(v: f64) -> String {
+    let s = format!("{v:.6}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_string() }
+}
+
+/// The develop settings siftshot owns, in the order it writes them.
+const TONE: &[&str] = &["Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Vibrance", "Saturation"];
+const WB: &[&str] = &["WhiteBalance", "Temperature", "Tint"];
+const CROP: &[&str] = &["HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "CropAngle"];
+
+/// Is Lightroom's value for a property siftshot owns still the default?
+fn neutral(key: &str, v: Option<&str>) -> bool {
+    let Some(v) = v else { return true };
+    match key {
+        "WhiteBalance" => v.eq_ignore_ascii_case("As Shot"),
+        "HasCrop" => v.eq_ignore_ascii_case("False"),
+        // Meaningful only with HasCrop / a custom white balance.
+        "Temperature" | "Tint" | "CropTop" | "CropLeft" | "CropBottom" | "CropRight" | "CropAngle" => true,
+        _ => num(v).is_some_and(|n| n == 0.0),
+    }
+}
+
+fn num(v: &str) -> Option<f64> {
+    v.trim().trim_start_matches('+').parse().ok()
+}
+
+fn same(a: Option<&str>, b: &str) -> bool {
+    match (a.and_then(num), num(b)) {
+        (Some(x), Some(y)) => (x - y).abs() < 1e-3,
+        _ => a.is_some_and(|a| a.trim().eq_ignore_ascii_case(b.trim())),
+    }
+}
+
+fn parse_marker(s: &str) -> Vec<(String, String)> {
+    s.split(';').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+fn marker_str(v: &[(String, String)]) -> String {
+    v.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(";")
+}
+
+// ---------- the merge ----------
+
+/// A new, empty sidecar like the ones Lightroom writes.
+fn skeleton(ext: &str) -> String {
+    format!(
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"siftshot\">\n <rdf:RDF xmlns:rdf=\"{RDF}\">\n  <rdf:Description rdf:about=\"\"\n    xmlns:photoshop=\"{NS_PS}\"\n   photoshop:SidecarForExtension=\"{}\"/>\n </rdf:RDF>\n</x:xmpmeta>\n",
+        doc::escape(ext, true)
+    )
+}
+
+/// Merge what siftshot wants into `existing` (a sidecar's text, or `None` for no sidecar yet).
+/// `ext` is the photo's extension ("ARW"); `now` the time for `xmp:MetadataDate`.
+pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: &str) -> Result<Merged> {
+    let mut d = Doc::parse(existing.unwrap_or(&skeleton(ext)))?;
+    if d.descriptions().is_empty() {
+        anyhow::bail!("not an XMP packet (no rdf:Description)");
+    }
+    if let Some(for_ext) = get(&d, NS_PS, "SidecarForExtension")
+        && !for_ext.eq_ignore_ascii_case(ext)
+    {
+        anyhow::bail!("this sidecar belongs to the .{for_ext} file of the same name");
+    }
+    let mut m = Merged::default();
+
+    // Flag → xmpDM:pick.
+    let cur = get(&d, NS_XMPDM, "pick");
+    let ours = get(&d, NS_SIFT, "Pick");
+    let cur_neutral = cur.as_deref().is_none_or(|v| v.trim() == "0");
+    let owned = cur_neutral || (ours.is_some() && cur.as_deref().map(str::trim) == ours.as_deref().map(str::trim));
+    let wanted = match want.flag.as_deref() {
+        Some("pick") => Some("1"),
+        Some("reject") => Some("-1"),
+        _ => None,
+    };
+    match wanted {
+        Some(v) if force.flag || owned => {
+            if set(&mut d, NS_XMPDM, "pick", v)? {
+                m.changes.push(format!("flag {}", want.flag.as_deref().unwrap_or("")));
+            }
+            set(&mut d, NS_SIFT, "Pick", v)?;
+        }
+        Some(_) => {
+            if cur.as_deref().map(str::trim) != wanted {
+                m.kept.push(format!("flag: Lightroom's ({})", flag_name(cur.as_deref())));
+            }
+        }
+        None if ours.is_some() && (force.flag || owned) => {
+            if !cur_neutral {
+                set(&mut d, NS_XMPDM, "pick", "0")?;
+                m.changes.push("flag cleared".into());
+            }
+            remove(&mut d, NS_SIFT, "Pick");
+        }
+        None => {}
+    }
+
+    // Edit → crs:.
+    develop(&mut d, want, force, &mut m)?;
+
+    // AI tags → keywords.
+    keywords(&mut d, &want.tags, &mut m)?;
+
+    if m.changes.is_empty() {
+        // Bookkeeping alone (a marker dropped) isn't worth a write, nor is a sidecar with nothing in it.
+        return Ok(Merged { xml: None, ..m });
+    }
+    set(&mut d, NS_XMP, "MetadataDate", now)?;
+    m.xml = Some(d.write());
+    Ok(m)
+}
+
+fn flag_name(v: Option<&str>) -> &'static str {
+    match v.map(str::trim) {
+        Some("1") => "pick",
+        Some("-1") => "reject",
+        _ => "no flag",
+    }
+}
+
+fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()> {
+    let e = want.edit.sanitize();
+    let marker = get(d, NS_SIFT, "Develop").map(|s| parse_marker(&s));
+    let identity = e.is_identity();
+    if identity && marker.is_none() {
+        return Ok(());
+    }
+    let lr_neutral = TONE.iter().chain(WB).chain(CROP).all(|k| neutral(k, get(d, NS_CRS, k).as_deref()));
+    let intact = marker.as_ref().is_some_and(|mk| mk.iter().all(|(k, v)| same(get(d, NS_CRS, k).as_deref(), v)));
+    if !(force.develop || lr_neutral || intact) {
+        if !identity {
+            m.kept.push("develop: Lightroom's (edited in Lightroom)".into());
+        }
+        return Ok(());
+    }
+    let had = |k: &str| marker.as_ref().is_some_and(|mk| mk.iter().any(|(mk, _)| mk == k));
+    let mut vals: Vec<(String, String)> = vec![];
+    let mut put = |k: &str, v: String| vals.push((k.to_string(), v));
+    put("Exposure2012", if e.exposure == 0.0 { "0.00".into() } else { format!("{:+.2}", e.exposure) });
+    put("Contrast2012", fmt_int(e.contrast as f64));
+    put("Highlights2012", fmt_int(e.highlights as f64));
+    put("Shadows2012", fmt_int(e.shadows as f64));
+    put("Vibrance", fmt_int(e.vibrance as f64));
+    put("Saturation", fmt_int(e.saturation as f64));
+
+    // White balance: Lightroom's is absolute (Kelvin) for raws, so it needs the as-shot values.
+    let as_shot = get(d, NS_SIFT, "AsShot").and_then(|s| s.split_once(';').and_then(|(k, t)| Some((num(k)?, num(t)?)))).or_else(|| {
+        let wb = get(d, NS_CRS, "WhiteBalance")?;
+        if !wb.eq_ignore_ascii_case("As Shot") {
+            return None;
+        }
+        Some((num(&get(d, NS_CRS, "Temperature")?)?, num(&get(d, NS_CRS, "Tint")?)?))
+    });
+    if e.temp != 0.0 || e.tint != 0.0 {
+        match as_shot {
+            Some((k, t)) => {
+                let (nk, nt) = lr_white_balance(k, t, e.temp, e.tint);
+                put("WhiteBalance", "Custom".into());
+                put("Temperature", format!("{nk}"));
+                put("Tint", fmt_int(nt));
+            }
+            None => m.kept.push(
+                "white balance not carried: Lightroom hasn't written this raw's as-shot temperature yet (save its metadata from Lightroom once, then refresh)"
+                    .into(),
+            ),
+        }
+    } else if had("WhiteBalance") {
+        put("WhiteBalance", "As Shot".into());
+        if let Some((k, t)) = as_shot {
+            put("Temperature", format!("{}", k.round()));
+            put("Tint", fmt_int(t));
+        }
+    }
+
+    let crop = (e.angle != 0.0 || e.crop.is_some()).then(|| want.frame.and_then(|(a, o)| lr_crop(&e, a, o)));
+    match crop {
+        Some(Some(c)) => {
+            put("HasCrop", "True".into());
+            put("CropTop", fmt_frac(c.top));
+            put("CropLeft", fmt_frac(c.left));
+            put("CropBottom", fmt_frac(c.bottom));
+            put("CropRight", fmt_frac(c.right));
+            put("CropAngle", fmt_frac(c.angle));
+        }
+        Some(None) => m.kept.push("crop not carried: couldn't read the photo's size".into()),
+        None if had("HasCrop") => {
+            put("HasCrop", "False".into());
+            for (k, v) in [("CropTop", "0"), ("CropLeft", "0"), ("CropBottom", "1"), ("CropRight", "1"), ("CropAngle", "0")] {
+                put(k, v.into());
+            }
+        }
+        None => {}
+    }
+
+    let mut changed = false;
+    for (k, v) in &vals {
+        changed |= set(d, NS_CRS, k, v)?;
+    }
+    if !identity {
+        if get(d, NS_CRS, "ProcessVersion").is_none() {
+            set(d, NS_CRS, "ProcessVersion", PROCESS_VERSION)?;
+        }
+        changed |= set(d, NS_CRS, "HasSettings", "True")?;
+        set(d, NS_SIFT, "Develop", &marker_str(&vals))?;
+    } else {
+        remove(d, NS_SIFT, "Develop");
+    }
+    if let Some((k, t)) = as_shot
+        && vals.iter().any(|(k, _)| k == "WhiteBalance")
+    {
+        set(d, NS_SIFT, "AsShot", &format!("{};{}", k.round(), fmt_int(t)))?;
+    }
+    if changed {
+        m.changes.push(if identity { "develop reset".into() } else { "develop".into() });
+    }
+    Ok(())
+}
+
+fn keywords(d: &mut Doc, tags: &Tags, m: &mut Merged) -> Result<()> {
+    let want: Vec<String> = match tags {
+        Tags::Unknown => return Ok(()),
+        Tags::Off => vec![],
+        Tags::Set(v) => {
+            let mut seen = BTreeSet::new();
+            v.iter().map(|t| t.replace(['|', ';'], " ").trim().to_string()).filter(|t| !t.is_empty() && seen.insert(t.clone())).collect()
+        }
+    };
+    let pre = format!("{KEYWORD_ROOT}|");
+    let split = |s: Option<String>| -> Vec<String> {
+        s.map(|s| s.split(';').filter(|t| !t.is_empty()).map(String::from).collect()).unwrap_or_default()
+    };
+    let ours_now: BTreeSet<String> =
+        bag(d, NS_LR, "hierarchicalSubject").iter().filter_map(|h| h.strip_prefix(&pre).map(String::from)).collect();
+    let marked: BTreeSet<String> = split(get(d, NS_SIFT, "Tags")).into_iter().collect();
+    let added = split(get(d, NS_SIFT, "Subjects"));
+    if ours_now != marked {
+        if !want.is_empty() || !ours_now.is_empty() {
+            m.kept.push("AI keywords: edited in Lightroom".into());
+        }
+        return Ok(());
+    }
+    let want_set: BTreeSet<String> = want.iter().cloned().collect();
+    if want_set == marked {
+        return Ok(());
+    }
+    let hier: Vec<String> = want.iter().map(|t| format!("{pre}{t}")).collect();
+    edit_bag(d, NS_LR, "hierarchicalSubject", &|h| h.starts_with(&pre), &hier)?;
+    let subjects_after_drop: Vec<String> = bag(d, NS_DC, "subject").into_iter().filter(|s| !added.contains(s)).collect();
+    let new_subjects: Vec<String> = want.iter().filter(|t| !subjects_after_drop.contains(t)).cloned().collect();
+    edit_bag(d, NS_DC, "subject", &|s| added.iter().any(|a| a == s), &new_subjects)?;
+    if want.is_empty() {
+        remove(d, NS_SIFT, "Tags");
+        remove(d, NS_SIFT, "Subjects");
+    } else {
+        set(d, NS_SIFT, "Tags", &want.join(";"))?;
+        if new_subjects.is_empty() {
+            remove(d, NS_SIFT, "Subjects");
+        } else {
+            set(d, NS_SIFT, "Subjects", &new_subjects.join(";"))?;
+        }
+    }
+    m.changes.push(if want.is_empty() { "AI keywords removed".into() } else { format!("AI keywords ({})", want.join(", ")) });
+    Ok(())
+}
+
+// ---------- files ----------
+
+/// Where Lightroom looks for this photo's metadata.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// The sidecar to write, and the photo's extension (for `photoshop:SidecarForExtension`).
+    Sidecar(PathBuf, String),
+    /// Lightroom won't read a sidecar for this photo (the reason, for the dry run).
+    Skip(String),
+}
+
+/// `photo`'s sidecar, given the names of the files in its folder.
+pub fn target_in(photo: &Path, names: &[String]) -> Target {
+    use crate::media::{Kind, classify};
+    let (Some(stem), Some(ext)) = (photo.file_stem().map(|s| s.to_string_lossy()), photo.extension().map(|e| e.to_string_lossy())) else {
+        return Target::Skip("no file extension".into());
+    };
+    let same_stem = |n: &&String| Path::new(n.as_str()).file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(&stem));
+    let raw_sibling = names.iter().filter(same_stem).find(|n| {
+        let p = Path::new(n.as_str());
+        classify(p) == Some(Kind::Raw) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dng"))
+    });
+    let is_dng = ext.eq_ignore_ascii_case("dng");
+    match classify(photo) {
+        Some(Kind::Raw) if is_dng => {
+            if let Some(r) = raw_sibling {
+                return Target::Skip(format!("{stem}.xmp belongs to {r} (Lightroom keeps a DNG's metadata inside the DNG)"));
+            }
+        }
+        Some(Kind::Raw) => {}
+        Some(Kind::Jpeg | Kind::Rendered) => {
+            return Target::Skip(match raw_sibling {
+                Some(r) => format!("Lightroom files this shot under {r}"),
+                None => "Lightroom reads JPEG/HEIC/TIFF metadata only from inside the file, which siftshot never modifies".into(),
+            });
+        }
+        _ => return Target::Skip("not a photo".into()),
+    }
+    // An existing sidecar keeps its spelling (DSC00611.XMP); a new one is `<stem>.xmp`.
+    let name = names
+        .iter()
+        .find(|n| {
+            let p = Path::new(n.as_str());
+            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp"))
+                && p.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(&stem))
+        })
+        .cloned()
+        .unwrap_or_else(|| format!("{stem}.xmp"));
+    Target::Sidecar(photo.with_file_name(name), ext.into_owned())
+}
+
+pub fn folder_names(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+}
+
+pub fn target(photo: &Path) -> Target {
+    target_in(photo, &folder_names(photo.parent().unwrap_or(Path::new("."))))
+}
+
+/// A planned sidecar write.
+#[derive(Debug, Clone)]
+pub struct Plan {
+    pub photo: PathBuf,
+    pub sidecar: PathBuf,
+    /// The sidecar as read (`None`: it doesn't exist yet).
+    pub old: Option<String>,
+    pub merged: Merged,
+}
+
+impl Plan {
+    pub fn creates(&self) -> bool {
+        self.old.is_none() && self.merged.xml.is_some()
+    }
+    pub fn changes(&self) -> bool {
+        self.merged.xml.is_some()
+    }
+}
+
+pub fn now() -> String {
+    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z").to_string()
+}
+
+/// Work out what this photo's sidecar should become. Reads, never writes.
+pub fn plan(photo: &Path, sidecar: &Path, ext: &str, want: &Want, force: Force) -> Result<Plan> {
+    let old = match std::fs::read(sidecar) {
+        Ok(b) => Some(String::from_utf8(b).with_context(|| format!("{} isn't UTF-8 text", sidecar.display()))?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).with_context(|| format!("reading {}", sidecar.display())),
+    };
+    let merged = merge(old.as_deref(), ext, want, force, &now()).with_context(|| format!("{}", sidecar.display()))?;
+    Ok(Plan { photo: photo.to_path_buf(), sidecar: sidecar.to_path_buf(), old, merged })
+}
+
+/// Write a planned sidecar: refuse if it changed since it was read (Lightroom saving at the same
+/// moment), then write beside it, sync, and rename over it, so a reader sees the old file or the
+/// new one, never half of one.
+pub fn apply(p: &Plan) -> Result<()> {
+    let Some(xml) = &p.merged.xml else { return Ok(()) };
+    let now = std::fs::read(&p.sidecar).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    if now != p.old {
+        anyhow::bail!("{} changed while siftshot was updating it; run again", p.sidecar.display());
+    }
+    write_atomic(&p.sidecar, xml.as_bytes())
+}
+
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(".{name}.siftshot-{}.tmp", std::process::id()));
+    let r = (|| -> Result<()> {
+        let mut f = std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+        #[cfg(unix)]
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+        Ok(())
+    })();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
+}
+
+// ---------- siftshot's side: flags, edits and tags of a library ----------
+
+/// What a library knows about its photos, loaded once for many sidecars.
+pub struct Library {
+    pub root: PathBuf,
+    flags: HashMap<String, String>,
+    edits: HashMap<String, Edit>,
+    ai_tags: bool,
+    store: Option<crate::ml::Store>,
+}
+
+static TAGGER: std::sync::OnceLock<Option<crate::ml::Tagger>> = std::sync::OnceLock::new();
+
+impl Library {
+    pub fn load(root: &Path, ai_tags: bool) -> Library {
+        Library {
+            root: root.to_path_buf(),
+            flags: crate::library::load_flags(root),
+            edits: crate::develop::load_edits(root),
+            ai_tags,
+            store: if ai_tags { crate::ml::Store::open(root).ok() } else { None },
+        }
+    }
+
+    fn rel(&self, photo: &Path) -> Option<String> {
+        Some(photo.strip_prefix(&self.root).ok()?.to_string_lossy().replace('\\', "/"))
+    }
+
+    /// Photos (relative paths) with a flag or an edit.
+    pub fn touched(&self) -> BTreeSet<String> {
+        self.flags.keys().chain(self.edits.keys()).cloned().collect()
+    }
+
+    pub fn want(&self, photo: &Path) -> Want {
+        let rel = self.rel(photo).unwrap_or_default();
+        let edit = self.edits.get(&rel).cloned().unwrap_or_default();
+        let frame = if edit.angle != 0.0 || edit.crop.is_some() { frame_of(photo) } else { None };
+        let tags = if !self.ai_tags {
+            Tags::Off
+        } else {
+            match (TAGGER.get_or_init(|| crate::ml::Tagger::load().ok()), self.store.as_ref().and_then(|s| s.get(photo))) {
+                (Some(t), Some(emb)) => Tags::Set(t.describe(&emb).into_iter().map(|s| s.tag).collect()),
+                _ => Tags::Unknown,
+            }
+        };
+        Want { flag: self.flags.get(&rel).cloned(), edit, tags, frame }
+    }
+}
+
+/// The photo as siftshot shows it (width / height) and its EXIF orientation.
+pub fn frame_of(photo: &Path) -> Option<(f64, u16)> {
+    let img = crate::preview::decode(photo, 1600)?;
+    let o = crate::media::read_meta(photo).map(|m| m.orientation).unwrap_or(1);
+    Some((img.width() as f64 / img.height().max(1) as f64, o))
+}
+
+/// Write-through after the user changed a photo's flag or edit in siftshot (CLI, app or sync):
+/// update its sidecar if the setting is on. A failure never undoes the change itself (it is
+/// already saved in the library); it is reported on stderr.
+pub fn after_change(photo: &Path, force: Force) {
+    let s = crate::config::Settings::load();
+    if !s.xmp.sidecars {
+        return;
+    }
+    if let Err(e) = write_through(photo, force, s.xmp.ai_tags) {
+        eprintln!("warning: Lightroom sidecar for {} not updated: {e:#}", photo.display());
+    }
+}
+
+fn write_through(photo: &Path, force: Force, ai_tags: bool) -> Result<()> {
+    let Target::Sidecar(sidecar, ext) = target(photo) else { return Ok(()) };
+    let root = crate::library::root_of(photo).context("not in a siftshot library")?;
+    let want = Library::load(&root, ai_tags).want(photo);
+    let p = plan(photo, &sidecar, &ext, &want, force)?;
+    apply(&p)
+}
+
+#[cfg(test)]
+mod tests;
+
+// ---------- refreshing a whole library or folder ----------
+
+/// Every sidecar under `dir` that would change, and the photos Lightroom can't take a sidecar for.
+#[derive(Debug, Default)]
+pub struct Refresh {
+    pub plans: Vec<Plan>,
+    pub skipped: Vec<(PathBuf, String)>,
+    pub errors: Vec<(PathBuf, String)>,
+}
+
+/// Plan sidecars for the photos under `dir` (a library or a folder in one). Reads only.
+pub fn refresh(dir: &Path, ai_tags: bool) -> Result<Refresh> {
+    let root = if dir.join(crate::library::STATE_DIR).is_dir() {
+        dir.to_path_buf()
+    } else {
+        crate::library::root_of(&dir.join("x")).with_context(|| format!("{} is not in a siftshot library", dir.display()))?
+    };
+    let lib = Library::load(&root, ai_tags);
+    let touched = lib.touched();
+    let mut out = Refresh::default();
+    let mut names: HashMap<PathBuf, Vec<String>> = HashMap::new();
+    let files = walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|e| !crate::library::skip_dir(e))
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .filter(|p| {
+            matches!(crate::media::classify(p), Some(crate::media::Kind::Raw | crate::media::Kind::Jpeg | crate::media::Kind::Rendered))
+        });
+    for photo in files {
+        let rel = lib.rel(&photo).unwrap_or_default();
+        let parent = photo.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let ns = names.entry(parent.clone()).or_insert_with(|| folder_names(&parent));
+        match target_in(&photo, ns) {
+            Target::Skip(why) => {
+                if touched.contains(&rel) {
+                    out.skipped.push((photo, why));
+                }
+            }
+            Target::Sidecar(sidecar, ext) => {
+                if !touched.contains(&rel) && !ai_tags && !sidecar.exists() {
+                    continue;
+                }
+                match plan(&photo, &sidecar, &ext, &lib.want(&photo), Force::default()) {
+                    Ok(p) if p.changes() || !p.merged.kept.is_empty() => out.plans.push(p),
+                    Ok(_) => {}
+                    Err(e) => out.errors.push((photo, format!("{e:#}"))),
+                }
+            }
+        }
+    }
+    Ok(out)
+}

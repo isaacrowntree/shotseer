@@ -1,0 +1,240 @@
+use super::*;
+
+const LR: &str = include_str!("../../tests/fixtures/xmp/lightroom-arw.xmp");
+const NOW: &str = "2026-11-22T20:00:00+10:00";
+
+fn want_flag(f: &str) -> Want {
+    Want { flag: Some(f.into()), ..Default::default() }
+}
+
+fn run(xml: Option<&str>, w: &Want, f: Force) -> Merged {
+    merge(xml, "ARW", w, f, NOW).unwrap()
+}
+
+#[test]
+fn lightroom_sidecar_round_trips_byte_for_byte() {
+    assert_eq!(Doc::parse(LR).unwrap().write(), LR);
+    assert!(run(Some(LR), &Want::default(), Force::default()).xml.is_none(), "nothing to do: untouched");
+}
+
+#[test]
+fn a_flag_changes_only_the_flag_and_its_bookkeeping() {
+    let out = run(Some(LR), &want_flag("pick"), Force::default()).xml.unwrap();
+    let expected = LR
+        .replace("xmp:MetadataDate=\"2026-07-05T22:30:55+10:00\"", &format!("xmp:MetadataDate=\"{NOW}\""))
+        .replace("xmpDM:pick=\"0\"", "xmpDM:pick=\"1\"")
+        .replace(
+            "    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n",
+            &format!("    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n    xmlns:siftshot=\"{NS_SIFT}\"\n"),
+        )
+        .replace("   crs:RawFileName=\"DSC00611.ARW\">", "   crs:RawFileName=\"DSC00611.ARW\"\n   siftshot:Pick=\"1\">");
+    assert_eq!(out, expected);
+    // Reject, then clearing the flag siftshot wrote.
+    let rej = run(Some(&out), &want_flag("reject"), Force::default()).xml.unwrap();
+    assert!(rej.contains("xmpDM:pick=\"-1\""));
+    let cleared = run(Some(&rej), &Want::default(), Force { flag: true, ..Default::default() }).xml.unwrap();
+    assert!(cleared.contains("xmpDM:pick=\"0\"") && !cleared.contains("siftshot:Pick"));
+}
+
+#[test]
+fn lightroom_flag_wins_unless_the_user_just_flagged_in_siftshot() {
+    let lr_pick = LR.replace("xmpDM:pick=\"0\"", "xmpDM:pick=\"1\"");
+    let m = run(Some(&lr_pick), &want_flag("reject"), Force::default());
+    assert!(m.xml.is_none() && m.kept[0].contains("pick"), "{m:?}");
+    let m = run(Some(&lr_pick), &want_flag("reject"), Force { flag: true, ..Default::default() });
+    assert!(m.xml.unwrap().contains("xmpDM:pick=\"-1\""));
+    // siftshot wrote pick, Lightroom changed it to reject since: a refresh keeps Lightroom's.
+    let ours = run(Some(LR), &want_flag("pick"), Force::default()).xml.unwrap();
+    let changed = ours.replace("xmpDM:pick=\"1\"", "xmpDM:pick=\"-1\"");
+    assert!(run(Some(&changed), &want_flag("pick"), Force::default()).xml.is_none());
+}
+
+fn edit() -> Edit {
+    Edit { exposure: 0.5, contrast: 10.0, highlights: -40.0, shadows: 30.0, vibrance: 15.0, saturation: -5.0, ..Default::default() }
+}
+
+#[test]
+fn edits_become_develop_settings_and_leave_lightrooms_others_alone() {
+    let w = Want { edit: edit(), ..Default::default() };
+    let out = run(Some(LR), &w, Force::default()).xml.unwrap();
+    for s in [
+        "crs:Exposure2012=\"+0.50\"",
+        "crs:Contrast2012=\"+10\"",
+        "crs:Highlights2012=\"-40\"",
+        "crs:Shadows2012=\"+30\"",
+        "crs:Vibrance=\"+15\"",
+        "crs:Saturation=\"-5\"",
+        "crs:HasSettings=\"True\"",
+    ] {
+        assert!(out.contains(s), "{s}");
+    }
+    // Everything else, including the nested Look and mask, is untouched.
+    for line in LR.lines().filter(|l| {
+        ![
+            "Exposure2012=\"0.00\"",
+            "Contrast2012",
+            "Highlights2012=",
+            "Shadows2012=",
+            "Vibrance",
+            "Saturation=",
+            "MetadataDate",
+            "RawFileName",
+        ]
+        .iter()
+        .any(|k| l.contains(k) && !l.contains("Local") && !l.contains("+0.50"))
+    }) {
+        assert!(out.contains(line), "lost: {line}");
+    }
+    assert!(out.contains("crs:Exposure2012=\"+0.50\"\n      crs:ConvertToGrayscale"), "the Look's own Exposure2012 stays");
+}
+
+#[test]
+fn lightroom_develop_settings_win_unless_the_edit_is_newer() {
+    let lr_edited = LR.replace("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+0.70\"");
+    let w = Want { edit: edit(), ..Default::default() };
+    let m = run(Some(&lr_edited), &w, Force::default());
+    assert!(m.xml.is_none() && m.kept[0].starts_with("develop"));
+    let forced = run(Some(&lr_edited), &w, Force { develop: true, ..Default::default() }).xml.unwrap();
+    assert!(forced.contains("crs:Exposure2012=\"+0.50\""));
+    // What siftshot wrote and Lightroom left alone can be refreshed…
+    let w2 = Want { edit: Edit { exposure: 1.0, ..edit() }, ..Default::default() };
+    let again = run(Some(&forced), &w2, Force::default()).xml.unwrap();
+    assert!(again.contains("crs:Exposure2012=\"+1.00\""));
+    // …but not once Lightroom changed it.
+    let touched = again.replace("crs:Exposure2012=\"+1.00\"", "crs:Exposure2012=\"+1.20\"");
+    assert!(run(Some(&touched), &w, Force::default()).xml.is_none());
+}
+
+#[test]
+fn white_balance_is_relative_to_lightrooms_as_shot() {
+    let w = Want { edit: Edit { temp: 20.0, tint: 10.0, ..Default::default() }, ..Default::default() };
+    let out = run(Some(LR), &w, Force::default()).xml.unwrap();
+    assert!(out.contains("crs:WhiteBalance=\"Custom\"") && out.contains("crs:Tint=\"+30\""));
+    let k: f64 = out.split("crs:Temperature=\"").nth(1).unwrap().split('"').next().unwrap().parse().unwrap();
+    assert!(k > 5600.0 && k < 6600.0, "warmer than as shot: {k}");
+    let back = run(Some(&out), &Want::default(), Force::default()).xml.unwrap();
+    assert!(
+        back.contains("crs:WhiteBalance=\"As Shot\"") && back.contains("crs:Temperature=\"5250\"") && back.contains("crs:Tint=\"+20\"")
+    );
+    // A new sidecar has no as-shot temperature to work from: not carried, and said so.
+    let m = run(None, &w, Force::default());
+    assert!(m.kept.iter().any(|k| k.starts_with("white balance")) && !m.xml.unwrap().contains("WhiteBalance"));
+}
+
+#[test]
+fn crops_match_lightrooms_own_numbers() {
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 3e-5, "{a} vs {b}");
+    // Straighten-only crops Lightroom made on 3:2 photos (CropAngle -4.309 and -0.875691).
+    let c = lr_crop(&Edit { angle: 4.309, ..Default::default() }, 1.5, 1).unwrap();
+    close(c.left, 0.028207);
+    close(c.top, 0.101546);
+    close(c.right, 0.971793);
+    close(c.bottom, 0.898454);
+    close(c.angle, -4.309);
+    let c = lr_crop(&Edit { angle: 0.875691, ..Default::default() }, 1.5, 1).unwrap();
+    close(c.left, 0.006226);
+    close(c.top, 0.022413);
+    // A plain crop, upright and on a portrait (orientation 6) photo, in sensor orientation.
+    let e = Edit { crop: Some([0.1, 0.2, 0.5, 0.6]), ..Default::default() };
+    let c = lr_crop(&e, 1.5, 1).unwrap();
+    close(c.left, 0.1);
+    close(c.top, 0.2);
+    close(c.right, 0.6);
+    close(c.bottom, 0.8);
+    let c = lr_crop(&e, 2.0 / 3.0, 6).unwrap();
+    close(c.left, 0.2);
+    close(c.top, 0.4);
+    close(c.right, 0.8);
+    close(c.bottom, 0.9);
+    let out = run(Some(LR), &Want { edit: e, frame: Some((1.5, 1)), ..Default::default() }, Force::default()).xml.unwrap();
+    assert!(out.contains("crs:HasCrop=\"True\"") && out.contains("crs:CropRight=\"0.6\""));
+}
+
+#[test]
+fn ai_keywords_live_under_siftshot_and_come_out_again() {
+    let w = Want { tags: Tags::Set(vec!["dance".into(), "beach".into()]), ..Default::default() };
+    let out = run(Some(LR), &w, Force::default()).xml.unwrap();
+    let d = Doc::parse(&out).unwrap();
+    assert_eq!(bag(&d, NS_LR, "hierarchicalSubject"), ["Places|Sydney", "siftshot|dance", "siftshot|beach"]);
+    assert_eq!(bag(&d, NS_DC, "subject"), ["Sydney", "beach", "dance"], "the user's own 'beach' isn't doubled");
+    let off = run(Some(&out), &Want::default(), Force::default()).xml.unwrap();
+    let d = Doc::parse(&off).unwrap();
+    assert_eq!(bag(&d, NS_LR, "hierarchicalSubject"), ["Places|Sydney"]);
+    assert_eq!(bag(&d, NS_DC, "subject"), ["Sydney", "beach"]);
+}
+
+#[test]
+fn new_sidecars_only_when_there_is_something_to_say() {
+    assert!(run(None, &Want::default(), Force::default()).xml.is_none());
+    let x = run(None, &want_flag("pick"), Force::default()).xml.unwrap();
+    assert!(x.contains("photoshop:SidecarForExtension=\"ARW\"") && x.contains("xmpDM:pick=\"1\""));
+    assert!(merge(Some(LR), "DNG", &want_flag("pick"), Force::default(), NOW).is_err(), "belongs to the ARW");
+}
+
+#[test]
+fn sidecar_names_follow_lightroom() {
+    let n = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let d = Path::new("/lib/day");
+    assert_eq!(target_in(&d.join("DSC1.ARW"), &n(&["DSC1.ARW", "DSC1.JPG"])), Target::Sidecar(d.join("DSC1.xmp"), "ARW".into()));
+    assert_eq!(
+        target_in(&d.join("DSC1.ARW"), &n(&["DSC1.ARW", "DSC1.XMP", "DSC1.ARW.xmp"])),
+        Target::Sidecar(d.join("DSC1.XMP"), "ARW".into())
+    );
+    assert_eq!(target_in(&d.join("DSC1.dng"), &n(&["DSC1.dng"])), Target::Sidecar(d.join("DSC1.xmp"), "dng".into()));
+    assert!(matches!(target_in(&d.join("DSC1.dng"), &n(&["DSC1.dng", "DSC1.ARW"])), Target::Skip(_)));
+    assert!(matches!(target_in(&d.join("DSC1.JPG"), &n(&["DSC1.JPG", "DSC1.ARW"])), Target::Skip(_)));
+    assert!(matches!(target_in(&d.join("IMG1.HEIC"), &n(&["IMG1.HEIC"])), Target::Skip(_)));
+}
+
+#[test]
+fn writes_are_atomic_and_refuse_a_file_changed_underneath() {
+    let t = tempfile::tempdir().unwrap();
+    let photo = t.path().join("DSC1.ARW");
+    let side = t.path().join("DSC1.xmp");
+    std::fs::write(&side, LR).unwrap();
+    let p = plan(&photo, &side, "ARW", &want_flag("pick"), Force::default()).unwrap();
+    std::fs::write(&side, LR.replace("Red", "Blue")).unwrap();
+    assert!(apply(&p).is_err());
+    assert!(std::fs::read_to_string(&side).unwrap().contains("Blue"), "left as Lightroom wrote it");
+    let p = plan(&photo, &side, "ARW", &want_flag("pick"), Force::default()).unwrap();
+    apply(&p).unwrap();
+    assert!(std::fs::read_to_string(&side).unwrap().contains("xmpDM:pick=\"1\""));
+    let names: Vec<_> = std::fs::read_dir(t.path()).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(names.len(), 1, "no temp files left: {names:?}");
+}
+
+/// Exiftool (if installed) reads what siftshot writes.
+#[test]
+fn exiftool_reads_our_sidecars() {
+    let Ok(o) = std::process::Command::new("exiftool").arg("-ver").output() else { return };
+    if !o.status.success() {
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let side = t.path().join("DSC1.xmp");
+    let w = Want { flag: Some("reject".into()), edit: edit(), tags: Tags::Set(vec!["dance".into()]), ..Default::default() };
+    std::fs::write(&side, run(Some(LR), &w, Force::default()).xml.unwrap()).unwrap();
+    let o = std::process::Command::new("exiftool")
+        .args(["-s", "-n", "-XMP-xmpDM:Pick", "-XMP-crs:Exposure2012", "-XMP-lr:HierarchicalSubject", "-XMP-exif:GPSLatitude"])
+        .arg(&side)
+        .output()
+        .unwrap();
+    let s = String::from_utf8_lossy(&o.stdout);
+    assert!(s.contains("Exposure2012                    : 0.5") || s.contains("Exposure2012                    : +0.5"), "{s}");
+    assert!(s.contains("siftshot|dance") && s.contains("GPSLatitude"), "{s}");
+}
+
+/// Round-trip real Lightroom sidecars (never committed):
+///   SIFTSHOT_TEST_XMP_DIR=/path/to/copies cargo test xmp::tests::real -- --ignored
+#[test]
+#[ignore]
+fn real_sidecars_round_trip() {
+    let dir = std::env::var("SIFTSHOT_TEST_XMP_DIR").expect("SIFTSHOT_TEST_XMP_DIR");
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let s = std::fs::read_to_string(e.path()).unwrap();
+        assert_eq!(Doc::parse(&s).unwrap().write(), s, "{}", e.path().display());
+        let m = run(Some(&s), &want_flag("pick"), Force::default());
+        let out = m.xml.unwrap();
+        assert!(out.contains("xmpDM:pick=\"1\"") && out.len() > s.len());
+    }
+}

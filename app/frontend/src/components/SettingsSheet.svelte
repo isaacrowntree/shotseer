@@ -43,6 +43,8 @@
         <label class="check"><input type="checkbox" id="set-confirm" bind:checked={work.confirm} />Ask before importing</label>
         <label class="check"><input type="checkbox" id="set-verify" bind:checked={work.verify} />Verify every copy (re-read and compare checksums)</label>
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>
+        <label class="check"><input type="checkbox" id="set-xmp" bind:checked={work.xmp.sidecars} />Write flags and edits to Lightroom sidecars (.xmp)</label>
+        <label class="check"><input type="checkbox" id="set-xmp-tags" bind:checked={work.xmp.ai_tags} disabled={!work.xmp.sidecars} />Include AI tags as Lightroom keywords (under "siftshot")</label>
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
         <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.comp.show()}>Updates & components…</button>
           <span class="hint">Siftshot, ffmpeg and the AI runtime, kept at their latest versions.</span></div>

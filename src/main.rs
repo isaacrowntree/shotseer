@@ -147,6 +147,16 @@ pub(crate) enum Cmd {
     },
     /// Show what siftshot reads from files: kind, shot time and where it came from.
     Info { files: Vec<PathBuf> },
+    /// Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one).
+    Xmp {
+        dir: PathBuf,
+        /// Also write AI tags as keywords under "siftshot" (default: the saved setting).
+        #[arg(long)]
+        ai_tags: bool,
+        /// List exactly which sidecars would be created or changed; write nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
 }
 
 /// Per-run overrides. Destination and on/off choices are remembered for next time.
@@ -248,6 +258,7 @@ fn main() {
             Ok(())
         }
         Some(Cmd::Info { files }) => cli::info::info(files),
+        Some(Cmd::Xmp { dir, ai_tags, dry_run }) => cli::xmp::run(&dir, ai_tags, dry_run),
         Some(Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes }) => {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }

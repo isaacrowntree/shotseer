@@ -377,5 +377,6 @@ pub fn set_flag(file: &Path, flag: Option<&str>) -> Result<()> {
     let tmp = p.with_extension("tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(&flags)?)?;
     std::fs::rename(tmp, p)?;
+    crate::xmp::after_change(file, crate::xmp::Force { flag: true, ..Default::default() });
     Ok(())
 }
