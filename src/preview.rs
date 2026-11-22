@@ -197,10 +197,18 @@ pub fn decode(path: &Path, max: u32) -> Option<RgbImage> {
 /// A decoder that panics on a damaged file (ours or a dependency's) gives `None`, so indexing,
 /// culling, develop and the CLI carry on with the next file instead of going down with this one.
 pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_unguarded(path, max, source))).unwrap_or(None)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_unguarded(path, max, source, true))).unwrap_or(None)
 }
 
-fn decode_unguarded(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
+/// A photo at the first JPEG DCT scale (1/8, 1/4, 1/2, 1) whose long edge is at least `min` px,
+/// not resized further (a 7008 px Sony preview asked for 1024 comes back at 1752): what
+/// [`decode_from`] decodes on the way, for analyses that can use the extra pixels.
+pub fn decode_at_least(path: &Path, min: u32) -> Option<RgbImage> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_unguarded(path, min, u32::MAX, false))).unwrap_or(None)
+}
+
+fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Option<RgbImage> {
+    let fit = |img: RgbImage, max: u32| if fit_to_max { fit(img, max) } else { img };
     let kind = classify(path)?;
     let (img, orientation) = match kind {
         Kind::Xmp => return None,

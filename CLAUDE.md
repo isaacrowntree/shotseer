@@ -17,7 +17,9 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 | `api` | the app's other wire types; with `browse`, `config` etc. they generate `app/frontend/src/lib/bindings/*.ts` (ts-rs, on `cargo test`): change Rust, never the bindings |
 | `preview`, `dng`, `ljpeg`, `develop`, `video` | thumbnails, DNG raw develop, edits, video frames via ffmpeg |
 | `ml/` (`embed`, `tags`, `taste`, `store`, `index`), `mlx_siglip` | SigLIP 2: ONNX Runtime (Windows/Linux), MLX (macOS) |
-| `components` | download ffmpeg / AI runtime / AI model at their latest versions |
+| `cull` | stacks, blur, misfires, closed eyes / soft faces, suggested picks; per-file cache (`cull-v4.json`) |
+| `faces` | faces for culling (ADR 0006): YuNet + MediaPipe Face Mesh/blendshapes on ONNX Runtime; main subjects, eye closure, face sharpness |
+| `components` | download ffmpeg / AI runtime / AI model / face models at their latest versions |
 | `sync` | main library ⇄ travel machine over HTTP + Bonjour |
 | `testkit` | synthetic cards (structural files, or real pictures and clips) for tests and the UI fixture |
 
@@ -75,6 +77,7 @@ MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent M
 | ffmpeg | BtbN LGPL build, newest `nX.Y` (skipped if PATH has one as new) | osxexperts.net arm64 (VideoToolbox) |
 | AI runtime | PyPI: `onnxruntime-gpu` + its `nvidia-*` deps if an NVIDIA driver is present, else `onnxruntime-directml` | none: MLX is compiled in |
 | AI model | `onnx-community/siglip2-base-patch16-512-ONNX` fp16 (versioned by file checksum) | vision tensors of `google/siglip2-base-patch16-512` `model.safetensors`, one HTTP range (374 MB) |
+| Face models | `opencv/face_detection_yunet` newest float YuNet (MIT) + `fernandotonon/QtMeshEditor-models` `mocap/face/face_landmarks.onnx`, `face_blendshapes.onnx` (MediaPipe, Apache-2.0); ~6 MB, needs the AI runtime | not offered: face checks off until the Vision engine exists |
 
 Every download is checked against its published SHA-256 (PyPI digests, GitHub asset digests, Hugging Face LFS oids, the osxexperts page; on macOS ffmpeg and ffprobe are two zips). Installs build in `<id>.new` under a per-component OS lock and swap in; a runtime in use (Windows keeps loaded DLLs) stays staged and is swapped in at the next start (`components::recover_all`). The PyPI resolver honours every specifier and environment marker (small PEP 440/508 evaluator, with tests). Tag vectors are built into the binary (`models/tags.*`; `SIFTSHOT_TAGS=<dir>` overrides).
 

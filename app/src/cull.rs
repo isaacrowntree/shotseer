@@ -4,6 +4,55 @@ use crate::prelude::*;
 
 // ---------- culling ----------
 
+/// The face engine, loaded once it's there (None while the face models aren't installed: no
+/// face checks; tried again next time, so installing the component turns them on).
+fn face_engine() -> Option<&'static siftshot::faces::Engine> {
+    static E: std::sync::OnceLock<siftshot::faces::Engine> = std::sync::OnceLock::new();
+    if let Some(e) = E.get() {
+        return Some(e);
+    }
+    let e = siftshot::faces::Engine::load()?;
+    Some(E.get_or_init(|| e))
+}
+
+/// Folders whose faces are being measured now (one pass per folder at a time).
+static FACE_PASSES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Measure faces for `todo` in the background, then tell the day view to cull `day` again.
+fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>) {
+    {
+        let mut running = FACE_PASSES.lock().unwrap_or_else(|p| p.into_inner());
+        if running.contains(&day) {
+            return;
+        }
+        running.push(day.clone());
+    }
+    std::thread::spawn(move || {
+        use rayon::prelude::*;
+        if let Some(engine) = face_engine() {
+            let fresh: Vec<(PathBuf, Option<siftshot::cull::Signals>)> =
+                todo.par_iter().map(|p| (p.clone(), siftshot::cull::measure_with(p, Some(engine)))).collect();
+            let state = app.state::<AppState>();
+            let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
+            let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
+            let mut stored = 0;
+            for (p, s) in fresh {
+                if let Some(s) = s {
+                    cache.put(&p, s);
+                    stored += 1;
+                }
+            }
+            cache.save();
+            drop(guard);
+            FACE_PASSES.lock().unwrap_or_else(|p| p.into_inner()).retain(|d| *d != day);
+            // Only when something new is known (an unreadable file must not loop the view).
+            if stored > 0 {
+                let _ = app.emit("cull-faces", day);
+            }
+        }
+    });
+}
+
 #[tauri::command]
 pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -15,13 +64,19 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
             .collect();
         let paths: Vec<PathBuf> = shots.iter().map(|(_, p)| p.clone()).collect();
         let state = app.state::<AppState>();
-        let signals = {
+        let (signals, faces_todo) = {
             let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
             let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
             let s = siftshot::cull::measure_all(&paths, cache);
             cache.save();
-            s
+            let todo = face_engine().map(|e| cache.faces_todo(&paths, e)).unwrap_or_default();
+            (s, todo)
         };
+        // Faces take longer than the classical measures: they fill in afterwards, and the day
+        // view asks again when "cull-faces" names its folder.
+        if !faces_todo.is_empty() {
+            measure_faces_later(app.clone(), path.clone(), faces_todo);
+        }
         let mut report = siftshot::cull::analyse(&signals, &siftshot::cull::Options::default());
         let root = siftshot::library::root_of(Path::new(&path).join("x").as_path());
         // With a taste model, star only the day's strongest moments (about the share you usually keep).
@@ -66,6 +121,8 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
                     best: st.map(|k| report.stacks[k].best == i).unwrap_or(true),
                     blurry: v.blurry,
                     misfire: v.misfire,
+                    eyes_closed: v.eyes_closed,
+                    soft_face: v.soft_face,
                     pick: v.pick,
                     reasons: v.reasons,
                     exported: flags

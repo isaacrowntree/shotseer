@@ -1,10 +1,13 @@
 //! Culling: group similar shots into stacks, flag blurry frames and misfires,
-//! and pick the best of each stack. Classical image measures for now, built so
-//! learned models (embeddings, faces, aesthetics) can add signals later.
+//! and pick the best of each stack. Classical image measures, plus faces when a
+//! face engine is installed ([`crate::faces`]): closed eyes and soft faces on the
+//! main subjects are flagged, and a burst's pick prefers sharp faces with open eyes.
 //!
-//! Everything works from the camera's embedded preview at ~1024 px, so a day
-//! of 40 MB RAWs is analysed in seconds, and results are cached per file.
+//! Everything works from the camera's embedded preview at ~1024 px (faces at its
+//! 1/4-scale decode, and small faces at 1/2), so a day of 40 MB RAWs is analysed in
+//! seconds, and results are cached per file.
 
+use crate::faces::{Engine, Face, FaceSet, main_faces};
 use crate::media::{Item, Kind, read_meta};
 use image::{GrayImage, imageops};
 use rayon::prelude::*;
@@ -28,6 +31,10 @@ pub struct Signals {
     /// Shot time with milliseconds.
     pub taken_ms: i64,
     pub exposure_bias: Option<f64>,
+    /// Width / height of the upright picture.
+    pub aspect: f32,
+    /// Faces, once a face engine has looked (None: not measured, e.g. no face models installed).
+    pub faces: Option<FaceSet>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +59,10 @@ pub struct Stack {
 pub struct Verdict {
     pub blurry: bool,
     pub misfire: bool,
+    /// A main subject is blinking.
+    pub eyes_closed: bool,
+    /// A main subject's face is soft although the frame is sharp elsewhere (focus missed, motion).
+    pub soft_face: bool,
     /// Suggested pick (a stack's best, or a good single shot).
     pub pick: bool,
     /// 0..1 relative quality within its stack/day, for sorting.
@@ -66,6 +77,7 @@ pub struct Report {
     pub verdicts: Vec<Verdict>,
 }
 
+#[derive(Debug, Clone)]
 pub struct Options {
     /// Max gap between consecutive frames in one stack.
     pub max_gap_ms: i64,
@@ -75,18 +87,45 @@ pub struct Options {
     pub blur_vs_stack: f32,
     /// …or below this share of the day's median sharpness.
     pub blur_vs_day: f32,
+    /// A main face's eyes count as closed at this closure (0..1) or more.
+    pub eyes_closed: f32,
+    /// A main face is soft below this share of the same subject's sharpest face in its stack…
+    pub face_vs_stack: f32,
+    /// …or below this share of the frame's own sharpness (both at the same scale).
+    pub face_vs_frame: f32,
+    /// In a stack, how much open eyes and a sharp main face weigh against overall sharpness.
+    pub w_eyes: f32,
+    pub w_face: f32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { max_gap_ms: 2500, max_hash_distance: 18, blur_vs_stack: 0.40, blur_vs_day: 0.0 }
+        Options {
+            max_gap_ms: 2500,
+            max_hash_distance: 18,
+            blur_vs_stack: 0.40,
+            blur_vs_day: 0.0,
+            eyes_closed: 0.5,
+            face_vs_stack: 0.33,
+            face_vs_frame: 0.0,
+            w_eyes: 0.3,
+            w_face: 0.3,
+        }
     }
 }
 
-/// Measure one photo from its preview.
+/// Measure one photo from its preview (no faces).
 pub fn measure(path: &Path) -> Option<Signals> {
+    measure_with(path, None)
+}
+
+/// Measure one photo, and its faces when there's a face engine.
+pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
     // Sharpness is judged on the full-size preview: a camera's small preview hides soft focus.
-    let img = crate::preview::decode_from(path, 1024, u32::MAX)?;
+    // Its 1/4-scale decode (1752 px for a Sony) is what faces are looked for in.
+    let big = crate::preview::decode_at_least(path, 1024)?;
+    let faces = engine.map(|e| e.analyse(path, &big));
+    let img = crate::preview::fit(big, 1024);
     let gray: GrayImage = imageops::grayscale(&img);
     let (w, h) = gray.dimensions();
     if w < 32 || h < 32 {
@@ -152,6 +191,8 @@ pub fn measure(path: &Path) -> Option<Signals> {
         dhash,
         taken_ms,
         exposure_bias: meta.and_then(|m| m.exposure_bias),
+        aspect: w as f32 / h as f32,
+        faces,
     })
 }
 
@@ -165,10 +206,19 @@ pub fn primary(files: &[&Item]) -> Option<PathBuf> {
 }
 
 /// Measure many photos in parallel, using `cache` (path → signals) where file size/mtime match.
+/// Faces are whatever the cache already holds (see [`measure_all_with`]).
 pub fn measure_all(paths: &[PathBuf], cache: &mut Cache) -> Vec<Option<Signals>> {
+    measure_all_with(paths, cache, None)
+}
+
+/// Like [`measure_all`]; with an engine, photos whose cached entry lacks this engine's faces
+/// (none yet, another engine's, an older version's) are measured again, faces included.
+pub fn measure_all_with(paths: &[PathBuf], cache: &mut Cache, engine: Option<&Engine>) -> Vec<Option<Signals>> {
     let keys: Vec<String> = paths.iter().map(|p| cache_key(p)).collect();
-    let todo: Vec<(usize, &PathBuf)> = paths.iter().enumerate().filter(|(i, _)| !cache.entries.contains_key(&keys[*i])).collect();
-    let fresh: Vec<(usize, Option<Signals>)> = todo.par_iter().map(|(i, p)| (*i, measure(p))).collect();
+    let id = engine.map(|e| e.id());
+    let stale = |s: &Signals| id.as_ref().is_some_and(|id| s.faces.as_ref().is_none_or(|f| &f.engine != id));
+    let todo: Vec<(usize, &PathBuf)> = paths.iter().enumerate().filter(|(i, _)| cache.entries.get(&keys[*i]).is_none_or(stale)).collect();
+    let fresh: Vec<(usize, Option<Signals>)> = todo.par_iter().map(|(i, p)| (*i, measure_with(p, engine))).collect();
     for (i, s) in fresh {
         if let Some(s) = s {
             cache.entries.insert(keys[i].clone(), s);
@@ -178,14 +228,46 @@ pub fn measure_all(paths: &[PathBuf], cache: &mut Cache) -> Vec<Option<Signals>>
     keys.iter().map(|k| cache.entries.get(k).cloned()).collect()
 }
 
+/// Two frames' faces are the same subject when they sit in about the same place at about the
+/// same size (frames of a burst barely move).
+fn same_subject(a: &Face, b: &Face) -> bool {
+    let (ax, ay) = (a.x + a.w / 2.0, a.y + a.h / 2.0);
+    let (bx, by) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
+    let r = a.h / b.h.max(1e-6);
+    ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt() < a.h * 0.75 && (0.7..1.43).contains(&r)
+}
+
 fn hamming(a: u64, b: u64) -> u32 {
     (a ^ b).count_ones()
+}
+
+/// What a photo's main subjects look like, for flags and ranking.
+#[derive(Debug, Clone, Default)]
+pub struct Subjects {
+    /// The main faces (see [`main_faces`]).
+    pub faces: Vec<Face>,
+    /// Main faces whose eyes could be judged, and how many of them are closed.
+    pub judged: usize,
+    pub closed: usize,
+    /// The largest main face's sharpness, if it could be measured.
+    pub sharpness: Option<f32>,
+}
+
+/// The main subjects of a photo whose faces were measured (None: not measured).
+pub fn subjects(s: &Signals, o: &Options) -> Option<Subjects> {
+    let set = s.faces.as_ref()?;
+    let main: Vec<Face> = main_faces(&set.faces, s.aspect).into_iter().map(|k| set.faces[k].clone()).collect();
+    let judged: Vec<&Face> = main.iter().filter(|f| f.closed.is_some()).collect();
+    let closed = judged.iter().filter(|f| f.closed.unwrap_or(0.0) >= o.eyes_closed).count();
+    let sharpness = main.iter().max_by(|a, b| a.h.total_cmp(&b.h)).and_then(|f| f.sharpness);
+    Some(Subjects { judged: judged.len(), closed, sharpness, faces: main })
 }
 
 /// Group, flag and rank. `signals` is in shot (time) order.
 pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
     let n = signals.len();
     let mut verdicts = vec![Verdict::default(); n];
+    let subj: Vec<Option<Subjects>> = signals.iter().map(|s| s.as_ref().and_then(|s| subjects(s, o))).collect();
 
     // Misfires: blank, black or white frames.
     for (i, s) in signals.iter().enumerate() {
@@ -236,28 +318,72 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
     for g in &groups {
         let best_q = g.iter().filter(|&&i| !verdicts[i].misfire).map(|&i| quality(signals[i].as_ref().unwrap())).fold(0f32, f32::max);
         let max_sharp = g.iter().map(|&i| signals[i].as_ref().unwrap().sharpness).fold(0f32, f32::max);
+        // The sharpest the same subject's face gets in this stack (matched by place and size).
+        let same_face_best = |i: usize| -> f32 {
+            let Some(f) = subj[i].as_ref().and_then(|m| m.faces.iter().max_by(|a, b| a.h.total_cmp(&b.h))) else { return 0.0 };
+            g.iter()
+                .filter_map(|&j| subj[j].as_ref())
+                .flat_map(|m| m.faces.iter())
+                .filter(|o| same_subject(f, o))
+                .filter_map(|o| o.sharpness)
+                .fold(0f32, f32::max)
+        };
+        let max_face = g.iter().filter_map(|&i| subj[i].as_ref()?.sharpness).fold(0f32, f32::max);
         for &i in g {
             let s = signals[i].as_ref().unwrap();
             let v = &mut verdicts[i];
             v.score = if best_q > 0.0 { (quality(s) / best_q).min(1.0) } else { 0.0 };
-            if !v.misfire {
-                if g.len() > 1 && s.sharpness < max_sharp * o.blur_vs_stack {
-                    v.blurry = true;
-                    v.reasons.push("softer than the rest of its stack".into());
-                } else if day_median > 0.0 && s.sharpness < day_median * o.blur_vs_day {
-                    v.blurry = true;
-                    v.reasons.push("much softer than the day's other shots".into());
+            if v.misfire {
+                continue;
+            }
+            if g.len() > 1 && s.sharpness < max_sharp * o.blur_vs_stack {
+                v.blurry = true;
+                v.reasons.push("softer than the rest of its stack".into());
+            } else if day_median > 0.0 && s.sharpness < day_median * o.blur_vs_day {
+                v.blurry = true;
+                v.reasons.push("much softer than the day's other shots".into());
+            }
+            let Some(m) = &subj[i] else { continue };
+            if m.closed > 0 {
+                v.eyes_closed = true;
+                v.reasons.push(if m.faces.len() == 1 {
+                    "eyes closed".into()
+                } else {
+                    format!("eyes closed ({} of {} faces)", m.closed, m.faces.len())
+                });
+            }
+            // A soft face only matters when the frame itself isn't already flagged soft.
+            if !v.blurry
+                && let Some(fs) = m.sharpness
+            {
+                let best = same_face_best(i);
+                if g.len() > 1 && best > 0.0 && fs < best * o.face_vs_stack {
+                    v.soft_face = true;
+                    v.reasons.push("face softer than in the rest of its stack".into());
+                } else if fs < s.sharpness * o.face_vs_frame {
+                    v.soft_face = true;
+                    v.reasons.push("face soft, focus is elsewhere".into());
                 }
             }
         }
         // Best frame: sharpest relative to the burst, with a small preference for later frames.
         // Measured on 596 bursts where you exported some frames but not others: this matches your
         // pick 45.5% of the time (sharpness alone 41.9%, random 36.8%) and never chooses a soft frame.
+        // With faces, frames whose main subjects blink or whose main face is softer lose ground.
         let n = g.len().max(2) as f32 - 1.0;
         let rank = |k: usize, i: usize| {
             let s = signals[i].as_ref().unwrap();
             let rel = if best_q > 0.0 { quality(s) / best_q } else { 0.0 };
-            rel + 0.15 * (k as f32 / n)
+            let mut r = rel + 0.15 * (k as f32 / n);
+            if let Some(m) = &subj[i] {
+                if m.judged > 0 {
+                    r -= o.w_eyes * m.closed as f32 / m.judged as f32;
+                }
+                if let Some(fs) = m.sharpness.filter(|_| max_face > 0.0) {
+                    r -= o.w_face * (1.0 - (fs / max_face).sqrt());
+                }
+            }
+            r
         };
         let best = g
             .iter()
@@ -266,6 +392,7 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
             .max_by(|(ka, a), (kb, b)| rank(*ka, **a).total_cmp(&rank(*kb, **b)))
             .map(|(_, i)| *i)
             .unwrap_or(g[0]);
+        let good = |v: &Verdict| !v.misfire && !v.blurry && !v.eyes_closed && !v.soft_face;
         if g.len() > 1 {
             let biases: std::collections::HashSet<i64> =
                 g.iter().filter_map(|&i| signals[i].as_ref().unwrap().exposure_bias).map(|b| (b * 10.0).round() as i64).collect();
@@ -275,10 +402,9 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
                 verdicts[i].stack = Some(id);
             }
             stacks.push(Stack { kind, members: g.clone(), best });
-            verdicts[best].pick = !verdicts[best].misfire && !verdicts[best].blurry;
+            verdicts[best].pick = good(&verdicts[best]);
         } else {
-            let v = &mut verdicts[best];
-            v.pick = !v.misfire && !v.blurry;
+            verdicts[best].pick = good(&verdicts[best]);
         }
     }
     Report { stacks, verdicts }
@@ -291,6 +417,8 @@ pub struct Cache {
     entries: std::collections::HashMap<String, Signals>,
     #[serde(skip)]
     dirty: bool,
+    #[serde(skip)]
+    file: Option<PathBuf>,
 }
 
 fn cache_key(p: &Path) -> String {
@@ -298,21 +426,41 @@ fn cache_key(p: &Path) -> String {
     let size = md.as_ref().map(|m| m.len()).unwrap_or(0);
     let mt =
         md.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-    format!("v1|{}|{size}|{mt}", p.display())
+    format!("{}|{size}|{mt}", p.display())
 }
 
 impl Cache {
     pub fn path() -> PathBuf {
-        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("cull-v3.json") // v3: DNGs developed from raw
+        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("cull-v4.json") // v4: faces, aspect
     }
     pub fn load() -> Cache {
-        std::fs::read(Self::path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        Self::load_from(&Self::path())
+    }
+    /// Paths whose faces `engine` still has to measure (for a background pass outside the cache lock).
+    pub fn faces_todo(&self, paths: &[PathBuf], engine: &Engine) -> Vec<PathBuf> {
+        let id = engine.id();
+        paths
+            .iter()
+            .filter(|p| self.entries.get(&cache_key(p)).is_none_or(|s| s.faces.as_ref().is_none_or(|f| f.engine != id)))
+            .cloned()
+            .collect()
+    }
+    /// Store a photo's measurements (from [`measure_with`]).
+    pub fn put(&mut self, path: &Path, s: Signals) {
+        self.entries.insert(cache_key(path), s);
+        self.dirty = true;
+    }
+    /// A cache kept in another file (benchmarks and evaluations keep theirs apart).
+    pub fn load_from(p: &Path) -> Cache {
+        let mut c: Cache = std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        c.file = Some(p.to_path_buf());
+        c
     }
     pub fn save(&mut self) {
         if !self.dirty {
             return;
         }
-        let p = Self::path();
+        let p = self.file.clone().unwrap_or_else(Self::path);
         let _ = std::fs::create_dir_all(p.parent().unwrap());
         if let Ok(b) = serde_json::to_vec(self) {
             let tmp = p.with_extension("tmp");
@@ -321,5 +469,66 @@ impl Cache {
             }
         }
         self.dirty = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shot(t: i64, sharpness: f32, faces: Option<Vec<Face>>) -> Option<Signals> {
+        Some(Signals {
+            sharpness,
+            brightness: 0.4,
+            clipped_dark: 0.0,
+            clipped_bright: 0.0,
+            detail: 0.2,
+            dhash: 0,
+            taken_ms: t,
+            exposure_bias: None,
+            aspect: 1.5,
+            faces: faces.map(|faces| FaceSet { engine: "test".into(), faces }),
+        })
+    }
+
+    fn face(h: f32, closed: Option<f32>, sharpness: Option<f32>) -> Face {
+        Face { x: 0.4, y: 0.3, w: h * 0.66, h, score: 0.9, turn: 0.5, closed, ear: None, sharpness, eye_px: 60.0 }
+    }
+
+    #[test]
+    fn burst_pick_prefers_open_eyes() {
+        // Three frames of one moment; the sharpest (and latest) blinks.
+        let s = vec![
+            shot(0, 100.0, Some(vec![face(0.2, Some(0.1), Some(200.0))])),
+            shot(300, 105.0, Some(vec![face(0.2, Some(0.05), Some(210.0))])),
+            shot(600, 110.0, Some(vec![face(0.2, Some(0.9), Some(205.0))])),
+        ];
+        let r = analyse(&s, &Options::default());
+        assert_eq!(r.stacks.len(), 1);
+        assert_eq!(r.stacks[0].best, 1);
+        assert!(r.verdicts[2].eyes_closed && !r.verdicts[2].pick);
+        assert!(r.verdicts[1].pick);
+    }
+
+    #[test]
+    fn no_faces_or_background_faces_are_not_punished() {
+        // A tiny background face with closed eyes, and a photo without faces.
+        let s = vec![shot(0, 100.0, Some(vec![face(0.01, Some(0.9), Some(5.0))])), shot(10_000, 100.0, Some(vec![]))];
+        let r = analyse(&s, &Options::default());
+        assert!(r.verdicts.iter().all(|v| !v.eyes_closed && !v.soft_face && v.pick));
+        // A big face with closed eyes, and a small (crowd) one with closed eyes beside it: only the main one counts.
+        let s = vec![shot(0, 100.0, Some(vec![face(0.3, Some(0.05), Some(200.0)), face(0.05, Some(0.9), None)]))];
+        assert!(!analyse(&s, &Options::default()).verdicts[0].eyes_closed);
+    }
+
+    #[test]
+    fn soft_face_in_a_sharp_burst() {
+        let s = vec![
+            shot(0, 100.0, Some(vec![face(0.2, Some(0.1), Some(300.0))])),
+            shot(300, 100.0, Some(vec![face(0.2, Some(0.1), Some(60.0))])),
+        ];
+        let r = analyse(&s, &Options::default());
+        assert!(r.verdicts[1].soft_face && !r.verdicts[1].blurry);
+        assert_eq!(r.stacks[0].best, 0);
     }
 }
