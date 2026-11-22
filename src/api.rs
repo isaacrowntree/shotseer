@@ -82,6 +82,10 @@ pub struct CullDto {
     pub best: bool,
     pub blurry: bool,
     pub misfire: bool,
+    /// A main subject is blinking.
+    pub eyes_closed: bool,
+    /// A main subject's face is soft although the frame is sharp.
+    pub soft_face: bool,
     pub pick: bool,
     pub reasons: Vec<String>,
     /// Your own flag: "pick" | "reject" (overrides the suggestion).

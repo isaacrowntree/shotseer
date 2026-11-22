@@ -5517,6 +5517,7 @@ dependencies = [
  "jxl-oxide",
  "mdns-sd",
  "percent-encoding",
+ "rayon",
  "serde",
  "serde_json",
  "siftshot",

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { api } from "../lib/api";
+  import { api, listen } from "../lib/api";
   import { dayName, fmtN, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
@@ -31,7 +31,20 @@
     }
   });
 
-  const isRejected = (c?: Cull) => c?.flag === "reject" || (!c?.flag && (c?.blurry || c?.misfire));
+  const isRejected = (c?: Cull) => c?.flag === "reject" || (!c?.flag && (c?.blurry || c?.misfire || c?.eyes_closed || c?.soft_face));
+  // Faces are measured after the first pass: cull again once they're in for this day
+  // (keeping flags set meanwhile).
+  $effect(() => {
+    const path = day.path;
+    if (stream !== "photos" || day.outside) return;
+    const off = listen<string>("cull-faces", (p) => {
+      if (p !== path || day.path !== path) return;
+      api.cullDay(path).then((c) => {
+        if (day.path === path) cull = Object.fromEntries(c.map((x) => [x.id, { ...x, flag: cull[x.id]?.flag ?? x.flag }]));
+      }).catch(() => {});
+    });
+    return () => { off.then((f) => f()); };
+  });
   const isPick = (c?: Cull) => c?.flag === "pick" || (!c?.flag && c?.pick);
   // Bursts collapse to their best frame unless expanded; filters apply on top.
   const visible = $derived.by(() => {

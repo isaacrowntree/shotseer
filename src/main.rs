@@ -82,12 +82,15 @@ pub(crate) enum Cmd {
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Find stacks (bursts, brackets), blurry frames and misfires in a folder; suggest picks.
+    /// Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks.
     Cull {
         dir: PathBuf,
         /// Print the full report as JSON.
         #[arg(long)]
         json: bool,
+        /// Skip the face checks (closed eyes, soft faces).
+        #[arg(long)]
+        no_faces: bool,
     },
     /// Trace exports back to their originals (your picks) and report per shoot / per day.
     Picks {
@@ -251,7 +254,7 @@ fn main() {
         Some(Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes }) => {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
-        Some(Cmd::Cull { dir, json }) => cli::cull::run_cull(&dir, json),
+        Some(Cmd::Cull { dir, json, no_faces }) => cli::cull::run_cull(&dir, json, !no_faces),
         Some(Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes }) => {
             cli::tidy::run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
         }
