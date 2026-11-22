@@ -71,7 +71,7 @@ pub fn clamp_crop(c: [f32; 4]) -> Option<[f32; 4]> {
 }
 
 /// Scale that makes a W×H image, rotated by `deg`, still fill a W×H frame (no empty corners).
-fn fill_scale(w: f32, h: f32, deg: f32) -> f32 {
+pub(crate) fn fill_scale(w: f32, h: f32, deg: f32) -> f32 {
     let t = deg.abs().to_radians();
     let (c, s) = (t.cos(), t.sin());
     ((w * c + h * s) / w).max((w * s + h * c) / h)
@@ -317,6 +317,7 @@ pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
     let tmp = p.with_extension("tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(&all)?)?;
     std::fs::rename(tmp, p)?;
+    crate::xmp::after_change(file, crate::xmp::Force { develop: true, ..Default::default() });
     Ok(())
 }
 

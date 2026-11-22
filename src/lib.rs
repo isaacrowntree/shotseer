@@ -34,6 +34,7 @@ pub mod preview;
 pub mod sync;
 pub mod testkit;
 pub mod video;
+pub mod xmp;
 
 pub use config::Settings;
 pub use plan::{Mode, Plan, PlanOptions, Progress, Stream};

@@ -50,6 +50,25 @@ pub struct Settings {
     pub lightroom: Option<PathBuf>,
     /// Main library / travel machine (see `sync`).
     pub sync: SyncSettings,
+    /// Lightroom Classic: write flags and edits into XMP sidecars (see `xmp`).
+    pub xmp: XmpSettings,
+}
+
+/// What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct XmpSettings {
+    /// Write your flags (pick/reject) and edits into each raw photo's `.xmp` sidecar as you make them.
+    pub sidecars: bool,
+    /// Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions).
+    pub ai_tags: bool,
+}
+
+impl Default for XmpSettings {
+    fn default() -> Self {
+        Self { sidecars: true, ai_tags: false }
+    }
 }
 
 /// What this computer is in a main-library + travel-machine setup.
@@ -182,6 +201,7 @@ impl Default for Settings {
             exports: None,
             lightroom: None,
             sync: SyncSettings::default(),
+            xmp: XmpSettings::default(),
         }
     }
 }

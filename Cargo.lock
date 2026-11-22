@@ -5488,6 +5488,7 @@ dependencies = [
  "mdns-sd",
  "mlx-rs",
  "ort",
+ "quick-xml 0.42.0",
  "rayon",
  "rusqlite",
  "serde",

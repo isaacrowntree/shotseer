@@ -19,6 +19,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 | `ml/` (`embed`, `tags`, `taste`, `store`, `index`), `mlx_siglip` | SigLIP 2: ONNX Runtime (Windows/Linux), MLX (macOS) |
 | `components` | download ffmpeg / AI runtime / AI model at their latest versions |
 | `sync` | main library ⇄ travel machine over HTTP + Bonjour |
+| `xmp` (`doc`) | Lightroom XMP sidecars: flags → `xmpDM:pick`, edits → `crs:`, opt-in AI keywords; byte-preserving merge, atomic writes (ADR 0005) |
 | `testkit` | synthetic cards (structural files, or real pictures and clips) for tests and the UI fixture |
 
 ## Rules for changes
@@ -89,4 +90,5 @@ A locally exported fused fp16 model in `<data>/models/` wins on Windows (227/s o
 - Sony A7 V clips are HEVC 10-bit 4:2:2 (Rext): Chromium/WebView2 refuses them (`canPlayType` "no"); DJI 10-bit 4:2:0 plays natively. Sony's card THMBNL JPEGs are darker with clipped highlights, so video previews come from the clip's first frame via ffmpeg.
 - DNGs from Adobe DNG Converter 16 carry only raw camera colour plus a 256 px preview; `dng.rs` develops them (Adobe Standard from the file).
 - The owner's camera clock is UTC+10 without DST. Sony XML times are camera-local; MP4 `mvhd` is UTC.
+- Lightroom Classic ≥ 13.2 reads/writes flags as `xmpDM:pick` (1/0/-1); it reads `<stem>.xmp` sidecars only for raws (and DNGs when newer), embedded XMP for JPEG/HEIC. Its crop corners are in sensor orientation, `source = R(CropAngle)·frame`. The owner's catalog has auto-write XMP off. `siftshot xmp <dir> --dry-run` previews sidecar writes (docs/research/lightroom-xmp.md).
 - Owner's storage: photo library `D:\Photos\Library`, exports `D:\Photos\Exports`, videos `J:\Videos\{year}\{YYYY-MM-DD} {Event} - {Place}`, Lightroom catalog `I:\Lightroom\Lightroom Catalog-v13-3.lrcat`.
