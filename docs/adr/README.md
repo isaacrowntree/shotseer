@@ -7,3 +7,4 @@
 | [0003](0003-components-downloaded-at-latest.md) | Heavy dependencies are components, downloaded at their latest versions | Accepted, 2026-11-21 |
 | [0004](0004-mlx-for-ai-on-apple-silicon.md) | MLX runs the AI on Apple Silicon | Accepted, 2026-11-21 |
 | [0005](0005-lightroom-via-xmp-sidecars.md) | Lightroom Classic gets siftshot's flags and edits through XMP sidecars | Accepted, 2026-11-22 |
+| [0006](0006-face-checks-in-culling.md) | Face checks in culling: YuNet + MediaPipe Face Mesh through ONNX Runtime | Accepted, 2026-11-22 |
