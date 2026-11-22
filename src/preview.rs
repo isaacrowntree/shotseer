@@ -197,10 +197,16 @@ pub fn decode(path: &Path, max: u32) -> Option<RgbImage> {
 /// A decoder that panics on a damaged file (ours or a dependency's) gives `None`, so indexing,
 /// culling, develop and the CLI carry on with the next file instead of going down with this one.
 pub fn decode_from(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
+    decode_unoriented(path, max, source).map(|(img, o)| orient(img, o))
+}
+
+/// Like [`decode_from`], but as the sensor recorded it: the picture before its EXIF orientation is
+/// applied, and that orientation (1…8). Sensor dust sits at fixed positions in this frame.
+pub fn decode_unoriented(path: &Path, max: u32, source: u32) -> Option<(RgbImage, u16)> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_unguarded(path, max, source))).unwrap_or(None)
 }
 
-fn decode_unguarded(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
+fn decode_unguarded(path: &Path, max: u32, source: u32) -> Option<(RgbImage, u16)> {
     let kind = classify(path)?;
     let (img, orientation) = match kind {
         Kind::Xmp => return None,
@@ -208,7 +214,7 @@ fn decode_unguarded(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
             // The clip's own first frame; the camera's card thumbnail only when ffmpeg is missing.
             let vid = if kind == Kind::Sidecar { video_for_sidecar(path) } else { Some(path.to_path_buf()) };
             if let Some(img) = vid.and_then(|v| crate::video::frame(&v, max)) {
-                return Some(fit(img, max));
+                return Some((fit(img, max), 1));
             }
             let th = sony_clip_thumbnail(path).or_else(|| library_video_thumb(path))?;
             (decode_jpeg(&std::fs::read(th).ok()?, max)?, 1)
@@ -229,7 +235,7 @@ fn decode_unguarded(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
                 && small
                 && let Some(img) = crate::dng::develop(path, max)
             {
-                return Some(orient(img, o));
+                return Some((img, o));
             }
             let img = match pre? {
                 Preview::Jpeg(b) => decode_jpeg(&b, max)?,
@@ -254,7 +260,7 @@ fn decode_unguarded(path: &Path, max: u32, source: u32) -> Option<RgbImage> {
             (img, read_meta(path).map(|m| m.orientation).unwrap_or(1))
         }
     };
-    Some(orient(fit(img, max), orientation))
+    Some((fit(img, max), orientation))
 }
 
 /// `C0001M01.XML` → `C0001.MP4` beside it.
