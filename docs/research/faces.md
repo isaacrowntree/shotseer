@@ -59,4 +59,3 @@ Whole day (295 shots, 54 bursts) from WSL: 6.7 s cold with faces; 10 frames flag
   separate "looking down" from blinking if the owner doesn't want those flagged.
 - Settings → components: after installing the face models, the app picks them up on the next cull
   (no restart) as long as the AI runtime is installed; without the runtime face checks stay off.
-- Renumber if needed: main has since added ADR 0005 (XMP sidecars), so this is ADR 0006; rebase onto main before merging.
