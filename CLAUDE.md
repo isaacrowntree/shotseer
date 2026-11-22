@@ -16,6 +16,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 | `browse` | what the UI shows without a UI: cards, shots, the import preview, library days (tested) |
 | `api` | the app's other wire types; with `browse`, `config` etc. they generate `app/frontend/src/lib/bindings/*.ts` (ts-rs, on `cargo test`): change Rust, never the bindings |
 | `preview`, `dng`, `ljpeg`, `develop`, `video` | thumbnails, DNG raw develop, edits, video frames via ffmpeg |
+| `dust` | sensor dust per camera body and day: stack of smooth areas in sensor coordinates, verified per photo (`siftshot dust`, ADR 0007) |
 | `ml/` (`embed`, `tags`, `taste`, `store`, `index`), `mlx_siglip` | SigLIP 2: ONNX Runtime (Windows/Linux), MLX (macOS) |
 | `cull` | stacks, blur, misfires, closed eyes / soft faces, suggested picks; per-file cache (`cull-v4.json`) |
 | `faces` | faces for culling (ADR 0006): YuNet + MediaPipe Face Mesh/blendshapes on ONNX Runtime; main subjects, eye closure, face sharpness |
