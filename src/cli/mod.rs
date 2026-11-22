@@ -3,6 +3,7 @@
 pub mod ai;
 pub mod components;
 pub mod cull;
+pub mod dust;
 pub mod import;
 pub mod info;
 pub mod sync;

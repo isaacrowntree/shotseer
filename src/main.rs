@@ -89,6 +89,20 @@ pub(crate) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only).
+    /// DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot.
+    Dust {
+        dir: PathBuf,
+        /// Print the full result (every speck in every photo) as JSON.
+        #[arg(long)]
+        json: bool,
+        /// Keep the cache in this folder instead of the library's .siftshot.
+        #[arg(long, value_name = "DIR")]
+        state: Option<PathBuf>,
+        /// Write no cache.
+        #[arg(long)]
+        no_save: bool,
+    },
     /// Trace exports back to their originals (your picks) and report per shoot / per day.
     Picks {
         #[arg(long)]
@@ -252,6 +266,7 @@ fn main() {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
         Some(Cmd::Cull { dir, json }) => cli::cull::run_cull(&dir, json),
+        Some(Cmd::Dust { dir, json, state, no_save }) => cli::dust::run_dust(&dir, json, state.as_deref(), no_save),
         Some(Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes }) => {
             cli::tidy::run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
         }
