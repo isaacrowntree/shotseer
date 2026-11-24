@@ -36,7 +36,7 @@ What's next, most useful first. Each feature's detail is in the "Next" section o
   - Settings page shows the address, port, user and password to enter on the camera once; Windows firewall rule on first run.
   - In the field: the laptop's own hotspot (Windows Mobile Hotspot / Mac Internet Sharing) for the camera to join. Check the camera's Wi-Fi Direct can't be used for FTP.
   - Sony recommends wired LAN or USB when Wi-Fi is crowded (events).
-- [ ] Later, only if remote control is needed (trigger, settings, live view): Sony Camera Remote SDK (supports ILCE-7M5 from v2.01; USB/LAN/Wi-Fi per model) as an optional downloaded component. Read its licence agreement first (redistribution, regional sign-up, some APIs need a camera-side licence). libgphoto2 (LGPL) has no confirmed A7 V support and needs WinUSB drivers on Windows.
+- Decided 2026-11-24: no camera control from the computer (no Sony Camera Remote SDK, no libgphoto2); receiving shots is all that's needed.
 
 ## Bigger items, later
 - [ ] True raw develop for Sony ARW (edits/exports now use the embedded JPEG).
