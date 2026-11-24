@@ -7,5 +7,6 @@ pub mod dust;
 pub mod import;
 pub mod info;
 pub mod sync;
+pub mod tether;
 pub mod tidy;
 pub mod xmp;

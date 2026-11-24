@@ -13,6 +13,7 @@ mod platform;
 mod prelude;
 mod settings;
 mod sync;
+mod tether;
 mod thumbs;
 mod tidy;
 mod tray;
@@ -36,6 +37,8 @@ pub(crate) struct AppState {
     /// Travel machine: the last sync's report (what the main library verifiably has).
     pub(crate) last_sync: Mutex<Option<siftshot::sync::Report>>,
     pub(crate) sync_cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// The camera FTP receiver (tethered shooting).
+    pub(crate) tether: tether::Tether,
 }
 
 /// Holds the Bonjour advertisement; dropping it stops advertising.
@@ -102,6 +105,7 @@ fn main() {
             media::video_source,
             media::video_storyboard,
             sync_status,
+            tether::tether_info,
             set_sync,
             pair_code,
             pair_with,
@@ -151,6 +155,7 @@ fn main() {
             }
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
+            tether::apply_tether(app.handle());
             // Only a real install registers itself with the OS (a dev build or a test run must never
             // repoint the user's links, menus or login item at itself).
             let real = update::installed() && std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none();

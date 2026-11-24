@@ -52,6 +52,28 @@ pub struct Settings {
     pub sync: SyncSettings,
     /// Lightroom Classic: write flags and edits into XMP sidecars (see `xmp`).
     pub xmp: XmpSettings,
+    /// Shots sent straight from the camera over FTP while shooting (see `tether`).
+    pub tether: TetherSettings,
+}
+
+/// Receiving shots from the camera's FTP transfer (Sony: Network → Transfer/Remote → FTP Transfer Func.).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct TetherSettings {
+    /// Run the FTP receiver whenever siftshot is running.
+    pub enabled: bool,
+    /// The port the camera connects to (the camera's FTP server settings: Port).
+    pub port: u16,
+    /// The user name and password to enter on the camera. The password is made up on first use.
+    pub user: String,
+    pub password: String,
+}
+
+impl Default for TetherSettings {
+    fn default() -> Self {
+        Self { enabled: false, port: 2121, user: "camera".into(), password: String::new() }
+    }
 }
 
 /// What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005).
@@ -202,6 +224,7 @@ impl Default for Settings {
             lightroom: None,
             sync: SyncSettings::default(),
             xmp: XmpSettings::default(),
+            tether: TetherSettings::default(),
         }
     }
 }

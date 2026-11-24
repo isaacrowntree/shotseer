@@ -39,8 +39,14 @@ pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
 }
 
 #[tauri::command]
-pub(crate) fn save_settings(settings: Settings) -> Res<()> {
-    settings.save().map_err(err)
+pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<()> {
+    // The UI never edits the camera password; keep the one already made (the camera has it).
+    if settings.tether.password.is_empty() {
+        settings.tether.password = Settings::load().tether.password;
+    }
+    settings.save().map_err(err)?;
+    crate::tether::apply_tether(&app);
+    Ok(())
 }
 
 #[tauri::command]
