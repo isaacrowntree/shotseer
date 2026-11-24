@@ -31,6 +31,13 @@ What's next, most useful first. Each feature's detail is in the "Next" section o
 - [ ] Optional: write flags straight into the catalog while Lightroom is closed, with a backup.
 - [ ] Sync: a sidecar changed on both machines lands as `DSC1_1.xmp`.
 
+## Tethered shooting (A7 V)
+- [ ] **First: receive the camera's FTP transfer.** The A7 V sends each shot as it's taken to an FTP server over Wi-Fi, wired LAN or USB tethering (MENU → Network → Transfer/Remote → FTP Transfer Func.). siftshot runs a small FTP server (pure Rust, e.g. `libunftp`, Apache-2.0) into a staging folder and feeds the normal import (dated folder, verify, ledger). The day view updates live and the cull runs as shots arrive. Same code on Windows and Mac, no Sony SDK.
+  - Settings page shows the address, port, user and password to enter on the camera once; Windows firewall rule on first run.
+  - In the field: the laptop's own hotspot (Windows Mobile Hotspot / Mac Internet Sharing) for the camera to join. Check the camera's Wi-Fi Direct can't be used for FTP.
+  - Sony recommends wired LAN or USB when Wi-Fi is crowded (events).
+- [ ] Later, only if remote control is needed (trigger, settings, live view): Sony Camera Remote SDK (supports ILCE-7M5 from v2.01; USB/LAN/Wi-Fi per model) as an optional downloaded component. Read its licence agreement first (redistribution, regional sign-up, some APIs need a camera-side licence). libgphoto2 (LGPL) has no confirmed A7 V support and needs WinUSB drivers on Windows.
+
 ## Bigger items, later
 - [ ] True raw develop for Sony ARW (edits/exports now use the embedded JPEG).
 - [ ] Search by any phrase (SigLIP 2 text encoder; ONNX on Windows, MLX on Mac).
