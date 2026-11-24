@@ -32,10 +32,10 @@ What's next, most useful first. Each feature's detail is in the "Next" section o
 - [ ] Sync: a sidecar changed on both machines lands as `DSC1_1.xmp`.
 
 ## Tethered shooting (A7 V)
-- [x] Receive the camera's FTP transfer (2026-11-24): `src/tether.rs`, `siftshot tether`, Settings → "Receive shots from the camera"; the open day refreshes as shots are filed. Tested with curl and a real ARW, not yet with the camera.
+- [x] Receive the camera's FTP transfer (2026-11-24): `src/tether.rs`, `siftshot tether`, Settings → "Receive shots from the camera"; the open day refreshes as shots are filed. Integration tests (`tests/tether.rs`) simulate the camera over Wi-Fi and USB, on Linux and natively on Windows; not yet tried with the camera.
 - [ ] **Try it with the A7 V**: Wi-Fi to the PC, then USB/LAN; check what its FTP client sends (passive mode, folders, re-sends) and the Windows firewall prompt on first use.
 - [ ] In the field: the laptop's hotspot (Windows Mobile Hotspot / Mac Internet Sharing); check the camera's Wi-Fi Direct can't be used for FTP.
-- [ ] Files skipped by the import rules (e.g. JPEG twins when RAW-only) stay in `.siftshot/tether`; set the camera to send RAW only, or clean them up.
+- [ ] Files the import rules leave out (JPEG twins when RAW only, re-sent shots) collect in `.siftshot/tether/left-out`: set the camera to send RAW only, or add a cleanup.
 - [ ] A port change applies after restarting siftshot; a live "receiving…" indicator in the sidebar.
 - Decided 2026-11-24: no camera control from the computer (no Sony Camera Remote SDK, no libgphoto2); receiving shots is all that's needed.
 

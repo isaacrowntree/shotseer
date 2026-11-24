@@ -22,7 +22,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 | `faces` | faces for culling (ADR 0006): YuNet + MediaPipe Face Mesh/blendshapes on ONNX Runtime; main subjects, eye closure, face sharpness |
 | `components` | download ffmpeg / AI runtime / AI model / face models at their latest versions |
 | `sync` | main library ⇄ travel machine over HTTP + Bonjour |
-| `tether` | tethered shooting without camera control: a small threaded FTP server receives the camera's FTP transfer into `<library>/.siftshot/tether`, then the normal import runs in move mode when uploads pause (`siftshot tether`, Settings switch) |
+| `tether` | tethered shooting without camera control: a small threaded FTP server receives the camera's FTP transfer into `<library>/.siftshot/tether`, then the normal import runs in move mode when uploads pause (`siftshot tether`, Settings switch); `tests/tether.rs` simulates the camera over Wi-Fi (LAN address) and USB (127.0.0.2: macOS needs `sudo ifconfig lo0 alias 127.0.0.2`) |
 | `xmp` (`doc`) | Lightroom XMP sidecars: flags → `xmpDM:pick`, edits → `crs:`, opt-in AI keywords; byte-preserving merge, atomic writes (ADR 0005) |
 | `testkit` | synthetic cards (structural files, or real pictures and clips) for tests and the UI fixture |
 
