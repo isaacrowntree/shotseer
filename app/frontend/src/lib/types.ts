@@ -3,6 +3,7 @@
 export type { AiStatus } from "./bindings/AiStatus";
 export type { AppInfo } from "./bindings/AppInfo";
 export type { AppUpdate } from "./bindings/AppUpdate";
+export type { Batch } from "./bindings/Batch";
 export type { CardInfo } from "./bindings/CardInfo";
 export type { ComponentProgress } from "./bindings/ComponentProgress";
 export type { ComponentStatus } from "./bindings/ComponentStatus";
@@ -13,6 +14,7 @@ export type { DumpSummary } from "./bindings/DumpSummary";
 export type { Edit } from "./bindings/Edit";
 export type { FileDto } from "./bindings/FileDto";
 export type { Found } from "./bindings/Found";
+export type { TetherInfo } from "./bindings/TetherInfo";
 export type { ImportDone } from "./bindings/ImportDone";
 export type { ImportPreview } from "./bindings/ImportPreview";
 export type { Keep } from "./bindings/Keep";

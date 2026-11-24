@@ -150,6 +150,12 @@ pub(crate) enum Cmd {
     },
     /// Wait for a camera card in the terminal and offer to import it (what the tray does).
     Watch,
+    /// Receive shots from the camera as you take them (its FTP transfer over Wi-Fi, LAN or USB) and file them like a card import.
+    Tether {
+        /// Port for the camera to connect to (saved; default 2121).
+        #[arg(long)]
+        port: Option<u16>,
+    },
     /// Show the saved presets and where they live.
     Config,
     /// Main library ⇄ travel machine over the home network (see `siftshot sync --help`).
@@ -268,6 +274,7 @@ fn main() {
     let r = match cli.cmd {
         None => cli::import::watch(),
         Some(Cmd::Watch) => cli::import::watch(),
+        Some(Cmd::Tether { port }) => cli::tether::run(port),
         Some(Cmd::Components { install }) => cli::components::components(install),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
         Some(Cmd::Config) => {

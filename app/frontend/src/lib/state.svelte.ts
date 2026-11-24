@@ -5,7 +5,7 @@ import { SyncFeature } from "./sync.svelte";
 import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
 import type {
-  AppInfo, AppUpdate, CardInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
+  AppInfo, AppUpdate, Batch, CardInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
 
 export type View =
@@ -72,6 +72,7 @@ export class AppState {
     // Menu bar (Mac) and tray menu items.
     listen<string>("menu", (id) => this.onMenu(id));
     listen<string>("toast", (msg) => this.showToast(msg));
+    listen<Batch>("tether-batch", (b) => this.onTetherBatch(b));
     listen<SyncProgress>("sync-progress", (p) => { this.sync.progress = p; });
     listen<SyncDone>("sync-done", (d) => this.sync.onDone(d));
     listen<string>("sync-error", (e) => this.showToast(e, true));
@@ -149,6 +150,20 @@ export class AppState {
   hideToast() { this.toast = null; }
 
   // ---------- library ----------
+  // Shots from the camera's FTP transfer were filed: refresh the library and the open day.
+  async onTetherBatch(b: Batch) {
+    if (b.errors.length) this.showToast(`From the camera: ${b.errors[0]}`, true);
+    if (!b.imported) return;
+    await this.refreshLibraries();
+    const v = this.view;
+    if (v.kind === "library" && v.day && b.days.includes(v.day.rel)) {
+      const fresh = this.lib[v.stream].find((d) => d.path === v.day!.path);
+      if (fresh) this.view = { ...v, day: fresh };
+      return;
+    }
+    const day = this.lib.photos.find((d) => d.rel === b.days[b.days.length - 1]);
+    this.showToast(`${b.imported} new from the camera`, false, day ? ["Show", () => this.showDay("photos", day)] : undefined);
+  }
   async refreshLibraries() {
     for (const s of ["photos", "videos"] as Stream[]) {
       const dest = this.settings?.[s]?.dest;

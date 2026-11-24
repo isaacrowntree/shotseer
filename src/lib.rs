@@ -35,6 +35,7 @@ pub mod plan;
 pub mod preview;
 pub mod sync;
 pub mod testkit;
+pub mod tether;
 pub mod video;
 pub mod xmp;
 

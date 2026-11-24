@@ -2,18 +2,23 @@
   import { app } from "../lib/state.svelte";
   import { clone, platform } from "../lib/format";
   import StreamPreset from "./StreamPreset.svelte";
-  import type { Settings } from "../lib/types";
+  import type { Settings, TetherInfo } from "../lib/types";
+  import { api } from "../lib/api";
 
   const first = $derived(app.settingsOpen === "first");
   let work = $state<Settings>(clone(app.settingsOpen === "first" ? app.info!.defaults : app.settings!));
   let autostart = $state(app.info!.autostart);
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
+  let tether = $state<TetherInfo | null>(null);
+  const refreshTether = () => api.tetherInfo().then((t) => (tether = t)).catch(() => {});
+  $effect(() => { refreshTether(); });
   async function save(e: SubmitEvent) {
     e.preventDefault();
     const v = (e.submitter as HTMLButtonElement | null)?.value;
     if (v === "save") {
       try { await app.saveSettings($state.snapshot(work) as Settings, autostart); } catch (err) { app.showToast(String(err), true); return; }
+      if (work.tether.enabled) await refreshTether();
     }
     dlg.close();
     const wasFirst = first;
@@ -45,6 +50,14 @@
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>
         <label class="check"><input type="checkbox" id="set-xmp" bind:checked={work.xmp.sidecars} />Write flags and edits to Lightroom sidecars (.xmp)</label>
         <label class="check"><input type="checkbox" id="set-xmp-tags" bind:checked={work.xmp.ai_tags} disabled={!work.xmp.sidecars} />Include AI tags as Lightroom keywords (under "siftshot")</label>
+        <label class="check"><input type="checkbox" id="set-tether" bind:checked={work.tether.enabled} />Receive shots from the camera as I take them (FTP transfer over Wi-Fi, LAN or USB)</label>
+        {#if work.tether.enabled}
+          <div class="row tether"><span class="hint">On the camera: MENU → Network → Transfer/Remote → FTP Transfer Func. → Server Setting.
+            Host Name <b class="mono">{tether?.host ?? "this computer's address"}</b>, Port <b class="mono">{work.tether.port}</b>,
+            User <b class="mono">{work.tether.user}</b>{#if tether?.password}, Password <b class="mono">{tether.password}</b>{:else} (the password appears after Save){/if}.
+            Secure Protocol Off, Passive Mode On, then FTP Function On and Auto FTP Transfer On. Set the transfer to RAW only if you don't keep JPEGs.
+            {#if tether?.error}<br /><b>Not receiving: {tether.error}</b>{/if}</span></div>
+        {/if}
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
         <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.comp.show()}>Updates & components…</button>
           <span class="hint">Siftshot, ffmpeg and the AI runtime, kept at their latest versions.</span></div>

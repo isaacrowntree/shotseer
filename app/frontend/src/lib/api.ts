@@ -2,7 +2,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
-  AiStatus, AppInfo, AppUpdate, ComponentStatus, PlayerSource, Storyboard, Keep, Role, SyncStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
+  TetherInfo, AiStatus, AppInfo, AppUpdate, ComponentStatus, PlayerSource, Storyboard, Keep, Role, SyncStatus, Cull, Edit, SearchResult, Settings, TagScore, ImportPreview, LibDay, Shot, Meta, OldImports, MergeSummary,
 } from "./types";
 
 export const listen = <T>(ev: string, fn: (p: T) => void) => tauriListen<T>(ev, (e) => fn(e.payload));
@@ -11,6 +11,7 @@ export const thumbUrl = (path: string, w = 480) => `${convertFileSrc(path, "thum
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  tetherInfo: () => invoke<TetherInfo>("tether_info"),
   setAutostart: (on: boolean) => invoke<boolean>("set_autostart", { on }),
   pickFolder: (title: string, start: string | null) => invoke<string | null>("pick_folder", { title, start }),
   reveal: (path: string) => invoke<void>("reveal", { path }),
