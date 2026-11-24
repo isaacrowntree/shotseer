@@ -113,10 +113,32 @@ fn has_files(dir: &Path) -> bool {
     std::fs::read_dir(dir).map(|mut r| r.any(|e| e.is_ok_and(|e| e.path().is_file()))).unwrap_or(false)
 }
 
+/// Staged files the import rules left out (JPEG twins when RAW only, shots already in the library)
+/// move here, so they're kept but never considered again (the scan isn't recursive).
+pub const LEFT_OUT: &str = "left-out";
+/// The RAWs filed from staging (`group<TAB>shot time`), so a JPEG twin that arrives, or stays,
+/// after its RAW was filed is still recognised as a twin.
+const FILED_RAWS: &str = ".filed-raws";
+
 /// Run the normal import, in move mode, over the staging folder.
 pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
+    use crate::media::Kind;
     let mut b = Batch { imported: 0, days: vec![], skipped: 0, errors: vec![] };
-    let items = crate::card::scan_with(staging, false);
+    let filed_path = staging.join(FILED_RAWS);
+    let filed: std::collections::HashSet<String> =
+        std::fs::read_to_string(&filed_path).unwrap_or_default().lines().map(str::to_string).collect();
+    let key = |i: &crate::media::Item| format!("{}\t{}", i.group, i.taken);
+    let mut items = crate::card::scan_with(staging, false);
+    if !settings.photos.keep_companions {
+        let (twins, rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| i.kind == Kind::Jpeg && filed.contains(&key(i)));
+        for i in &twins {
+            set_aside(staging, &i.path);
+        }
+        b.skipped += twins.len();
+        items = rest;
+    }
+    let raw_keys: std::collections::HashMap<PathBuf, String> =
+        items.iter().filter(|i| i.kind == Kind::Raw).map(|i| (i.path.clone(), key(i))).collect();
     let mut opts = PlanOptions::from_settings(settings);
     opts.mode = Mode::Move;
     let plan = match plan::build_from_items(staging, items, &opts) {
@@ -126,29 +148,58 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
             return b;
         }
     };
-    b.skipped = plan.skipped.iter().filter(|(_, s)| !matches!(s, Skip::NotSelected)).count();
-    if plan.copies.is_empty() {
-        return b;
-    }
-    if !plan.fits() {
-        b.errors.push("not enough free space in the library".into());
-        return b;
-    }
-    let roots: Vec<PathBuf> = [&settings.photos.dest, &settings.videos.dest].into_iter().flatten().cloned().collect();
-    let out = plan::execute(plan, &Progress::default());
-    b.imported = out.copied;
-    for (_, to) in &out.moves {
-        if let Some(day) = to.parent()
-            && let Some(rel) = roots.iter().find_map(|r| day.strip_prefix(r).ok())
-        {
-            let rel = rel.to_string_lossy().replace('\\', "/");
-            if !b.days.contains(&rel) {
-                b.days.push(rel);
+    let left_out: Vec<PathBuf> = plan
+        .skipped
+        .iter()
+        .filter(|(_, s)| matches!(s, Skip::CompanionOff | Skip::AlreadyImported | Skip::Duplicate(_)))
+        .map(|(i, _)| i.path.clone())
+        .collect();
+    b.skipped += left_out.len();
+    if !plan.copies.is_empty() {
+        if !plan.fits() {
+            b.errors.push("not enough free space in the library".into());
+            return b;
+        }
+        let roots: Vec<PathBuf> = [&settings.photos.dest, &settings.videos.dest].into_iter().flatten().cloned().collect();
+        let out = plan::execute(plan, &Progress::default());
+        b.imported = out.copied;
+        let mut log = String::new();
+        for (from, to) in &out.moves {
+            if let Some(k) = raw_keys.get(from) {
+                log.push_str(k);
+                log.push('\n');
+            }
+            if let Some(day) = to.parent()
+                && let Some(rel) = roots.iter().find_map(|r| day.strip_prefix(r).ok())
+            {
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                if !b.days.contains(&rel) {
+                    b.days.push(rel);
+                }
             }
         }
+        if !log.is_empty()
+            && let Err(e) =
+                std::fs::OpenOptions::new().create(true).append(true).open(&filed_path).and_then(|mut f| f.write_all(log.as_bytes()))
+        {
+            b.errors.push(format!("{}: {e}", filed_path.display()));
+        }
+        b.errors.extend(out.errors.iter().map(|(p, e)| format!("{}: {e}", p.display())));
     }
-    b.errors.extend(out.errors.iter().map(|(p, e)| format!("{}: {e}", p.display())));
+    for p in &left_out {
+        set_aside(staging, p);
+    }
     b
+}
+
+/// Move a staged file into `left-out/` (kept, but out of the importer's way).
+fn set_aside(staging: &Path, p: &Path) {
+    let dir = staging.join(LEFT_OUT);
+    if std::fs::create_dir_all(&dir).is_ok()
+        && let Some(n) = p.file_name()
+    {
+        let _ = std::fs::rename(p, free_name(&dir, &n.to_string_lossy()));
+    }
 }
 
 /// Serve forever on `t.port`. `on_upload` gets each finished file in `staging`.
@@ -431,15 +482,21 @@ impl Session {
         let part = self.staging.join(format!(".{name}.part"));
         let mut f = if append { std::fs::OpenOptions::new().create(true).append(true).open(&part)? } else { std::fs::File::create(&part)? };
         let mut buf = vec![0u8; 1 << 20];
-        loop {
-            let n = d.read(&mut buf)?;
-            if n == 0 {
-                break;
+        let copied = (|| -> std::io::Result<()> {
+            loop {
+                let n = d.read(&mut buf)?;
+                if n == 0 {
+                    return f.sync_all();
+                }
+                f.write_all(&buf[..n])?;
             }
-            f.write_all(&buf[..n])?;
-        }
-        f.sync_all()?;
+        })();
         drop(f);
+        if let Err(e) = copied {
+            // A dropped connection (Wi-Fi out of range, cable pulled): nothing half-received stays.
+            let _ = std::fs::remove_file(&part);
+            return Err(e.into());
+        }
         std::fs::rename(&part, &final_path)?;
         Ok(final_path)
     }
