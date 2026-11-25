@@ -23,7 +23,7 @@ jobs:
       - run: cargo clippy --all-targets --workspace --exclude siftshot-app -- -D warnings
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile
       - run: pnpm --dir app/frontend exec svelte-check --fail-on-warnings
@@ -48,7 +48,7 @@ jobs:
         run: xcodebuild -downloadComponent MetalToolchain || true
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile && pnpm --dir app/frontend build
       - run: cargo test --workspace --exclude siftshot-e2e
