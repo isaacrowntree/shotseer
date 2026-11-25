@@ -100,7 +100,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
                     Ok(()) => "Installed: type `siftshot` in Terminal.".to_string(),
                     Err(e) => format!("Couldn't install the command line tool: {e}"),
                 };
-                let _ = app.emit("toast", msg);
+                let _ = ToastEvent(msg).emit(&app);
             });
             return;
         }
@@ -108,7 +108,7 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             &["settings", "updates", "import", "open-folder", "sync", "view-photos", "view-videos", "bigger", "smaller", "back", "forward"];
         if UI.contains(&id) {
             show_main(app);
-            let _ = app.emit("menu", id.to_string());
+            let _ = MenuEvent(id.to_string()).emit(app);
         }
     });
     Ok(())

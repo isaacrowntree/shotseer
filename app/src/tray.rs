@@ -43,11 +43,11 @@ pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
         "quit" => quit_after_import(app),
         "tray-sync" | "tray-updates" | "tray-settings" => {
             show_main(app);
-            let _ = app.emit("menu", id.trim_start_matches("tray-").to_string());
+            let _ = MenuEvent(id.trim_start_matches("tray-").to_string()).emit(app);
         }
         id if id.starts_with("card:") => {
             show_main(app);
-            let _ = app.emit("card-inserted", card_info(Path::new(&id["card:".len()..])));
+            let _ = CardInsertedEvent(card_info(Path::new(&id["card:".len()..]))).emit(app);
         }
         _ => {}
     }
@@ -110,7 +110,7 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
                 (added, changed)
             };
             if changed {
-                let _ = app.emit("cards", now.iter().map(|c| card_info(c)).collect::<Vec<_>>());
+                let _ = CardsEvent(now.iter().map(|c| card_info(c)).collect::<Vec<_>>()).emit(&app);
                 if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app, &now)) {
                     let _ = tray.set_menu(Some(menu));
                 }
@@ -119,7 +119,7 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
                 if !quiet {
                     show_main(&app);
                 }
-                let _ = app.emit("card-inserted", card_info(&c));
+                let _ = CardInsertedEvent(card_info(&c)).emit(&app);
             }
             quiet = false;
             std::thread::sleep(Duration::from_secs(2));

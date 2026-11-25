@@ -1,0 +1,62 @@
+//! Every event the app sends the UI: its name and its payload, typed. `cargo test` writes them
+//! (with the commands) into `frontend/src/lib/bindings.ts` as `events.<camelCaseName>`; send one
+//! with `XxxEvent(payload).emit(&app)` (`tauri_specta::Event`), never `app.emit("name", …)`.
+
+use crate::prelude::*;
+use siftshot::api::{ComponentProgress, ComponentsDone, DoneDto, MergeDone, ProgressDto, SyncDone, SyncProgress};
+use siftshot::browse::CardInfo;
+
+macro_rules! events {
+    ($($(#[$doc:meta])* $name:literal => $ty:ident($($payload:ty),+);)*) => {
+        $(
+            $(#[$doc])*
+            #[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+            #[tauri_specta(event_name = $name)]
+            pub(crate) struct $ty($(pub(crate) $payload),+);
+        )*
+        /// Every event, for the bindings and `mount_events`.
+        pub(crate) fn all() -> tauri_specta::Events {
+            tauri_specta::collect_events![$($ty),*]
+        }
+    };
+}
+
+events! {
+    /// The cards present now (the card watcher, on every change).
+    "cards" => CardsEvent(Vec<CardInfo>);
+    /// A card was just inserted (or picked in the tray menu).
+    "card-inserted" => CardInsertedEvent(CardInfo);
+    /// A tray or Mac menu item the UI handles (its id).
+    "menu" => MenuEvent(String);
+    /// A message to show briefly (Mac menu actions).
+    "toast" => ToastEvent(String);
+    /// A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`.
+    "open-path" => OpenPathEvent(String);
+    "import-progress" => ImportProgressEvent(ProgressDto);
+    "import-done" => ImportDoneEvent(DoneDto);
+    "merge-progress" => MergeProgressEvent(ProgressDto);
+    "merge-done" => MergeDoneEvent(MergeDone);
+    /// Photos exported so far, of how many.
+    "export-progress" => ExportProgressEvent(usize, usize);
+    /// Shots indexed so far, of how many; (0, 0) when the indexer stops.
+    "ai-progress" => AiProgressEvent(usize, usize);
+    /// A day's face checks finished in the background (the day's folder).
+    "cull-faces" => CullFacesEvent(String);
+    /// The tether importer brought in a batch.
+    "tether-batch" => TetherBatchEvent(siftshot::tether::Batch);
+    /// The camera finished uploading a file (its name).
+    "tether-received" => TetherReceivedEvent(String);
+    /// Main library: what the sync server did.
+    "sync-server" => SyncServerEvent(siftshot::sync::ServerEvent);
+    "sync-error" => SyncErrorEvent(String);
+    "sync-progress" => SyncProgressEvent(SyncProgress);
+    "sync-done" => SyncDoneEvent(SyncDone);
+    /// Travel machine: its main library appeared on the network (its name).
+    "main-found" => MainFoundEvent(String);
+    /// Downloading the app update, percent.
+    "app-update-progress" => AppUpdateProgressEvent(i16);
+    "app-update-error" => AppUpdateErrorEvent(String);
+    "updates-available" => UpdatesAvailableEvent(siftshot::api::Available);
+    "components-progress" => ComponentsProgressEvent(ComponentProgress);
+    "components-done" => ComponentsDoneEvent(ComponentsDone);
+}

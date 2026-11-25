@@ -106,8 +106,7 @@ pub fn ffprobe() -> Option<PathBuf> {
 }
 
 /// What the player needs to know about a clip.
-#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub struct VideoInfo {
     pub duration: f64,
     // As displayed: a clip recorded rotated by ±90° (phones held upright) has its sides swapped.
@@ -115,7 +114,6 @@ pub struct VideoInfo {
     pub height: u32,
     /// Recorded rotated by ±90° (ffmpeg turns it upright when decoding in software).
     #[serde(skip)]
-    #[ts(skip)]
     pub rotated: bool,
     pub fps: f64,
     /// e.g. "hevc", "h264"
@@ -201,11 +199,10 @@ fn preview_size(info: &VideoInfo) -> (u32, u32) {
 }
 
 /// Scrub thumbnails: one sprite of up to 100 frames (10 × 10) spread over the clip.
-#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub struct Storyboard {
     /// The sprite JPEG on disk (cached).
-    #[ts(type = "string")]
+    #[specta(type = String)]
     pub image: PathBuf,
     pub cols: u32,
     pub rows: u32,

@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Generated from the CLI's clap definitions by `cargo test` (src/cli/docs.rs). Don't edit. -->
+<title>Siftshot — command line reference</title>
+<meta name="description" content="Every siftshot command and option: import cards, organise folders, cull, sync, tether and more from a terminal.">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="icon" href="img/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="index.html"><img src="img/icon.png" alt="" width="28" height="28">Siftshot</a>
+  <nav>
+    <a href="index.html#import">Import</a>
+    <a href="index.html#cull">Cull</a>
+    <a href="index.html#develop">Develop</a>
+    <a href="index.html#workflow">Workflow</a>
+    <a href="index.html#platforms">Platforms</a>
+    <a href="cli.html" aria-current="page">CLI</a>
+  </nav>
+</header>
+
+<main class="cli">
+  <section class="cli-head">
+    <p class="kicker">Command line · siftshot 0.1.5</p>
+    <h1>The <span class="grad">siftshot</span> command</h1>
+    <p class="lede">Everything the app does with cards and folders, from a terminal. Installed with the app: on Windows the installer puts it on your PATH as <code>siftshot-cli</code>; on a Mac, Siftshot ▸ Install Command Line Tool… adds <code>siftshot</code>. Man pages and shell completions are in the source, under <code>docs/cli</code>.</p>
+    <nav class="chips">
+      <a class="chip" href="#siftshot">siftshot</a>
+      <a class="chip" href="#siftshot-import">siftshot import</a>
+      <a class="chip" href="#siftshot-organize">siftshot organize</a>
+      <a class="chip" href="#siftshot-merge">siftshot merge</a>
+      <a class="chip" href="#siftshot-cull">siftshot cull</a>
+      <a class="chip" href="#siftshot-dust">siftshot dust</a>
+      <a class="chip" href="#siftshot-picks">siftshot picks</a>
+      <a class="chip" href="#siftshot-index">siftshot index</a>
+      <a class="chip" href="#siftshot-exports-reorg">siftshot exports-reorg</a>
+      <a class="chip" href="#siftshot-watch">siftshot watch</a>
+      <a class="chip" href="#siftshot-tether">siftshot tether</a>
+      <a class="chip" href="#siftshot-segment">siftshot segment</a>
+      <a class="chip" href="#siftshot-segment-list">siftshot segment list</a>
+      <a class="chip" href="#siftshot-segment-rename">siftshot segment rename</a>
+      <a class="chip" href="#siftshot-config">siftshot config</a>
+      <a class="chip" href="#siftshot-sync">siftshot sync</a>
+      <a class="chip" href="#siftshot-sync-status">siftshot sync status</a>
+      <a class="chip" href="#siftshot-sync-role">siftshot sync role</a>
+      <a class="chip" href="#siftshot-sync-serve">siftshot sync serve</a>
+      <a class="chip" href="#siftshot-sync-pair">siftshot sync pair</a>
+      <a class="chip" href="#siftshot-sync-push">siftshot sync push</a>
+      <a class="chip" href="#siftshot-components">siftshot components</a>
+      <a class="chip" href="#siftshot-info">siftshot info</a>
+      <a class="chip" href="#siftshot-xmp">siftshot xmp</a>
+    </nav>
+  </section>
+  <section class="cli-body">
+  <article class="cli-cmd" id="siftshot">
+    <h2><a href="#siftshot">siftshot</a></h2>
+    <p>Idempotent camera-card importer: photos and videos into dated folders, never twice.</p>
+    <pre class="usage">siftshot [COMMAND]</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+      <dt><code>-V, --version</code></dt>
+      <dd>Print version</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-import"><code>import</code></a> Import a card (auto-detected if SOURCE is omitted) or any folder</li>
+      <li><a href="#siftshot-organize"><code>organize</code></a> Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported</li>
+      <li><a href="#siftshot-merge"><code>merge</code></a> Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves</li>
+      <li><a href="#siftshot-cull"><code>cull</code></a> Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks</li>
+      <li><a href="#siftshot-dust"><code>dust</code></a> Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot</li>
+      <li><a href="#siftshot-picks"><code>picks</code></a> Trace exports back to their originals (your picks) and report per shoot / per day</li>
+      <li><a href="#siftshot-index"><code>index</code></a> Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos</li>
+      <li><a href="#siftshot-exports-reorg"><code>exports-reorg</code></a> File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync</li>
+      <li><a href="#siftshot-watch"><code>watch</code></a> Wait for a camera card in the terminal and offer to import it (what the tray does)</li>
+      <li><a href="#siftshot-tether"><code>tether</code></a> Receive shots from the camera as you take them (its FTP transfer over Wi-Fi, LAN or USB) and file them like a card import</li>
+      <li><a href="#siftshot-segment"><code>segment</code></a> A day's segments: numbered sub-folders (&quot;01 Ceremony&quot;, &quot;02&quot;) started while tethered, named now or later</li>
+      <li><a href="#siftshot-config"><code>config</code></a> Show the saved presets and where they live</li>
+      <li><a href="#siftshot-sync"><code>sync</code></a> Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</li>
+      <li><a href="#siftshot-components"><code>components</code></a> Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model</li>
+      <li><a href="#siftshot-info"><code>info</code></a> Show what siftshot reads from files: kind, shot time and where it came from</li>
+      <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-import">
+    <h2><a href="#siftshot-import">siftshot import</a></h2>
+    <p>Import a card (auto-detected if SOURCE is omitted) or any folder</p>
+    <pre class="usage">siftshot import [OPTIONS] [SOURCE]</pre>
+    <dl>
+      <dt><code>&lt;SOURCE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--photos &lt;DIR&gt;</code></dt>
+      <dd>Photo library folder</dd>
+      <dt><code>--videos &lt;DIR&gt;</code></dt>
+      <dd>Video library folder</dd>
+      <dt><code>--no-photos</code></dt>
+      <dd>Skip photos this time</dd>
+      <dt><code>--no-videos</code></dt>
+      <dd>Skip videos this time</dd>
+      <dt><code>--raw-only</code></dt>
+      <dd>RAW only: leave camera JPEGs that have a RAW twin (remembered)</dd>
+      <dt><code>--jpeg</code></dt>
+      <dd>Keep camera JPEGs next to RAWs (remembered)</dd>
+      <dt><code>--no-sidecars</code></dt>
+      <dd>Don't copy Sony video XML sidecars (remembered)</dd>
+      <dt><code>--video-event &lt;[DATE=]NAME&gt;</code></dt>
+      <dd>Name the new video day folders after the event, e.g. &quot;Beach Wedding - Byron Bay&quot; → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix &quot;YYYY-MM-DD=&quot; to name one day only (repeatable). Photos keep plain dated folders</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would happen; change nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-organize">
+    <h2><a href="#siftshot-organize">siftshot organize</a></h2>
+    <p>Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported</p>
+    <pre class="usage">siftshot organize [OPTIONS] &lt;SOURCE&gt;</pre>
+    <dl>
+      <dt><code>&lt;SOURCE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--recursive</code></dt>
+      <dd>Also take files from subfolders (off by default so curated folders stay put)</dd>
+      <dt><code>--photos &lt;DIR&gt;</code></dt>
+      <dd>Photo library folder</dd>
+      <dt><code>--videos &lt;DIR&gt;</code></dt>
+      <dd>Video library folder</dd>
+      <dt><code>--no-photos</code></dt>
+      <dd>Skip photos this time</dd>
+      <dt><code>--no-videos</code></dt>
+      <dd>Skip videos this time</dd>
+      <dt><code>--raw-only</code></dt>
+      <dd>RAW only: leave camera JPEGs that have a RAW twin (remembered)</dd>
+      <dt><code>--jpeg</code></dt>
+      <dd>Keep camera JPEGs next to RAWs (remembered)</dd>
+      <dt><code>--no-sidecars</code></dt>
+      <dd>Don't copy Sony video XML sidecars (remembered)</dd>
+      <dt><code>--video-event &lt;[DATE=]NAME&gt;</code></dt>
+      <dd>Name the new video day folders after the event, e.g. &quot;Beach Wedding - Byron Bay&quot; → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix &quot;YYYY-MM-DD=&quot; to name one day only (repeatable). Photos keep plain dated folders</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd></dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-merge">
+    <h2><a href="#siftshot-merge">siftshot merge</a></h2>
+    <p>Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves</p>
+    <pre class="usage">siftshot merge [OPTIONS]</pre>
+    <dl>
+      <dt><code>--scan &lt;DIR&gt;</code></dt>
+      <dd>Search these folders for camera dumps (e.g. --scan D:\Photos --scan F:\Photos)</dd>
+      <dt><code>--dump &lt;DIR&gt;</code></dt>
+      <dd>Add a specific dump folder</dd>
+      <dt><code>--named &lt;DIR&gt;</code></dt>
+      <dd>Folders of originals that aren't camera dumps (e.g. phone shots in &quot;Sam&quot;); their day folders keep the folder's name</dd>
+      <dt><code>--exports-from &lt;DIR&gt;</code></dt>
+      <dd>Folders of exports to move under the exports folder as they are</dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd>Library for originals (default: &lt;first --scan&gt;\Library)</dd>
+      <dt><code>--exports &lt;EXPORTS&gt;</code></dt>
+      <dd>Folder for exports (default: next to the library, \Exports)</dd>
+      <dt><code>--lightroom &lt;LRCAT&gt;</code></dt>
+      <dd>Lightroom Classic catalog (.lrcat) to keep in sync</dd>
+      <dt><code>--undo &lt;LOG&gt;</code></dt>
+      <dd>Undo a merge using its log</dd>
+      <dt><code>--verbose</code></dt>
+      <dd>List every planned move</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd></dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-cull">
+    <h2><a href="#siftshot-cull">siftshot cull</a></h2>
+    <p>Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks</p>
+    <pre class="usage">siftshot cull [OPTIONS] &lt;DIR&gt;</pre>
+    <dl>
+      <dt><code>&lt;DIR&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the full report as JSON</dd>
+      <dt><code>--no-faces</code></dt>
+      <dd>Skip the face checks (closed eyes, soft faces)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-dust">
+    <h2><a href="#siftshot-dust">siftshot dust</a></h2>
+    <p>Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot</p>
+    <pre class="usage">siftshot dust [OPTIONS] &lt;DIR&gt;</pre>
+    <dl>
+      <dt><code>&lt;DIR&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the full result (every speck in every photo) as JSON</dd>
+      <dt><code>--state &lt;DIR&gt;</code></dt>
+      <dd>Keep the cache in this folder instead of the library's .siftshot</dd>
+      <dt><code>--no-save</code></dt>
+      <dd>Write no cache</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-picks">
+    <h2><a href="#siftshot-picks">siftshot picks</a></h2>
+    <p>Trace exports back to their originals (your picks) and report per shoot / per day</p>
+    <pre class="usage">siftshot picks [OPTIONS] --library &lt;LIBRARY&gt; --exports &lt;EXPORTS&gt;</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--exports &lt;EXPORTS&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json &lt;JSON&gt;</code></dt>
+      <dd>Write the full match list as JSON to this file</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-index">
+    <h2><a href="#siftshot-index">siftshot index</a></h2>
+    <p>Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos</p>
+    <pre class="usage">siftshot index [OPTIONS] &lt;LIBRARY&gt;</pre>
+    <dl>
+      <dt><code>&lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--exports &lt;EXPORTS&gt;</code></dt>
+      <dd>Exports folder: your exported photos are your picks</dd>
+      <dt><code>--limit &lt;LIMIT&gt;</code></dt>
+      <dd>Embed at most this many new shots this run</dd>
+      <dt><code>--tag &lt;FILE&gt;</code></dt>
+      <dd>Print tags for these files afterwards</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-exports-reorg">
+    <h2><a href="#siftshot-exports-reorg">siftshot exports-reorg</a></h2>
+    <p>File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync</p>
+    <pre class="usage">siftshot exports-reorg [OPTIONS] --exports &lt;EXPORTS&gt; --library &lt;LIBRARY&gt;</pre>
+    <dl>
+      <dt><code>--exports &lt;EXPORTS&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--name-days</code></dt>
+      <dd>Also rename unnamed library day folders after their shoot (&quot;2025-06-06 Afro Kiz Festival&quot;)</dd>
+      <dt><code>--lightroom &lt;LRCAT&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--verbose</code></dt>
+      <dd></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd></dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-watch">
+    <h2><a href="#siftshot-watch">siftshot watch</a></h2>
+    <p>Wait for a camera card in the terminal and offer to import it (what the tray does)</p>
+    <pre class="usage">siftshot watch</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-tether">
+    <h2><a href="#siftshot-tether">siftshot tether</a></h2>
+    <p>Receive shots from the camera as you take them (its FTP transfer over Wi-Fi, LAN or USB) and file them like a card import</p>
+    <pre class="usage">siftshot tether [OPTIONS]</pre>
+    <dl>
+      <dt><code>--port &lt;PORT&gt;</code></dt>
+      <dd>Port for the camera to connect to (saved; default 2121)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-segment">
+    <h2><a href="#siftshot-segment">siftshot segment</a></h2>
+    <p>A day's segments: numbered sub-folders (&quot;01 Ceremony&quot;, &quot;02&quot;) started while tethered, named now or later</p>
+    <pre class="usage">siftshot segment &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-segment-list"><code>list</code></a> List a day's segments</li>
+      <li><a href="#siftshot-segment-rename"><code>rename</code></a> Name (or rename) segment NUMBER of a day: &quot;02&quot; → &quot;02 Portraits - Botanic Garden&quot;. Lightroom is kept in sync</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-segment-list">
+    <h2><a href="#siftshot-segment-list">siftshot segment list</a></h2>
+    <p>List a day's segments</p>
+    <pre class="usage">siftshot segment list &lt;DAY&gt;</pre>
+    <dl>
+      <dt><code>&lt;DAY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-segment-rename">
+    <h2><a href="#siftshot-segment-rename">siftshot segment rename</a></h2>
+    <p>Name (or rename) segment NUMBER of a day: &quot;02&quot; → &quot;02 Portraits - Botanic Garden&quot;. Lightroom is kept in sync</p>
+    <pre class="usage">siftshot segment rename [OPTIONS] &lt;DAY&gt; &lt;NUMBER&gt;</pre>
+    <dl>
+      <dt><code>&lt;DAY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>&lt;NUMBER&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--name &lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--place &lt;PLACE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-config">
+    <h2><a href="#siftshot-config">siftshot config</a></h2>
+    <p>Show the saved presets and where they live</p>
+    <pre class="usage">siftshot config</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-sync">
+    <h2><a href="#siftshot-sync">siftshot sync</a></h2>
+    <p>Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</p>
+    <pre class="usage">siftshot sync &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-sync-status"><code>status</code></a> Show this computer's role, its main library / travel machines, and main libraries on the network</li>
+      <li><a href="#siftshot-sync-role"><code>role</code></a> Make this computer the main library (others send to it) or a travel machine, or neither</li>
+      <li><a href="#siftshot-sync-serve"><code>serve</code></a> Main library: serve travel machines (and show a pairing code) until Ctrl+C</li>
+      <li><a href="#siftshot-sync-pair"><code>pair</code></a> Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it</li>
+      <li><a href="#siftshot-sync-push"><code>push</code></a> Travel machine: send everything new to the main library, then (if you say so) free the space</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-sync-status">
+    <h2><a href="#siftshot-sync-status">siftshot sync status</a></h2>
+    <p>Show this computer's role, its main library / travel machines, and main libraries on the network</p>
+    <pre class="usage">siftshot sync status</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-sync-role">
+    <h2><a href="#siftshot-sync-role">siftshot sync role</a></h2>
+    <p>Make this computer the main library (others send to it) or a travel machine, or neither</p>
+    <pre class="usage">siftshot sync role &lt;ROLE&gt;</pre>
+    <dl>
+      <dt><code>&lt;ROLE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-sync-serve">
+    <h2><a href="#siftshot-sync-serve">siftshot sync serve</a></h2>
+    <p>Main library: serve travel machines (and show a pairing code) until Ctrl+C</p>
+    <pre class="usage">siftshot sync serve</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-sync-pair">
+    <h2><a href="#siftshot-sync-pair">siftshot sync pair</a></h2>
+    <p>Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it</p>
+    <pre class="usage">siftshot sync pair &lt;CODE&gt; [ADDR]</pre>
+    <dl>
+      <dt><code>&lt;CODE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>&lt;ADDR&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-sync-push">
+    <h2><a href="#siftshot-sync-push">siftshot sync push</a></h2>
+    <p>Travel machine: send everything new to the main library, then (if you say so) free the space</p>
+    <pre class="usage">siftshot sync push [OPTIONS]</pre>
+    <dl>
+      <dt><code>--then &lt;THEN&gt;</code></dt>
+      <dd>Free this machine's copies once verified: &quot;free&quot;, &quot;recent&quot; (keep 30 days) or &quot;keep&quot; <span class="muted">(default: <code>ask</code>)</span></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-components">
+    <h2><a href="#siftshot-components">siftshot components</a></h2>
+    <p>Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model</p>
+    <pre class="usage">siftshot components [OPTIONS]</pre>
+    <dl>
+      <dt><code>--install</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-info">
+    <h2><a href="#siftshot-info">siftshot info</a></h2>
+    <p>Show what siftshot reads from files: kind, shot time and where it came from</p>
+    <pre class="usage">siftshot info [FILES]...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-xmp">
+    <h2><a href="#siftshot-xmp">siftshot xmp</a></h2>
+    <p>Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</p>
+    <pre class="usage">siftshot xmp [OPTIONS] &lt;DIR&gt;</pre>
+    <dl>
+      <dt><code>&lt;DIR&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--ai-tags</code></dt>
+      <dd>Also write AI tags as keywords under &quot;siftshot&quot; (default: the saved setting)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>List exactly which sidecars would be created or changed; write nothing</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  </section>
+</main>
+
+<footer class="foot">
+  <div><img src="img/icon.png" alt="" width="20" height="20"> Siftshot · MIT · by <a href="https://isaacrowntree.com">Isaac Rowntree</a></div>
+  <div class="muted"><a href="index.html">Home</a> · <a href="cli.html">Command line reference</a></div>
+</footer>
+
+</body>
+</html>

@@ -111,7 +111,7 @@ cargo xtask help
 
 - `cargo test`: the import pipeline against synthetic cards (`src/testkit.rs`: real TIFF/JPEG/EXIF structures, RAWs with embedded previews, real clips), the import preview and library browsing, and sync between two libraries over a real localhost server.
 - `cargo xtask e2e`: drives `Siftshot.exe` through `tauri-driver` and Edge WebDriver: first run, import, re-import, library, viewer, develop (GPU and Rust renders must match), export, tidy-up, light theme, with screenshots of each step.
-- The frontend's TypeScript types are generated from the Rust types (ts-rs) by `cargo test`; CI fails if they drift.
+- Generated from the Rust source by the tests, and checked for drift by CI: the frontend's typed commands, events and types (tauri-specta), and the CLI's man pages, shell completions (`docs/cli/`) and [reference page](site/cli.html) (clap). `cargo xtask gen` regenerates them.
 
 Building needs Rust, Node (frontend), and for the app the platform webview (WebView2 / WKWebView). Cross-building Windows from Linux needs mingw-w64; macOS builds need Xcode with its Metal toolchain (MLX). See [CONTRIBUTING.md](CONTRIBUTING.md) to get started and [CLAUDE.md](CLAUDE.md) for the full map of the code.
 

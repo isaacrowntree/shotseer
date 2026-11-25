@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { api } from "../lib/api";
+  import { commands } from "../lib/bindings";
   import { plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
@@ -12,7 +12,7 @@
   $effect(() => {
     const q = query;
     res = null; error = null;
-    api.searchTag(q).then((r) => { if (q === query) res = r; }).catch((e) => (error = String(e)));
+    commands.searchTag(q).then((r) => { if (q === query) res = r; }).catch((e) => (error = String(e)));
   });
 </script>
 

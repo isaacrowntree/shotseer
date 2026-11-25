@@ -308,6 +308,7 @@ fn storyboard_for(path: &Path) -> anyhow::Result<video::Storyboard> {
 // ---------- commands ----------
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn video_source(path: String) -> Res<PlayerSource> {
     tauri::async_runtime::spawn_blocking(move || {
         let m = MEDIA.get().ok_or("The media server isn't running.")?;
@@ -327,6 +328,7 @@ pub(crate) async fn video_source(path: String) -> Res<PlayerSource> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn video_storyboard(path: String) -> Res<video::Storyboard> {
     tauri::async_runtime::spawn_blocking(move || storyboard_for(&allowed(&path).ok_or("Not a local video file.")?).map_err(err))
         .await

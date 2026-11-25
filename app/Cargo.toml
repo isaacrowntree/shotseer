@@ -35,6 +35,9 @@ velopack = "1.2.161"
 mdns-sd = "0.13"
 tiny_http = "0.12"
 uuid = { version = "1.29.3", features = ["v4"] }
+specta = "=2.0.0-rc.28"
+specta-typescript = "0.0.15"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = [] }

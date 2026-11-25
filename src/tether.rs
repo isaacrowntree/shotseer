@@ -54,8 +54,7 @@ pub fn local_ip() -> Option<IpAddr> {
 }
 
 /// What the app's Settings sheet shows for setting up the camera.
-#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub struct TetherInfo {
     /// This computer's address on the network (the camera's "Host Name").
     pub host: Option<String>,
@@ -72,8 +71,7 @@ pub struct TetherInfo {
 }
 
 /// What the importer did with one batch of uploads.
-#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub struct Batch {
     /// Files filed into the library.
     pub imported: usize,
