@@ -1,5 +1,6 @@
 <script lang="ts">
   import { thumbUrl } from "../lib/api";
+  import { LABEL_COLORS, stars } from "../lib/format";
   import type { Cull, Shot } from "../lib/types";
 
   let { shot, onopen, dim = false, pick = null, cull = null, onexpand = null }: {
@@ -30,7 +31,9 @@
   <img src={thumbUrl(shot.thumb, 400)} alt="" loading="lazy" decoding="async" draggable="false"
     class:loaded onload={onload} onerror={() => (loaded = true)} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
-  <span class="badges">{#each badges as b (b)}<span class="badge">{b}</span>{/each}</span>
+  <span class="badges">{#each badges as b (b)}<span class="badge">{b}</span>{/each}
+    {#if cull?.label}<span class="badge label" style:--label={LABEL_COLORS[cull.label]} title={`${cull.label} label`}></span>{/if}
+    {#if cull?.rating}<span class="badge stars" title={`${cull.rating} star${cull.rating === 1 ? "" : "s"}`}>{stars(cull.rating)}</span>{/if}</span>
   <span class="name">{shot.name}</span>
   {#if cull}
     <span class="cull">
@@ -71,6 +74,8 @@
     font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.04em; padding: 3px 5px; border-radius: 3px;
     background: oklch(0.15 0 0 / 0.72); color: oklch(0.95 0 0); backdrop-filter: blur(6px);
   }
+  .badge.stars { color: oklch(0.9 0.14 90); letter-spacing: 0.08em; }
+  .badge.label { width: 10px; padding: 3px 0; background: var(--label); }
   .tile.dim img { filter: grayscale(0.6) brightness(0.55); }
   .tile.unpicked img { opacity: 0.38; }
   .name {

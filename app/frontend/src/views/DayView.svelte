@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { bind, run } from "../lib/keys";
+  import { undo } from "../lib/undo";
+  import KeyHints from "../components/KeyHints.svelte";
   import { api, listen } from "../lib/api";
-  import { dayName, fmtN, plural } from "../lib/format";
+  import { dayName, fmtN, kbd, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
@@ -15,7 +19,7 @@
   let analysing = $state(false);
   let expanded = $state<Set<number>>(new Set());
   let allOpen = $state(false);
-  let filter = $state<"all" | "picks" | "rejects">("all");
+  let filter = $state<"all" | "picks" | "rated" | "rejects">("all");
 
   $effect(() => {
     const path = day.path;
@@ -54,6 +58,7 @@
       const c = cull[s.id];
       if (filter === "picks" && !isPick(c)) return false;
       if (filter === "rejects" && !isRejected(c)) return false;
+      if (filter === "rated" && !c?.rating) return false;
       if (c && c.stack != null && c.stack_size > 1 && !c.best && !allOpen && !expanded.has(c.stack) && filter === "all") return false;
       return true;
     });
@@ -86,40 +91,97 @@
     if (k == null) return;
     const s = new Set(expanded); s.has(k) ? s.delete(k) : s.add(k); expanded = s;
   }
-  export async function flag(id: string, f: "pick" | "reject" | null) {
+  // ---- your flags, stars and colour labels ----
+  type Marks = { flag?: string | null; rating?: number; label?: string | null };
+  const LABELS = ["Red", "Yellow", "Green", "Blue"]; // keys 6–9, Lightroom's set (Purple has no key)
+  const describe = (m: Marks) => m.flag !== undefined ? (m.flag ? `flag ${m.flag}` : "flag cleared")
+    : m.rating !== undefined ? (m.rating ? `${m.rating} ★` : "stars cleared") : m.label ? `label ${m.label}` : "label cleared";
+  /** Change a shot's marks: shown at once, saved in order, undoable with Ctrl/⌘+Z. */
+  export async function mark(id: string, m: Marks, undoable = true) {
     const c = cull[id];
     if (!c) return;
-    const next = c.flag === f ? null : f; // pressing the same key again clears it
-    const before = c.flag;
-    cull = { ...cull, [id]: { ...c, flag: next } }; // shown at once
-    // Saves for one photo run in order (quick P/X/U), so the last key pressed is what's stored.
-    const run = (saving.get(c.path) ?? Promise.resolve()).then(() => api.setFlag(c.path, next));
+    const keys = Object.keys(m) as (keyof Marks)[];
+    if (keys.every((k) => c[k] === m[k])) return;
+    const before: Marks = Object.fromEntries(keys.map((k) => [k, c[k]]));
+    cull = { ...cull, [id]: { ...c, ...m } };
+    if (undoable) undo.push(`${describe(m)} (${c.path.split(/[\\/]/).pop()})`, () => mark(id, before, false));
+    // Saves for one photo run in order (quick P/X/U, 1…5), so the last key pressed is what's stored.
+    const run = (saving.get(c.path) ?? Promise.resolve()).then(async () => {
+      if (m.flag !== undefined) await api.setFlag(c.path, m.flag as "pick" | "reject" | null);
+      if (m.rating !== undefined) await api.setRating(c.path, m.rating);
+      if (m.label !== undefined) await api.setLabel(c.path, m.label);
+    });
     const tail = run.catch(() => {});
     saving.set(c.path, tail);
     try { await run; } catch (e) {
       // Not stored: show what is (unless a later key already changed it again).
       const now = cull[id];
-      if (now && now.flag === next) cull = { ...cull, [id]: { ...now, flag: before } };
+      if (now && keys.every((k) => now[k] === m[k])) cull = { ...cull, [id]: { ...now, ...before } };
       app.showToast(String(e), true);
     } finally {
       if (saving.get(c.path) === tail) saving.delete(c.path);
     }
   }
+  /** P / X: pressing the same key again clears the flag. */
+  export const flag = (id: string, f: "pick" | "reject" | null) => mark(id, { flag: cull[id]?.flag === f ? null : f });
   const saving = new Map<string, Promise<void>>();
-  function keys(e: KeyboardEvent) {
-    if (document.querySelector("dialog[open]") || (e.target as HTMLElement).matches?.("input, select, textarea")) return;
-    const id = app.viewer ? app.viewer.list[app.viewer.index].id : (document.activeElement as HTMLElement | null)?.closest?.(".tile")?.getAttribute("data-id");
-    const k = e.key.toLowerCase();
-    if (k === "s" && !app.viewer) { e.preventDefault(); allOpen = !allOpen; expanded = new Set(); return; }
-    if (!id || !cull[id]) return;
-    if (k === "p") { e.preventDefault(); flag(id, "pick"); }
-    else if (k === "x") { e.preventDefault(); flag(id, "reject"); }
-    else if (k === "u") { e.preventDefault(); flag(id, null); }
+  /** The shot the keys act on: the loupe's, or the selected tile's. */
+  const target = () => {
+    const id = app.viewer ? app.viewer.list[app.viewer.index]?.id : (document.activeElement as HTMLElement | null)?.closest?.(".tile")?.getAttribute("data-id");
+    return id && cull[id] ? id : null;
+  };
+  /** Shift (or Caps Lock, Lightroom's auto advance): on to the next photo afterwards. */
+  function advance(e: KeyboardEvent, always = false) {
+    if (!always && !e.getModifierState?.("CapsLock")) return;
+    if (app.viewer) { run("next", e); return; }
+    const tiles = [...document.querySelectorAll("#main .tile")] as HTMLElement[];
+    const i = tiles.indexOf((document.activeElement as HTMLElement).closest(".tile") as HTMLElement);
+    tiles[i + 1]?.focus();
+    tiles[i + 1]?.scrollIntoView({ block: "nearest" });
   }
+  /** A handler acting on the target shot; false (key passed on) when there's none. */
+  const on = (fn: (id: string, e: KeyboardEvent) => void, next = false) => (e: KeyboardEvent) => {
+    const id = target();
+    if (!id) return false;
+    fn(id, e);
+    advance(e, next);
+  };
+  const digit = (e: KeyboardEvent) => +e.code.slice(-1);
+  const FLAGS = ["reject", null, "pick"] as const;
+  const stepFlag = (id: string, d: number) => {
+    const i = FLAGS.indexOf((cull[id].flag ?? null) as (typeof FLAGS)[number]);
+    mark(id, { flag: FLAGS[Math.max(0, Math.min(2, (i < 0 ? 1 : i) + d))] });
+  };
+  const setLabel = (id: string, e: KeyboardEvent) => { const l = LABELS[digit(e) - 6]; mark(id, { label: cull[id].label === l ? null : l }); };
+  onMount(() => bind({
+    bursts: () => { allOpen = !allOpen; expanded = new Set(); },
+    pick: on((id) => flag(id, "pick")),
+    reject: on((id) => flag(id, "reject")),
+    unflag: on((id) => mark(id, { flag: null })),
+    "pick-next": on((id) => mark(id, { flag: "pick" }), true),
+    "reject-next": on((id) => mark(id, { flag: "reject" }), true),
+    "unflag-next": on((id) => mark(id, { flag: null }), true),
+    "flag-toggle": on((id) => mark(id, { flag: cull[id].flag ? null : "pick" })),
+    "flag-up": on((id) => stepFlag(id, 1)),
+    "flag-down": on((id) => stepFlag(id, -1)),
+    rate: on((id, e) => mark(id, { rating: digit(e) })),
+    "rate-next": on((id, e) => mark(id, { rating: digit(e) }), true),
+    "rate-up": on((id) => mark(id, { rating: Math.min(5, cull[id].rating + 1) })),
+    "rate-down": on((id) => mark(id, { rating: Math.max(0, cull[id].rating - 1) })),
+    label: on(setLabel),
+    "label-next": on(setLabel, true),
+    export: () => {
+      if (app.viewer) return false;
+      const id = target();
+      const s = id && shots?.find((x) => x.id === id);
+      if (!s || s.kind === "video") return false;
+      api.exportPhotos([s.view], 92)
+        .then(([out]) => app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => api.reveal(out)]))
+        .catch((err) => app.showToast(String(err), true));
+    },
+  }));
   const dn = $derived(dayName(day.name));
 </script>
-
-<svelte:document onkeydown={keys} />
 
 <div class="toolbar">
   <button class="btn ghost" type="button" onclick={() => app.showLibrary(stream)}><Icon name="back" /> All days</button>
@@ -130,9 +192,9 @@
   <span class="spacer"></span>
   {#if Object.keys(cull).length}
     <div class="seg" role="group" aria-label="Show">
-      {#each [["all", "All"], ["picks", "Picks"], ["rejects", "Skip"]] as [v, t] (v)}<button type="button" aria-pressed={filter === v} onclick={() => (filter = v as typeof filter)}>{t}</button>{/each}
+      {#each [["all", "All"], ["picks", "Picks"], ["rated", "★"], ["rejects", "Skip"]] as [v, t] (v)}<button type="button" aria-pressed={filter === v} onclick={() => (filter = v as typeof filter)}>{t}</button>{/each}
     </div>
-    <button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title="Show every frame of every burst (S)">{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>S</kbd></button>
+    <button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Show every frame of every burst (${kbd("bursts")})`}>{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>{kbd("bursts")}</kbd></button>
   {/if}
   <Zoom />
   <button class="btn ghost" type="button" onclick={() => api.openPath(day.path)}>Open folder</button>
@@ -155,12 +217,12 @@
       <Grid>
         {#each sec.shots as s (s.id)}
           {@const c = cull[s.id]}
-          <Tile shot={s} onopen={() => (app.viewer = { list: ordered, index: ordered.indexOf(s) })}
+          <Tile shot={s} onopen={() => (app.viewer = { list: ordered, index: ordered.indexOf(s), marks: (id) => cull[id] })}
             cull={c ? { ...c, collapsed: !allOpen && !expanded.has(c.stack ?? -1) } : null} onexpand={() => toggleStack(c?.stack ?? null)} />
         {/each}
       </Grid>
     {/each}
-    <div class="keys"><span><kbd>← → ↑ ↓</kbd> move</span>{#if app.tether?.running}<span><kbd>Space</kbd> new segment</span><span><kbd>Enter</kbd> view</span>{:else}<span><kbd>Space</kbd> view</span>{/if}<span><kbd>P</kbd> pick</span><span><kbd>X</kbd> reject</span><span><kbd>U</kbd> clear</span><span><kbd>S</kbd> bursts</span></div>
+    <KeyHints class="day-keys" items={["move", ...(app.tether?.running ? ["new-segment", ["loupe", 1]] : [["loupe", 0]]) as (string | [string, number])[], "pick", "reject", "unflag", "rate", "label", "bursts", "undo", "help"]} />
   </div>
 {/if}
 
@@ -171,6 +233,6 @@
   .segment-head:first-child { margin-top: 4px; }
   .segment-head .num { font: 600 var(--step-1) var(--font-display); color: var(--accent); min-width: 2ch; }
   .sub { color: var(--muted); font-weight: 400; }
-  .keys { display: flex; gap: 12px; flex-wrap: wrap; color: var(--faint); font-size: var(--step--1); padding-top: 24px; }
+  .days :global(.day-keys) { padding-top: 24px; }
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
 </style>

@@ -58,4 +58,6 @@ export const api = {
   shotTags: (path: string) => invoke<TagScore[]>("shot_tags", { path }),
   searchTag: (query: string) => invoke<SearchResult>("search_tag", { query }),
   setFlag: (path: string, flag: "pick" | "reject" | null) => invoke<void>("set_flag", { path, flag }),
+  setRating: (path: string, stars: number) => invoke<void>("set_rating", { path, stars }),
+  setLabel: (path: string, label: string | null) => invoke<void>("set_label", { path, label }),
 };
