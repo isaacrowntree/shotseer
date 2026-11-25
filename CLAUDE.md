@@ -28,7 +28,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 
 ## Rules for changes
 
-- **Commits are local only. Never push** until the owner says the repo is public. End commit messages with the attribution lines the session gives you.
+- **GitHub: `isaacrowntree/siftshot`, private** (since 2026-11-26). Push only when the owner asks; it goes public only when he says. End commit messages with the attribution lines the session gives you.
 - **Never import, move, sync or delete on the owner's real media drives** (D:, F:, J:, K:, cards) unless he asks for that specific operation in this session. Build and dry-run, then hand over. Test with throwaway libraries in a scratch folder (`SIFTSHOT_CONFIG=<json>` points the app/CLI at a test settings file).
 - **Policy (ADR 0001): always the latest, no backwards compatibility, degrade instead.** Don't add migrations or shims for old formats; version cache keys and rebuild. A missing dependency switches its feature off; the rest works. Library data (photos, ledger, flags, edits) is the exception: never discard it.
 - Every Windows feature should work on macOS (and the reverse), natively: Mac menu bar, ⌘ shortcuts, menu bar template icon, Finder integration. Linux and phones speak the same sync protocol later.
