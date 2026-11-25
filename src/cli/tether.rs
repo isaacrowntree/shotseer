@@ -3,7 +3,7 @@
 use crate::*;
 use siftshot::tether;
 
-pub fn run(port: Option<u16>) -> Result<()> {
+pub fn run(port: Option<u16>, no_usb: bool) -> Result<()> {
     let mut s = Settings::load();
     let Some(staging) = tether::staging_dir(&s) else {
         bail!("set a photo library first (run `siftshot import` once, or choose it in the app)");
@@ -61,11 +61,46 @@ pub fn run(port: Option<u16>) -> Result<()> {
             }
         }
     });
-    let importer = importer.clone();
-    tether::serve(&t, &staging, move |p| {
-        println!("  received {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
+    let imp = importer.clone();
+    let serve = move || {
+        tether::serve(&t, &staging, move |p| {
+            println!("  received {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
+            imp.uploaded(p);
+        })
+    };
+    if !s.tether.usb || no_usb {
+        return serve();
+    }
+    // USB too: any camera plugged in (Windows Portable Devices, ImageCaptureCore). FTP runs on its
+    // own thread (the main thread belongs to ImageCaptureCore's run loop on macOS).
+    std::thread::spawn(move || {
+        if let Err(e) = serve() {
+            eprintln!("FTP: not receiving ({e:#}); USB still is");
+        }
+    });
+    let staging = tether::staging_dir(&s).expect("checked above");
+    let usb = tether::usb::UsbReceiver::start(staging, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), move |p| {
+        println!("  received {} over USB", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
         importer.uploaded(p);
-    })
+    });
+    std::thread::spawn(move || {
+        let mut shown = String::new();
+        loop {
+            let st = usb.status();
+            let names: Vec<&str> = st.cameras.iter().map(|c| c.name.as_str()).collect();
+            let now = match st.error {
+                Some(e) if !st.available => format!("USB: not receiving ({e})"),
+                _ if names.is_empty() => "USB: no camera connected yet".into(),
+                _ => format!("USB: {} connected", names.join(", ")),
+            };
+            if now != shown {
+                println!("{now}");
+                shown = now;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+    tether::usb::run_main_loop()
 }
 
 /// `siftshot segment list|rename`: the numbered sub-folders of a day.

@@ -2,13 +2,18 @@
 import type { Segment } from "./Segment";
 
 /**
- * Receiving shots from the camera's FTP transfer (Sony: Network → Transfer/Remote → FTP Transfer Func.).
+ * Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
+ * FTP Transfer Func.) and, on Windows and macOS, any camera plugged in over USB (`tether::usb`).
  */
 export type TetherSettings = { 
 /**
- * Run the FTP receiver whenever siftshot is running.
+ * Run the receiver whenever siftshot is running.
  */
 enabled: boolean, 
+/**
+ * Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore).
+ */
+usb: boolean, 
 /**
  * The port the camera connects to (the camera's FTP server settings: Port).
  */
