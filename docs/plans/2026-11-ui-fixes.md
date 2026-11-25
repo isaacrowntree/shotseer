@@ -1,187 +1,240 @@
 # Plan: fix everything from the UI review (2026-11-26)
 
-> **Status: draft, under review.** A reviewed revision will replace this; see the handoff section at the end once it exists.
+> **Status: reviewed and revised (v2).** v1 was reviewed against the code by an independent agent; its 12
+> problems are resolved below (ownership of Loupe and `state.svelte.ts`, R7 moved, all bugs first, R5's fix corrected,
+> R20's data decision, real WebDriver input, serial UI tests, ADRs). **Start with [Handoff](#handoff) at the end.**
 
-Source: [docs/research/ui-review-2026-11-26.md](../research/ui-review-2026-11-26.md) (sections 1–3; items below cite
-its bug numbers as R#). Goal: every must-fix bug fixed and verified, every improvement and polish item done or
-explicitly declined with a reason, without regressions.
+Sources: [UI review](../research/ui-review-2026-11-26.md) (bugs R1–R21, "Big UX improvements", "Polish") and the
+shared answers in [ui-decisions.md](ui-decisions.md) (read it before writing any code; it settles the data model,
+selection, keys and vocabulary). Line numbers in the review are stale: find the code again.
 
-## How the work is split
+Goal: all 21 bugs fixed and proven by tests, every improvement and polish item done or explicitly deferred
+(listed at the end with reasons), no regressions.
 
-Many fixes touch the same files (DayView, Tile, Loupe, `state.svelte.ts`, App.svelte). Workstreams are therefore
-cut by **file ownership**, run in **phases**; streams in the same phase must not edit the same files (anything
-shared is listed and kept to a small, named hunk). Each stream works in its own git worktree from the current main,
-and finishes with: `cargo xtask check` green, its tests added, the UI test (`cargo xtask e2e`) green, and a short
-report. After each phase: merge into main, regenerate (`cargo xtask gen`, `cargo xtask shortcuts`), full check, UI
-test, push. Nothing merges with a red check.
+## Rules for every stream
 
-### Ground rules for every stream
-- CLAUDE.md rules: generated bindings (tauri-specta: `#[specta::specta]` + `collect_commands!`, events in
-  `app/src/events.rs`), shortcuts only in `lib/keys.ts`, develop maths in both `src/develop.rs` and `gldevelop.ts`,
-  Windows and macOS equal, ADR 0001.
-- Every bug fix gets a test that fails before it: Rust unit/integration tests where the logic is in Rust; UI test
-  steps (`e2e/tests/ui.rs`) for interaction bugs. If a bug can't be tested automatically, say why and describe the
-  manual check.
-- No new dependencies without a line of justification in the report (virtualisation is hand-written, not a library,
-  unless that proves unreasonable).
-- Keep copy changes consistent with the vocabulary in Phase 0.
+- CLAUDE.md applies (generated bindings via tauri-specta, shortcuts only in `lib/keys.ts`, develop maths in both
+  `src/develop.rs` and `gldevelop.ts`, Windows and macOS equal, ADR 0001).
+- **File ownership**: a stream edits only the files listed for it. "Named hunk" = one small, described change in a
+  file another stream owns; keep it tiny and say so in the report.
+- **Every bug fix has a test that fails before the fix.** Rust tests for logic in Rust; UI test steps for
+  interaction bugs, using real WebDriver input (see Wave 0). If something can't be automated (e.g. macOS clicks),
+  write the manual check into the report and Wave 5's list.
+- **UI tests run one at a time** (`cargo xtask e2e` takes a lock; Wave 0) and only on the owner's Windows PC (WSL +
+  Windows app). Elsewhere, run everything else (`cargo xtask check` minus e2e) and mark the UI steps "not run".
+- Copy: each stream applies the vocabulary in ui-decisions.md to the text in its own files; Stream G sweeps the rest.
+- Each stream: its own git worktree from current main → `cargo xtask check` green → its tests green → short report.
+  After each wave: merge into main in the stated order, `cargo xtask gen`, `cargo xtask shortcuts`, full check, UI test.
 
-## Phase 0: shared decisions (me, before any stream starts)
+## Wave 0: prerequisites (one stream, T)
 
-Written into `docs/plans/ui-decisions.md` so all streams use the same answers:
-1. **Selection model**: one selection per view held in state (`app.selection: { ids: Set<string>, anchor, focus }`),
-   not DOM focus. Click selects (Ctrl/⌘-click toggles, Shift-click ranges), double-click/Enter opens the loupe,
-   the grid is one tab stop (roving tabindex), selection ring distinct from pick ring and focus ring.
-2. **Marks store**: flags, stars and labels live in `app.marks` keyed by file path, loaded with the day's shots
-   (not with the analysis), shared by DayView, MonthView, SearchView, Loupe and undo. Cull results only carry
-   verdicts (stack, blurry, misfire, eyes_closed, soft_face, suggested).
-3. **Vocabulary**: photo / clip / shot (= a photo with its JPEG twin, or a clip); "pick", "reject", "unflagged";
-   "suggested" (AI) is never called a pick; filters: All · Picks · Rejects · Unflagged · Rated · Suggested;
-   "Show in File Explorer" (Windows) / "Show in Finder" (Mac); day name format "Sat 8 Nov 2026" / short "Sat 8".
-4. **Colour roles**: amber = primary action, the user's Pick, selection and focus. Everything else neutral.
-   Token list (`--accent-text`, `--faint` raised, `--control-border`, `--stage*`, `--step--2`, radii 3/6/10).
-5. **Keys** (into `keys.ts` before streams start): Tab freed (panels → F7, as a non-Lightroom key; keep Lightroom's
-   Shift+Tab out); Backspace no longer Back; Space = zoom in the loupe (Lightroom) and = new segment only in the
-   grid while tethered; E = loupe, D = develop (no toggling); C = compare, N = survey; Home/End; Ctrl+Y / ⇧⌘Z redo;
-   Esc leaves full screen; Mac menu accelerators generated from the table.
+Owns: `e2e/tests/ui.rs`, `xtask/src/main.rs` (e2e lock only), `src/cull.rs` + `app/src/cull.rs` (test hook only),
+`app/frontend/package.json` (axe-core devDependency), `docs/adr/0010-*`, `docs/adr/0011-*`, ADR index.
 
-## Phase 1 (parallel)
+1. **Split `ui.rs`** into named step functions (first run, import, library, day, loupe, develop, video, tidy, …)
+   sharing one session, so later streams add steps without editing the same lines.
+2. **Real input helpers** using WebDriver actions (fantoccini key/pointer actions, element `send_keys`): `press(key)`,
+   `press_on(selector, key)`, `click(selector)`, `double_click`, `drag(slider)`. Today's keys are synthetic
+   `document.dispatchEvent` events: untrusted, targeted at `document`, so they can't reproduce R10/R11/R12.
+3. **One UI test at a time**: a lock file in xtask around e2e (fixed `%TEMP%\siftshot-e2e`, port 4444 and the
+   substituted card drive can't be shared).
+4. **Test hooks**: `SIFTSHOT_TEST_CULL_DELAY_MS` (slows analysis so R9 is reproducible), and a test-only tether config
+   (FTP on a fixed port with a known password) for Wave 1's tether steps.
+5. **axe-core** as a frontend devDependency, injected from `node_modules` by the UI test (works offline).
+6. **ADRs**: 0010 marks and selection model, 0011 keyboard map and where it departs from Lightroom (both drafted in
+   this commit; T finalises them if the code disagrees).
 
-### Stream A: selection, marks and keyboard foundation
-Owns: `views/DayView.svelte`, `components/Tile.svelte`, `components/Grid.svelte`, `App.svelte` (key dispatch,
-focus), `lib/keys.ts`, `lib/undo.ts`, new `lib/marks.svelte.ts` + `lib/selection.svelte.ts`, `views/MonthView.svelte`,
-`views/SearchView.svelte`, `components/ShortcutsSheet.svelte`, `components/VideoPlayer.svelte` (keys only),
-`app/src/cull.rs`, `app/src/library.rs` (marks in `library_day`), `src/cull.rs` (lock scope only).
-Fixes: R9 (marks independent of analysis; measure outside the lock; cancel per day), R10 (focus into the viewer,
-`inert` grid, Space = zoom), R11 (only text inputs block shortcuts; blur range on pointerup), R12 (Tab), R13 (click
-selects; visible ring; macOS), R14 (selection by id survives filtering), R15 (`{#key}`/filter reset), R18 (marks in
-loupe from month/search), R19 (video player keys), R20 (any mark overrides the automatic verdict), R21 + R7's
-marks half (merge cull replies by sequence; never overwrite pending marks), the Picks/Rejects/Unflagged/Rated/
-Suggested filters (R6), keyboard parity items (Backspace, overlay Esc, E/D, Z/D/R from grid, Home/End, redo, Esc
-leaves full screen, filter keys), multi-select (Ctrl/⌘+A, Shift+arrows) so marks apply to a selection, per-mark
-update cost (SvelteMap; `collapsed` as its own prop).
-Tests: UI test steps for click-select then P on a tile, filtered flagging keeps a selection, Space/Enter in loupe,
-slider then `\`, Tab leaves the grid, marks before analysis (slow-analysis test hook), marks from month view.
+Done when: the existing UI test passes on the new helpers, and a deliberately broken R11 (slider focus) is caught by a
+real-input step.
 
-### Stream B: import you can trust
+## Wave 1: all 21 bugs
+
+### 1a (parallel)
+
+**Stream A1: marks, cull and the day view's data** (R5, R6, R7 front end, R9, R15, R16, R18, R19, R20, R21)
+Owns: `views/DayView.svelte`, `views/MonthView.svelte`, `views/SearchView.svelte`, `components/Loupe.svelte`
+(marks display + `flushSave`/`exportThis` only), `lib/state.svelte.ts` sections `view`/`navigate`/`loadDay`/
+`dayCache`/`refreshLibraries`/`onTetherBatch`, new `lib/marks.svelte.ts`, `App.svelte` (the scroll-to-top effect only),
+`src/browse.rs` (`shots_in` marks), `app/src/library.rs`, `app/src/cull.rs`, `src/cull.rs` (lookup/measure split).
+- Marks on `Shot` from `shots_in` (decision D2); pending-overlay store; cull replies carry verdicts only, so reply
+  merging is just a stale-day guard (R21). Month/search loupe can mark (R18). Clips can be rated (R19: marks no longer
+  need a cull entry; video player keys handled in A2).
+- R9: `cull::Cache` lookup of cached signals, measure misses **outside** the lock, store after; cancellation token
+  per day checked inside the rayon loop; marks never wait on analysis.
+- R7 (front end): `onTetherBatch` keeps `app.view`; DayView effect depends on a derived `day.path`; on a batch,
+  reload `libraryDay`, merge shots by id, re-run `cull_day` (cheap on cached signals) and merge verdicts; scroll only
+  if the user was at the bottom (keep them there). App.svelte's scroll effect keys on the path, not the object.
+- R6/R20 (decision D3): Picks/Rejects/Unflagged/Rated filters use user marks only; automatic verdicts are chips plus
+  a "Suggested rejects" filter, never dim or count as Rejects. "Skip" disappears.
+- R15: `{#key day.path}` for DayView (resets filter, bursts, selection). R16: last good library list kept with an
+  "unreachable" state; failed day loads never cached; sequence guards on `libraryDays`/`loadDay`.
+- R5: `flushSave()` returns its promise; `exportThis` (key and button) commits the crop and awaits it. Do **not**
+  put export on the ordered writer.
+- Per-mark cost: no `cull = {...cull}` copies; `collapsed` passed as its own prop (precondition for scale work).
+Tests: Rust (lookup/measure split, cancellation, marks in `shots_in`); UI (real input): mark during slow analysis
+(R9), rate a clip (R19), mark from month view (R18), Picks filter count = P flags (R6), "Soft" frame not dimmed and U
+works (R20), Export right after a slider drag exports the change (R5, pixel check), next day opens with filters reset
+(R15), tether batch keeps scroll and marks (R7, via the test tether config).
+
+**Stream B1: import you can trust** (R1–R4)
 Owns: `views/ImportView.svelte`, `components/Inspector.svelte`, `components/StreamPreset.svelte`,
-`components/ConfirmDialog.svelte`, the import section of `lib/state.svelte.ts` (`openImport`…`onImportDone`, marked
-by comments), `app/src/import.rs`, `src/plan.rs`, `src/browse.rs` (card label, statuses), `app/src/tray.rs` (labels).
-Fixes: R1–R4 (true "safe to format" verdict; failed-file list split card vs backup with save/copy; stop on a pulled
-card or full disk with a plain message; done verdict), counts in photos and clips everywhere (button, confirm,
-toast), "Sony card (S:)", space check from the ticked selection, cancel confirmation + "Stopping after this file…"
-+ cancelled verdict, ETA and MB/s + stall warning, a reason chip on dimmed import tiles (passed to Tile via an
-existing prop, no Tile edits), confirm sheet lists target day folders and blank video names, keep card A's result
-when card B goes in, OS notification when an import finishes with the window hidden (tauri-plugin-notification),
-"Show in library" as the primary done action (opens the imported day; month if several), backup-per-stream hint on
-first run, no "Settings saved" toast at import start.
-Tests: Rust tests in `tests/e2e.rs`/`src/plan.rs` for the verdicts, error grouping, stop-on-removed-source and
-full-disk (fake writer), counts; UI test: done panel verdict and "Show in library".
+`components/ConfirmDialog.svelte`, `lib/state.svelte.ts` import section (`openImport`…`onImportDone`),
+`app/src/import.rs`, `src/plan.rs`, `src/browse.rs` (import statuses only; A1 owns `shots_in`).
+- R1 "safe to format" only when every shot is imported/duplicate and backups are clean; R4 a done verdict line;
+  R2 failed files listed, grouped "Not copied" / "Copied, backup failed", with reasons, Copy list and Save log;
+  R3 stop after repeated errors of one cause and say what happened ("The card was removed after 412 of 2,000…",
+  "The photos drive is full").
+Tests: Rust: error classifier by `io::ErrorKind`; removing the source folder mid-`execute` stops cleanly with the
+right counts; verdict computation for stream-off/companion/unticked/backup-failed cases. UI: done verdict text.
 
-### Stream H1: thumbnails and request ordering (backend + small guards)
-Owns: `app/src/thumbs.rs`, `app/src/library.rs` `library_days` only if needed, `lib/state.svelte.ts` `refreshLibraries`
-+ `loadDay`/`dayCache` (small named hunk), `views/SearchView.svelte` catch guard (coordinate: A owns SearchView, so
-H1 sends A this one-line change instead).
-Fixes: thumbnail queue newest-first with size priority, a cap and cancellation; skip prefetch on key repeat (hint to
-A for the Loupe line); `libraryDays` keeps the last good list and shows "unreachable"; failed day loads not cached;
-`dayCache` LRU; sequence checks for `libraryDays` and import preview loading (R16).
-Tests: Rust unit tests for the queue ordering/cancel; UI test: unplugged library path shows "unreachable".
+**Stream C1: tether bar truth** (R8, R17)
+Owns: `components/TetherBar.svelte`, `components/SegmentName.svelte`, `App.svelte` (the tether bar mount condition
+only), `app/src/tether.rs`, `src/tether.rs` + `src/tether/usb.rs` (status reporting only), `app/src/events.rs`
+(new tether events).
+- R8: SegmentName doesn't reset while a field is focused or dirty; keyed on `segment.number`.
+- R17 (decision D6): status `Off / Waiting for camera / Connected (address or USB model) / Last shot N s ago /
+  Login refused / Locked / Failed: reason`, from a libunftp `PresenceListener` + failed-login detection + USB status;
+  the bar shows whenever tethering is switched on, red with "Open Settings" on failure; `Batch` gains the received
+  paths and a per-segment count.
+Tests: tether integration tests for refused/locked/connected events; UI: segment name survives a batch; bar shows
+"Waiting for camera" and then "Connected".
 
-## Phase 2 (after Phase 1 merged)
+### 1b (after 1a merged)
 
-### Stream C: tethering at a live event
-Owns: `components/TetherBar.svelte`, `components/SegmentName.svelte`, the tether section of `SettingsSheet.svelte`,
-the tether section of `lib/state.svelte.ts` (`onTetherBatch`, `refreshTether`…), `app/src/tether.rs`, `src/tether.rs`
-(status only), `src/tether/usb.rs` (status only), `app/src/events.rs` (new tether events).
-Fixes: R7 (batches never replace the view: append new shots into DayView through a small API Stream A exposes,
-`dayView.addShots(paths)`, cull only those, no scroll unless at the bottom), R8, R17 (status: off / waiting / connected
-(who) / last shot N s ago / login refused / locked / failed; never hide the bar while tethering is on; failure in red
-with Open Settings), setup (every IPv4 with adapter name, last camera address marked; editable port and user; password
-generated on tick with Copy and New; "waiting for login…" test line; per-brand FTP steps picker), "Show latest" toggle
-(loupe follows new arrivals; F for a client view), toasts raised above the bar, pause control, shot count per segment,
-segment start flash + "Segment 03 started", "No segments" → "Back to day folder", USB gaps from its report (camera
-released when switched off; bar stays when FTP fails but USB works; repeated open failures reported).
-Tests: tether integration tests for status events (login refused, connected); UI test with a test-only tether config:
-FTP-upload a synthetic shot during the UI test, check the tile appears without the grid scrolling or losing a flag,
-check segment naming survives a batch; screenshots of the tether bar and Settings for the final review.
+**Stream A2: selection, focus and keys** (R10–R14, plus key decisions D4/D5)
+Owns: `components/Tile.svelte`, `components/Grid.svelte`, `App.svelte` (key dispatch, focus), `lib/keys.ts`,
+`lib/undo.ts`, new `lib/selection.svelte.ts`, `components/Loupe.svelte` (focus/keys), `components/ShortcutsSheet.svelte`,
+`components/VideoPlayer.svelte` (keys), `views/ImportView.svelte` (its Tile call and X key: named hunk),
+`components/SettingsSheet.svelte` (the "shortcuts need a modifier" switch: named hunk), `src/config.rs` + `app/src/settings.rs` (that setting).
+- Selection model (D1): click selects (Ctrl/⌘-click, Shift-click), double-click/Enter opens, roving tabindex, the
+  loupe's photo = selection focus; marks apply to the selection; selection survives filtering (R14); macOS works
+  without DOM focus (R13).
+- R10: opening the loupe moves focus into it and makes `#main` `inert`; Space = zoom in the loupe when not tethered.
+- R11: only text inputs block shortcuts; a focused slider keeps arrows/Home/End/PageUp/PageDown, everything else
+  dispatches; blur on pointerup.
+- R12: Tab is never a shortcut (panels move to F7/F8, D4).
+- Keys (D4/D5): Backspace no longer Back; E = loupe, D = develop; Esc priority; the overlay doesn't steal Esc from
+  dialogs; video player uses Shift+digits; Home/End; Ctrl/⌘+A; WCAG 2.1.4 switch.
+- Tile gains `reason` (for B2) and `oncontextmenu` (for G) props.
+Tests (real input): click a tile then P (R13), filtered flagging keeps a selection (R14), Space/Enter in the loupe
+(R10), drag a slider then `\` and Esc (R11), Tab leaves the grid (R12), Shift-click range + P.
 
-### Stream D: develop and export
-Owns: `components/DevelopPanel.svelte`, `components/CropOverlay.svelte`, `components/Zoom.svelte`, new
-`components/ExportSheet.svelte`, the develop/export parts of `components/Loupe.svelte` (`flushSave`, `exportThis`,
-crop/straighten handlers, before/after), `app/src/develop.rs`, `src/develop.rs` (export options; maths unchanged
-unless sharpening is added to both implementations), `lib/undo.ts` (redo + drag grouping; coordinate with A, which
-creates it: D adds after A merges).
-Fixes: R5 (export awaits the saved edit; export added to the ordered writes), the export sheet (size presets,
-quality, output sharpening if done in both maths paths or declined, destination, remember last; export picks /
-selection with a progress bar), sliders (full-width layout, typed values, centre-zero track, Shift/Alt fine/coarse,
-grey when zero), Auto straighten button, ±45° everywhere, crop X swap + 2:3 5:4 5:7 custom + arrow nudge,
-undo one step per drag + redo, Reset with undo toast, side-by-side before/after (Y) if cheap else declined, note that
-ARW edits use the embedded JPEG + show export pixel size, copy dialog with checkboxes and paste to selection.
-Tests: Rust test that export uses the latest edit; UI test: drag a slider then Export immediately and compare pixels;
-export sheet sizes.
+## Wave 2: improvements (parallel)
 
-## Phase 3 (after Phase 2 merged)
+**Stream B2: import improvements** (owns B1's files + `app/src/tray.rs` labels)
+Photos/clips counts everywhere; "Sony card (S:)" (`browse.rs` `card_info`); space check from the ticked selection;
+cancel confirmation, "Stopping after this file…", cancelled verdict; MB/s, time left, stall warning; reason chip on
+dimmed tiles (Tile's `reason` prop); confirm sheet lists target day folders and blank video names; card A's result
+kept when card B goes in; "Show in library" as the primary done action; `request_user_attention` (taskbar flash /
+Dock bounce) when an import ends unfocused (D8); backup-per-stream hint on first run; no "Settings saved" toast at
+import start; import preview sequence guard.
 
-### Stream E: culling tools
-Owns: `components/Loupe.svelte` (viewer parts: filmstrip, zoom, header), new `components/Compare.svelte`, the
-suggestion logic in `src/cull.rs`, DayView toolbar counts (small hunk, A's code).
-Fixes: suggestions only burst bests / top share with a distinct mark (hollow dot / "AI"), compare (C) and survey (N)
-with synced zoom, burst frames in the loupe filmstrip + "reject the rest of this burst", zoom and position persist
-across frames + prefetch at zoom, marks and reject dimming in the filmstrip, verdict chips and reasons in the loupe,
-progress line ("412 left · 180 picks · 90 rejects"), visible auto-advance that stops at the end ("Day done"),
-filmstrip windowing (±100).
-Tests: Rust test for suggestion selection; UI test for compare and burst reject.
+**Stream C2: tethering setup and live feedback** (owns C1's files + the tether section of `SettingsSheet.svelte`,
+`components/Toast.svelte` position only)
+Every IPv4 address with adapter names (last camera address marked); editable port and user; password generated on
+tick with Copy/New; "waiting for login…" test line; per-brand FTP steps (Sony, Nikon, Canon, Fujifilm: short static
+text, D9); toasts above the bar; pause control; count per segment; segment start flash + "Segment 03 started";
+"No segments" → "Back to day folder"; USB: release cameras when switched off, keep the bar when FTP fails but USB
+works, report repeated open failures.
 
-### Stream G: navigation, platform and copy
-Owns: `components/Sidebar.svelte`, `components/DateTree.svelte`, `components/Titlebar.svelte`,
-`views/LibraryView.svelte`, `views/SyncView.svelte`, `views/TidyView.svelte`, `app/src/platform/*.rs`,
-`app/src/tray.rs` (after B), new `components/ContextMenu.svelte`, `lib/format.ts` (day name formatter).
-Fixes: day number in the tree, breadcrumb Photos › Month › Day, month headings on the library home with a
-keyboard-reachable month view, Devices shows the tethered camera, Windows menus at Mac parity (generated from
-`keys.ts`), right-click menu on tiles (wired through a Tile prop A provides), drop a folder on the window, search box
-opens Components when AI is missing, Sync label states, one "Tidy old imports (N)" item, folder names not paths in the
-sidebar, Back/Forward include the loupe, all copy fixes (raw errors get a sentence and next step, undo toast wording,
-Show in File Explorer/Finder, day-name format, tidy summary, "open Sync", first-run text, tray case per platform,
-Updates & components naming).
-Tests: UI test for breadcrumb and context menu; Rust test for menu accelerators coming from the table.
+**Stream D: develop and export** (owns `components/DevelopPanel.svelte`, `components/CropOverlay.svelte`,
+`components/Zoom.svelte`, new `components/ExportSheet.svelte`, `components/Loupe.svelte` develop/crop/export parts,
+`lib/undo.ts` (after A2), `app/src/develop.rs`, `src/develop.rs` export options)
+Export sheet (size presets incl. long-edge 2048/full, quality, destination, remember last; export picks or the
+selection, with `ExportProgressEvent`); sliders: full-width layout, typed values, centre-zero tracks, Shift fine /
+Alt coarse, grey at zero, one undo step per drag, redo (Ctrl+Y / ⇧⌘Z); Auto straighten button (command exists);
+±45° everywhere; crop X swap, 2:3 5:4 5:7 + custom, arrow nudge; Reset with an undo toast; note that ARW edits use
+the camera's embedded JPEG and show the export pixel size; copy dialog with checkboxes, paste to the selection.
+Tests: UI: export sheet sizes produce the right pixel dimensions; drag = one undo step; redo.
 
-## Phase 4 (after Phase 3 merged)
+**Stream H: thumbnails and search ordering** (owns `app/src/thumbs.rs`, `views/SearchView.svelte` catch guard)
+Newest-first queue with large sizes prioritised, a cap and cancellation; skip loupe prefetch on key repeat (hint for
+E); search error guarded by query. Tests: Rust queue ordering/cancel.
 
-### Stream F: visual system and accessibility
-Owns: `styles/global.css`, `components/Toast.svelte`, visual CSS in every component (no logic changes), Tile markup
-for accessibility (A's logic untouched), `components/KeyHints.svelte`.
-Fixes: colour roles and tokens from Phase 0; light-theme contrast and `--faint`; `--control-border`; opaque focus;
-the ★ mark styling agreed in E; tile overlay redesign (label as a bottom strip or border, format badges only when
-not the day's usual kind, stars in their own place, `--step--2` minimum); tile accessibility (no nested interactive
-controls: siblings; `aria-label` "DSC09811, 3 stars, Yellow label, Soft, burst of 5"; label not colour-only);
-toasts always-present live region, `role=alert` for errors, pause on hover/focus, action toasts persist, F6 to focus;
-import progressbar role + polite announcements; single-letter shortcuts can be switched to need a modifier
-(Settings); 24px targets; loupe/develop stage tokens; day toolbar no wrapping; one scroller in sheets; radii and
-surround greys.
-Tests: an automated contrast check over the token pairs (small node script in `cargo xtask check`); UI test runs axe-core
-on the main views if it can be loaded offline, else documented manual checks.
+Merge order: B2, C2, H, then D.
 
-### Stream H2: scale
-Owns: `components/Grid.svelte` (virtualised justified rows), DayView render loop (small hunk), arrow-key navigation
-using cached row positions, `app/src/cull.rs` cache save only when changed.
-Fixes: render only visible rows (+ overscan) on a 3,000-shot day; arrow keys without measuring every tile; cull cache
-writes only on change and cached marks.
-Tests: a synthetic 3,000-shot fixture (examples/fixture_card.rs) with a UI test that times opening the day and holding
-Shift+P across 50 frames; targets: day interactive < 1 s, each mark < 16 ms frame.
+## Wave 3 (parallel)
 
-## Phase 5: verification
+**Stream E: culling tools** (owns `components/Loupe.svelte` viewer parts, new `components/Compare.svelte`, Tile's
+suggestion mark markup, `app/src/cull.rs` taste/suggestion logic, `src/cull.rs` suggestion rule, DayView toolbar
+(named hunk))
+Suggestions only for burst bests / the top share, shown as a hollow dot "Suggested" (not ★); compare view (C) for the
+selection or a burst, synced zoom; burst frames in the loupe filmstrip and "reject the rest of this burst"; zoom and
+position persist across frames with prefetch; marks and reject dimming in the filmstrip; verdict chips and reasons in
+the loupe; progress line "412 left · 180 picks · 90 rejects"; visible auto-advance that stops at the end ("Day
+done"); filmstrip windowed to ±100 frames; "Show latest" (the loupe follows new tethered arrivals; with F = a client
+view).
+Tests: Rust suggestion rule; UI: compare, burst reject, Show latest.
 
-1. Re-run the 10-lens review on the merged app, this time with fresh UI-test screenshots including the tether bar,
-   segments, stars/labels, the export sheet, compare and the light theme; every original item checked off or listed
-   as declined with the reason.
-2. macOS: build and run the app on the Mac (`cargo xtask mac`), check ⌘ shortcuts, menus, click-to-select and the
-   Finder wording.
-3. Update CLAUDE.md, CHANGELOG, ROADMAP, the website shortcuts page; push.
+**Stream G: navigation, platform and copy** (owns `components/Sidebar.svelte`, `components/DateTree.svelte`,
+`components/Titlebar.svelte`, `views/LibraryView.svelte`, `views/SyncView.svelte`, `views/TidyView.svelte`,
+`app/src/platform/*.rs`, `app/src/tray.rs`, new `components/ContextMenu.svelte`, `lib/format.ts`, `lib/state.svelte.ts`
+history section, context-menu wiring in DayView/MonthView/SearchView (named hunks))
+Day number in the tree; breadcrumb Photos › Month › Day; month headings on the library home and a keyboard-reachable
+month view; tethered camera under Devices; menus generated from the shortcut table on both platforms (D5: `cargo xtask
+shortcuts` also emits `app/src/keymap.json` that `macos.rs` and `Titlebar.svelte` read) with Windows at Mac parity
+(Ctrl+O, Edit ▸ Undo, Exit, Go menu); right-click menu on tiles; drop a folder on the window; search box opens
+Components when AI is missing; Sync label states; one "Tidy old imports (N)" item; folder names not paths in the
+sidebar; Back/Forward include the loupe; copy sweep (raw errors get a sentence and a next step; undo toast wording;
+Show in File Explorer / Finder; one day-name format; tidy summary; "open Sync"; first-run text; tray case per
+platform; one name for Updates & components).
+Tests: UI breadcrumb and context menu; a Rust/xtask test that menu accelerators match the table.
 
-## Risks
+## Wave 4 (parallel)
 
-- **Merge conflicts in shared files**: mitigated by ownership and phases; the remaining shared hunks are named above.
-- **Selection model change touches everything**: Stream A lands first, alone on those files, with UI tests.
-- **Virtualisation breaks layout/keyboard**: last, behind the scale tests.
-- **Scope creep**: anything not in the review stays out; new ideas go to ROADMAP.
-- **Cost**: 9 streams; each stream is one agent; verification is one more round of 10 reviewers.
+**Stream F: visual system and accessibility** (owns `styles/global.css`, `components/Toast.svelte`,
+`components/KeyHints.svelte`, CSS in all components, Tile markup for accessibility)
+Colour roles and tokens (D7); light-theme contrast, `--faint`, `--control-border`, opaque focus; tile overlay redesign
+(label as a bottom strip, format badges only when not the day's usual kind, stars apart, `--step--2` minimum, distinct
+selection/pick/focus rings); tile accessibility (no nested interactive controls: siblings; `aria-label` "DSC09811,
+3 stars, Yellow label, Soft, burst of 5"); toasts: always-present live region, `role=alert` for errors, pause on
+hover/focus, action toasts persist, F6 focuses; import progressbar role + polite announcements; 24px targets; stage
+tokens for loupe/develop; day toolbar doesn't wrap; one scroller in sheets; radii 3/6/10; surround greys; the kbd chip
+on the amber button.
+Tests: contrast check over token pairs (node script in `cargo xtask check`); axe-core on the main views in the UI test.
+
+**Stream H2: scale** (owns `components/Grid.svelte`, the DayView render loop (named hunk), the 3,000-shot fixture)
+Measure first: 3,000-shot synthetic day (`examples/fixture_card.rs`), time "day interactive" and a held Shift+P
+across 50 frames with `performance.now()` in the page. Then `content-visibility: auto` per section. Only if the
+targets (< 1 s to interactive, < 16 ms per mark) still fail, write an ADR and virtualise the justified grid (keeping
+arrow keys, roving tabindex and the UI test's tile lookups working).
+
+## Wave 5: verification
+
+1. UI test green with every bug step; each R1–R21 ticked with the test that proves it.
+2. Four focused re-reviews (keyboard/focus, tethering, import, visual/a11y) on fresh screenshots that include the
+   tether bar, segments, stars/labels, the export sheet, compare and the light theme.
+3. macOS: build and run on the Mac (owner's machine; see CLAUDE.local.md there): ⌘ shortcuts, menus, click-to-select,
+   Finder wording, ⌘Z reaching the app.
+4. CLAUDE.md, CHANGELOG, ROADMAP, `site/shortcuts.html` updated.
+
+## Deferred (with reasons; added to ROADMAP)
+
+- **Survey view (N)**: compare covers choosing within a burst; survey is a second layout to maintain.
+- **Side-by-side before/after (Y)**: `\` covers the check; a split view needs a second render path.
+- **Output sharpening on export**: would need the same filter in both develop implementations; quality first.
+- **Filter keys** (Lightroom's Ctrl/⌘+L style): the filters are one click; revisit with real use.
+- **OS notification plugin**: `request_user_attention` now; the plugin needs an AppUserModelID on Windows and a
+  stable macOS signature (ADR if wanted).
+
+## Handoff
+
+For the agent executing this plan without the original conversation:
+
+1. Read `CLAUDE.md`, this plan, [ui-decisions.md](ui-decisions.md), [the review](../research/ui-review-2026-11-26.md),
+   ADRs 0010 and 0011, then the files your stream owns.
+2. Work wave by wave; within a wave run the listed streams in parallel worktrees (`git worktree add`), each with this
+   plan section as its brief. Merge in the stated order; resolve conflicts in named hunks; `cargo xtask gen` and
+   `cargo xtask shortcuts` after merging; full `cargo xtask check`; then the UI test.
+3. Environment: the UI test needs the owner's Windows PC (WSL2 + Windows app, see CLAUDE.md "Build and test"). On any
+   other machine, run everything except `cargo xtask e2e`, and list the UI steps as not run. The Mac checks need the
+   owner's Mac.
+4. Never touch real media (CLAUDE.md). Test libraries go in a scratch folder via `SIFTSHOT_CONFIG`.
+5. Commit each wave to main with a clear message. **Ask the owner before pushing** unless they have told you to push.
+6. Keep a progress log at the bottom of this file (wave, stream, status, test that proves each R#).
+
+## Progress log
+
+| Wave | Stream | Status | Notes |
+|---|---|---|---|
+| 0 | T | not started | |
