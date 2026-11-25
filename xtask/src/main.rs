@@ -10,6 +10,7 @@
 //! gen              regenerate the frontend bindings and the CLI docs (also done by `check`)
 //! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
+//! clean [--dry-run] remove stale build outputs from target/ (also done after every build task)
 //! ```
 //! Read CLAUDE.md for the machines and tools these expect.
 
@@ -31,10 +32,11 @@ fn main() {
         Some("gen" | "bindings" | "cli-docs") => generate(),
         Some("shortcuts") => shortcuts(false),
         Some("mac") => mac(&args[1..]),
+        Some("clean") => sweep(args.iter().any(|a| a == "--dry-run" || a == "-n"), true),
         _ => {
             println!(
                 "{}",
-                include_str!("main.rs").lines().skip(3).take(8).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
+                include_str!("main.rs").lines().skip(3).take(9).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
             );
             Ok(())
         }
@@ -43,6 +45,97 @@ fn main() {
         eprintln!("xtask: {e:#}");
         std::process::exit(1);
     }
+    // Builds leave a new copy of every changed unit behind and cargo never removes the old ones (tens of
+    // GB within days): sweep after anything that builds. SIFTSHOT_KEEP_BUILDS=1 turns it off.
+    let built = matches!(args.first().map(String::as_str), Some("check" | "app" | "package" | "e2e" | "gen" | "bindings" | "cli-docs"));
+    if built && std::env::var_os("SIFTSHOT_KEEP_BUILDS").is_none() {
+        let _ = sweep(false, false);
+    }
+}
+
+// ---------- stale build outputs ----------
+
+/// The workspace's own packages: rebuilt on every change, so their old units pile up fastest.
+const OURS: &[&str] = &["siftshot", "siftshot-app", "siftshot-e2e", "xtask"];
+/// Our packages: keep units built in the last day, and always the newest 24 (one per test, binary, example…).
+const OURS_DAYS: u64 = 1;
+const OURS_KEEP: usize = 24;
+/// Dependencies: an old variant goes only after a month, and the newest always stays.
+const DEPS_DAYS: u64 = 30;
+/// Incremental compilation caches are only a speed-up: older ones go.
+const INCREMENTAL_DAYS: u64 = 3;
+
+/// Remove stale build outputs under target/ (cargo's `build/<package>/<hash>` unit folders and `incremental/`),
+/// for every profile and target triple. Cargo doesn't record when an output was last *used*, so this goes by age
+/// and keeps the newest of each package; anything removed that was still needed is simply rebuilt.
+fn sweep(dry_run: bool, verbose: bool) -> Result<()> {
+    let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("target"));
+    let now = std::time::SystemTime::now();
+    let age_days = |p: &Path| -> u64 {
+        std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).map_or(0, |d| d.as_secs() / 86_400)
+    };
+    let dirs = |p: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> =
+            std::fs::read_dir(p).map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+        // Newest first: a unit folder's own time changes when cargo rebuilds into it.
+        v.sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).and_then(|m| m.modified()).ok()));
+        v
+    };
+    // Profile folders: target/<profile> and target/<triple>/<profile> (the ones with a build/ or incremental/).
+    let mut profiles = vec![];
+    for d in dirs(&target) {
+        if d.join("build").is_dir() || d.join("incremental").is_dir() {
+            profiles.push(d);
+        } else {
+            profiles.extend(dirs(&d).into_iter().filter(|p| p.join("build").is_dir() || p.join("incremental").is_dir()));
+        }
+    }
+    let mut doomed: Vec<PathBuf> = vec![];
+    for prof in &profiles {
+        for pkg in dirs(&prof.join("build")) {
+            let name = pkg.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let units = dirs(&pkg);
+            let ours = OURS.contains(&name.as_str());
+            let (keep, days) = if ours { (OURS_KEEP, OURS_DAYS) } else { (1, DEPS_DAYS) };
+            doomed.extend(units.into_iter().skip(keep).filter(|u| age_days(u) > days));
+        }
+        doomed.extend(dirs(&prof.join("incremental")).into_iter().filter(|d| age_days(d) > INCREMENTAL_DAYS));
+    }
+    let size = |p: &Path| -> u64 {
+        fn walk(p: &Path) -> u64 {
+            std::fs::read_dir(p)
+                .map(|r| {
+                    r.flatten()
+                        .map(|e| match e.file_type() {
+                            Ok(t) if t.is_dir() => walk(&e.path()),
+                            _ => e.metadata().map(|m| m.len()).unwrap_or(0),
+                        })
+                        .sum()
+                })
+                .unwrap_or(0)
+        }
+        walk(p)
+    };
+    let bytes: u64 = doomed.iter().map(|d| size(d)).sum();
+    if !dry_run {
+        for d in &doomed {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+    let gb = bytes as f64 / 1e9;
+    if verbose || gb >= 0.5 {
+        let verb = if dry_run { "would remove" } else { "removed" };
+        eprintln!("xtask clean: {verb} {} stale build folders ({gb:.1} GB) from {}", doomed.len(), target.display());
+    }
+    if verbose && dry_run {
+        for d in doomed.iter().take(20) {
+            eprintln!("  {}", d.strip_prefix(&target).unwrap_or(d).display());
+        }
+        if doomed.len() > 20 {
+            eprintln!("  … and {} more", doomed.len() - 20);
+        }
+    }
+    Ok(())
 }
 
 // ---------- helpers ----------
