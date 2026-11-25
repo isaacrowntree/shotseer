@@ -11,7 +11,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 |---|---|
 | `card` | find camera cards (Sony, DJI, GoPro, phones: `find_cards`), scan them |
 | `media` | classify files, shot time (EXIF, Sony XML, MP4 `mvhd`) |
-| `library` | content index (BLAKE3), import ledger `imported.tsv`, flags; `skip_dir` (never walk into Photos libraries) |
+| `library` | content index (BLAKE3), import ledger `imported.tsv`; per-photo `flags.json`, `ratings.json`, `labels.json` (`PER_PHOTO`: renames, tidy and sync carry them all); `skip_dir` (never walk into Photos libraries) |
 | `plan` | what goes where; `execute` copies + verifies. `video_names` names video day folders |
 | `browse` | what the UI shows without a UI: cards, shots, the import preview, library days (tested) |
 | `api` | the app's other wire types (`specta::Type`, like those in `browse`, `config` etc.): see Generated files below |
@@ -24,7 +24,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 | `sync` | main library ⇄ travel machine over HTTP + Bonjour |
 | `tether` | tethered shooting without camera control: libunftp (ADR 0008; passive only, uploads land flat in `.siftshot/tether/.incoming` and move into staging when complete) receives the camera's FTP transfer into `<library>/.siftshot/tether`, then the normal import runs in move mode when uploads pause (`siftshot tether`, Settings switch); `tests/tether.rs` simulates the camera over Wi-Fi (LAN address) and USB (127.0.0.2: macOS needs `sudo ifconfig lo0 alias 127.0.0.2`) |
 | `segments` | optional numbered sub-folders of a day (`01 Ceremony`, `02`, `03 Reception - Town Hall`): found by number, named now or later; `rename_folder` carries flags, edits, AI index, ledger, hashes, thumbs, export record and the Lightroom catalog |
-| `xmp` (`doc`) | Lightroom XMP sidecars: flags → `xmpDM:pick`, edits → `crs:`, opt-in AI keywords; byte-preserving merge, atomic writes (ADR 0005) |
+| `xmp` (`doc`) | Lightroom XMP sidecars: flags → `xmpDM:pick`, stars → `xmp:Rating`, labels → `xmp:Label`, edits → `crs:`, opt-in AI keywords; byte-preserving merge, atomic writes (ADR 0005) |
 | `testkit` | synthetic cards (structural files, or real pictures and clips) for tests and the UI fixture |
 
 ## Rules for changes
@@ -33,6 +33,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 - Machine-specific notes (build hosts, addresses, the maintainer's own library) live in `CLAUDE.local.md`, which is not committed.
 - **Policy (ADR 0001): always the latest, no backwards compatibility, degrade instead.** Don't add migrations or shims for old formats; version cache keys and rebuild. A missing dependency switches its feature off; the rest works. Library data (photos, ledger, flags, edits) is the exception: never discard it.
 - Every Windows feature should work on macOS (and the reverse), natively: Mac menu bar, ⌘ shortcuts, menu bar template icon, Finder integration. Linux and phones speak the same sync protocol later.
+- Keyboard shortcuts live in one table, `app/frontend/src/lib/keys.ts` (Lightroom Classic's defaults): components `bind({ id: handler })`, App dispatches. Hint bars, the Ctrl/⌘+/ overlay and `site/shortcuts.html` come from it; after changing it run `cargo xtask shortcuts` (`check` fails on a stale page). Never hard-code a key elsewhere.
 - The develop maths exists twice: `src/develop.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (WebGL preview). Change both; the UI e2e checks they match.
 
 ## Build and test

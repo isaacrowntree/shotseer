@@ -104,17 +104,21 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
             }
         }
         let exported = root.as_ref().map(|r| siftshot::picks::exported_originals(r)).unwrap_or_default();
-        let flags = root.map(|r| (r.clone(), siftshot::library::load_flags(&r)));
+        let marks = root.map(|r| {
+            let m = (siftshot::library::load_flags(&r), siftshot::library::load_ratings(&r), siftshot::library::load_labels(&r));
+            (r, m)
+        });
         Ok(shots
             .iter()
             .zip(report.verdicts)
             .enumerate()
             .map(|(i, ((id, p), v))| {
                 let st = v.stack;
-                let flag = flags.as_ref().and_then(|(root, f)| {
-                    let rel = p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
-                    f.get(&rel).cloned()
-                });
+                let rel = marks.as_ref().and_then(|(root, _)| Some(p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/")));
+                let (flag, rating, label) = match (&marks, &rel) {
+                    (Some((_, (f, r, l))), Some(rel)) => (f.get(rel).cloned(), r.get(rel).copied().unwrap_or(0), l.get(rel).cloned()),
+                    _ => (None, 0, None),
+                };
                 CullDto {
                     id: id.clone(),
                     stack: st,
@@ -126,11 +130,10 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
                     soft_face: v.soft_face,
                     pick: v.pick,
                     reasons: v.reasons,
-                    exported: flags
-                        .as_ref()
-                        .and_then(|(root, _)| p.strip_prefix(root).ok())
-                        .is_some_and(|r| exported.contains(&r.to_string_lossy().replace('\\', "/"))),
+                    exported: rel.as_ref().is_some_and(|r| exported.contains(r)),
                     flag,
+                    rating,
+                    label,
                     path: p.display().to_string(),
                 }
             })

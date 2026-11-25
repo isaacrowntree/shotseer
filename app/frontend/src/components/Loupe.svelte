@@ -1,11 +1,20 @@
+<script module lang="ts">
+  import type { Edit as EditT } from "../lib/types";
+  /** Ctrl/⌘+Shift+C: the develop settings to paste (light and colour, never the crop). */
+  let copied: Partial<EditT> | null = null;
+</script>
+
 <script lang="ts">
   import VideoPlayer from "./VideoPlayer.svelte";
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
-  import { fmtBytes, fmtN, store } from "../lib/format";
-  import { untrack } from "svelte";
+  import { LABEL_COLORS, fmtBytes, fmtN, kbd, stars, store } from "../lib/format";
+  import { onMount, untrack } from "svelte";
+  import { bind } from "../lib/keys";
+  import { undo } from "../lib/undo";
+  import KeyHints from "./KeyHints.svelte";
   import { NO_EDIT, type Edit, type Meta, type Shot, type TagScore } from "../lib/types";
   import Icon from "./Icon.svelte";
   import DevelopPanel from "./DevelopPanel.svelte";
@@ -44,7 +53,10 @@
   let gl: GlDevelop | null = null, frame = 0;
   let glFailed = $state(false);
   let glShot = $state<unknown>(null);
-  const gpu = $derived(developing && editable && !glFailed && glShot === shot);
+  /** \ : the photo as it was before its edit. */
+  let before = $state(false);
+  const gpu = $derived(developing && editable && !glFailed && glShot === shot && !before);
+  const marks = $derived(v.marks?.(shot.id));
   $effect(() => {
     if (!canvas) { gl?.dispose(); gl = null; return; }
     try { gl = new GlDevelop(canvas); } catch { glFailed = true; gl = null; }
@@ -54,11 +66,24 @@
   // The pending save carries its own path and edit, taken when the change was made: stepping to the
   // next photo flushes it, so an edit can never land on the wrong photo or be lost.
   let pendingSave: { path: string; edit: Edit } | null = null;
+  /** Each photo's settings as last saved, so a save can be undone (Ctrl/⌘+Z). */
+  const saved = new Map<string, Edit>();
   function flushSave() {
     clearTimeout(saveTimer);
     const p = pendingSave;
     pendingSave = null;
-    if (p) commands.saveEdit(p.path, p.edit).catch((e) => app.showToast(`Couldn't save the edit: ${e}`, true));
+    if (!p) return;
+    const was = saved.get(p.path) ?? { ...NO_EDIT };
+    saved.set(p.path, p.edit);
+    commands.saveEdit(p.path, p.edit).catch((e) => app.showToast(`Couldn't save the edit: ${e}`, true));
+    undo.push(`edit (${p.path.split(/[\\/]/).pop()})`, async () => {
+      await commands.saveEdit(p.path, was);
+      saved.set(p.path, was);
+      // Still on that photo with its settings loaded: show it.
+      if (app.viewer && editFor && editFor.view === p.path && shot === editFor) {
+        edit = { ...was }; crop = was.crop ?? [0, 0, 1, 1]; queueRender();
+      }
+    });
   }
   /** A crop being drawn is kept (like Lightroom) when you step, close or leave Develop. */
   function commitCrop() {
@@ -81,7 +106,7 @@
     untrack(() => {
       commitCrop();
       flushSave();
-      if (s !== lastShot) { lastShot = s; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; }
+      if (s !== lastShot) { lastShot = s; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; }
     });
     if (!developing || !editable) { devSrc = null; return; }
     glShot = null;
@@ -98,6 +123,7 @@
       commands.getEdit(s.view).then((e) => {
         if (shot !== s) return;
         edit = { ...NO_EDIT, ...e }; editFor = s;
+        if (!saved.has(s.view)) saved.set(s.view, { ...edit });
         crop = e.crop ?? [0, 0, 1, 1];
         queueRender();
       }).catch((e) => { if (shot === s) app.showToast(`Couldn't read the edit: ${e}`, true); });
@@ -128,7 +154,7 @@
     if (!editable) return;
     if (developing) commitCrop();
     developing = !developing; store.set("developing", developing);
-    if (!developing) { flushSave(); devSrc = null; }
+    if (!developing) { flushSave(); devSrc = null; before = false; }
   }
   export function toggleCrop() {
     if (!developing) toggleDevelop();
@@ -217,11 +243,12 @@
   export function close() { commitCrop(); flushSave(); app.viewer = null; }
   export function toggleFilm() { film = !film; store.set("filmstrip", film); }
   export function unzoom() { if (!zoomed) return false; zoomed = false; src = thumbUrl(shot.view, 2560); return true; }
-  function zoom(e: MouseEvent) {
+  /** 100% around the clicked point (the centre from the keyboard), or back to fit. */
+  function zoom(e?: MouseEvent) {
     if (shot.kind === "video") return;
     if (zoomed) { unzoom(); return; }
     const r = img.getBoundingClientRect();
-    const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    const fx = e ? (e.clientX - r.left) / r.width : 0.5, fy = e ? (e.clientY - r.top) / r.height : 0.5;
     const s = shot, full = new Image();
     full.src = thumbUrl(s.view, 8192);
     zoomed = true; loadingFull = true;
@@ -231,6 +258,32 @@
       requestAnimationFrame(() => { stage.scrollLeft = fx * img.naturalWidth - stage.clientWidth / 2; stage.scrollTop = fy * img.naturalHeight - stage.clientHeight / 2; });
     };
   }
+  // ---- keys (the table is lib/keys.ts) ----
+  const TONE = ["exposure", "contrast", "highlights", "shadows", "temp", "tint", "vibrance", "saturation"] as const;
+  async function copySettings() {
+    if (!editable) return;
+    const e = editLoaded ? ($state.snapshot(edit) as Edit) : await commands.getEdit(shot.view);
+    copied = Object.fromEntries(TONE.map((k) => [k, e[k]]));
+    app.showToast("Develop settings copied (light and colour)");
+  }
+  async function pasteSettings() {
+    if (!editable || !copied) return;
+    if (developing && editLoaded) { changed({ ...edit, ...copied }); return; }
+    // Edit closed: straight to this photo's saved settings.
+    const s = shot, cur = { ...NO_EDIT, ...(await commands.getEdit(s.view)) };
+    pendingSave = { path: s.view, edit: { ...cur, ...copied } };
+    if (!saved.has(s.view)) saved.set(s.view, cur);
+    flushSave();
+  }
+  onMount(() => bind({
+    zoom: () => { if (developing || shot.kind === "video") return false; zoom(); },
+    before: () => { if (!developing || !editable) return false; before = !before; if (!before) queueRender(); },
+    "copy-settings": () => { copySettings().catch((e) => app.showToast(String(e), true)); },
+    "paste-settings": () => { pasteSettings().catch((e) => app.showToast(String(e), true)); },
+    export: () => { if (!editable || exporting) return false; flushSave(); exportThis(); },
+    // A pending edit is saved first, so Ctrl/⌘+Z takes back the latest change (App does the undo).
+    undo: () => { commitCrop(); flushSave(); return false; },
+  }));
   const exif = $derived(meta ? [
     meta.model && ["", meta.model], meta.lens && ["", meta.lens], meta.focal && ["", `${Math.round(meta.focal)} mm`],
     meta.aperture && ["f/", String(+meta.aperture.toFixed(1))],
@@ -242,20 +295,26 @@
 
 <svelte:window onresize={measure} />
 
-<section id="viewer" class="viewer" class:dev={developing && editable} aria-label="Photo">
+<section id="viewer" class="viewer" class:dev={developing && editable && app.panels} aria-label="Photo">
   <header class="bar">
-    <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>G</kbd></button>
+    <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>{kbd("grid")}</kbd></button>
     <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}</span>
+    {#if marks}<span class="marks" id="viewer-marks">
+      {#if marks.flag === "pick"}<span class="flag pick">Pick</span>{:else if marks.flag === "reject"}<span class="flag rej">Rejected</span>{/if}
+      {#if marks.rating}<span class="stars" title={`${marks.rating} of 5 stars`}>{stars(marks.rating)}</span>{/if}
+      {#if marks.label}<span class="label" style:--label={LABEL_COLORS[marks.label]}>{marks.label}</span>{/if}
+    </span>{/if}
+    {#if before}<span class="before" id="viewer-before">Before</span>{/if}
     <span class="spacer"></span>
-    {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>D</kbd></button>{/if}
-    <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>F6</kbd></button>
+    {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
+    <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     {#if shot.kind === "video"}
       {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} />{/key}
     {:else}
-    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc ? devSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc && !before ? devSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
     {/if}
     {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
@@ -268,10 +327,10 @@
     {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
-    {#if shot.kind !== "video"}<span class="hint">Click to zoom 100%</span>{/if}
+    {#if shot.kind !== "video"}<KeyHints class="hint" items={[developing ? "before" : "zoom", ...(v.marks ? ["pick", "rate", "label"] : []), "help"]} />{/if}
     <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>Show in folder</button>
   </footer>
-  {#if developing && editable}
+  {#if developing && editable && app.panels}
     <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {exporting} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
       {ruler} onruler={toggleRuler} onreset={() => { crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); }} onexport={exportThis} />
   {/if}
@@ -315,7 +374,15 @@
   .tag { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 0; background: oklch(1 0 0 / 0.09); color: oklch(0.92 0 0); cursor: default; }
   .tag:hover { background: var(--accent); color: var(--accent-ink); }
   .look { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 1px solid oklch(1 0 0 / 0.18); color: oklch(0.9 0 0); }
-  .info .hint { color: oklch(0.6 0 0); }
+  .info :global(.hint) { color: oklch(0.6 0 0); }
+  .info :global(.hint kbd) { color: oklch(0.7 0 0); border-color: oklch(1 0 0 / 0.15); }
+  .marks { display: flex; align-items: center; gap: 8px; font-size: var(--step--1); }
+  .marks .flag { font-weight: 600; padding: 2px 8px; border-radius: 4px; }
+  .marks .pick { background: var(--accent); color: var(--accent-ink); }
+  .marks .rej { background: oklch(0.55 0.17 28 / 0.9); }
+  .marks .stars { color: oklch(0.9 0.14 90); letter-spacing: 0.08em; }
+  .marks .label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--label); vertical-align: -1px; }
+  .before { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: 4px; background: oklch(1 0 0 / 0.14); }
   .info :global(.btn) { background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); padding: 5px 12px; }
   .filmstrip { display: flex; gap: 4px; align-items: center; height: 92px; padding: 8px 12px; overflow-x: auto; overflow-y: hidden; scroll-behavior: smooth; background: oklch(0.14 0.002 260); border-top: 1px solid oklch(1 0 0 / 0.07); scrollbar-width: thin; }
   .film { flex: none; height: 72px; aspect-ratio: var(--ar); padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: oklch(0.2 0 0); opacity: 0.62; cursor: default; outline: 2px solid transparent; outline-offset: 1px; transition: opacity 0.12s; }

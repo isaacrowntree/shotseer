@@ -14,6 +14,13 @@ behaviour. Dates are when the version was cut.
   reference](site/cli.html) for the website are generated from its clap definitions.
   ([ADR 0009](docs/adr/0009-tauri-specta-for-commands-and-events.md))
 
+- **Lightroom Classic's keyboard shortcuts.** Star ratings (0–5), colour labels (6–9), Shift+P/X/U and Shift+number
+  to flag or rate and move on (or Caps Lock, as in Lightroom), backtick, Ctrl/⌘+↑/↓, Z zoom, \ before, Ctrl/⌘+Shift+C/V
+  copy and paste develop settings, Ctrl/⌘+Shift+E export, Ctrl/⌘+Z undo, Tab, F. Ctrl/⌘+/ lists them all; so does
+  the website's shortcuts page. All from one table in the app.
+- **Star ratings and colour labels**, stored with the library like flags, shown on tiles and in the loupe (a ★ filter
+  in the day view), carried by sync and folder renames, and written to Lightroom's sidecars (`xmp:Rating`,
+  `xmp:Label`) by the same never-clobber rules as flags.
 - **Segments.** A day can hold numbered sub-folders (`01 Ceremony`, `02`, `03 Reception - Town Hall`). While tethered,
   Space (or Ctrl/⌘+Shift+T, as in Lightroom) starts the next one without a dialog; name it and add a place in the
   tether bar, or later from the day view. Renaming keeps flags, edits, the AI index and Lightroom in step.

@@ -8,6 +8,7 @@
 //! e2e [card]       drive the real Windows app (synthetic card, or a real card's folder) (Windows/WSL)
 //! art              render the installer splash and DMG background (headless Edge/Chrome)
 //! gen              regenerate the frontend bindings and the CLI docs (also done by `check`)
+//! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
 //! ```
 //! Read CLAUDE.md for the machines and tools these expect.
@@ -28,6 +29,7 @@ fn main() {
         Some("e2e") => e2e(args.get(1).map(PathBuf::from)),
         Some("art") => art(),
         Some("gen" | "bindings" | "cli-docs") => generate(),
+        Some("shortcuts") => shortcuts(false),
         Some("mac") => mac(&args[1..]),
         _ => {
             println!(
@@ -171,6 +173,18 @@ fn app_tests() -> Result<()> {
     run(&mut c)
 }
 
+/// site/shortcuts.html from the shortcut table; `check`: fail if the committed page is stale.
+fn shortcuts(check: bool) -> Result<()> {
+    let fe = root().join("app/frontend");
+    let node = which("node").filter(|_| fe.join("node_modules").is_dir()).context("needs node and app/frontend/node_modules")?;
+    let mut c = Command::new(node);
+    c.current_dir(&fe).arg("scripts/shortcuts-page.mjs");
+    if check {
+        c.arg("--check");
+    }
+    run(&mut c)
+}
+
 /// Regenerate everything in [`GENERATED`].
 fn generate() -> Result<()> {
     ui()?; // the app embeds app/dist
@@ -197,6 +211,7 @@ fn check() -> Result<()> {
     let fe = root().join("app/frontend");
     if let Some(node) = which("node").filter(|_| fe.join("node_modules").is_dir()) {
         run(Command::new(node).current_dir(&fe).args(["node_modules/svelte-check/bin/svelte-check", "--fail-on-warnings"]))?;
+        shortcuts(true)?;
     }
     run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
     if !root().join(".git").exists() {

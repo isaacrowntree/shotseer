@@ -86,6 +86,10 @@ pub struct CullDto {
     pub reasons: Vec<String>,
     /// Your own flag: "pick" | "reject" (overrides the suggestion).
     pub flag: Option<String>,
+    /// Your stars, 0 (none) to 5.
+    pub rating: u8,
+    /// Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple".
+    pub label: Option<String>,
     /// You have exported this shot before.
     pub exported: bool,
     pub path: String,

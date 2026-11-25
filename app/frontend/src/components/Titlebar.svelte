@@ -2,7 +2,7 @@
   // Windows 11-style title bar: app identity + menus, drag region, native-looking caption buttons
   // (injected by tauri-plugin-decorum into [data-tauri-decorum-tb], with Snap Layouts).
   // macOS keeps its traffic lights inset into this bar; Linux keeps its native frame (no bar here).
-  import { platform } from "../lib/format";
+  import { kbd, platform } from "../lib/format";
   import { app } from "../lib/state.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -13,7 +13,7 @@
       { label: "Import from card", run: () => { const c = app.allCards() ?? app.cards[0]; if (c) app.openImport(c); }, disabled: !app.cards.length },
       { label: "Old imports…", run: () => app.tidy.old?.dumps.length && app.tidy.show(), disabled: !app.tidy.old?.dumps.length },
       "sep",
-      { label: "Settings…", keys: "Ctrl+,", run: () => (app.settingsOpen = "normal") },
+      { label: "Settings…", keys: kbd("settings"), run: () => (app.settingsOpen = "normal") },
       "sep",
       { label: "Close window", keys: "Alt+F4", run: () => getCurrentWindow().close() },
     ],
@@ -21,12 +21,13 @@
       { label: "Photos", run: () => app.showLibrary("photos") },
       { label: "Videos", run: () => app.showLibrary("videos") },
       "sep",
-      { label: "Grid", keys: "G", run: () => (app.viewer = null) },
-      { label: "Bigger thumbnails", keys: "Ctrl++", run: () => app.setTile(app.tile + 24) },
-      { label: "Smaller thumbnails", keys: "Ctrl+−", run: () => app.setTile(app.tile - 24) },
+      { label: "Grid", keys: kbd("grid"), run: () => (app.viewer = null) },
+      { label: "Bigger thumbnails", keys: kbd("bigger"), run: () => app.setTile(app.tile + 24) },
+      { label: "Smaller thumbnails", keys: kbd("smaller"), run: () => app.setTile(app.tile - 24) },
     ],
     Help: () => [
-      { label: "Keyboard: ← → move · Space view · X untick · F6 filmstrip", run: () => {}, disabled: true },
+      { label: "Keyboard shortcuts", keys: kbd("help"), run: () => (app.helpOpen = true) },
+      { label: "Hide side panels", keys: kbd("panels"), run: () => (app.panels = !app.panels) },
       { label: `Siftshot ${app.info?.version ?? ""}`, run: () => {}, disabled: true },
     ],
   };
