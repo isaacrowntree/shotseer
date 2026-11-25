@@ -5,8 +5,8 @@
 
 ## Context
 
-The owner shoots people (events, dance, church, festivals; stage light, night, motion). The rejects he
-cares about most are closed eyes and soft faces, which frame-level sharpness can't see. Models must be
+siftshot's first users shoot people (events, dance, church, festivals; stage light, night, motion). The rejects they
+care about most are closed eyes and soft faces, which frame-level sharpness can't see. Models must be
 small, fast, and licensed for an MIT project that may be used commercially, which rules out InsightFace
 (SCRFD, buffalo, 2d106: non-commercial).
 

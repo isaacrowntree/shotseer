@@ -4,8 +4,8 @@ How siftshot's flags, edits and AI tags reach Lightroom Classic. Decision: ADR 0
 
 ## Evidence
 
-- **The owner's own files.** Three sidecars Lightroom wrote in `D:\Photos\Library` (LrC 14.5.1, 15.3, 15.4.1, Windows) were read (copies only). All three carry `xmpDM:pick="0"`, `crs:ProcessVersion="15.4"`, `crs:WhiteBalance="As Shot"` with the computed `crs:Temperature`/`crs:Tint`, the full `crs:` set with `crs:HasSettings="True"`, and nested `rdf:Description`s inside `crs:MaskGroupBasedCorrections` and `crs:Look`. Their attributes sit one per line, three spaces in. Each round-trips byte for byte through `xmp::doc` (the ignored test `real_sidecars_round_trip`).
-- **The owner's catalog** (a copy of `I:\Lightroom\Lightroom Catalog-v13-3.lrcat`): 331 picks and 1 reject in `Adobe_images.pick`, and 288 five-star ratings. `AgMetadata_autoWriteXmp = 0`, so "Automatically write changes into XMP" is **off**. Most catalog metadata is in no file at all.
+- **Real sidecars.** Three sidecars Lightroom wrote in a real library (LrC 14.5.1, 15.3, 15.4.1, Windows) were read (copies only). All three carry `xmpDM:pick="0"`, `crs:ProcessVersion="15.4"`, `crs:WhiteBalance="As Shot"` with the computed `crs:Temperature`/`crs:Tint`, the full `crs:` set with `crs:HasSettings="True"`, and nested `rdf:Description`s inside `crs:MaskGroupBasedCorrections` and `crs:Look`. Their attributes sit one per line, three spaces in. Each round-trips byte for byte through `xmp::doc` (the ignored test `real_sidecars_round_trip`).
+- **A real catalog** (a copy): 331 picks and 1 reject in `Adobe_images.pick`, and 288 five-star ratings. `AgMetadata_autoWriteXmp = 0`, so "Automatically write changes into XMP" is **off**. Most catalog metadata is in no file at all.
 - **Flags in XMP.** Lightroom Classic 13.2 (Feb 2024) release notes: "Support to read and write flag states to XMP"; Lightroom Queen: "When reading metadata from and writing metadata to the files, Lightroom now includes flags" (made for Lightroom Desktop; Bridge ignores them). The field is `xmpDM:pick` (ExifTool lists `XMP-xmpDM:Pick`, integer): `1` pick, `0` none, `-1` reject. Lightroom Desktop also writes `xmpDM:good`, but LrC doesn't (absent from the owner's sidecars). The older belief that flags are catalog-only is out of date.
 - **Rating -1.** Bridge writes `xmp:Rating=-1` for reject. Old forum reports say Lightroom ignores it (the photo shows unrated). It isn't used.
 - **Which files Lightroom reads sidecars for.** Raw files: `<stem>.xmp` (the extension is replaced; darktable-style `DSC1.ARW.xmp` is never read). JPEG/TIFF/PNG/HEIC: the embedded XMP only. DNG: per Thomas Knoll (Adobe), a sidecar is read when it is newer than the DNG, and ignored if its `photoshop:SidecarForExtension` names another extension. Lightroom itself always embeds into DNGs.
@@ -38,12 +38,12 @@ Bookkeeping lives under `siftshot:` (`http://siftshot.github.io/ns/1.0/`): `Pick
 
 Otherwise Lightroom's value stays, and `siftshot xmp` reports "kept". Everything else in the file, and every byte of it, is untouched. Writes go to a temp file in the same folder, are fsynced, then renamed over the sidecar. A sidecar that changed since it was read is not overwritten. If Lightroom drops the `siftshot:` namespace when it rewrites a sidecar, siftshot simply treats the values as Lightroom's (the safe side).
 
-## For the owner
+## Trying it
 
 Auto-write is off in his catalog, so catalog-only ratings, edits and keywords would be lost by "Read Metadata from Files" on a photo whose sidecar lacks them. The safe order is:
 
 1. In Lightroom, select the photos and run Metadata > Save Metadata to Files.
-2. Preview the changes: `siftshot xmp "D:\Photos\Library\2026\<day>" --dry-run`.
+2. Preview the changes: `siftshot xmp "<library>/2026/<day>" --dry-run`.
 3. Run the same command without `--dry-run`.
 4. In Lightroom, run Metadata > Read Metadata from Files.
 

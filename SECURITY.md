@@ -1,0 +1,33 @@
+# Security Policy
+
+## Reporting a vulnerability
+
+Please report security issues **privately** through GitHub Security Advisories:
+[Report a vulnerability](https://github.com/isaacrowntree/siftshot/security/advisories/new).
+
+Don't open a public issue for anything security-sensitive. You can expect a first reply within a week.
+
+## Supported versions
+
+Only the latest release gets security fixes. There is no support commitment before 1.0.
+
+## Threat model
+
+siftshot runs on your own computers, over your own photos.
+
+- **Cards and files are untrusted input.** RAW, JPEG, DNG, JPEG XL and MP4 headers are parsed by siftshot's own
+  bounded parsers (every size, offset and tag count is checked); video frames are decoded by ffmpeg.
+- **Sync** (main library ⇄ travel computer) listens on port 47821 on the local network. Pairing is SPAKE2 over a
+  6-digit code (5 tries per code); afterwards every request and answer is signed with the shared secret (device,
+  time, nonce, body hash), so another device on the network can at most relay. **File contents are not
+  encrypted**: sync on networks you trust.
+- **Tethered shooting** runs an FTP server (default port 2121) while it's switched on. Like any camera FTP
+  without TLS, the user name and password cross the network in the clear. It only accepts uploads into its
+  staging folder (no reads, deletes or paths outside it), only the camera that logged in may open a data
+  connection, and it never connects anywhere except back to that camera. Switch it off when you're not shooting
+  on a network you trust.
+- **Components are downloaded** (ffmpeg, ONNX Runtime, SigLIP 2 and face models) from their publishers (GitHub,
+  PyPI, Hugging Face, osxexperts.net) and checked against the SHA-256 they publish before use.
+- **Lightroom.** siftshot reads and, for `merge` and `exports-reorg`, writes a Lightroom Classic catalog (after
+  backing it up). XMP sidecars are merged, never replaced, and written atomically.
+- **`siftshot://` links and "Open in Siftshot"** accept only local paths, never network shares.

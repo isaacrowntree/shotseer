@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/isaacrowntree/siftshot/security/advisories/new
+    about: Report privately. Please don't open a public issue for security problems.
+  - name: Documentation
+    url: https://isaacrowntree.com/siftshot/
+    about: Install, importing, culling, Lightroom, tethered shooting and sync.

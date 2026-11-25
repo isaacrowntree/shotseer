@@ -384,7 +384,7 @@ impl Receiver {
     }
 
     /// Write one incoming file into the library. `rel` is where it lives on the travel machine
-    /// ("2026/2026-11-21 Grace City Church/C2180.MP4"): same day folder here (an existing one
+    /// ("2026/2026-11-21 Beach Wedding/C2180.MP4"): same day folder here (an existing one
     /// for that date wins, even if renamed), same name unless that's taken by other content.
     pub fn receive(&mut self, st: Stream, rel: &str, hash: &str, size: u64, mtime: Option<i64>, body: &mut dyn Read) -> Result<FileReply> {
         let tmp = stage(body, &self.incoming_dir(st)?, rel, hash, size)?;

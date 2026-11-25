@@ -1,10 +1,30 @@
 # siftshot
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/isaacrowntree/siftshot/actions/workflows/ci.yml/badge.svg)](https://github.com/isaacrowntree/siftshot/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/badge/site-isaacrowntree.com%2Fsiftshot-orange.svg)](https://isaacrowntree.com/siftshot/)
+
+![Siftshot's day view: a shoot in a grid with suggested picks](site/img/library.webp)
+
+**[Website](https://isaacrowntree.com/siftshot/)** · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+
 Import camera cards **once**, into folders by **the day you shot them**, then sift, tag and develop them, on Windows and macOS.
 
 **Siftshot** (the desktop app) waits in the tray (Windows) or the menu bar (macOS). Insert a camera card (Sony, DJI, GoPro, a phone) and it opens on an import view: every shot grouped by day, what's new versus already in your library, where photos and videos will go. Then a library browser with culling, local-AI search and tags, a GPU develop module and exports. Travel with a laptop and it hands everything to your main library when you're home. `siftshot` (the CLI) does the import side from any terminal.
 
-> Status: early, used daily, end-to-end tested. Not yet released.
+> Status: in final testing, used daily, end-to-end tested. Not yet released.
+
+## What it does
+
+- **Import**: every card once, into `{year}/{date}` folders by shot date; verified, deduplicated by content, resumable.
+- **Cull**: bursts stacked with the best frame on top; soft frames, misfires, closed eyes and soft faces set aside; suggested picks that learn from what you've exported.
+- **Develop**: crop, straighten, light and colour on the GPU, identical on export; true raw develop for DNG.
+- **Lightroom Classic**: flags and edits written into the XMP sidecars Lightroom reads, merged with what Lightroom wrote (`siftshot xmp`).
+- **Tethered shooting**: the camera's own FTP transfer over Wi-Fi, LAN or USB files each shot as you take it (`siftshot tether`).
+- **Local AI**: search and tags by what's in the picture, on your GPU (CUDA, DirectML or MLX). Nothing leaves your computer.
+- **Sensor dust**: specks found by stacking a camera body's photos (`siftshot dust`).
+- **Travel sync**: a laptop on the road hands everything to your main library when you're home.
+- **Old imports**: years of DCIM dumps merged into the dated library, with Lightroom kept pointing at every file.
 
 ## Rules
 
@@ -12,7 +32,7 @@ Import camera cards **once**, into folders by **the day you shot them**, then si
 2. **Shot date, not file name.** Every file goes to `<library>/{year}/{date}`, from the EXIF `DateTimeOriginal` (photos), the Sony XML `CreationDate` or the clip's own MP4 recording time (DJI, GoPro, phones). Shots before 05:00 count as the previous day, so a night shoot stays together.
 3. **Idempotent.** Re-inserting a card copies only what's new. Dedupe is by content, so it survives card reformats, files copied in by hand, and renamed or moved folders.
 4. **Rename day folders freely.** `2026-11-08` → `2026-11-08 Fiesta del Sol`: later imports for that day still land in it.
-5. **Photos and videos are separate.** Each has its own destination, switch and layout. Video folders can carry the event: `2026/2026-11-21 Grace City Church Baptisms - Malabar Beach`.
+5. **Photos and videos are separate.** Each has its own destination, switch and layout. Video folders can carry the event: `2026/2026-11-21 Beach Wedding - Byron Bay`.
 6. **RAW + JPEG or RAW only.** Camera JPEGs with a RAW twin are optional; lone JPEGs are always kept.
 7. **Never overwrite, always verify.** Name clashes get a suffix on the RAW and its JPEG alike; every copy is re-read and checksummed; an interrupted import resumes cleanly.
 
@@ -47,9 +67,11 @@ Nominate one computer as the **main library** (Sync in the sidebar) and the othe
 ```sh
 siftshot import --dry-run                       # auto-detect the card, show the plan
 siftshot import H:\ --photos D:\Photos\Library --videos J:\Videos
-siftshot import H:\ --video-event "2026-11-21=Grace City Church Baptisms - Malabar Beach"
+siftshot import H:\ --video-event "2026-11-21=Beach Wedding - Byron Bay"
 siftshot organize F:\Photos\100MSDCF --dry-run  # move an old DCIM dump into the dated layout
 siftshot sync status | role main | serve | pair <code> | push
+siftshot tether                                 # receive shots from the camera's FTP transfer as you shoot
+siftshot cull <day> | xmp <dir> --dry-run | dust <day>
 siftshot components --install                   # fetch the latest ffmpeg / AI runtime / AI model
 siftshot index <library>                        # local AI: embed, tag, learn your taste
 siftshot info DSC00012.ARW                      # what siftshot reads from a file
@@ -70,6 +92,7 @@ Siftshot installs and updates itself with [Velopack](https://velopack.io): a one
 | ffmpeg | BtbN LGPL build | native Apple Silicon build |
 | AI runtime | ONNX Runtime from PyPI (+ NVIDIA CUDA/cuDNN/cuBLAS on NVIDIA) | MLX, built in |
 | AI model | onnx-community SigLIP 2 (fp16) | Google's SigLIP 2 weights (vision half, one range request) |
+| Face models | OpenCV YuNet (MIT) + MediaPipe Face Mesh (Apache-2.0), ~6 MB | not needed yet (Apple Vision planned) |
 
 Policy: always the latest, no backwards compatibility, degrade gracefully when something is missing. Decisions and their measurements are in [docs/adr](docs/adr/README.md); the research behind culling, looks and levelling is in [docs/research](docs/research/README.md).
 
@@ -90,7 +113,7 @@ cargo xtask help
 - `cargo xtask e2e`: drives `Siftshot.exe` through `tauri-driver` and Edge WebDriver: first run, import, re-import, library, viewer, develop (GPU and Rust renders must match), export, tidy-up, light theme, with screenshots of each step.
 - The frontend's TypeScript types are generated from the Rust types (ts-rs) by `cargo test`; CI fails if they drift.
 
-Building needs Rust, Node (frontend), and for the app the platform webview (WebView2 / WKWebView). Cross-building Windows from Linux needs mingw-w64; macOS builds need Xcode with its Metal toolchain (MLX). See [CLAUDE.md](CLAUDE.md) for the full setup.
+Building needs Rust, Node (frontend), and for the app the platform webview (WebView2 / WKWebView). Cross-building Windows from Linux needs mingw-w64; macOS builds need Xcode with its Metal toolchain (MLX). See [CONTRIBUTING.md](CONTRIBUTING.md) to get started and [CLAUDE.md](CLAUDE.md) for the full map of the code.
 
 ## Performance
 
@@ -104,4 +127,6 @@ On a Core Ultra 9 285K with an RTX 4070 Ti (Sony A7 V RAWs; `cargo run --release
 | Export render + encode | 20 + 12.5 ms per 4 MP |
 | Import | card reads overlap writes |
 
-MIT licensed.
+## Licence
+
+MIT: see [LICENSE](LICENSE). Downloaded components keep their own licences (ffmpeg LGPL; ONNX Runtime MIT; SigLIP 2 Apache-2.0; YuNet MIT; MediaPipe Apache-2.0). Security reports: [SECURITY.md](SECURITY.md).

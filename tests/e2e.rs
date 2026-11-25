@@ -279,10 +279,10 @@ fn video_event_names_only_the_video_folders() {
     let (photos, videos) = (t.path().join("Photos"), t.path().join("Videos"));
     let s = settings(&photos, Some(&videos));
     let mut opts = PlanOptions::from_settings(&s);
-    opts.video_names.insert("*".into(), "Grace City Church Baptisms - Malabar Beach".into());
+    opts.video_names.insert("*".into(), "Beach Wedding - Byron Bay".into());
     plan::execute(plan::build(&card.root, &opts).unwrap(), &Progress::default());
     assert_eq!(files_under(&photos), ["2026/2026-11-21/DSC00001.ARW"]);
-    assert!(files_under(&videos).iter().all(|f| f.starts_with("2026/2026-11-21 Grace City Church Baptisms - Malabar Beach/")));
+    assert!(files_under(&videos).iter().all(|f| f.starts_with("2026/2026-11-21 Beach Wedding - Byron Bay/")));
     assert!(files_under(&videos).iter().any(|f| f.ends_with("C0001.MP4")));
 }
 

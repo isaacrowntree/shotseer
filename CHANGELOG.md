@@ -1,0 +1,39 @@
+# Changelog
+
+siftshot follows [Semantic Versioning](https://semver.org) from 1.0; until then any minor version may change
+behaviour. Dates are when the version was cut.
+
+## Unreleased
+
+- **Tethered shooting.** Receive shots from the camera's own FTP transfer (Wi-Fi, LAN or USB) and file them like a
+  card import as you shoot; the open day refreshes live. `siftshot tether`, or Settings → "Receive shots from the
+  camera". No camera control: the camera stays in charge.
+- **Lightroom Classic interop.** Flags and basic edits are written into the XMP sidecars Lightroom reads
+  (`xmpDM:pick`, `crs:`), merged byte-for-byte with anything Lightroom wrote. `siftshot xmp <dir> --dry-run`.
+  ([ADR 0005](docs/adr/0005-lightroom-via-xmp-sidecars.md))
+- **Closed eyes and soft faces** in culling (Windows/Linux): YuNet + MediaPipe Face Mesh on ONNX Runtime, as a
+  6 MB "Face models" component. Burst picks favour sharp faces with open eyes.
+  ([ADR 0006](docs/adr/0006-face-checks-in-culling.md))
+- **Sensor dust detection.** `siftshot dust` stacks a camera body's photos over smooth areas, in sensor
+  coordinates, and lists the specks it finds. ([ADR 0007](docs/adr/0007-sensor-dust-from-the-stack.md))
+
+## 0.1.5 — 2026-11-21
+
+- Sync between a main library and travel computers: SPAKE2 pairing over a 6-digit code, every request and answer
+  signed, staged and verified receiving; free the travel copies, keep the last 30 days, or keep everything.
+- Video player: native playback with range requests, or a live preview stream (Quick Sync / VideoToolbox) for
+  clips the webview can't play (Sony 10-bit 4:2:2 HEVC).
+- macOS: signed builds keep their privacy permissions across updates; the bundled CLI and the AI work on any Mac.
+- Ten review rounds of hardening across import, decoders, components, sync and the app.
+
+## 0.1.0 – 0.1.4 — 2026-11-20 to 2026-11-21
+
+- Idempotent card import into shot-date folders: content dedupe, verify, resume, RAW+JPEG rules, backup mirror,
+  multi-card, video event folders, eject.
+- Desktop app (Tauri 2 + Svelte 5): import view, library, loupe and filmstrip, GPU develop (crop, straighten,
+  light, colour) with JPEG export, culling (bursts, blur, misfires, suggested picks), local AI search, tags and a
+  taste model (SigLIP 2: ONNX Runtime on Windows/Linux, MLX on Apple Silicon).
+- "Old imports": merge old camera dumps into the library while keeping a Lightroom Classic catalog pointing at
+  every file that moves; exports re-organised by shoot.
+- Velopack installer and self-update; heavy dependencies (ffmpeg, AI runtime, model) downloaded at their latest
+  versions and checked against published SHA-256.

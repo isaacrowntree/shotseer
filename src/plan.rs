@@ -57,7 +57,7 @@ pub struct PlanOptions {
     /// Event names for new day folders, keyed by "YYYY-MM-DD": 2026-11-08 → "2026-11-08 Fiesta del Sol".
     pub day_names: HashMap<String, String>,
     /// Event names for new VIDEO day folders only (photos keep `day_names`), same keys plus
-    /// "*" for every day: 2026-11-21 → "2026-11-21 Grace City Church Baptisms - Malabar Beach".
+    /// "*" for every day: 2026-11-21 → "2026-11-21 Beach Wedding - Byron Bay".
     pub video_names: HashMap<String, String>,
     /// Re-read and checksum every copy.
     pub verify: bool,

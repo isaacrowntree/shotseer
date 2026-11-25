@@ -131,7 +131,7 @@ pub struct Peer {
     /// Shared secret agreed at pairing (SPAKE2). Never sent over the network: it keys the signatures
     /// on every request and answer.
     pub token: String,
-    /// Last address it was reached at ("192.168.4.38:47821"); refreshed by Bonjour.
+    /// Last address it was reached at ("192.168.1.20:47821"); refreshed by Bonjour.
     pub addr: Option<String>,
 }
 

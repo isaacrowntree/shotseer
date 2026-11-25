@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Siftshot — every card, once, filed by the day you shot it</title>
+<meta name="description" content="Siftshot imports camera cards once, into folders by the day you shot them, then culls, searches and develops — natively on Windows and macOS. Open source, opening soon.">
+<meta property="og:title" content="Siftshot — coming soon">
+<meta property="og:description" content="Import, cull and hand off to Lightroom. Every card, once, filed by the day you shot it. Windows and macOS, open source.">
+<meta property="og:image" content="img/library.webp">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="icon" href="img/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top"><img src="img/icon.png" alt="" width="28" height="28">Siftshot</a>
+  <nav>
+    <a href="#import">Import</a>
+    <a href="#cull">Cull</a>
+    <a href="#develop">Develop</a>
+    <a href="#workflow">Workflow</a>
+    <a href="#platforms">Platforms</a>
+  </nav>
+  <span class="status-pill"><i></i>In final testing</span>
+</header>
+
+<main id="top">
+
+<!-- HERO -->
+<section class="hero">
+  <div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="hero-copy reveal">
+    <p class="eyebrow">Coming soon · Windows &amp; macOS · Open source</p>
+    <h1>Every card. Once.<br><span class="grad">Filed by the day you shot it.</span></h1>
+    <p class="lede">Siftshot waits for your camera card, files every photo and clip by its shot date, never twice, and gets you
+      from four hundred frames to the twelve that matter — then hands them to Lightroom, or develops them itself.</p>
+    <div class="cta">
+      <a class="btn primary" href="#soon">Opening soon</a>
+      <a class="btn ghost" href="#import">See how it works <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+  <figure class="hero-shot reveal">
+    <div class="glow" aria-hidden="true"></div>
+    <img src="img/library.webp" alt="Siftshot's day view: a shoot's photos in a grid, with suggested picks starred" width="1380" height="880">
+  </figure>
+  <ul class="stats reveal">
+    <li><b>0</b><span>duplicates, ever: content-matched, not by file name</span></li>
+    <li><b>3.8<small>ms</small></b><span>to show a RAW thumbnail</span></li>
+    <li><b>227<small>/s</small></b><span>photos indexed by the on-device AI</span></li>
+    <li><b>100<small>%</small></b><span>of copies re-read and checksummed</span></li>
+  </ul>
+</section>
+
+<!-- IMPORT -->
+<section id="import" class="feature">
+  <div class="copy reveal">
+    <p class="kicker">Import</p>
+    <h2>Insert the card.<br>That's the workflow.</h2>
+    <p>Siftshot lives in the tray or the menu bar. Put in a Sony, DJI, GoPro or phone card and it opens on every shot,
+      grouped by day — what's new, what's already in your library, and where each will go.</p>
+    <ul class="ticks">
+      <li><b>The card is read-only.</b> Nothing is ever written to it or deleted from it.</li>
+      <li><b>Shot date, not file name.</b> A night shoot that runs past midnight stays in one folder.</li>
+      <li><b>Never twice.</b> Re-insert a card and only the new shots copy — even after a reformat.</li>
+      <li><b>Rename freely.</b> Call the folder “2026-11-08 Fiesta del Sol”; later imports still find it.</li>
+    </ul>
+  </div>
+  <figure class="shot reveal tilt-left"><img src="img/import.webp" alt="The import view with photos and videos grouped by day" loading="lazy" width="1380" height="880"></figure>
+</section>
+
+<!-- CULL -->
+<section id="cull" class="feature flip">
+  <div class="copy reveal">
+    <p class="kicker">Cull</p>
+    <h2>Four hundred frames.<br><span class="grad">The twelve that matter.</span></h2>
+    <p>Bursts collapse into stacks with the best frame on top. Soft frames, misfires and lens-cap shots step aside.
+      Faces are checked for closed eyes and focus. And it learns your taste from the photos you've exported before.</p>
+    <div class="chips">
+      <span class="chip sug">★ Suggested pick</span><span class="chip">Soft</span><span class="chip">Eyes closed</span><span class="chip">Misfire</span><span class="chip">×6 burst</span>
+    </div>
+  </div>
+  <figure class="shot reveal tilt-right"><img src="img/loupe.webp" alt="The loupe with a filmstrip of the day" loading="lazy" width="1380" height="880"></figure>
+</section>
+
+<!-- DEVELOP -->
+<section id="develop" class="feature">
+  <div class="copy reveal">
+    <p class="kicker">Develop</p>
+    <h2>A GPU develop module<br>that's honest about export.</h2>
+    <p>Crop, straighten, exposure, white balance, contrast, highlights and shadows, vibrance — previewed live on the GPU
+      and rendered identically on export. Pixel for pixel: the test suite checks it.</p>
+    <ul class="ticks">
+      <li>Lightroom-style crop with aspect presets and a straighten tool.</li>
+      <li>True raw develop for DNG with Adobe's colour profile.</li>
+      <li>Edits are non-destructive and travel with the library.</li>
+    </ul>
+  </div>
+  <div class="stack reveal">
+    <figure class="shot back"><img src="img/crop.webp" alt="Crop and straighten" loading="lazy" width="1380" height="880"></figure>
+    <figure class="shot front"><img src="img/develop.webp" alt="Light and colour sliders beside the photo" loading="lazy" width="1380" height="880"></figure>
+  </div>
+</section>
+
+<!-- WORKFLOW GRID -->
+<section id="workflow" class="grid-section">
+  <div class="section-head reveal">
+    <p class="kicker">Workflow</p>
+    <h2>Fits the way you already work.</h2>
+    <p>Siftshot recreates the part of Lightroom you use every day — and gets out of the way for the rest.</p>
+  </div>
+  <div class="cards">
+    <article class="card reveal wide">
+      <div class="card-copy">
+        <h3>Round-trips to Lightroom Classic</h3>
+        <p>Your picks, rejects and edits are written into the XMP sidecars Lightroom reads — merged byte for byte with
+          anything Lightroom wrote, never overwriting it. Cull here, finish there.</p>
+      </div>
+      <div class="xmp" aria-hidden="true">
+<pre><span class="c">&lt;!-- DSC09813.xmp --&gt;</span>
+<span class="t">xmpDM:pick</span>=<span class="v">"1"</span>
+<span class="t">crs:Exposure2012</span>=<span class="v">"+0.70"</span>
+<span class="t">crs:CropAngle</span>=<span class="v">"-1.4"</span>
+<span class="c">&lt;!-- GPS, keywords, masks: untouched --&gt;</span></pre>
+      </div>
+    </article>
+    <article class="card reveal">
+      <svg class="diagram" viewBox="0 0 320 120" aria-hidden="true">
+        <defs><linearGradient id="g1" x1="0" x2="1"><stop offset="0" stop-color="#f5b84a"/><stop offset="1" stop-color="#b892ff"/></linearGradient></defs>
+        <rect x="14" y="34" width="70" height="52" rx="10" class="dev"/><circle cx="49" cy="60" r="13" class="lens"/>
+        <rect x="236" y="30" width="70" height="60" rx="8" class="dev"/><rect x="246" y="40" width="50" height="34" rx="3" class="scr"/>
+        <path d="M96 52 C150 20, 180 20, 226 52" class="wave"/><path d="M96 68 C150 100, 180 100, 226 68" class="wave d2"/>
+        <text x="160" y="22" class="lbl">Wi-Fi</text><text x="160" y="112" class="lbl">USB</text>
+      </svg>
+      <h3>Tethered, without the tether software</h3>
+      <p>Turn on your camera's FTP transfer and every shot lands in today's folder as you take it — over Wi-Fi, LAN or
+        USB. The day on screen fills in live.</p>
+    </article>
+    <article class="card reveal">
+      <svg class="diagram" viewBox="0 0 320 120" aria-hidden="true">
+        <rect x="16" y="40" width="84" height="54" rx="6" class="dev"/><rect x="8" y="94" width="100" height="6" rx="3" class="dev"/>
+        <rect x="214" y="22" width="96" height="66" rx="6" class="dev"/><rect x="250" y="88" width="24" height="12" class="dev"/>
+        <path d="M108 66 H206" class="wave"/><polygon points="206,60 216,66 206,72" class="arrow"/>
+        <text x="58" y="30" class="lbl">Travel</text><text x="262" y="14" class="lbl">Home</text>
+        <text x="160" y="116" class="lbl small">paired · signed · verified</text>
+      </svg>
+      <h3>Travel laptop, home library</h3>
+      <p>Import on the road. Back on your home network, it pairs once with a six-digit code and hands everything to
+        your main library — deduplicated, verified, flags and edits included.</p>
+    </article>
+    <article class="card reveal">
+      <div class="search" aria-hidden="true"><span class="q">sunset over the water</span><span class="caret"></span></div>
+      <h3>Search by what's in the picture</h3>
+      <p>On-device AI tags and indexes every photo — CUDA or DirectML on Windows, MLX on Apple silicon. Nothing leaves
+        your computer.</p>
+    </article>
+    <article class="card reveal">
+      <div class="dust" aria-hidden="true"><i style="--x:22%;--y:30%;--s:14px"></i><i style="--x:70%;--y:22%;--s:9px"></i><i style="--x:58%;--y:66%;--s:18px"></i></div>
+      <h3>Sensor dust, found for you</h3>
+      <p>It stacks a camera body's photos over sky and walls to find the specks that sit in the same place in every
+        frame — and tells you which shots they show in.</p>
+    </article>
+    <article class="card reveal">
+      <img class="card-img" src="img/video.webp" alt="Video playback with a storyboard" loading="lazy">
+      <h3>Video is a first-class citizen</h3>
+      <p>Clips go to their own drive, folders named after the event. Sony 10-bit 4:2:2 HEVC plays and scrubs — through
+        the GPU, where the browser engine can't.</p>
+    </article>
+    <article class="card reveal">
+      <img class="card-img" src="img/tidy.webp" alt="Old imports being merged into the library" loading="lazy">
+      <h3>Years of old dumps, tidied</h3>
+      <p>Finds the 100MSDCF folders scattered across your drives, merges them into the dated library, and keeps your
+        Lightroom catalog pointing at every file that moves.</p>
+    </article>
+  </div>
+</section>
+
+<!-- PLATFORMS -->
+<section id="platforms" class="platforms">
+  <div class="section-head reveal">
+    <p class="kicker">Platforms</p>
+    <h2>Native on both. <span class="grad">Equal on both.</span></h2>
+  </div>
+  <div class="split reveal">
+    <div class="plat">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM11.4 4.3 21 3v8.5h-9.6zM3 12.4h7.5v7.2L3 18.5zM11.4 12.4H21V21l-9.6-1.3z"/></svg>Windows</h3>
+      <ul>
+        <li>Windows 11 title bar over Mica, Snap Layouts</li>
+        <li>Lives in the tray; "Open in Siftshot" in Explorer</li>
+        <li>AI on CUDA (NVIDIA) or DirectML (everything else)</li>
+        <li>Sony 4:2:2 video decoded on Intel Quick Sync</li>
+      </ul>
+    </div>
+    <div class="plat">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.3.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4zM13.9 5c.7-.9 1.2-2 1-3.2-1 .1-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>macOS</h3>
+      <ul>
+        <li>Full menu bar, ⌘ shortcuts, inset traffic lights</li>
+        <li>A menu bar icon that waits for your card</li>
+        <li>AI on the Apple GPU through MLX</li>
+        <li>VideoToolbox playback; Finder "Open With"</li>
+      </ul>
+    </div>
+  </div>
+  <figure class="shot wide reveal"><img src="img/light.webp" alt="The import view in the light theme" loading="lazy" width="1380" height="880"></figure>
+</section>
+
+<!-- COMING SOON -->
+<section id="soon" class="soon">
+  <div class="aurora small" aria-hidden="true"><span></span><span></span></div>
+  <div class="reveal">
+    <img src="img/icon.png" alt="" width="96" height="96" class="soon-icon">
+    <h2>Almost ready.</h2>
+    <p>Siftshot is in final testing on real shoots — weddings, festivals, dance floors and beaches. It opens to everyone
+      as free, open-source software (MIT), with signed installers for Windows and macOS that update themselves.</p>
+    <ul class="checklist">
+      <li class="done">Import, verify and dedupe</li>
+      <li class="done">Cull, develop and export</li>
+      <li class="done">Lightroom sidecars</li>
+      <li class="done">Travel sync</li>
+      <li class="done">Tethered shooting</li>
+      <li>Public release</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div><img src="img/icon.png" alt="" width="20" height="20"> Siftshot · MIT · by <a href="https://isaacrowntree.com">Isaac Rowntree</a></div>
+  <div class="muted">Screens show the test suite's synthetic photos.</div>
+</footer>
+
+<script>
+  // Reveal on scroll; everything is visible without JS or with reduced motion.
+  const io = 'IntersectionObserver' in window && !location.search.includes('static') && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' })
+    : null;
+  document.documentElement.classList.toggle('js', !!io);
+  document.querySelectorAll('.reveal').forEach((el) => io ? io.observe(el) : el.classList.add('in'));
+  // A gentle 3D tilt on the hero screenshot that follows the pointer.
+  const hero = document.querySelector('.hero-shot');
+  if (io && hero && matchMedia('(pointer: fine)').matches) {
+    addEventListener('pointermove', (e) => {
+      const x = e.clientX / innerWidth - 0.5, y = e.clientY / innerHeight - 0.5;
+      hero.style.setProperty('--rx', `${(-y * 4).toFixed(2)}deg`);
+      hero.style.setProperty('--ry', `${(x * 6).toFixed(2)}deg`);
+    });
+  }
+</script>
+</body>
+</html>

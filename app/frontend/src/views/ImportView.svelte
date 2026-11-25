@@ -87,7 +87,7 @@
                     <span class="dest-chip" title="This day already has a video folder"><b>→ </b>{sec.video}</span>
                   {:else}
                     <input class="shoot-name video" type="text" id={`vname-${sec.day}`} placeholder="Event - Place" maxlength="100" spellcheck="false"
-                      title="Videos need more than a date: e.g. Grace City Church Baptisms - Malabar Beach"
+                      title="Videos need more than a date: e.g. Beach Wedding - Byron Bay"
                       aria-label={`Video folder name for ${sec.day}`} bind:value={imp.videoNames[sec.day]} />
                     <span class="dest-chip"><b>→ </b><span class="chip-path">{chipPath(sec.video, imp.videoNames[sec.day])}</span></span>
                   {/if}

@@ -10,6 +10,6 @@ export type Peer = { id: string, name: string,
  */
 token: string, 
 /**
- * Last address it was reached at ("192.168.4.38:47821"); refreshed by Bonjour.
+ * Last address it was reached at ("192.168.1.20:47821"); refreshed by Bonjour.
  */
 addr: string | null, };
