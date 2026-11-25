@@ -38,6 +38,9 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [ ] In the field: the laptop's hotspot (Windows Mobile Hotspot / Mac Internet Sharing); check the camera's Wi-Fi Direct can't be used for FTP.
 - [ ] Files the import rules leave out (JPEG twins when RAW only, re-sent shots) collect in `.siftshot/tether/left-out`: set the camera to send RAW only, or add a cleanup.
 - [ ] A port change applies after restarting siftshot; a live "receiving…" indicator in the sidebar.
+- [ ] **USB from any brand** (receive-only, PTP): Windows Portable Devices (`WPD_EVENT_OBJECT_ADDED`) and macOS ImageCaptureCore (`didAdd`), into the same staging and importer as FTP. ([tethering.md](docs/research/tethering.md))
+- [ ] Test FTP with a Nikon (Z8/Z9/Z6III) and a Canon (R5/R6 II/R3) body: passive mode, folder commands, FTPS off.
+- [ ] Sync and dust don't look inside segments yet (sync flattens a travel machine's segments into the day).
 - Not planned: controlling the camera from the computer (Sony Camera Remote SDK, libgphoto2). siftshot receives shots; the camera stays in charge.
 
 ## Bigger items, later
