@@ -10,7 +10,6 @@ use ort::session::Session;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use ts_rs::TS;
 
 mod embed;
 mod index;

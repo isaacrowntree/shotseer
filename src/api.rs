@@ -1,14 +1,13 @@
 //! The shapes the desktop app sends its UI (Tauri command results and events), beside the ones
-//! in [`crate::browse`]. TypeScript definitions are generated from these (ts-rs, on `cargo test`)
-//! into `app/frontend/src/lib/bindings/`, so the frontend can't drift from the Rust side.
+//! in [`crate::browse`]. TypeScript definitions are generated from these (`specta::Type`, with the
+//! app's commands and events, by its `cargo test`) into `app/frontend/src/lib/bindings.ts`, so the
+//! frontend can't drift from the Rust side.
 
 use crate::browse::{CardInfo, Shot};
 use crate::config::Settings;
 use serde::Serialize;
-use ts_rs::TS;
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct AppInfo {
     pub settings: Settings,
     pub first_run: bool,
@@ -22,8 +21,8 @@ pub struct AppInfo {
     pub needs_components: bool,
 }
 
-#[derive(Serialize, Clone, TS)]
-#[ts(export, rename = "Progress")]
+#[derive(Serialize, Clone, specta::Type)]
+#[serde(rename = "Progress")]
 pub struct ProgressDto {
     pub files_done: u64,
     pub files_total: u64,
@@ -32,8 +31,8 @@ pub struct ProgressDto {
     pub current: String,
 }
 
-#[derive(Serialize, Clone, TS)]
-#[ts(export, rename = "ImportDone")]
+#[derive(Serialize, Clone, specta::Type)]
+#[serde(rename = "ImportDone")]
 pub struct DoneDto {
     pub root: String,
     pub copied: usize,
@@ -48,15 +47,13 @@ pub struct DoneDto {
     pub folders: Vec<String>,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct UpdatesDto {
     pub app: AppUpdate,
     pub components: Vec<crate::components::Status>,
 }
 
-#[derive(Serialize, Clone, TS)]
-#[ts(export)]
+#[derive(Serialize, Clone, specta::Type)]
 pub struct ComponentProgress {
     pub id: String,
     pub got: u64,
@@ -64,8 +61,7 @@ pub struct ComponentProgress {
     pub what: String,
 }
 
-#[derive(Serialize, Clone, TS)]
-#[ts(export)]
+#[derive(Serialize, Clone, specta::Type)]
 pub struct ComponentsDone {
     pub installed: Vec<String>,
     pub error: Option<String>,
@@ -73,8 +69,8 @@ pub struct ComponentsDone {
     pub restart: bool,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export, rename = "Cull")]
+#[derive(Serialize, specta::Type)]
+#[serde(rename = "Cull")]
 pub struct CullDto {
     pub id: String,
     pub stack: Option<usize>,
@@ -95,8 +91,7 @@ pub struct CullDto {
     pub path: String,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct AiStatus {
     pub available: bool,
     pub indexed: usize,
@@ -104,15 +99,13 @@ pub struct AiStatus {
     pub taste: Option<(usize, usize)>,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct SearchResult {
     pub tag: Option<String>,
     pub shots: Vec<Shot>,
 }
 
-#[derive(Serialize, Clone, Default, TS)]
-#[ts(export)]
+#[derive(Serialize, Clone, Default, specta::Type)]
 pub struct AppUpdate {
     pub current: String,
     /// Newer version on the feed, if any.
@@ -124,15 +117,14 @@ pub struct AppUpdate {
     pub error: Option<String>,
 }
 
-#[derive(Serialize, Clone, TS)]
-#[ts(export, rename = "UpdatesAvailable")]
+#[derive(Serialize, Clone, specta::Type)]
+#[serde(rename = "UpdatesAvailable")]
 pub struct Available {
     pub app: Option<String>,
     pub components: Vec<String>,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct OldImports {
     pub library: Option<String>,
     pub exports: Option<String>,
@@ -142,8 +134,7 @@ pub struct OldImports {
     pub lightroom: Option<String>,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct DumpSummary {
     pub path: String,
     pub originals: usize,
@@ -153,8 +144,7 @@ pub struct DumpSummary {
     pub videos_left: usize,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct MergeSummary {
     pub library: String,
     pub exports_root: String,
@@ -176,8 +166,7 @@ pub struct MergeSummary {
     pub sample: Vec<(String, String)>,
 }
 
-#[derive(Serialize, Clone, TS)]
-#[ts(export)]
+#[derive(Serialize, Clone, specta::Type)]
 pub struct MergeDone {
     pub moved: usize,
     pub exports_moved: usize,
@@ -188,8 +177,7 @@ pub struct MergeDone {
     pub failed: Option<String>,
 }
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct SyncStatus {
     pub role: crate::config::Role,
     pub name: String,
@@ -199,8 +187,7 @@ pub struct SyncStatus {
     pub keep_days: u32,
 }
 
-#[derive(Serialize, Clone, TS)]
-#[ts(export)]
+#[derive(Serialize, Clone, specta::Type)]
 pub struct SyncProgress {
     pub files_done: usize,
     pub files_total: usize,
@@ -209,8 +196,7 @@ pub struct SyncProgress {
     pub current: String,
 }
 
-#[derive(Serialize, Clone, TS)]
-#[ts(export)]
+#[derive(Serialize, Clone, specta::Type)]
 pub struct SyncDone {
     pub main: String,
     pub files: usize,
@@ -222,8 +208,7 @@ pub struct SyncDone {
 }
 
 /// The player's view of a clip: how to play it and where from.
-#[derive(Serialize, TS)]
-#[ts(export)]
+#[derive(Serialize, specta::Type)]
 pub struct PlayerSource {
     pub info: crate::video::VideoInfo,
     /// The clip itself (range requests), for codecs the webview plays.

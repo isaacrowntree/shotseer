@@ -146,8 +146,8 @@
 </div>
 
 <script lang="ts" module>
-  import { api } from "../lib/api";
-  function api_cancel() { api.syncCancel(); }
+  import { commands } from "../lib/bindings";
+  function api_cancel() { commands.syncCancel(); }
 </script>
 
 <style>

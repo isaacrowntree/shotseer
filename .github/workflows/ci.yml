@@ -51,13 +51,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile && pnpm --dir app/frontend build
-      - name: Regenerate the TypeScript bindings from scratch (Linux), so missing or stale files show
-        if: runner.os == 'Linux'
-        run: rm -rf app/frontend/src/lib/bindings
       - run: cargo test --workspace --exclude siftshot-e2e
         env: { MACOSX_DEPLOYMENT_TARGET: "14.0" }
-      - name: TypeScript bindings match the Rust types (nothing changed, added or removed)
+      # The tests regenerate the frontend bindings (app/src/main.rs) and the CLI docs (src/cli/docs.rs).
+      - name: Generated files match the Rust source (frontend bindings, CLI docs)
         if: runner.os == 'Linux'
-        run: test -z "$(git status --porcelain -- app/frontend/src/lib/bindings)" || { git status --porcelain -- app/frontend/src/lib/bindings; exit 1; }
+        run: test -z "$(git status --porcelain -- app/frontend/src/lib/bindings.ts docs/cli site/cli.html)" || { git status --porcelain -- app/frontend/src/lib/bindings.ts docs/cli site/cli.html; exit 1; }
       - run: cargo clippy -p siftshot-app -- -D warnings
         env: { MACOSX_DEPLOYMENT_TARGET: "14.0" }

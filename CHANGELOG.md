@@ -7,6 +7,13 @@ behaviour. Dates are when the version was cut.
 
 - Tethering's FTP server is now [libunftp](https://github.com/bolcom/libunftp) instead of siftshot's own: passive only,
   a lockout after repeated wrong passwords, and nothing can be downloaded back.
+- **Generated plumbing.** The app's commands and events are typed end to end: tauri-specta writes them, with every
+  type they carry, into the frontend (replacing ts-rs and the hand-written `invoke`/`listen` calls), so a renamed
+  command, argument or event payload fails the build instead of the app. Segments carry their folder name from
+  Rust. The CLI's man pages, shell completions (bash, zsh, fish, PowerShell) and a [command line
+  reference](site/cli.html) for the website are generated from its clap definitions.
+  ([ADR 0009](docs/adr/0009-tauri-specta-for-commands-and-events.md))
+
 - **Segments.** A day can hold numbered sub-folders (`01 Ceremony`, `02`, `03 Reception - Town Hall`). While tethered,
   Space (or Ctrl/⌘+Shift+T, as in Lightroom) starts the next one without a dialog; name it and add a place in the
   tether bar, or later from the day view. Renaming keeps flags, edits, the AI index and Lightroom in step.

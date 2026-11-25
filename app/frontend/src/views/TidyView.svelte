@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { api } from "../lib/api";
+  import { commands } from "../lib/bindings";
   import { fmtBytes, fmtN, plural } from "../lib/format";
   const o = $derived(app.tidy.old!);
   const t = $derived(app.tidy.job!);
@@ -86,7 +86,7 @@
         <div class="summary"><div class="big num">{fmtN(d.moved + d.exports_moved)}<small> files merged</small></div>
           <div class="hint">{[d.relinked != null ? `${fmtN(d.relinked)} Lightroom photos relinked` : "", d.errors.length ? `${d.errors.length} left in place (see log)` : ""].filter(Boolean).join(" · ")}</div></div>
       {/if}
-      {#if d.log}<div class="btns"><button class="btn" type="button" onclick={() => api.openPath(o.library!)}>Open library</button><button class="btn ghost" type="button" onclick={() => app.tidy.undo()}>Undo merge</button></div>{/if}
+      {#if d.log}<div class="btns"><button class="btn" type="button" onclick={() => commands.openPath(o.library!)}>Open library</button><button class="btn ghost" type="button" onclick={() => app.tidy.undo()}>Undo merge</button></div>{/if}
     {:else}
       <div class="btns">
         <button class={`btn${m && !t.loading ? "" : " primary"}`} type="button" disabled={t.loading || !t.picked.size || !o.library} onclick={() => app.tidy.plan()}>{m ? "Check again" : "Check what would move"}</button>

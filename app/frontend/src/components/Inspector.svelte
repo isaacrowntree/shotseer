@@ -1,7 +1,7 @@
 <script lang="ts">
   // The live preset for this import, and the import button / progress / result.
   import { app } from "../lib/state.svelte";
-  import { api } from "../lib/api";
+  import { commands } from "../lib/bindings";
   import { fmtBytes, fmtN, plural } from "../lib/format";
   import StreamPreset from "./StreamPreset.svelte";
 
@@ -50,7 +50,7 @@
         <div class="t"><span>{fmtBytes(pr.bytes_done)} of {fmtBytes(pr.bytes_total)}</span><span>{Math.floor(pct)}%</span></div>
         <div class="cur">{pr.current}</div>
       </div>
-      <button class="btn" type="button" onclick={() => api.cancelImport()}>Cancel import</button>
+      <button class="btn" type="button" onclick={() => commands.cancelImport()}>Cancel import</button>
     {:else if imp.done}
       {@const d = imp.done}
       <div class="summary">
@@ -58,7 +58,7 @@
         <div class="hint num">{[fmtBytes(d.bytes), d.verified ? `${fmtN(d.verified)} checksums verified` : "", d.backed_up ? `${fmtN(d.backed_up)} backed up` : "",
           d.ejected ? "card ejected, safe to remove" : d.eject_note ?? "", d.errors.length ? `${d.errors.length} failed (insert again to retry)` : "", d.cancelled ? "cancelled" : ""].filter(Boolean).join(" · ")}</div>
       </div>
-      {#if d.folders.length}<button class="btn" type="button" onclick={() => api.openPath(d.folders[0])}>Open folder</button>{/if}
+      {#if d.folders.length}<button class="btn" type="button" onclick={() => commands.openPath(d.folders[0])}>Open folder</button>{/if}
     {:else}
       {#if short.length && !imp.loading}<span class="why">Choose a destination with more room, or switch {short.join(" and ")} off for this import.</span>{/if}
       <label class="check"><input type="checkbox" id="remember" bind:checked={imp.remember} />Save these choices as my preset</label>

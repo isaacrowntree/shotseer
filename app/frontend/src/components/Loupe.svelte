@@ -2,7 +2,8 @@
   import VideoPlayer from "./VideoPlayer.svelte";
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
-  import { api, thumbUrl } from "../lib/api";
+  import { commands } from "../lib/bindings";
+  import { thumbUrl } from "../lib/api";
   import { fmtBytes, fmtN, store } from "../lib/format";
   import { untrack } from "svelte";
   import { NO_EDIT, type Edit, type Meta, type Shot, type TagScore } from "../lib/types";
@@ -57,7 +58,7 @@
     clearTimeout(saveTimer);
     const p = pendingSave;
     pendingSave = null;
-    if (p) api.saveEdit(p.path, p.edit).catch((e) => app.showToast(`Couldn't save the edit: ${e}`, true));
+    if (p) commands.saveEdit(p.path, p.edit).catch((e) => app.showToast(`Couldn't save the edit: ${e}`, true));
   }
   /** A crop being drawn is kept (like Lightroom) when you step, close or leave Develop. */
   function commitCrop() {
@@ -94,7 +95,7 @@
       };
     }
     if (untrack(() => editFor) !== s) {
-      api.getEdit(s.view).then((e) => {
+      commands.getEdit(s.view).then((e) => {
         if (shot !== s) return;
         edit = { ...NO_EDIT, ...e }; editFor = s;
         crop = e.crop ?? [0, 0, 1, 1];
@@ -112,7 +113,7 @@
     renderTimer = setTimeout(async () => {
       const s = shot, seq = ++renderSeq;
       const e = cropping ? { ...$state.snapshot(edit), crop: null } : ($state.snapshot(edit) as Edit);
-      try { const url = await api.developPreview(s.view, e, 1600); if (seq === renderSeq && shot === s) devSrc = url; } catch (err) { app.showToast(String(err), true); }
+      try { const url = await commands.developPreview(s.view, e, 1600); if (seq === renderSeq && shot === s) devSrc = url; } catch (err) { app.showToast(String(err), true); }
     }, 50);
   }
   function changed(e: Edit) {
@@ -183,8 +184,8 @@
   async function exportThis() {
     exporting = true;
     try {
-      const [out] = await api.exportPhotos([shot.view], 92);
-      app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => api.reveal(out)]);
+      const [out] = await commands.exportPhotos([shot.view], 92);
+      app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => commands.reveal(out)]);
     } catch (e) { app.showToast(String(e), true); }
     exporting = false;
   }
@@ -201,8 +202,8 @@
       if (o) new Image().src = thumbUrl(o.kind === "video" ? o.thumb : o.view, 2560);
     }
     tags = [];
-    if (s.kind !== "video") api.exif(s.thumb).then((m) => { if (shot === s) meta = m; }).catch(() => {});
-    if (s.kind !== "video" && app.ai.available) api.shotTags(s.thumb).then((t) => { if (shot === s) tags = t; }).catch(() => {});
+    if (s.kind !== "video") commands.exif(s.thumb).then((m) => { if (shot === s) meta = m; }).catch(() => {});
+    if (s.kind !== "video" && app.ai.available) commands.shotTags(s.thumb).then((t) => { if (shot === s) tags = t; }).catch(() => {});
   });
   $effect(() => {
     const i = v.index;
@@ -268,7 +269,7 @@
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
     {#if shot.kind !== "video"}<span class="hint">Click to zoom 100%</span>{/if}
-    <button class="btn" type="button" onclick={() => api.reveal(shot.thumb)}>Show in folder</button>
+    <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>Show in folder</button>
   </footer>
   {#if developing && editable}
     <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {exporting} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}

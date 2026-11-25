@@ -1,5 +1,5 @@
 // Main library ⇄ travel machine: this computer's role, pairing, sending, freeing space.
-import { api } from "./api";
+import { commands } from "./bindings";
 import type { AppState } from "./state.svelte";
 import type { Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus } from "./types";
 
@@ -28,18 +28,18 @@ export class SyncFeature {
   }
   async refresh() {
     this.loading = true;
-    try { this.status = await api.syncStatus(); this.error = null; } catch (e) { this.error = String(e); }
+    try { this.status = await commands.syncStatus(); this.error = null; } catch (e) { this.error = String(e); }
     this.loading = false;
   }
   async setRole(role: Role, name: string | null = null) {
-    try { await api.setSync(role, name, null); } catch (e) { this.app.showToast(String(e), true); }
+    try { await commands.setSync(role, name, null); } catch (e) { this.app.showToast(String(e), true); }
     this.code = null;
     await this.refresh();
   }
-  async showPairCode() { this.code = await api.pairCode(); }
+  async showPairCode() { this.code = await commands.pairCode(); }
   async pairWith(addr: string, code: string) {
     try {
-      const name = await api.pairWith(addr, code);
+      const name = await commands.pairWith(addr, code);
       this.app.showToast(`Paired with ${name}. This computer sends its shots there.`);
       await this.refresh();
       return true;
@@ -50,7 +50,7 @@ export class SyncFeature {
     this.pushing = true;
     this.done = null; this.freed = null; this.keptAll = false; this.confirmFree = false; this.error = null;
     this.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Finding the main library…" };
-    try { await api.syncPush(); } catch (e) { this.progress = null; this.error = String(e); this.pushing = false; }
+    try { await commands.syncPush(); } catch (e) { this.progress = null; this.error = String(e); this.pushing = false; }
   }
   onDone(d: SyncDone) {
     this.progress = null; this.done = d; this.error = d.error; this.pushing = false;
@@ -61,7 +61,7 @@ export class SyncFeature {
     if (this.freeing) return;
     this.freeing = true;
     try {
-      this.freed = await api.syncFree(keep);
+      this.freed = await commands.syncFree(keep);
       await this.app.refreshLibraries();
       this.app.dayCache.clear();
     } catch (e) { this.app.showToast(String(e), true); }

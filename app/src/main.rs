@@ -4,6 +4,7 @@
 mod ai;
 mod cull;
 mod develop;
+mod events;
 mod import;
 mod library;
 mod media;
@@ -56,50 +57,11 @@ pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
     format!("{e:#}")
 }
 
-fn main() {
-    // Velopack's install / update / uninstall hooks run (and exit) here, before anything else.
-    update::velopack_hooks(unregister_explorer_menu, cli_on_path);
-    if std::env::args().any(|a| a == "--update-now") {
-        update::update_now_and_exit();
-    }
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetErrorMode};
-        // Never pop "There is no disk in the drive" while probing card readers.
-        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
-    }
-    let start_hidden = std::env::args().any(|a| a == "--hidden");
-    leave_cards();
-    let pool = thumbs::Pool::new();
-
-    let mut builder = tauri::Builder::default();
-    // One Siftshot at a time, except under test (SIFTSHOT_TEST_INSTANCE), so UI tests never touch the user's running app.
-    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            // A second launch (Explorer menu, link) hands its arguments to the running Siftshot.
-            // siftshot:// links also reach the deep-link plugin's on_open_url (single-instance's
-            // deep-link feature), which handles them: skip them here so a link opens once.
-            let is_link = |a: &String| a.trim().trim_matches('"').get(..9).is_some_and(|s| s.eq_ignore_ascii_case("siftshot:"));
-            let had_link = args.iter().skip(1).any(is_link);
-            let args: Vec<String> = args.into_iter().skip(1).filter(|a| !is_link(a)).collect();
-            // Checking a path touches the disk (a sleeping drive takes seconds): off the main thread.
-            let app = app.clone();
-            std::thread::spawn(move || match args.iter().find_map(|a| resolve_open(a)) {
-                Some(p) => request_open(&app, p),
-                None if !had_link => show_main(&app),
-                None => {}
-            });
-        }));
-    }
-    builder
-        .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_decorum::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
-        .manage(AppState::default())
-        .register_asynchronous_uri_scheme_protocol("thumb", move |_ctx, request, responder| pool.serve(request, responder))
-        .invoke_handler(serial_writes(tauri::generate_handler![
+/// Every command and event the UI uses. `cargo test` writes their TypeScript (and every type they
+/// carry) into `frontend/src/lib/bindings.ts`: see the `bindings` test below.
+fn specta() -> tauri_specta::Builder<tauri::Wry> {
+    tauri_specta::Builder::new()
+        .commands(tauri_specta::collect_commands![
             app_info,
             components_check,
             media::video_source,
@@ -148,8 +110,61 @@ fn main() {
             save_edit,
             auto_straighten,
             export_photos,
-        ]))
+        ])
+        .events(events::all())
+        // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.
+        .dangerously_cast_bigints_to_number()
+        // Floats as `number`: siftshot never sends NaN or infinity (serde_json would make them null).
+        .semantic_types(specta_typescript::semantic::Configuration::empty().enable_lossless_floats())
+}
+
+fn main() {
+    // Velopack's install / update / uninstall hooks run (and exit) here, before anything else.
+    update::velopack_hooks(unregister_explorer_menu, cli_on_path);
+    if std::env::args().any(|a| a == "--update-now") {
+        update::update_now_and_exit();
+    }
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetErrorMode};
+        // Never pop "There is no disk in the drive" while probing card readers.
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    }
+    let start_hidden = std::env::args().any(|a| a == "--hidden");
+    leave_cards();
+    let pool = thumbs::Pool::new();
+    let specta = specta();
+
+    let mut builder = tauri::Builder::default();
+    // One Siftshot at a time, except under test (SIFTSHOT_TEST_INSTANCE), so UI tests never touch the user's running app.
+    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A second launch (Explorer menu, link) hands its arguments to the running Siftshot.
+            // siftshot:// links also reach the deep-link plugin's on_open_url (single-instance's
+            // deep-link feature), which handles them: skip them here so a link opens once.
+            let is_link = |a: &String| a.trim().trim_matches('"').get(..9).is_some_and(|s| s.eq_ignore_ascii_case("siftshot:"));
+            let had_link = args.iter().skip(1).any(is_link);
+            let args: Vec<String> = args.into_iter().skip(1).filter(|a| !is_link(a)).collect();
+            // Checking a path touches the disk (a sleeping drive takes seconds): off the main thread.
+            let app = app.clone();
+            std::thread::spawn(move || match args.iter().find_map(|a| resolve_open(a)) {
+                Some(p) => request_open(&app, p),
+                None if !had_link => show_main(&app),
+                None => {}
+            });
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_decorum::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .manage(AppState::default())
+        .register_asynchronous_uri_scheme_protocol("thumb", move |_ctx, request, responder| pool.serve(request, responder))
+        .invoke_handler(serial_writes(specta.invoke_handler()))
         .setup(move |app| {
+            specta.mount_events(app);
             media::start();
             update::spawn_checker(app.handle().clone());
             // Installs from before the PATH hook existed get siftshot-cli on PATH too (idempotent).
@@ -275,4 +290,17 @@ fn main() {
                 request_open(_app, p);
             }
         });
+}
+
+#[cfg(test)]
+mod bindings {
+    /// Writes the frontend's typed commands, events and types (`app/frontend/src/lib/bindings.ts`).
+    /// `cargo xtask check` and CI fail if the committed file differs.
+    #[test]
+    fn bindings() {
+        let ts = specta_typescript::Typescript::default()
+            .header("// Generated from the Rust commands, events and types by `cargo test` (tauri-specta). Don't edit.");
+        // Tests run in the crate's folder (also as a Windows binary under WSL, where absolute Linux paths don't exist).
+        super::specta().export(ts, "frontend/src/lib/bindings.ts").expect("write bindings.ts");
+    }
 }

@@ -7,6 +7,7 @@
 //! package [ver]    installers + update feed: Velopack on Windows (also from WSL), Velopack + DMG on macOS
 //! e2e [card]       drive the real Windows app (synthetic card, or a real card's folder) (Windows/WSL)
 //! art              render the installer splash and DMG background (headless Edge/Chrome)
+//! gen              regenerate the frontend bindings and the CLI docs (also done by `check`)
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
 //! ```
 //! Read CLAUDE.md for the machines and tools these expect.
@@ -26,11 +27,12 @@ fn main() {
         Some("package") => package(args.get(1).cloned()),
         Some("e2e") => e2e(args.get(1).map(PathBuf::from)),
         Some("art") => art(),
+        Some("gen" | "bindings" | "cli-docs") => generate(),
         Some("mac") => mac(&args[1..]),
         _ => {
             println!(
                 "{}",
-                include_str!("main.rs").lines().skip(3).take(7).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
+                include_str!("main.rs").lines().skip(3).take(8).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
             );
             Ok(())
         }
@@ -144,44 +146,66 @@ fn ui() -> Result<()> {
     }
 }
 
+/// Generated from the Rust source by tests, committed, and checked for drift by `check` and CI:
+/// the frontend's commands, events and types (tauri-specta, a test in app/src/main.rs) and the
+/// CLI's man pages, completions and reference page (clap, src/cli/docs.rs).
+const GENERATED: &[&str] = &["app/frontend/src/lib/bindings.ts", "docs/cli", "site/cli.html"];
+
+/// The app's tests, which write `bindings.ts`. The app builds only for Windows from WSL, so there the
+/// tests are a Windows program (WSL runs it; it needs WebView2Loader.dll beside it).
+fn app_tests() -> Result<()> {
+    let mut c = cargo();
+    c.args(["test", "-q", "-p", "siftshot-app"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0");
+    if !wsl() {
+        return run(&mut c);
+    }
+    c.args(["--target", WIN]);
+    let built = output(Command::new(c.get_program()).current_dir(root()).args(c.get_args()).args(["--no-run", "--message-format=json"]))?;
+    let dll = root().join("target").join(WIN).join("debug/WebView2Loader.dll");
+    for exe in built.lines().filter(|l| l.contains("\"test\":true")).filter_map(|l| l.split("\"executable\":\"").nth(1)?.split('"').next())
+    {
+        if let Some(dir) = Path::new(exe).parent().filter(|_| dll.is_file()) {
+            std::fs::copy(&dll, dir.join("WebView2Loader.dll"))?;
+        }
+    }
+    run(&mut c)
+}
+
+/// Regenerate everything in [`GENERATED`].
+fn generate() -> Result<()> {
+    ui()?; // the app embeds app/dist
+    app_tests()?;
+    run(cargo().args(["test", "-q", "--bin", "siftshot", "cli_docs"]))
+}
+
 fn check() -> Result<()> {
     run(cargo().args(["fmt", "--all", "--check"]))?;
     // Everything but the app (checked below, per platform) and the UI test (Windows-only driver).
     let all = ["--workspace", "--exclude", "siftshot-app"];
     run(cargo().args(["clippy", "-q", "--all-targets"]).args(all).args(["--", "-D", "warnings"]))?;
-    let fe = root().join("app/frontend");
-    if let Some(node) = which("node").filter(|_| fe.join("node_modules").is_dir()) {
-        run(Command::new(node).current_dir(&fe).args(["node_modules/svelte-check/bin/svelte-check", "--fail-on-warnings"]))?;
-    }
     ui()?;
     // The app needs a webview: check it for Windows from WSL, natively elsewhere.
     let mut c = cargo();
-    c.args(["clippy", "-q", "-p", "siftshot-app"]);
+    c.args(["clippy", "-q", "-p", "siftshot-app", "--all-targets"]);
     if wsl() {
         c.args(["--target", WIN]);
     }
     run(c.args(["--", "-D", "warnings"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0"))?;
-    // The tests regenerate the frontend's TypeScript types (ts-rs) from scratch: they must match what's
-    // committed exactly, with nothing missing, extra or stale. (Copies without git history, like the
-    // Mac's synced source, just regenerate.)
-    let bindings = root().join("app/frontend/src/lib/bindings");
-    let git = root().join(".git").exists();
-    if git {
-        let _ = std::fs::remove_dir_all(&bindings);
+    // The tests regenerate the frontend's bindings (app) and the CLI docs (library): they must match
+    // what's committed exactly. (Copies without git history, like the Mac's synced source, just regenerate.)
+    app_tests()?;
+    let fe = root().join("app/frontend");
+    if let Some(node) = which("node").filter(|_| fe.join("node_modules").is_dir()) {
+        run(Command::new(node).current_dir(&fe).args(["node_modules/svelte-check/bin/svelte-check", "--fail-on-warnings"]))?;
     }
-    let tested = run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]));
-    if !git {
-        return tested;
+    run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
+    if !root().join(".git").exists() {
+        return Ok(());
     }
-    if tested.is_err() {
-        // Don't leave the frontend without its types when the tests didn't get to write them.
-        let _ = Command::new("git").current_dir(root()).args(["checkout", "--", "app/frontend/src/lib/bindings"]).status();
-        return tested;
-    }
-    let out = Command::new("git").current_dir(root()).args(["status", "--porcelain", "--", "app/frontend/src/lib/bindings"]).output()?;
+    let out = Command::new("git").current_dir(root()).args(["status", "--porcelain", "--"]).args(GENERATED).output()?;
     let drift = String::from_utf8_lossy(&out.stdout);
     if !drift.trim().is_empty() {
-        bail!("the generated TypeScript types changed; commit them:\n{drift}");
+        bail!("generated files changed (frontend bindings or CLI docs); commit them:\n{drift}");
     }
     Ok(())
 }

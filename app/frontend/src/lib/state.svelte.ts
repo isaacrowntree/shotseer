@@ -1,5 +1,5 @@
 // App-wide state (Svelte 5 runes) and the actions that change it.
-import { api, listen } from "./api";
+import { commands, events } from "./bindings";
 import { clone, store } from "./format";
 import { SyncFeature } from "./sync.svelte";
 import { TidyFeature } from "./tidy.svelte";
@@ -57,41 +57,41 @@ export class AppState {
   async boot() {
     // A slow drive can make the first read fail: try a few times before giving up.
     for (let i = 0; ; i++) {
-      try { this.info = await api.appInfo(); break; } catch (e) {
+      try { this.info = await commands.appInfo(); break; } catch (e) {
         if (i >= 4) { this.showToast(`Siftshot couldn't start: ${e}`, true); throw e; }
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
       }
     }
     this.settings = this.info.settings;
     this.cards = this.info.cards;
-    listen<CardInfo[]>("cards", (c) => (this.cards = c));
+    events.cards.listen(({ payload: c }) => (this.cards = c));
     // A new card: import it together with any other cards already in (one pass, one set of names).
-    listen<CardInfo>("card-inserted", (c) => this.onCardInserted(c));
-    listen<ComponentProgress>("components-progress", (p) => { this.comp.progress = { ...this.comp.progress, [p.id]: p }; });
-    listen<ComponentsDone>("components-done", (d) => this.comp.onDone(d));
+    events.cardInserted.listen(({ payload: c }) => this.onCardInserted(c));
+    events.componentsProgress.listen(({ payload: p }) => { this.comp.progress = { ...this.comp.progress, [p.id]: p }; });
+    events.componentsDone.listen(({ payload: d }) => this.comp.onDone(d));
     // Menu bar (Mac) and tray menu items.
-    listen<string>("menu", (id) => this.onMenu(id));
-    listen<string>("toast", (msg) => this.showToast(msg));
-    listen<Batch>("tether-batch", (b) => { this.onTetherBatch(b); this.refreshTether(); });
-    listen<SyncProgress>("sync-progress", (p) => { this.sync.progress = p; });
-    listen<SyncDone>("sync-done", (d) => this.sync.onDone(d));
-    listen<string>("sync-error", (e) => this.showToast(e, true));
-    listen<string>("main-found", (name) => this.showToast(`${name} is on this network.`, false, ["Send new shots", () => { this.sync.show(); this.sync.push(); }]));
-    listen<ServerEvent>("sync-server", (e) => this.sync.onServerEvent(e));
-    listen<number>("app-update-progress", (p) => { this.comp.appProgress = p; });
-    listen<string>("app-update-error", (e) => { this.comp.appProgress = null; this.comp.error = e; });
-    listen<UpdatesAvailable>("updates-available", (u) => {
+    events.menu.listen(({ payload: id }) => this.onMenu(id));
+    events.toast.listen(({ payload: msg }) => this.showToast(msg));
+    events.tetherBatch.listen(({ payload: b }) => { this.onTetherBatch(b); this.refreshTether(); });
+    events.syncProgress.listen(({ payload: p }) => { this.sync.progress = p; });
+    events.syncDone.listen(({ payload: d }) => this.sync.onDone(d));
+    events.syncError.listen(({ payload: e }) => this.showToast(e, true));
+    events.mainFound.listen(({ payload: name }) => this.showToast(`${name} is on this network.`, false, ["Send new shots", () => { this.sync.show(); this.sync.push(); }]));
+    events.syncServer.listen(({ payload: e }) => this.sync.onServerEvent(e));
+    events.appUpdateProgress.listen(({ payload: p }) => { this.comp.appProgress = p; });
+    events.appUpdateError.listen(({ payload: e }) => { this.comp.appProgress = null; this.comp.error = e; });
+    events.updatesAvailable.listen(({ payload: u }) => {
       const what = [u.app ? `Siftshot ${u.app}` : null, ...u.components].filter(Boolean).join(", ");
       this.showToast(`Updates available: ${what}`, false, ["Review", () => this.comp.show()]);
     });
-    listen<Progress>("import-progress", (p) => { if (this.running) this.running.progress = p; });
-    listen<ImportDone>("import-done", (d) => this.onImportDone(d));
-    listen<Progress>("merge-progress", (p) => { if (this.tidy.job) this.tidy.job.progress = p; });
-    listen<MergeDone>("merge-done", (d) => this.tidy.onDone(d));
+    events.importProgress.listen(({ payload: p }) => { if (this.running) this.running.progress = p; });
+    events.importDone.listen(({ payload: d }) => this.onImportDone(d));
+    events.mergeProgress.listen(({ payload: p }) => { if (this.tidy.job) this.tidy.job.progress = p; });
+    events.mergeDone.listen(({ payload: d }) => this.tidy.onDone(d));
     // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
     // event or is waiting at startup (take_pending_open).
-    listen<string>("open-path", (p) => { api.ackOpen(p).catch(() => {}); this.openOnce(p); });
-    listen<[number, number]>("ai-progress", (p) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
+    events.openPath.listen(({ payload: p }) => { commands.ackOpen(p).catch(() => {}); this.openOnce(p); });
+    events.aiProgress.listen(({ payload: p }) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
     this.refreshAi();
     this.refreshTether();
     this.sync.refresh(); // the sidebar shows this computer's role
@@ -99,7 +99,7 @@ export class AppState {
     await this.refreshLibraries();
     if (this.info.first_run) this.settingsOpen = "first";
     else if (this.info.needs_components) this.comp.show();
-    const pending = await api.takePendingOpen().catch(() => null);
+    const pending = await commands.takePendingOpen().catch(() => null);
     if (pending) this.openOnce(pending);
   }
 
@@ -155,24 +155,24 @@ export class AppState {
   // ---------- tethered shooting: where new shots go, and segments (Space / Ctrl+Shift+T) ----------
   tether = $state<TetherInfo | null>(null);
   async refreshTether() {
-    try { this.tether = await api.tetherInfo(); } catch { /* the receiver is optional */ }
+    try { this.tether = await commands.tetherInfo(); } catch { /* the receiver is optional */ }
   }
   /** Start the next segment. Non-blocking: the name can be typed in the tether bar, or later. */
   async newSegment() {
     if (!this.tether?.running) return;
     try {
       // The place usually stays the same from one part of a shoot to the next.
-      await api.tetherNewSegment(null, this.tether.segment?.place ?? null);
+      await commands.tetherNewSegment(null, this.tether.segment?.place ?? null);
     } catch (e) { this.showToast(String(e), true); }
     await this.refreshTether();
   }
   async nameSegment(name: string | null, place: string | null) {
-    try { await api.tetherNameSegment(name, place); } catch (e) { this.showToast(String(e), true); }
+    try { await commands.tetherNameSegment(name, place); } catch (e) { this.showToast(String(e), true); }
     await this.refreshTether();
     await this.refreshLibraries();
   }
   async endSegments() {
-    try { await api.tetherEndSegments(); } catch (e) { this.showToast(String(e), true); }
+    try { await commands.tetherEndSegments(); } catch (e) { this.showToast(String(e), true); }
     await this.refreshTether();
   }
   async onTetherBatch(b: Batch) {
@@ -191,7 +191,7 @@ export class AppState {
   async refreshLibraries() {
     for (const s of ["photos", "videos"] as Stream[]) {
       const dest = this.settings?.[s]?.dest;
-      this.lib[s] = dest ? await api.libraryDays(dest).catch(() => []) : [];
+      this.lib[s] = dest ? await commands.libraryDays(dest).catch(() => []) : [];
     }
     this.tidy.find();
   }
@@ -200,7 +200,7 @@ export class AppState {
     this.navigate({ kind: "library", stream });
   }
   async refreshAi() {
-    try { const s = await api.aiStatus(); this.ai.available = s.available; this.ai.indexed = s.indexed; } catch { /* optional */ }
+    try { const s = await commands.aiStatus(); this.ai.available = s.available; this.ai.indexed = s.indexed; } catch { /* optional */ }
   }
   search(query: string) {
     if (!query.trim()) return;
@@ -216,7 +216,7 @@ export class AppState {
     this.navigate({ kind: "library", stream, month });
   }
   async loadDay(path: string): Promise<Shot[]> {
-    const shots = await api.libraryDay(path).catch((e) => { this.showToast(String(e), true); return [] as Shot[]; });
+    const shots = await commands.libraryDay(path).catch((e) => { this.showToast(String(e), true); return [] as Shot[]; });
     this.dayCache.set(path, shots);
     return shots;
   }
@@ -272,7 +272,7 @@ export class AppState {
       if (c) this.openImport(c);
       else this.showToast("Insert a camera card to import.");
     } else if (id === "open-folder") {
-      const p = await api.pickFolder("Open a folder in Siftshot", null);
+      const p = await commands.pickFolder("Open a folder in Siftshot", null);
       if (p) this.openPath(p);
     }
   }
@@ -318,7 +318,7 @@ export class AppState {
     const seq = ++this.previewSeq;
     imp.loading = true;
     try {
-      const p = await api.previewImport(imp.card.root, $state.snapshot(imp.work) as Settings, rescan);
+      const p = await commands.previewImport(imp.card.root, $state.snapshot(imp.work) as Settings, rescan);
       if (seq !== this.previewSeq || this.imp !== imp) return;
       imp.preview = p;
       imp.error = null;
@@ -371,7 +371,7 @@ export class AppState {
       imp.done = null;
       this.running = imp;
       try {
-        await api.startImport(imp.card.root, $state.snapshot(imp.work) as Settings, imp.remember, selection, dayNames, videoNames);
+        await commands.startImport(imp.card.root, $state.snapshot(imp.work) as Settings, imp.remember, selection, dayNames, videoNames);
       } catch (e) {
         if (this.running === imp) { this.running = null; imp.progress = null; }
         throw e;
@@ -386,7 +386,7 @@ export class AppState {
     this.showToast(
       d.errors.length ? `Imported ${d.copied.toLocaleString()} files. ${d.errors.length} failed.` : `Imported ${d.copied.toLocaleString()} files.`,
       !!d.errors.length,
-      d.folders.length ? ["Open folder", () => api.openPath(d.folders[0])] : undefined,
+      d.folders.length ? ["Open folder", () => commands.openPath(d.folders[0])] : undefined,
     );
     await this.refreshLibraries();
     if (imp && this.imp === imp) { await this.loadPreview(false); imp.done = d; }
@@ -394,8 +394,8 @@ export class AppState {
 
   // ---------- settings ----------
   async saveSettings(work: Settings, autostart: boolean) {
-    await api.saveSettings(work);
-    if (autostart !== this.info!.autostart) this.info!.autostart = await api.setAutostart(autostart);
+    await commands.saveSettings(work);
+    if (autostart !== this.info!.autostart) this.info!.autostart = await commands.setAutostart(autostart);
     const before = this.settings;
     this.settings = work;
     this.refreshTether();
