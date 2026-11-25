@@ -51,9 +51,11 @@ cargo xtask package [ver]  # installers + update feed (Velopack; DMG on macOS)
 cargo xtask art            # re-render app/installer/*.png from their .html (headless Edge/Chrome)
 cargo xtask gen            # regenerate the frontend bindings and the CLI docs (see Generated files)
 cargo xtask mac <task>     # push the source + built frontend to the Mac and run the task there (e.g. `mac package`)
+cargo xtask clean [-n]     # remove stale build outputs (also runs after check/app/package/e2e/gen; SIFTSHOT_KEEP_BUILDS=1 skips)
 cargo test                 # quick: library, import e2e, sync over localhost (tests/sync.rs)
 ```
 
+- `target/` is swept after every build task: cargo keeps a new copy of each changed unit forever (target/ reached 71 GB in a week). Our packages keep the last day's units and the newest 24; dependencies an old variant for 30 days; incremental caches 3 days. Anything removed that was still needed is just rebuilt.
 - The app crate only builds for Windows/macOS here (no webkit dev packages in WSL); `cargo xtask check` checks it for Windows.
 - Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).
 - Windows benchmarks (from WSL): copy `target/x86_64-pc-windows-gnu/release/examples/<x>.exe` to `%TEMP%` and run it there (`examples/bench.rs`, `vframe.rs`, `colorcheck.rs`, `dngdev.rs`).
