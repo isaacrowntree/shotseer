@@ -15,6 +15,7 @@ export type { Edit } from "./bindings/Edit";
 export type { FileDto } from "./bindings/FileDto";
 export type { Found } from "./bindings/Found";
 export type { TetherInfo } from "./bindings/TetherInfo";
+export type { Segment } from "./bindings/Segment";
 export type { ImportDone } from "./bindings/ImportDone";
 export type { ImportPreview } from "./bindings/ImportPreview";
 export type { Keep } from "./bindings/Keep";

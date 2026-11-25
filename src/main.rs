@@ -156,6 +156,11 @@ pub(crate) enum Cmd {
         #[arg(long)]
         port: Option<u16>,
     },
+    /// A day's segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later.
+    Segment {
+        #[command(subcommand)]
+        cmd: SegmentCmd,
+    },
     /// Show the saved presets and where they live.
     Config,
     /// Main library ⇄ travel machine over the home network (see `siftshot sync --help`).
@@ -179,6 +184,21 @@ pub(crate) enum Cmd {
         /// List exactly which sidecars would be created or changed; write nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum SegmentCmd {
+    /// List a day's segments.
+    List { day: PathBuf },
+    /// Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync.
+    Rename {
+        day: PathBuf,
+        number: u32,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        place: Option<String>,
     },
 }
 
@@ -275,6 +295,7 @@ fn main() {
         None => cli::import::watch(),
         Some(Cmd::Watch) => cli::import::watch(),
         Some(Cmd::Tether { port }) => cli::tether::run(port),
+        Some(Cmd::Segment { cmd }) => cli::tether::segment(cmd),
         Some(Cmd::Components { install }) => cli::components::components(install),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
         Some(Cmd::Config) => {

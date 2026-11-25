@@ -10,6 +10,7 @@
   import ComponentsSheet from "./components/ComponentsSheet.svelte";
   import Toast from "./components/Toast.svelte";
   import LibraryView from "./views/LibraryView.svelte";
+  import TetherBar from "./components/TetherBar.svelte";
   import DayView from "./views/DayView.svelte";
   import MonthView from "./views/MonthView.svelte";
   import ImportView from "./views/ImportView.svelte";
@@ -49,6 +50,10 @@
     if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); app.back(); return; }
     if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); app.forward(); return; }
     if (e.key === "Backspace") { e.preventDefault(); app.back(); return; }
+    // Tethered: Space (or Lightroom's Ctrl/⌘+Shift+T, "new shot") starts the next segment.
+    if (app.tether?.running && ((e.key === " " && !e.ctrlKey && !e.metaKey && !e.altKey) || ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "t" || e.key === "T")))) {
+      e.preventDefault(); if (!e.repeat) app.newSegment(); return;
+    }
     if (app.viewer) {
       if (e.key === "Escape" || e.key === "g" || e.key === "G") { e.preventDefault(); if (e.key === "Escape" && (loupe?.unzoom() || loupe?.leaveTools())) return; if (loupe) loupe.close(); else app.viewer = null; }
       else if (e.key === "d" || e.key === "D" || ((e.key === "e" || e.key === "E") && app.viewer)) { e.preventDefault(); loupe?.toggleDevelop(); }
@@ -85,7 +90,11 @@
   const v = $derived(app.view);
 </script>
 
-<svelte:document onkeydown={keydown} />
+<svelte:document onkeydown={keydown} onkeyup={(e) => {
+  // A focused button acts on Space's keyup: while tethered, Space means "new segment" only.
+  const t = e.target as HTMLElement;
+  if (e.key === " " && app.tether?.running && !t.matches?.("input, select, textarea") && !document.querySelector("dialog[open]")) e.preventDefault();
+}} />
 <svelte:window onmousedown={mouse} onmouseup={mouse} onauxclick={(e) => (e.button === 3 || e.button === 4) && e.preventDefault()} />
 
 <div class="shell">
@@ -102,6 +111,7 @@
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}
     </main>
     {#if app.viewer}<Loupe bind:this={loupe} />{/if}
+    {#if app.tether?.running}<TetherBar />{/if}
   </div>
   {#if v.kind === "import" && app.imp}<Inspector />{/if}
 </div>

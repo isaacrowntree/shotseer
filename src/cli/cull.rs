@@ -4,7 +4,7 @@ use crate::*;
 
 pub fn run_cull(dir: &std::path::Path, json: bool, faces: bool) -> Result<()> {
     use siftshot::cull;
-    let items = card::scan_with(dir, false);
+    let items = siftshot::browse::day_items(dir);
     let mut groups: std::collections::BTreeMap<String, Vec<&siftshot::media::Item>> = Default::default();
     for i in items.iter().filter(|i| !i.kind.is_video()) {
         groups.entry(i.group.clone()).or_default().push(i);

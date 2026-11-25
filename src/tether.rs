@@ -68,6 +68,9 @@ pub struct TetherInfo {
     pub running: bool,
     /// Why it isn't (port taken, no library…).
     pub error: Option<String>,
+    /// The segment new shots go into, and its day folder (library-relative).
+    pub segment: Option<crate::segments::Segment>,
+    pub segment_day: Option<String>,
 }
 
 /// What the importer did with one batch of uploads.
@@ -81,36 +84,163 @@ pub struct Batch {
     /// Already in the library or left out by your import rules (stay in staging).
     pub skipped: usize,
     pub errors: Vec<String>,
+    /// The segment they were filed into (`None`: the day folder itself).
+    pub segment: Option<crate::segments::Segment>,
 }
 
 /// Imports whatever is in `staging` whenever uploads pause. Send a path per finished upload.
 pub struct Importer {
-    tx: mpsc::Sender<PathBuf>,
+    tx: mpsc::Sender<Msg>,
+}
+
+enum Msg {
+    Uploaded,
+    /// Start the next segment: file what has arrived into the current one, then switch.
+    Segment(Option<String>, Option<String>, mpsc::Sender<Option<crate::segments::Segment>>),
+    /// Name (or rename) the current segment.
+    Name(Option<String>, Option<String>, mpsc::Sender<Result<crate::segments::Segment, String>>),
+    /// Stop using segments: back to the day folder.
+    NoSegments(mpsc::Sender<()>),
 }
 
 impl Importer {
     pub fn start(staging: PathBuf, config: PathBuf, on_batch: impl Fn(Batch) + Send + 'static) -> Importer {
-        let (tx, rx) = mpsc::channel::<PathBuf>();
+        let (tx, rx) = mpsc::channel::<Msg>();
         std::thread::spawn(move || {
+            let run = |on_batch: &dyn Fn(Batch)| {
+                let b = import_staged(&staging, &Settings::load_from(&config));
+                if b.imported + b.skipped + b.errors.len() > 0 {
+                    on_batch(b);
+                }
+            };
             // Anything left from last time (siftshot closed mid-shoot) goes in first.
             if has_files(&staging) {
-                on_batch(import_staged(&staging, &Settings::load_from(&config)));
+                run(&on_batch);
             }
-            while rx.recv().is_ok() {
-                // Wait for a pause, then import everything that's there.
-                while rx.recv_timeout(SETTLE).is_ok() {}
-                on_batch(import_staged(&staging, &Settings::load_from(&config)));
+            let mut next = rx.recv().ok();
+            while let Some(msg) = next.take() {
+                match msg {
+                    Msg::Uploaded => {
+                        // Wait for a pause, then import everything that's there.
+                        loop {
+                            match rx.recv_timeout(SETTLE) {
+                                Ok(Msg::Uploaded) => continue,
+                                Ok(m) => {
+                                    next = Some(m); // a segment change: handled right after this import
+                                    break;
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        run(&on_batch);
+                    }
+                    Msg::Segment(name, place, ack) => {
+                        // What arrived before the switch belongs to the segment it arrived in.
+                        run(&on_batch);
+                        let mut s = Settings::load_from(&config);
+                        let seg = next_segment(&s, name, place);
+                        s.tether.segment_day = today_rel(&s);
+                        s.tether.segment = seg.clone();
+                        let _ = s.save_to(&config);
+                        let _ = ack.send(seg);
+                    }
+                    Msg::Name(name, place, ack) => {
+                        run(&on_batch);
+                        let _ = ack.send(name_current(&config, name, place).map_err(|e| format!("{e:#}")));
+                    }
+                    Msg::NoSegments(ack) => {
+                        run(&on_batch);
+                        let mut s = Settings::load_from(&config);
+                        s.tether.segment = None;
+                        s.tether.segment_day = None;
+                        let _ = s.save_to(&config);
+                        let _ = ack.send(());
+                    }
+                }
+                if next.is_none() {
+                    next = rx.recv().ok();
+                }
             }
         });
         Importer { tx }
     }
-    pub fn uploaded(&self, path: PathBuf) {
-        let _ = self.tx.send(path);
+    pub fn uploaded(&self, _path: PathBuf) {
+        let _ = self.tx.send(Msg::Uploaded);
+    }
+    /// Start the next segment of today (`name` and `place` optional: name it later). Shots already
+    /// received are filed into the current one first. Returns the segment now in use.
+    pub fn new_segment(&self, name: Option<String>, place: Option<String>) -> Option<crate::segments::Segment> {
+        let (ack, done) = mpsc::channel();
+        self.tx.send(Msg::Segment(name, place, ack)).ok()?;
+        done.recv_timeout(Duration::from_secs(600)).ok().flatten()
+    }
+    /// Name the current segment: renames its folder if shots are already in it.
+    pub fn name_segment(&self, name: Option<String>, place: Option<String>) -> Result<crate::segments::Segment> {
+        let (ack, done) = mpsc::channel();
+        self.tx.send(Msg::Name(name, place, ack)).map_err(|_| anyhow!("the receiver has stopped"))?;
+        done.recv_timeout(Duration::from_secs(600)).map_err(|_| anyhow!("the receiver didn't answer"))?.map_err(|e| anyhow!(e))
+    }
+    /// Stop using segments: new shots go to the day folder itself.
+    pub fn end_segments(&self) {
+        let (ack, done) = mpsc::channel();
+        if self.tx.send(Msg::NoSegments(ack)).is_ok() {
+            let _ = done.recv_timeout(Duration::from_secs(600));
+        }
     }
 }
 
+fn clean(s: Option<String>) -> Option<String> {
+    s.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
+}
+
+/// Today's day folder (library-relative), as a shot taken now would be filed.
+fn today_rel(s: &Settings) -> Option<String> {
+    let dest = s.photos.dest.as_ref()?;
+    let now = chrono::Local::now().naive_local() - chrono::Duration::hours(s.day_starts_at_hour as i64);
+    let day = crate::library::day_dir_in(dest, &plan::render_layout(&s.photos.layout, now));
+    day.strip_prefix(dest).ok().map(|r| r.to_string_lossy().replace('\\', "/"))
+}
+
+/// The segment that follows the current one today. The current one is reused (renamed) if
+/// nothing has arrived in it yet, so a stray Space doesn't leave gaps in the numbering.
+fn next_segment(s: &Settings, name: Option<String>, place: Option<String>) -> Option<crate::segments::Segment> {
+    let dest = s.photos.dest.as_ref()?;
+    let rel = today_rel(s)?;
+    let day = dest.join(&rel);
+    let place = clean(place);
+    let unused = s
+        .tether
+        .segment
+        .as_ref()
+        .filter(|c| s.tether.segment_day.as_deref() == Some(rel.as_str()) && crate::segments::find(&day, c.number).is_none());
+    let number = match unused {
+        Some(c) => c.number,
+        None => crate::segments::next_number(&day),
+    };
+    Some(crate::segments::Segment { number, name: clean(name), place })
+}
+
+/// Name the current segment: in the settings, and on disk if its folder exists.
+fn name_current(config: &Path, name: Option<String>, place: Option<String>) -> Result<crate::segments::Segment> {
+    let mut s = Settings::load_from(config);
+    let mut seg = s.tether.segment.clone().ok_or_else(|| anyhow!("no segment has been started"))?;
+    seg.name = clean(name);
+    seg.place = clean(place);
+    if let (Some(dest), Some(rel)) = (s.photos.dest.clone(), s.tether.segment_day.clone()) {
+        let day = dest.join(rel);
+        if crate::segments::find(&day, seg.number).is_some() {
+            crate::segments::rename(&dest, &day, seg.number, seg.name.clone(), seg.place.clone(), s.lightroom.as_deref())?;
+        }
+    }
+    s.tether.segment = Some(seg.clone());
+    s.save_to(config)?;
+    Ok(seg)
+}
+
 fn has_files(dir: &Path) -> bool {
-    std::fs::read_dir(dir).map(|mut r| r.any(|e| e.is_ok_and(|e| e.path().is_file()))).unwrap_or(false)
+    std::fs::read_dir(dir)
+        .map(|mut r| r.any(|e| e.is_ok_and(|e| e.path().is_file() && !e.file_name().to_string_lossy().starts_with('.'))))
+        .unwrap_or(false)
 }
 
 /// Staged files the import rules left out (JPEG twins when RAW only, shots already in the library)
@@ -123,7 +253,7 @@ const FILED_RAWS: &str = ".filed-raws";
 /// Run the normal import, in move mode, over the staging folder.
 pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
     use crate::media::Kind;
-    let mut b = Batch { imported: 0, days: vec![], skipped: 0, errors: vec![] };
+    let mut b = Batch { imported: 0, days: vec![], skipped: 0, errors: vec![], segment: settings.tether.segment.clone() };
     let filed_path = staging.join(FILED_RAWS);
     let filed: std::collections::HashSet<String> =
         std::fs::read_to_string(&filed_path).unwrap_or_default().lines().map(str::to_string).collect();
@@ -141,6 +271,7 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
         items.iter().filter(|i| i.kind == Kind::Raw).map(|i| (i.path.clone(), key(i))).collect();
     let mut opts = PlanOptions::from_settings(settings);
     opts.mode = Mode::Move;
+    opts.segment = settings.tether.segment.clone();
     let plan = match plan::build_from_items(staging, items, &opts) {
         Ok(p) => p,
         Err(e) => {
@@ -169,7 +300,9 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
                 log.push_str(k);
                 log.push('\n');
             }
-            if let Some(day) = to.parent()
+            // The day folder (a segment's parent), as the library lists days.
+            let day = to.parent().map(|d| if crate::segments::is_segment_dir(d) { d.parent().unwrap_or(d) } else { d });
+            if let Some(day) = day
                 && let Some(rel) = roots.iter().find_map(|r| day.strip_prefix(r).ok())
             {
                 let rel = rel.to_string_lossy().replace('\\', "/");

@@ -56,7 +56,7 @@ fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>) {
 #[tauri::command]
 pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let items = card::scan_with(Path::new(&path), false);
+        let items = siftshot::browse::day_items(Path::new(&path));
         let shots: Vec<(String, PathBuf)> = shots_from(&items)
             .iter()
             .filter(|(_, f)| !f.iter().any(|i| i.kind.is_video()))

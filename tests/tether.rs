@@ -40,6 +40,7 @@ struct Rig {
     port: u16,
     batches: mpsc::Receiver<tether::Batch>,
     uploads: Arc<Mutex<Vec<PathBuf>>>,
+    importer: Arc<tether::Importer>,
 }
 
 fn rig() -> Rig {
@@ -52,7 +53,7 @@ fn rig() -> Rig {
     s.photos.keep_companions = false; // RAW+JPEG: the RAW is filed, its JPEG stays out
     s.videos.enabled = false;
     s.verify = true;
-    s.tether = TetherSettings { enabled: true, port: 0, user: USER.into(), password: PASS.into() };
+    s.tether = TetherSettings { enabled: true, port: 0, user: USER.into(), password: PASS.into(), ..Default::default() };
     let config = dir.path().join("settings.json");
     s.save_to(&config).unwrap();
     let staging = tether::staging_dir(&s).unwrap();
@@ -60,9 +61,10 @@ fn rig() -> Rig {
     let l = TcpListener::bind("0.0.0.0:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let (tx, batches) = mpsc::channel();
-    let importer = tether::Importer::start(staging.clone(), config, move |b| {
+    let importer = Arc::new(tether::Importer::start(staging.clone(), config, move |b| {
         let _ = tx.send(b);
-    });
+    }));
+    let imp2 = importer.clone();
     let uploads = Arc::new(Mutex::new(vec![]));
     let (u2, t, st) = (uploads.clone(), s.tether.clone(), staging.clone());
     std::thread::spawn(move || {
@@ -72,12 +74,12 @@ fn rig() -> Rig {
             &st,
             move |p| {
                 u2.lock().unwrap().push(p.clone());
-                importer.uploaded(p);
+                imp2.uploaded(p);
             },
             Arc::new(AtomicBool::new(true)),
         )
     });
-    Rig { _dir: dir, lib, staging, port, batches, uploads }
+    Rig { _dir: dir, lib, staging, port, batches, uploads, importer }
 }
 
 impl Rig {
@@ -331,4 +333,66 @@ fn a_stranger_cannot_take_the_data_connection() {
     let mut buf = [0u8; 1];
     stranger.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     assert!(matches!(stranger.read(&mut buf), Ok(0) | Err(_)), "the stranger was hung up on");
+}
+
+/// Splitting a tethered shoot into segments: Space starts the next one (unnamed: name it later),
+/// shots already received stay in the segment they arrived in, a stray Space doesn't skip a
+/// number, and naming a segment after shots are in it renames its folder, which keeps receiving.
+#[test]
+fn segments_split_a_tethered_day() {
+    let Some(server) = usb_addr().or_else(wifi_addr) else {
+        eprintln!("skipped: no address to dial");
+        return;
+    };
+    let r = rig();
+    // Shots taken now, so they land in today's folder (the one segments are numbered in).
+    let now = chrono::Local::now().naive_local();
+    let t = |s: i64| (now + chrono::Duration::seconds(s)).format("%Y:%m:%d %H:%M:%S").to_string();
+    let day_dir = || -> PathBuf {
+        let d = now - chrono::Duration::hours(5); // the default "day starts at 05:00"
+        r.lib.join(d.format("%Y").to_string()).join(d.format("%Y-%m-%d").to_string())
+    };
+    let send = |name: &str, secs: i64| {
+        let mut cam = Camera::login(server, r.port);
+        cam.stor(name, &raw(&t(secs), name));
+        cam.quit();
+    };
+
+    send("DSC04000.ARW", 0);
+    assert_eq!(r.batch().imported, 1);
+    assert!(day_dir().join("DSC04000.ARW").is_file(), "before any segment: the day folder itself");
+
+    // Space: a shot that's still waiting to be filed belongs to the segment it arrived in.
+    let mut cam = Camera::login(server, r.port);
+    cam.stor("DSC04001.ARW", &raw(&t(1), "DSC04001"));
+    cam.quit();
+    let first = r.importer.new_segment(None, None).unwrap();
+    assert_eq!(first.number, 1);
+    assert!(day_dir().join("DSC04001.ARW").is_file(), "filed before the switch");
+    let _ = r.batch();
+
+    send("DSC04002.ARW", 2);
+    r.batch();
+    assert!(day_dir().join("01/DSC04002.ARW").is_file(), "after Space: segment 01, unnamed");
+
+    // Name it later: the folder is renamed and keeps receiving.
+    let named = r.importer.name_segment(Some("Ceremony".into()), Some("St Mary's".into())).unwrap();
+    assert_eq!(named.folder_name(), "01 Ceremony - St Mary's");
+    assert!(day_dir().join("01 Ceremony - St Mary's/DSC04002.ARW").is_file());
+    send("DSC04003.ARW", 3);
+    r.batch();
+    assert!(day_dir().join("01 Ceremony - St Mary's/DSC04003.ARW").is_file());
+
+    // Two presses of Space with nothing in between: one new segment, not a gap.
+    assert_eq!(r.importer.new_segment(None, None).unwrap().number, 2);
+    assert_eq!(r.importer.new_segment(Some("Portraits".into()), None).unwrap().number, 2);
+    send("DSC04004.ARW", 4);
+    r.batch();
+    assert!(day_dir().join("02 Portraits/DSC04004.ARW").is_file());
+
+    // Back to the plain day folder.
+    r.importer.end_segments();
+    send("DSC04005.ARW", 5);
+    r.batch();
+    assert!(day_dir().join("DSC04005.ARW").is_file());
 }

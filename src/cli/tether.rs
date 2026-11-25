@@ -22,7 +22,9 @@ pub fn run(port: Option<u16>) -> Result<()> {
     println!("  Host Name  {host}\n  Port       {}\n  User       {}\n  Password   {}", t.port, t.user, t.password);
     println!("  Secure Protocol Off, Passive Mode On. Then FTP Function On, and Auto FTP Transfer On to send each shot as you take it.");
     println!("Waiting for the camera… (Ctrl+C to stop)");
-    let importer = tether::Importer::start(staging.clone(), Settings::path(), |b| {
+    println!("Segments: Enter starts the next one · type a name first to name it (\"Portraits @ Garden\" adds a place)");
+    println!("          \"= Name @ Place\" names the current one · \".\" goes back to the day folder");
+    let importer = std::sync::Arc::new(tether::Importer::start(staging.clone(), Settings::path(), |b| {
         if b.imported > 0 {
             println!("  filed {} into {}", b.imported, b.days.join(", "));
         }
@@ -32,9 +34,61 @@ pub fn run(port: Option<u16>) -> Result<()> {
         for e in &b.errors {
             eprintln!("  FAILED {e}");
         }
+    }));
+    let keys = importer.clone();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            let line = line.trim();
+            let split = |t: &str| match t.split_once('@') {
+                Some((n, p)) => (Some(n.trim().to_string()), Some(p.trim().to_string())),
+                None => (Some(t.trim().to_string()), None),
+            };
+            if line == "." {
+                keys.end_segments();
+                println!("  → new shots go to the day folder");
+            } else if let Some(rest) = line.strip_prefix('=') {
+                let (n, p) = split(rest);
+                match keys.name_segment(n, p) {
+                    Ok(seg) => println!("  → this segment is now \"{}\"", seg.folder_name()),
+                    Err(e) => eprintln!("  can't name it: {e:#}"),
+                }
+            } else {
+                let (n, p) = if line.is_empty() { (None, None) } else { split(line) };
+                match keys.new_segment(n, p) {
+                    Some(seg) => println!("  → new shots go to segment \"{}\"", seg.folder_name()),
+                    None => eprintln!("  can't start a segment: no photo library set"),
+                }
+            }
+        }
     });
+    let importer = importer.clone();
     tether::serve(&t, &staging, move |p| {
         println!("  received {}", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
         importer.uploaded(p);
     })
+}
+
+/// `siftshot segment list|rename`: the numbered sub-folders of a day.
+pub fn segment(cmd: crate::SegmentCmd) -> Result<()> {
+    match cmd {
+        crate::SegmentCmd::List { day } => {
+            let segs = siftshot::segments::list(&day);
+            if segs.is_empty() {
+                println!("{} has no segments", day.display());
+            }
+            for (s, p) in segs {
+                let n = siftshot::browse::shots_in(&p).len();
+                println!("  {:>3}  {}  ({n} shots)", s.number, p.file_name().unwrap_or_default().to_string_lossy());
+            }
+            Ok(())
+        }
+        crate::SegmentCmd::Rename { day, number, name, place } => {
+            let library =
+                siftshot::library::root_of(&day.join("x")).ok_or_else(|| anyhow::anyhow!("that folder isn't in a siftshot library"))?;
+            let s = Settings::load();
+            let to = siftshot::segments::rename(&library, &day, number, name, place, s.lightroom.as_deref())?;
+            println!("Renamed to {}", to.display());
+            Ok(())
+        }
+    }
 }

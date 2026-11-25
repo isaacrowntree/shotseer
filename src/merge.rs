@@ -228,6 +228,7 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
         only_groups: None,
         day_names,
         video_names: HashMap::new(),
+        segment: None,
         verify: o.verify,
     };
     let anchor = dumps.first().cloned().unwrap_or_else(|| o.library.clone());
