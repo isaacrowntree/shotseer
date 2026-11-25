@@ -1,0 +1,854 @@
+#compdef siftshot
+
+autoload -U is-at-least
+
+_siftshot() {
+    typeset -A opt_args
+    typeset -a _arguments_options
+    local ret=1
+
+    if is-at-least 5.2; then
+        _arguments_options=(-s -S -C)
+    else
+        _arguments_options=(-s -C)
+    fi
+
+    local context curcontext="$curcontext" state line
+    _arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+":: :_siftshot_commands" \
+"*::: :->siftshot" \
+&& ret=0
+    case $state in
+    (siftshot)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-command-$line[1]:"
+        case $line[1] in
+            (import)
+_arguments "${_arguments_options[@]}" : \
+'--photos=[Photo library folder]:DIR:_files' \
+'--videos=[Video library folder]:DIR:_files' \
+'*--video-event=[Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders]:[DATE=]NAME:_default' \
+'--no-photos[Skip photos this time]' \
+'--no-videos[Skip videos this time]' \
+'(--jpeg)--raw-only[RAW only\: leave camera JPEGs that have a RAW twin (remembered)]' \
+'--jpeg[Keep camera JPEGs next to RAWs (remembered)]' \
+'--no-sidecars[Don'\''t copy Sony video XML sidecars (remembered)]' \
+'-n[Show what would happen; change nothing]' \
+'--dry-run[Show what would happen; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::source:_files' \
+&& ret=0
+;;
+(organize)
+_arguments "${_arguments_options[@]}" : \
+'--photos=[Photo library folder]:DIR:_files' \
+'--videos=[Video library folder]:DIR:_files' \
+'*--video-event=[Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders]:[DATE=]NAME:_default' \
+'--recursive[Also take files from subfolders (off by default so curated folders stay put)]' \
+'--no-photos[Skip photos this time]' \
+'--no-videos[Skip videos this time]' \
+'(--jpeg)--raw-only[RAW only\: leave camera JPEGs that have a RAW twin (remembered)]' \
+'--jpeg[Keep camera JPEGs next to RAWs (remembered)]' \
+'--no-sidecars[Don'\''t copy Sony video XML sidecars (remembered)]' \
+'-n[]' \
+'--dry-run[]' \
+'-y[]' \
+'--yes[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':source:_files' \
+&& ret=0
+;;
+(merge)
+_arguments "${_arguments_options[@]}" : \
+'*--scan=[Search these folders for camera dumps (e.g. --scan D\:\\Photos --scan F\:\\Photos)]:DIR:_files' \
+'*--dump=[Add a specific dump folder]:DIR:_files' \
+'*--named=[Folders of originals that aren'\''t camera dumps (e.g. phone shots in "Sam"); their day folders keep the folder'\''s name]:DIR:_files' \
+'*--exports-from=[Folders of exports to move under the exports folder as they are]:DIR:_files' \
+'--library=[Library for originals (default\: <first --scan>\\Library)]:LIBRARY:_files' \
+'--exports=[Folder for exports (default\: next to the library, \\Exports)]:EXPORTS:_files' \
+'--lightroom=[Lightroom Classic catalog (.lrcat) to keep in sync]:LRCAT:_files' \
+'--undo=[Undo a merge using its log]:LOG:_files' \
+'--verbose[List every planned move]' \
+'-n[]' \
+'--dry-run[]' \
+'-y[]' \
+'--yes[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(cull)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the full report as JSON]' \
+'--no-faces[Skip the face checks (closed eyes, soft faces)]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':dir:_files' \
+&& ret=0
+;;
+(dust)
+_arguments "${_arguments_options[@]}" : \
+'--state=[Keep the cache in this folder instead of the library'\''s .siftshot]:DIR:_files' \
+'--json[Print the full result (every speck in every photo) as JSON]' \
+'--no-save[Write no cache]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':dir:_files' \
+&& ret=0
+;;
+(picks)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--exports=[]:EXPORTS:_files' \
+'--json=[Write the full match list as JSON to this file]:JSON:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(index)
+_arguments "${_arguments_options[@]}" : \
+'--exports=[Exports folder\: your exported photos are your picks]:EXPORTS:_files' \
+'--limit=[Embed at most this many new shots this run]:LIMIT:_default' \
+'*--tag=[Print tags for these files afterwards]:FILE:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+':library:_files' \
+&& ret=0
+;;
+(exports-reorg)
+_arguments "${_arguments_options[@]}" : \
+'--exports=[]:EXPORTS:_files' \
+'--library=[]:LIBRARY:_files' \
+'--lightroom=[]:LRCAT:_files' \
+'--name-days[Also rename unnamed library day folders after their shoot ("2025-06-06 Afro Kiz Festival")]' \
+'--verbose[]' \
+'-n[]' \
+'--dry-run[]' \
+'-y[]' \
+'--yes[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(watch)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(tether)
+_arguments "${_arguments_options[@]}" : \
+'--port=[Port for the camera to connect to (saved; default 2121)]:PORT:_default' \
+'--no-usb[FTP only this time\: leave cameras on USB alone (\`"usb"\: false\` under \`tether\` in the settings does it for good)]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
+&& ret=0
+;;
+(segment)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__segment_commands" \
+"*::: :->segment" \
+&& ret=0
+
+    case $state in
+    (segment)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-segment-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+':day:_files' \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+'--name=[]:NAME:_default' \
+'--place=[]:PLACE:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+':day:_files' \
+':number:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__segment__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-segment-help-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(config)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(sync)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__sync_commands" \
+"*::: :->sync" \
+&& ret=0
+
+    case $state in
+    (sync)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-sync-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(role)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+':role:_default' \
+&& ret=0
+;;
+(serve)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+':code:_default' \
+'::addr:_default' \
+&& ret=0
+;;
+(push)
+_arguments "${_arguments_options[@]}" : \
+'--then=[Free this machine'\''s copies once verified\: "free", "recent" (keep 30 days) or "keep"]:THEN:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__sync__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-sync-help-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(role)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(serve)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(push)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(components)
+_arguments "${_arguments_options[@]}" : \
+'--install[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(info)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files:_files' \
+&& ret=0
+;;
+(xmp)
+_arguments "${_arguments_options[@]}" : \
+'--ai-tags[Also write AI tags as keywords under "siftshot" (default\: the saved setting)]' \
+'-n[List exactly which sidecars would be created or changed; write nothing]' \
+'--dry-run[List exactly which sidecars would be created or changed; write nothing]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':dir:_files' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-command-$line[1]:"
+        case $line[1] in
+            (import)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(organize)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(merge)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(cull)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(dust)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(picks)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(index)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(exports-reorg)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(watch)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(tether)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(segment)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__segment_commands" \
+"*::: :->segment" \
+&& ret=0
+
+    case $state in
+    (segment)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-segment-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(config)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(sync)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__sync_commands" \
+"*::: :->sync" \
+&& ret=0
+
+    case $state in
+    (sync)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-sync-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(role)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(serve)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(push)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(components)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(info)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(xmp)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+}
+
+(( $+functions[_siftshot_commands] )) ||
+_siftshot_commands() {
+    local commands; commands=(
+'import:Import a card (auto-detected if SOURCE is omitted) or any folder' \
+'organize:Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported' \
+'merge:Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves' \
+'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks' \
+'dust:Find sensor dust\: per camera body, specks that stay put across a day'\''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library'\''s .siftshot' \
+'picks:Trace exports back to their originals (your picks) and report per shoot / per day' \
+'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
+'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
+'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
+'tether:Receive shots from the camera as you take them and file them like a card import\: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)' \
+'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
+'config:Show the saved presets and where they live' \
+'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
+'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
+'info:Show what siftshot reads from files\: kind, shot time and where it came from' \
+'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__components_commands] )) ||
+_siftshot__subcmd__components_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot components commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__config_commands] )) ||
+_siftshot__subcmd__config_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot config commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__cull_commands] )) ||
+_siftshot__subcmd__cull_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot cull commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__dust_commands] )) ||
+_siftshot__subcmd__dust_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot dust commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__exports-reorg_commands] )) ||
+_siftshot__subcmd__exports-reorg_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot exports-reorg commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help_commands] )) ||
+_siftshot__subcmd__help_commands() {
+    local commands; commands=(
+'import:Import a card (auto-detected if SOURCE is omitted) or any folder' \
+'organize:Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported' \
+'merge:Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves' \
+'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks' \
+'dust:Find sensor dust\: per camera body, specks that stay put across a day'\''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library'\''s .siftshot' \
+'picks:Trace exports back to their originals (your picks) and report per shoot / per day' \
+'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
+'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
+'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
+'tether:Receive shots from the camera as you take them and file them like a card import\: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)' \
+'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
+'config:Show the saved presets and where they live' \
+'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
+'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
+'info:Show what siftshot reads from files\: kind, shot time and where it came from' \
+'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__components_commands] )) ||
+_siftshot__subcmd__help__subcmd__components_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help components commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__config_commands] )) ||
+_siftshot__subcmd__help__subcmd__config_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help config commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__cull_commands] )) ||
+_siftshot__subcmd__help__subcmd__cull_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help cull commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__dust_commands] )) ||
+_siftshot__subcmd__help__subcmd__dust_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help dust commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__exports-reorg_commands] )) ||
+_siftshot__subcmd__help__subcmd__exports-reorg_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help exports-reorg commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__import_commands] )) ||
+_siftshot__subcmd__help__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__index_commands] )) ||
+_siftshot__subcmd__help__subcmd__index_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help index commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__info_commands] )) ||
+_siftshot__subcmd__help__subcmd__info_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help info commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__merge_commands] )) ||
+_siftshot__subcmd__help__subcmd__merge_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__organize_commands] )) ||
+_siftshot__subcmd__help__subcmd__organize_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help organize commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__picks_commands] )) ||
+_siftshot__subcmd__help__subcmd__picks_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help picks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__segment_commands] )) ||
+_siftshot__subcmd__help__subcmd__segment_commands() {
+    local commands; commands=(
+'list:List a day'\''s segments' \
+'rename:Name (or rename) segment NUMBER of a day\: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync' \
+    )
+    _describe -t commands 'siftshot help segment commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__segment__subcmd__list_commands] )) ||
+_siftshot__subcmd__help__subcmd__segment__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help segment list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__segment__subcmd__rename_commands] )) ||
+_siftshot__subcmd__help__subcmd__segment__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help segment rename commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__sync_commands] )) ||
+_siftshot__subcmd__help__subcmd__sync_commands() {
+    local commands; commands=(
+'status:Show this computer'\''s role, its main library / travel machines, and main libraries on the network' \
+'role:Make this computer the main library (others send to it) or a travel machine, or neither' \
+'serve:Main library\: serve travel machines (and show a pairing code) until Ctrl+C' \
+'pair:Travel machine\: pair with a main library using the code it shows. ADDR is host\:port, or blank to find it' \
+'push:Travel machine\: send everything new to the main library, then (if you say so) free the space' \
+    )
+    _describe -t commands 'siftshot help sync commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__sync__subcmd__pair_commands] )) ||
+_siftshot__subcmd__help__subcmd__sync__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help sync pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__sync__subcmd__push_commands] )) ||
+_siftshot__subcmd__help__subcmd__sync__subcmd__push_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help sync push commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__sync__subcmd__role_commands] )) ||
+_siftshot__subcmd__help__subcmd__sync__subcmd__role_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help sync role commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__sync__subcmd__serve_commands] )) ||
+_siftshot__subcmd__help__subcmd__sync__subcmd__serve_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help sync serve commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__sync__subcmd__status_commands] )) ||
+_siftshot__subcmd__help__subcmd__sync__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help sync status commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__tether_commands] )) ||
+_siftshot__subcmd__help__subcmd__tether_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help tether commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__watch_commands] )) ||
+_siftshot__subcmd__help__subcmd__watch_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help watch commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__xmp_commands] )) ||
+_siftshot__subcmd__help__subcmd__xmp_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help xmp commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__import_commands] )) ||
+_siftshot__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__index_commands] )) ||
+_siftshot__subcmd__index_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot index commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__info_commands] )) ||
+_siftshot__subcmd__info_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot info commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__merge_commands] )) ||
+_siftshot__subcmd__merge_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__organize_commands] )) ||
+_siftshot__subcmd__organize_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot organize commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__picks_commands] )) ||
+_siftshot__subcmd__picks_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot picks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__segment_commands] )) ||
+_siftshot__subcmd__segment_commands() {
+    local commands; commands=(
+'list:List a day'\''s segments' \
+'rename:Name (or rename) segment NUMBER of a day\: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot segment commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__segment__subcmd__help_commands] )) ||
+_siftshot__subcmd__segment__subcmd__help_commands() {
+    local commands; commands=(
+'list:List a day'\''s segments' \
+'rename:Name (or rename) segment NUMBER of a day\: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot segment help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__segment__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__segment__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot segment help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__segment__subcmd__help__subcmd__list_commands] )) ||
+_siftshot__subcmd__segment__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot segment help list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__segment__subcmd__help__subcmd__rename_commands] )) ||
+_siftshot__subcmd__segment__subcmd__help__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot segment help rename commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__segment__subcmd__list_commands] )) ||
+_siftshot__subcmd__segment__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot segment list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__segment__subcmd__rename_commands] )) ||
+_siftshot__subcmd__segment__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot segment rename commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync_commands] )) ||
+_siftshot__subcmd__sync_commands() {
+    local commands; commands=(
+'status:Show this computer'\''s role, its main library / travel machines, and main libraries on the network' \
+'role:Make this computer the main library (others send to it) or a travel machine, or neither' \
+'serve:Main library\: serve travel machines (and show a pairing code) until Ctrl+C' \
+'pair:Travel machine\: pair with a main library using the code it shows. ADDR is host\:port, or blank to find it' \
+'push:Travel machine\: send everything new to the main library, then (if you say so) free the space' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot sync commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__help_commands] )) ||
+_siftshot__subcmd__sync__subcmd__help_commands() {
+    local commands; commands=(
+'status:Show this computer'\''s role, its main library / travel machines, and main libraries on the network' \
+'role:Make this computer the main library (others send to it) or a travel machine, or neither' \
+'serve:Main library\: serve travel machines (and show a pairing code) until Ctrl+C' \
+'pair:Travel machine\: pair with a main library using the code it shows. ADDR is host\:port, or blank to find it' \
+'push:Travel machine\: send everything new to the main library, then (if you say so) free the space' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot sync help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__sync__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__help__subcmd__pair_commands] )) ||
+_siftshot__subcmd__sync__subcmd__help__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync help pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__help__subcmd__push_commands] )) ||
+_siftshot__subcmd__sync__subcmd__help__subcmd__push_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync help push commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__help__subcmd__role_commands] )) ||
+_siftshot__subcmd__sync__subcmd__help__subcmd__role_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync help role commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__help__subcmd__serve_commands] )) ||
+_siftshot__subcmd__sync__subcmd__help__subcmd__serve_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync help serve commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__help__subcmd__status_commands] )) ||
+_siftshot__subcmd__sync__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync help status commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__pair_commands] )) ||
+_siftshot__subcmd__sync__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__push_commands] )) ||
+_siftshot__subcmd__sync__subcmd__push_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync push commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__role_commands] )) ||
+_siftshot__subcmd__sync__subcmd__role_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync role commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__serve_commands] )) ||
+_siftshot__subcmd__sync__subcmd__serve_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync serve commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__sync__subcmd__status_commands] )) ||
+_siftshot__subcmd__sync__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot sync status commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tether_commands] )) ||
+_siftshot__subcmd__tether_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tether commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watch_commands] )) ||
+_siftshot__subcmd__watch_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watch commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__xmp_commands] )) ||
+_siftshot__subcmd__xmp_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot xmp commands' commands "$@"
+}
+
+if [ "$funcstack[1]" = "_siftshot" ]; then
+    _siftshot "$@"
+else
+    compdef _siftshot siftshot
+fi

@@ -51,8 +51,7 @@ pub trait Backend: Send {
 }
 
 /// One connected camera, for the Settings status line and the tether bar.
-#[derive(Debug, Clone, Default, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
 pub struct UsbCamera {
     pub name: String,
     /// Shots received from it since it was connected.
@@ -62,8 +61,7 @@ pub struct UsbCamera {
 }
 
 /// The USB receiver's state.
-#[derive(Debug, Clone, Default, serde::Serialize, ts_rs::TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
 pub struct UsbStatus {
     /// The receiver is running on this computer (Windows, macOS).
     pub available: bool,

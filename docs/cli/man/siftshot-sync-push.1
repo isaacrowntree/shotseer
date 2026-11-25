@@ -1,0 +1,16 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-sync-push 1  "push " 
+.SH NAME
+siftshot\-sync\-push \- Travel machine: send everything new to the main library, then (if you say so) free the space
+.SH SYNOPSIS
+\fBsiftshot sync push\fR [\fB\-\-then\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Travel machine: send everything new to the main library, then (if you say so) free the space
+.SH OPTIONS
+.TP
+\fB\-\-then\fR \fI<THEN>\fR [default: ask]
+Free this machine\*(Aqs copies once verified: "free", "recent" (keep 30 days) or "keep"
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

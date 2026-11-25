@@ -20,6 +20,7 @@ pub(crate) fn scan_roots(state: &AppState, root: &Path, rescan: bool) -> Vec<Ite
 // ---------- commands: import ----------
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn preview_import(app: AppHandle, root: String, settings: Settings, rescan: bool) -> Res<ImportPreview> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -63,12 +64,13 @@ impl Drop for Slot {
         *self.app.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()) = None;
         if std::thread::panicking() {
             let e = "The import stopped unexpectedly. Files already copied are verified; run the import again to finish.";
-            let _ = self.app.emit("import-done", failed(&self.root, e.to_string()));
+            let _ = ImportDoneEvent(failed(&self.root, e.to_string())).emit(&self.app);
         }
     }
 }
 
 #[tauri::command]
+#[specta::specta]
 #[allow(clippy::too_many_arguments)] // mirrors the frontend's startImport() call
 pub(crate) fn start_import(
     app: AppHandle,
@@ -112,7 +114,7 @@ pub(crate) fn start_import(
             Ok(p) => p,
             Err(e) => {
                 drop(slot);
-                let _ = app2.emit("import-done", failed(&root, err(e)));
+                let _ = ImportDoneEvent(failed(&root, err(e))).emit(&app2);
                 return;
             }
         };
@@ -124,16 +126,14 @@ pub(crate) fn start_import(
             let (app, p) = (app2.clone(), progress.clone());
             std::thread::spawn(move || {
                 while Arc::strong_count(&p) > 2 {
-                    let _ = app.emit(
-                        "import-progress",
-                        ProgressDto {
-                            files_done: p.files_done.load(Ordering::Relaxed),
-                            files_total: p.files_total.load(Ordering::Relaxed),
-                            bytes_done: p.bytes_done.load(Ordering::Relaxed),
-                            bytes_total: p.bytes_total.load(Ordering::Relaxed),
-                            current: p.current.lock().unwrap_or_else(|p| p.into_inner()).clone(),
-                        },
-                    );
+                    let _ = ImportProgressEvent(ProgressDto {
+                        files_done: p.files_done.load(Ordering::Relaxed),
+                        files_total: p.files_total.load(Ordering::Relaxed),
+                        bytes_done: p.bytes_done.load(Ordering::Relaxed),
+                        bytes_total: p.bytes_total.load(Ordering::Relaxed),
+                        current: p.current.lock().unwrap_or_else(|p| p.into_inner()).clone(),
+                    })
+                    .emit(&app);
                     std::thread::sleep(Duration::from_millis(250));
                 }
             })
@@ -158,26 +158,25 @@ pub(crate) fn start_import(
                 if cfg!(target_os = "macos") { "macOS" } else { "Windows" }
             )
         });
-        let _ = app2.emit(
-            "import-done",
-            DoneDto {
-                root: root.display().to_string(),
-                copied: out.copied,
-                bytes: out.bytes,
-                verified: out.verified,
-                backed_up: out.backed_up,
-                ejected,
-                eject_note,
-                cancelled: out.cancelled,
-                errors: out.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect(),
-                folders,
-            },
-        );
+        let _ = ImportDoneEvent(DoneDto {
+            root: root.display().to_string(),
+            copied: out.copied,
+            bytes: out.bytes,
+            verified: out.verified,
+            backed_up: out.backed_up,
+            ejected,
+            eject_note,
+            cancelled: out.cancelled,
+            errors: out.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect(),
+            folders,
+        })
+        .emit(&app2);
     });
     Ok(())
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn cancel_import(state: State<AppState>) {
     if let Some(p) = state.progress.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
         p.cancel.store(true, Ordering::Relaxed);

@@ -1,0 +1,21 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-tether 1  "tether " 
+.SH NAME
+siftshot\-tether \- Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi\-Fi, LAN, USB\-LAN), and any camera plugged in over USB (Windows, macOS)
+.SH SYNOPSIS
+\fBsiftshot tether\fR [\fB\-\-port\fR] [\fB\-\-no\-usb\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi\-Fi, LAN, USB\-LAN), and any camera plugged in over USB (Windows, macOS).
+.PP
+USB needs no setup in siftshot. On the camera, Nikon Z: Network menu → USB data connection → MTP/PTP. Sony, Canon and Fujifilm bodies may report new shots only to their own tethering software: use their FTP transfer if nothing arrives (docs/research/tethering.md).
+.SH OPTIONS
+.TP
+\fB\-\-port\fR \fI<PORT>\fR
+Port for the camera to connect to (saved; default 2121)
+.TP
+\fB\-\-no\-usb\fR
+FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)

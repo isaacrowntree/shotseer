@@ -47,13 +47,14 @@ fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>) {
             FACE_PASSES.lock().unwrap_or_else(|p| p.into_inner()).retain(|d| *d != day);
             // Only when something new is known (an unreadable file must not loop the view).
             if stored > 0 {
-                let _ = app.emit("cull-faces", day);
+                let _ = CullFacesEvent(day).emit(&app);
             }
         }
     });
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
     tauri::async_runtime::spawn_blocking(move || {
         let items = siftshot::browse::day_items(Path::new(&path));

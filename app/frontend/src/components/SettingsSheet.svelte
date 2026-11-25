@@ -3,7 +3,7 @@
   import { clone, platform } from "../lib/format";
   import StreamPreset from "./StreamPreset.svelte";
   import type { Settings, TetherInfo } from "../lib/types";
-  import { api } from "../lib/api";
+  import { commands } from "../lib/bindings";
 
   const first = $derived(app.settingsOpen === "first");
   let work = $state<Settings>(clone(app.settingsOpen === "first" ? app.info!.defaults : app.settings!));
@@ -12,7 +12,7 @@
   $effect(() => { dlg.showModal(); });
   let tether = $state<TetherInfo | null>(null);
   const usb = $derived(app.tether?.usb ?? tether?.usb ?? null);
-  const refreshTether = () => api.tetherInfo().then((t) => (tether = t)).catch(() => {});
+  const refreshTether = () => commands.tetherInfo().then((t) => (tether = t)).catch(() => {});
   $effect(() => { refreshTether(); });
   async function save(e: SubmitEvent) {
     e.preventDefault();

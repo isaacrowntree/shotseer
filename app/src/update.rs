@@ -8,9 +8,11 @@
 //! Once a day, in the background, both are checked; anything newer is *offered*
 //! (an "updates available" event the UI turns into a prompt). Nothing installs unasked.
 
+use crate::events::{AppUpdateProgressEvent, UpdatesAvailableEvent};
 use siftshot::api::{AppUpdate, Available};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
+use tauri_specta::Event as _;
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, sources::AutoSource};
 
 /// Where releases will be published. Until the repository is public this finds nothing.
@@ -96,12 +98,12 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
     let app2 = app.clone();
     let ticker = std::thread::spawn(move || {
         for p in rx {
-            let _ = app2.emit("app-update-progress", p);
+            let _ = AppUpdateProgressEvent(p).emit(&app2);
         }
     });
     um.download_updates(&info, Some(tx)).map_err(|e| e.to_string())?;
     let _ = ticker.join();
-    let _ = app.emit("app-update-progress", 100i16);
+    let _ = AppUpdateProgressEvent(100i16).emit(app);
     // The updater waits for this process to exit, then applies and restarts. (Velopack's
     // apply_updates_and_restart calls exit() itself, which would skip Tauri's teardown and leave a
     // dead tray icon behind; app.exit runs it.)
@@ -137,7 +139,7 @@ pub fn spawn_checker(app: AppHandle) {
                 // Once per day at most, and never the same offer twice.
                 let key = format!("{:?} {comps:?}", what.app);
                 if (what.app.is_some() || !what.components.is_empty()) && should_announce(&key) {
-                    let _ = app.emit("updates-available", what);
+                    let _ = UpdatesAvailableEvent(what).emit(&app);
                     announced(&key);
                 }
             }

@@ -1,0 +1,383 @@
+
+using namespace System.Management.Automation
+using namespace System.Management.Automation.Language
+
+Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+
+    $commandElements = $commandAst.CommandElements
+    $command = @(
+        'siftshot'
+        for ($i = 1; $i -lt $commandElements.Count; $i++) {
+            $element = $commandElements[$i]
+            if ($element -isnot [StringConstantExpressionAst] -or
+                $element.StringConstantType -ne [StringConstantType]::BareWord -or
+                $element.Value.StartsWith('-') -or
+                $element.Value -eq $wordToComplete) {
+                break
+        }
+        $element.Value
+    }) -join ';'
+
+    $completions = @(switch ($command) {
+        'siftshot' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('-V', '-V ', [CompletionResultType]::ParameterName, 'Print version')
+            [CompletionResult]::new('--version', '--version', [CompletionResultType]::ParameterName, 'Print version')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Import a card (auto-detected if SOURCE is omitted) or any folder')
+            [CompletionResult]::new('organize', 'organize', [CompletionResultType]::ParameterValue, 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported')
+            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves')
+            [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
+            [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
+            [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
+            [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos')
+            [CompletionResult]::new('exports-reorg', 'exports-reorg', [CompletionResultType]::ParameterValue, 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync')
+            [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
+            [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)')
+            [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
+            [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved presets and where they live')
+            [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
+            [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from')
+            [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;import' {
+            [CompletionResult]::new('--photos', '--photos', [CompletionResultType]::ParameterName, 'Photo library folder')
+            [CompletionResult]::new('--videos', '--videos', [CompletionResultType]::ParameterName, 'Video library folder')
+            [CompletionResult]::new('--video-event', '--video-event', [CompletionResultType]::ParameterName, 'Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders')
+            [CompletionResult]::new('--no-photos', '--no-photos', [CompletionResultType]::ParameterName, 'Skip photos this time')
+            [CompletionResult]::new('--no-videos', '--no-videos', [CompletionResultType]::ParameterName, 'Skip videos this time')
+            [CompletionResult]::new('--raw-only', '--raw-only', [CompletionResultType]::ParameterName, 'RAW only: leave camera JPEGs that have a RAW twin (remembered)')
+            [CompletionResult]::new('--jpeg', '--jpeg', [CompletionResultType]::ParameterName, 'Keep camera JPEGs next to RAWs (remembered)')
+            [CompletionResult]::new('--no-sidecars', '--no-sidecars', [CompletionResultType]::ParameterName, 'Don''t copy Sony video XML sidecars (remembered)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would happen; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would happen; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;organize' {
+            [CompletionResult]::new('--photos', '--photos', [CompletionResultType]::ParameterName, 'Photo library folder')
+            [CompletionResult]::new('--videos', '--videos', [CompletionResultType]::ParameterName, 'Video library folder')
+            [CompletionResult]::new('--video-event', '--video-event', [CompletionResultType]::ParameterName, 'Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders')
+            [CompletionResult]::new('--recursive', '--recursive', [CompletionResultType]::ParameterName, 'Also take files from subfolders (off by default so curated folders stay put)')
+            [CompletionResult]::new('--no-photos', '--no-photos', [CompletionResultType]::ParameterName, 'Skip photos this time')
+            [CompletionResult]::new('--no-videos', '--no-videos', [CompletionResultType]::ParameterName, 'Skip videos this time')
+            [CompletionResult]::new('--raw-only', '--raw-only', [CompletionResultType]::ParameterName, 'RAW only: leave camera JPEGs that have a RAW twin (remembered)')
+            [CompletionResult]::new('--jpeg', '--jpeg', [CompletionResultType]::ParameterName, 'Keep camera JPEGs next to RAWs (remembered)')
+            [CompletionResult]::new('--no-sidecars', '--no-sidecars', [CompletionResultType]::ParameterName, 'Don''t copy Sony video XML sidecars (remembered)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'n')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'dry-run')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'y')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'yes')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;merge' {
+            [CompletionResult]::new('--scan', '--scan', [CompletionResultType]::ParameterName, 'Search these folders for camera dumps (e.g. --scan D:\Photos --scan F:\Photos)')
+            [CompletionResult]::new('--dump', '--dump', [CompletionResultType]::ParameterName, 'Add a specific dump folder')
+            [CompletionResult]::new('--named', '--named', [CompletionResultType]::ParameterName, 'Folders of originals that aren''t camera dumps (e.g. phone shots in "Sam"); their day folders keep the folder''s name')
+            [CompletionResult]::new('--exports-from', '--exports-from', [CompletionResultType]::ParameterName, 'Folders of exports to move under the exports folder as they are')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'Library for originals (default: <first --scan>\Library)')
+            [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'Folder for exports (default: next to the library, \Exports)')
+            [CompletionResult]::new('--lightroom', '--lightroom', [CompletionResultType]::ParameterName, 'Lightroom Classic catalog (.lrcat) to keep in sync')
+            [CompletionResult]::new('--undo', '--undo', [CompletionResultType]::ParameterName, 'Undo a merge using its log')
+            [CompletionResult]::new('--verbose', '--verbose', [CompletionResultType]::ParameterName, 'List every planned move')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'n')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'dry-run')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'y')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'yes')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;cull' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the full report as JSON')
+            [CompletionResult]::new('--no-faces', '--no-faces', [CompletionResultType]::ParameterName, 'Skip the face checks (closed eyes, soft faces)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;dust' {
+            [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'Keep the cache in this folder instead of the library''s .siftshot')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the full result (every speck in every photo) as JSON')
+            [CompletionResult]::new('--no-save', '--no-save', [CompletionResultType]::ParameterName, 'Write no cache')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;picks' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'exports')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Write the full match list as JSON to this file')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;index' {
+            [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'Exports folder: your exported photos are your picks')
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Embed at most this many new shots this run')
+            [CompletionResult]::new('--tag', '--tag', [CompletionResultType]::ParameterName, 'Print tags for these files afterwards')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;exports-reorg' {
+            [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'exports')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--lightroom', '--lightroom', [CompletionResultType]::ParameterName, 'lightroom')
+            [CompletionResult]::new('--name-days', '--name-days', [CompletionResultType]::ParameterName, 'Also rename unnamed library day folders after their shoot ("2025-06-06 Afro Kiz Festival")')
+            [CompletionResult]::new('--verbose', '--verbose', [CompletionResultType]::ParameterName, 'verbose')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'n')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'dry-run')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'y')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'yes')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;watch' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;tether' {
+            [CompletionResult]::new('--port', '--port', [CompletionResultType]::ParameterName, 'Port for the camera to connect to (saved; default 2121)')
+            [CompletionResult]::new('--no-usb', '--no-usb', [CompletionResultType]::ParameterName, 'FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
+            break
+        }
+        'siftshot;segment' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List a day''s segments')
+            [CompletionResult]::new('rename', 'rename', [CompletionResultType]::ParameterValue, 'Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;segment;list' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;segment;rename' {
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'name')
+            [CompletionResult]::new('--place', '--place', [CompletionResultType]::ParameterName, 'place')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;segment;help' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List a day''s segments')
+            [CompletionResult]::new('rename', 'rename', [CompletionResultType]::ParameterValue, 'Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;segment;help;list' {
+            break
+        }
+        'siftshot;segment;help;rename' {
+            break
+        }
+        'siftshot;segment;help;help' {
+            break
+        }
+        'siftshot;config' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;sync' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show this computer''s role, its main library / travel machines, and main libraries on the network')
+            [CompletionResult]::new('role', 'role', [CompletionResultType]::ParameterValue, 'Make this computer the main library (others send to it) or a travel machine, or neither')
+            [CompletionResult]::new('serve', 'serve', [CompletionResultType]::ParameterValue, 'Main library: serve travel machines (and show a pairing code) until Ctrl+C')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it')
+            [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Travel machine: send everything new to the main library, then (if you say so) free the space')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;sync;status' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;sync;role' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;sync;serve' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;sync;pair' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;sync;push' {
+            [CompletionResult]::new('--then', '--then', [CompletionResultType]::ParameterName, 'Free this machine''s copies once verified: "free", "recent" (keep 30 days) or "keep"')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;sync;help' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show this computer''s role, its main library / travel machines, and main libraries on the network')
+            [CompletionResult]::new('role', 'role', [CompletionResultType]::ParameterValue, 'Make this computer the main library (others send to it) or a travel machine, or neither')
+            [CompletionResult]::new('serve', 'serve', [CompletionResultType]::ParameterValue, 'Main library: serve travel machines (and show a pairing code) until Ctrl+C')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it')
+            [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Travel machine: send everything new to the main library, then (if you say so) free the space')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;sync;help;status' {
+            break
+        }
+        'siftshot;sync;help;role' {
+            break
+        }
+        'siftshot;sync;help;serve' {
+            break
+        }
+        'siftshot;sync;help;pair' {
+            break
+        }
+        'siftshot;sync;help;push' {
+            break
+        }
+        'siftshot;sync;help;help' {
+            break
+        }
+        'siftshot;components' {
+            [CompletionResult]::new('--install', '--install', [CompletionResultType]::ParameterName, 'install')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;info' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;xmp' {
+            [CompletionResult]::new('--ai-tags', '--ai-tags', [CompletionResultType]::ParameterName, 'Also write AI tags as keywords under "siftshot" (default: the saved setting)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'List exactly which sidecars would be created or changed; write nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'List exactly which sidecars would be created or changed; write nothing')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;help' {
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Import a card (auto-detected if SOURCE is omitted) or any folder')
+            [CompletionResult]::new('organize', 'organize', [CompletionResultType]::ParameterValue, 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported')
+            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves')
+            [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
+            [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
+            [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
+            [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos')
+            [CompletionResult]::new('exports-reorg', 'exports-reorg', [CompletionResultType]::ParameterValue, 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync')
+            [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
+            [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)')
+            [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
+            [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved presets and where they live')
+            [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
+            [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from')
+            [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;help;import' {
+            break
+        }
+        'siftshot;help;organize' {
+            break
+        }
+        'siftshot;help;merge' {
+            break
+        }
+        'siftshot;help;cull' {
+            break
+        }
+        'siftshot;help;dust' {
+            break
+        }
+        'siftshot;help;picks' {
+            break
+        }
+        'siftshot;help;index' {
+            break
+        }
+        'siftshot;help;exports-reorg' {
+            break
+        }
+        'siftshot;help;watch' {
+            break
+        }
+        'siftshot;help;tether' {
+            break
+        }
+        'siftshot;help;segment' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List a day''s segments')
+            [CompletionResult]::new('rename', 'rename', [CompletionResultType]::ParameterValue, 'Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync')
+            break
+        }
+        'siftshot;help;segment;list' {
+            break
+        }
+        'siftshot;help;segment;rename' {
+            break
+        }
+        'siftshot;help;config' {
+            break
+        }
+        'siftshot;help;sync' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show this computer''s role, its main library / travel machines, and main libraries on the network')
+            [CompletionResult]::new('role', 'role', [CompletionResultType]::ParameterValue, 'Make this computer the main library (others send to it) or a travel machine, or neither')
+            [CompletionResult]::new('serve', 'serve', [CompletionResultType]::ParameterValue, 'Main library: serve travel machines (and show a pairing code) until Ctrl+C')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it')
+            [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Travel machine: send everything new to the main library, then (if you say so) free the space')
+            break
+        }
+        'siftshot;help;sync;status' {
+            break
+        }
+        'siftshot;help;sync;role' {
+            break
+        }
+        'siftshot;help;sync;serve' {
+            break
+        }
+        'siftshot;help;sync;pair' {
+            break
+        }
+        'siftshot;help;sync;push' {
+            break
+        }
+        'siftshot;help;components' {
+            break
+        }
+        'siftshot;help;info' {
+            break
+        }
+        'siftshot;help;xmp' {
+            break
+        }
+        'siftshot;help;help' {
+            break
+        }
+    })
+
+    $completions.Where{ $_.CompletionText -like "$wordToComplete*" } |
+        Sort-Object -Property ListItemText
+}

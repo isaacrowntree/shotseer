@@ -1,5 +1,5 @@
 // Updates: Siftshot itself (Velopack) and its components (ffmpeg, AI runtime, model).
-import { api } from "./api";
+import { commands } from "./bindings";
 import type { AppState } from "./state.svelte";
 import type { AppUpdate, ComponentProgress, ComponentsDone, ComponentStatus } from "./types";
 
@@ -22,7 +22,7 @@ export class UpdatesFeature {
     if (this.installing) return;
     this.checking = true;
     this.error = null;
-    try { const u = await api.updatesCheck(); this.app = u.app; this.rows = u.components; } catch (e) { this.error = String(e); }
+    try { const u = await commands.updatesCheck(); this.app = u.app; this.rows = u.components; } catch (e) { this.error = String(e); }
     this.checking = false;
   }
   async install() {
@@ -30,20 +30,20 @@ export class UpdatesFeature {
     this.done = false;
     this.error = null;
     this.progress = {};
-    try { await api.componentsInstall(); } catch (e) { this.installing = false; this.error = String(e); }
+    try { await commands.componentsInstall(); } catch (e) { this.installing = false; this.error = String(e); }
   }
   async updateApp() {
     this.error = null;
     this.appProgress = 0;
-    try { await api.appUpdateInstall(); } catch (e) { this.appProgress = null; this.error = String(e); }
+    try { await commands.appUpdateInstall(); } catch (e) { this.appProgress = null; this.error = String(e); }
   }
   async onDone(d: ComponentsDone) {
     this.installing = false;
     this.error = d.error;
     this.restart = d.restart;
     this.done = !d.error;
-    try { this.rows = await api.componentsCheck(); } catch { /* keep the old list */ }
-    this.root.info = await api.appInfo();
+    try { this.rows = await commands.componentsCheck(); } catch { /* keep the old list */ }
+    this.root.info = await commands.appInfo();
     this.root.refreshAi();
     this.root.dayCache.clear();
   }

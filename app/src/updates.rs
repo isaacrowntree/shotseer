@@ -5,6 +5,7 @@ use crate::prelude::*;
 // ---------- updates: the app (Velopack) and its components ----------
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn updates_check() -> Res<UpdatesDto> {
     tauri::async_runtime::spawn_blocking(|| UpdatesDto { app: update::check_app().0, components: siftshot::components::check() })
         .await
@@ -20,11 +21,12 @@ fn busy(state: &AppState) -> Res<()> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn app_update_install(app: AppHandle, state: State<AppState>) -> Res<()> {
     busy(&state)?;
     std::thread::spawn(move || {
         if let Err(e) = update::install_app(&app) {
-            let _ = app.emit("app-update-error", e);
+            let _ = AppUpdateErrorEvent(e).emit(&app);
         }
     });
     Ok(())
@@ -33,11 +35,13 @@ pub(crate) fn app_update_install(app: AppHandle, state: State<AppState>) -> Res<
 // ---------- components (ffmpeg, AI runtime, model) ----------
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn components_check() -> Res<Vec<siftshot::components::Status>> {
     tauri::async_runtime::spawn_blocking(siftshot::components::check).await.map_err(err)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn components_install(app: AppHandle) -> Res<()> {
     std::thread::spawn(move || {
         let rows = siftshot::components::check();
@@ -45,7 +49,7 @@ pub(crate) fn components_install(app: AppHandle) -> Res<()> {
         let r = siftshot::components::install(&rows, &mut |id, got, total, what| {
             if !what.is_empty() || last.elapsed().as_millis() > 200 {
                 last = std::time::Instant::now();
-                let _ = app.emit("components-progress", ComponentProgress { id: id.into(), got, total, what: what.into() });
+                let _ = ComponentsProgressEvent(ComponentProgress { id: id.into(), got, total, what: what.into() }).emit(&app);
             }
         });
         let error = (!r.errors.is_empty()).then(|| r.errors.join("\n"));
@@ -58,12 +62,13 @@ pub(crate) fn components_install(app: AppHandle) -> Res<()> {
         if !installed.is_empty() && !restart {
             spawn_indexer(app.clone());
         }
-        let _ = app.emit("components-done", ComponentsDone { installed, error, restart });
+        let _ = ComponentsDoneEvent(ComponentsDone { installed, error, restart }).emit(&app);
     });
     Ok(())
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn restart_app(app: AppHandle, state: State<AppState>) -> Res<()> {
     busy(&state)?;
     app.restart();

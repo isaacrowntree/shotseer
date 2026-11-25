@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { api, thumbUrl } from "../lib/api";
+  import { commands } from "../lib/bindings";
+  import { thumbUrl } from "../lib/api";
   import { dayName, groupBy, plural } from "../lib/format";
   import type { LibDay, Stream } from "../lib/types";
   let { stream }: { stream: Stream } = $props();
@@ -21,7 +22,7 @@
   <span class="meta mono">{p?.dest ?? ""}</span>
   {#if days.length}<span class="meta num">{plural(total, noun)} · {plural(days.length, "day")}</span>{/if}
   <span class="spacer"></span>
-  {#if p?.dest}<button class="btn ghost" type="button" onclick={() => api.openPath(p.dest!)}>Open folder</button>{/if}
+  {#if p?.dest}<button class="btn ghost" type="button" onclick={() => commands.openPath(p.dest!)}>Open folder</button>{/if}
 </div>
 
 {#if !p?.dest || !days.length}
