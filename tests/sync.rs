@@ -97,7 +97,7 @@ fn travel_machine_hands_everything_to_the_main_library() {
 
     // Travel machine: DSC1 (same bytes), DSC2 + JPEG twin (a flag and an edit), a clip on a new day.
     let trav = t.path().join("travel");
-    let day = "2026/2026-11-21 North Beach";
+    let day = "2026/2026-11-21 Byron Bay";
     write(&trav.join(format!("Photos/{day}/DSC1.ARW")), b"raw one");
     write(&trav.join(format!("Photos/{day}/DSC2.ARW")), b"raw two");
     write(&trav.join(format!("Photos/{day}/DSC2.JPG")), b"jpeg two");

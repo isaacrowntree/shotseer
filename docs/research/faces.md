@@ -56,6 +56,6 @@ Whole day (295 shots, 54 bursts) from WSL: 6.7 s cold with faces; 10 frames flag
 - A "soft face" rule for single shots (face vs the frame's own sharpness needs calibrating:
   `face_vs_frame`, off by default).
 - Looking down reads as closed eyes to the blendshape model; consider head pitch from the mesh to
-  separate "looking down" from blinking if the owner doesn't want those flagged.
+  separate "looking down" from blinking if users don't want those flagged.
 - Settings → components: after installing the face models, the app picks them up on the next cull
   (no restart) as long as the AI runtime is installed; without the runtime face checks stay off.

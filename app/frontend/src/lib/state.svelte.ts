@@ -28,7 +28,7 @@ export interface ImportState {
   sel: Set<string> | null;
   seenNew: Set<string>;
   names: Record<string, string>;
-  /** Event names for the day's VIDEO folder ("Harbour Wedding - North Beach"). */
+  /** Event names for the day's VIDEO folder ("Beach Wedding - Byron Bay"). */
   videoNames: Record<string, string>;
 }
 

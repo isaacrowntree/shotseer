@@ -33,7 +33,7 @@ white shirt), each in 3 frames shot within 2 s; two more sat on the frame's top 
 in. A Python prototype's stack of the same day (`/tmp` only) showed a few fainter dots in the sky that the
 detector doesn't report yet (≤ 2–3 % deep, f/7.1–8, seen in few smooth frames).
 
-The owner's Lightroom catalog has 985 manual heal/clone spots on 295 photos, but most are skin
+A real Lightroom catalog checked had 985 manual heal/clone spots on 295 photos, but most are skin
 retouching on portraits, not dust: not usable as dust ground truth.
 
 ## Lightroom spots

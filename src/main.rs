@@ -55,7 +55,7 @@ pub(crate) enum Cmd {
         /// Add a specific dump folder.
         #[arg(long = "dump", value_name = "DIR")]
         dumps: Vec<PathBuf>,
-        /// Folders of originals that aren't camera dumps (e.g. phone shots in "Phone");
+        /// Folders of originals that aren't camera dumps (e.g. phone shots in "Sam");
         /// their day folders keep the folder's name.
         #[arg(long = "named", value_name = "DIR")]
         named: Vec<PathBuf>,
@@ -224,8 +224,8 @@ pub(crate) struct Overrides {
     /// Don't copy Sony video XML sidecars (remembered).
     #[arg(long)]
     no_sidecars: bool,
-    /// Name the new video day folders after the event, e.g. "Harbour Wedding - North Beach"
-    /// → 2026/2026-11-21 Harbour Wedding - North Beach. Prefix "YYYY-MM-DD=" to name one
+    /// Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay"
+    /// → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one
     /// day only (repeatable). Photos keep plain dated folders.
     #[arg(long = "video-event", value_name = "[DATE=]NAME")]
     video_events: Vec<String>,

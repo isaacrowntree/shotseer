@@ -5,7 +5,7 @@
 
 ## Context
 
-The owner culls in siftshot and edits in Lightroom Classic (15.x; catalog `I:\Lightroom\…v13-3.lrcat`, auto-write XMP off). Flags and edits live in `<library>/.siftshot/{flags,edits}.json`, and Lightroom can't see them. The research is in `docs/research/lightroom-xmp.md`.
+The typical workflow culls in siftshot and edits in Lightroom Classic (15.x; often with "Automatically write changes into XMP" off). Flags and edits live in `<library>/.siftshot/{flags,edits}.json`, and Lightroom can't see them. The research is in `docs/research/lightroom-xmp.md`.
 
 ## Decision
 
@@ -20,6 +20,6 @@ The owner culls in siftshot and edits in Lightroom Classic (15.x; catalog `I:\Li
 
 ## Consequences
 
-- Lightroom picks up flags and edits at import, or via Metadata > Read Metadata from Files for photos it already has. With auto-write off, the owner must Save Metadata to Files first, or catalog-only metadata is replaced (documented in the research note and in the dry run).
+- Lightroom picks up flags and edits at import, or via Metadata > Read Metadata from Files for photos it already has. With auto-write off, the user must Save Metadata to Files first, or catalog-only metadata is replaced (documented in the research note and in the dry run).
 - Fallbacks (ADR 0001): an unparseable sidecar is left alone and reported. Missing as-shot WB or an unreadable photo size skips only that value. No AI model means AI keywords are left as they are.
 - Tone and colour values are approximate equivalents, not identical renders.

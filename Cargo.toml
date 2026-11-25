@@ -4,6 +4,10 @@ version.workspace = true
 edition = "2024"
 description = "Idempotent camera-card importer: photos and videos into shot-date folders, never twice"
 license = "MIT"
+repository = "https://github.com/isaacrowntree/siftshot"
+homepage = "https://isaacrowntree.com/siftshot/"
+readme = "README.md"
+authors = ["Isaac Rowntree"]
 keywords = ["photography", "import", "sony", "raw", "dcim"]
 categories = ["multimedia::images", "command-line-utilities"]
 

@@ -28,20 +28,15 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 
 ## Rules for changes
 
-- **GitHub: `isaacrowntree/siftshot`, private** (since 2026-11-26). Push only when the owner asks; it goes public only when he says. End commit messages with the attribution lines the session gives you.
-- **Never import, move, sync or delete on the owner's real media drives** (D:, F:, J:, K:, cards) unless he asks for that specific operation in this session. Build and dry-run, then hand over. Test with throwaway libraries in a scratch folder (`SIFTSHOT_CONFIG=<json>` points the app/CLI at a test settings file).
+- **Never import, move, sync or delete on someone's real media** (their library drives, cards) unless they ask for that specific operation. Build and dry-run, then hand over. Test with throwaway libraries in a scratch folder (`SIFTSHOT_CONFIG=<json>` points the app/CLI at a test settings file).
+- Machine-specific notes (build hosts, addresses, the maintainer's own library) live in `CLAUDE.local.md`, which is not committed.
 - **Policy (ADR 0001): always the latest, no backwards compatibility, degrade instead.** Don't add migrations or shims for old formats; version cache keys and rebuild. A missing dependency switches its feature off; the rest works. Library data (photos, ledger, flags, edits) is the exception: never discard it.
 - Every Windows feature should work on macOS (and the reverse), natively: Mac menu bar, ⌘ shortcuts, menu bar template icon, Finder integration. Linux and phones speak the same sync protocol later.
 - The develop maths exists twice: `src/develop.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (WebGL preview). Change both; the UI e2e checks they match.
 
-## Machines
-
-- **Windows PC** (owner's main machine): this WSL2 box (mirrored networking, IP 192.168.1.50). Core Ultra 9 285K (Intel iGPU decodes Sony 10-bit 4:2:2 HEVC via Quick Sync), RTX 4070 Ti (CUDA 13, no 4:2:2 decode). Windows sees WSL ports only where a Hyper-V firewall rule allows (22, 8188); WSL can't receive LAN connections on other ports without an admin prompt.
-- **Mac** (build + test host): M3 Pro, macOS 27. `ssh isaacrowntree@192.168.1.60` with the WSL key (address in `~/mac`; if it changed, the owner runs `ssh isaac@192.168.1.50 cat m|sh` on the Mac, which re-adds the key and reports user@ip). Source is pushed there with `rsync -az --exclude target --exclude node_modules --exclude .git --exclude research ./ <mac>:src/siftshot/` (the Mac's `openrsync` lacks some GNU options; use `scp` for single files with spaces). Tools there: Rust, Xcode 27 + Metal toolchain, CMake via `uv tool install cmake` (PATH needs `~/.local/bin:~/.cargo/bin`), `cargo tauri`. Bench venv: `~/siftbench/.venv`.
-
 ## Build and test
 
-Every task goes through **`cargo xtask`** (`xtask/src/main.rs`; same on Windows, macOS, Linux, WSL). In this WSL shell put `~/.cargo/bin` on PATH first.
+Every task goes through **`cargo xtask`** (`xtask/src/main.rs`; same on Windows, macOS, Linux, WSL). Under WSL, put `~/.cargo/bin` on PATH first.
 
 ```sh
 cargo xtask check          # fmt, clippy (lib, CLI, app: for Windows from WSL), svelte-check, all tests: what CI runs
@@ -57,7 +52,7 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
 
 - The app crate only builds for Windows/macOS here (no webkit dev packages in WSL); `cargo xtask check` checks it for Windows.
 - Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).
-- Windows benchmarks: copy `target/x86_64-pc-windows-gnu/release/examples/<x>.exe` to `%TEMP%` and run it there (`examples/bench.rs`, `vframe.rs`, `colorcheck.rs`, `dngdev.rs`).
+- Windows benchmarks (from WSL): copy `target/x86_64-pc-windows-gnu/release/examples/<x>.exe` to `%TEMP%` and run it there (`examples/bench.rs`, `vframe.rs`, `colorcheck.rs`, `dngdev.rs`).
 
 On the Mac (via `cargo xtask mac …` or there directly): `cargo build --release --bin siftshot`; `cargo run --release --example mlxcheck -- x.f32 ref.f32 8` checks the MLX encoder against reference embeddings.
 
@@ -69,7 +64,7 @@ MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent M
 - Install id is **`SiftshotApp`** (`%LOCALAPPDATA%\SiftshotApp`). `Siftshot` would be the same folder as the data dir `%LOCALAPPDATA%\siftshot`; `io.github.siftshot` holds the WebView2 profile. Never let an installer touch `%LOCALAPPDATA%\siftshot`.
 - The version lives once, in the root `Cargo.toml` `[workspace.package]` (lib, CLI, app and installers all read it). Test an update without the UI: build the next version into a folder, then `SIFTSHOT_UPDATE_URL=<that folder> Siftshot.exe --update-now` (it applies and restarts hidden). The installed app checks the feed (GitHub Releases, quiet until public) once a day.
 - Installer artwork: `app/installer/splash.html` and `dmg-background.html` → PNGs with `cargo xtask art`.
-- macOS: Velopack Mac packaging must run on the Mac (`vpk pack` there). Signed with the owner's Apple Development certificate, whose fingerprint is in `~/.siftshot-signing` on the Mac (or `SIFTSHOT_MAC_IDENTITY`; neither is in the repo; without them it's ad-hoc). A stable signature is what makes macOS remember Siftshot's privacy permissions across updates. Over SSH the login keychain is locked, so `xtask` runs the signing commands in the logged-in session through a temporary launch agent (someone must be logged in on the Mac). Not notarised yet.
+- macOS: Velopack Mac packaging must run on the Mac (`vpk pack` there). Signed with the Apple Development certificate whose fingerprint is in `~/.siftshot-signing` on the build Mac (or `SIFTSHOT_MAC_IDENTITY`; neither is in the repo; without them it's ad-hoc). A stable signature is what makes macOS remember Siftshot's privacy permissions across updates. Over SSH the login keychain is locked, so `xtask` runs the signing commands in the logged-in session through a temporary launch agent (someone must be logged in on the Mac). Not notarised yet.
 
 ## Components (ADR 0003, 0004)
 
@@ -88,12 +83,11 @@ A locally exported fused fp16 model in `<data>/models/` wins on Windows (227/s o
 
 ## Sync (main library ⇄ travel machine)
 
-`src/sync.rs`: HTTP/1.1 + JSON on port 47821 (its own small server with socket timeouts), Bonjour `_siftshot._tcp`, `/v2/` paths. Pairing is SPAKE2 over the 6-digit code (5 tries per code); the shared secret never travels afterwards: every request and every answer is signed (device id, time, nonce, body hash), so a device on the LAN can at most relay. File contents are not encrypted. Sync never creates a library folder (an unplugged drive's mount point stays unusable); making a computer the main library marks its folders. Nested libraries are skipped and refused. Content dedupe by BLAKE3; received files land in the main library's existing day folder for that date (even renamed) or keep the travel folder's name; every write is re-read and verified; flags and edits follow. Freeing travel copies is the user's choice each time (`Keep::Free` default, `Recent`, `All`). CLI: `siftshot sync status|role|serve|pair|push`. The macOS app declares `NSLocalNetworkUsageDescription` and `NSBonjourServices` in `app/Info.plist`. Tested PC ↔ Mac on 2026-11-21 (Mac as main, because WSL can't receive LAN connections).
+`src/sync.rs`: HTTP/1.1 + JSON on port 47821 (its own small server with socket timeouts), Bonjour `_siftshot._tcp`, `/v2/` paths. Pairing is SPAKE2 over the 6-digit code (5 tries per code); the shared secret never travels afterwards: every request and every answer is signed (device id, time, nonce, body hash), so a device on the LAN can at most relay. File contents are not encrypted. Sync never creates a library folder (an unplugged drive's mount point stays unusable); making a computer the main library marks its folders. Nested libraries are skipped and refused. Content dedupe by BLAKE3; received files land in the main library's existing day folder for that date (even renamed) or keep the travel folder's name; every write is re-read and verified; flags and edits follow. Freeing travel copies is the user's choice each time (`Keep::Free` default, `Recent`, `All`). CLI: `siftshot sync status|role|serve|pair|push`. The macOS app declares `NSLocalNetworkUsageDescription` and `NSBonjourServices` in `app/Info.plist`. Tested PC ↔ Mac (Mac as main: WSL can't receive LAN connections without a firewall rule).
 
 ## Known facts worth not rediscovering
 
 - Sony A7 V clips are HEVC 10-bit 4:2:2 (Rext): Chromium/WebView2 refuses them (`canPlayType` "no"); DJI 10-bit 4:2:0 plays natively. Sony's card THMBNL JPEGs are darker with clipped highlights, so video previews come from the clip's first frame via ffmpeg.
 - DNGs from Adobe DNG Converter 16 carry only raw camera colour plus a 256 px preview; `dng.rs` develops them (Adobe Standard from the file).
-- The owner's camera clock is UTC+10 without DST. Sony XML times are camera-local; MP4 `mvhd` is UTC.
-- Lightroom Classic ≥ 13.2 reads/writes flags as `xmpDM:pick` (1/0/-1); it reads `<stem>.xmp` sidecars only for raws (and DNGs when newer), embedded XMP for JPEG/HEIC. Its crop corners are in sensor orientation, `source = R(CropAngle)·frame`. The owner's catalog has auto-write XMP off. `siftshot xmp <dir> --dry-run` previews sidecar writes (docs/research/lightroom-xmp.md).
-- Owner's storage: photo library `D:\Photos\Library`, exports `D:\Photos\Exports`, videos `J:\Videos\{year}\{YYYY-MM-DD} {Event} - {Place}`, Lightroom catalog `I:\Lightroom\Lightroom Catalog-v13-3.lrcat`.
+- Sony XML times are camera-local; MP4 `mvhd` is UTC.
+- Lightroom Classic ≥ 13.2 reads/writes flags as `xmpDM:pick` (1/0/-1); it reads `<stem>.xmp` sidecars only for raws (and DNGs when newer), embedded XMP for JPEG/HEIC. Its crop corners are in sensor orientation, `source = R(CropAngle)·frame`. `siftshot xmp <dir> --dry-run` previews sidecar writes (docs/research/lightroom-xmp.md).

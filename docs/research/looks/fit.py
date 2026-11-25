@@ -1,7 +1,7 @@
 import sys, os, io, glob, subprocess, numpy as np, rawpy, scipy.sparse as sp, scipy.sparse.linalg as spl
 from PIL import Image
 from skimage.color import deltaE_ciede2000, rgb2lab
-root = sys.argv[1]; LIB = "/mnt/d/Photos/Library/2026"
+root = sys.argv[1]; LIB = sys.argv[2]  # a year folder of the library, e.g. <library>/2026
 styles = {}
 for line in open(f"{root}/styles.tsv"):
     c = line.rstrip("\n").split("\t")

@@ -112,8 +112,8 @@ pub fn plan_merge(dumps: &[PathBuf], export_folders: &[PathBuf], o: &MergeOption
     plan_merge_named(dumps, &[], export_folders, o)
 }
 
-/// Like [`plan_merge`], plus `named` folders of originals (e.g. `Phone`) whose
-/// shooting days take the folder's name: `2025-03-02 Phone`.
+/// Like [`plan_merge`], plus `named` folders of originals (e.g. `Sam`) whose
+/// shooting days take the folder's name: `2025-03-02 Sam`.
 pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[PathBuf], o: &MergeOptions) -> Result<MergePlan> {
     let all: Vec<PathBuf> = dumps.iter().chain(named).cloned().collect();
     let dumps = &all[..];

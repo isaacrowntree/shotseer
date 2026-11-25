@@ -9,7 +9,7 @@ Dust on the sensor's filter stack shades the same sensor pixels in every photo a
 moves or the sensor is cleaned. It shows on bright smooth areas (sky, water, walls), most at narrow
 apertures: the speck's shadow is the dust blurred by the light cone, so at f/2 it spreads into a faint
 wide blob and at f/16 it is small and dark. Lightroom's "Visualize Spots" leaves finding it to the user,
-one photo at a time. focalcut (the owner's video tool) finds lens dust by stacking frames with people
+one photo at a time. [focalcut](https://github.com/isaacrowntree/focalcut) (a video tool by the same author) finds lens dust by stacking frames with people
 masked out and divides it out.
 
 ## Decision
