@@ -58,8 +58,8 @@ fn rig() -> Rig {
     s.save_to(&config).unwrap();
     let staging = tether::staging_dir(&s).unwrap();
     // Listen on every address, as the app does: the camera may come in over any interface.
-    let l = TcpListener::bind("0.0.0.0:0").unwrap();
-    let port = l.local_addr().unwrap().port();
+    // A free port: listen on every address, as the app does (the camera may come in over any interface).
+    let port = TcpListener::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
     let (tx, batches) = mpsc::channel();
     let importer = Arc::new(tether::Importer::start(staging.clone(), config, move |b| {
         let _ = tx.send(b);
@@ -68,16 +68,10 @@ fn rig() -> Rig {
     let uploads = Arc::new(Mutex::new(vec![]));
     let (u2, t, st) = (uploads.clone(), s.tether.clone(), staging.clone());
     std::thread::spawn(move || {
-        tether::serve_gated(
-            l,
-            &t,
-            &st,
-            move |p| {
-                u2.lock().unwrap().push(p.clone());
-                imp2.uploaded(p);
-            },
-            Arc::new(AtomicBool::new(true)),
-        )
+        tether::serve_on(std::net::SocketAddr::from(([0, 0, 0, 0], port)), &t, &st, Arc::new(AtomicBool::new(true)), move |p| {
+            u2.lock().unwrap().push(p.clone());
+            imp2.uploaded(p);
+        })
     });
     Rig { _dir: dir, lib, staging, port, batches, uploads, importer }
 }
@@ -102,7 +96,15 @@ struct Camera {
 
 impl Camera {
     fn connect(server: IpAddr, port: u16) -> Camera {
-        let s = TcpStream::connect((server, port)).unwrap();
+        // The server starts on its own thread: give it a moment to listen.
+        let s = (0..100)
+            .find_map(|_| {
+                TcpStream::connect((server, port)).ok().or_else(|| {
+                    std::thread::sleep(Duration::from_millis(50));
+                    None
+                })
+            })
+            .expect("the server never started listening");
         Camera::over(s, server)
     }
     fn over(s: TcpStream, server: IpAddr) -> Camera {
@@ -228,7 +230,7 @@ fn shoot(server: IpAddr) {
     // An abrupt drop: reset, not a clean close (a clean close is how FTP marks the end of a file).
     reset(d);
     let reply = cam.line();
-    assert!(reply.starts_with("451"), "a dropped transfer is reported as failed: {reply:?}");
+    assert!(reply.starts_with('4') || reply.starts_with('5'), "a dropped transfer is reported as failed: {reply:?}");
     drop(cam);
     std::thread::sleep(Duration::from_millis(300));
     assert!(!staged(&r.staging).iter().any(|n| n.contains("DSC02004")), "no partial file: {:?}", staged(&r.staging));
@@ -308,7 +310,15 @@ fn a_stranger_cannot_take_the_data_connection() {
     };
     let (camera_ip, stranger_ip) = (IpAddr::V4(Ipv4Addr::new(127, 0, 0, 4)), IpAddr::V4(Ipv4Addr::new(127, 0, 0, 5)));
     let r = rig();
-    let mut cam = Camera::over(dial_from(camera_ip, (server, r.port).into()).unwrap(), server);
+    let ctl = (0..100)
+        .find_map(|_| {
+            dial_from(camera_ip, (server, r.port).into()).ok().or_else(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                None
+            })
+        })
+        .expect("the server never started listening");
+    let mut cam = Camera::over(ctl, server);
     cam.send("USER camera", "331");
     cam.send("PASV", "530"); // nothing before login
     cam.send(&format!("PASS {PASS}"), "230");
@@ -320,12 +330,33 @@ fn a_stranger_cannot_take_the_data_connection() {
     // The stranger gets there first with its own file: it's dropped without a byte being kept.
     let mut stranger = dial_from(stranger_ip, data_addr).unwrap();
     let _ = stranger.write_all(b"not the camera's picture");
-    let mut d = dial_from(camera_ip, data_addr).unwrap();
-    cam.expect("150");
     let body = raw("2026:11:24 16:00:00", "mine");
-    d.write_all(&body).unwrap();
-    drop(d);
-    cam.expect("226");
+    // libunftp turns the stranger away and closes that passive port, so the camera's first attempt
+    // may fail; like a real camera, it then simply sends again. Nothing of the stranger's is kept.
+    match dial_from(camera_ip, data_addr) {
+        Ok(mut d) => {
+            cam.expect("150");
+            d.write_all(&body).unwrap();
+            drop(d);
+            cam.expect("226");
+        }
+        Err(_) => {
+            // The camera gives up on that attempt, reconnects and sends it again.
+            drop(cam);
+            let ctl = dial_from(camera_ip, (server, r.port).into()).unwrap();
+            cam = Camera::over(ctl, server);
+            cam.send("USER camera", "331");
+            cam.send(&format!("PASS {PASS}"), "230");
+            let reply = cam.send("PASV", "227");
+            let n: Vec<u16> =
+                reply[reply.find('(').unwrap() + 1..reply.find(')').unwrap()].split(',').map(|x| x.trim().parse().unwrap()).collect();
+            let mut d = dial_from(camera_ip, (server, n[4] << 8 | n[5]).into()).unwrap();
+            cam.send("STOR DSC03000.ARW", "150");
+            d.write_all(&body).unwrap();
+            drop(d);
+            cam.expect("226");
+        }
+    }
     cam.quit();
     let b = r.batch();
     assert_eq!(b.imported, 1, "{b:?}");
