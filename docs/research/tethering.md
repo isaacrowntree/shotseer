@@ -62,3 +62,20 @@ Sources: [Lightroom: import from a tethered camera](https://helpx.adobe.com/ligh
 [Lightroom keyboard shortcuts](https://helpx.adobe.com/lightroom-classic/desktop/introduction-to-lightroom-classic/keyboard-shortcuts.html),
 [Capture One: next capture location](https://support.captureone.com/hc/en-us/articles/360002554438),
 [Capture One community: next capture folder shortcut](https://support.captureone.com/hc/fr/community/posts/360009390818-next-capture-folder-shortcut-script).
+
+## Prior art: tools that receive shots from cameras
+
+| Tool | Licence | How it receives | Worth taking from it |
+|---|---|---|---|
+| [libgphoto2 / gphoto2](https://gphoto.github.io/doc/manual/ref-gphoto2-cli.html) | LGPL | USB (PTP) and PTP/IP; `--capture-tethered` (= `--wait-event-and-download`) loops on `gp_camera_wait_for_event` and downloads each `FILE_ADDED` ([sample-tether.c](https://sources.debian.org/src/libgphoto2/2.5.33-1/examples/sample-tether.c)) | Receive-only "wait for event" is the stable mode: a [libgphoto2 issue](https://github.com/gphoto/libgphoto2/issues/688) reports capture loops freezing on Canon EOS R while `--capture-tethered` works. Protocol knowledge only (LGPL; Windows needs a WinUSB driver swap). |
+| [Entangle](https://github.com/Benitoite/entangle) | GPL | libgphoto2 on Linux; auto-downloads and shows each shot | GPL: ideas only. |
+| [digiCamControl](https://sourceforge.net/projects/digicamcontrol/) | MIT | Windows; transfers each shot to the computer as it's taken (WIA/MTP), Nikon, Canon, Sony | MIT, C#: a fair reference for Windows device/event handling. |
+| [ShutterSnitch](https://apps.apple.com/us/app/shuttersnitch/id364176211) | commercial (iOS) | Built-in FTP server for cameras and transmitters; also PTP/IP, Wi-Fi SD cards | Its own listing warns that most of the work is camera-side setup: guided, per-brand setup matters more than the server. Shots go into "Collections" (like segments). |
+| [Fujifilm Tether App](https://www.fujifilm-x.com/en-au/support/download/software/x-acquire/) (was X Acquire) | free, proprietary | USB or Wi-Fi with the camera in "PC shoot mode" / USB tether shooting auto; saves to a chosen folder | Fujifilm bodies need that mode set for auto-transfer. |
+| [Cascable](https://apps.apple.com/us/app/cascable/id974193500) | commercial | USB import from "any camera that supports the industry-standard PTP protocol"; Wi-Fi via vendor APIs (Sony Camera Remote API) | Confirms generic PTP over USB is enough for receiving across brands. |
+| Lightroom Classic, Capture One, Smart Shooter, NX Tether, EOS Utility, Imaging Edge | commercial | Vendor SDKs, full camera control | Out of scope (siftshot doesn't control the camera). |
+
+Takeaways for siftshot:
+1. **Receive-only over generic PTP is proven** (Cascable, digiCamControl, gphoto's tethered mode) and the most reliable mode.
+2. **Wi-Fi beyond FTP is PTP/IP** (Nikon, Canon; ShutterSnitch and libgphoto2 support it): a possible third channel after USB.
+3. **Setup is the hard part** (ShutterSnitch): per-brand, step-by-step setup in the app beats a bare server address.
