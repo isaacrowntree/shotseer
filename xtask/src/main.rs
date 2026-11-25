@@ -7,6 +7,7 @@
 //! package [ver]    installers + update feed: Velopack on Windows (also from WSL), Velopack + DMG on macOS
 //! e2e [card]       drive the real Windows app (synthetic card, or a real card's folder) (Windows/WSL)
 //! art              render the installer splash and DMG background (headless Edge/Chrome)
+//! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
 //! ```
 //! Read CLAUDE.md for the machines and tools these expect.
@@ -26,11 +27,12 @@ fn main() {
         Some("package") => package(args.get(1).cloned()),
         Some("e2e") => e2e(args.get(1).map(PathBuf::from)),
         Some("art") => art(),
+        Some("shortcuts") => shortcuts(false),
         Some("mac") => mac(&args[1..]),
         _ => {
             println!(
                 "{}",
-                include_str!("main.rs").lines().skip(3).take(7).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
+                include_str!("main.rs").lines().skip(3).take(8).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
             );
             Ok(())
         }
@@ -144,6 +146,18 @@ fn ui() -> Result<()> {
     }
 }
 
+/// site/shortcuts.html from the shortcut table; `check`: fail if the committed page is stale.
+fn shortcuts(check: bool) -> Result<()> {
+    let fe = root().join("app/frontend");
+    let node = which("node").filter(|_| fe.join("node_modules").is_dir()).context("needs node and app/frontend/node_modules")?;
+    let mut c = Command::new(node);
+    c.current_dir(&fe).arg("scripts/shortcuts-page.mjs");
+    if check {
+        c.arg("--check");
+    }
+    run(&mut c)
+}
+
 fn check() -> Result<()> {
     run(cargo().args(["fmt", "--all", "--check"]))?;
     // Everything but the app (checked below, per platform) and the UI test (Windows-only driver).
@@ -152,6 +166,7 @@ fn check() -> Result<()> {
     let fe = root().join("app/frontend");
     if let Some(node) = which("node").filter(|_| fe.join("node_modules").is_dir()) {
         run(Command::new(node).current_dir(&fe).args(["node_modules/svelte-check/bin/svelte-check", "--fail-on-warnings"]))?;
+        shortcuts(true)?;
     }
     ui()?;
     // The app needs a webview: check it for Windows from WSL, natively elsewhere.

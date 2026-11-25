@@ -239,3 +239,18 @@ figure { margin: 0; }
   .status-pill { display: none; }
   .xmp pre { font-size: 12.5px; padding: 18px; }
 }
+
+/* SHORTCUTS PAGE (shortcuts.html, generated from the app's key table) */
+.keys-page { padding: 120px max(24px, calc((100vw - 1240px) / 2)) 80px; }
+.keys-page h1 { font-size: clamp(32px, 4.4vw, 52px); }
+.keys-page .section-head { margin-bottom: 24px; }
+.keys-page .section-head p:not(.kicker) { color: var(--muted); }
+.keys-group { padding: 28px 0 0; }
+.keys-group h2 { font-size: 22px; margin-bottom: 8px; }
+.keys-group .muted { color: var(--muted); margin: 0 0 12px; font-size: 15px; }
+.keys-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.keys-table th { text-align: left; font: 600 12px var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+.keys-table td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.keys-table td:first-child { color: var(--text); width: 52%; }
+kbd { display: inline-block; font: 500 13px var(--mono); padding: 2px 7px; margin: 1px 2px 1px 0; border: 1px solid rgba(255, 255, 255, 0.16); border-bottom-width: 2px; border-radius: 6px; background: var(--panel); color: var(--text); white-space: nowrap; }
+@media (max-width: 640px) { .keys-table th:nth-child(3), .keys-table td:nth-child(3) { display: none; } }
