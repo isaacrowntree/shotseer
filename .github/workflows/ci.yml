@@ -19,7 +19,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --workspace --exclude siftshot-app -- -D warnings
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
@@ -44,7 +44,7 @@ jobs:
       - name: Metal toolchain (MLX compiles its GPU kernels)
         if: runner.os == 'macOS'
         run: xcodebuild -downloadComponent MetalToolchain || true
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: { version: 9 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
