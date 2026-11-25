@@ -2,12 +2,12 @@
   // While tethered: where new shots go, and the segment controls (like Lightroom's tether bar).
   // Never modal: Space or Ctrl/⌘+Shift+T starts the next segment from anywhere but a text field.
   import { app } from "../lib/state.svelte";
-  import { platform } from "../lib/format";
+  import { kbd, platform } from "../lib/format";
+  import { keysOf, shortcut } from "../lib/keys";
   import SegmentName from "./SegmentName.svelte";
 
   const t = $derived(app.tether!);
   const day = $derived(t.segment_day?.split("/").pop() ?? "Today's folder");
-  const mod = platform === "mac" ? "⌘" : "Ctrl";
 </script>
 
 <div class="tether-bar chrome" role="region" aria-label="Tethered shoot">
@@ -17,8 +17,8 @@
   </span>
   {#if t.segment}<SegmentName segment={t.segment} onsave={(n, p) => app.nameSegment(n, p)} compact />{/if}
   <span class="spacer"></span>
-  <button class="btn primary" type="button" id="new-segment" onclick={() => app.newSegment()} title={`New segment (Space or ${mod}+Shift+T)`}>
-    New segment <kbd>Space</kbd>
+  <button class="btn primary" type="button" id="new-segment" onclick={() => app.newSegment()} title={`New segment (${keysOf(shortcut("new-segment")!, platform === "mac").join(" or ")})`}>
+    New segment <kbd>{kbd("new-segment")}</kbd>
   </button>
   {#if t.segment}<button class="btn ghost" type="button" onclick={() => app.endSegments()} title="New shots go to the day folder itself">No segments</button>{/if}
 </div>

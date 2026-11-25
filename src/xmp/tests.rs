@@ -238,3 +238,31 @@ fn real_sidecars_round_trip() {
         assert!(out.contains("xmpDM:pick=\"1\"") && out.len() > s.len());
     }
 }
+
+#[test]
+fn ratings_and_labels_follow_the_flag_rules() {
+    let w = |r: Option<u8>, l: Option<&str>| Want { rating: r, label: l.map(Into::into), ..Default::default() };
+    // A new sidecar: stars and label written, with siftshot's bookkeeping.
+    let new = run(None, &w(Some(4), Some("Green")), Force::default());
+    let out = new.xml.unwrap();
+    assert!(out.contains("xmp:Rating=\"4\"") && out.contains("xmp:Label=\"Green\""), "{out}");
+    assert!(out.contains("siftshot:Rating=\"4\"") && out.contains("siftshot:Label=\"Green\""));
+    assert_eq!(new.changes, ["rating 4 stars", "label Green"]);
+    // Cleared again: Lightroom's "none" (rating 0, no label), bookkeeping gone.
+    let cleared = run(Some(&out), &Want::default(), Force::default()).xml.unwrap();
+    assert!(cleared.contains("xmp:Rating=\"0\"") && !cleared.contains("xmp:Label") && !cleared.contains("siftshot:Rating"), "{cleared}");
+
+    // Lightroom's own 3 stars and red label (the fixture) win on a refresh…
+    let m = run(Some(LR), &w(Some(5), Some("Blue")), Force::default());
+    assert!(m.xml.is_none(), "{m:?}");
+    assert_eq!(m.kept, ["rating: Lightroom's (3 stars)", "label: Lightroom's (Red)"]);
+    // …and clearing in siftshot never removes them.
+    assert!(run(Some(LR), &Want::default(), Force { rating: true, label: true, ..Default::default() }).xml.is_none());
+    // A change just made in siftshot is newer: it wins, and only that property changes.
+    let forced = run(Some(LR), &w(Some(5), Some("Blue")), Force { rating: true, ..Default::default() }).xml.unwrap();
+    assert!(forced.contains("xmp:Rating=\"5\"") && forced.contains("xmp:Label=\"Red\""), "{forced}");
+    // What siftshot wrote and Lightroom then changed: Lightroom's stays.
+    let lr_changed = forced.replace("xmp:Rating=\"5\"", "xmp:Rating=\"2\"");
+    let m = run(Some(&lr_changed), &w(Some(5), None), Force::default());
+    assert!(m.xml.is_none() && m.kept == ["rating: Lightroom's (2 stars)"], "{m:?}");
+}

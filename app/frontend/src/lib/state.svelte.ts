@@ -5,7 +5,7 @@ import { SyncFeature } from "./sync.svelte";
 import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
 import type {
-  AppInfo, AppUpdate, Batch, CardInfo, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
+  AppInfo, AppUpdate, Batch, CardInfo, Cull, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
 
 export type View =
@@ -42,7 +42,12 @@ export class AppState {
   /** The import that's copying right now (may not be the one on screen). */
   running: ImportState | null = null;
   tidy = new TidyFeature(this);
-  viewer = $state<{ list: Shot[]; index: number } | null>(null);
+  /** The loupe; `marks` (a library day) gives a shot's flag, stars and label. */
+  viewer = $state<{ list: Shot[]; index: number; marks?: (id: string) => Cull | undefined } | null>(null);
+  /** Tab: side panels shown. */
+  panels = $state(true);
+  /** Ctrl/⌘+/: the shortcuts overlay. */
+  helpOpen = $state(false);
   settingsOpen = $state<false | "first" | "normal">(false);
   sync = new SyncFeature(this);
   comp = new UpdatesFeature(this);
@@ -259,6 +264,7 @@ export class AppState {
   // ---------- menus ----------
   async onMenu(id: string) {
     if (id === "settings") this.settingsOpen = "normal";
+    else if (id === "shortcuts") this.helpOpen = !this.helpOpen;
     else if (id === "updates") this.comp.show();
     else if (id === "sync") this.sync.show();
     else if (id === "bigger") this.setTile(this.tile + 24);

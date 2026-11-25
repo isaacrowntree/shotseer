@@ -100,6 +100,15 @@ async fn wait_js(c: &Client, expr: &str, secs: u64, ok: impl Fn(&Value) -> bool)
     }
 }
 
+/// Poll a condition on disk (or anywhere) until it holds.
+async fn wait_for(secs: u64, ok: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !ok() {
+        assert!(start.elapsed() < Duration::from_secs(secs), "timed out waiting for a condition");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
 async fn click(c: &Client, css: &str) {
     c.find(Locator::Css(css)).await.unwrap_or_else(|e| panic!("find {css}: {e}")).click().await.unwrap();
 }
@@ -320,6 +329,30 @@ async fn first_run_import_and_browse() {
     assert!(flags.contains("\"pick\""), "pick saved with the library: {flags}");
     js(&c, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'u'})); return 1").await;
     wait_js(&c, "document.querySelector('.tile').classList.contains('flag-pick')", 5, |v| v == &json!(false)).await;
+    // Lightroom's keys: 3 stars, 7 a yellow label (both saved with the library), Ctrl+Z takes the label back.
+    let key = |k: &str, code: &str, ctrl: bool| {
+        format!(
+            "document.dispatchEvent(new KeyboardEvent('keydown', {{key: '{k}', code: '{code}', ctrlKey: {ctrl}, bubbles: true}})); return 1"
+        )
+    };
+    js(&c, &key("3", "Digit3", false)).await;
+    wait_js(&c, "document.querySelector('.tile .badge.stars')?.textContent", 5, |v| v == &json!("★★★")).await;
+    js(&c, &key("7", "Digit7", false)).await;
+    wait_js(&c, "!!document.querySelector('.tile .badge.label')", 5, |v| v == &json!(true)).await;
+    let state = run.join("Photos").join(".siftshot");
+    let saved = |f: &str| std::fs::read_to_string(state.join(f)).unwrap_or_default();
+    wait_for(5, || saved("ratings.json").contains(": 3") && saved("labels.json").contains("Yellow")).await;
+    js(&c, &key("z", "KeyZ", true)).await;
+    wait_js(&c, "!!document.querySelector('.tile .badge.label')", 5, |v| v == &json!(false)).await;
+    wait_for(5, || !saved("labels.json").contains("Yellow")).await;
+    js(&c, &key("0", "Digit0", false)).await;
+    wait_js(&c, "!!document.querySelector('.tile .badge.stars')", 5, |v| v == &json!(false)).await;
+    // Ctrl+/ lists every shortcut (from the same table); Esc closes it.
+    js(&c, &key("/", "Slash", true)).await;
+    let help = wait_js(&c, "document.querySelector('#shortcuts')?.textContent", 5, Value::is_string).await;
+    assert!(help.as_str().unwrap().contains("Set the star rating") && help.as_str().unwrap().contains("Colour label"), "{help}");
+    js(&c, &key("Escape", "Escape", false)).await;
+    wait_js(&c, "!!document.querySelector('#shortcuts')", 5, |v| v == &json!(false)).await;
     let title = js(&c, "return document.querySelector('#main .toolbar h1').textContent").await;
     assert!(title.as_str().unwrap().contains("November"), "day title is a readable date: {title}");
     // Keyboard: arrows move focus between shots.

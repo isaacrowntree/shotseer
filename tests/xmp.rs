@@ -33,6 +33,19 @@ fn write_through_and_the_cli_refresh() {
     siftshot::library::set_flag(&day.join("DSC1.ARW"), Some("pick")).unwrap();
     let s1 = fs::read_to_string(day.join("DSC1.xmp")).unwrap();
     assert!(s1.contains("xmpDM:pick=\"1\""), "{s1}");
+    // Stars and colour labels too (stored with the library, keyed like flags).
+    siftshot::library::set_rating(&day.join("DSC1.ARW"), 4).unwrap();
+    siftshot::library::set_label(&day.join("DSC1.ARW"), Some("yellow")).unwrap();
+    let s1 = fs::read_to_string(day.join("DSC1.xmp")).unwrap();
+    assert!(s1.contains("xmp:Rating=\"4\"") && s1.contains("xmp:Label=\"Yellow\""), "{s1}");
+    assert!(
+        siftshot::library::set_rating(&day.join("DSC1.ARW"), 6).is_err()
+            && siftshot::library::set_label(&day.join("DSC1.ARW"), Some("Pink")).is_err()
+    );
+    siftshot::library::set_label(&day.join("DSC1.ARW"), None).unwrap();
+    assert!(!fs::read_to_string(day.join("DSC1.xmp")).unwrap().contains("xmp:Label"));
+    assert_eq!(siftshot::library::load_ratings(&lib).get("2026/2026-11-21/DSC1.ARW"), Some(&4));
+    assert!(siftshot::library::load_labels(&lib).is_empty());
     siftshot::develop::save_edit(&day.join("DSC1.ARW"), &siftshot::develop::Edit { exposure: 0.3, ..Default::default() }).unwrap();
     assert!(fs::read_to_string(day.join("DSC1.xmp")).unwrap().contains("crs:Exposure2012=\"+0.30\""));
     // A HEIC can't take a sidecar: the flag is saved, nothing else is written.

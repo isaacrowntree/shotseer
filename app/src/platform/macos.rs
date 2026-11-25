@@ -84,7 +84,8 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
     let go = SubmenuBuilder::new(app, "Go").item(&item("back", "Back", "Cmd+[")?).item(&item("forward", "Forward", "Cmd+]")?).build()?;
     let window =
         SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().separator().bring_all_to_front().build()?;
-    let help = SubmenuBuilder::new(app, "Help").build()?;
+    // The other shortcuts are the app's own (app/frontend/src/lib/keys.ts); ⌘/ lists them all.
+    let help = SubmenuBuilder::new(app, "Help").item(&item("shortcuts", "Keyboard Shortcuts", "Cmd+/")?).build()?;
     // Tell macOS which menus these are: it lists open windows in Window, and adds menu search to Help.
     window.set_as_windows_menu_for_nsapp()?;
     help.set_as_help_menu_for_nsapp()?;
@@ -104,8 +105,20 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             });
             return;
         }
-        const UI: &[&str] =
-            &["settings", "updates", "import", "open-folder", "sync", "view-photos", "view-videos", "bigger", "smaller", "back", "forward"];
+        const UI: &[&str] = &[
+            "settings",
+            "updates",
+            "import",
+            "open-folder",
+            "sync",
+            "view-photos",
+            "view-videos",
+            "bigger",
+            "smaller",
+            "back",
+            "forward",
+            "shortcuts",
+        ];
         if UI.contains(&id) {
             show_main(app);
             let _ = MenuEvent(id.to_string()).emit(app);
