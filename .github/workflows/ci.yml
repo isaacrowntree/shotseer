@@ -3,7 +3,9 @@
 name: ci
 on:
   push:
+    paths-ignore: ["site/**", "docs/**", "*.md"]
   pull_request:
+    paths-ignore: ["site/**", "docs/**", "*.md"]
   workflow_dispatch:
 
 env:
