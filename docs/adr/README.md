@@ -11,3 +11,5 @@
 | [0007](0007-sensor-dust-from-the-stack.md) | Sensor dust is found by stacking a body's photos, in sensor coordinates, over smooth areas only | Accepted, 2026-11-22 |
 | [0008](0008-libunftp-for-tethering.md) | Tethering's FTP server is libunftp | Accepted, 2026-11-26 |
 | [0009](0009-tauri-specta-for-commands-and-events.md) | The UI's commands, events and types are generated from Rust with tauri-specta (ts-rs removed) | Accepted, 2026-11-26 |
+| [0010](0010-marks-and-selection-model.md) | Marks travel with shots; selection lives in state | Proposed, 2026-11-26 |
+| [0011](0011-keyboard-map.md) | The keyboard map follows Lightroom Classic, with listed departures | Proposed, 2026-11-26 |
