@@ -11,6 +11,7 @@
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
   let tether = $state<TetherInfo | null>(null);
+  const usb = $derived(app.tether?.usb ?? tether?.usb ?? null);
   const refreshTether = () => api.tetherInfo().then((t) => (tether = t)).catch(() => {});
   $effect(() => { refreshTether(); });
   async function save(e: SubmitEvent) {
@@ -50,13 +51,23 @@
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>
         <label class="check"><input type="checkbox" id="set-xmp" bind:checked={work.xmp.sidecars} />Write flags and edits to Lightroom sidecars (.xmp)</label>
         <label class="check"><input type="checkbox" id="set-xmp-tags" bind:checked={work.xmp.ai_tags} disabled={!work.xmp.sidecars} />Include AI tags as Lightroom keywords (under "siftshot")</label>
-        <label class="check"><input type="checkbox" id="set-tether" bind:checked={work.tether.enabled} />Receive shots from the camera as I take them (FTP transfer over Wi-Fi, LAN or USB)</label>
+        <label class="check"><input type="checkbox" id="set-tether" bind:checked={work.tether.enabled} />Receive shots from the camera as I take them (FTP transfer, or the camera on USB)</label>
         {#if work.tether.enabled}
           <div class="row tether"><span class="hint">On the camera: MENU → Network → Transfer/Remote → FTP Transfer Func. → Server Setting.
             Host Name <b class="mono">{tether?.host ?? "this computer's address"}</b>, Port <b class="mono">{work.tether.port}</b>,
             User <b class="mono">{work.tether.user}</b>{#if tether?.password}, Password <b class="mono">{tether.password}</b>{:else} (the password appears after Save){/if}.
             Secure Protocol Off, Passive Mode On, then FTP Function On and Auto FTP Transfer On. Set the transfer to RAW only if you don't keep JPEGs.
             {#if tether?.error}<br /><b>Not receiving: {tether.error}</b>{/if}</span></div>
+          <label class="check"><input type="checkbox" id="set-tether-usb" bind:checked={work.tether.usb} />Also receive from a camera plugged in over USB</label>
+          {#if work.tether.usb}
+            <div class="row tether"><span class="hint">
+              {#if usb?.cameras.length}<b>{usb.cameras.map((c) => c.name).join(", ")} connected over USB</b>{#each usb.cameras as c, i (i)}{#if c.error}<br />{c.name}: {c.error}{/if}{/each}
+              {:else if usb && !usb.available}<b>Not receiving over USB: {usb.error}</b>
+              {:else}No camera on USB yet.{#if usb?.error} ({usb.error}){/if}{/if}<br />
+              Nikon Z: Network menu → USB data connection → MTP/PTP; plug in and shoot (the first shots can take up to a minute on a Mac).
+              Sony, Canon and Fujifilm bodies may send new shots over USB only to their own tethering software (Sony PC Remote, Canon EOS Utility, Fujifilm USB tether shooting):
+              if nothing arrives, use their FTP transfer above.</span></div>
+          {/if}
         {/if}
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
         <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.comp.show()}>Updates & components…</button>

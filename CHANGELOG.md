@@ -12,6 +12,11 @@ behaviour. Dates are when the version was cut.
 - **Tethered shooting.** Receive shots from the camera's own FTP transfer (Wi-Fi, LAN or USB) and file them like a
   card import as you shoot; the open day refreshes live. `siftshot tether`, or Settings → "Receive shots from the
   camera". No camera control: the camera stays in charge.
+- **Tethered shooting over USB** (Windows, macOS): any camera plugged in is watched through the system's own
+  camera stack (Windows Portable Devices, ImageCaptureCore; no driver swaps) and each new file it reports is filed
+  through the same importer as FTP, segments included. On by default alongside FTP (Settings → "Also receive from
+  a camera plugged in over USB", `siftshot tether --no-usb`). Nikon Z bodies in MTP/PTP mode are the likely
+  first fit; Sony, Canon and Fujifilm may report shots only to their own software (docs/research/tethering.md).
 - **Lightroom Classic interop.** Flags and basic edits are written into the XMP sidecars Lightroom reads
   (`xmpDM:pick`, `crs:`), merged byte-for-byte with anything Lightroom wrote. `siftshot xmp <dir> --dry-run`.
   ([ADR 0005](docs/adr/0005-lightroom-via-xmp-sidecars.md))

@@ -150,11 +150,19 @@ pub(crate) enum Cmd {
     },
     /// Wait for a camera card in the terminal and offer to import it (what the tray does).
     Watch,
-    /// Receive shots from the camera as you take them (its FTP transfer over Wi-Fi, LAN or USB) and file them like a card import.
+    /// Receive shots from the camera as you take them and file them like a card import: its FTP
+    /// transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS).
+    ///
+    /// USB needs no setup in siftshot. On the camera, Nikon Z: Network menu → USB data connection →
+    /// MTP/PTP. Sony, Canon and Fujifilm bodies may report new shots only to their own tethering
+    /// software: use their FTP transfer if nothing arrives (docs/research/tethering.md).
     Tether {
         /// Port for the camera to connect to (saved; default 2121).
         #[arg(long)]
         port: Option<u16>,
+        /// FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good).
+        #[arg(long)]
+        no_usb: bool,
     },
     /// A day's segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later.
     Segment {
@@ -294,7 +302,7 @@ fn main() {
     let r = match cli.cmd {
         None => cli::import::watch(),
         Some(Cmd::Watch) => cli::import::watch(),
-        Some(Cmd::Tether { port }) => cli::tether::run(port),
+        Some(Cmd::Tether { port, no_usb }) => cli::tether::run(port, no_usb),
         Some(Cmd::Segment { cmd }) => cli::tether::segment(cmd),
         Some(Cmd::Components { install }) => cli::components::components(install),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),

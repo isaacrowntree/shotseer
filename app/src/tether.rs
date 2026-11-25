@@ -1,4 +1,5 @@
-//! Receiving shots from the camera while shooting (the camera's FTP transfer; `siftshot::tether`).
+//! Receiving shots from the camera while shooting (the camera's FTP transfer, and cameras on USB;
+//! `siftshot::tether`).
 
 use crate::prelude::*;
 use siftshot::segments::Segment;
@@ -11,6 +12,9 @@ pub(crate) struct Tether {
     started: std::sync::atomic::AtomicBool,
     error: Mutex<Option<String>>,
     importer: Mutex<Option<Arc<tether::Importer>>>,
+    /// Cameras on USB (`tether::usb`): started the first time it's on, gated like the FTP switch.
+    usb_on: Arc<std::sync::atomic::AtomicBool>,
+    usb: Mutex<Option<Arc<tether::usb::UsbReceiver>>>,
 }
 
 /// Follow the saved setting: start the receiver the first time it's switched on.
@@ -19,7 +23,12 @@ pub(crate) fn apply_tether(app: &AppHandle) {
     let mut s = Settings::load();
     let t = &state.tether;
     t.on.store(s.tether.enabled, Ordering::Relaxed);
-    if !s.tether.enabled || t.started.swap(true, Ordering::SeqCst) {
+    t.usb_on.store(s.tether.enabled && s.tether.usb, Ordering::Relaxed);
+    if !s.tether.enabled {
+        return;
+    }
+    if t.started.swap(true, Ordering::SeqCst) {
+        start_usb(app, &s);
         return;
     }
     if tether::ensure_password(&mut s.tether) {
@@ -36,6 +45,7 @@ pub(crate) fn apply_tether(app: &AppHandle) {
         let _ = app2.emit("tether-batch", b);
     }));
     *t.importer.lock().unwrap_or_else(|p| p.into_inner()) = Some(importer.clone());
+    start_usb(app, &s);
     std::thread::spawn(move || {
         let r = tether::serve_listener_on(&s.tether, &staging, on, move |p| {
             let _ = app3.emit("tether-received", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
@@ -45,6 +55,34 @@ pub(crate) fn apply_tether(app: &AppHandle) {
             let state = app4.state::<AppState>();
             *state.tether.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(format!("{e:#}"));
             state.tether.started.store(false, Ordering::SeqCst);
+        }
+    });
+}
+
+/// Receive from cameras on USB too, once the receiver is running (the importer exists).
+fn start_usb(app: &AppHandle, s: &Settings) {
+    let t = &app.state::<AppState>().tether;
+    let mut usb = t.usb.lock().unwrap_or_else(|p| p.into_inner());
+    let importer = t.importer.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let (true, None, Some(importer), Some(staging)) = (s.tether.usb, usb.as_ref(), importer, tether::staging_dir(s)) else { return };
+    let app2 = app.clone();
+    let rx = Arc::new(tether::usb::UsbReceiver::start(staging, t.usb_on.clone(), move |p| {
+        let _ = app2.emit("tether-received", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        importer.uploaded(p);
+    }));
+    *usb = Some(rx.clone());
+    // Cameras plugged in or out: the Settings status line and the tether bar follow.
+    let app3 = app.clone();
+    std::thread::spawn(move || {
+        let mut last = String::new();
+        loop {
+            let st = rx.status();
+            let now = format!("{:?}{:?}", st.error, st.cameras.iter().map(|c| (&c.name, c.received, &c.error)).collect::<Vec<_>>());
+            if now != last {
+                let _ = app3.emit("tether-usb", st);
+                last = now;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
         }
     });
 }
@@ -62,6 +100,9 @@ pub(crate) fn tether_info(state: State<AppState>) -> TetherInfo {
         error: t.error.lock().unwrap_or_else(|p| p.into_inner()).clone(),
         segment: s.tether.segment,
         segment_day: s.tether.segment_day,
+        usb: (s.tether.enabled && s.tether.usb)
+            .then(|| t.usb.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|u| u.status()))
+            .flatten(),
     }
 }
 

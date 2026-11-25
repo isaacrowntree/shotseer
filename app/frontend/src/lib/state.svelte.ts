@@ -73,6 +73,7 @@ export class AppState {
     listen<string>("menu", (id) => this.onMenu(id));
     listen<string>("toast", (msg) => this.showToast(msg));
     listen<Batch>("tether-batch", (b) => { this.onTetherBatch(b); this.refreshTether(); });
+    listen("tether-usb", () => this.refreshTether());
     listen<SyncProgress>("sync-progress", (p) => { this.sync.progress = p; });
     listen<SyncDone>("sync-done", (d) => this.sync.onDone(d));
     listen<string>("sync-error", (e) => this.showToast(e, true));

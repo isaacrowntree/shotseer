@@ -9,10 +9,12 @@
   const t = $derived(app.tether!);
   const day = $derived(t.segment_day?.split("/").pop() ?? "Today's folder");
   const mod = platform === "mac" ? "⌘" : "Ctrl";
+  // Where shots come from: the cameras on USB, else the camera's FTP transfer.
+  const source = $derived(t.usb?.cameras.length ? `${t.usb.cameras.map((c) => c.name).join(", ")} on USB` : "FTP");
 </script>
 
 <div class="tether-bar chrome" role="region" aria-label="Tethered shoot">
-  <span class="live"><i></i>Receiving</span>
+  <span class="live" title="Where shots come from"><i></i>Receiving <span class="src">· {source}</span></span>
   <span class="where" title="Where new shots go">
     {#if t.segment}{day} <span class="sep">›</span> <b>{segmentFolder(t.segment)}</b>{:else}{day}{/if}
   </span>
@@ -31,6 +33,7 @@
   .live { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; white-space: nowrap; }
   .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
+  .src { color: var(--muted); font-weight: 400; }
   .where { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .where b { color: var(--fg); font-weight: 600; }
   .sep { color: var(--faint); }

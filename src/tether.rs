@@ -13,6 +13,8 @@
 //! staged. Plain FTP: the password crosses the local network in clear, as with any camera FTP
 //! without TLS; it only grants uploading into staging (no reads, deletes or paths outside it).
 
+pub mod usb;
+
 use crate::config::{Settings, TetherSettings};
 use crate::plan::{self, Mode, PlanOptions, Progress, Skip};
 use anyhow::{Result, anyhow};
@@ -71,6 +73,8 @@ pub struct TetherInfo {
     /// The segment new shots go into, and its day folder (library-relative).
     pub segment: Option<crate::segments::Segment>,
     pub segment_day: Option<String>,
+    /// Cameras on USB (`None`: receiving over USB is off).
+    pub usb: Option<usb::UsbStatus>,
 }
 
 /// What the importer did with one batch of uploads.

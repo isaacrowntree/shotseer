@@ -56,13 +56,16 @@ pub struct Settings {
     pub tether: TetherSettings,
 }
 
-/// Receiving shots from the camera's FTP transfer (Sony: Network → Transfer/Remote → FTP Transfer Func.).
+/// Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
+/// FTP Transfer Func.) and, on Windows and macOS, any camera plugged in over USB (`tether::usb`).
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export)]
 pub struct TetherSettings {
-    /// Run the FTP receiver whenever siftshot is running.
+    /// Run the receiver whenever siftshot is running.
     pub enabled: bool,
+    /// Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore).
+    pub usb: bool,
     /// The port the camera connects to (the camera's FTP server settings: Port).
     pub port: u16,
     /// The user name and password to enter on the camera. The password is made up on first use.
@@ -77,7 +80,7 @@ pub struct TetherSettings {
 
 impl Default for TetherSettings {
     fn default() -> Self {
-        Self { enabled: false, port: 2121, user: "camera".into(), password: String::new(), segment: None, segment_day: None }
+        Self { enabled: false, usb: true, port: 2121, user: "camera".into(), password: String::new(), segment: None, segment_day: None }
     }
 }
 

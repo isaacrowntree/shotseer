@@ -4057,6 +4057,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-image-capture-core"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b153f2757b48c47daa739a4c8f27ec2912ddbfe5cb6fd28738ec5d6e1a0e83a"
+dependencies = [
+ "block2",
+ "libc",
+ "objc2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-io-surface"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5474,9 +5488,11 @@ version = "0.1.5"
 dependencies = [
  "anyhow",
  "blake3",
+ "block2",
  "chrono",
  "clap",
  "dirs 7.0.0",
+ "dispatch2",
  "fast_image_resize",
  "fs4",
  "image",
@@ -5487,6 +5503,10 @@ dependencies = [
  "little_exif",
  "mdns-sd",
  "mlx-rs",
+ "objc2",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-image-capture-core",
  "ort",
  "quick-xml 0.42.0",
  "rayon",
@@ -5501,6 +5521,8 @@ dependencies = [
  "ureq",
  "uuid",
  "walkdir",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
  "windows-sys 0.61.2",
  "zip 9.8.1",
 ]
