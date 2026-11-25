@@ -1,6 +1,6 @@
 use super::*;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::sync::{Arc, Mutex};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
 
 #[test]
 fn names_stay_in_staging() {
@@ -13,13 +13,7 @@ fn names_stay_in_staging() {
 }
 
 #[test]
-fn virtual_dirs_and_port() {
-    assert_eq!(join_virtual("/", "DCIM/100"), "/DCIM/100");
-    assert_eq!(join_virtual("/DCIM/100", ".."), "/DCIM");
-    assert_eq!(join_virtual("/DCIM", "/x/../y"), "/y");
-    assert_eq!(join_virtual("/", "../../.."), "/");
-    assert_eq!(parse_port("192,168,1,5,4,1"), Some("192.168.1.5:1025".parse().unwrap()));
-    assert_eq!(parse_port("300,1,1,1,1,1"), None);
+fn password_compare() {
     assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab"));
 }
 
@@ -30,7 +24,15 @@ struct Client {
 
 impl Client {
     fn connect(port: u16) -> Client {
-        let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        // The server starts on its own thread: give it a moment to listen.
+        let s = (0..100)
+            .find_map(|_| {
+                TcpStream::connect(("127.0.0.1", port)).ok().or_else(|| {
+                    std::thread::sleep(Duration::from_millis(50));
+                    None
+                })
+            })
+            .expect("the server never started listening");
         let mut c = Client { r: BufReader::new(s.try_clone().unwrap()), w: s };
         assert!(c.line().starts_with("220"));
         c
@@ -50,6 +52,18 @@ impl Client {
         let port: u16 = r.split("|||").nth(1).unwrap().trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap();
         TcpStream::connect(("127.0.0.1", port)).unwrap()
     }
+    /// STOR, tolerating a refusal before or after the data connection.
+    fn cmd_stor_reply(&mut self, name: &str, bytes: &[u8]) -> String {
+        let mut d = self.pasv();
+        self.w.write_all(format!("STOR {name}\r\n").as_bytes()).unwrap();
+        let first = self.line();
+        if !first.starts_with("150") && !first.starts_with("125") {
+            return first;
+        }
+        let _ = d.write_all(bytes);
+        drop(d);
+        self.line()
+    }
     fn stor(&mut self, name: &str, bytes: &[u8]) -> String {
         let mut d = self.pasv();
         self.w.write_all(format!("STOR {name}\r\n").as_bytes()).unwrap();
@@ -60,15 +74,34 @@ impl Client {
     }
 }
 
-fn server(staging: &Path) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
+/// libunftp reports a finished upload just after it replies 226: wait for the file to arrive.
+fn arrived(p: &Path) -> Vec<u8> {
+    for _ in 0..100 {
+        if let Ok(b) = std::fs::read(p) {
+            return b;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("{} never arrived", p.display())
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+fn server_with(staging: &Path, on: Arc<AtomicBool>) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
+    let port = free_port();
     let got = Arc::new(Mutex::new(vec![]));
     let g2 = got.clone();
     let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into(), ..Default::default() };
     let staging = staging.to_path_buf();
-    std::thread::spawn(move || serve_listener(l, &t, &staging, move |p| g2.lock().unwrap().push(p)));
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    std::thread::spawn(move || serve_on(addr, &t, &staging, on, move |p| g2.lock().unwrap().push(p)));
     (port, got)
+}
+
+fn server(staging: &Path) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
+    server_with(staging, Arc::new(AtomicBool::new(true)))
 }
 
 #[test]
@@ -86,22 +119,25 @@ fn camera_uploads_land_whole_in_staging() {
     assert!(c.cmd("PWD").contains("/DCIM/100MSDCF"));
     let body: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
     assert!(c.stor("DSC00611.ARW", &body).starts_with("226"));
-    assert_eq!(std::fs::read(staging.join("DSC00611.ARW")).unwrap(), body);
+    assert_eq!(arrived(&staging.join("DSC00611.ARW")), body);
     assert_eq!(got.lock().unwrap().as_slice(), &[staging.join("DSC00611.ARW")]);
-    assert_eq!(c.cmd("SIZE DSC00611.ARW").trim(), "213 3000000");
     // A different file under a name still waiting in staging doesn't overwrite it.
     assert!(c.stor("DSC00611.ARW", b"other").starts_with("226"));
-    assert_eq!(std::fs::read(staging.join("DSC00611_1.ARW")).unwrap(), b"other");
-    // Path tricks stay inside staging.
-    assert!(c.stor("../../escape.jpg", b"x").starts_with("226"));
-    assert!(staging.join("escape.jpg").is_file() && !dir.path().join("escape.jpg").exists());
-    // No leftovers from the .part names.
-    assert!(std::fs::read_dir(&staging).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".part")));
+    assert_eq!(arrived(&staging.join("DSC00611_1.ARW")), b"other");
+    // Path tricks never write outside staging (refused, or kept inside).
+    let reply = c.cmd_stor_reply("../../escape.jpg", b"x");
+    assert!(reply.starts_with("226") || reply.starts_with('5') || reply.starts_with('4'), "{reply}");
+    assert!(!dir.path().join("escape.jpg").exists() && !staging.parent().unwrap().join("escape.jpg").exists());
+    // Nothing half-received is left where the importer looks.
+    assert!(std::fs::read_dir(&staging).unwrap().flatten().filter(|e| e.path().is_file()).all(|e| {
+        let n = e.file_name().to_string_lossy().into_owned();
+        n.starts_with("DSC00611") || n == "escape.jpg"
+    }));
     assert!(c.cmd("QUIT").starts_with("221"));
 }
 
 #[test]
-fn wrong_password_is_refused_then_dropped() {
+fn wrong_passwords_lock_the_login_for_a_while() {
     let dir = tempfile::tempdir().unwrap();
     let (port, _) = server(&dir.path().join("s"));
     let mut c = Client::connect(port);
@@ -109,9 +145,10 @@ fn wrong_password_is_refused_then_dropped() {
         c.cmd("USER camera");
         assert!(c.cmd("PASS nope").starts_with("530"));
     }
-    let mut rest = String::new();
-    c.r.read_to_string(&mut rest).unwrap();
-    assert!(rest.is_empty(), "connection closed after {MAX_LOGIN_TRIES} tries");
+    // Locked out: even the right password is refused now (from this address, for this user).
+    let mut c = Client::connect(port);
+    c.cmd("USER camera");
+    assert!(!c.cmd("PASS secret123").starts_with("230"), "locked after {MAX_LOGIN_TRIES} wrong passwords");
 }
 
 #[test]
@@ -141,16 +178,13 @@ fn staged_shots_are_filed_like_a_card_import() {
 #[test]
 fn switched_off_turns_cameras_away() {
     let dir = tempfile::tempdir().unwrap();
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = l.local_addr().unwrap().port();
     let on = Arc::new(AtomicBool::new(false));
-    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "pw".into(), ..Default::default() };
-    let (staging, o2) = (dir.path().to_path_buf(), on.clone());
-    std::thread::spawn(move || serve_gated(l, &t, &staging, |_| {}, o2));
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let mut first = String::new();
-    BufReader::new(&mut s).read_line(&mut first).unwrap();
-    assert!(first.starts_with("421"));
+    let (port, _) = server_with(dir.path(), on.clone());
+    let mut c = Client::connect(port);
+    c.cmd("USER camera");
+    assert!(c.cmd("PASS secret123").starts_with("530"), "no login while switched off");
     on.store(true, Ordering::Relaxed);
-    Client::connect(port);
+    let mut c = Client::connect(port);
+    c.cmd("USER camera");
+    assert!(c.cmd("PASS secret123").starts_with("230"));
 }

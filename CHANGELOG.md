@@ -5,6 +5,8 @@ behaviour. Dates are when the version was cut.
 
 ## Unreleased
 
+- Tethering's FTP server is now [libunftp](https://github.com/bolcom/libunftp) instead of siftshot's own: passive only,
+  a lockout after repeated wrong passwords, and nothing can be downloaded back.
 - **Segments.** A day can hold numbered sub-folders (`01 Ceremony`, `02`, `03 Reception - Town Hall`). While tethered,
   Space (or Ctrl/⌘+Shift+T, as in Lightroom) starts the next one without a dialog; name it and add a place in the
   tether bar, or later from the day view. Renaming keeps flags, edits, the AI index and Lightroom in step.

@@ -1,34 +1,32 @@
 //! Tethered shooting without controlling the camera: the camera's own FTP transfer sends each
-//! shot as it's taken (Sony: MENU → Network → Transfer/Remote → FTP Transfer Func.; over Wi-Fi,
-//! wired LAN or USB), siftshot receives it and files it like a card import.
+//! shot as it's taken (Sony: MENU → Network → Transfer/Remote → FTP Transfer Func.; Nikon, Canon
+//! and others likewise; over Wi-Fi, wired LAN or USB), siftshot receives it and files it like a card
+//! import.
 //!
-//! A small FTP server (threads, no async runtime, like `sync`) writes uploads into a staging folder
-//! on the photo library's drive (`<library>/.siftshot/tether`). Each upload lands under a hidden
-//! `.part` name and is renamed when complete, so the importer never sees half a file. When uploads
-//! pause for a moment, the [`Importer`] runs the normal import plan in move mode: dated folders,
-//! checksums, the ledger (so importing the card afterwards skips these shots), RAW+JPEG rules.
+//! The FTP server is [libunftp](https://github.com/bolcom/libunftp) (Apache-2.0), see [`serve_on`]:
+//! uploads arrive in `<library>/.siftshot/tether/.incoming` and move into the staging folder only
+//! once complete, so the importer never sees half a file. When uploads pause for a moment, the
+//! [`Importer`] runs the normal import plan in move mode: dated folders (and segments), checksums,
+//! the ledger (so importing the card afterwards skips these shots), RAW+JPEG rules.
 //!
-//! Only what a camera needs is implemented: login, passive (and active) data connections, STOR,
-//! directory commands answered virtually (everything lands flat in staging), SIZE/LIST of what's
-//! staged. Plain FTP: the password crosses the local network in clear, as with any camera FTP
-//! without TLS; it only grants uploading into staging (no reads, deletes or paths outside it).
+//! Plain FTP, passive mode: the password crosses the local network in clear, as with any camera FTP
+//! without TLS. The one login only reaches `.incoming`; nothing already received can be read back.
 
 use crate::config::{Settings, TetherSettings};
 use crate::plan::{self, Mode, PlanOptions, Progress, Skip};
 use anyhow::{Result, anyhow};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::collections::HashMap;
+use std::io::Write;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-/// Wrong passwords allowed per connection before it's dropped.
-const MAX_LOGIN_TRIES: u32 = 3;
+/// Wrong passwords allowed (per user and address) before that login is locked for a while.
+pub const MAX_LOGIN_TRIES: u32 = 3;
 /// A camera that stops talking for this long is disconnected (it reconnects for the next shot).
 const IDLE: Duration = Duration::from_secs(300);
-/// How long to wait for the camera to open a data connection.
-const DATA_WAIT: Duration = Duration::from_secs(30);
 /// Import once uploads have paused this long (a RAW and its JPEG arrive back to back).
 const SETTLE: Duration = Duration::from_secs(2);
 
@@ -337,301 +335,243 @@ fn set_aside(staging: &Path, p: &Path) {
 
 /// Serve forever on `t.port`. `on_upload` gets each finished file in `staging`.
 pub fn serve(t: &TetherSettings, staging: &Path, on_upload: impl Fn(PathBuf) + Send + Sync + 'static) -> Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", t.port)).map_err(|e| anyhow!("can't listen on port {}: {e}", t.port))?;
-    serve_listener(listener, t, staging, on_upload)
+    serve_listener_on(t, staging, Arc::new(AtomicBool::new(true)), on_upload)
 }
 
-/// [`serve`], turning cameras away while `on` is false (the app's switch).
+/// [`serve`] on `t.port`, turning cameras away while `on` is false (the app's switch: the port stays
+/// bound so switching back on needs no restart).
 pub fn serve_listener_on(
     t: &TetherSettings,
     staging: &Path,
-    on: std::sync::Arc<AtomicBool>,
+    on: Arc<AtomicBool>,
     on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
 ) -> Result<()> {
-    let listener = TcpListener::bind(("0.0.0.0", t.port)).map_err(|e| anyhow!("can't listen on port {}: {e}", t.port))?;
-    serve_gated(listener, t, staging, on_upload, on)
+    serve_on(SocketAddr::from(([0, 0, 0, 0], t.port)), t, staging, on, on_upload)
 }
 
-/// [`serve`] on a listener that's already bound (tests use port 0).
-pub fn serve_listener(
-    listener: TcpListener,
+/// The FTP server itself is [libunftp](https://github.com/bolcom/libunftp) (Apache-2.0) with its
+/// filesystem back-end rooted at `<staging>/.incoming`. A file there is only ever moved into
+/// staging once libunftp reports its STOR complete, so the importer never sees half a file, and
+/// whatever a dropped connection left in `.incoming` is cleared at the next start.
+pub fn serve_on(
+    addr: SocketAddr,
     t: &TetherSettings,
     staging: &Path,
+    on: Arc<AtomicBool>,
     on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
-) -> Result<()> {
-    serve_gated(listener, t, staging, on_upload, std::sync::Arc::new(AtomicBool::new(true)))
-}
-
-/// [`serve_listener`] that turns cameras away while `on` is false (the app's switch: the port stays
-/// bound so switching back on needs no restart).
-pub fn serve_gated(
-    listener: TcpListener,
-    t: &TetherSettings,
-    staging: &Path,
-    on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
-    on: std::sync::Arc<AtomicBool>,
 ) -> Result<()> {
     if t.password.is_empty() {
         return Err(anyhow!("no FTP password set"));
     }
-    std::fs::create_dir_all(staging)?;
-    let on_upload = std::sync::Arc::new(on_upload);
-    for conn in listener.incoming() {
-        let Ok(mut stream) = conn else {
-            std::thread::sleep(Duration::from_millis(50));
-            continue;
-        };
-        if !on.load(Ordering::Relaxed) {
-            let _ = stream.write_all(b"421 Receiving from the camera is switched off in siftshot\r\n");
-            continue;
-        }
-        let (t, staging, on_upload) = (t.clone(), staging.to_path_buf(), on_upload.clone());
-        std::thread::spawn(move || {
-            let _ = Session::new(stream, t, staging).and_then(|mut s| s.run(&*on_upload));
-        });
-    }
-    Ok(())
+    let incoming = staging.join(INCOMING);
+    let _ = std::fs::remove_dir_all(&incoming); // partial uploads from last time
+    std::fs::create_dir_all(&incoming)?;
+    let root = incoming.clone();
+    let auth = Arc::new(Auth { user: t.user.clone(), password: t.password.clone(), on });
+    let listener = Arrivals { incoming, staging: staging.to_path_buf(), on_upload: Arc::new(on_upload), moved: Mutex::new(HashMap::new()) };
+    let server = libunftp::ServerBuilder::with_authenticator(
+        Box::new(move || CameraFs(unftp_sbe_fs::Filesystem::new(root.clone()).expect("the incoming folder exists"))),
+        auth,
+    )
+    .greeting("siftshot ready")
+    .idle_session_timeout(IDLE.as_secs())
+    // Passive only: libunftp's active mode would connect wherever a client's PORT says.
+    .active_passive_mode(libunftp::options::ActivePassiveMode::PassiveOnly)
+    .failed_logins_policy(libunftp::options::FailedLoginsPolicy::new(
+        MAX_LOGIN_TRIES,
+        LOCKOUT,
+        libunftp::options::FailedLoginsBlock::UserAndIP,
+    ))
+    .notify_data(listener)
+    .build()
+    .map_err(|e| anyhow!("FTP server: {e}"))?;
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    rt.block_on(server.listen(addr.to_string())).map_err(|e| anyhow!("can't listen on port {}: {e}", addr.port()))
 }
 
-struct Session {
-    ctl: BufReader<TcpStream>,
-    out: TcpStream,
-    t: TetherSettings,
+/// The camera's view of `.incoming`: libunftp's filesystem back-end, except that changing into a
+/// folder creates it (cameras CWD into their upload folder without always making it first, and a
+/// camera that can't is a camera that stops sending), and nothing can be downloaded back.
+#[derive(Debug)]
+struct CameraFs(unftp_sbe_fs::Filesystem);
+
+#[async_trait::async_trait]
+impl unftp_core::storage::StorageBackend<unftp_core::auth::DefaultUser> for CameraFs {
+    type Metadata = unftp_sbe_fs::Meta;
+    fn supported_features(&self) -> u32 {
+        unftp_core::storage::StorageBackend::<unftp_core::auth::DefaultUser>::supported_features(&self.0)
+    }
+    async fn metadata<P: AsRef<Path> + Send + std::fmt::Debug>(
+        &self,
+        u: &unftp_core::auth::DefaultUser,
+        path: P,
+    ) -> unftp_core::storage::Result<Self::Metadata> {
+        self.0.metadata(u, path).await
+    }
+    async fn list<P: AsRef<Path> + Send + std::fmt::Debug>(
+        &self,
+        u: &unftp_core::auth::DefaultUser,
+        path: P,
+    ) -> unftp_core::storage::Result<Vec<unftp_core::storage::Fileinfo<PathBuf, Self::Metadata>>> {
+        self.0.list(u, path).await
+    }
+    async fn get<P: AsRef<Path> + Send + std::fmt::Debug>(
+        &self,
+        _u: &unftp_core::auth::DefaultUser,
+        _path: P,
+        _start: u64,
+    ) -> unftp_core::storage::Result<Box<dyn tokio::io::AsyncRead + Send + Sync + Unpin>> {
+        Err(unftp_core::storage::ErrorKind::PermissionDenied.into())
+    }
+    async fn put<P: AsRef<Path> + Send + std::fmt::Debug, R: tokio::io::AsyncRead + Send + Sync + Unpin + 'static>(
+        &self,
+        u: &unftp_core::auth::DefaultUser,
+        input: R,
+        path: P,
+        start: u64,
+    ) -> unftp_core::storage::Result<u64> {
+        // Flat, by file name: shots are filed by date, so the camera's folders don't matter, and
+        // libunftp reports a finished upload by the name the camera sent (not its full path).
+        self.0.put(u, input, flat(path.as_ref())?, start).await
+    }
+    async fn del<P: AsRef<Path> + Send + std::fmt::Debug>(
+        &self,
+        u: &unftp_core::auth::DefaultUser,
+        path: P,
+    ) -> unftp_core::storage::Result<()> {
+        self.0.del(u, path).await
+    }
+    async fn mkd<P: AsRef<Path> + Send + std::fmt::Debug>(
+        &self,
+        u: &unftp_core::auth::DefaultUser,
+        path: P,
+    ) -> unftp_core::storage::Result<()> {
+        // Already there is fine: cameras make their folder every time they connect.
+        match self.0.mkd(u, path.as_ref()).await {
+            Err(_) if self.0.metadata(u, path.as_ref()).await.is_ok_and(|m| unftp_core::storage::Metadata::is_dir(&m)) => Ok(()),
+            r => r,
+        }
+    }
+    async fn rename<P: AsRef<Path> + Send + std::fmt::Debug>(
+        &self,
+        u: &unftp_core::auth::DefaultUser,
+        from: P,
+        to: P,
+    ) -> unftp_core::storage::Result<()> {
+        let (from, to) = (flat(from.as_ref())?, flat(to.as_ref())?);
+        // Already moved into staging (it was complete): the Renamed event renames it there.
+        if self.0.metadata(u, &from).await.is_err() {
+            return Ok(());
+        }
+        self.0.rename(u, from, to).await
+    }
+    async fn rmd<P: AsRef<Path> + Send + std::fmt::Debug>(
+        &self,
+        u: &unftp_core::auth::DefaultUser,
+        path: P,
+    ) -> unftp_core::storage::Result<()> {
+        self.0.rmd(u, path).await
+    }
+    async fn cwd<P: AsRef<Path> + Send + std::fmt::Debug>(
+        &self,
+        u: &unftp_core::auth::DefaultUser,
+        path: P,
+    ) -> unftp_core::storage::Result<()> {
+        let mut acc = PathBuf::new();
+        for c in path.as_ref().components() {
+            acc.push(c);
+            if matches!(c, std::path::Component::Normal(_)) {
+                let _ = self.mkd(u, acc.clone()).await;
+            }
+        }
+        self.0.cwd(u, path).await
+    }
+}
+
+/// An uploaded file's place in `.incoming`: its name alone, at the top (refused if it has none).
+fn flat(path: &Path) -> unftp_core::storage::Result<PathBuf> {
+    file_name(&path.to_string_lossy())
+        .map(|n| PathBuf::from("/").join(n))
+        .ok_or_else(|| unftp_core::storage::ErrorKind::FileNameNotAllowedError.into())
+}
+
+/// Where uploads are written while they arrive (inside staging; hidden, never scanned).
+const INCOMING: &str = ".incoming";
+/// How long a user and address stay locked out after too many wrong passwords.
+const LOCKOUT: Duration = Duration::from_secs(300);
+
+/// The camera's login: the one user name and password from Settings, and only while switched on.
+#[derive(Debug)]
+struct Auth {
+    user: String,
+    password: String,
+    on: Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl unftp_core::auth::Authenticator for Auth {
+    async fn authenticate(
+        &self,
+        username: &str,
+        creds: &unftp_core::auth::Credentials,
+    ) -> std::result::Result<unftp_core::auth::Principal, unftp_core::auth::AuthenticationError> {
+        use unftp_core::auth::AuthenticationError as E;
+        if !self.on.load(Ordering::Relaxed) {
+            return Err(E::IpDisallowed);
+        }
+        if !same(username, &self.user) {
+            return Err(E::BadUser);
+        }
+        match &creds.password {
+            Some(p) if same(p, &self.password) => Ok(unftp_core::auth::Principal { username: username.to_string() }),
+            _ => Err(E::BadPassword),
+        }
+    }
+}
+
+/// Moves each completed upload from `.incoming` into staging and hands it to the importer.
+struct Arrivals {
+    incoming: PathBuf,
     staging: PathBuf,
-    user: Option<String>,
-    authed: bool,
-    tries: u32,
-    cwd: String,
-    passive: Option<TcpListener>,
-    active: Option<SocketAddr>,
-    rename_from: Option<PathBuf>,
+    on_upload: Arc<dyn Fn(PathBuf) + Send + Sync>,
+    /// Uploaded path → where it went in staging (a client that uploads under a temporary name and
+    /// renames afterwards renames the staged file).
+    moved: Mutex<HashMap<String, PathBuf>>,
 }
 
-impl Session {
-    fn new(stream: TcpStream, t: TetherSettings, staging: PathBuf) -> Result<Session> {
-        stream.set_read_timeout(Some(IDLE))?;
-        let out = stream.try_clone()?;
-        Ok(Session {
-            ctl: BufReader::new(stream),
-            out,
-            t,
-            staging,
-            user: None,
-            authed: false,
-            tries: 0,
-            cwd: "/".into(),
-            passive: None,
-            active: None,
-            rename_from: None,
-        })
+impl std::fmt::Debug for Arrivals {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Arrivals").field("staging", &self.staging).finish()
     }
+}
 
-    fn reply(&mut self, code: u16, text: &str) -> Result<()> {
-        self.out.write_all(format!("{code} {text}\r\n").as_bytes())?;
-        Ok(())
-    }
-
-    fn run(&mut self, on_upload: &dyn Fn(PathBuf)) -> Result<()> {
-        self.reply(220, "siftshot ready")?;
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if self.ctl.read_line(&mut line)? == 0 {
-                return Ok(());
+#[async_trait::async_trait]
+impl libunftp::notification::DataListener for Arrivals {
+    async fn receive_data_event(&self, e: libunftp::notification::DataEvent, _m: libunftp::notification::EventMeta) {
+        use libunftp::notification::DataEvent;
+        match e {
+            DataEvent::Put { path, .. } => {
+                let Some(name) = file_name(&path) else { return };
+                let from = self.incoming.join(&name);
+                let to = free_name(&self.staging, &name);
+                if std::fs::rename(&from, &to).is_ok() {
+                    self.moved.lock().unwrap_or_else(|p| p.into_inner()).insert(name, to.clone());
+                    (self.on_upload)(to);
+                }
             }
-            let l = line.trim_end_matches(['\r', '\n']);
-            let (cmd, arg) = l.split_once(' ').unwrap_or((l, ""));
-            let cmd = cmd.to_ascii_uppercase();
-            if !self.authed && !matches!(cmd.as_str(), "USER" | "PASS" | "QUIT" | "FEAT" | "SYST" | "NOOP" | "AUTH" | "OPTS") {
-                self.reply(530, "Please log in")?;
-                continue;
+            DataEvent::Renamed { from, to } => {
+                let staged = file_name(&from).and_then(|f| self.moved.lock().unwrap_or_else(|p| p.into_inner()).remove(&f));
+                if let (Some(staged), Some(name)) = (staged, file_name(&to))
+                    && staged.exists()
+                {
+                    let dest = free_name(&self.staging, &name);
+                    if std::fs::rename(&staged, &dest).is_ok() {
+                        (self.on_upload)(dest);
+                    }
+                }
             }
-            match cmd.as_str() {
-                "USER" => {
-                    self.user = Some(arg.to_string());
-                    self.authed = false;
-                    self.reply(331, "Password please")?;
-                }
-                "PASS" => {
-                    let ok = self.user.as_deref() == Some(self.t.user.as_str()) && same(arg, &self.t.password);
-                    if ok {
-                        self.authed = true;
-                        self.reply(230, "Logged in")?;
-                    } else {
-                        self.tries += 1;
-                        std::thread::sleep(Duration::from_secs(1));
-                        self.reply(530, "Wrong user name or password")?;
-                        if self.tries >= MAX_LOGIN_TRIES {
-                            return Ok(());
-                        }
-                    }
-                }
-                "AUTH" => self.reply(502, "TLS not supported: turn Secure Protocol off on the camera")?,
-                "SYST" => self.reply(215, "UNIX Type: L8")?,
-                "FEAT" => {
-                    self.out.write_all(b"211-Features:\r\n UTF8\r\n EPSV\r\n PASV\r\n SIZE\r\n211 End\r\n")?;
-                }
-                "OPTS" | "TYPE" | "MODE" | "STRU" | "ALLO" | "NOOP" | "CLNT" => self.reply(200, "OK")?,
-                "PWD" | "XPWD" => {
-                    let c = format!("\"{}\" is the current directory", self.cwd);
-                    self.reply(257, &c)?
-                }
-                "CWD" | "XCWD" => {
-                    self.cwd = join_virtual(&self.cwd, arg);
-                    self.reply(250, "OK")?
-                }
-                "CDUP" | "XCUP" => {
-                    self.cwd = join_virtual(&self.cwd, "..");
-                    self.reply(250, "OK")?
-                }
-                "MKD" | "XMKD" => {
-                    let d = format!("\"{}\" created", join_virtual(&self.cwd, arg));
-                    self.reply(257, &d)?
-                }
-                "PASV" | "EPSV" => {
-                    let ip = self.out.local_addr()?.ip();
-                    let l = TcpListener::bind((ip, 0))?;
-                    let port = l.local_addr()?.port();
-                    self.passive = Some(l);
-                    self.active = None;
-                    if cmd == "EPSV" {
-                        self.reply(229, &format!("Entering Extended Passive Mode (|||{port}|)"))?;
-                    } else if let IpAddr::V4(v4) = ip {
-                        let o = v4.octets();
-                        let msg = format!("Entering Passive Mode ({},{},{},{},{},{})", o[0], o[1], o[2], o[3], port >> 8, port & 255);
-                        self.reply(227, &msg)?;
-                    } else {
-                        self.reply(522, "Use EPSV")?;
-                    }
-                }
-                "PORT" => match parse_port(arg) {
-                    // Only back to the camera itself: never connect elsewhere for someone else.
-                    Some(a) if a.ip() == self.out.peer_addr()?.ip() => {
-                        self.active = Some(a);
-                        self.passive = None;
-                        self.reply(200, "OK")?;
-                    }
-                    _ => self.reply(501, "Bad PORT")?,
-                },
-                "STOR" | "APPE" => {
-                    let Some(name) = file_name(arg) else {
-                        self.reply(553, "Bad file name")?;
-                        continue;
-                    };
-                    match self.receive(&name, cmd == "APPE") {
-                        Ok(path) => {
-                            self.reply(226, "Transfer complete")?;
-                            on_upload(path);
-                        }
-                        Err(e) => self.reply(451, &format!("Transfer failed: {e}"))?,
-                    }
-                }
-                "SIZE" => match file_name(arg).map(|n| self.staging.join(n)).and_then(|p| std::fs::metadata(p).ok()) {
-                    Some(m) if m.is_file() => self.reply(213, &m.len().to_string())?,
-                    _ => self.reply(550, "No such file")?,
-                },
-                "LIST" | "NLST" | "MLSD" => {
-                    let names: Vec<String> = std::fs::read_dir(&self.staging)
-                        .map(|r| {
-                            r.flatten()
-                                .filter(|e| e.path().is_file())
-                                .map(|e| e.file_name().to_string_lossy().into_owned())
-                                .filter(|n| !n.starts_with('.'))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    self.reply(150, "Listing")?;
-                    match self.data() {
-                        Ok(mut d) => {
-                            for n in names {
-                                d.write_all(format!("{n}\r\n").as_bytes())?;
-                            }
-                            drop(d);
-                            self.reply(226, "Done")?;
-                        }
-                        Err(e) => self.reply(425, &format!("No data connection: {e}"))?,
-                    }
-                }
-                "RNFR" => match file_name(arg).map(|n| self.staging.join(n)) {
-                    Some(p) if p.is_file() => {
-                        self.rename_from = Some(p);
-                        self.reply(350, "Ready")?;
-                    }
-                    _ => self.reply(550, "No such file")?,
-                },
-                "RNTO" => match (self.rename_from.take(), file_name(arg)) {
-                    (Some(from), Some(n)) => {
-                        let to = self.staging.join(n);
-                        if to.exists() || std::fs::rename(&from, &to).is_err() {
-                            self.reply(553, "Can't rename")?;
-                        } else {
-                            self.reply(250, "Renamed")?;
-                            on_upload(to);
-                        }
-                    }
-                    _ => self.reply(503, "RNFR first")?,
-                },
-                "QUIT" => {
-                    self.reply(221, "Bye")?;
-                    return Ok(());
-                }
-                _ => self.reply(502, "Not implemented")?,
-            }
+            _ => {}
         }
-    }
-
-    /// Open the data connection the camera asked for.
-    fn data(&mut self) -> Result<TcpStream> {
-        let s = if let Some(l) = self.passive.take() {
-            l.set_nonblocking(true)?;
-            let peer = self.out.peer_addr()?.ip();
-            let start = std::time::Instant::now();
-            loop {
-                match l.accept() {
-                    // Only the camera on this control connection may connect.
-                    Ok((s, a)) if a.ip() == peer => break s,
-                    Ok(_) => continue,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && start.elapsed() < DATA_WAIT => {
-                        std::thread::sleep(Duration::from_millis(20))
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
-        } else if let Some(a) = self.active.take() {
-            TcpStream::connect_timeout(&a, DATA_WAIT)?
-        } else {
-            return Err(anyhow!("send PASV or PORT first"));
-        };
-        s.set_nonblocking(false)?;
-        s.set_read_timeout(Some(DATA_WAIT))?;
-        Ok(s)
-    }
-
-    /// Receive one file into staging: written as `.name.part`, synced, then renamed.
-    fn receive(&mut self, name: &str, append: bool) -> Result<PathBuf> {
-        self.reply(150, "Send it")?;
-        let mut d = self.data()?;
-        let final_path = free_name(&self.staging, name);
-        let part = self.staging.join(format!(".{name}.part"));
-        let mut f = if append { std::fs::OpenOptions::new().create(true).append(true).open(&part)? } else { std::fs::File::create(&part)? };
-        let mut buf = vec![0u8; 1 << 20];
-        let copied = (|| -> std::io::Result<()> {
-            loop {
-                let n = d.read(&mut buf)?;
-                if n == 0 {
-                    return f.sync_all();
-                }
-                f.write_all(&buf[..n])?;
-            }
-        })();
-        drop(f);
-        if let Err(e) = copied {
-            // A dropped connection (Wi-Fi out of range, cable pulled): nothing half-received stays.
-            let _ = std::fs::remove_file(&part);
-            return Err(e.into());
-        }
-        std::fs::rename(&part, &final_path)?;
-        Ok(final_path)
     }
 }
 
@@ -647,7 +587,7 @@ fn file_name(arg: &str) -> Option<String> {
     ok.then(|| n.to_string())
 }
 
-/// `name`, or `stem_1.ext`… if a different file with that name is still waiting in staging.
+/// `name`, or `stem_1.ext`… if a different file with that name is still waiting in `dir`.
 fn free_name(dir: &Path, name: &str) -> PathBuf {
     let p = dir.join(name);
     if !p.exists() {
@@ -655,29 +595,6 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
     }
     let (stem, ext) = name.rsplit_once('.').map(|(s, e)| (s.to_string(), format!(".{e}"))).unwrap_or((name.to_string(), String::new()));
     (1..).map(|i| dir.join(format!("{stem}_{i}{ext}"))).find(|p| !p.exists()).unwrap()
-}
-
-fn join_virtual(cwd: &str, arg: &str) -> String {
-    let mut parts: Vec<&str> = if arg.starts_with('/') { vec![] } else { cwd.split('/').filter(|s| !s.is_empty()).collect() };
-    for s in arg.split('/') {
-        match s {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            s => parts.push(s),
-        }
-    }
-    format!("/{}", parts.join("/"))
-}
-
-fn parse_port(arg: &str) -> Option<SocketAddr> {
-    let n: Vec<u16> = arg.split(',').map(|s| s.trim().parse().ok()).collect::<Option<_>>()?;
-    let [a, b, c, d, p1, p2] = n[..] else { return None };
-    if n.iter().take(4).any(|v| *v > 255) || p1 > 255 || p2 > 255 {
-        return None;
-    }
-    Some(SocketAddr::from(([a as u8, b as u8, c as u8, d as u8], p1 << 8 | p2)))
 }
 
 #[cfg(test)]
