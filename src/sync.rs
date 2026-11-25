@@ -52,7 +52,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use ts_rs::TS;
 
 pub const PORT: u16 = 47821;
 
@@ -84,9 +83,8 @@ const H_TIME: &str = "x-siftshot-time";
 const H_NONCE: &str = "x-siftshot-nonce";
 const H_MAC: &str = "x-siftshot-mac";
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, TS)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, specta::Type)]
 #[serde(rename_all = "lowercase")]
-#[ts(export)]
 pub enum Stream {
     Photos,
     Videos,
@@ -626,9 +624,8 @@ impl PairWindow {
 }
 
 /// Events the server reports (to the UI).
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "lowercase")]
-#[ts(export)]
 pub enum ServerEvent {
     Paired { name: String },
     Receiving { from: String, rel: String, size: u64 },
@@ -1128,8 +1125,7 @@ pub fn advertise(s: &Settings) -> Result<mdns_sd::ServiceDaemon> {
 }
 
 /// A main library seen on the network.
-#[derive(Debug, Clone, Serialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct Found {
     pub id: String,
     pub name: String,

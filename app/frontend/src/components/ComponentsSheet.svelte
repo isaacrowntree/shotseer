@@ -2,7 +2,7 @@
   // Downloadable parts (like SVP's installer): ffmpeg, the AI runtime (CUDA on NVIDIA) and the AI model,
   // fetched at their latest versions. Opens on first run when something's missing, and from Settings.
   import { app } from "../lib/state.svelte";
-  import { api } from "../lib/api";
+  import { commands } from "../lib/bindings";
 
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
@@ -69,7 +69,7 @@
   <footer>
     <button class="btn" type="button" onclick={close} disabled={c.installing}>{todo.length && !c.done ? "Later" : "Close"}</button>
     {#if c.restart}
-      <button class="btn primary" type="button" onclick={() => api.restartApp().catch((e) => app.showToast(String(e), true))}>Restart Siftshot</button>
+      <button class="btn primary" type="button" onclick={() => commands.restartApp().catch((e) => app.showToast(String(e), true))}>Restart Siftshot</button>
     {:else if todo.length}
       <button class="btn primary" type="button" id="components-install" onclick={() => app.comp.install()} disabled={c.installing || c.checking}>
         {c.installing ? "Installing…" : `${todo.some((r) => r.action === "install") ? "Install" : "Update"} (${gb(bytes)})`}

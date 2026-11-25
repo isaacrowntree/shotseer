@@ -1,0 +1,46 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-import 1  "import " 
+.SH NAME
+siftshot\-import \- Import a card (auto\-detected if SOURCE is omitted) or any folder
+.SH SYNOPSIS
+\fBsiftshot import\fR [\fB\-\-photos\fR] [\fB\-\-videos\fR] [\fB\-\-no\-photos\fR] [\fB\-\-no\-videos\fR] [\fB\-\-raw\-only\fR] [\fB\-\-jpeg\fR] [\fB\-\-no\-sidecars\fR] [\fB\-\-video\-event\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fISOURCE\fR] 
+.SH DESCRIPTION
+Import a card (auto\-detected if SOURCE is omitted) or any folder
+.SH OPTIONS
+.TP
+\fB\-\-photos\fR \fI<DIR>\fR
+Photo library folder
+.TP
+\fB\-\-videos\fR \fI<DIR>\fR
+Video library folder
+.TP
+\fB\-\-no\-photos\fR
+Skip photos this time
+.TP
+\fB\-\-no\-videos\fR
+Skip videos this time
+.TP
+\fB\-\-raw\-only\fR
+RAW only: leave camera JPEGs that have a RAW twin (remembered)
+.TP
+\fB\-\-jpeg\fR
+Keep camera JPEGs next to RAWs (remembered)
+.TP
+\fB\-\-no\-sidecars\fR
+Don\*(Aqt copy Sony video XML sidecars (remembered)
+.TP
+\fB\-\-video\-event\fR \fI<[DATE=]NAME>\fR
+Name the new video day folders after the event, e.g. "Beach Wedding \- Byron Bay" → 2026/2026\-11\-21 Beach Wedding \- Byron Bay. Prefix "YYYY\-MM\-DD=" to name one day only (repeatable). Photos keep plain dated folders
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Show what would happen; change nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask "are you sure?"
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fISOURCE\fR]
+

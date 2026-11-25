@@ -5,7 +5,7 @@
   // Keys (like YouTube): Space/K play · J/L ±5 s · , . frame step · 0–9 jump · M mute · F full screen
   //       ↑/↓ volume · Shift+> / Shift+< speed · Home/End. ←/→ stay the app's previous/next shot.
   import { onDestroy, onMount } from "svelte";
-  import { api } from "../lib/api";
+  import { commands } from "../lib/bindings";
   import type { PlayerSource, Storyboard } from "../lib/types";
 
   let { path, poster }: { path: string; poster: string } = $props();
@@ -159,7 +159,7 @@
   onMount(async () => {
     box.focus({ preventScroll: true });
     try {
-      const s = await api.videoSource(path);
+      const s = await commands.videoSource(path);
       if (destroyed) return;
       src = s;
     } catch (e) { if (!destroyed) error = String(e); return; }
@@ -167,7 +167,7 @@
     const native = !src.info.needs_preview && !!src.info.mime && video.canPlayType(src.info.mime) !== "";
     if (native) video.src = src.file_url;
     else startPreview();
-    try { const st = await api.videoStoryboard(path); if (!destroyed) story = st; } catch { /* scrubbing works without thumbnails */ }
+    try { const st = await commands.videoStoryboard(path); if (!destroyed) story = st; } catch { /* scrubbing works without thumbnails */ }
   });
   onDestroy(() => {
     destroyed = true;

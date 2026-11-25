@@ -30,16 +30,18 @@ pub(crate) fn request_open(app: &AppHandle, p: PathBuf) {
     let s = p.display().to_string();
     *app.state::<AppState>().pending_open.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.clone());
     show_main(app);
-    let _ = app.emit("open-path", s);
+    let _ = OpenPathEvent(s).emit(app);
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn take_pending_open(state: State<AppState>) -> Option<String> {
     state.pending_open.lock().unwrap_or_else(|p| p.into_inner()).take()
 }
 
 /// The UI opened `path` from an "open-path" event: it's no longer pending.
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn ack_open(state: State<AppState>, path: String) {
     let mut pending = state.pending_open.lock().unwrap_or_else(|p| p.into_inner());
     if pending.as_deref() == Some(path.as_str()) {

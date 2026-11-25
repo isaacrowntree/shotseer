@@ -3,6 +3,8 @@
 pub mod ai;
 pub mod components;
 pub mod cull;
+#[cfg(test)]
+mod docs;
 pub mod dust;
 pub mod import;
 pub mod info;

@@ -1,6 +1,6 @@
 <script lang="ts">
   // One stream's preset (photos or videos): on/off, destination, companions, folders, backup, space.
-  import { api } from "../lib/api";
+  import { commands } from "../lib/bindings";
   import { LAYOUTS, fmtBytes, fmtN } from "../lib/format";
   import PathButton from "./PathButton.svelte";
   import type { Preset, StreamSum, Stream } from "../lib/types";
@@ -12,12 +12,12 @@
   const layouts = $derived(LAYOUTS.some(([v]) => v === preset.layout) ? LAYOUTS : [...LAYOUTS, [preset.layout, preset.layout] as [string, string]]);
 
   async function chooseDest() {
-    const picked = await api.pickFolder(`Where should ${stream} go?`, preset.dest);
+    const picked = await commands.pickFolder(`Where should ${stream} go?`, preset.dest);
     if (picked) { preset.dest = picked; preset.enabled = true; changed(); }
     else if (!preset.dest) preset.enabled = false;
   }
   async function chooseBackup() {
-    const picked = await api.pickFolder(`Back up ${stream} to…`, preset.backup);
+    const picked = await commands.pickFolder(`Back up ${stream} to…`, preset.backup);
     if (picked) { preset.backup = picked; changed(); }
   }
   async function toggle(e: Event) {

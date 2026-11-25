@@ -8,6 +8,7 @@ pub(crate) static DEV_CACHE: std::sync::Mutex<Option<(String, image::RgbImage)>>
 
 /// Render an edit for the live preview (decoded once per photo, ~1600 px), as a data URL.
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit, max: u32) -> Res<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let local = local_path(&path).ok_or("Not a local file.")?;
@@ -33,6 +34,7 @@ pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn get_edit(path: String) -> siftshot::develop::Edit {
     tauri::async_runtime::spawn_blocking(move || local_path(&path).map(|p| siftshot::develop::edit_for(&p)).unwrap_or_default())
         .await
@@ -41,12 +43,14 @@ pub(crate) async fn get_edit(path: String) -> siftshot::develop::Edit {
 
 /// Runs on the writer thread, in the order edits were made (see `serial_writes`).
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn save_edit(path: String, edit: siftshot::develop::Edit) -> Res<()> {
     let p = local_path(&path).ok_or("Not a local file.")?;
     siftshot::develop::save_edit(&p, &edit).map_err(err)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn auto_straighten(path: String) -> Option<f32> {
     tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::develop::auto_straighten(&p)))
         .await
@@ -56,6 +60,7 @@ pub(crate) async fn auto_straighten(path: String) -> Option<f32> {
 
 /// Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/.
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn export_photos(app: AppHandle, paths: Vec<String>, quality: u8) -> Res<Vec<String>> {
     tauri::async_runtime::spawn_blocking(move || {
         let s = Settings::load();
@@ -71,7 +76,7 @@ pub(crate) async fn export_photos(app: AppHandle, paths: Vec<String>, quality: u
             let written = siftshot::develop::export(&p, &edit, &dest, quality, None).map_err(err)?;
             let taken = siftshot::media::read_meta(&p).and_then(|m| m.taken);
             let _ = siftshot::picks::append_record(&root, &written, &p, &format!("{year}/{day}"), taken);
-            let _ = app.emit("export-progress", (i + 1, paths.len()));
+            let _ = ExportProgressEvent(i + 1, paths.len()).emit(&app);
             out.push(written.display().to_string());
         }
         Ok(out)
