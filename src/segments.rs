@@ -162,7 +162,9 @@ pub fn rename_folder(library: &Path, from: &Path, to: &Path, catalog: Option<&Pa
             errors.push(format!("{}: {e}", file.display()));
         }
     };
-    rekey_json(&state.join("flags.json"));
+    for name in crate::library::PER_PHOTO {
+        rekey_json(&state.join(name));
+    }
     rekey_json(&crate::develop::edits_path(library));
     for (name, col) in [("imported.tsv", 1usize), ("hashes.tsv", 0usize)] {
         let p = state.join(name);

@@ -14,6 +14,14 @@ soft_face: boolean, pick: boolean, reasons: Array<string>,
  */
 flag: string | null, 
 /**
+ * Your stars, 0 (none) to 5.
+ */
+rating: number, 
+/**
+ * Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple".
+ */
+label: string | null, 
+/**
  * You have exported this shot before.
  */
 exported: boolean, path: string, };
