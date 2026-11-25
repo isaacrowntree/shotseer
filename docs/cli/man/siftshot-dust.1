@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-dust 1  "dust " 
+.SH NAME
+siftshot\-dust \- Find sensor dust: per camera body, specks that stay put across a day\*(Aqs photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library\*(Aqs .siftshot
+.SH SYNOPSIS
+\fBsiftshot dust\fR [\fB\-\-json\fR] [\fB\-\-state\fR] [\fB\-\-no\-save\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDIR\fR> 
+.SH DESCRIPTION
+Find sensor dust: per camera body, specks that stay put across a day\*(Aqs photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library\*(Aqs .siftshot
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Print the full result (every speck in every photo) as JSON
+.TP
+\fB\-\-state\fR \fI<DIR>\fR
+Keep the cache in this folder instead of the library\*(Aqs .siftshot
+.TP
+\fB\-\-no\-save\fR
+Write no cache
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIDIR\fR>
+

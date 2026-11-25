@@ -33,12 +33,12 @@ pub(crate) fn apply_tether(app: &AppHandle) {
     let (app2, app3, app4) = (app.clone(), app.clone(), app.clone());
     let on = t.on.clone();
     let importer = Arc::new(tether::Importer::start(staging.clone(), Settings::path(), move |b| {
-        let _ = app2.emit("tether-batch", b);
+        let _ = TetherBatchEvent(b).emit(&app2);
     }));
     *t.importer.lock().unwrap_or_else(|p| p.into_inner()) = Some(importer.clone());
     std::thread::spawn(move || {
         let r = tether::serve_listener_on(&s.tether, &staging, on, move |p| {
-            let _ = app3.emit("tether-received", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            let _ = TetherReceivedEvent(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).emit(&app3);
             importer.uploaded(p);
         });
         if let Err(e) = r {
@@ -50,6 +50,7 @@ pub(crate) fn apply_tether(app: &AppHandle) {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn tether_info(state: State<AppState>) -> TetherInfo {
     let s = Settings::load();
     let t = &state.tether;
@@ -71,6 +72,7 @@ fn importer(state: &AppState) -> Res<Arc<tether::Importer>> {
 
 /// Start the next segment of today's shoot (Space / Ctrl+Shift+T while tethered).
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn tether_new_segment(app: AppHandle, name: Option<String>, place: Option<String>) -> Res<Option<Segment>> {
     let imp = importer(&app.state::<AppState>())?;
     tauri::async_runtime::spawn_blocking(move || imp.new_segment(name, place)).await.map_err(err)
@@ -78,6 +80,7 @@ pub(crate) async fn tether_new_segment(app: AppHandle, name: Option<String>, pla
 
 /// Name the current segment (renames its folder if shots are already in it).
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn tether_name_segment(app: AppHandle, name: Option<String>, place: Option<String>) -> Res<Segment> {
     let imp = importer(&app.state::<AppState>())?;
     tauri::async_runtime::spawn_blocking(move || imp.name_segment(name, place).map_err(err)).await.map_err(err)?
@@ -85,6 +88,7 @@ pub(crate) async fn tether_name_segment(app: AppHandle, name: Option<String>, pl
 
 /// Back to the plain day folder.
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn tether_end_segments(app: AppHandle) -> Res<()> {
     let imp = importer(&app.state::<AppState>())?;
     tauri::async_runtime::spawn_blocking(move || imp.end_segments()).await.map_err(err)
@@ -92,6 +96,7 @@ pub(crate) async fn tether_end_segments(app: AppHandle) -> Res<()> {
 
 /// Name (or rename) segment `number` of a library day. Keeps the tethered shoot pointing at it.
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn segment_rename(app: AppHandle, day: String, number: u32, name: Option<String>, place: Option<String>) -> Res<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let day = local_path(&day).ok_or("Not a local folder.")?;

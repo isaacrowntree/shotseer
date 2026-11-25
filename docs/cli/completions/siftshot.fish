@@ -1,0 +1,167 @@
+# Print an optspec for argparse to handle cmd's options that are independent of any subcommand.
+function __fish_siftshot_global_optspecs
+    string join \n h/help V/version
+end
+
+function __fish_siftshot_needs_command
+    # Figure out if the current invocation already has a command.
+    set -l cmd (commandline -opc)
+    set -e cmd[1]
+    argparse -s (__fish_siftshot_global_optspecs) -- $cmd 2>/dev/null
+    or return
+    if set -q argv[1]
+        # Also print the command, so this can be used to figure out what it is.
+        echo $argv[1]
+        return 1
+    end
+    return 0
+end
+
+function __fish_siftshot_using_subcommand
+    set -l cmd (__fish_siftshot_needs_command)
+    test -z "$cmd"
+    and return 1
+    contains -- $cmd[1] $argv
+end
+
+complete -c siftshot -n "__fish_siftshot_needs_command" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_needs_command" -s V -l version -d 'Print version'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "import" -d 'Import a card (auto-detected if SOURCE is omitted) or any folder'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "organize" -d 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "merge" -d 'Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "cull" -d 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "dust" -d 'Find sensor dust: per camera body, specks that stay put across a day\'s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library\'s .siftshot'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "picks" -d 'Trace exports back to their originals (your picks) and report per shoot / per day'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "index" -d 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "exports-reorg" -d 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "watch" -d 'Wait for a camera card in the terminal and offer to import it (what the tray does)'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "tether" -d 'Receive shots from the camera as you take them (its FTP transfer over Wi-Fi, LAN or USB) and file them like a card import'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "segment" -d 'A day\'s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "config" -d 'Show the saved presets and where they live'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "sync" -d 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "components" -d 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "info" -d 'Show what siftshot reads from files: kind, shot time and where it came from'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "xmp" -d 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)'
+complete -c siftshot -n "__fish_siftshot_needs_command" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -l photos -d 'Photo library folder' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -l videos -d 'Video library folder' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -l video-event -d 'Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders' -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -l no-photos -d 'Skip photos this time'
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -l no-videos -d 'Skip videos this time'
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -l raw-only -d 'RAW only: leave camera JPEGs that have a RAW twin (remembered)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -l jpeg -d 'Keep camera JPEGs next to RAWs (remembered)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -l no-sidecars -d 'Don\'t copy Sony video XML sidecars (remembered)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -s n -l dry-run -d 'Show what would happen; change nothing'
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -s y -l yes -d 'Don\'t ask "are you sure?"'
+complete -c siftshot -n "__fish_siftshot_using_subcommand import" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l photos -d 'Photo library folder' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l videos -d 'Video library folder' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l video-event -d 'Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders' -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l recursive -d 'Also take files from subfolders (off by default so curated folders stay put)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l no-photos -d 'Skip photos this time'
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l no-videos -d 'Skip videos this time'
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l raw-only -d 'RAW only: leave camera JPEGs that have a RAW twin (remembered)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l jpeg -d 'Keep camera JPEGs next to RAWs (remembered)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -l no-sidecars -d 'Don\'t copy Sony video XML sidecars (remembered)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -s n -l dry-run
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -s y -l yes
+complete -c siftshot -n "__fish_siftshot_using_subcommand organize" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l scan -d 'Search these folders for camera dumps (e.g. --scan D:\\Photos --scan F:\\Photos)' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l dump -d 'Add a specific dump folder' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l named -d 'Folders of originals that aren\'t camera dumps (e.g. phone shots in "Sam"); their day folders keep the folder\'s name' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l exports-from -d 'Folders of exports to move under the exports folder as they are' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l library -d 'Library for originals (default: <first --scan>\\Library)' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l exports -d 'Folder for exports (default: next to the library, \\Exports)' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l lightroom -d 'Lightroom Classic catalog (.lrcat) to keep in sync' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l undo -d 'Undo a merge using its log' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -l verbose -d 'List every planned move'
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -s n -l dry-run
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -s y -l yes
+complete -c siftshot -n "__fish_siftshot_using_subcommand merge" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand cull" -l json -d 'Print the full report as JSON'
+complete -c siftshot -n "__fish_siftshot_using_subcommand cull" -l no-faces -d 'Skip the face checks (closed eyes, soft faces)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand cull" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -l state -d 'Keep the cache in this folder instead of the library\'s .siftshot' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -l json -d 'Print the full result (every speck in every photo) as JSON'
+complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -l no-save -d 'Write no cache'
+complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand picks" -l library -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand picks" -l exports -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand picks" -l json -d 'Write the full match list as JSON to this file' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand picks" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand index" -l exports -d 'Exports folder: your exported photos are your picks' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand index" -l limit -d 'Embed at most this many new shots this run' -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand index" -l tag -d 'Print tags for these files afterwards' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand index" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand exports-reorg" -l exports -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand exports-reorg" -l library -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand exports-reorg" -l lightroom -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand exports-reorg" -l name-days -d 'Also rename unnamed library day folders after their shoot ("2025-06-06 Afro Kiz Festival")'
+complete -c siftshot -n "__fish_siftshot_using_subcommand exports-reorg" -l verbose
+complete -c siftshot -n "__fish_siftshot_using_subcommand exports-reorg" -s n -l dry-run
+complete -c siftshot -n "__fish_siftshot_using_subcommand exports-reorg" -s y -l yes
+complete -c siftshot -n "__fish_siftshot_using_subcommand exports-reorg" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand watch" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand tether" -l port -d 'Port for the camera to connect to (saved; default 2121)' -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand tether" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and not __fish_seen_subcommand_from list rename help" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and not __fish_seen_subcommand_from list rename help" -f -a "list" -d 'List a day\'s segments'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and not __fish_seen_subcommand_from list rename help" -f -a "rename" -d 'Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and not __fish_seen_subcommand_from list rename help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and __fish_seen_subcommand_from rename" -l name -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and __fish_seen_subcommand_from rename" -l place -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and __fish_seen_subcommand_from rename" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and __fish_seen_subcommand_from help" -f -a "list" -d 'List a day\'s segments'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and __fish_seen_subcommand_from help" -f -a "rename" -d 'Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync'
+complete -c siftshot -n "__fish_siftshot_using_subcommand segment; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand config" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and not __fish_seen_subcommand_from status role serve pair push help" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and not __fish_seen_subcommand_from status role serve pair push help" -f -a "status" -d 'Show this computer\'s role, its main library / travel machines, and main libraries on the network'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and not __fish_seen_subcommand_from status role serve pair push help" -f -a "role" -d 'Make this computer the main library (others send to it) or a travel machine, or neither'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and not __fish_seen_subcommand_from status role serve pair push help" -f -a "serve" -d 'Main library: serve travel machines (and show a pairing code) until Ctrl+C'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and not __fish_seen_subcommand_from status role serve pair push help" -f -a "pair" -d 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and not __fish_seen_subcommand_from status role serve pair push help" -f -a "push" -d 'Travel machine: send everything new to the main library, then (if you say so) free the space'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and not __fish_seen_subcommand_from status role serve pair push help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from role" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from serve" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from pair" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from push" -l then -d 'Free this machine\'s copies once verified: "free", "recent" (keep 30 days) or "keep"' -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from push" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show this computer\'s role, its main library / travel machines, and main libraries on the network'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from help" -f -a "role" -d 'Make this computer the main library (others send to it) or a travel machine, or neither'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from help" -f -a "serve" -d 'Main library: serve travel machines (and show a pairing code) until Ctrl+C'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from help" -f -a "pair" -d 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from help" -f -a "push" -d 'Travel machine: send everything new to the main library, then (if you say so) free the space'
+complete -c siftshot -n "__fish_siftshot_using_subcommand sync; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand components" -l install
+complete -c siftshot -n "__fish_siftshot_using_subcommand components" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand info" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand xmp" -l ai-tags -d 'Also write AI tags as keywords under "siftshot" (default: the saved setting)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand xmp" -s n -l dry-run -d 'List exactly which sidecars would be created or changed; write nothing'
+complete -c siftshot -n "__fish_siftshot_using_subcommand xmp" -s h -l help -d 'Print help'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "import" -d 'Import a card (auto-detected if SOURCE is omitted) or any folder'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "organize" -d 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "merge" -d 'Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "cull" -d 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "dust" -d 'Find sensor dust: per camera body, specks that stay put across a day\'s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library\'s .siftshot'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "picks" -d 'Trace exports back to their originals (your picks) and report per shoot / per day'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "index" -d 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "exports-reorg" -d 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "watch" -d 'Wait for a camera card in the terminal and offer to import it (what the tray does)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "tether" -d 'Receive shots from the camera as you take them (its FTP transfer over Wi-Fi, LAN or USB) and file them like a card import'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "segment" -d 'A day\'s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "config" -d 'Show the saved presets and where they live'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "sync" -d 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "components" -d 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "info" -d 'Show what siftshot reads from files: kind, shot time and where it came from'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "xmp" -d 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and not __fish_seen_subcommand_from import organize merge cull dust picks index exports-reorg watch tether segment config sync components info xmp help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and __fish_seen_subcommand_from segment" -f -a "list" -d 'List a day\'s segments'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and __fish_seen_subcommand_from segment" -f -a "rename" -d 'Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and __fish_seen_subcommand_from sync" -f -a "status" -d 'Show this computer\'s role, its main library / travel machines, and main libraries on the network'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and __fish_seen_subcommand_from sync" -f -a "role" -d 'Make this computer the main library (others send to it) or a travel machine, or neither'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and __fish_seen_subcommand_from sync" -f -a "serve" -d 'Main library: serve travel machines (and show a pairing code) until Ctrl+C'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and __fish_seen_subcommand_from sync" -f -a "pair" -d 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it'
+complete -c siftshot -n "__fish_siftshot_using_subcommand help; and __fish_seen_subcommand_from sync" -f -a "push" -d 'Travel machine: send everything new to the main library, then (if you say so) free the space'

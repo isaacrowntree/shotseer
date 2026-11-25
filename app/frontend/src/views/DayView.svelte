@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { api, listen } from "../lib/api";
+  import { commands, events } from "../lib/bindings";
   import { dayName, fmtN, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
@@ -27,7 +27,7 @@
     });
     if (stream === "photos" && !day.outside) {
       analysing = true;
-      api.cullDay(path).then((c) => { if (day.path === path) cull = Object.fromEntries(c.map((x) => [x.id, x])); })
+      commands.cullDay(path).then((c) => { if (day.path === path) cull = Object.fromEntries(c.map((x) => [x.id, x])); })
         .catch(() => {}).finally(() => { if (day.path === path) analysing = false; });
     }
   });
@@ -38,9 +38,9 @@
   $effect(() => {
     const path = day.path;
     if (stream !== "photos" || day.outside) return;
-    const off = listen<string>("cull-faces", (p) => {
+    const off = events.cullFaces.listen(({ payload: p }) => {
       if (p !== path || day.path !== path) return;
-      api.cullDay(path).then((c) => {
+      commands.cullDay(path).then((c) => {
         if (day.path === path) cull = Object.fromEntries(c.map((x) => [x.id, { ...x, flag: cull[x.id]?.flag ?? x.flag }]));
       }).catch(() => {});
     });
@@ -71,9 +71,9 @@
   const ordered = $derived(sections.flatMap((x) => x.shots));
   async function renameSegment(seg: Segment, name: string | null, place: string | null) {
     try {
-      await api.segmentRename(day.path, seg.number, name, place);
+      await commands.segmentRename(day.path, seg.number, name, place);
       shots = await app.loadDay(day.path);
-      api.cullDay(day.path).then((c) => { cull = Object.fromEntries(c.map((x) => [x.id, x])); }).catch(() => {});
+      commands.cullDay(day.path).then((c) => { cull = Object.fromEntries(c.map((x) => [x.id, x])); }).catch(() => {});
       app.refreshTether();
     } catch (e) { app.showToast(String(e), true); }
   }
@@ -93,7 +93,7 @@
     const before = c.flag;
     cull = { ...cull, [id]: { ...c, flag: next } }; // shown at once
     // Saves for one photo run in order (quick P/X/U), so the last key pressed is what's stored.
-    const run = (saving.get(c.path) ?? Promise.resolve()).then(() => api.setFlag(c.path, next));
+    const run = (saving.get(c.path) ?? Promise.resolve()).then(async () => { await commands.setFlag(c.path, next); });
     const tail = run.catch(() => {});
     saving.set(c.path, tail);
     try { await run; } catch (e) {
@@ -135,7 +135,7 @@
     <button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title="Show every frame of every burst (S)">{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>S</kbd></button>
   {/if}
   <Zoom />
-  <button class="btn ghost" type="button" onclick={() => api.openPath(day.path)}>Open folder</button>
+  <button class="btn ghost" type="button" onclick={() => commands.openPath(day.path)}>Open folder</button>
 </div>
 
 {#if !shots}

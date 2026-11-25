@@ -25,8 +25,7 @@ pub struct Tagger {
     bias: f32,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct TagScore {
     pub tag: String,
     pub group: String,

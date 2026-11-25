@@ -5,11 +5,13 @@ use crate::prelude::*;
 // ---------- commands: library ----------
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn library_days(root: String) -> Res<Vec<siftshot::browse::Day>> {
     tauri::async_runtime::spawn_blocking(move || siftshot::browse::days(Path::new(&root))).await.map_err(err)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn library_day(path: String) -> Res<Vec<Shot>> {
     tauri::async_runtime::spawn_blocking(move || siftshot::browse::shots_in(Path::new(&path))).await.map_err(err)
 }
@@ -48,6 +50,7 @@ where
 
 /// Runs on the writer thread (see [`serial_writes`]).
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn set_flag(path: String, flag: Option<String>) -> Res<()> {
     let p = local_path(&path).ok_or("Not a local file.")?;
     siftshot::library::set_flag(&p, flag.as_deref()).map_err(err)

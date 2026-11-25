@@ -18,16 +18,39 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use ts_rs::TS;
 
 /// One segment of a day: its number, and the optional name and place in its folder name.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(default)]
-#[ts(export)]
+/// Serialised with its [`Segment::folder_name`] (as `folder`), so the UI never rebuilds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, into = "SegmentWire")]
 pub struct Segment {
     pub number: u32,
     pub name: Option<String>,
     pub place: Option<String>,
+}
+
+/// How a [`Segment`] is sent: its fields plus its folder name.
+#[derive(Serialize, specta::Type)]
+#[serde(rename = "Segment")]
+pub struct SegmentWire {
+    pub number: u32,
+    pub name: Option<String>,
+    pub place: Option<String>,
+    /// The folder name, as [`Segment::folder_name`] makes it.
+    pub folder: String,
+}
+
+impl specta::Type for Segment {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        SegmentWire::definition(types)
+    }
+}
+
+impl From<Segment> for SegmentWire {
+    fn from(s: Segment) -> Self {
+        let folder = s.folder_name();
+        SegmentWire { number: s.number, name: s.name, place: s.place, folder }
+    }
 }
 
 impl Segment {

@@ -1,0 +1,22 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-xmp 1  "xmp " 
+.SH NAME
+siftshot\-xmp \- Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)
+.SH SYNOPSIS
+\fBsiftshot xmp\fR [\fB\-\-ai\-tags\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDIR\fR> 
+.SH DESCRIPTION
+Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)
+.SH OPTIONS
+.TP
+\fB\-\-ai\-tags\fR
+Also write AI tags as keywords under "siftshot" (default: the saved setting)
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+List exactly which sidecars would be created or changed; write nothing
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIDIR\fR>
+

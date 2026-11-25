@@ -2,7 +2,6 @@
   // While tethered: where new shots go, and the segment controls (like Lightroom's tether bar).
   // Never modal: Space or Ctrl/⌘+Shift+T starts the next segment from anywhere but a text field.
   import { app } from "../lib/state.svelte";
-  import { segmentFolder } from "../lib/segments";
   import { platform } from "../lib/format";
   import SegmentName from "./SegmentName.svelte";
 
@@ -14,7 +13,7 @@
 <div class="tether-bar chrome" role="region" aria-label="Tethered shoot">
   <span class="live"><i></i>Receiving</span>
   <span class="where" title="Where new shots go">
-    {#if t.segment}{day} <span class="sep">›</span> <b>{segmentFolder(t.segment)}</b>{:else}{day}{/if}
+    {#if t.segment}{day} <span class="sep">›</span> <b>{t.segment.folder}</b>{:else}{day}{/if}
   </span>
   {#if t.segment}<SegmentName segment={t.segment} onsave={(n, p) => app.nameSegment(n, p)} compact />{/if}
   <span class="spacer"></span>

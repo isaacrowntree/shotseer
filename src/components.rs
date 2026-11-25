@@ -19,7 +19,6 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use ts_rs::TS;
 
 pub const FFMPEG: &str = "ffmpeg";
 pub const RUNTIME: &str = "ai-runtime";
@@ -148,8 +147,8 @@ fn swap(id: &str) -> std::io::Result<()> {
 }
 
 /// One row of the components list.
-#[derive(Debug, Clone, Serialize, TS)]
-#[ts(export, rename = "ComponentStatus")]
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename = "ComponentStatus")]
 pub struct Status {
     pub id: &'static str,
     pub title: &'static str,

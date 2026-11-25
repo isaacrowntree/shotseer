@@ -20,8 +20,9 @@ Contributions are welcome: bug reports, cards and files that siftshot gets wrong
 - **Add a test for behaviour you change.** Anything that touches the import path needs one: siftshot moves and
   copies people's only copies of their photos. `src/testkit.rs` builds synthetic cards (real TIFF/JPEG/EXIF
   structures, RAWs with embedded previews, real clips), so tests need no media, network or GPU.
-- **Change Rust, not the generated TypeScript.** `app/frontend/src/lib/bindings` is written by `cargo test`
-  (ts-rs); CI fails if it drifts.
+- **Change Rust, not the generated files.** `app/frontend/src/lib/bindings.ts` (commands, events, types;
+  tauri-specta), `docs/cli/` and `site/cli.html` (clap) are written by the tests (`cargo xtask gen`); CI fails
+  if they drift.
 - **Develop maths lives twice**: `src/develop.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (the WebGL
   preview). Change both; the UI test checks they match.
 - **Describe it in your own words.** A couple of honest sentences about what broke and what you did beats a
