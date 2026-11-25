@@ -1,50 +1,11 @@
-// The shapes Rust sends the UI. Generated from the Rust types (src/api.rs, browse.rs, config.rs …) by
-// `cargo test` via ts-rs into ./bindings: change the Rust type, not these. CI fails if they drift.
-export type { AiStatus } from "./bindings/AiStatus";
-export type { AppInfo } from "./bindings/AppInfo";
-export type { AppUpdate } from "./bindings/AppUpdate";
-export type { Batch } from "./bindings/Batch";
-export type { CardInfo } from "./bindings/CardInfo";
-export type { ComponentProgress } from "./bindings/ComponentProgress";
-export type { ComponentStatus } from "./bindings/ComponentStatus";
-export type { ComponentsDone } from "./bindings/ComponentsDone";
-export type { Cull } from "./bindings/Cull";
-export type { DayGroup } from "./bindings/DayGroup";
-export type { DumpSummary } from "./bindings/DumpSummary";
-export type { Edit } from "./bindings/Edit";
-export type { FileDto } from "./bindings/FileDto";
-export type { Found } from "./bindings/Found";
-export type { TetherInfo } from "./bindings/TetherInfo";
-export type { Segment } from "./bindings/Segment";
-export type { ImportDone } from "./bindings/ImportDone";
-export type { ImportPreview } from "./bindings/ImportPreview";
-export type { Keep } from "./bindings/Keep";
-export type { MergeDone } from "./bindings/MergeDone";
-export type { MergeSummary } from "./bindings/MergeSummary";
-export type { Meta } from "./bindings/Meta";
-export type { OldImports } from "./bindings/OldImports";
-export type { Peer } from "./bindings/Peer";
-export type { PlayerSource } from "./bindings/PlayerSource";
-export type { Preset } from "./bindings/Preset";
-export type { Progress } from "./bindings/Progress";
-export type { Role } from "./bindings/Role";
-export type { SearchResult } from "./bindings/SearchResult";
-export type { ServerEvent } from "./bindings/ServerEvent";
-export type { Settings } from "./bindings/Settings";
-export type { Shot } from "./bindings/Shot";
-export type { Storyboard } from "./bindings/Storyboard";
-export type { Stream } from "./bindings/Stream";
-export type { StreamSum } from "./bindings/StreamSum";
-export type { SyncDone } from "./bindings/SyncDone";
-export type { SyncProgress } from "./bindings/SyncProgress";
-export type { SyncSettings } from "./bindings/SyncSettings";
-export type { SyncStatus } from "./bindings/SyncStatus";
-export type { TagScore } from "./bindings/TagScore";
-export type { UpdatesAvailable } from "./bindings/UpdatesAvailable";
-export type { UpdatesDto } from "./bindings/UpdatesDto";
-export type { VideoInfo } from "./bindings/VideoInfo";
-import type { LibDay as LibDayWire } from "./bindings/LibDay";
-import type { Edit } from "./bindings/Edit";
+// The shapes Rust sends the UI, generated with the commands and events into ./bindings.ts by `cargo test`
+// (tauri-specta, see app/src/main.rs): change the Rust type, not these. CI fails if they drift.
+// A type that reads differently in each direction (optional fields when deserialised) is generated as
+// `X_Serialize` / `X_Deserialize`; the UI works with what Rust sends, `X_Serialize`.
+export type {
+  AiStatus_Serialize as AiStatus, AppInfo_Serialize as AppInfo, AppUpdate_Serialize as AppUpdate, Batch_Serialize as Batch, CardInfo, ComponentProgress, ComponentsDone_Serialize as ComponentsDone, ComponentStatus_Serialize as ComponentStatus, Cull_Serialize as Cull, DayGroup_Serialize as DayGroup, DumpSummary, Edit_Serialize as Edit, FileDto, Found, ImportDone_Serialize as ImportDone, ImportPreview_Serialize as ImportPreview, Keep, MergeDone_Serialize as MergeDone, MergeSummary_Serialize as MergeSummary, Meta_Serialize as Meta, OldImports_Serialize as OldImports, Peer_Serialize as Peer, PlayerSource_Serialize as PlayerSource, Preset_Serialize as Preset, Progress, Role, SearchResult_Serialize as SearchResult, Segment_Serialize as Segment, ServerEvent, Settings_Serialize as Settings, Shot_Serialize as Shot, Storyboard, Stream, StreamSum_Serialize as StreamSum, SyncDone_Serialize as SyncDone, SyncProgress, SyncSettings_Serialize as SyncSettings, SyncStatus, TagScore, TetherInfo_Serialize as TetherInfo, UpdatesAvailable_Serialize as UpdatesAvailable, UpdatesDto_Serialize as UpdatesDto, VideoInfo_Serialize as VideoInfo,
+} from "./bindings";
+import type { LibDay_Serialize as LibDayWire, Edit_Serialize as Edit } from "./bindings";
 
 /** A library day; `outside` marks days the UI adds from folders outside the library. */
 export type LibDay = LibDayWire & { outside?: boolean };

@@ -207,6 +207,30 @@ figure { margin: 0; }
 .foot img { border-radius: 5px; }
 .foot .muted { color: var(--faint); }
 
+/* ---------- command line reference (cli.html, generated) ---------- */
+.nav nav a[aria-current] { color: var(--text); }
+.cli section { padding-top: 0; padding-bottom: 0; }
+.cli .cli-head { padding-top: 140px; padding-bottom: 48px; max-width: 1240px; }
+.cli-head h1 { font-size: clamp(40px, 5.6vw, 68px); }
+.cli-head .lede { margin: 22px 0 0; max-width: 760px; }
+.cli code, .cli pre { font-family: var(--mono); font-size: .9em; }
+.cli-head .chips a { text-decoration: none; font-family: var(--mono); font-weight: 500; }
+.cli-head .chips a:hover { color: var(--text); border-color: rgba(255,255,255,.18); }
+.cli-body { display: grid; gap: 20px; padding-bottom: 120px !important; }
+.cli-cmd { padding: 30px 32px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); scroll-margin-top: 90px; }
+.cli-cmd h2 { font: 650 24px var(--mono); letter-spacing: -.01em; }
+.cli-cmd h2 a { text-decoration: none; }
+.cli-cmd h2 a:hover { color: var(--amber); }
+.cli-cmd p { margin-top: 12px; color: var(--muted); }
+.cli-cmd pre.usage { margin: 18px 0 0; padding: 14px 18px; border-radius: 10px; background: rgba(0,0,0,.45); border: 1px solid var(--line); overflow-x: auto; color: var(--amber); }
+.cli-cmd dl { margin: 20px 0 0; display: grid; grid-template-columns: minmax(180px, max-content) 1fr; gap: 10px 24px; }
+.cli-cmd dt code { color: var(--sky); white-space: nowrap; }
+.cli-cmd dd { margin: 0; color: var(--muted); font-size: 15.5px; }
+.cli-cmd .muted { color: var(--faint); }
+.cli-subs { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 8px; color: var(--muted); }
+.cli-subs a { text-decoration: none; color: var(--sky); margin-right: 8px; }
+.foot a { color: inherit; }
+
 /* ---------- reveal ---------- */
 .js .reveal { opacity: 0; transform: translateY(28px); transition: opacity .9s cubic-bezier(.2,.7,.2,1), transform .9s cubic-bezier(.2,.7,.2,1); }
 .js .reveal.in { opacity: 1; transform: none; }
@@ -233,6 +257,10 @@ figure { margin: 0; }
   .stack { padding: 0; }
   .stack .back { display: none; }
   .stack .front { transform: none; }
+  .cli .cli-head { padding-top: 110px; }
+  .cli-cmd { padding: 22px 20px; }
+  .cli-cmd dl { grid-template-columns: 1fr; gap: 4px; }
+  .cli-cmd dd { margin-bottom: 10px; }
 }
 @media (max-width: 520px) {
   .stats { grid-template-columns: 1fr; }

@@ -1,0 +1,49 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-organize 1  "organize " 
+.SH NAME
+siftshot\-organize \- Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported
+.SH SYNOPSIS
+\fBsiftshot organize\fR [\fB\-\-recursive\fR] [\fB\-\-photos\fR] [\fB\-\-videos\fR] [\fB\-\-no\-photos\fR] [\fB\-\-no\-videos\fR] [\fB\-\-raw\-only\fR] [\fB\-\-jpeg\fR] [\fB\-\-no\-sidecars\fR] [\fB\-\-video\-event\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fISOURCE\fR> 
+.SH DESCRIPTION
+Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported
+.SH OPTIONS
+.TP
+\fB\-\-recursive\fR
+Also take files from subfolders (off by default so curated folders stay put)
+.TP
+\fB\-\-photos\fR \fI<DIR>\fR
+Photo library folder
+.TP
+\fB\-\-videos\fR \fI<DIR>\fR
+Video library folder
+.TP
+\fB\-\-no\-photos\fR
+Skip photos this time
+.TP
+\fB\-\-no\-videos\fR
+Skip videos this time
+.TP
+\fB\-\-raw\-only\fR
+RAW only: leave camera JPEGs that have a RAW twin (remembered)
+.TP
+\fB\-\-jpeg\fR
+Keep camera JPEGs next to RAWs (remembered)
+.TP
+\fB\-\-no\-sidecars\fR
+Don\*(Aqt copy Sony video XML sidecars (remembered)
+.TP
+\fB\-\-video\-event\fR \fI<[DATE=]NAME>\fR
+Name the new video day folders after the event, e.g. "Beach Wedding \- Byron Bay" → 2026/2026\-11\-21 Beach Wedding \- Byron Bay. Prefix "YYYY\-MM\-DD=" to name one day only (repeatable). Photos keep plain dated folders
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fISOURCE\fR>
+

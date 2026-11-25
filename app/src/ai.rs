@@ -9,6 +9,7 @@ pub(crate) fn photo_library() -> Option<PathBuf> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn ai_status() -> Res<AiStatus> {
     tauri::async_runtime::spawn_blocking(ai_status_now).await.map_err(err)
 }
@@ -29,6 +30,7 @@ pub(crate) fn tagger() -> Option<&'static siftshot::ml::Tagger> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn shot_tags(path: String) -> Vec<siftshot::ml::TagScore> {
     tauri::async_runtime::spawn_blocking(move || shot_tags_now(path)).await.unwrap_or_default()
 }
@@ -42,6 +44,7 @@ fn shot_tags_now(path: String) -> Vec<siftshot::ml::TagScore> {
 
 /// Find shots by tag across the whole library ("surfing", "sunset", "salsa").
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn search_tag(query: String) -> Res<SearchResult> {
     tauri::async_runtime::spawn_blocking(move || {
         let lib = photo_library().ok_or("Set a photo library first")?;
@@ -91,9 +94,9 @@ pub(crate) fn spawn_indexer(app: AppHandle) {
                 break;
             }
             let _ = siftshot::ml::index_library(&lib, None, |d, total| {
-                let _ = app.emit("ai-progress", (d, total));
+                let _ = AiProgressEvent(d, total).emit(&app);
             });
-            let _ = app.emit("ai-progress", (0usize, 0usize));
+            let _ = AiProgressEvent(0usize, 0usize).emit(&app);
             if !INDEX_AGAIN.load(Ordering::SeqCst) {
                 break;
             }

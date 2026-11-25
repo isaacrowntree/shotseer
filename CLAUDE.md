@@ -14,7 +14,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 | `library` | content index (BLAKE3), import ledger `imported.tsv`, flags; `skip_dir` (never walk into Photos libraries) |
 | `plan` | what goes where; `execute` copies + verifies. `video_names` names video day folders |
 | `browse` | what the UI shows without a UI: cards, shots, the import preview, library days (tested) |
-| `api` | the app's other wire types; with `browse`, `config` etc. they generate `app/frontend/src/lib/bindings/*.ts` (ts-rs, on `cargo test`): change Rust, never the bindings |
+| `api` | the app's other wire types (`specta::Type`, like those in `browse`, `config` etc.): see Generated files below |
 | `preview`, `dng`, `ljpeg`, `develop`, `video` | thumbnails, DNG raw develop, edits, video frames via ffmpeg |
 | `dust` | sensor dust per camera body and day: stack of smooth areas in sensor coordinates, verified per photo (`siftshot dust`, ADR 0007) |
 | `ml/` (`embed`, `tags`, `taste`, `store`, `index`), `mlx_siglip` | SigLIP 2: ONNX Runtime (Windows/Linux), MLX (macOS) |
@@ -22,7 +22,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 | `faces` | faces for culling (ADR 0006): YuNet + MediaPipe Face Mesh/blendshapes on ONNX Runtime; main subjects, eye closure, face sharpness |
 | `components` | download ffmpeg / AI runtime / AI model / face models at their latest versions |
 | `sync` | main library ⇄ travel machine over HTTP + Bonjour |
-| `tether` | tethered shooting without camera control: a small threaded FTP server receives the camera's FTP transfer into `<library>/.siftshot/tether`, then the normal import runs in move mode when uploads pause (`siftshot tether`, Settings switch); `tests/tether.rs` simulates the camera over Wi-Fi (LAN address) and USB (127.0.0.2: macOS needs `sudo ifconfig lo0 alias 127.0.0.2`) |
+| `tether` | tethered shooting without camera control: libunftp (ADR 0008; passive only, uploads land flat in `.siftshot/tether/.incoming` and move into staging when complete) receives the camera's FTP transfer into `<library>/.siftshot/tether`, then the normal import runs in move mode when uploads pause (`siftshot tether`, Settings switch); `tests/tether.rs` simulates the camera over Wi-Fi (LAN address) and USB (127.0.0.2: macOS needs `sudo ifconfig lo0 alias 127.0.0.2`) |
 | `tether::usb` | the same receiving over USB from any PTP camera, no driver swaps: `windows.rs` (WPD: cameras opened read-only, `WPD_EVENT_OBJECT_ADDED`, `IPortableDeviceResources` stream) and `macos.rs` (ImageCaptureCore on the main thread: CLIs call `usb::run_main_loop`); the shared part (`.part` + fsync + rename, dedupe per connection, camera status) is tested with a fake camera. `cargo run --example usbcams -- [secs] [dir]` lists cameras and prints their events (Windows: cross-build, copy to `%TEMP%`; Mac: build there). Without a camera nothing more is verifiable: manual plan in `docs/research/tethering.md` |
 | `segments` | optional numbered sub-folders of a day (`01 Ceremony`, `02`, `03 Reception - Town Hall`): found by number, named now or later; `rename_folder` carries flags, edits, AI index, ledger, hashes, thumbs, export record and the Lightroom catalog |
 | `xmp` (`doc`) | Lightroom XMP sidecars: flags → `xmpDM:pick`, edits → `crs:`, opt-in AI keywords; byte-preserving merge, atomic writes (ADR 0005) |
@@ -48,6 +48,7 @@ cargo xtask e2e [card-dir] # the Windows UI test: synthetic card (examples/fixtu
                            #   a real card's folder adds the checks that need real photos (AI search finds portraits)
 cargo xtask package [ver]  # installers + update feed (Velopack; DMG on macOS)
 cargo xtask art            # re-render app/installer/*.png from their .html (headless Edge/Chrome)
+cargo xtask gen            # regenerate the frontend bindings and the CLI docs (see Generated files)
 cargo xtask mac <task>     # push the source + built frontend to the Mac and run the task there (e.g. `mac package`)
 cargo test                 # quick: library, import e2e, sync over localhost (tests/sync.rs)
 ```
@@ -59,6 +60,13 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
 On the Mac (via `cargo xtask mac …` or there directly): `cargo build --release --bin siftshot`; `cargo run --release --example mlxcheck -- x.f32 ref.f32 8` checks the MLX encoder against reference embeddings.
 
 MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`); a failed CMake run leaves a stale cache: `rm -rf target/release/build/mlx-sys-*`.
+
+## Generated files (ADR 0009)
+
+Change the Rust, never these; tests write them, `cargo xtask check` and CI fail if they differ from what's committed (`cargo xtask gen` regenerates).
+
+- `app/frontend/src/lib/bindings.ts`: every Tauri command (`commands.appInfo()`…), event (`events.importDone.listen(…)`) and the types they carry, by tauri-specta from `specta()` in `app/src/main.rs` (its `bindings` test). A new command: `#[tauri::command] #[specta::specta]`, then add it to `collect_commands!` there. A new event: one line in `app/src/events.rs` (`"name" => NameEvent(Payload)`), sent with `NameEvent(p).emit(&app)`, never `app.emit("name", …)`. Wire types derive `specta::Type`. The frontend imports types from `lib/types.ts` (the `_Serialize` shape where a type has two) and calls `commands`/`events` from `lib/bindings`. From WSL the app's tests run as a Windows binary (xtask copies `WebView2Loader.dll` beside it).
+- `docs/cli/man/*.1`, `docs/cli/completions/` (bash, zsh, fish, PowerShell) and `site/cli.html` (the website's CLI reference, styled by `site/style.css`): from the clap definitions in `src/main.rs` by `src/cli/docs.rs` (`cargo test --bin siftshot cli_docs`). Not shipped in the installers yet.
 
 ## Packaging and updates (ADR 0002)
 

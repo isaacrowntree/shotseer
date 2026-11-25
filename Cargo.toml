@@ -42,11 +42,16 @@ serde_json = "1.0.154"
 uuid = { version = "1.29.3", features = ["v4"] }
 walkdir = "2.5.0"
 ureq = { version = "3.1.4", features = ["json"] }
-ts-rs = "12"
 mdns-sd = "0.13"
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
 spake2 = "0.4.0"
 quick-xml = "0.42"
+async-trait = "0.1.92"
+libunftp = { version = "0.23.1", default-features = false, features = ["ring"] }
+unftp-core = "0.1.1"
+unftp-sbe-fs = "0.4.1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 
 [target."cfg(target_os = \"macos\")".dependencies]
 mlx-rs = "0.34.0"
@@ -68,3 +73,5 @@ windows-core = "0.62.2" # #[implement] names it
 [dev-dependencies]
 tempfile = "3.27.0"
 socket2 = "0.6.5"
+clap_mangen = "0.3"
+clap_complete = "4.6"

@@ -37,6 +37,7 @@ pub(crate) fn dump_search_roots(lib: Option<&Path>) -> Vec<PathBuf> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn find_old_imports(app: AppHandle) -> Res<OldImports> {
     tauri::async_runtime::spawn_blocking(move || {
         let s = Settings::load();
@@ -75,6 +76,7 @@ pub(crate) async fn find_old_imports(app: AppHandle) -> Res<OldImports> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn plan_old_imports(
     app: AppHandle,
     dumps: Vec<String>,
@@ -173,6 +175,7 @@ pub(crate) async fn plan_old_imports(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
     let Some((plan, o, lr)) = state.merge_plan.lock().unwrap_or_else(|p| p.into_inner()).take() else {
         return Err("Check the plan again before merging.".into());
@@ -198,16 +201,14 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
             let (app, p) = (app2.clone(), progress.clone());
             std::thread::spawn(move || {
                 while Arc::strong_count(&p) > 2 {
-                    let _ = app.emit(
-                        "merge-progress",
-                        ProgressDto {
-                            files_done: p.files_done.load(Ordering::Relaxed),
-                            files_total: p.files_total.load(Ordering::Relaxed),
-                            bytes_done: p.bytes_done.load(Ordering::Relaxed),
-                            bytes_total: p.bytes_total.load(Ordering::Relaxed),
-                            current: p.current.lock().unwrap_or_else(|p| p.into_inner()).clone(),
-                        },
-                    );
+                    let _ = MergeProgressEvent(ProgressDto {
+                        files_done: p.files_done.load(Ordering::Relaxed),
+                        files_total: p.files_total.load(Ordering::Relaxed),
+                        bytes_done: p.bytes_done.load(Ordering::Relaxed),
+                        bytes_total: p.bytes_total.load(Ordering::Relaxed),
+                        current: p.current.lock().unwrap_or_else(|p| p.into_inner()).clone(),
+                    })
+                    .emit(&app);
                     std::thread::sleep(Duration::from_millis(300));
                 }
             })
@@ -235,12 +236,13 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
                 MergeDone { moved: 0, exports_moved: 0, errors: vec![], log: None, relinked: None, backup: None, failed: Some(err(e)) }
             }
         };
-        let _ = app2.emit("merge-done", done);
+        let _ = MergeDoneEvent(done).emit(&app2);
     });
     Ok(())
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn undo_merge(log: String) -> Res<(usize, Vec<(String, String)>)> {
     tauri::async_runtime::spawn_blocking(move || {
         let (n, errs) = siftshot::merge::undo(Path::new(&log)).map_err(err)?;

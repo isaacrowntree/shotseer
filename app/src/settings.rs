@@ -16,6 +16,7 @@ pub(crate) fn defaults() -> Settings {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
     // Reads settings, looks at the cards and for ffmpeg: disk work, never on the main thread.
     tauri::async_runtime::spawn_blocking(move || {
@@ -39,6 +40,7 @@ pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<()> {
     // The UI never edits the camera password; keep the one already made (the camera has it).
     if settings.tether.password.is_empty() {
@@ -50,6 +52,7 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<()> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn set_autostart(app: AppHandle, on: bool) -> Res<bool> {
     let al = app.autolaunch();
     if on { al.enable() } else { al.disable() }.map_err(err)?;
@@ -57,6 +60,7 @@ pub(crate) fn set_autostart(app: AppHandle, on: bool) -> Res<bool> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn pick_folder(app: AppHandle, title: String, start: Option<String>) -> Option<String> {
     let mut d = app.dialog().file().set_title(title);
     if let Some(s) = start.filter(|s| Path::new(s).exists()) {
@@ -68,6 +72,7 @@ pub(crate) async fn pick_folder(app: AppHandle, title: String, start: Option<Str
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn free_space(path: String) -> Option<u64> {
     // A sleeping or network drive can take seconds to answer: never on the UI thread.
     tauri::async_runtime::spawn_blocking(move || Path::new(&path).ancestors().find(|p| p.exists()).and_then(fs4_free)).await.ok().flatten()
@@ -80,6 +85,7 @@ pub(crate) fn fs4_free(p: &Path) -> Option<u64> {
 
 /// Show a local file or folder in Explorer / Finder.
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn reveal(app: AppHandle, path: String) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path).filter(|p| p.exists()).ok_or("Not a local file or folder.")?;
@@ -92,6 +98,7 @@ pub(crate) async fn reveal(app: AppHandle, path: String) -> Res<()> {
 /// Open a local folder, photo or clip with its default app. Nothing else: the webview must never
 /// be able to run a program (`open_path("…/x.exe")`) or open a document of some other kind.
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn open_path(app: AppHandle, path: String) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path).ok_or("Not a local file or folder.")?;
@@ -106,6 +113,7 @@ pub(crate) async fn open_path(app: AppHandle, path: String) -> Res<()> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn exif(path: String) -> Option<siftshot::media::Meta> {
     tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::media::read_meta(&p))).await.ok().flatten()
 }

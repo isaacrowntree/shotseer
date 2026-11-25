@@ -5,6 +5,7 @@ use crate::prelude::*;
 // ---------- main library ⇄ travel machine ----------
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn sync_status() -> Res<SyncStatus> {
     tauri::async_runtime::spawn_blocking(|| {
         let s = Settings::load();
@@ -46,26 +47,27 @@ pub(crate) fn apply_role(app: &AppHandle) {
             if matches!(e, siftshot::sync::ServerEvent::Received { existed: false, .. }) {
                 spawn_indexer(app3.clone());
             }
-            let _ = app3.emit("sync-server", e);
+            let _ = SyncServerEvent(e).emit(&app3);
         });
         let app4 = app2.clone();
         // Advertise only once the port is ours, so travel machines never find a library that isn't listening.
         let r = siftshot::sync::serve(pair, events, move || match siftshot::sync::advertise(&Settings::load()) {
             Ok(d) => *app4.state::<AppState>().mdns.lock().unwrap_or_else(|p| p.into_inner()) = Some(mdns_sd_handle::Handle(d)),
             Err(e) => {
-                let _ = app4.emit("sync-error", format!("Couldn't announce on the network: {e:#}"));
+                let _ = SyncErrorEvent(format!("Couldn't announce on the network: {e:#}")).emit(&app4);
             }
         });
         // Stopped (or never started): stop advertising and allow a later retry.
         *app2.state::<AppState>().mdns.lock().unwrap_or_else(|p| p.into_inner()) = None;
         SERVING.store(false, Ordering::SeqCst);
         if let Err(e) = r {
-            let _ = app2.emit("sync-error", format!("{e:#}"));
+            let _ = SyncErrorEvent(format!("{e:#}")).emit(&app2);
         }
     });
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn set_sync(
     app: AppHandle,
     role: siftshot::config::Role,
@@ -90,18 +92,21 @@ pub(crate) fn set_sync(
 
 /// Main library: show a 6-digit code a travel machine types to pair (valid 10 minutes).
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn pair_code(state: State<AppState>) -> String {
     state.pair.lock().unwrap_or_else(|p| p.into_inner()).open()
 }
 
 /// Travel machine: pair with a main library found on the network.
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn pair_with(addr: String, code: String) -> Res<String> {
     tauri::async_runtime::spawn_blocking(move || siftshot::sync::pair(&addr, &code).map(|p| p.name).map_err(err)).await.map_err(err)?
 }
 
 /// Travel machine: send everything new to the main library (progress events, then sync-done).
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
     static PUSHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if PUSHING.swap(true, Ordering::SeqCst) {
@@ -119,7 +124,7 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
         let _done = Done;
         let s = Settings::load();
         let done = |d: SyncDone| {
-            let _ = app.emit("sync-done", d);
+            let _ = SyncDoneEvent(d).emit(&app);
         };
         let blank =
             |main: String, e: String| SyncDone { main, files: 0, sent: 0, bytes_sent: 0, freeable: 0, failed: vec![], error: Some(e) };
@@ -137,10 +142,14 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
             &mut |i, n, b, bt, what| {
                 if last.elapsed().as_millis() > 200 || i == n {
                     last = std::time::Instant::now();
-                    let _ = app.emit(
-                        "sync-progress",
-                        SyncProgress { files_done: i, files_total: n, bytes_done: b, bytes_total: bt, current: what.to_string() },
-                    );
+                    let _ = SyncProgressEvent(SyncProgress {
+                        files_done: i,
+                        files_total: n,
+                        bytes_done: b,
+                        bytes_total: bt,
+                        current: what.to_string(),
+                    })
+                    .emit(&app);
                 }
             },
             &cancel,
@@ -166,12 +175,14 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub(crate) fn sync_cancel(state: State<AppState>) {
     state.sync_cancel.store(true, Ordering::SeqCst);
 }
 
 /// Travel machine, after a sync: free copies the main library verifiably has, as the user chose.
 #[tauri::command]
+#[specta::specta]
 pub(crate) async fn sync_free(app: AppHandle, keep: siftshot::config::Keep) -> Res<(usize, u64)> {
     tauri::async_runtime::spawn_blocking(move || {
         let rep = app.state::<AppState>().last_sync.lock().unwrap_or_else(|p| p.into_inner()).clone().ok_or("Sync first.")?;
@@ -202,7 +213,7 @@ pub(crate) fn spawn_home_watch(app: AppHandle) {
             {
                 let home = siftshot::sync::locate(peer).is_some();
                 if home && !was_home {
-                    let _ = app.emit("main-found", peer.name.clone());
+                    let _ = MainFoundEvent(peer.name.clone()).emit(&app);
                 }
                 was_home = home;
             }

@@ -1,12 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use ts_rs::TS;
 
 /// Preset for one kind of media. Every field can be overridden per import;
 /// an override is remembered, so "last place used" is always the default.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
-#[ts(export)]
 pub struct Preset {
     /// Import this kind at all.
     pub enabled: bool,
@@ -29,9 +27,8 @@ impl Default for Preset {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
-#[ts(export)]
 pub struct Settings {
     pub photos: Preset,
     pub videos: Preset,
@@ -58,9 +55,8 @@ pub struct Settings {
 
 /// Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
 /// FTP Transfer Func.) and, on Windows and macOS, any camera plugged in over USB (`tether::usb`).
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
-#[ts(export)]
 pub struct TetherSettings {
     /// Run the receiver whenever siftshot is running.
     pub enabled: bool,
@@ -85,9 +81,8 @@ impl Default for TetherSettings {
 }
 
 /// What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005).
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
-#[ts(export)]
 pub struct XmpSettings {
     /// Write your flags (pick/reject) and edits into each raw photo's `.xmp` sidecar as you make them.
     pub sidecars: bool,
@@ -102,9 +97,8 @@ impl Default for XmpSettings {
 }
 
 /// What this computer is in a main-library + travel-machine setup.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, TS)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, specta::Type)]
 #[serde(rename_all = "lowercase")]
-#[ts(export)]
 pub enum Role {
     /// Just this computer.
     #[default]
@@ -116,9 +110,8 @@ pub enum Role {
 }
 
 /// What a travel machine does with its copies once the main library has them (verified).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, TS)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, specta::Type)]
 #[serde(rename_all = "lowercase")]
-#[ts(export)]
 pub enum Keep {
     /// Free the space (the default), after you confirm.
     #[default]
@@ -130,9 +123,8 @@ pub enum Keep {
 }
 
 /// A paired computer.
-#[derive(Debug, Clone, Serialize, Deserialize, Default, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, specta::Type)]
 #[serde(default)]
-#[ts(export)]
 pub struct Peer {
     pub id: String,
     pub name: String,
@@ -143,9 +135,8 @@ pub struct Peer {
     pub addr: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
-#[ts(export)]
 pub struct SyncSettings {
     pub role: Role,
     /// This computer's display name (its id is [`device_id`], kept beside the settings).
