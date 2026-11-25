@@ -17,6 +17,10 @@
   import TidyView from "./views/TidyView.svelte";
   import SyncView from "./views/SyncView.svelte";
   import SearchView from "./views/SearchView.svelte";
+  import ShortcutsSheet from "./components/ShortcutsSheet.svelte";
+  import { bind, dispatch } from "./lib/keys";
+  import { undo } from "./lib/undo";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
 
   let loupe = $state<ReturnType<typeof Loupe>>();
   let main: HTMLElement;
@@ -44,41 +48,24 @@
     if (e.type === "mouseup") e.button === 3 ? app.back() : app.forward();
   }
 
+  // Keys: the table in lib/keys.ts says which key is which; App, DayView and Loupe say what they do.
   function keydown(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
     if (document.querySelector("dialog[open]") || t.matches?.("input, select, textarea")) return;
-    if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); app.back(); return; }
-    if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); app.forward(); return; }
-    if (e.key === "Backspace") { e.preventDefault(); app.back(); return; }
-    // Tethered: Space (or Lightroom's Ctrl/⌘+Shift+T, "new shot") starts the next segment.
-    if (app.tether?.running && ((e.key === " " && !e.ctrlKey && !e.metaKey && !e.altKey) || ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "t" || e.key === "T")))) {
-      e.preventDefault(); if (!e.repeat) app.newSegment(); return;
-    }
-    if (app.viewer) {
-      if (e.key === "Escape" || e.key === "g" || e.key === "G") { e.preventDefault(); if (e.key === "Escape" && (loupe?.unzoom() || loupe?.leaveTools())) return; if (loupe) loupe.close(); else app.viewer = null; }
-      else if (e.key === "d" || e.key === "D" || ((e.key === "e" || e.key === "E") && app.viewer)) { e.preventDefault(); loupe?.toggleDevelop(); }
-      else if (e.key === "r" || e.key === "R") { e.preventDefault(); loupe?.toggleCrop(); }
-      else if (e.key === "ArrowLeft") { e.preventDefault(); loupe?.step(-1); }
-      else if (e.key === "ArrowRight") { e.preventDefault(); loupe?.step(1); }
-      else if (e.key === "F6") { e.preventDefault(); loupe?.toggleFilm(); }
-      else if ((e.key === "x" || e.key === "X") && app.view.kind === "import" && app.imp) { const s = app.viewer.list[app.viewer.index]; if (s.status === "new") app.toggleShot(s.id); }
-      return;
-    }
-    const cur = (document.activeElement as HTMLElement | null)?.closest?.(".tile") as HTMLElement | null;
-    if (cur && (e.key === "x" || e.key === "X") && cur.querySelector(".pick")) { e.preventDefault(); app.toggleShot(cur.dataset.id!); return; }
-    if (cur && (e.key === "e" || e.key === "E")) { e.preventDefault(); cur.click(); return; }
-    const mod = e.ctrlKey || e.metaKey; // Ctrl on Windows/Linux, ⌘ on a Mac
-    if (mod && e.key === ",") { e.preventDefault(); app.settingsOpen = "normal"; return; }
-    if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); app.setTile(app.tile + 24); return; }
-    if (mod && e.key === "-") { e.preventDefault(); app.setTile(app.tile - 24); return; }
+    dispatch(e, (s) => s === "tethered" ? !!app.tether?.running : s === "grid" ? !app.viewer
+      : s === "loupe" || s === "develop" ? !!app.viewer : s === "import" ? app.view.kind === "import" && !!app.imp : true);
+  }
+  const focusedTile = () => (document.activeElement as HTMLElement | null)?.closest?.(".tile") as HTMLElement | null;
+  /** Arrow keys in the grid: the tile left/right, or the nearest one in the row above/below. */
+  function moveFocus(key: string) {
+    const cur = focusedTile();
     const tiles = [...document.querySelectorAll("#main .tile")] as HTMLElement[];
-    if (!tiles.length || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-    e.preventDefault();
+    if (!tiles.length) return false;
     if (!cur) { tiles[0].focus(); return; }
     const i = tiles.indexOf(cur);
-    if (e.key === "ArrowLeft") return tiles[Math.max(0, i - 1)].focus();
-    if (e.key === "ArrowRight") return tiles[Math.min(tiles.length - 1, i + 1)].focus();
-    const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, down = e.key === "ArrowDown";
+    if (key === "arrowleft") return tiles[Math.max(0, i - 1)].focus();
+    if (key === "arrowright") return tiles[Math.min(tiles.length - 1, i + 1)].focus();
+    const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, down = key === "arrowdown";
     const rows = tiles.filter((t) => { const b = t.getBoundingClientRect(); return down ? b.top > r.bottom - 2 : b.bottom < r.top + 2; });
     if (!rows.length) return;
     const edge = down ? Math.min(...rows.map((t) => t.getBoundingClientRect().top)) : Math.max(...rows.map((t) => t.getBoundingClientRect().top));
@@ -87,6 +74,46 @@
     row[0].focus();
     row[0].scrollIntoView({ block: "nearest" });
   }
+  async function toggleFullscreen() {
+    const w = getCurrentWindow();
+    try { await w.setFullscreen(!(await w.isFullscreen())); } catch (e) { app.showToast(String(e), true); }
+  }
+  onMount(() => bind({
+    "new-segment": (e) => { if (!e.repeat) app.newSegment(); },
+    help: () => { app.helpOpen = !app.helpOpen; },
+    undo: () => {
+      undo.pop().then((what) => app.showToast(what ? `Undone: ${what}` : "Nothing to undo")).catch((err) => app.showToast(String(err), true));
+    },
+    // Tab keeps moving focus between buttons; it hides the panels from a photo, the grid or the loupe.
+    panels: (e) => {
+      const t = e.target as HTMLElement;
+      if (t.matches?.("button:not(.tile), a, [role=button], [role=option], [role=radio]")) return false;
+      app.panels = !app.panels;
+    },
+    fullscreen: () => { toggleFullscreen(); },
+    settings: () => { app.settingsOpen = "normal"; },
+    back: () => { app.back(); },
+    forward: () => { app.forward(); },
+    move: (e) => moveFocus(e.key.toLowerCase()),
+    loupe: () => { const cur = focusedTile(); if (!cur) return false; cur.click(); },
+    bigger: () => { app.setTile(app.tile + 24); },
+    smaller: () => { app.setTile(app.tile - 24); },
+    grid: (e) => {
+      if (e.key === "Escape" && (loupe?.unzoom() || loupe?.leaveTools())) return;
+      if (loupe) loupe.close(); else app.viewer = null;
+    },
+    prev: () => { loupe?.step(-1); },
+    next: () => { loupe?.step(1); },
+    develop: () => { loupe?.toggleDevelop(); },
+    crop: () => { loupe?.toggleCrop(); },
+    filmstrip: () => { loupe?.toggleFilm(); },
+    "import-toggle": () => {
+      if (app.viewer) { const s = app.viewer.list[app.viewer.index]; if (s.status === "new") app.toggleShot(s.id); return; }
+      const cur = focusedTile();
+      if (!cur?.querySelector(".pick")) return false;
+      app.toggleShot(cur.dataset.id!);
+    },
+  }));
   const v = $derived(app.view);
 </script>
 
@@ -97,7 +124,7 @@
 }} />
 <svelte:window onmousedown={mouse} onmouseup={mouse} onauxclick={(e) => (e.button === 3 || e.button === 4) && e.preventDefault()} />
 
-<div class="shell">
+<div class="shell" class:bare={!app.panels}>
   <Titlebar />
   <Sidebar />
   <div class="center">
@@ -119,6 +146,7 @@
 {#if app.settingsOpen}<SettingsSheet />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}
 {#if app.comp.open}<ComponentsSheet />{/if}
+{#if app.helpOpen}<ShortcutsSheet />{/if}
 <Toast />
 
 <style>
@@ -126,6 +154,9 @@
   .shell > :global(.sidebar), .shell > .center, .shell > :global(.inspector) { grid-row: 2; }
   :global(:root.linux) .shell { grid-template-rows: minmax(0, 1fr); }
   :global(:root.linux) .shell > :global(.sidebar), :global(:root.linux) .shell > .center, :global(:root.linux) .shell > :global(.inspector) { grid-row: 1; }
+  .shell > .center { grid-column: 2; }
+  .shell.bare { grid-template-columns: 0 minmax(0, 1fr) 0; }
+  .shell.bare > :global(.sidebar), .shell.bare > :global(.inspector) { display: none; }
   .center { position: relative; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: var(--bg); }
   .main { overflow: auto; min-width: 0; min-height: 0; outline: none; scroll-padding-top: 64px; }
 </style>

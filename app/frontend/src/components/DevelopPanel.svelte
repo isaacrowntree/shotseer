@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Edit } from "../lib/types";
+  import { kbd } from "../lib/format";
   let { edit, disabled = false, cropping, aspect, ruler, onchange, oncrop, onaspect, onruler, onreset, onexport, exporting }: {
     edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; ruler: boolean;
     onchange: (e: Edit) => void; oncrop: () => void; onaspect: (a: string) => void;
@@ -28,7 +29,7 @@
 
 <aside class="develop" class:disabled aria-label="Develop" aria-busy={disabled} inert={disabled}>
   <section>
-    <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>R</kbd></button></div>
+    <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>{kbd("crop")}</kbd></button></div>
     <div class="seg aspects" role="group" aria-label="Aspect ratio">
       {#each ASPECTS as [v, t] (v)}<button type="button" aria-pressed={aspect === v} onclick={() => onaspect(v)}>{t}</button>{/each}
     </div>

@@ -361,30 +361,81 @@ pub fn forget(root: &Path, keys: &HashSet<String>) -> Result<usize> {
     Ok(dropped)
 }
 
-// ---------- your flags (pick / reject), stored with the library ----------
+// ---------- your flags, stars and colour labels, stored with the library ----------
+
+/// The per-photo files in `.siftshot`, each a JSON object keyed by library-relative path (forward
+/// slashes): flags ("pick" | "reject"), ratings (1–5 stars; no entry = none) and colour labels
+/// (Lightroom's label names). Folder renames, tidy and sync carry every one of them.
+pub const PER_PHOTO: [&str; 3] = ["flags.json", "ratings.json", "labels.json"];
+
+/// Lightroom's colour labels (its default label set), as written to `xmp:Label`.
+pub const LABELS: [&str; 5] = ["Red", "Yellow", "Green", "Blue", "Purple"];
 
 /// The library root that holds `file` (the nearest ancestor with a `.siftshot` folder).
 pub fn root_of(file: &Path) -> Option<PathBuf> {
     file.ancestors().skip(1).find(|a| a.join(STATE_DIR).is_dir()).map(Path::to_path_buf)
 }
 
+fn load_map<T: serde::de::DeserializeOwned>(root: &Path, name: &str) -> HashMap<String, T> {
+    std::fs::read(root.join(STATE_DIR).join(name)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
 /// relpath (forward slashes) → "pick" | "reject"
 pub fn load_flags(root: &Path) -> HashMap<String, String> {
-    std::fs::read(root.join(STATE_DIR).join("flags.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    load_map(root, "flags.json")
+}
+
+/// relpath → stars (1–5)
+pub fn load_ratings(root: &Path) -> HashMap<String, u8> {
+    let mut m: HashMap<String, u8> = load_map(root, "ratings.json");
+    m.retain(|_, v| (1..=5).contains(v));
+    m
+}
+
+/// relpath → colour label (one of [`LABELS`])
+pub fn load_labels(root: &Path) -> HashMap<String, String> {
+    load_map(root, "labels.json")
+}
+
+/// Set (or with `None` remove) one photo's entry in a per-photo file.
+fn set_entry<T: serde::Serialize + serde::de::DeserializeOwned>(file: &Path, name: &str, value: Option<T>) -> Result<()> {
+    let root = root_of(file).ok_or_else(|| anyhow::anyhow!("{} is not in a siftshot library", file.display()))?;
+    let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
+    let mut map: HashMap<String, T> = load_map(&root, name);
+    match value {
+        Some(v) => map.insert(rel, v),
+        None => map.remove(&rel),
+    };
+    let p = root.join(STATE_DIR).join(name);
+    let tmp = p.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&map)?)?;
+    std::fs::rename(tmp, p)?;
+    Ok(())
 }
 
 pub fn set_flag(file: &Path, flag: Option<&str>) -> Result<()> {
-    let root = root_of(file).ok_or_else(|| anyhow::anyhow!("{} is not in a siftshot library", file.display()))?;
-    let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
-    let mut flags = load_flags(&root);
-    match flag {
-        Some(f) => flags.insert(rel, f.to_string()),
-        None => flags.remove(&rel),
-    };
-    let p = root.join(STATE_DIR).join("flags.json");
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&flags)?)?;
-    std::fs::rename(tmp, p)?;
+    set_entry(file, "flags.json", flag.map(str::to_string))?;
     crate::xmp::after_change(file, crate::xmp::Force { flag: true, ..Default::default() });
+    Ok(())
+}
+
+/// 1–5 stars; 0 removes the rating.
+pub fn set_rating(file: &Path, stars: u8) -> Result<()> {
+    anyhow::ensure!(stars <= 5, "a rating is 0 to 5 stars");
+    set_entry(file, "ratings.json", (stars > 0).then_some(stars))?;
+    crate::xmp::after_change(file, crate::xmp::Force { rating: true, ..Default::default() });
+    Ok(())
+}
+
+/// One of [`LABELS`] (any case), or `None` to remove the label.
+pub fn set_label(file: &Path, label: Option<&str>) -> Result<()> {
+    let label = match label {
+        Some(l) => {
+            Some(*LABELS.iter().find(|x| x.eq_ignore_ascii_case(l.trim())).ok_or_else(|| anyhow::anyhow!("unknown colour label {l:?}"))?)
+        }
+        None => None,
+    };
+    set_entry(file, "labels.json", label.map(str::to_string))?;
+    crate::xmp::after_change(file, crate::xmp::Force { label: true, ..Default::default() });
     Ok(())
 }

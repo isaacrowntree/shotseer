@@ -2,6 +2,7 @@
 //! XMP sidecars Lightroom reads (ADR 0005, research in `docs/research/lightroom-xmp.md`).
 //!
 //! * Flag → `xmpDM:pick` (1 pick, -1 reject), which Lightroom Classic reads and writes since 13.2.
+//! * Stars → `xmp:Rating` (0–5), colour label → `xmp:Label` (Lightroom's names: "Red" … "Purple").
 //! * Edit → `crs:` develop settings (Exposure2012, Contrast2012, Highlights2012, Shadows2012,
 //!   Vibrance, Saturation, Temperature/Tint, the crop and its angle in Lightroom's own geometry).
 //! * AI tags (opt-in) → `lr:hierarchicalSubject` under `siftshot|…` plus `dc:subject`.
@@ -68,6 +69,10 @@ pub enum Tags {
 pub struct Want {
     /// "pick" / "reject" / none.
     pub flag: Option<String>,
+    /// 1–5 stars, or none.
+    pub rating: Option<u8>,
+    /// A colour label ("Red" … "Purple"), or none.
+    pub label: Option<String>,
     pub edit: Edit,
     pub tags: Tags,
     /// The photo as siftshot shows it: width / height, and its EXIF orientation. Needed only for
@@ -79,6 +84,8 @@ pub struct Want {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Force {
     pub flag: bool,
+    pub rating: bool,
+    pub label: bool,
     pub develop: bool,
 }
 
@@ -387,36 +394,20 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
     let mut m = Merged::default();
 
     // Flag → xmpDM:pick.
-    let cur = get(&d, NS_XMPDM, "pick");
-    let ours = get(&d, NS_SIFT, "Pick");
-    let cur_neutral = cur.as_deref().is_none_or(|v| v.trim() == "0");
-    let owned = cur_neutral || (ours.is_some() && cur.as_deref().map(str::trim) == ours.as_deref().map(str::trim));
-    let wanted = match want.flag.as_deref() {
+    let flag = match want.flag.as_deref() {
         Some("pick") => Some("1"),
         Some("reject") => Some("-1"),
         _ => None,
     };
-    match wanted {
-        Some(v) if force.flag || owned => {
-            if set(&mut d, NS_XMPDM, "pick", v)? {
-                m.changes.push(format!("flag {}", want.flag.as_deref().unwrap_or("")));
-            }
-            set(&mut d, NS_SIFT, "Pick", v)?;
-        }
-        Some(_) => {
-            if cur.as_deref().map(str::trim) != wanted {
-                m.kept.push(format!("flag: Lightroom's ({})", flag_name(cur.as_deref())));
-            }
-        }
-        None if ours.is_some() && (force.flag || owned) => {
-            if !cur_neutral {
-                set(&mut d, NS_XMPDM, "pick", "0")?;
-                m.changes.push("flag cleared".into());
-            }
-            remove(&mut d, NS_SIFT, "Pick");
-        }
-        None => {}
-    }
+    let pick = Simple { uri: NS_XMPDM, local: "pick", marker: "Pick", what: "flag", cleared: Some("0"), name: flag_name };
+    simple(&mut d, &pick, flag, force.flag, &mut m)?;
+    // Stars → xmp:Rating (Lightroom writes 0 for none).
+    let stars = want.rating.filter(|r| (1..=5).contains(r)).map(|r| r.to_string());
+    let rating = Simple { uri: NS_XMP, local: "Rating", marker: "Rating", what: "rating", cleared: Some("0"), name: rating_name };
+    simple(&mut d, &rating, stars.as_deref(), force.rating, &mut m)?;
+    // Colour label → xmp:Label (Lightroom removes it for none).
+    let label = Simple { uri: NS_XMP, local: "Label", marker: "Label", what: "label", cleared: None, name: label_name };
+    simple(&mut d, &label, want.label.as_deref(), force.label, &mut m)?;
 
     // Edit → crs:.
     develop(&mut d, want, force, &mut m)?;
@@ -433,11 +424,81 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
     Ok(m)
 }
 
-fn flag_name(v: Option<&str>) -> &'static str {
+/// A one-value property siftshot owns (flag, rating, label).
+struct Simple {
+    uri: &'static str,
+    local: &'static str,
+    /// siftshot's record of the value it last wrote (`siftshot:<marker>`).
+    marker: &'static str,
+    /// For people: "flag", "rating", "label".
+    what: &'static str,
+    /// The value that means "none" (written on clearing); `None`: none is no property at all.
+    cleared: Option<&'static str>,
+    /// A value as people read it.
+    name: fn(Option<&str>) -> String,
+}
+
+/// Set a [`Simple`] property to `wanted`: only while Lightroom's value is still neutral or exactly
+/// what siftshot last wrote, unless the user has just changed it in siftshot (`force`). Clearing
+/// touches only a value siftshot wrote.
+fn simple(d: &mut Doc, p: &Simple, wanted: Option<&str>, force: bool, m: &mut Merged) -> Result<()> {
+    let cur = get(d, p.uri, p.local);
+    let ours = get(d, NS_SIFT, p.marker);
+    let cur_neutral = cur.as_deref().map(str::trim).is_none_or(|v| v.is_empty() || Some(v) == p.cleared);
+    let owned = cur_neutral || (ours.is_some() && cur.as_deref().map(str::trim) == ours.as_deref().map(str::trim));
+    match wanted {
+        Some(v) if force || owned => {
+            if set(d, p.uri, p.local, v)? {
+                m.changes.push(format!("{} {}", p.what, (p.name)(Some(v))));
+            }
+            set(d, NS_SIFT, p.marker, v)?;
+        }
+        Some(v) => {
+            if cur.as_deref().map(str::trim) != Some(v) {
+                m.kept.push(format!("{}: Lightroom's ({})", p.what, (p.name)(cur.as_deref())));
+            }
+        }
+        None if ours.is_some() && (force || owned) => {
+            if !cur_neutral {
+                match p.cleared {
+                    Some(c) => {
+                        set(d, p.uri, p.local, c)?;
+                    }
+                    None => {
+                        remove(d, p.uri, p.local);
+                    }
+                }
+                m.changes.push(format!("{} cleared", p.what));
+            }
+            remove(d, NS_SIFT, p.marker);
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+fn flag_name(v: Option<&str>) -> String {
     match v.map(str::trim) {
         Some("1") => "pick",
         Some("-1") => "reject",
         _ => "no flag",
+    }
+    .into()
+}
+
+fn rating_name(v: Option<&str>) -> String {
+    match v.map(str::trim) {
+        Some("1") => "1 star".into(),
+        Some(n @ ("2" | "3" | "4" | "5")) => format!("{n} stars"),
+        Some("-1") => "rejected".into(),
+        _ => "no stars".into(),
+    }
+}
+
+fn label_name(v: Option<&str>) -> String {
+    match v.map(str::trim) {
+        Some(l) if !l.is_empty() => l.into(),
+        _ => "no label".into(),
     }
 }
 
@@ -719,6 +780,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 pub struct Library {
     pub root: PathBuf,
     flags: HashMap<String, String>,
+    ratings: HashMap<String, u8>,
+    labels: HashMap<String, String>,
     edits: HashMap<String, Edit>,
     ai_tags: bool,
     store: Option<crate::ml::Store>,
@@ -731,6 +794,8 @@ impl Library {
         Library {
             root: root.to_path_buf(),
             flags: crate::library::load_flags(root),
+            ratings: crate::library::load_ratings(root),
+            labels: crate::library::load_labels(root),
             edits: crate::develop::load_edits(root),
             ai_tags,
             store: if ai_tags { crate::ml::Store::open(root).ok() } else { None },
@@ -741,9 +806,9 @@ impl Library {
         Some(photo.strip_prefix(&self.root).ok()?.to_string_lossy().replace('\\', "/"))
     }
 
-    /// Photos (relative paths) with a flag or an edit.
+    /// Photos (relative paths) with a flag, rating, label or edit.
     pub fn touched(&self) -> BTreeSet<String> {
-        self.flags.keys().chain(self.edits.keys()).cloned().collect()
+        self.flags.keys().chain(self.ratings.keys()).chain(self.labels.keys()).chain(self.edits.keys()).cloned().collect()
     }
 
     pub fn want(&self, photo: &Path) -> Want {
@@ -758,7 +823,14 @@ impl Library {
                 _ => Tags::Unknown,
             }
         };
-        Want { flag: self.flags.get(&rel).cloned(), edit, tags, frame }
+        Want {
+            flag: self.flags.get(&rel).cloned(),
+            rating: self.ratings.get(&rel).copied(),
+            label: self.labels.get(&rel).cloned(),
+            edit,
+            tags,
+            frame,
+        }
     }
 }
 
@@ -769,7 +841,7 @@ pub fn frame_of(photo: &Path) -> Option<(f64, u16)> {
     Some((img.width() as f64 / img.height().max(1) as f64, o))
 }
 
-/// Write-through after the user changed a photo's flag or edit in siftshot (CLI, app or sync):
+/// Write-through after the user changed a photo's flag, rating, label or edit in siftshot (CLI, app or sync):
 /// update its sidecar if the setting is on. A failure never undoes the change itself (it is
 /// already saved in the library); it is reported on stderr.
 pub fn after_change(photo: &Path, force: Force) {

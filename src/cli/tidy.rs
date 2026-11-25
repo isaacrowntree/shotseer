@@ -239,7 +239,13 @@ pub fn run_exports_reorg(
     }
     // Day renames: move the folder, record each file for Lightroom and undo, keep siftshot's indexes.
     let store = siftshot::ml::Store::open(library).ok();
-    let mut flags = siftshot::library::load_flags(library);
+    // Per-photo records keyed by library path: flags, ratings, labels, edits.
+    let mut records: Vec<(PathBuf, serde_json::Map<String, serde_json::Value>)> = siftshot::library::PER_PHOTO
+        .iter()
+        .map(|n| state.join(n))
+        .chain([siftshot::develop::edits_path(library)])
+        .filter_map(|p| Some((p.clone(), serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?)))
+        .collect();
     for (from, to) in &plan.day_renames {
         if to.exists() {
             continue;
@@ -251,20 +257,24 @@ pub fn run_exports_reorg(
         for f in files {
             let t = to.join(f.strip_prefix(from).unwrap());
             writeln!(log, "{}\t{}", f.display(), t.display())?;
-            if let Some(v) = flags.remove(&rel(&f)) {
-                flags.insert(rel(&t), v);
+            for (_, map) in &mut records {
+                if let Some(v) = map.remove(&rel(&f)) {
+                    map.insert(rel(&t), v);
+                }
             }
             moves.push((f, t));
         }
         // The folder has moved: a failed AI index update (re-embedded later) must not stop the
-        // flags and the export record from following it.
+        // flags and other records, and the export record, from following it.
         if let Some(st) = &store
             && let Err(e) = st.rename_prefix(&rel(from), &rel(to))
         {
             eprintln!("  warning: AI index not updated for {}: {e:#}", to.display());
         }
     }
-    std::fs::write(state.join("flags.json"), serde_json::to_vec_pretty(&flags)?)?;
+    for (p, map) in &records {
+        std::fs::write(p, serde_json::to_vec_pretty(map)?)?;
+    }
     siftshot::picks::update_record(library, &moves)?;
     log.flush()?;
     drop(log);

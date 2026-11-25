@@ -52,7 +52,8 @@ Tauri 2 with a Svelte 5 + TypeScript frontend. It looks and behaves native on ea
 | Install | One-click Setup.exe with splash | Drag-to-Applications DMG |
 
 - **Import:** any camera card; several cards at once import together. Each day can name its photo folder and its video folder separately. Live preview of what goes where, a space meter, progress you can cancel, then eject.
-- **Library:** years, days (with their event names), shots, a full-size viewer with camera details, culling (bursts, blur, misfires, suggested picks), pick/reject flags.
+- **Library:** years, days (with their event names), shots, a full-size viewer with camera details, culling (bursts, blur, misfires, suggested picks), pick/reject flags, star ratings and colour labels.
+- **Keyboard:** Lightroom Classic's shortcuts wherever Siftshot has the feature (P/X/U, 0–5, 6–9, Z, \\, Ctrl/⌘+Shift+C/V …); Ctrl/⌘+/ lists them ([site/shortcuts.html](site/shortcuts.html)).
 - **Local AI:** SigLIP 2 image embeddings on your machine: search by what's in the photo, tags, and a taste model trained on your own picks.
 - **Develop:** straighten, crop, exposure, white balance, contrast, highlights/shadows, saturation; the preview is a WebGL shader with the same maths as the export renderer.
 - **Main library and travel:** see below.
