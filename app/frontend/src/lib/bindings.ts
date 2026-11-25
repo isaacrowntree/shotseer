@@ -62,6 +62,10 @@ export const commands = {
 	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
 	/**  Runs on the writer thread (see [`serial_writes`]). */
 	setFlag: (path: string, flag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_flag", { path, flag }, options),
+	/**  0–5 stars (0 removes them). Runs on the writer thread. */
+	setRating: (path: string, stars: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_rating", { path, stars }, options),
+	/**  A Lightroom colour label ("Red" … "Purple") or none. Runs on the writer thread. */
+	setLabel: (path: string, label: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_label", { path, label }, options),
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus_Serialize>("ai_status", undefined, options),
 	shotTags: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<TagScore[]>("shot_tags", { path }, options),
 	/**  Find shots by tag across the whole library ("surfing", "sunset", "salsa"). */
@@ -304,6 +308,10 @@ export type Cull_Deserialize = {
 	reasons: string[],
 	/**  Your own flag: "pick" | "reject" (overrides the suggestion). */
 	flag?: string | null,
+	/**  Your stars, 0 (none) to 5. */
+	rating: number,
+	/**  Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
+	label?: string | null,
 	/**  You have exported this shot before. */
 	exported: boolean,
 	path: string,
@@ -324,6 +332,10 @@ export type Cull_Serialize = {
 	reasons: string[],
 	/**  Your own flag: "pick" | "reject" (overrides the suggestion). */
 	flag: string | null,
+	/**  Your stars, 0 (none) to 5. */
+	rating: number,
+	/**  Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
+	label: string | null,
 	/**  You have exported this shot before. */
 	exported: boolean,
 	path: string,

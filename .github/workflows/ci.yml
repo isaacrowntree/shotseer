@@ -27,6 +27,7 @@ jobs:
         with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
       - run: pnpm --dir app/frontend install --frozen-lockfile
       - run: pnpm --dir app/frontend exec svelte-check --fail-on-warnings
+      - run: node app/frontend/scripts/shortcuts-page.mjs --check # site/shortcuts.html matches the app's key table
       - run: pnpm --dir app/frontend build
 
   build:

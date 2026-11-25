@@ -159,3 +159,17 @@ the real one. Per body (Nikon Z first, then Sony, Canon, Fujifilm), per OS:
 9. **FTP and USB together** (one body over USB-LAN FTP, or Sony FTP + Nikon USB): no shot filed twice.
 10. If nothing arrives for a brand: record the USB mode tried and whether the camera could shoot while
     connected, and update the table above.
+
+## The rest of Lightroom's keys (2026-11-26)
+
+Checked against Adobe's [Lightroom Classic keyboard shortcuts](https://helpx.adobe.com/lightroom-classic/help/keyboard-shortcuts.html)
+(helpx answers 403 to scripts; read through the Wayback Machine copy of 2025-12-28). siftshot's table is
+`app/frontend/src/lib/keys.ts`, published as `site/shortcuts.html`. Taken where siftshot has the feature: 0–5 and
+Shift+0–5, `]` / `[` (one star more / less), 6–9 and Shift+6–9 (red, yellow, green, blue; Lightroom has no purple
+key), P X U and their Shift forms, `` ` `` (cycle flag), Ctrl/⌘+↑/↓, Z, `\` (before only), Ctrl/⌘+Shift+C/V,
+Ctrl/⌘+Shift+E, Ctrl/⌘+Z, Tab, F (Lightroom cycles screen modes; siftshot toggles full screen), = / −, G, E, D, R, F6,
+Ctrl/⌘+/. Caps Lock auto advance is Lightroom's Photo → Auto Advance (not on that page).
+
+Not taken: Ctrl/⌘+[ ] rotate (no 90° rotation in `develop::Edit` yet, and siftshot's Mac menu uses ⌘[ ⌘] for Back /
+Forward), Y / Alt+Y / Shift+Y before-after layouts and J clipping (preview work, not keys), Shift+Tab, L lights out,
+redo, paste from previous (Ctrl/⌘+Alt+V). Capture One's defaults were not compared.

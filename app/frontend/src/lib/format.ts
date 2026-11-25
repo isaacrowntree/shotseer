@@ -1,4 +1,6 @@
-export const fmtN = (n: number) => n.toLocaleString();
+import { keyOf } from "./keys";
+
+export const fmtN =(n: number) => n.toLocaleString();
 export const plural = (n: number, word: string) => `${fmtN(n)} ${word}${n === 1 ? "" : "s"}`;
 export const fmtBytes = (b: number) =>
   b >= 1e12 ? `${(b / 1e12).toFixed(2)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
@@ -48,3 +50,12 @@ export const store = {
 };
 
 export const platform = navigator.userAgent.includes("Windows") ? "windows" : navigator.userAgent.includes("Mac") ? "mac" : "linux";
+
+/** Lightroom's colour labels, as shown on tiles and in the loupe. */
+export const LABEL_COLORS: Record<string, string> = {
+  Red: "oklch(0.62 0.2 25)", Yellow: "oklch(0.85 0.16 95)", Green: "oklch(0.7 0.17 145)", Blue: "oklch(0.62 0.15 250)", Purple: "oklch(0.6 0.17 305)",
+};
+export const stars = (n: number) => "★".repeat(n);
+
+/** A shortcut's key as this platform writes it ("Ctrl+," / "⌘,"), from the table in keys.ts. */
+export const kbd = (id: string) => keyOf(id, platform === "mac");

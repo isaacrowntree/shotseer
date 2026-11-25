@@ -53,6 +53,8 @@ fn rename_carries_siftshots_records() {
     std::fs::write(state.join("flags.json"), r#"{"2026/2026-11-26/02/DSC00001.ARW":"pick","2026/2026-11-26/DSC00000.ARW":"reject"}"#)
         .unwrap();
     std::fs::write(crate::develop::edits_path(lib), r#"{"2026/2026-11-26/02/DSC00001.ARW":{"exposure":0.5}}"#).unwrap();
+    std::fs::write(state.join("ratings.json"), r#"{"2026/2026-11-26/02/DSC00001.ARW":4}"#).unwrap();
+    std::fs::write(state.join("labels.json"), r#"{"2026/2026-11-26/02/DSC00001.ARW":"Green"}"#).unwrap();
     std::fs::write(state.join("imported.tsv"), "K1\t2026/2026-11-26/02/DSC00001.ARW\nK0\t2026/2026-11-26/DSC00000.ARW\n").unwrap();
     std::fs::write(state.join("hashes.tsv"), "2026/2026-11-26/02/DSC00001.ARW\t3\t1\tabc\n").unwrap();
 
@@ -62,6 +64,9 @@ fn rename_carries_siftshots_records() {
     let flags = std::fs::read_to_string(state.join("flags.json")).unwrap();
     assert!(flags.contains("2026/2026-11-26/02 Portraits - Garden/DSC00001.ARW") && flags.contains("2026/2026-11-26/DSC00000.ARW"));
     assert!(std::fs::read_to_string(crate::develop::edits_path(lib)).unwrap().contains("02 Portraits - Garden/DSC00001.ARW"));
+    let moved = "2026/2026-11-26/02 Portraits - Garden/DSC00001.ARW";
+    assert_eq!(crate::library::load_ratings(lib).get(moved), Some(&4));
+    assert_eq!(crate::library::load_labels(lib).get(moved).map(String::as_str), Some("Green"));
     assert_eq!(
         std::fs::read_to_string(state.join("imported.tsv")).unwrap(),
         "K1\t2026/2026-11-26/02 Portraits - Garden/DSC00001.ARW\nK0\t2026/2026-11-26/DSC00000.ARW\n"
