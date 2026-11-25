@@ -160,6 +160,10 @@ pub struct FileReply {
 pub struct Meta {
     pub stream: Option<Stream>,
     pub flags: HashMap<String, String>,
+    #[serde(default)]
+    pub ratings: HashMap<String, u8>,
+    #[serde(default)]
+    pub labels: HashMap<String, String>,
     pub edits: HashMap<String, crate::develop::Edit>,
 }
 
@@ -453,6 +457,16 @@ impl Receiver {
         for (rel, flag) in &m.flags {
             if let Some(p) = file(rel) {
                 library::set_flag(&p, Some(flag))?;
+            }
+        }
+        for (rel, stars) in &m.ratings {
+            if let Some(p) = file(rel) {
+                library::set_rating(&p, *stars)?;
+            }
+        }
+        for (rel, label) in &m.labels {
+            if let Some(p) = file(rel) {
+                library::set_label(&p, Some(label))?;
             }
         }
         for (rel, e) in &m.edits {
@@ -1470,17 +1484,24 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
     for st in [Stream::Photos, Stream::Videos] {
         let Some(root) = st.root(s) else { continue };
         let flags = library::load_flags(&root);
+        let (ratings, labels) = (library::load_ratings(&root), library::load_labels(&root));
         let edits = crate::develop::load_edits(&root);
         let mut m = Meta { stream: Some(st), ..Default::default() };
         for x in rep.sent.iter().filter(|x| x.stream == st) {
             if let Some(f) = flags.get(&x.rel) {
                 m.flags.insert(x.main_rel.clone(), f.clone());
             }
+            if let Some(r) = ratings.get(&x.rel) {
+                m.ratings.insert(x.main_rel.clone(), *r);
+            }
+            if let Some(l) = labels.get(&x.rel) {
+                m.labels.insert(x.main_rel.clone(), l.clone());
+            }
             if let Some(e) = edits.get(&x.rel) {
                 m.edits.insert(x.main_rel.clone(), e.clone());
             }
         }
-        if (!m.flags.is_empty() || !m.edits.is_empty())
+        if (!m.flags.is_empty() || !m.ratings.is_empty() || !m.labels.is_empty() || !m.edits.is_empty())
             && let Err(e) = c.post::<serde_json::Value>("/v2/meta", &m, RESPONSE_WAIT)
         {
             rep.failed.push((format!("{} flags and edits", st.name()), format!("{e:#}")));
@@ -1518,12 +1539,19 @@ fn write_atomic(p: &Path, bytes: &[u8]) -> Result<()> {
     r
 }
 
-/// Drop flags and edits of files no longer here (re-read just before writing, to keep the window
-/// for a concurrent change small).
+/// Drop flags, ratings, labels and edits of files no longer here (re-read just before writing, to
+/// keep the window for a concurrent change small).
 fn forget(root: &Path, rels: &[String]) -> Result<()> {
-    let mut flags = library::load_flags(root);
-    if rels.iter().filter(|r| flags.remove(*r).is_some()).count() > 0 {
-        write_atomic(&root.join(library::STATE_DIR).join("flags.json"), &serde_json::to_vec_pretty(&flags)?)?;
+    for name in library::PER_PHOTO {
+        let p = root.join(library::STATE_DIR).join(name);
+        let Some(mut map) =
+            std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&b).ok())
+        else {
+            continue;
+        };
+        if rels.iter().filter(|r| map.remove(r.as_str()).is_some()).count() > 0 {
+            write_atomic(&p, &serde_json::to_vec_pretty(&map)?)?;
+        }
     }
     let mut edits = crate::develop::load_edits(root);
     if rels.iter().filter(|r| edits.remove(*r).is_some()).count() > 0 {

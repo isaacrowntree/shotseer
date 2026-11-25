@@ -140,6 +140,8 @@ fn main() {
             ack_open,
             cull_day,
             set_flag,
+            set_rating,
+            set_label,
             ai_status,
             shot_tags,
             search_tag,
