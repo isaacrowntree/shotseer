@@ -5,6 +5,10 @@ behaviour. Dates are when the version was cut.
 
 ## Unreleased
 
+- **Segments.** A day can hold numbered sub-folders (`01 Ceremony`, `02`, `03 Reception - Town Hall`). While tethered,
+  Space (or Ctrl/⌘+Shift+T, as in Lightroom) starts the next one without a dialog; name it and add a place in the
+  tether bar, or later from the day view. Renaming keeps flags, edits, the AI index and Lightroom in step.
+  `siftshot segment list|rename`. Suggested by Federico.
 - **Tethered shooting.** Receive shots from the camera's own FTP transfer (Wi-Fi, LAN or USB) and file them like a
   card import as you shoot; the open day refreshes live. `siftshot tether`, or Settings → "Receive shots from the
   camera". No camera control: the camera stays in charge.

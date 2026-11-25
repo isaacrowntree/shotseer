@@ -68,11 +68,16 @@ pub struct TetherSettings {
     /// The user name and password to enter on the camera. The password is made up on first use.
     pub user: String,
     pub password: String,
+    /// The segment new shots are filed into (`<day>/02 Portraits`, see `segments`). `None`: the
+    /// day folder itself, as a card import would. Space (or Ctrl/⌘+Shift+T) starts the next one.
+    pub segment: Option<crate::segments::Segment>,
+    /// The day folder `segment` belongs to (library-relative): a new day starts numbering afresh.
+    pub segment_day: Option<String>,
 }
 
 impl Default for TetherSettings {
     fn default() -> Self {
-        Self { enabled: false, port: 2121, user: "camera".into(), password: String::new() }
+        Self { enabled: false, port: 2121, user: "camera".into(), password: String::new(), segment: None, segment_day: None }
     }
 }
 

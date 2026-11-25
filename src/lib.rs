@@ -33,6 +33,7 @@ pub mod mlx_siglip;
 pub mod picks;
 pub mod plan;
 pub mod preview;
+pub mod segments;
 pub mod sync;
 pub mod testkit;
 pub mod tether;

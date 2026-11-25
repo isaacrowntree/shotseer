@@ -59,6 +59,9 @@ pub struct PlanOptions {
     /// Event names for new VIDEO day folders only (photos keep `day_names`), same keys plus
     /// "*" for every day: 2026-11-21 → "2026-11-21 Beach Wedding - Byron Bay".
     pub video_names: HashMap<String, String>,
+    /// File everything into this segment of its day: a numbered sub-folder (`<day>/02 Portraits`),
+    /// found by number even after a rename (see `segments`). `None`: the day folder itself.
+    pub segment: Option<crate::segments::Segment>,
     /// Re-read and checksum every copy.
     pub verify: bool,
 }
@@ -81,6 +84,7 @@ impl PlanOptions {
             only_groups: None,
             day_names: HashMap::new(),
             video_names: HashMap::new(),
+            segment: None,
             verify: s.verify,
         }
     }
@@ -312,12 +316,16 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
                     Stream::Videos => opts.video_names.get(&date_key).or(opts.video_names.get("*")).or(opts.day_names.get(&date_key)),
                     Stream::Photos => opts.day_names.get(&date_key),
                 };
-                match named.map(|n| folder_safe(n)).filter(|n| !n.is_empty()) {
+                let day = match named.map(|n| folder_safe(n)).filter(|n| !n.is_empty()) {
                     Some(name) if !d.exists() => {
                         let base = d.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
                         d.with_file_name(format!("{base} {name}"))
                     }
                     _ => d,
+                };
+                match &opts.segment {
+                    Some(seg) => crate::segments::dir_for(&day, seg),
+                    None => day,
                 }
             })
             .clone();
@@ -623,14 +631,7 @@ fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool) -> Result
     write_verified(primary, backup, size, mtime, verify, None)
 }
 
-fn folder_safe(name: &str) -> String {
-    name.chars()
-        .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !c.is_control())
-        .collect::<String>()
-        .trim()
-        .trim_end_matches('.')
-        .to_string()
-}
+use crate::segments::folder_safe;
 
 fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>) -> Result<bool> {
     let dir = target.parent().unwrap();

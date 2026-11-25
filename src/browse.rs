@@ -77,6 +77,8 @@ pub struct Shot {
     /// Import view: files / bytes this shot adds (respects RAW-only, sidecars, dedupe).
     pub new_files: usize,
     pub new_bytes: u64,
+    /// Library view: the segment of its day this shot is in (`None`: the day folder itself).
+    pub segment: Option<crate::segments::Segment>,
 }
 
 #[derive(Serialize, TS)]
@@ -180,6 +182,7 @@ pub fn make_shot(id: &str, files: &[&Item]) -> Shot {
         target: None,
         new_files: 0,
         new_bytes: 0,
+        segment: None,
     }
 }
 
@@ -316,17 +319,24 @@ pub fn days(root: &Path) -> Vec<Day> {
         let n = e.file_name().to_string_lossy();
         !n.starts_with('.') && !crate::library::skip_dir(e)
     });
-    for e in walker.flatten().filter(|e| e.file_type().is_dir()) {
-        let Ok(rd) = std::fs::read_dir(e.path()) else { continue };
+    for e in walker.flatten().filter(|e| e.file_type().is_dir() && !crate::segments::is_segment_dir(e.path())) {
+        // A day's files: its own and its segments'.
+        let mut entries: Vec<std::fs::DirEntry> = match std::fs::read_dir(e.path()) {
+            Ok(rd) => rd.flatten().collect(),
+            Err(_) => continue,
+        };
+        for (_, seg) in crate::segments::list(e.path()) {
+            entries.extend(std::fs::read_dir(seg).into_iter().flatten().flatten());
+        }
         let mut stems = std::collections::BTreeSet::new();
         let mut best: Vec<(u8, PathBuf)> = vec![];
-        for f in rd.flatten() {
+        for f in entries {
             let p = f.path();
             let Some(k) = crate::media::classify(&p) else { continue };
             if matches!(k, Kind::Sidecar | Kind::Xmp) {
                 continue;
             }
-            stems.insert(p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase());
+            stems.insert(p.with_extension("").to_string_lossy().to_lowercase()); // per folder: segments may reuse a name
             let rank = match k {
                 Kind::Jpeg => 3,
                 Kind::Raw => 2,
@@ -357,8 +367,30 @@ pub fn days(root: &Path) -> Vec<Day> {
     out
 }
 
-/// The shots in one folder (a library day).
+/// The files of a library day: the day folder and its segments (see `segments`).
+pub fn day_items(dir: &Path) -> Vec<Item> {
+    let mut items = card::scan_with(dir, false);
+    for (_, seg) in crate::segments::list(dir) {
+        items.extend(card::scan_with(&seg, false));
+    }
+    items.sort_by(|a, b| a.taken.cmp(&b.taken).then(a.name.cmp(&b.name)));
+    items
+}
+
+/// The shots in one library day, each with the segment it's in.
 pub fn shots_in(dir: &Path) -> Vec<Shot> {
-    let items = card::scan_with(dir, false);
-    shots_from(&items).iter().map(|(id, files)| make_shot(id, files)).collect()
+    let items = day_items(dir);
+    shots_from(&items)
+        .iter()
+        .map(|(id, files)| {
+            let mut shot = make_shot(id, files);
+            shot.segment = files[0]
+                .path
+                .parent()
+                .filter(|p| *p != dir)
+                .and_then(|p| p.file_name())
+                .and_then(|n| crate::segments::Segment::parse(&n.to_string_lossy()));
+            shot
+        })
+        .collect()
 }

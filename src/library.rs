@@ -282,7 +282,15 @@ impl Library {
     /// The folder for a given day: reuse an existing folder that starts with
     /// the date (so "2026-11-08 Fiesta del Sol" keeps receiving that day's shots).
     pub fn day_dir(&self, rel: &Path) -> PathBuf {
-        let want = self.root.join(rel);
+        day_dir_in(&self.root, rel)
+    }
+}
+
+/// [`Library::day_dir`] without opening the library: reuse an existing folder that starts with the
+/// date, else the plain one.
+pub fn day_dir_in(root: &Path, rel: &Path) -> PathBuf {
+    {
+        let want = root.join(rel);
         if want.is_dir() {
             return want;
         }

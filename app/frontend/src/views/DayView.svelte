@@ -6,7 +6,8 @@
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
   import Icon from "../components/Icon.svelte";
-  import type { Cull, LibDay, Shot, Stream } from "../lib/types";
+  import SegmentName from "../components/SegmentName.svelte";
+  import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   let { stream, day }: { stream: Stream; day: LibDay } = $props();
 
   let shots = $state<Shot[] | null>(null);
@@ -57,6 +58,25 @@
       return true;
     });
   });
+  // Segments (numbered sub-folders of the day): one section each, the day folder's own shots first.
+  const sections = $derived.by(() => {
+    const by = new Map<number, { seg: Segment | null; shots: Shot[] }>();
+    for (const s of visible) {
+      const n = s.segment?.number ?? 0;
+      if (!by.has(n)) by.set(n, { seg: s.segment ?? null, shots: [] });
+      by.get(n)!.shots.push(s);
+    }
+    return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  });
+  const ordered = $derived(sections.flatMap((x) => x.shots));
+  async function renameSegment(seg: Segment, name: string | null, place: string | null) {
+    try {
+      await api.segmentRename(day.path, seg.number, name, place);
+      shots = await app.loadDay(day.path);
+      api.cullDay(day.path).then((c) => { cull = Object.fromEntries(c.map((x) => [x.id, x])); }).catch(() => {});
+      app.refreshTether();
+    } catch (e) { app.showToast(String(e), true); }
+  }
   const counts = $derived.by(() => {
     const cs = Object.values(cull);
     return { stacks: new Set(cs.filter((c) => c.stack != null && c.stack_size > 1).map((c) => c.stack)).size,
@@ -121,20 +141,35 @@
 {#if !shots}
   <div class="loading"><div class="spinner"></div>Reading folder…</div>
 {:else}
-  <div class="days">
-    <Grid>
-      {#each visible as s, i (s.id)}
-        {@const c = cull[s.id]}
-        <Tile shot={s} onopen={() => (app.viewer = { list: visible, index: i })}
-          cull={c ? { ...c, collapsed: !allOpen && !expanded.has(c.stack ?? -1) } : null} onexpand={() => toggleStack(c?.stack ?? null)} />
-      {/each}
-    </Grid>
-    <div class="keys"><span><kbd>← → ↑ ↓</kbd> move</span><span><kbd>Space</kbd> view</span><span><kbd>P</kbd> pick</span><span><kbd>X</kbd> reject</span><span><kbd>U</kbd> clear</span><span><kbd>S</kbd> bursts</span></div>
+  <div class="days" class:tethered={app.tether?.running}>
+    {#each sections as sec (sec.seg?.number ?? 0)}
+      {#if sec.seg}
+        <div class="segment-head">
+          <span class="num">{String(sec.seg.number).padStart(2, "0")}</span>
+          <SegmentName segment={sec.seg} onsave={(n, p) => renameSegment(sec.seg!, n, p)} compact />
+          <span class="meta num">{plural(sec.shots.length, stream === "videos" ? "clip" : "shot")}</span>
+        </div>
+      {:else if sections.length > 1}
+        <div class="segment-head"><span class="meta">In the day folder</span></div>
+      {/if}
+      <Grid>
+        {#each sec.shots as s (s.id)}
+          {@const c = cull[s.id]}
+          <Tile shot={s} onopen={() => (app.viewer = { list: ordered, index: ordered.indexOf(s) })}
+            cull={c ? { ...c, collapsed: !allOpen && !expanded.has(c.stack ?? -1) } : null} onexpand={() => toggleStack(c?.stack ?? null)} />
+        {/each}
+      </Grid>
+    {/each}
+    <div class="keys"><span><kbd>← → ↑ ↓</kbd> move</span>{#if app.tether?.running}<span><kbd>Space</kbd> new segment</span><span><kbd>Enter</kbd> view</span>{:else}<span><kbd>Space</kbd> view</span>{/if}<span><kbd>P</kbd> pick</span><span><kbd>X</kbd> reject</span><span><kbd>U</kbd> clear</span><span><kbd>S</kbd> bursts</span></div>
   </div>
 {/if}
 
 <style>
   .days { padding: 14px 24px 24px; }
+  .days.tethered { padding-bottom: 90px; } /* room for the tether bar */
+  .segment-head { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; }
+  .segment-head:first-child { margin-top: 4px; }
+  .segment-head .num { font: 600 var(--step-1) var(--font-display); color: var(--accent); min-width: 2ch; }
   .sub { color: var(--muted); font-weight: 400; }
   .keys { display: flex; gap: 12px; flex-wrap: wrap; color: var(--faint); font-size: var(--step--1); padding-top: 24px; }
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }

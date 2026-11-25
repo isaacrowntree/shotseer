@@ -5,7 +5,7 @@ import { SyncFeature } from "./sync.svelte";
 import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
 import type {
-  AppInfo, AppUpdate, Batch, CardInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
+  AppInfo, AppUpdate, Batch, CardInfo, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
 
 export type View =
@@ -72,7 +72,7 @@ export class AppState {
     // Menu bar (Mac) and tray menu items.
     listen<string>("menu", (id) => this.onMenu(id));
     listen<string>("toast", (msg) => this.showToast(msg));
-    listen<Batch>("tether-batch", (b) => this.onTetherBatch(b));
+    listen<Batch>("tether-batch", (b) => { this.onTetherBatch(b); this.refreshTether(); });
     listen<SyncProgress>("sync-progress", (p) => { this.sync.progress = p; });
     listen<SyncDone>("sync-done", (d) => this.sync.onDone(d));
     listen<string>("sync-error", (e) => this.showToast(e, true));
@@ -93,6 +93,7 @@ export class AppState {
     listen<string>("open-path", (p) => { api.ackOpen(p).catch(() => {}); this.openOnce(p); });
     listen<[number, number]>("ai-progress", (p) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
     this.refreshAi();
+    this.refreshTether();
     this.sync.refresh(); // the sidebar shows this computer's role
     if (this.cards.length) this.openImport(this.allCards() ?? this.cards[0]);
     await this.refreshLibraries();
@@ -151,6 +152,29 @@ export class AppState {
 
   // ---------- library ----------
   // Shots from the camera's FTP transfer were filed: refresh the library and the open day.
+  // ---------- tethered shooting: where new shots go, and segments (Space / Ctrl+Shift+T) ----------
+  tether = $state<TetherInfo | null>(null);
+  async refreshTether() {
+    try { this.tether = await api.tetherInfo(); } catch { /* the receiver is optional */ }
+  }
+  /** Start the next segment. Non-blocking: the name can be typed in the tether bar, or later. */
+  async newSegment() {
+    if (!this.tether?.running) return;
+    try {
+      // The place usually stays the same from one part of a shoot to the next.
+      await api.tetherNewSegment(null, this.tether.segment?.place ?? null);
+    } catch (e) { this.showToast(String(e), true); }
+    await this.refreshTether();
+  }
+  async nameSegment(name: string | null, place: string | null) {
+    try { await api.tetherNameSegment(name, place); } catch (e) { this.showToast(String(e), true); }
+    await this.refreshTether();
+    await this.refreshLibraries();
+  }
+  async endSegments() {
+    try { await api.tetherEndSegments(); } catch (e) { this.showToast(String(e), true); }
+    await this.refreshTether();
+  }
   async onTetherBatch(b: Batch) {
     if (b.errors.length) this.showToast(`From the camera: ${b.errors[0]}`, true);
     if (!b.imported) return;
@@ -374,6 +398,7 @@ export class AppState {
     if (autostart !== this.info!.autostart) this.info!.autostart = await api.setAutostart(autostart);
     const before = this.settings;
     this.settings = work;
+    this.refreshTether();
     this.info!.first_run = false;
     this.showToast("Settings saved");
     // The import page follows new settings only if its own choices hadn't been changed for this import.

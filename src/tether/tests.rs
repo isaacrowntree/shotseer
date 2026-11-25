@@ -65,7 +65,7 @@ fn server(staging: &Path) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
     let port = l.local_addr().unwrap().port();
     let got = Arc::new(Mutex::new(vec![]));
     let g2 = got.clone();
-    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into() };
+    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into(), ..Default::default() };
     let staging = staging.to_path_buf();
     std::thread::spawn(move || serve_listener(l, &t, &staging, move |p| g2.lock().unwrap().push(p)));
     (port, got)
@@ -144,7 +144,7 @@ fn switched_off_turns_cameras_away() {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let on = Arc::new(AtomicBool::new(false));
-    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "pw".into() };
+    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "pw".into(), ..Default::default() };
     let (staging, o2) = (dir.path().to_path_buf(), on.clone());
     std::thread::spawn(move || serve_gated(l, &t, &staging, |_| {}, o2));
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
