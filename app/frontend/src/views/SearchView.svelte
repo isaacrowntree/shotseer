@@ -17,7 +17,7 @@
     const q = query;
     res = null; error = null;
     const stamp = marks.stamp();
-    commands.searchTag(q).then((r) => { if (q === query) { marks.settle(r.shots, stamp); res = r; } }).catch((e) => (error = String(e)));
+    commands.searchTag(q).then((r) => { if (q === query) { marks.settle(r.shots, stamp); res = r; } }).catch((e) => { if (q === query) error = String(e); }); // only this query's error
   });
   // Flags, stars and labels work here as in a day, in the grid and the loupe (R18).
   onMount(() => bind(markKeys(targetIn(() => res?.shots ?? []))));

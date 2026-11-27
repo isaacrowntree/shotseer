@@ -132,6 +132,8 @@ export const commands = {
 	dustDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<DaySummary>("dust_day", { day }, options),
 	/**  Every camera body's dust across the library's analysed days (appearing / gone specks). */
 	dustBodyMaps: (library: string, options?: InvokeOptions) => __TAURI_INVOKE<BodyMap_Serialize[]>("dust_body_maps", { library }, options),
+	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
+	thumbsLeave: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("thumbs_leave", { dir }, options),
 };
 
 /** Events */
@@ -1480,6 +1482,8 @@ export type Settings_Deserialize = {
 	xmp?: XmpSettings_Deserialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether?: TetherSettings_Deserialize,
+	/**  Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`). */
+	thumb_cache_mb?: number,
 };
 
 export type Settings_Serialize = {
@@ -1506,6 +1510,8 @@ export type Settings_Serialize = {
 	xmp: XmpSettings_Serialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether: TetherSettings_Serialize,
+	/**  Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`). */
+	thumb_cache_mb: number,
 };
 
 export type Shot = Shot_Serialize | Shot_Deserialize;

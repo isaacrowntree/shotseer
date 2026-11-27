@@ -51,6 +51,8 @@ pub struct Settings {
     pub xmp: XmpSettings,
     /// Shots sent straight from the camera over FTP while shooting (see `tether`).
     pub tether: TetherSettings,
+    /// Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`).
+    pub thumb_cache_mb: u64,
 }
 
 /// Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
@@ -224,6 +226,7 @@ impl Default for Settings {
             sync: SyncSettings::default(),
             xmp: XmpSettings::default(),
             tether: TetherSettings::default(),
+            thumb_cache_mb: crate::thumbs::DEFAULT_CAP_MB,
         }
     }
 }

@@ -20,6 +20,8 @@
   const rejected = $derived(marks?.flag === "reject");
 
   let loaded = $state(false);
+  // stream H: the thumbnail server cancels tiles scrolled past; the lazy image asks again when it's back in view.
+  let retry = $state(0);
   let measured = $state<number | null>(null);
   const ar = $derived(measured ?? (shot.aspect || 1.5));
   const badges = $derived(({ "raw+jpeg": ["RAW", "JPG"], raw: ["RAW"], jpeg: ["JPG"], video: ["VIDEO"] } as Record<string, string[]>)[shot.kind] ?? []);
@@ -33,8 +35,8 @@
 
 <button class="tile" class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} type="button" data-id={shot.id}
   title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)} onclick={onopen}>
-  <img src={thumbUrl(shot.thumb, 400)} alt="" loading="lazy" decoding="async" draggable="false"
-    class:loaded onload={onload} onerror={() => (loaded = true)} />
+  <img src={thumbUrl(shot.thumb, 400, undefined, retry)} alt="" loading="lazy" decoding="async" draggable="false"
+    class:loaded onload={onload} onerror={() => { if (retry < 3) retry++; else loaded = true; }} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
   <span class="badges">{#each badges as b (b)}<span class="badge">{b}</span>{/each}
     {#if marks?.label}<span class="badge label" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
