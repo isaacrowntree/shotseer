@@ -677,9 +677,15 @@ fn fit_once(p: &Prep, cx: f32, cy: f32, r0: f32, fine: bool) -> Option<Fit> {
         let b = basis(q.0, q.1);
         for i in 0..6 {
             atb[i] += (b[i] * q.2) as f64;
-            for j in 0..6 {
+            for j in i..6 {
                 ata[i][j] += (b[i] * b[j]) as f64;
             }
+        }
+    }
+    // Symmetric: the lower half has the same sums (b[i]·b[j] = b[j]·b[i] exactly).
+    for i in 1..6 {
+        for j in 0..i {
+            ata[i][j] = ata[j][i];
         }
     }
     let co = solve6(ata, atb)?;
@@ -695,11 +701,31 @@ fn fit_once(p: &Prep, cx: f32, cy: f32, r0: f32, fine: bool) -> Option<Fit> {
     let reach = (0.5 * r0).max(3.0);
     let mut best_c = (0f32, 0f32, f32::MAX);
     let sm = (r0 * 0.6).max(1.0);
+    // `core` is in raster order: its rows (runs of one y), so each box mean visits only the rows
+    // and the stretch of each row it covers, in the same order as a scan of all of `core` would
+    // (the same sum), instead of the whole core for every point near the centre.
+    let mut rows: Vec<(f32, usize, usize)> = vec![];
+    for (i, q) in core.iter().enumerate() {
+        match rows.last_mut() {
+            Some(r) if r.0 == q.1 => r.2 = i + 1,
+            _ => rows.push((q.1, i, i + 1)),
+        }
+    }
     for q in core.iter().filter(|q| (q.0 * q.0 + q.1 * q.1).sqrt() <= reach) {
         let (mut s, mut n) = (0f32, 0f32);
-        for o in core.iter().filter(|o| (o.0 - q.0).abs() <= sm && (o.1 - q.1).abs() <= sm) {
-            s += o.2;
-            n += 1.0;
+        for &(y, a, b) in &rows {
+            if (y - q.1).abs() > sm {
+                continue;
+            }
+            let row = &core[a..b];
+            // x rises along a row: skip to where o.x − q.x ≥ −sm, stop past +sm.
+            let from = row.partition_point(|o| o.0 - q.0 < -sm);
+            for o in row[from..].iter().take_while(|o| o.0 - q.0 <= sm) {
+                if (o.0 - q.0).abs() <= sm {
+                    s += o.2;
+                    n += 1.0;
+                }
+            }
         }
         if n > 0.0 && s / n < best_c.2 {
             best_c = (q.0, q.1, s / n);
