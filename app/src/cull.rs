@@ -39,14 +39,16 @@ fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>) {
             let mut stored = 0;
             for (p, s) in fresh {
                 if let Some(s) = s {
+                    // Faces a request failed on stay unmeasured (measured again on the next cull).
+                    stored += s.faces.is_some() as usize;
                     cache.put(&p, s);
-                    stored += 1;
                 }
             }
             cache.save();
             drop(guard);
             FACE_PASSES.lock().unwrap_or_else(|p| p.into_inner()).retain(|d| *d != day);
-            // Only when something new is known (an unreadable file must not loop the view).
+            // Only when new faces are known (an unreadable file, or a face engine that keeps
+            // failing, must not loop the view).
             if stored > 0 {
                 let _ = CullFacesEvent(day).emit(&app);
             }

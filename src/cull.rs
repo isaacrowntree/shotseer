@@ -103,9 +103,12 @@ pub struct Options {
     pub w_face: f32,
     /// Extra burst-ranking terms from engines that have them (off where absent, ADR 0001):
     /// Apple's aesthetics score (-1..1) and the main faces' capture quality (0..1). Aesthetics
-    /// tracks human quality scores far better than sharpness on BID, LIVE Challenge and AADB
-    /// (Spearman 0.62–0.69 vs 0.14–0.50, docs/research/faces.md "IQA"), so it weighs as much as
-    /// the later-frame preference; face capture quality showed little (0 until it does).
+    /// tracks human quality scores better than sharpness on BID, LIVE Challenge, AADB and GFIQA-20k
+    /// and as well on KonIQ-10k (Spearman 0.60–0.79 vs 0.14–0.62), and adding it at 0.15 lifts the
+    /// burst score on all five (docs/research/faces.md "IQA"), so it weighs as much as the
+    /// later-frame preference. Face capture quality is the weakest signal even on GFIQA-20k's face
+    /// photos (0.41 vs face sharpness 0.56) and adds about a point there (under the 2-point bar),
+    /// and a frame whose face isn't found would lose the term, so it stays 0.
     pub w_aesthetic: f32,
     pub w_face_quality: f32,
 }
@@ -149,9 +152,22 @@ pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
     // Sharpness is judged on the full-size preview: a camera's small preview hides soft focus.
     // Its 1/4-scale decode (1752 px for a Sony) is what faces are looked for in.
     let big = crate::preview::decode_at_least(path, 1024)?;
-    let faces = engine.map(|e| e.analyse(path, &big));
+    // A face engine's request that failed even after retrying leaves the faces unmeasured (None),
+    // never "no faces": the photo is then measured again on the next pass.
+    let not_measured = |what: &str, e: anyhow::Error| {
+        eprintln!("siftshot: {what} of {} not measured, will try again: {e:#}", path.display());
+    };
+    let mut faces = engine.and_then(|e| e.analyse(path, &big).map_err(|e| not_measured("faces", e)).ok());
     let img = crate::preview::fit(big, 1024);
-    let scene = engine.map(|e| e.scene(&img)).filter(|s| *s != Scene::default());
+    let scene = match engine.map(|e| e.scene(&img)) {
+        Some(Ok(s)) => Some(s).filter(|s| *s != Scene::default()),
+        Some(Err(e)) => {
+            not_measured("scene scores", e);
+            faces = None;
+            None
+        }
+        None => None,
+    };
     let gray: GrayImage = imageops::grayscale(&img);
     let (w, h) = gray.dimensions();
     if w < 32 || h < 32 {
@@ -639,6 +655,10 @@ mod tests {
 
     #[test]
     fn aesthetics_and_face_quality_rank_only_when_weighted_and_present() {
+        // The shipped weights, from the IQA measurements in docs/research/faces.md: change them only
+        // with new evidence there (and ADR 0006's addendum).
+        let d = Options::default();
+        assert_eq!((d.w_aesthetic, d.w_face_quality), (0.15, 0.0));
         // Two equally sharp frames; the earlier one looks better to Vision.
         let mut s = vec![shot(0, 100.0, Some(vec![face(0.2, Some(0.1), None)])), shot(300, 100.0, Some(vec![face(0.2, Some(0.1), None)]))];
         s[0].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(0.6), ..Default::default() });

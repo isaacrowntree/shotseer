@@ -98,14 +98,92 @@ fn handler(cg: &CGImage) -> Retained<VNImageRequestHandler> {
     unsafe { VNImageRequestHandler::initWithCGImage_options(VNImageRequestHandler::alloc(), cg, &opts) }
 }
 
+/// Tries of a request on Vision's own choice of device before falling back to the CPU.
+const TRIES: usize = 3;
+
+/// What to do after a failed Vision request.
+#[derive(Debug, PartialEq)]
+enum Next {
+    /// The same again after a pause (a transient failure, e.g. the Neural Engine is busy).
+    Retry(std::time::Duration),
+    /// Once more on the CPU only.
+    CpuOnly,
+    GiveUp,
+}
+
+/// A failure that may pass: the Neural Engine out of resources ("no ANE resources (transient;
+/// retry)" seen while other apps used it), its inference plan not built, a timeout.
+fn transient(msg: &str) -> bool {
+    let m = msg.to_lowercase();
+    ["transient", "no ane resources", "anecf", "inference plan", "timed out", "resource"].iter().any(|k| m.contains(k))
+}
+
+/// After failure number `attempt` (from 1) on Vision's device (`on_cpu` false) or the CPU: retry a
+/// transient failure with a growing pause (50, 200 ms) up to [`TRIES`], then (or at once for any
+/// other failure) the CPU once; a CPU failure gives up.
+fn next_step(on_cpu: bool, attempt: usize, msg: &str) -> Next {
+    if on_cpu {
+        Next::GiveUp
+    } else if transient(msg) && attempt < TRIES {
+        Next::Retry(std::time::Duration::from_millis(50 << (2 * (attempt - 1))))
+    } else {
+        Next::CpuOnly
+    }
+}
+
+/// Runs `run(on_cpu)` until it succeeds or [`next_step`] gives up; the error is the last one.
+fn with_retries(mut run: impl FnMut(bool) -> Result<(), String>, sleep: impl Fn(std::time::Duration)) -> anyhow::Result<()> {
+    let (mut cpu, mut attempt) = (false, 1);
+    loop {
+        let Err(msg) = run(cpu) else { return Ok(()) };
+        match next_step(cpu, attempt, &msg) {
+            Next::Retry(d) => {
+                sleep(d);
+                attempt += 1;
+            }
+            Next::CpuOnly => {
+                eprintln!("siftshot: Vision request failed ({msg}); trying on the CPU");
+                (cpu, attempt) = (true, 1);
+            }
+            Next::GiveUp => anyhow::bail!("Vision: {msg}"),
+        }
+    }
+}
+
+/// Performs `reqs` together on `handler`, retrying transient failures and then on the CPU only
+/// ([`with_retries`]). An error means Vision couldn't run them at all.
+fn perform(handler: &VNImageRequestHandler, reqs: &[Retained<VNRequest>]) -> anyhow::Result<()> {
+    let all = NSArray::from_retained_slice(reqs);
+    with_retries(
+        |cpu| {
+            for r in reqs {
+                // SAFETY: a plain property; Vision's replacement (per-stage compute devices) needs
+                // Core ML's device types for the same effect.
+                #[allow(deprecated)]
+                unsafe {
+                    r.setUsesCPUOnly(cpu)
+                };
+            }
+            handler.performRequests_error(&all).map_err(|e| e.localizedDescription().to_string())
+        },
+        std::thread::sleep,
+    )
+}
+
+/// One request (a `VNImageBasedRequest` subclass) as the type [`perform`] takes.
+macro_rules! req {
+    ($r:expr) => {
+        Retained::into_super(Retained::into_super($r.clone()))
+    };
+}
+
 /// Whether Vision runs here (it can be missing in a stripped-down VM or sandbox).
 pub fn available() -> bool {
     let img = RgbImage::from_pixel(64, 64, image::Rgb([128, 128, 128]));
     autoreleasepool(|_| {
         let Some(cg) = cg_image(&img) else { return false };
-        let req = unsafe { VNDetectFaceRectanglesRequest::new() };
-        let reqs: Retained<NSArray<VNRequest>> = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(req))]);
-        handler(&cg).performRequests_error(&reqs).is_ok()
+        let r = unsafe { VNDetectFaceRectanglesRequest::new() };
+        perform(&handler(&cg), &[req!(r)]).is_ok()
     })
 }
 
@@ -114,6 +192,11 @@ pub fn available() -> bool {
 /// overlapping tiles of this share of each side, where they're 2.5× bigger. A main subject's face
 /// can be 2.5% of the short side (`MAIN_MIN_SHARE`).
 const TILE: f32 = 0.4;
+/// Vision face rectangles below this confidence are ignored. Vision's scale isn't YuNet's: clear
+/// faces score 0.6–0.8, close-ups filling the frame 0.6–0.7, and it reports nothing under ~0.58.
+/// Chosen on GFIQA-20k, KonIQ-10k and CEW (docs/research/faces.md, "Detector confidence"): 0.7
+/// dropped 29% of GFIQA's close-up faces; 0.6 keeps 98% without more eye flags.
+pub const MIN_SCORE: f32 = 0.6;
 
 /// How many Vision calls run at once. Vision queues work on the Neural Engine / GPU; more callers
 /// than that only contend. `SIFTSHOT_VISION_THREADS` overrides (0: no cap), default
@@ -190,10 +273,8 @@ fn rects_in(handler: &VNImageRequestHandler, (w, h): (f32, f32), rois: &[[f32; 4
         })
         .collect();
     // All regions in one perform: Vision prepares the picture once for them.
-    let all: Vec<Retained<VNRequest>> = reqs.iter().map(|r| Retained::into_super(Retained::into_super(r.clone()))).collect();
-    handler
-        .performRequests_error(&NSArray::from_retained_slice(&all))
-        .map_err(|e| anyhow::anyhow!("Vision: {}", e.localizedDescription()))?;
+    let all: Vec<Retained<VNRequest>> = reqs.iter().map(|r| req!(r)).collect();
+    perform(handler, &all)?;
     // Boxes are normalised to the whole picture even with a region set (checked with
     // `faceeval sizes`), origin bottom left.
     Ok(reqs
@@ -245,8 +326,7 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
             let tiles: Vec<[f32; 4]> =
                 (0..9).map(|k| [((w - tw) * (k % 3) as f32 / 2.0).floor(), ((h - th) * (k / 3) as f32 / 2.0).floor(), tw, th]).collect();
             // Only small faces from tiles: big ones may be cut by the tile's edge, and the whole pass has them.
-            // Tiles Vision refuses only lose their small faces.
-            for tile in rects_in(&handler, (w, h), &tiles).unwrap_or_default() {
+            for tile in rects_in(&handler, (w, h), &tiles)? {
                 all.extend(tile.into_iter().filter(|f| f.rect[3] < short * 0.15));
             }
         }
@@ -278,8 +358,7 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
         let lm = unsafe { VNDetectFaceLandmarksRequest::new() };
         let input = NSArray::from_retained_slice(&obs);
         unsafe { ProtocolObject::<dyn VNFaceObservationAccepting>::from_ref(&*lm).setInputFaceObservations(Some(&input)) };
-        let reqs: Retained<NSArray<VNRequest>> = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(lm.clone()))]);
-        handler.performRequests_error(&reqs).map_err(|e| anyhow::anyhow!("Vision: {}", e.localizedDescription()))?;
+        perform(&handler, &[req!(lm)])?;
         let faces = unsafe { lm.results() }.map(|r| r.to_vec()).unwrap_or_default();
         if faces.len() != found.len() {
             anyhow::bail!("Vision returned landmarks for {} of {} faces", faces.len(), found.len());
@@ -288,14 +367,10 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
         let q = unsafe { VNDetectFaceCaptureQualityRequest::new() };
         let input = NSArray::from_retained_slice(&faces);
         unsafe { ProtocolObject::<dyn VNFaceObservationAccepting>::from_ref(&*q).setInputFaceObservations(Some(&input)) };
-        let reqs: Retained<NSArray<VNRequest>> = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(q.clone()))]);
-        let quality: Vec<Option<f32>> = match handler.performRequests_error(&reqs) {
-            Ok(()) => {
-                let r = unsafe { q.results() }.map(|r| r.to_vec()).unwrap_or_default();
-                (0..faces.len()).map(|k| r.get(k).and_then(|o| unsafe { o.faceCaptureQuality() }).map(|n| n.floatValue())).collect()
-            }
-            Err(_) => vec![None; faces.len()],
-        };
+        perform(&handler, &[req!(q)])?;
+        let r = unsafe { q.results() }.map(|r| r.to_vec()).unwrap_or_default();
+        let quality: Vec<Option<f32>> =
+            (0..faces.len()).map(|k| r.get(k).and_then(|o| unsafe { o.faceCaptureQuality() }).map(|n| n.floatValue())).collect();
         let size = CGSize { width: w as f64, height: h as f64 };
         // Vision's origin is the bottom left.
         let region = |r: Option<Retained<VNFaceLandmarkRegion2D>>| -> Option<Vec<[f32; 2]>> {
@@ -353,17 +428,17 @@ fn nms(mut v: Vec<Found>) -> Vec<Found> {
     keep
 }
 
-/// Whole-picture scores: Apple's aesthetics (macOS 15+) and a feature print for similarity.
-pub fn scene(img: &RgbImage) -> Scene {
+/// Whole-picture scores: Apple's aesthetics (macOS 15+) and a feature print for similarity. An
+/// error means a request failed even after retrying ([`perform`]), so the photo is measured again.
+pub fn scene(img: &RgbImage) -> anyhow::Result<Scene> {
     let _turn = VisionSlot::take();
     autoreleasepool(|_| {
-        let Some(cg) = cg_image(img) else { return Scene::default() };
+        let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
         let handler = handler(&cg);
         let mut s = Scene::default();
         let fp = unsafe { VNGenerateImageFeaturePrintRequest::new() };
-        let reqs: Retained<NSArray<VNRequest>> = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(fp.clone()))]);
-        if handler.performRequests_error(&reqs).is_ok()
-            && let Some(o) = unsafe { fp.results() }.and_then(|r| r.firstObject())
+        perform(&handler, &[req!(fp)])?;
+        if let Some(o) = unsafe { fp.results() }.and_then(|r| r.firstObject())
             && unsafe { o.elementType() } == VNElementType::Float
         {
             let d = unsafe { o.data() };
@@ -373,15 +448,13 @@ pub fn scene(img: &RgbImage) -> Scene {
         // Aesthetics exist from macOS 15: an older system just leaves the term off.
         if objc2::runtime::AnyClass::get(c"VNCalculateImageAestheticsScoresRequest").is_some() {
             let a = unsafe { VNCalculateImageAestheticsScoresRequest::new() };
-            let reqs: Retained<NSArray<VNRequest>> = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(a.clone()))]);
-            if handler.performRequests_error(&reqs).is_ok()
-                && let Some(o) = unsafe { a.results() }.and_then(|r| r.firstObject())
-            {
+            perform(&handler, &[req!(a)])?;
+            if let Some(o) = unsafe { a.results() }.and_then(|r| r.firstObject()) {
                 s.aesthetic = Some(unsafe { o.overallScore() });
                 s.utility = Some(unsafe { o.isUtility() });
             }
         }
-        s
+        Ok(s)
     })
 }
 
@@ -405,5 +478,69 @@ mod tests {
         assert!((closure(EAR_HALF) - 0.5).abs() < 1e-6);
         assert!(closure(0.2) < 0.5 && closure(0.1) > 0.5);
         assert!(closure(0.2) > closure(0.25) && closure(0.08) > closure(0.1));
+    }
+
+    /// The retry decision, with Vision's failures faked: transient ones are retried with a growing
+    /// pause, then tried on the CPU; others go to the CPU at once; a CPU failure gives up.
+    #[test]
+    fn failed_requests_are_retried_then_tried_on_the_cpu() {
+        use std::cell::RefCell;
+        use std::time::Duration;
+        const ANE: &str = "Could not build inference plan - ANECF error: failed to load ANE model … Program load failed — no ANE resources (transient; retry)";
+        assert!(transient(ANE));
+        assert!(!transient("The operation couldn't be completed. Invalid argument"));
+        assert_eq!(next_step(false, 1, ANE), Next::Retry(Duration::from_millis(50)));
+        assert_eq!(next_step(false, 2, ANE), Next::Retry(Duration::from_millis(200)));
+        assert_eq!(next_step(false, TRIES, ANE), Next::CpuOnly);
+        assert_eq!(next_step(false, 1, "Invalid argument"), Next::CpuOnly);
+        assert_eq!(next_step(true, 1, ANE), Next::GiveUp);
+
+        // Runs a script of outcomes; records each try's device and each pause.
+        let run = |script: &[Result<(), &str>]| {
+            let (tries, pauses) = (RefCell::new(vec![]), RefCell::new(vec![]));
+            let mut it = script.iter();
+            let r = with_retries(
+                |cpu| {
+                    tries.borrow_mut().push(cpu);
+                    it.next().expect("tried more often than scripted").map_err(str::to_string)
+                },
+                |d| pauses.borrow_mut().push(d.as_millis()),
+            );
+            (r.map_err(|e| e.to_string()), tries.into_inner(), pauses.into_inner())
+        };
+        // Busy once, then fine: one pause, still on Vision's device.
+        assert_eq!(run(&[Err(ANE), Ok(())]), (Ok(()), vec![false, false], vec![50]));
+        // Busy three times: the CPU does it.
+        assert_eq!(run(&[Err(ANE), Err(ANE), Err(ANE), Ok(())]), (Ok(()), vec![false, false, false, true], vec![50, 200]));
+        // Busy throughout: an error (the caller stores no faces), never an empty success.
+        let (r, tries, _) = run(&[Err(ANE), Err(ANE), Err(ANE), Err(ANE)]);
+        assert!(r.is_err_and(|e| e.contains("no ANE resources")));
+        assert_eq!(tries, vec![false, false, false, true]);
+        // Any other failure: straight to the CPU, no pauses.
+        assert_eq!(run(&[Err("Invalid argument"), Ok(())]), (Ok(()), vec![false, true], vec![]));
+    }
+
+    /// The CPU fallback really runs Vision's requests: the fixture portrait's face is found with
+    /// every request forced onto the CPU. Skips where Vision can't run.
+    #[test]
+    fn requests_run_on_the_cpu_too() {
+        if !available() {
+            eprintln!("Vision unavailable: skipped");
+            return;
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/faces/armstrong.jpg");
+        let img = image::open(&path).unwrap().to_rgb8();
+        autoreleasepool(|_| {
+            let cg = cg_image(&img).unwrap();
+            let r = unsafe { VNDetectFaceRectanglesRequest::new() };
+            #[allow(deprecated)]
+            unsafe {
+                r.setUsesCPUOnly(true)
+            };
+            let all: Vec<Retained<VNRequest>> = vec![req!(r)];
+            handler(&cg).performRequests_error(&NSArray::from_retained_slice(&all)).unwrap();
+            let n = unsafe { r.results() }.map(|r| r.len()).unwrap_or(0);
+            assert_eq!(n, 1);
+        });
     }
 }
