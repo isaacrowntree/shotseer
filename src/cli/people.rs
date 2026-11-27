@@ -2,7 +2,6 @@
 
 use crate::*;
 use siftshot::people::{self, Store};
-use std::path::Path;
 
 fn library(l: Option<PathBuf>) -> Result<PathBuf> {
     match l.or_else(|| Settings::load().photos.dest) {
@@ -107,20 +106,20 @@ pub fn run(cmd: PeopleCmd) -> Result<()> {
             }
         }
         PeopleCmd::Name { person, name, library: l } => {
-            let (lib, st) = open(l)?;
+            let (_, st) = open(l)?;
             let id = people::find_person(&st, &person)?;
             st.rename(id, Some(&name))?;
-            names_changed(&lib, &st, &[id]);
+            names_changed(&st, &[id]);
             println!("#{id} is {}", if name.trim().is_empty() { "unnamed".to_string() } else { format!("{:?}", name.trim()) });
         }
         PeopleCmd::Merge { persons, library: l } => {
-            let (lib, st) = open(l)?;
+            let (_, st) = open(l)?;
             if persons.len() < 2 {
                 bail!("name at least two people to merge");
             }
             let ids: Vec<i64> = persons.iter().map(|p| people::find_person(&st, p)).collect::<Result<_>>()?;
             st.merge(ids[0], &ids[1..])?;
-            names_changed(&lib, &st, &ids[..1]);
+            names_changed(&st, &ids[..1]);
             println!("Merged into #{}", ids[0]);
         }
         PeopleCmd::Forget { person, all, library: l, yes } => {
@@ -151,7 +150,7 @@ pub fn run(cmd: PeopleCmd) -> Result<()> {
 }
 
 /// Person names go into the XMP sidecars when that's on.
-fn names_changed(lib: &Path, st: &Store, persons: &[i64]) {
+fn names_changed(st: &Store, persons: &[i64]) {
     if !Settings::load().people.xmp_names {
         return;
     }

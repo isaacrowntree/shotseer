@@ -58,7 +58,11 @@ fn status_now() -> PeopleStatus {
         (None, None)
     } else {
         match people::load(&s) {
-            Ok((r, note)) => (Some(r.model), note),
+            // Recognising needs faces found first: without a face engine nothing new is looked at.
+            Ok((r, note)) => match siftshot::faces::Engine::why_off() {
+                Some(why) => (None, Some(format!("People needs face detection. {why}"))),
+                None => (Some(r.model), note),
+            },
             Err(why) => (None, Some(why)),
         }
     };
