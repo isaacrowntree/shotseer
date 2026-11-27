@@ -37,6 +37,8 @@ export const commands = {
 	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restart_app", undefined, options),
 	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
 	setAutostart: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_autostart", { on }, options),
+	/**  System Settings › Privacy & Security › Files & Folders. */
+	openPrivacySettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_privacy_settings", undefined, options),
 	pickFolder: (title: string, start: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_folder", { title, start }, options),
 	freeSpace: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("free_space", { path }, options),
 	/**  Show a local file or folder in Explorer / Finder. */
@@ -87,6 +89,7 @@ export const events = {
 	appUpdateProgress: makeEvent<AppUpdateProgressEvent, AppUpdateProgressEvent>("app-update-progress"),
 	cardInserted: makeEvent<CardInsertedEvent, CardInsertedEvent>("card-inserted"),
 	cards: makeEvent<CardsEvent, CardsEvent>("cards"),
+	cardsBlocked: makeEvent<CardsBlockedEvent_Serialize, CardsBlockedEvent_Deserialize>("cards-blocked"),
 	componentsDone: makeEvent<ComponentsDoneEvent_Serialize, ComponentsDoneEvent_Deserialize>("components-done"),
 	componentsProgress: makeEvent<ComponentsProgressEvent, ComponentsProgressEvent>("components-progress"),
 	cullFaces: makeEvent<CullFacesEvent, CullFacesEvent>("cull-faces"),
@@ -138,6 +141,8 @@ export type AppInfo_Deserialize = {
 	cards: CardInfo[],
 	importing: boolean,
 	autostart: boolean,
+	/**  The login item's state in words when it needs the user (macOS: waiting for approval). */
+	autostart_note?: string | null,
 	settings_path: string,
 	version: string,
 	/**  ffmpeg or the AI runtime/model isn't installed yet: offer the components setup. */
@@ -151,6 +156,8 @@ export type AppInfo_Serialize = {
 	cards: CardInfo[],
 	importing: boolean,
 	autostart: boolean,
+	/**  The login item's state in words when it needs the user (macOS: waiting for approval). */
+	autostart_note: string | null,
 	settings_path: string,
 	version: string,
 	/**  ffmpeg or the AI runtime/model isn't installed yet: offer the components setup. */
@@ -222,6 +229,24 @@ export type CardInfo = {
 
 /**  A card was just inserted (or picked in the tray menu). */
 export type CardInsertedEvent = CardInfo;
+
+/**
+ *  macOS refuses to let Siftshot read this volume (Privacy › Files & Folders › Removable
+ *  Volumes), or None once it may again.
+ */
+export type CardsBlockedEvent = CardsBlockedEvent_Serialize | CardsBlockedEvent_Deserialize;
+
+/**
+ *  macOS refuses to let Siftshot read this volume (Privacy › Files & Folders › Removable
+ *  Volumes), or None once it may again.
+ */
+export type CardsBlockedEvent_Deserialize = string | null;
+
+/**
+ *  macOS refuses to let Siftshot read this volume (Privacy › Files & Folders › Removable
+ *  Volumes), or None once it may again.
+ */
+export type CardsBlockedEvent_Serialize = string | null;
 
 /**  The cards present now (the card watcher, on every change). */
 export type CardsEvent = CardInfo[];

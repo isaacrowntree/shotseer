@@ -15,6 +15,8 @@ pub struct AppInfo {
     pub cards: Vec<CardInfo>,
     pub importing: bool,
     pub autostart: bool,
+    /// The login item's state in words when it needs the user (macOS: waiting for approval).
+    pub autostart_note: Option<String>,
     pub settings_path: String,
     pub version: String,
     /// ffmpeg or the AI runtime/model isn't installed yet: offer the components setup.

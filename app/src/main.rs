@@ -84,6 +84,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             restart_app,
             save_settings,
             set_autostart,
+            open_privacy_settings,
             pick_folder,
             free_space,
             reveal,
@@ -156,12 +157,16 @@ fn main() {
             });
         }));
     }
+    // "Start with Windows" through the Run key; macOS uses Login Items (SMAppService, platform/macos.rs).
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])));
+    }
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_decorum::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .manage(AppState::default())
         .register_asynchronous_uri_scheme_protocol("thumb", move |_ctx, request, responder| pool.serve(request, responder))
         .invoke_handler(serial_writes(specta.invoke_handler()))
@@ -181,12 +186,19 @@ fn main() {
             // repoint the user's links, menus or login item at itself).
             let real = update::installed() && std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none();
             // Keep "Start with Windows" pointing at this install (the installer's path, kept across updates).
+            #[cfg(not(target_os = "macos"))]
             if real {
                 use tauri_plugin_autostart::ManagerExt;
                 let al = app.autolaunch();
                 if al.is_enabled().unwrap_or(false) {
                     let _ = al.enable();
                 }
+            }
+            // stream MAC: the old LaunchAgent becomes a Login Item; downloads stay out of Time Machine.
+            #[cfg(target_os = "macos")]
+            if real {
+                retire_launch_agent(app.handle());
+                exclude_downloads_from_backup();
             }
             // Windows 11: our own title bar with native-style caption buttons (Snap Layouts) over Mica.
             // macOS: traffic lights inset into our bar. Linux keeps its native frame.
@@ -272,11 +284,19 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
                 let _ = w.hide();
+                window_hidden(w.app_handle()); // macOS: out of the Dock and ⌘Tab until shown again
             }
         })
         .build(tauri::generate_context!())
         .expect("error while building siftshot")
-        .run(|_app, _event| {
+        .run(move |_app, _event| {
+            // stream MAC: once launched, the Finder service and Dock menu, then show the window
+            // (macOS keeps it hidden until here) unless started hidden or as a login item.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Ready = &_event {
+                install_mac_hooks(_app);
+                finish_launch(_app, start_hidden);
+            }
             // macOS: clicking the Dock icon with the window closed brings it back.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &_event {
@@ -285,11 +305,21 @@ fn main() {
             // macOS delivers Finder "Open With" and double-clicks as Opened events, not arguments.
             // Only file:// here: siftshot:// links arrive as Opened too, and the deep-link plugin
             // already hands those to on_open_url.
+            // As on Windows' command line: checked off the main thread (a sleeping drive takes seconds).
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = &_event
-                && let Some(p) = urls.iter().filter(|u| u.scheme() == "file").find_map(|u| u.to_file_path().ok())
-            {
-                request_open(_app, p);
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                let paths: Vec<String> = urls
+                    .iter()
+                    .filter(|u| u.scheme() == "file")
+                    .filter_map(|u| u.to_file_path().ok())
+                    .map(|p| p.display().to_string())
+                    .collect();
+                let app = _app.clone();
+                std::thread::spawn(move || {
+                    if let Some(p) = paths.iter().find_map(|a| resolve_open(a)) {
+                        request_open(&app, p);
+                    }
+                });
             }
         });
 }

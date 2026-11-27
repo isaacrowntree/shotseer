@@ -15,7 +15,6 @@ pub(crate) use std::time::Duration;
 pub(crate) use tauri::menu::Menu;
 pub(crate) use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 pub(crate) use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
-pub(crate) use tauri_plugin_autostart::ManagerExt as _;
 pub(crate) use tauri_plugin_dialog::DialogExt;
 pub(crate) use tauri_plugin_opener::OpenerExt;
 pub(crate) use tauri_specta::Event as _;

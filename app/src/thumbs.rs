@@ -72,8 +72,39 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
             .header("Vary", "Origin")
             .body(bytes)
             .unwrap(),
+        // stream MAC: a photo this computer can't decode (HEIF on Windows) gets a tile that says so.
+        None if siftshot::preview::undecodable(&path).is_some() => Response::builder()
+            .header("Content-Type", "image/svg+xml")
+            .header("Access-Control-Allow-Origin", &cors)
+            .body(placeholder_svg(siftshot::preview::undecodable(&path).unwrap_or_default()).into_bytes())
+            .unwrap(),
         None => Response::builder().status(404).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap(),
     }
+}
+
+/// A neutral 3:2 tile with `msg` in it (escaped, wrapped), for photos with no decoder here.
+fn placeholder_svg(msg: &str) -> String {
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let mut lines: Vec<String> = vec![String::new()];
+    for w in msg.split_whitespace() {
+        if lines.last().is_some_and(|l| l.len() + w.len() > 34) {
+            lines.push(String::new());
+        }
+        let l = lines.last_mut().unwrap();
+        if !l.is_empty() {
+            l.push(' ');
+        }
+        l.push_str(w);
+    }
+    let y0 = 200 - (lines.len() as i32 - 1) * 14;
+    let text: String = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| format!(r#"<text x="300" y="{}" text-anchor="middle">{}</text>"#, y0 + i as i32 * 28, esc(l)))
+        .collect();
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400"><rect width="600" height="400" fill="#3a3a3c"/><g font-family="system-ui, sans-serif" font-size="22" fill="#d8d8dc">{text}</g></svg>"##
+    )
 }
 
 /// The app's own page origins (Windows/Linux, macOS, dev server): only they may read thumbnails
@@ -148,4 +179,15 @@ pub fn warm_library(root: PathBuf) {
             }
         });
     });
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    /// stream MAC: a HEIF tile on a computer without a decoder says why, never a blank.
+    #[test]
+    fn undecodable_photo_gets_a_tile_with_the_reason() {
+        let svg = super::placeholder_svg("Siftshot can't show HEIF photos <here> & now, a longer sentence that wraps.");
+        assert!(svg.starts_with("<svg") && svg.contains("&lt;here&gt; &amp; now"));
+        assert!(svg.matches("<text").count() >= 2, "wrapped onto lines");
+    }
 }

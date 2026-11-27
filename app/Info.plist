@@ -9,6 +9,44 @@
   <array>
     <string>_siftshot._tcp</string>
   </array>
+  <!-- Privacy prompts, in Siftshot's words (macOS shows these under the question). -->
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>Siftshot looks at camera cards you insert and copies their photos and clips into your library.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>Siftshot reads and writes your photo library when it's on a network drive.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Siftshot opens photos and keeps your library in Documents when you choose a folder there.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Siftshot opens photos and keeps your library on the Desktop when you choose a folder there.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Siftshot opens photos in Downloads when you choose them there.</string>
+  <!-- Finder: right-click a photo, clip or folder › Quick Actions (or Services) › Open in Siftshot,
+       as Explorer's "Open in Siftshot" / "Open folder in Siftshot" (platform/macos.rs MacHooks). -->
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Open in Siftshot</string></dict>
+      <key>NSMessage</key><string>openInSiftshot</string>
+      <key>NSPortName</key><string>Siftshot</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendFileTypes</key>
+      <array>
+        <string>public.image</string>
+        <string>public.movie</string>
+      </array>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Open Folder in Siftshot</string></dict>
+      <key>NSMessage</key><string>openInSiftshot</string>
+      <key>NSPortName</key><string>Siftshot</string>
+      <key>NSRequiredContext</key><dict/>
+      <key>NSSendFileTypes</key>
+      <array><string>public.folder</string></array>
+    </dict>
+  </array>
+  <!-- Apple silicon only (MLX); never offer to run under Rosetta. -->
+  <key>LSArchitecturePriority</key>
+  <array><string>arm64</string></array>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.photography</string>
   <!-- Finder's Open With: Siftshot opens photos, clips and folders (as an alternative, never the default).
