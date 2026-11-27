@@ -85,19 +85,54 @@ fn arrived(p: &Path) -> Vec<u8> {
     panic!("{} never arrived", p.display())
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+/// [stream V: flaky tether tests] Control ports for test servers come from 20000–31999, below
+/// every OS's ephemeral range (macOS/Windows 49152+, Linux 32768+). `free_port()` handed out an
+/// ephemeral port, which another test's FTP server could take as a passive data port or a client
+/// as its local port before this server bound it: the test then talked to the wrong socket
+/// ("connection reset" on the greeting, ~15% of parallel tether runs on a loaded Mac).
+fn next_port() -> u16 {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    // Each test process starts somewhere else in the range (other worktrees run these tests too).
+    let base = (std::process::id() % 600) * 20;
+    loop {
+        let k = NEXT.fetch_add(1, Ordering::Relaxed);
+        let port = 20000 + ((base + k) % 12000) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
+/// Start a server and return its port once it has greeted us: the port is then this server's.
 fn server_with(staging: &Path, on: Arc<AtomicBool>) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
-    let port = free_port();
     let got = Arc::new(Mutex::new(vec![]));
-    let g2 = got.clone();
-    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into(), ..Default::default() };
-    let staging = staging.to_path_buf();
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    std::thread::spawn(move || serve_on(addr, &t, &staging, on, move |p| g2.lock().unwrap().push(p)));
-    (port, got)
+    loop {
+        let port = next_port();
+        let g2 = got.clone();
+        let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into(), ..Default::default() };
+        let staging = staging.to_path_buf();
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let on = on.clone();
+        let (tx, failed) = mpsc::channel();
+        std::thread::spawn(move || {
+            let r = serve_on(addr, &t, &staging, on, move |p| g2.lock().unwrap().push(p));
+            let _ = tx.send(r);
+        });
+        for _ in 0..200 {
+            if failed.try_recv().is_ok() {
+                break; // couldn't bind after all (taken since): next port
+            }
+            if let Ok(s) = TcpStream::connect(("127.0.0.1", port)) {
+                s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut hello = String::new();
+                if BufReader::new(s).read_line(&mut hello).is_ok() && hello.starts_with("220 siftshot ready") {
+                    return (port, got);
+                }
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
 }
 
 fn server(staging: &Path) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
