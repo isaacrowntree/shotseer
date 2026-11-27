@@ -154,7 +154,9 @@ allocated bytes and buffers are shrunk before they're kept (`the_memory_budget_c
 
 Not measured here: the app-level T2–T4/T6 (the WebView's own decode and the 503 retries) need an unlocked screen
 (`cargo xtask perf --only app`); the thumbnail decode itself (`bench` "thumbnail 400", T4b's 200/s) is PIPE's
-(decoder bake-off), unchanged by H.
+(decoder bake-off), unchanged by H. `cargo xtask perf --only bench,app` on stream H (screen locked, so the app part
+was skipped): thumbnail 400 px p50 45.5 / p95 47.2 ms, 180 /s on all cores, on a quieter machine than the
+baseline's 55 /s (row below).
 
 ## Runs
 
@@ -164,3 +166,4 @@ Not measured here: the app-level T2–T4/T6 (the WebView's own decode and the 50
 | Date | Host | Commit | Size | Met | Missed | Not measured | Missed (value) | Raw |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-27 | isaacs-macbook-pro | 0dddabd | 2k | 1 | 8 | 20 | T5 0.12 ×; T5v 0.12 ×; T5b 0.47 share; T10 24.8 ms; T13 19.2 /s; T14 5105 ms; T14m 170 MB; T20 194 ms | [json](results/2026-11-27-isaacs-macbook-pro-2k.json) |
+| 2026-11-27 | isaacs-macbook-pro | 8524517 (stream H; `--only bench,app`, screen locked: app skipped) | 2k | 0 | 1 | 28 | T13 21.8 /s | [json](results/2026-11-27-isaacs-macbook-pro-2k-stream-H.json) |
