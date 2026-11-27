@@ -223,6 +223,11 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
         Kind::Video | Kind::Sidecar => {
             // The clip's own first frame; the camera's card thumbnail only when ffmpeg is missing.
             let vid = if kind == Kind::Sidecar { video_for_sidecar(path) } else { Some(path.to_path_buf()) };
+            // stream MAC: AVFoundation first on a Mac (hardware decode, no ffmpeg needed), then ffmpeg.
+            #[cfg(target_os = "macos")]
+            if let Some(img) = vid.as_deref().and_then(|v| crate::apple::avframe::first_frame(v, max)) {
+                return Some((fit(img, max), 1));
+            }
             if let Some(img) = vid.and_then(|v| crate::video::frame(&v, max)) {
                 return Some((fit(img, max), 1));
             }
@@ -261,6 +266,15 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
             };
             (img, o)
         }
+        // stream MAC: HEIF / HEIC / HIF are HEVC inside: ImageIO on a Mac; elsewhere nothing reads
+        // them yet, and `undecodable` says so instead of a blank tile.
+        Kind::Jpeg if is_heif(path) => {
+            #[cfg(target_os = "macos")]
+            if let Some((img, o)) = crate::apple::imageio::decode(path, max) {
+                return Some((fit(img, max), o));
+            }
+            return None;
+        }
         Kind::Jpeg => {
             let o = read_meta(path).map(|m| m.orientation).unwrap_or(1);
             (decode_jpeg(&std::fs::read(path).ok()?, max)?, o)
@@ -271,6 +285,24 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
         }
     };
     Some((fit(img, max), orientation))
+}
+
+/// HEIF family (HEVC-coded stills: iPhone HEIC, Sony HIF).
+pub fn is_heif(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "heic" | "heif" | "hif"))
+}
+
+/// Why this computer can't show `path`, in a plain sentence, or None when it can (or should).
+/// HEIF is decoded by ImageIO on a Mac; Windows has no decoder here yet, so its tiles say so.
+pub fn undecodable(path: &Path) -> Option<&'static str> {
+    if !is_heif(path) {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    if crate::apple::enabled() {
+        return None;
+    }
+    Some("Siftshot can't show HEIF photos on this computer yet. They're imported and kept; open them in another app.")
 }
 
 /// `C0001M01.XML` → `C0001.MP4` beside it.
