@@ -5,7 +5,7 @@ Decisions with their reasons are in `docs/adr/` (read the index there before cha
 
 ## What it is
 
-Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src/` is the `siftshot` library; `src/main.rs` + `src/cli/` the CLI (binary `siftshot`, one file per command family). `app/` is the Tauri 2 desktop app (`Siftshot`): `app/src/` has one module per feature (import, library, develop, ai, cull, tidy, sync, updates, tray, settings, open) sharing `prelude.rs`, and `app/src/platform/{windows,macos,linux}.rs` for OS integration (Explorer menus, eject via `eject.ps1`, the Mac menu bar, CLI on PATH). The Svelte 5 + TypeScript frontend is in `app/frontend` (`lib/state.svelte.ts` core + `sync`, `updates`, `tidy` feature modules). `e2e/` drives the real Windows app; `xtask/` runs every project task; `examples/` are benchmarks and checks; `docs/adr` decisions, `docs/research` the experiments behind them.
+Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src/` is the `siftshot` library; `src/main.rs` + `src/cli/` the CLI (binary `siftshot`, one file per command family). `app/` is the Tauri 2 desktop app (`Siftshot`): `app/src/` has one module per feature (import, library, develop, ai, cull, tidy, sync, updates, tray, settings, open) sharing `prelude.rs`, and `app/src/platform/{windows,macos,linux}.rs` for OS integration (Explorer menus, eject via `eject.ps1`, the Mac menu bar, CLI on PATH). The Svelte 5 + TypeScript frontend is in `app/frontend` (`lib/state.svelte.ts` core + `sync`, `updates`, `tidy` feature modules). `e2e/` drives the real app with real input (Windows, macOS, Linux in a container); `xtask/` runs every project task; `examples/` are benchmarks and checks; `docs/adr` decisions, `docs/research` the experiments behind them.
 
 | Library module | Job |
 |---|---|
@@ -45,8 +45,10 @@ Every task goes through **`cargo xtask`** (`xtask/src/main.rs`; same on Windows,
 cargo xtask check          # fmt, clippy (lib, CLI, app: for Windows from WSL), svelte-check, all tests: what CI runs
 cargo xtask ui             # frontend → app/dist (pnpm if present, else node + local Vite; WSL has no pnpm)
 cargo xtask app            # desktop app for this OS (from WSL: Windows)
-cargo xtask e2e [card-dir] # the Windows UI test: synthetic card (examples/fixture_card.rs, src/testkit.rs) by default;
-                           #   a real card's folder adds the checks that need real photos (AI search finds portraits)
+cargo xtask e2e [card-dir] # the UI test, real input, on this machine: the Windows app (from WSL/Windows) or the macOS app;
+                           #   synthetic card (examples/fixture_card.rs, src/testkit.rs) by default, a real card's folder
+                           #   adds the checks that need real photos (AI search finds portraits)
+cargo xtask e2e --linux    # the same steps on Linux (WebKitGTK) in an OrbStack/Docker container (e2e/linux/Dockerfile)
 cargo xtask package [ver]  # installers + update feed (Velopack; DMG on macOS)
 cargo xtask art            # re-render app/installer/*.png from their .html (headless Edge/Chrome)
 cargo xtask gen            # regenerate the frontend bindings and the CLI docs (see Generated files)
@@ -55,8 +57,20 @@ cargo xtask clean [-n]     # remove stale build outputs (also runs after check/a
 cargo test                 # quick: library, import e2e, sync over localhost (tests/sync.rs)
 ```
 
-- `target/` is swept after every build task: cargo keeps a new copy of each changed unit forever (target/ reached 71 GB in a week). Our packages keep the last day's units and the newest 24; dependencies an old variant for 30 days; incremental caches 3 days. Anything removed that was still needed is just rebuilt.
-- The app crate only builds for Windows/macOS here (no webkit dev packages in WSL); `cargo xtask check` checks it for Windows.
+- **UI test** (e2e/README.md, ADR 0012): one suite of named steps (`e2e/tests/ui.rs`) on three routes. Windows:
+  tauri-driver + msedgedriver. macOS: the app built with the test-only feature `e2e` (a 127.0.0.1 bridge with a
+  per-run token for page queries and screenshots; `package` refuses a binary that has it) and real CGEvent clicks
+  and keys posted to the app's process, which needs the **Accessibility permission** for the app you run cargo
+  from (the test names it; System Settings › Privacy & Security › Accessibility). Linux: tauri-driver +
+  WebKitWebDriver under Xvfb in the container, building into the Docker volume `siftshot-e2e-target`, never the
+  host's target/. Everything goes to the fixture folder's `run/` (`%TEMP%\siftshot-e2e`, `$TMPDIR/siftshot-e2e`,
+  `$TMPDIR/siftshot-e2e-linux`), the app runs with `SIFTSHOT_TEST_INSTANCE=1`, and only the test card is mounted
+  (S: by `subst`, a FAT32 image at `/Volumes/SONY_E2E`, a folder). **One run at a time**: `cargo xtask e2e` holds
+  `<fixture folder>/.lock` and a second run waits. Steps use real input only (`click`, `press("Mod+z")`, `press_on`,
+  `drag`); known bugs run as `xfail!(…, "R13", …)` and a passing one fails the run until its mark is removed.
+  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`.
+- `target/` is swept after every build task: cargo keeps a new copy of each changed unit forever (target/ reached 71 GB in a week). Our packages keep the last day's units and the newest 24; dependencies an old variant for 30 days; incremental caches 3 days. Anything removed that was still needed is just rebuilt. A `CARGO_TARGET_DIR` outside the checkout (shared by several worktrees) is never swept automatically, only by an explicit `cargo xtask clean`.
+- The app crate builds for Windows and macOS on the host (no webkit dev packages in WSL; `cargo xtask check` checks it for Windows there) and for Linux inside the e2e/linux container.
 - Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).
 - Windows benchmarks (from WSL): copy `target/x86_64-pc-windows-gnu/release/examples/<x>.exe` to `%TEMP%` and run it there (`examples/bench.rs`, `vframe.rs`, `colorcheck.rs`, `dngdev.rs`).
 
