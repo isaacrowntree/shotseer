@@ -13,3 +13,4 @@
 | [0009](0009-tauri-specta-for-commands-and-events.md) | The UI's commands, events and types are generated from Rust with tauri-specta (ts-rs removed) | Accepted, 2026-11-26 |
 | [0010](0010-marks-and-selection-model.md) | Marks travel with shots; selection lives in state | Proposed, 2026-11-26 |
 | [0011](0011-keyboard-map.md) | The keyboard map follows Lightroom Classic, with listed departures | Proposed, 2026-11-26 |
+| [0016](0016-lens-correction.md) | Lens correction: the file's own data first, lensfun as a downloaded component, never twice | Proposed, 2026-11-27 |
