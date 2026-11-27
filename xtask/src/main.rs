@@ -880,7 +880,8 @@ fn signing(cmd: &mut Command, identity: &str) -> Result<()> {
     Ok(())
 }
 
-/// The mlx.metallib from the most recent MLX build.
+/// The mlx.metallib from the most recent MLX build with JIT kernels (ADR 0015: ~1.5 MB; a
+/// full-kernel build's 136 MB one, which a shared build folder may also hold, is never shipped).
 fn newest_metallib() -> Option<PathBuf> {
     let build = mac_target_dir().join("release/build");
     std::fs::read_dir(&build)
@@ -896,7 +897,7 @@ fn newest_metallib() -> Option<PathBuf> {
             }
             v
         })
-        .filter(|p| p.is_file())
+        .filter(|p| p.metadata().is_ok_and(|m| m.is_file() && m.len() < 32 << 20))
         .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
 }
 

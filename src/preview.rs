@@ -270,10 +270,10 @@ fn decode_unguarded(path: &Path, max: u32, source: u32, fit_to_max: bool) -> Opt
         // them yet, and `undecodable` says so instead of a blank tile.
         Kind::Jpeg if is_heif(path) => {
             #[cfg(target_os = "macos")]
-            if let Some((img, o)) = crate::apple::imageio::decode(path, max) {
-                return Some((fit(img, max), o));
-            }
-            return None;
+            let decoded = crate::apple::imageio::decode(path, max);
+            #[cfg(not(target_os = "macos"))]
+            let decoded: Option<(RgbImage, u16)> = None;
+            decoded?
         }
         Kind::Jpeg => {
             let o = read_meta(path).map(|m| m.orientation).unwrap_or(1);

@@ -62,7 +62,28 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
 
 On the Mac (via `cargo xtask mac …` or there directly): `cargo build --release --bin siftshot`; `cargo run --release --example mlxcheck -- x.f32 ref.f32 8` checks the MLX encoder against reference embeddings.
 
-MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`); a failed CMake run leaves a stale cache: `rm -rf target/release/build/mlx-sys-*`.
+MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`); a failed CMake run leaves a stale cache: `rm -rf target/release/build/mlx-sys-*`. MLX is built with JIT kernels (ADR 0015): a 1.5 MB metallib ships, kernels compile on first use; `cargo run --release --example mlxbench` measures it.
+
+## macOS routes and their fallbacks (stream MAC, ADR 0013–0015)
+
+Every Apple-specific route degrades, never errors; `SIFTSHOT_APPLE=0` switches the `src/apple/` routes off to test
+the fallbacks (`tests/apple_fallback.rs`), `SIFTSHOT_EP=onnx` the MLX one.
+
+| Route | Falls back to |
+|---|---|
+| ImageIO for HEIF/HEIC/HIF (`apple::imageio`) | none on Windows: `preview::undecodable` → the thumbnail server's placeholder tile with a sentence |
+| AVFoundation first frame for clip thumbnails (`apple::avframe`, ~85 ms vs 2.3 s ffmpeg on 4K 4:2:2) | ffmpeg (`video::frame`), then the card's THMBNL JPEG |
+| WKWebView plays Sony 10-bit 4:2:2 HEVC natively (`video::codec_mime`) | `canPlayType` "" or a decode error → the ffmpeg 720p live preview |
+| DiskArbitration card events (`apple::volumes`) | the 2 s mount-table poll |
+| MLX on the GPU (SigLIP) | `SIFTSHOT_EP=onnx` / no model: AI off with "Install components" |
+| Login item via SMAppService (`platform/macos.rs`) | off, with the reason in Settings (`AppInfo.autostart_note`) |
+| Removable Volumes privacy | first card read waits for the window (or a library that has imported before); a refusal (EPERM) shows "Open Privacy Settings" (`cards-blocked` event) |
+
+The Mac app starts with its window hidden (`tauri.macos.conf.json` `visible: false`); `RunEvent::Ready` shows it
+unless started `--hidden` or as a login item, and installs the Finder service (`NSServices` in `Info.plist`) and the
+Dock menu. With no window it uses the Accessory activation policy (no Dock icon, not in ⌘Tab). Components and models
+are excluded from Time Machine (`apple::backup`) after each install. What's left after deleting the app: README
+"Removing Siftshot from a Mac".
 
 ## Generated files (ADR 0009)
 
@@ -77,7 +98,7 @@ Change the Rust, never these; tests write them, `cargo xtask check` and CI fail 
 - Install id is **`SiftshotApp`** (`%LOCALAPPDATA%\SiftshotApp`). `Siftshot` would be the same folder as the data dir `%LOCALAPPDATA%\siftshot`; `io.github.siftshot` holds the WebView2 profile. Never let an installer touch `%LOCALAPPDATA%\siftshot`.
 - The version lives once, in the root `Cargo.toml` `[workspace.package]` (lib, CLI, app and installers all read it). Test an update without the UI: build the next version into a folder, then `SIFTSHOT_UPDATE_URL=<that folder> Siftshot.exe --update-now` (it applies and restarts hidden). The installed app checks the feed (GitHub Releases, quiet until public) once a day.
 - Installer artwork: `app/installer/splash.html` and `dmg-background.html` → PNGs with `cargo xtask art`.
-- macOS: Velopack Mac packaging must run on the Mac (`vpk pack` there). Signed with the Apple Development certificate whose fingerprint is in `~/.siftshot-signing` on the build Mac (or `SIFTSHOT_MAC_IDENTITY`; neither is in the repo; without them it's ad-hoc). A stable signature is what makes macOS remember Siftshot's privacy permissions across updates. Over SSH the login keychain is locked, so `xtask` runs the signing commands in the logged-in session through a temporary launch agent (someone must be logged in on the Mac). Not notarised yet.
+- macOS: Velopack Mac packaging must run on the Mac (`vpk pack` there). Signed inside-out with the hardened runtime, a secure timestamp and `app/Siftshot.entitlements` (ADR 0013), with a "Developer ID Application" identity from the keychain if there is one, else the certificate whose fingerprint is in `~/.siftshot-signing` (or `SIFTSHOT_MAC_IDENTITY`; neither is in the repo; without them it's ad-hoc). With a Developer ID and a notarytool profile (`SIFTSHOT_NOTARY_PROFILE` or `~/.siftshot-notary`) it notarises and staples the app, the DMG and the update packages; otherwise it prints what's missing. Output `Siftshot-<ver>-arm64.dmg` (Apple silicon, macOS 14+). A stable signature is what makes macOS remember Siftshot's privacy permissions across updates. Over SSH the login keychain is locked, so `xtask` runs the signing commands in the logged-in session through a temporary launch agent (someone must be logged in on the Mac). `package_mac` honours `CARGO_TARGET_DIR`.
 
 ## Components (ADR 0003, 0004)
 

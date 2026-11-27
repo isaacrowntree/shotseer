@@ -15,3 +15,4 @@
 | [0011](0011-keyboard-map.md) | The keyboard map follows Lightroom Classic, with listed departures | Proposed, 2026-11-26 |
 | [0013](0013-mac-distribution-developer-id.md) | macOS distribution: Developer ID, hardened runtime, notarised; not sandboxed; Apple silicon only | Accepted, 2026-11-27 |
 | [0014](0014-mac-native-video-and-imageio.md) | On the Mac, Apple's decoders come first: native 4:2:2 HEVC, AVFoundation clip frames, ImageIO for HEIF | Accepted, 2026-11-27 |
+| [0015](0015-mlx-jit-kernels.md) | MLX builds with JIT kernels; nothing version-locked ships beside the app (amends 0004) | Accepted, 2026-11-27 |
