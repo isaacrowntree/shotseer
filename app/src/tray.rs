@@ -64,6 +64,7 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
         // wakes this loop when a card mounts (the 2 s wait stays as the poll).
         let mut quiet = start_hidden || crate::platform::hidden_start();
         let mut disk_events = 0u64;
+        let mut known: Vec<CardInfo> = vec![];
         loop {
             tick += 1;
             if tick.is_multiple_of(15) {
@@ -85,19 +86,27 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
             }
             crate::platform::check_card_access(&app);
             let now = card::find_cards();
+            // Each card with its identity (stream SAFE-CARD, J2-01): card B in the slot card A just
+            // left (same drive letter, `/Volumes/Untitled` again) is a removal and an insertion,
+            // even when both happen between two looks.
+            let infos: Vec<CardInfo> = now.iter().map(|c| card_info(c)).collect();
             let state = app.state::<AppState>();
             let (added, changed) = {
                 let mut cards = state.cards.lock().unwrap_or_else(|p| p.into_inner());
-                let added: Vec<PathBuf> = now.iter().filter(|c| !cards.contains(c)).cloned().collect();
-                let changed = *cards != now;
-                for gone in cards.iter().filter(|c| !now.contains(c)) {
-                    state.scans.lock().unwrap_or_else(|p| p.into_inner()).remove(gone);
+                let added: Vec<CardInfo> = infos.iter().filter(|c| !known.contains(*c)).cloned().collect();
+                let changed = known != infos;
+                for gone in known.iter().filter(|c| !infos.contains(*c)) {
+                    state.scans.lock().unwrap_or_else(|p| p.into_inner()).remove(Path::new(&gone.root));
+                }
+                for c in &added {
+                    state.scans.lock().unwrap_or_else(|p| p.into_inner()).remove(Path::new(&c.root));
                 }
                 *cards = now.clone();
+                known = infos.clone();
                 (added, changed)
             };
             if changed {
-                let _ = CardsEvent(now.iter().map(|c| card_info(c)).collect::<Vec<_>>()).emit(&app);
+                let _ = CardsEvent(infos.clone()).emit(&app);
                 if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app, &now)) {
                     let _ = tray.set_menu(Some(menu));
                 }
@@ -106,7 +115,7 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
                 if !quiet {
                     show_main(&app);
                 }
-                let _ = CardInsertedEvent(card_info(&c)).emit(&app);
+                let _ = CardInsertedEvent(c).emit(&app);
             }
             quiet = false;
             crate::platform::wait_for_cards(&mut disk_events, Duration::from_secs(2));

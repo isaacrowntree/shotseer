@@ -31,7 +31,9 @@ use prelude::*;
 #[derive(Default)]
 pub(crate) struct AppState {
     pub(crate) cards: Mutex<Vec<PathBuf>>,
-    pub(crate) scans: Mutex<HashMap<PathBuf, Vec<Item>>>,
+    /// Each card's photos and clips, and everything else on it (stream SAFE-CARD), by mount path:
+    /// dropped when that card leaves or another card takes its place.
+    pub(crate) scans: Mutex<HashMap<PathBuf, (Vec<Item>, Vec<card::Leftover>)>>,
     pub(crate) progress: Mutex<Option<Arc<Progress>>>,
     pub(crate) merge_plan: Mutex<Option<(siftshot::merge::MergePlan, siftshot::merge::MergeOptions, Option<PathBuf>)>>,
     /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
@@ -99,6 +101,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             start_import,
             cancel_import,
             save_import_log,
+            eject_card,
             library_days,
             library_day,
             find_old_imports,
