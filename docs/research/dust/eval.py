@@ -164,8 +164,18 @@ def cmd_baseline(a):
                 rho = np.hypot(xx[ys, xs] + 0.5 - cx, yy[ys, xs] + 0.5 - cy) / r
                 A[ys, xs] = 1 - (1 - A[ys, xs]) * (1 - h["depth"] * profile(rho, h["hard"]))
         out = lin / np.maximum(1 - A, 0.02)[..., None]
-        Image.fromarray(np.clip(np.round(I.lin_to_srgb(out) * 255), 0, 255).astype(np.uint8)).save(os.path.join(a.out, ph["name"]), quality=95)
+        Image.fromarray(np.clip(np.round(I.lin_to_srgb(out) * 255), 0, 255).astype(np.uint8)).save(
+            os.path.join(a.out, os.path.splitext(ph["name"])[0] + ".png")
+        )
         print(ph["name"], flush=True)
+
+
+def removed_path(d, name):
+    """A rendering of `name` in `d`: same name, or the same stem as a (lossless) PNG."""
+    for p in (os.path.join(d, name), os.path.join(d, os.path.splitext(name)[0] + ".png")):
+        if os.path.exists(p):
+            return p
+    return None
 
 
 def speck_regions(gt, ph, o, shape):
@@ -198,8 +208,8 @@ def cmd_score(a):
     per = []
     t_all = []
     for ph in gt["photos"]:
-        rp = os.path.join(a.removed, ph["name"])
-        if not os.path.exists(rp):
+        rp = removed_path(a.removed, ph["name"])
+        if not rp:
             continue
         clean, o = upright(os.path.join(clean_dir, ph["name"]))
         dusted, _ = upright(os.path.join(a.day, ph["name"]))
@@ -276,7 +286,7 @@ def cmd_sheet(a):
     for ph in gt["photos"]:
         if want and ph["name"] not in want:
             continue
-        rp = os.path.join(a.removed, ph["name"]) if a.removed != "-" else None
+        rp = removed_path(a.removed, ph["name"]) if a.removed != "-" else None
         clean, o = upright(os.path.join(clean_dir, ph["name"]))
         dusted, _ = upright(os.path.join(a.day, ph["name"]))
         rem = Image.open(rp).convert("RGB") if rp and os.path.exists(rp) else None
