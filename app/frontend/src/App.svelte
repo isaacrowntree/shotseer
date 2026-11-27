@@ -22,7 +22,6 @@
   import ShortcutsSheet from "./components/ShortcutsSheet.svelte";
   import { bind, dispatch, run, setSingleKeys } from "./lib/keys";
   import { undo } from "./lib/undo";
-  import { commands } from "./lib/bindings"; // stream H: thumbsLeave
   import { grid, tileEl, type Direction } from "./lib/selection.svelte";
   import { store } from "./lib/format";
   import { getCurrentWindow } from "@tauri-apps/api/window";
