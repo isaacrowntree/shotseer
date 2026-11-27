@@ -98,11 +98,10 @@ only), `app/src/tether.rs`, `src/tether.rs` + `src/tether/usb.rs` (status report
   paths and a per-segment count.
 Tests: tether integration tests for refused/locked/connected events; UI: segment name survives a batch; bar shows
 "Waiting for camera" and then "Connected".
-- **VPN bug (found 2026-11-27 on the Mac):** `tether::local_ip()` routes to 192.0.2.1, so with a VPN as the default
-  route it returns the tunnel's address (utun4 172.16.0.2 here), which the camera can't reach and which the Settings
-  sheet shows as Host Name; `tests/tether.rs` `wifi_camera_on_the_network` and `segments_split_a_tethered_day` hang
-  on it. Pick physical interfaces (Wi-Fi/Ethernet) over tunnels/virtual ones (utun, tun, wg, docker/bridge, VPN
-  adapters on Windows), share the picker with the tests, and add a test with a fake interface list.
+- **Done on main (d73b1a7), found on the Mac:** Host Name never a VPN/tunnel (`tether::local_ips` lists every
+  address with its adapter name: C2's address list should use it); silent uploads fail after 30 s (`STALL`);
+  siftshot binds the port itself (`tether::bind`/`serve_bound`, errors with the OS's reason); the lockout is
+  `Auth::check` (siftshot's own, so C1's "Login refused / Locked" status can read it directly).
 
 ### 1b (after 1a merged)
 

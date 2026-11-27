@@ -52,5 +52,4 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - Not planned: notarising the Mac app (no Developer ID). Releases are signed with one long-lived identity so privacy permissions survive updates (ADR 0013).
 
 ## Known issues
-- [ ] Tether host address picks a VPN tunnel when one is the default route (plan stream C1).
 - [ ] `tests/sync` crashed once (SIGSEGV) in a full `cargo xtask check`; dozens of reruns alone and under load passed. Watch for it.
