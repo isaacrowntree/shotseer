@@ -2,9 +2,9 @@
 //!
 //! The performance harness of docs/research/best-in-class-2026-11-27.md §3 (stream PERF):
 //! 1. builds the release app and the benchmark examples;
-//! 2. makes the synthetic card and library (`examples/perfcard.rs`) on a disk image (macOS: an APFS sparse
-//!    image, attached at `<scratch>/mnt` and detached + reattached before every measured run, so the
-//!    volume's cache is cold; elsewhere a plain scratch folder);
+//! 2. makes the synthetic library and card (`examples/perfcard.rs`) on disk images (macOS: APFS sparse images,
+//!    the library's at `<scratch>/mnt`, detached + reattached before every measured run so its cache is cold; the
+//!    card's attached at the moment of "insertion", a real mount; elsewhere plain scratch folders);
 //! 3. runs the library benches (`bench`, `cullbench`, `searchbench`, `ingest`, `vframe`);
 //! 4. launches the release app with `SIFTSHOT_PERF` + `SIFTSHOT_PERF_SCRIPT` (it drives itself: `card`, then `day`),
 //!    a fresh home folder per run (empty thumbnail cache), and samples the memory of the whole process tree
@@ -92,24 +92,34 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
     if app_ok && o.wants("app") {
         std::fs::copy(target_dir().join("release").join(exe("Siftshot")), bin.join(exe("Siftshot")))?;
     }
-    let vol = Volume::new(&scratch)?;
+    let vol = Volume::new(&scratch, "lib")?;
     vol.attach()?;
     let mnt = vol.mount.clone();
+    let card = CardSlot::new(&scratch, &mnt)?;
     let settings = scratch.join("settings.json");
-    let stamp = format!("card {card_shots} library {lib_shots} raw 24 MB v2\n");
+    // The library (and settings) and the card are made separately: the card has a volume of its own.
+    let stamp = format!("library {lib_shots} raw 24 MB v2\n");
     if std::fs::read_to_string(mnt.join(".fixture")).ok().as_deref() != Some(stamp.as_str()) || !settings.is_file() {
-        put_card_back(&mnt)?;
         let _ = std::fs::remove_file(mnt.join(".fixture"));
         free_space_check(&mnt, card_shots + lib_shots)?;
         run(Command::new(example("perfcard"))
-            .arg(mnt.join("card-out"))
-            .args(["--shots", &card_shots.to_string(), "--library-shots", &lib_shots.to_string(), "--raw-mb", "24"])
+            .arg(mnt.join("stub"))
+            .args(["--shots", "0", "--library-shots", &lib_shots.to_string(), "--raw-mb", "24"])
             .arg("--library")
             .arg(mnt.join("library"))
             .arg("--settings")
             .arg(&settings))?;
         std::fs::write(mnt.join(".fixture"), &stamp)?;
     }
+    let card_dir = card.access()?;
+    let stamp = format!("card {card_shots} raw 24 MB v2\n");
+    let mark = card_dir.with_extension("fixture");
+    if std::fs::read_to_string(&mark).ok().as_deref() != Some(stamp.as_str()) {
+        let _ = std::fs::remove_file(&mark);
+        run(Command::new(example("perfcard")).arg(&card_dir).args(["--shots", &card_shots.to_string(), "--raw-mb", "24"]))?;
+        std::fs::write(&mark, &stamp)?;
+    }
+    card.eject()?;
     let big_day = biggest_day(&mnt.join("library")).context("no library day in the fixture")?;
 
     // 3. Library benches.
@@ -142,16 +152,18 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
         let mut modes = Map::new();
         for mode in ["raw", "copy", "verify", "backup"] {
             wait_quiet();
-            put_card_back(&mnt)?;
+            card.eject()?;
             vol.remount()?;
+            let card_dir = card.access()?;
             let j = bench_json(&format!("ingest-{mode}"));
             run(Command::new(example("ingest"))
-                .arg(mnt.join("card-out"))
+                .arg(&card_dir)
                 .arg(scratch.join("ingest-dest"))
                 .args(["--mode", mode, "--max-gb", "8", "--json"])
                 .arg(&j))?;
             modes.insert(mode.into(), read_json(&j)?);
         }
+        card.eject()?;
         benches.insert("ingest".into(), Value::Object(modes));
     }
     if o.wants("video")
@@ -173,9 +185,9 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
         for i in 0..o.runs {
             for script in ["card", "day"] {
                 wait_quiet();
-                put_card_back(&mnt)?;
+                card.eject()?;
                 vol.remount()?;
-                let r = app_run(&scratch, &mnt, &settings, script, browse_days, o.ai, i)?;
+                let r = app_run(&scratch, &card, &settings, script, browse_days, o.ai, i)?;
                 eprintln!("perf: {script} run {}: {}", i + 1, r["metrics"]);
                 app_runs.push(r);
             }
@@ -183,7 +195,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
     } else if !app_ok {
         eprintln!("perf: app scenarios need macOS or Windows (run there natively; WSL can't drive the Windows app's trace)");
     }
-    put_card_back(&mnt)?;
+    card.eject()?;
     vol.detach();
 
     // 5. Results.
@@ -322,12 +334,48 @@ fn biggest_day(lib: &Path) -> Option<PathBuf> {
     best.map(|b| b.1)
 }
 
-/// The card waits as `card-out`; a run "inserts" it by renaming it to `card` (where `SIFTSHOT_CARD_ROOTS` looks).
-fn put_card_back(mnt: &Path) -> Result<()> {
-    if mnt.join("card").exists() {
-        std::fs::rename(mnt.join("card"), mnt.join("card-out"))?;
+/// The card. macOS: a disk image of its own, attached to "insert" it (a real mount: DiskArbitration sees it,
+/// and its cache starts cold). Elsewhere a folder renamed into the place `SIFTSHOT_CARD_ROOTS` watches.
+struct CardSlot {
+    vol: Volume,
+    /// Where the app looks for it (`SIFTSHOT_CARD_ROOTS`).
+    root: PathBuf,
+    /// Where it waits while "out" (folder mode).
+    out: PathBuf,
+}
+
+impl CardSlot {
+    fn new(scratch: &Path, lib_mnt: &Path) -> Result<CardSlot> {
+        let vol = Volume::new(scratch, "card")?;
+        Ok(if vol.image.is_some() {
+            CardSlot { root: vol.mount.join("card"), out: vol.mount.join("card"), vol }
+        } else {
+            CardSlot { root: lib_mnt.join("card"), out: lib_mnt.join("card-out"), vol }
+        })
     }
-    Ok(())
+
+    /// Readable, not inserted: the card's folder (for making it and for `ingest`).
+    fn access(&self) -> Result<PathBuf> {
+        self.eject()?;
+        self.vol.attach()?;
+        Ok(self.out.clone())
+    }
+
+    fn insert(&self) -> Result<()> {
+        if self.vol.image.is_some() {
+            return self.vol.attach();
+        }
+        Ok(std::fs::rename(&self.out, &self.root)?)
+    }
+
+    fn eject(&self) -> Result<()> {
+        if self.vol.image.is_some() {
+            self.vol.detach();
+        } else if self.root.exists() {
+            std::fs::rename(&self.root, &self.out)?;
+        }
+        Ok(())
+    }
 }
 
 /// A 2 s 4K 10-bit 4:2:2 HEVC clip like a Sony A7 V's (T20), made once with ffmpeg (None without ffmpeg/x265).
@@ -372,16 +420,17 @@ struct Volume {
 }
 
 impl Volume {
-    fn new(scratch: &Path) -> Result<Volume> {
-        let mount = scratch.join("mnt");
+    fn new(scratch: &Path, name: &str) -> Result<Volume> {
+        let mount = scratch.join(if name == "lib" { "mnt".to_string() } else { format!("mnt-{name}") });
         if !cfg!(target_os = "macos") {
             std::fs::create_dir_all(&mount)?;
             return Ok(Volume { image: None, mount });
         }
-        let image = scratch.join("perf.sparseimage");
+        let image = scratch.join(format!("perf-{name}.sparseimage"));
         if !image.exists() {
             run(Command::new("hdiutil")
-                .args(["create", "-quiet", "-size", "500g", "-type", "SPARSE", "-fs", "APFS", "-volname", "SiftshotPerf"])
+                .args(["create", "-quiet", "-size", "500g", "-type", "SPARSE", "-fs", "APFS", "-volname"])
+                .arg(format!("SiftshotPerf-{name}"))
                 .arg(&image))?;
         }
         Ok(Volume { image: Some(image), mount })
@@ -436,8 +485,8 @@ impl Volume {
 
 fn clean() -> Result<()> {
     let scratch = scratch();
-    let vol = Volume::new(&scratch)?;
-    vol.detach();
+    Volume::new(&scratch, "lib")?.detach();
+    Volume::new(&scratch, "card")?.detach();
     if scratch.exists() {
         std::fs::remove_dir_all(&scratch)?;
     }
@@ -465,7 +514,7 @@ type Sample = (f64, f64, f64);
 
 /// Launch the release app on scenario `script`, sample memory until it says `script_done` (or times out),
 /// and turn its trace into metrics.
-fn app_run(scratch: &Path, mnt: &Path, settings: &Path, script: &str, browse_days: usize, ai: bool, i: usize) -> Result<Value> {
+fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, browse_days: usize, ai: bool, i: usize) -> Result<Value> {
     let dir = scratch.join("runs").join(format!("{script}-{i}"));
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
@@ -484,7 +533,7 @@ fn app_run(scratch: &Path, mnt: &Path, settings: &Path, script: &str, browse_day
         .env("SIFTSHOT_PERF_ARGS", args.to_string())
         .env("SIFTSHOT_CONFIG", &cfg)
         .env("SIFTSHOT_TEST_INSTANCE", "1")
-        .env("SIFTSHOT_CARD_ROOTS", if script == "card" { mnt.join("card") } else { dir.join("no-card") });
+        .env("SIFTSHOT_CARD_ROOTS", if script == "card" { card.root.clone() } else { dir.join("no-card") });
     if cfg!(target_os = "macos") {
         // A home of its own: empty thumbnail and cull caches, no settings or WebKit data from earlier runs. The
         // installed components are linked in read-only (the AI model only with --ai: indexing would otherwise run
@@ -550,7 +599,7 @@ fn app_run(scratch: &Path, mnt: &Path, settings: &Path, script: &str, browse_day
                 };
                 if m.name == "idle_end" && script == "card" && !inserted {
                     // "Insert" the card.
-                    std::fs::rename(mnt.join("card-out"), mnt.join("card"))?;
+                    card.insert()?;
                     inserted = true;
                     marks.push(Mark { name: "card_inserted".into(), t: now_ms(), data: Map::new() });
                 }

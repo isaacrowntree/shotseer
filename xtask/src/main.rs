@@ -44,7 +44,7 @@ fn main() {
         _ => {
             println!(
                 "{}",
-                include_str!("main.rs").lines().skip(3).take(10).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
+                include_str!("main.rs").lines().skip(3).take(11).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
             );
             Ok(())
         }
