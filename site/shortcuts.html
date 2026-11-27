@@ -34,28 +34,44 @@
 
   <section class="keys-group">
     <h2>Anywhere</h2>
+    <p class="muted">On the Mac, ⌘ is the modifier (Control-click is the context menu).</p>
     <table class="keys-table">
       <thead><tr><th>Action</th><th>Windows &amp; Linux</th><th>macOS</th></tr></thead>
       <tbody>
       <tr><td>Show these keyboard shortcuts</td><td><kbd>Ctrl+/</kbd></td><td><kbd>⌘/</kbd></td></tr>
       <tr><td>Undo the last flag, rating, label or edit</td><td><kbd>Ctrl+Z</kbd></td><td><kbd>⌘Z</kbd></td></tr>
-      <tr><td>Hide or show the side panels</td><td><kbd>Tab</kbd></td><td><kbd>Tab</kbd></td></tr>
+      <tr><td>Redo what was undone</td><td><kbd>Ctrl+Y</kbd> <kbd>Ctrl+Shift+Z</kbd></td><td><kbd>⇧⌘Z</kbd></td></tr>
+      <tr><td>Hide or show the left panel (sidebar)</td><td><kbd>F7</kbd></td><td><kbd>F7</kbd></td></tr>
+      <tr><td>Hide or show the right panel (Edit, import details)</td><td><kbd>F8</kbd></td><td><kbd>F8</kbd></td></tr>
       <tr><td>Full screen on or off</td><td><kbd>F</kbd></td><td><kbd>F</kbd></td></tr>
+      <tr><td>Grid</td><td><kbd>G</kbd></td><td><kbd>G</kbd></td></tr>
+      <tr><td>Loupe: the selected photo large (from Edit: back to the plain loupe)</td><td><kbd>E</kbd></td><td><kbd>E</kbd></td></tr>
+      <tr><td>Edit (develop) the selected photo</td><td><kbd>D</kbd></td><td><kbd>D</kbd></td></tr>
+      <tr><td>Crop and straighten (opens Edit; again: done)</td><td><kbd>R</kbd></td><td><kbd>R</kbd></td></tr>
+      <tr><td>Zoom to 100% and back (or click the photo)</td><td><kbd>Z</kbd></td><td><kbd>Z</kbd></td></tr>
+      <tr><td>Step back: out of zoom, then crop or Edit, then the loupe, then full screen (an open dialog first)</td><td><kbd>Esc</kbd></td><td><kbd>Esc</kbd></td></tr>
       <tr><td>Export the selected photo (JPEG, to your exports folder)</td><td><kbd>Ctrl+Shift+E</kbd></td><td><kbd>⇧⌘E</kbd></td></tr>
+      <tr><td>Show the selected photo's file (the RAW) in File Explorer / Finder</td><td><kbd>Ctrl+R</kbd></td><td><kbd>⌘R</kbd></td></tr>
       <tr><td>Settings</td><td><kbd>Ctrl+,</kbd></td><td><kbd>⌘,</kbd></td></tr>
-      <tr><td>Back</td><td><kbd>Alt+←</kbd> <kbd>Backspace</kbd></td><td><kbd>⌥←</kbd> <kbd>⌫</kbd></td></tr>
-      <tr><td>Forward</td><td><kbd>Alt+→</kbd></td><td><kbd>⌥→</kbd></td></tr>
+      <tr><td>Back</td><td><kbd>Alt+←</kbd></td><td><kbd>⌘[</kbd></td></tr>
+      <tr><td>Forward</td><td><kbd>Alt+→</kbd></td><td><kbd>⌘]</kbd></td></tr>
       </tbody>
     </table>
   </section>
 
   <section class="keys-group">
     <h2>Grid</h2>
+    <p class="muted">Click selects, Ctrl-click (⌘-click on the Mac) adds or removes one, Shift-click selects a range; double-click opens.</p>
     <table class="keys-table">
       <thead><tr><th>Action</th><th>Windows &amp; Linux</th><th>macOS</th></tr></thead>
       <tbody>
       <tr><td>Select the photo left, right, above or below</td><td><kbd>← → ↑ ↓</kbd></td><td><kbd>← → ↑ ↓</kbd></td></tr>
-      <tr><td>Open the selected photo in the loupe (while tethered Space starts a segment instead)</td><td><kbd>Space</kbd> <kbd>Enter</kbd> <kbd>E</kbd></td><td><kbd>Space</kbd> <kbd>Return</kbd> <kbd>E</kbd></td></tr>
+      <tr><td>Add the photos left, right, above or below to the selection</td><td><kbd>Shift+← → ↑ ↓</kbd></td><td><kbd>⇧← → ↑ ↓</kbd></td></tr>
+      <tr><td>Select the first photo</td><td><kbd>Home</kbd></td><td><kbd>Home</kbd></td></tr>
+      <tr><td>Select the last photo</td><td><kbd>End</kbd></td><td><kbd>End</kbd></td></tr>
+      <tr><td>Select every photo shown</td><td><kbd>Ctrl+A</kbd></td><td><kbd>⌘A</kbd></td></tr>
+      <tr><td>Select none</td><td><kbd>Ctrl+D</kbd></td><td><kbd>⌘D</kbd></td></tr>
+      <tr><td>Open the selected photo in the loupe (while tethered Space starts a segment instead)</td><td><kbd>Space</kbd> <kbd>Enter</kbd></td><td><kbd>Space</kbd> <kbd>Return</kbd></td></tr>
       <tr><td>Show every frame of every burst, or collapse them again</td><td><kbd>S</kbd></td><td><kbd>S</kbd></td></tr>
       <tr><td>Bigger thumbnails</td><td><kbd>Ctrl+=</kbd> <kbd>=</kbd></td><td><kbd>⌘=</kbd> <kbd>=</kbd></td></tr>
       <tr><td>Smaller thumbnails</td><td><kbd>Ctrl+-</kbd> <kbd>-</kbd></td><td><kbd>⌘-</kbd> <kbd>-</kbd></td></tr>
@@ -65,12 +81,12 @@
 
   <section class="keys-group">
     <h2>Flag, rate and label</h2>
-    <p class="muted">In the grid (the selected photo) and in the loupe. With Caps Lock on, each of these also goes to the next photo, as in Lightroom.</p>
+    <p class="muted">In the grid (every selected photo) and in the loupe. With Caps Lock on, each of these also goes to the next photo, as in Lightroom.</p>
     <table class="keys-table">
       <thead><tr><th>Action</th><th>Windows &amp; Linux</th><th>macOS</th></tr></thead>
       <tbody>
-      <tr><td>Flag as a pick (again: clear it)</td><td><kbd>P</kbd></td><td><kbd>P</kbd></td></tr>
-      <tr><td>Flag as a reject (again: clear it)</td><td><kbd>X</kbd></td><td><kbd>X</kbd></td></tr>
+      <tr><td>Flag as a pick (U clears it)</td><td><kbd>P</kbd></td><td><kbd>P</kbd></td></tr>
+      <tr><td>Flag as a reject (U clears it)</td><td><kbd>X</kbd></td><td><kbd>X</kbd></td></tr>
       <tr><td>Remove the flag</td><td><kbd>U</kbd></td><td><kbd>U</kbd></td></tr>
       <tr><td>Pick and go to the next photo</td><td><kbd>Shift+P</kbd></td><td><kbd>⇧P</kbd></td></tr>
       <tr><td>Reject and go to the next photo</td><td><kbd>Shift+X</kbd></td><td><kbd>⇧X</kbd></td></tr>
@@ -93,11 +109,9 @@
     <table class="keys-table">
       <thead><tr><th>Action</th><th>Windows &amp; Linux</th><th>macOS</th></tr></thead>
       <tbody>
-      <tr><td>Back to the grid (Esc first leaves zoom, crop or Edit)</td><td><kbd>G</kbd> <kbd>Esc</kbd></td><td><kbd>G</kbd> <kbd>Esc</kbd></td></tr>
       <tr><td>Previous photo</td><td><kbd>←</kbd></td><td><kbd>←</kbd></td></tr>
       <tr><td>Next photo</td><td><kbd>→</kbd></td><td><kbd>→</kbd></td></tr>
-      <tr><td>Zoom to 100% and back (or click the photo)</td><td><kbd>Z</kbd></td><td><kbd>Z</kbd></td></tr>
-      <tr><td>Edit (develop) panel on or off</td><td><kbd>D</kbd> <kbd>E</kbd></td><td><kbd>D</kbd> <kbd>E</kbd></td></tr>
+      <tr><td>Zoom to 100% and back (as Z; while tethered Space starts a segment)</td><td><kbd>Space</kbd></td><td><kbd>Space</kbd></td></tr>
       <tr><td>Show or hide the filmstrip</td><td><kbd>F6</kbd></td><td><kbd>F6</kbd></td></tr>
       </tbody>
     </table>
@@ -108,10 +122,34 @@
     <table class="keys-table">
       <thead><tr><th>Action</th><th>Windows &amp; Linux</th><th>macOS</th></tr></thead>
       <tbody>
-      <tr><td>Crop and straighten (opens Edit)</td><td><kbd>R</kbd></td><td><kbd>R</kbd></td></tr>
       <tr><td>Before: show the photo unedited (again: back to the edit)</td><td><kbd>\</kbd></td><td><kbd>\</kbd></td></tr>
       <tr><td>Copy the photo's develop settings (light and colour)</td><td><kbd>Ctrl+Shift+C</kbd></td><td><kbd>⇧⌘C</kbd></td></tr>
       <tr><td>Paste them onto this photo (its crop stays)</td><td><kbd>Ctrl+Shift+V</kbd></td><td><kbd>⇧⌘V</kbd></td></tr>
+      <tr><td>Reset the photo's edit (crop included)</td><td><kbd>Ctrl+Shift+R</kbd></td><td><kbd>⇧⌘R</kbd></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="keys-group">
+    <h2>Video player</h2>
+    <p class="muted">While the player has focus. 0 – 5 rate the clip and Shift+0 – 5 rate it and go on, as for photos; ← → still go to the previous or next shot.</p>
+    <table class="keys-table">
+      <thead><tr><th>Action</th><th>Windows &amp; Linux</th><th>macOS</th></tr></thead>
+      <tbody>
+      <tr><td>Play or pause</td><td><kbd>Space</kbd> <kbd>K</kbd></td><td><kbd>Space</kbd> <kbd>K</kbd></td></tr>
+      <tr><td>Back 5 seconds</td><td><kbd>J</kbd></td><td><kbd>J</kbd></td></tr>
+      <tr><td>Forward 5 seconds</td><td><kbd>L</kbd></td><td><kbd>L</kbd></td></tr>
+      <tr><td>One frame back</td><td><kbd>,</kbd></td><td><kbd>,</kbd></td></tr>
+      <tr><td>One frame on</td><td><kbd>.</kbd></td><td><kbd>.</kbd></td></tr>
+      <tr><td>Slower</td><td><kbd>Shift+,</kbd></td><td><kbd>⇧,</kbd></td></tr>
+      <tr><td>Faster</td><td><kbd>Shift+.</kbd></td><td><kbd>⇧.</kbd></td></tr>
+      <tr><td>Back 10 seconds</td><td><kbd>Shift+←</kbd></td><td><kbd>⇧←</kbd></td></tr>
+      <tr><td>Forward 10 seconds</td><td><kbd>Shift+→</kbd></td><td><kbd>⇧→</kbd></td></tr>
+      <tr><td>Start of the clip</td><td><kbd>Home</kbd></td><td><kbd>Home</kbd></td></tr>
+      <tr><td>End of the clip</td><td><kbd>End</kbd></td><td><kbd>End</kbd></td></tr>
+      <tr><td>Sound off or on</td><td><kbd>M</kbd></td><td><kbd>M</kbd></td></tr>
+      <tr><td>Louder</td><td><kbd>↑</kbd></td><td><kbd>↑</kbd></td></tr>
+      <tr><td>Quieter</td><td><kbd>↓</kbd></td><td><kbd>↓</kbd></td></tr>
       </tbody>
     </table>
   </section>
@@ -121,7 +159,7 @@
     <table class="keys-table">
       <thead><tr><th>Action</th><th>Windows &amp; Linux</th><th>macOS</th></tr></thead>
       <tbody>
-      <tr><td>Tick or untick the photo for import</td><td><kbd>X</kbd></td><td><kbd>X</kbd></td></tr>
+      <tr><td>Tick or untick the selected photos for import</td><td><kbd>X</kbd></td><td><kbd>X</kbd></td></tr>
       </tbody>
     </table>
   </section>

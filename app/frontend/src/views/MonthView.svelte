@@ -5,6 +5,7 @@
   import { app } from "../lib/state.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
+  import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import { dayName, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
@@ -17,6 +18,7 @@
   let failed = $state<Record<string, string>>({});
   const order = $derived([...month.days].reverse());
   const all = $derived(order.flatMap((d) => loaded[d.path] ?? []));
+  const sel = useSelection(() => all);
   const total = $derived(month.days.reduce((a, d) => a + d.shots, 0));
 
   function lazy(node: HTMLElement, path: string) {
@@ -52,9 +54,9 @@
         <span class="meta">{plural(d.shots, stream === "videos" ? "clip" : "photo")}</span>
       </header>
       {#if loaded[d.path]}
-        <Grid>
+        <Grid select label={dn.date}>
           {#each loaded[d.path] as s (s.id)}
-            <Tile shot={s} marks={marks.of(s)} onopen={() => (app.viewer = { list: all, index: all.indexOf(s) })} />
+            <Tile shot={s} {sel} marks={marks.of(s)} />
           {/each}
         </Grid>
       {:else if failed[d.path]}

@@ -82,14 +82,15 @@
     const was = saved.get(p.path) ?? { ...NO_EDIT };
     saved.set(p.path, p.edit);
     lastSave = commands.saveEdit(p.path, p.edit).then(() => {}, (e) => app.showToast(`Couldn't save the edit: ${e}`, true));
-    undo.push(`edit (${p.path.split(/[\\/]/).pop()})`, async () => {
-      await commands.saveEdit(p.path, was);
-      saved.set(p.path, was);
+    const put = (e: Edit) => async () => {
+      await commands.saveEdit(p.path, e);
+      saved.set(p.path, e);
       // Still on that photo with its settings loaded: show it.
       if (app.viewer && editFor && editFor.view === p.path && shot === editFor) {
-        edit = { ...was }; crop = was.crop ?? [0, 0, 1, 1]; queueRender();
+        edit = { ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender();
       }
-    });
+    };
+    undo.push(`edit (${p.path.split(/[\\/]/).pop()})`, put(was), put(p.edit));
     return lastSave;
   }
   /** A crop being drawn is kept (like Lightroom) when you step, close or leave Develop. */
@@ -195,16 +196,25 @@
     if (!developing) { flushSave(); devSrc = null; before = false; }
   }
   export function toggleCrop() {
+    if (!editable) { clipNote(); return; }
     if (!developing) toggleDevelop();
     if (cropping) commitCrop();
     else { crop = edit.crop ?? [0, 0, 1, 1]; cropShot = shot; cropping = true; }
     queueRender();
   }
-  export function leaveTools() {
-    if (cropping) { toggleCrop(); return true; }
-    if (developing) { toggleDevelop(); return true; }
-    return false;
+  /** Esc: out of crop, then out of Edit (one per press); E (`all`): straight back to the plain loupe. */
+  export function leaveTools(all = false) {
+    let left = false;
+    if (cropping) { toggleCrop(); left = true; if (!all) return true; }
+    if (developing) { toggleDevelop(); left = true; }
+    return left;
   }
+  /** D: Edit on (never off: Lightroom's D doesn't toggle). */
+  export function setDevelop(on: boolean) {
+    if (!editable) { clipNote(); return; }
+    if (developing !== on) toggleDevelop();
+  }
+  const clipNote = () => app.showToast("Clips can't be edited here: Edit, crop and export are for photos.");
   function setAspect(a: string) {
     aspect = a;
     if (!cropping) toggleCrop();
@@ -325,12 +335,15 @@
   }
   onMount(() => bind({
     zoom: () => { if (developing || shot.kind === "video") return false; zoom(); },
-    before: () => { if (!developing || !editable) return false; before = !before; if (!before) queueRender(); },
+    "zoom-space": () => { if (developing || shot.kind === "video") return false; zoom(); },
+    before: () => { if (!editable) { clipNote(); return; } if (!developing) return false; before = !before; if (!before) queueRender(); },
+    reset: () => { if (!developing || !editable || !editLoaded) return false; crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); },
     "copy-settings": () => { copySettings().catch((e) => app.showToast(String(e), true)); },
     "paste-settings": () => { pasteSettings().catch((e) => app.showToast(String(e), true)); },
-    export: () => { if (!editable || exporting) return false; exportThis(); },
+    export: () => { if (!editable) { app.showToast("Clips can't be exported here: only photos."); return; } if (exporting) return false; exportThis(); },
     // A pending edit is saved first, so Ctrl/⌘+Z takes back the latest change (App does the undo).
     undo: () => { commitCrop(); flushSave(); return false; },
+    redo: () => { commitCrop(); flushSave(); return false; },
   }));
   const exif = $derived(meta ? [
     meta.model && ["", meta.model], meta.lens && ["", meta.lens], meta.focal && ["", `${Math.round(meta.focal)} mm`],
@@ -343,7 +356,7 @@
 
 <svelte:window onresize={measure} />
 
-<section id="viewer" class="viewer" class:dev={developing && editable && app.panels} aria-label="Photo">
+<section id="viewer" class="viewer" class:dev={developing && editable && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">
     <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>{kbd("grid")}</kbd></button>
     <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}</span>
@@ -378,7 +391,8 @@
     {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
-    {#if shot.kind !== "video"}<KeyHints class="hint" items={[developing ? "before" : "zoom", ...(markable ? ["pick", "rate", "label"] : []), "help"]} />{/if}
+    {#if shot.kind !== "video"}<KeyHints class="hint" items={["prev", "next", developing ? "before" : "zoom", ...(markable ? ["pick", "reject", "unflag", "rate", "label"] : []), "grid", "help"]} />{/if}
+    {#if shot.kind === "video"}<KeyHints class="hint" items={["video-play", "video-back", "video-forward", "video-skip-forward", ...(markable ? ["rate", "pick", "reject"] : []), "help"]} />{/if}
     <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>Show in folder</button>
   </footer>
   {#if developing && editable && app.panels}
@@ -400,6 +414,7 @@
   .viewer.dev { grid-template-columns: minmax(0, 1fr) 300px; }
   .viewer.dev > :global(.develop) { grid-column: 2; grid-row: 1 / -1; }
   .viewer.dev > :not(:global(.develop)) { grid-column: 1; }
+  .viewer:focus { outline: none; }
   .viewer { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; background: oklch(0.17 0.002 260); color: oklch(0.94 0 0); }
   .bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .bar .name { font: 600 var(--step-1) var(--font-display); white-space: pre; }
