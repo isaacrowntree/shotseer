@@ -23,6 +23,7 @@ pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit,
                 }
             }
         };
+        let src = siftshot::lens::apply(&local, edit.lens, src); // as develop::render
         let mut out = siftshot::develop::geometry(&src, &edit);
         siftshot::develop::tone(&mut out, &edit);
         let buf = siftshot::preview::encode_jpeg(&out, 88).ok_or("Couldn't encode the preview")?;

@@ -496,7 +496,7 @@ _siftshot_commands() {
 'config:Show the saved presets and where they live' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
 'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
-'info:Show what siftshot reads from files\: kind, shot time and where it came from' \
+'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -544,7 +544,7 @@ _siftshot__subcmd__help_commands() {
 'config:Show the saved presets and where they live' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
 'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
-'info:Show what siftshot reads from files\: kind, shot time and where it came from' \
+'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )

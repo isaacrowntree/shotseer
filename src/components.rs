@@ -1070,7 +1070,54 @@ fn check_rows() -> Vec<Status> {
     }
     out.push(s);
     out.push(face_models());
+    out.push(lens_profiles());
     out
+}
+
+/// Lens profiles: the lensfun database (CC BY-SA 3.0) at the newest commit of its repository,
+/// each file checked against the git blob id GitHub lists for it (ADR 0016).
+fn lens_profiles() -> Status {
+    use crate::lens::lensfun::{COMPONENT, REPO, files_from_tree};
+    let mut s = Status {
+        id: COMPONENT,
+        title: "Lens profiles",
+        purpose: "Distortion, vignetting and colour-fringe corrections for lenses whose photos don't carry their own (lensfun database, CC BY-SA 3.0)",
+        installed: installed(COMPONENT).map(|i| i.version),
+        latest: None,
+        size: 0,
+        action: "ok",
+        note: None,
+        plan: None,
+    };
+    let r = (|| -> Result<(String, u64, Vec<FileDl>)> {
+        let commit = get_json(&format!("https://api.github.com/repos/{REPO}/commits/master"))?["sha"]
+            .as_str()
+            .ok_or_else(|| anyhow!("no commit for {REPO}"))?
+            .to_string();
+        let tree = get_json(&format!("https://api.github.com/repos/{REPO}/git/trees/{commit}?recursive=1"))?;
+        let (files, size) = files_from_tree(&tree, &commit);
+        if files.is_empty() {
+            bail!("no lens database in {REPO}");
+        }
+        Ok((format!("lensfun {}", &commit[..12.min(commit.len())]), size, files))
+    })();
+    match r {
+        Ok((latest, size, files)) => {
+            s.action = match &s.installed {
+                None => "install",
+                Some(i) if *i != latest => "update",
+                _ => "ok",
+            };
+            s.latest = Some(latest);
+            s.size = size;
+            s.plan = Some(Plan::Files(files));
+        }
+        Err(e) => {
+            s.action = if s.installed.is_some() { "ok" } else { "error" };
+            s.note = Some(format!("Couldn't check GitHub: {e:#}"));
+        }
+    }
+    s
 }
 
 /// The OpenCV Zoo YuNet face detector on Hugging Face (MIT).
@@ -1348,13 +1395,24 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
         Plan::Files(list) => {
             for (url, name, sha) in list {
                 progress(id, got, total, &format!("Downloading {name}"));
-                download(url, &stage.join(name), sha.as_deref(), None, &mut |n| {
+                // A git blob id (lens profiles from GitHub) is checked after the download.
+                let git = sha.as_deref().and_then(|s| s.strip_prefix("git-sha1:"));
+                download(url, &stage.join(name), sha.as_deref().filter(|_| git.is_none()), None, &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
+                if let Some(want) = git
+                    && !crate::lens::lensfun::git_blob_sha1(&stage.join(name))?.eq_ignore_ascii_case(want)
+                {
+                    bail!("{url} didn't match its published checksum (damaged or tampered download)");
+                }
                 files.push(name.clone());
             }
-            if id == FACES { format!("{YUNET_REPO}, {MEDIAPIPE_REPO}") } else { HF_REPO.to_string() }
+            match id {
+                FACES => format!("{YUNET_REPO}, {MEDIAPIPE_REPO}"),
+                crate::lens::lensfun::COMPONENT => "lensfun database (CC BY-SA 3.0), https://github.com/lensfun/lensfun".to_string(),
+                _ => HF_REPO.to_string(),
+            }
         }
         Plan::TensorSlice { url, prefix, file } => {
             progress(id, 0, total, "Downloading the model");

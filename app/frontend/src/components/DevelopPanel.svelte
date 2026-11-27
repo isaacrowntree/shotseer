@@ -28,6 +28,13 @@
 </script>
 
 <aside class="develop" class:disabled aria-label="Develop" aria-busy={disabled} inert={disabled}>
+  <section class="lens">
+    <div class="head"><h3>Lens correction</h3>
+      <div class="seg aspects" role="group" aria-label="Lens correction">
+        {#each [["auto", "Auto"], ["off", "Off"]] as [v, t] (v)}<button type="button" aria-pressed={(edit.lens ?? "auto") === v} onclick={() => onchange({ ...edit, lens: v as "auto" | "off" })}>{t}</button>{/each}
+      </div>
+    </div>
+  </section>
   <section>
     <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>{kbd("crop")}</kbd></button></div>
     <div class="seg aspects" role="group" aria-label="Aspect ratio">
