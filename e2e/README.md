@@ -86,5 +86,7 @@ Never dispatch synthetic key events: they can't reproduce focus bugs. A step tha
 
 Steps wait on conditions (`wait_js`), never on fixed sleeps. Test hooks the app honours (only for tests):
 `SIFTSHOT_TEST_NETWORK=1` lets a test instance use the local network (off by default), `SIFTSHOT_TEST_CULL_DELAY_MS=<ms>` slows each photo's analysis (to act
-mid-analysis, R9), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>` (with `SIFTSHOT_TEST_INSTANCE`) turns tethering on
-with FTP on that loopback port and login, without touching the settings file.
+mid-analysis, R9), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>` (with `SIFTSHOT_TEST_INSTANCE`) gives tethering FTP on
+that loopback port (`0`: one the OS picks; the tether bar shows it) and login, without USB, whenever the Settings
+switch turns tethering on (the `tether_bar` step switches it on and off again, so the rest of the run isn't
+tethered); the login in the settings file is left alone.

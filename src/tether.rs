@@ -132,6 +132,10 @@ pub struct TetherInfo {
     pub password: String,
     /// Listening and switched on.
     pub running: bool,
+    /// Switched on (the tether bar shows, even when receiving failed).
+    pub enabled: bool,
+    /// What the tether bar says.
+    pub status: TetherStatus,
     /// Why it isn't (port taken, no library…).
     pub error: Option<String>,
     /// The segment new shots go into, and its day folder (library-relative).

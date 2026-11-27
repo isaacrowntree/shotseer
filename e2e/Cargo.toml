@@ -10,6 +10,7 @@ description = "UI end-to-end tests: drive the real Siftshot app with real input 
 
 [dependencies]
 base64 = "0.23.1"
+chrono = "0.4.45"
 fantoccini = { version = "0.22.2", default-features = false, features = ["rustls-tls"] }
 futures-util = "0.3"
 serde_json = "1.0.154"

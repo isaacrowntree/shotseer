@@ -51,6 +51,9 @@ events! {
     "tether-received" => TetherReceivedEvent(String);
     /// Cameras on USB changed (plugged in or out, a shot received or failed).
     "tether-usb" => TetherUsbEvent(siftshot::tether::usb::UsbStatus);
+    /// What the tether bar says changed: a camera logged in or out, a login was refused or locked
+    /// out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+    "tether-status" => TetherStatusEvent(siftshot::tether::TetherStatus);
     /// Main library: what the sync server did.
     "sync-server" => SyncServerEvent(siftshot::sync::ServerEvent);
     "sync-error" => SyncErrorEvent(String);
