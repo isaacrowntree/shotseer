@@ -82,7 +82,20 @@ On Windows the installer puts it on your PATH as `siftshot-cli`; on macOS use Si
 
 ### First launch on macOS
 
-Until Siftshot is notarised, macOS doesn't recognise its developer. Drag it to Applications, then the first time: Control-click Siftshot › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**). After that it opens normally and updates itself. Run it from Applications, not from the DMG: a copy run from the disk image can't update itself.
+Siftshot for Mac needs **Apple silicon (M1 or later) and macOS 14 or later**. Until Siftshot is notarised, macOS doesn't recognise its developer. Drag it to Applications, then the first time: Control-click Siftshot › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**). After that it opens normally and updates itself. Run it from Applications, not from the DMG: a copy run from the disk image can't update itself.
+
+macOS asks once before Siftshot reads a camera card (*Removable Volumes*) and, if your library is there, a network drive or your Documents/Desktop folder. If you clicked Don't Allow, Siftshot shows **Open Privacy Settings**: turn Siftshot on under Privacy & Security › Files & Folders. Settings › Open at login adds Siftshot to System Settings › General › Login Items, where you can also switch it off. In Finder, right-click photos, clips or a folder › Quick Actions (or Services) › **Open in Siftshot**.
+
+### Removing Siftshot from a Mac
+
+Drag Siftshot from Applications to the Bin; its login item goes with it. If you installed the command line tool, remove its link first: `sudo rm /usr/local/bin/siftshot`. What's left is Siftshot's own data, never your photos (your library folders and their `.siftshot` index stay where they are):
+
+| Folder | What | Safe to delete |
+|---|---|---|
+| `~/Library/Application Support/siftshot` | settings, downloaded components (ffmpeg, AI model; kept out of Time Machine) | yes (settings are lost) |
+| `~/Library/Caches/siftshot` | thumbnails, video storyboards, cull cache | yes |
+| `~/Library/WebKit/io.github.siftshot` | the window's web storage | yes |
+| `~/Library/LaunchAgents/Siftshot.plist` | only from versions before 0.2 ("Open at login"); newer ones remove it themselves | yes |
 
 ## Installer, updates, components
 

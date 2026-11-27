@@ -384,17 +384,25 @@ fn package_windows(v: &str) -> Result<()> {
 }
 
 /// macOS: Siftshot.app (+ siftshot-cli inside) → Velopack feed → drag-to-Applications DMG.
+///
+/// Signing (stream MAC, M1/M27): every executable inside-out with the hardened runtime and a secure
+/// timestamp, the app with `app/Siftshot.entitlements`, the DMG too. With a *Developer ID
+/// Application* identity and a notarytool keychain profile it also notarises and staples the app
+/// and the DMG; without them it signs with what there is and says what's missing.
 fn package_mac(v: &str) -> Result<()> {
     let tools = format!("{0}/.local/bin:{0}/.cargo/bin:{0}/.dotnet/tools:{1}", home().display(), std::env::var("PATH").unwrap_or_default());
     // SAFETY: single-threaded task runner, before spawning anything.
     unsafe { std::env::set_var("PATH", &tools) };
     unsafe { std::env::set_var("MACOSX_DEPLOYMENT_TARGET", "14.0") };
+    let sign = MacSigning::find();
+    sign.report();
     ui()?;
     run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]))?;
+    let target = mac_target_dir();
     // macOS disks ignore case: target/release/siftshot (CLI) and Siftshot (app) are one file, so
     // the app build would overwrite the CLI. Set the CLI aside first.
-    let cli = root().join("target/siftshot-cli");
-    std::fs::copy(root().join("target/release/siftshot"), &cli)?;
+    let cli = target.join("siftshot-cli");
+    std::fs::copy(target.join("release/siftshot"), &cli)?;
     run(cargo().current_dir(root().join("app")).args([
         "tauri",
         "build",
@@ -403,7 +411,7 @@ fn package_mac(v: &str) -> Result<()> {
         "-c",
         r#"{"build":{"beforeBuildCommand":""},"bundle":{"active":true}}"#,
     ]))?;
-    let app = root().join("target/release/bundle/macos/Siftshot.app");
+    let app = target.join("release/bundle/macos/Siftshot.app");
     std::fs::copy(&cli, app.join("Contents/MacOS/siftshot-cli"))?;
     // Guard: it must really be the CLI (not a second copy of the app).
     let out = Command::new(app.join("Contents/MacOS/siftshot-cli")).arg("--version").output()?;
@@ -415,15 +423,19 @@ fn package_mac(v: &str) -> Result<()> {
     // It lives in Resources (sealed by the bundle's resource seal) with a link beside the executable:
     // a data file inside Contents/MacOS gets an extended-attribute signature that the update
     // package's zip loses, which would break the signature of every updated copy.
-    let metallib = newest_metallib().context("no mlx.metallib in target/release/build (is MLX built?)")?;
+    let metallib = newest_metallib().context("no mlx.metallib in the build folder (is MLX built?)")?;
     std::fs::copy(&metallib, app.join("Contents/Resources/mlx.metallib"))?;
     let link = app.join("Contents/MacOS/mlx.metallib");
     let _ = std::fs::remove_file(&link);
     #[cfg(unix)]
     std::os::unix::fs::symlink("../Resources/mlx.metallib", &link)?;
-    let id = mac_identity();
-    signing(Command::new("codesign").args(["--force", "--deep", "--sign", &id]).arg(&app), &id)?;
-    let out = root().join("target/velopack-mac");
+    // Local symbols out (app 40 → 31 MB, CLI 26 → 21 MB); exported ones stay for crash reports.
+    // Here rather than in the shared release profile, so Windows builds are untouched.
+    for exe in ["Siftshot", "siftshot-cli"] {
+        run(Command::new("strip").arg("-x").arg(app.join("Contents/MacOS").join(exe)))?;
+    }
+    sign.app(&app)?;
+    let out = target.join("velopack-mac");
     // Velopack refuses a version already in the feed: rebuilding one starts the feed over.
     if std::fs::read_to_string(out.join("releases.osx.json")).is_ok_and(|j| j.contains(&format!("\"Version\":\"{v}\""))) {
         eprintln!("xtask: {v} already packed; clearing {}", out.display());
@@ -435,35 +447,224 @@ fn package_mac(v: &str) -> Result<()> {
         .arg("--packDir")
         .arg(&app)
         .args(["--mainExe", "Siftshot", "--bundleId", "io.github.siftshot", "--noInst"])
-        // Sign after Velopack adds its updater, so the update packages carry a sealed app too.
-        .args(["--signAppIdentity", &id])
+        // Sign after Velopack adds its updater, so the update packages carry a sealed app too
+        // (hardened runtime, the same entitlements; notarised when the profile exists).
+        .args(["--signAppIdentity", &sign.identity])
+        .arg("--signEntitlements")
+        .arg(mac_entitlements())
         .arg("--icon")
         .arg(app.join("Contents/Resources/Siftshot.icns"))
         .arg("--outputDir")
         .arg(&out);
+    if let Some(profile) = sign.notary_profile() {
+        c.args(["--notaryProfile", profile]);
+    }
     if which("zstd").is_none() {
         c.args(["--delta", "None"]); // delta packages need zstd
     }
-    signing(&mut c, &id)?;
+    signing(&mut c, &sign.identity)?;
     // The DMG holds the Velopack-prepared app, re-sealed (Velopack adds its updater after signing).
     let stage = out.join("stage");
     let _ = std::fs::remove_dir_all(&stage);
     run(Command::new("ditto").args(["-x", "-k"]).arg(out.join("SiftshotApp-osx-Portable.zip")).arg(&stage))?;
     let staged = stage.join("Siftshot.app");
     run(Command::new("xattr").arg("-cr").arg(&staged))?;
-    signing(Command::new("codesign").args(["--force", "--deep", "--sign", &id]).arg(&staged), &id)?;
-    run(Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(&staged))?;
-    let dmg = out.join(format!("Siftshot-{v}.dmg"));
+    sign.app(&staged)?;
+    sign.notarize(&staged)?;
+    // "Apple silicon, macOS 14 or later" on the file and the mounted disk's name.
+    let dmg = out.join(mac_dmg_name(v));
     let _ = std::fs::remove_file(&dmg);
     run(Command::new("uvx")
         .current_dir(root())
         .args(["--quiet", "dmgbuild", "-s", "app/installer/dmg_settings.py", "-D"])
         .arg(format!("app={}", staged.display()))
-        .args(["-D", "background=app/installer/dmg-background.png", "Siftshot"])
+        .args(["-D", "background=app/installer/dmg-background.png", MAC_DMG_VOLUME])
         .arg(&dmg))?;
+    sign.dmg(&dmg)?;
+    sign.notarize(&dmg)?;
     std::fs::remove_dir_all(&stage)?;
+    sign.gatekeeper(&dmg);
     println!("→ {}", dmg.display());
     Ok(())
+}
+
+// ---------- macOS signing (stream MAC) ----------
+
+/// The DMG's mounted name: what the Mac needs, where the user sees it.
+const MAC_DMG_VOLUME: &str = "Siftshot (Apple silicon, macOS 14+)";
+
+fn mac_dmg_name(v: &str) -> String {
+    format!("Siftshot-{v}-arm64.dmg")
+}
+
+/// Where cargo builds (`CARGO_TARGET_DIR` when set, as for a shared build folder).
+fn mac_target_dir() -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("target"))
+}
+
+/// The app's hardened-runtime entitlements (app/Siftshot.entitlements).
+fn mac_entitlements() -> PathBuf {
+    root().join("app/Siftshot.entitlements")
+}
+
+/// How this Mac can sign: the identity, what kind it is, and the notary profile if any.
+struct MacSigning {
+    /// A certificate fingerprint or name, or "-" (ad-hoc).
+    identity: String,
+    /// "Developer ID Application: …", "Apple Development: …", or "" for ad-hoc.
+    name: String,
+    /// `xcrun notarytool store-credentials <profile>` name: `SIFTSHOT_NOTARY_PROFILE` or `~/.siftshot-notary`.
+    profile: Option<String>,
+}
+
+impl MacSigning {
+    fn find() -> MacSigning {
+        let listed = output(Command::new("security").args(["find-identity", "-v", "-p", "codesigning"])).unwrap_or_default();
+        let ids = mac_identities(&listed);
+        let mut identity = mac_identity();
+        // A Developer ID in the keychain beats a development certificate named in the settings.
+        let name_of = |id: &str| ids.iter().find(|(h, n)| h == id || n == id).map(|(_, n)| n.clone()).unwrap_or_default();
+        if !name_of(&identity).starts_with("Developer ID Application")
+            && let Some((h, _)) = ids.iter().find(|(_, n)| n.starts_with("Developer ID Application"))
+        {
+            identity = h.clone();
+        }
+        let name = if identity == "-" { String::new() } else { name_of(&identity) };
+        let profile = std::env::var("SIFTSHOT_NOTARY_PROFILE")
+            .ok()
+            .or_else(|| std::fs::read_to_string(home().join(".siftshot-notary")).ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        MacSigning { identity, name, profile }
+    }
+
+    fn developer_id(&self) -> bool {
+        self.name.starts_with("Developer ID Application")
+    }
+
+    fn notary_profile(&self) -> Option<&str> {
+        self.profile.as_deref().filter(|_| self.developer_id())
+    }
+
+    /// Say what this build will be, and what's missing for a build every Mac opens.
+    fn report(&self) {
+        let what = if self.identity == "-" { "ad-hoc (no certificate)".to_string() } else { self.name.clone() };
+        eprintln!("xtask: signing as {what}, hardened runtime");
+        if !self.developer_id() {
+            eprintln!(
+                "xtask: not notarised: needs a \"Developer ID Application\" certificate (Apple Developer Program) in the \
+                 login keychain. Until then Gatekeeper rejects the app on other Macs (System Settings › Privacy & Security \
+                 › Open Anyway)."
+            );
+        }
+        if self.profile.is_none() {
+            eprintln!(
+                "xtask: no notary profile: run `xcrun notarytool store-credentials siftshot-notary --apple-id … --team-id …` \
+                 and put the name in ~/.siftshot-notary (or SIFTSHOT_NOTARY_PROFILE)."
+            );
+        }
+    }
+
+    /// Sign a bundle inside-out: nested executables first, then the app with its entitlements.
+    fn app(&self, app: &Path) -> Result<()> {
+        let main = app.join("Contents/MacOS/Siftshot");
+        for f in mac_nested_code(app)? {
+            if f != main {
+                signing(&mut self.codesign(&f, false), &self.identity)?;
+            }
+        }
+        signing(&mut self.codesign(app, true), &self.identity)?;
+        run(Command::new("codesign").args(["--verify", "--deep", "--strict", "-vv"]).arg(app))
+    }
+
+    fn dmg(&self, dmg: &Path) -> Result<()> {
+        if self.identity == "-" {
+            return Ok(()); // an ad-hoc signature on a disk image means nothing
+        }
+        let mut c = Command::new("codesign");
+        c.args(["--force", "--timestamp", "--sign", &self.identity]).arg(dmg);
+        signing(&mut c, &self.identity)
+    }
+
+    fn codesign(&self, path: &Path, entitlements: bool) -> Command {
+        let mut c = Command::new("codesign");
+        c.args(["--force", "--options", "runtime"]);
+        // A secure timestamp comes from Apple's server and needs a real certificate.
+        c.arg(if self.identity == "-" { "--timestamp=none" } else { "--timestamp" });
+        if entitlements {
+            c.arg("--entitlements").arg(mac_entitlements());
+        }
+        c.args(["--sign", &self.identity]).arg(path);
+        c
+    }
+
+    /// notarytool submit --wait, then staple (only with a Developer ID and a profile).
+    fn notarize(&self, path: &Path) -> Result<()> {
+        let Some(profile) = self.notary_profile() else { return Ok(()) };
+        // notarytool takes a zip, DMG or pkg: an app goes up zipped.
+        let upload = if path.extension().is_some_and(|e| e == "app") {
+            let zip = path.with_extension("notarize.zip");
+            run(Command::new("ditto").args(["-c", "-k", "--keepParent"]).arg(path).arg(&zip))?;
+            zip
+        } else {
+            path.to_path_buf()
+        };
+        let r = run(Command::new("xcrun").args(["notarytool", "submit", "--keychain-profile", profile, "--wait"]).arg(&upload));
+        if upload != path {
+            let _ = std::fs::remove_file(&upload);
+        }
+        r?;
+        run(Command::new("xcrun").args(["stapler", "staple"]).arg(path))
+    }
+
+    /// What Gatekeeper says about the result (informational: only a notarised Developer ID build passes).
+    fn gatekeeper(&self, dmg: &Path) {
+        let out = Command::new("spctl").args(["-a", "-vv", "-t", "open", "--context", "context:primary-signature"]).arg(dmg).output();
+        if let Ok(o) = out {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            eprintln!("xtask: Gatekeeper on the DMG: {}", text.trim());
+            if !o.status.success() {
+                eprintln!("xtask: expected without a notarised Developer ID build (see above).");
+            }
+        }
+    }
+}
+
+/// (SHA-1, name) of each valid code-signing identity in `security find-identity` output.
+fn mac_identities(listed: &str) -> Vec<(String, String)> {
+    listed
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            let (_, rest) = l.split_once(") ")?;
+            let (hash, name) = rest.split_once(' ')?;
+            (hash.len() == 40).then(|| (hash.to_string(), name.trim().trim_matches('"').to_string()))
+        })
+        .collect()
+}
+
+/// Every Mach-O file in a bundle's Contents/MacOS and Frameworks (not symlinks), deepest first.
+fn mac_nested_code(app: &Path) -> Result<Vec<PathBuf>> {
+    let mut v = vec![];
+    for dir in ["Contents/Frameworks", "Contents/MacOS"] {
+        let Ok(rd) = std::fs::read_dir(app.join(dir)) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            let ft = std::fs::symlink_metadata(&p)?.file_type();
+            if ft.is_file() && is_macho(&p) {
+                v.push(p);
+            }
+        }
+    }
+    v.sort();
+    Ok(v)
+}
+
+fn is_macho(p: &Path) -> bool {
+    use std::io::Read;
+    let mut m = [0u8; 4];
+    std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut m)).is_ok()
+        && matches!(u32::from_be_bytes(m), 0xFEEDFACF | 0xCFFAEDFE | 0xCAFEBABE | 0xBEBAFECA | 0xFEEDFACE | 0xCEFAEDFE)
 }
 
 /// The Windows UI test: fixture card, matching WebDriver, fresh app build, then the test.
@@ -681,7 +882,7 @@ fn signing(cmd: &mut Command, identity: &str) -> Result<()> {
 
 /// The mlx.metallib from the most recent MLX build.
 fn newest_metallib() -> Option<PathBuf> {
-    let build = root().join("target/release/build");
+    let build = mac_target_dir().join("release/build");
     std::fs::read_dir(&build)
         .ok()?
         .flatten()
@@ -733,4 +934,68 @@ fn mac(task: &[String]) -> Result<()> {
         task.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ")
     );
     run(Command::new("ssh").args(["-o", "BatchMode=yes", &host, &cmd]))
+}
+
+/// stream MAC: the macOS signing helpers of `package_mac`.
+#[cfg(test)]
+mod mac_signing_tests {
+    use super::*;
+
+    #[test]
+    fn identities_from_security_output() {
+        let listed = r#"  1) CEFADCC5F9DBDC193628A605E7B19356A2DB077F "Apple Development: someone@example.com (8JFXXRD9V7)"
+  2) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Someone (TEAMID1234)"
+     2 valid identities found"#;
+        let ids = mac_identities(listed);
+        assert_eq!(ids.len(), 2);
+        assert_eq!(ids[1].0, "0123456789ABCDEF0123456789ABCDEF01234567");
+        assert!(ids[1].1.starts_with("Developer ID Application"));
+        let s = MacSigning { identity: ids[0].0.clone(), name: ids[0].1.clone(), profile: Some("p".into()) };
+        assert!(!s.developer_id() && s.notary_profile().is_none(), "no notarising with a development certificate");
+        let s = MacSigning { identity: ids[1].0.clone(), name: ids[1].1.clone(), profile: Some("p".into()) };
+        assert_eq!(s.notary_profile(), Some("p"));
+    }
+
+    #[test]
+    fn dmg_says_apple_silicon() {
+        assert_eq!(mac_dmg_name("0.2.0"), "Siftshot-0.2.0-arm64.dmg");
+        assert!(MAC_DMG_VOLUME.contains("Apple silicon") && MAC_DMG_VOLUME.contains("macOS 14"));
+    }
+
+    /// A small bundle with a main executable and a nested tool, signed ad-hoc the way `package_mac`
+    /// signs (inside-out, hardened runtime, entitlements): `codesign --verify --strict` passes and
+    /// both carry the runtime flag.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn signs_inside_out_with_hardened_runtime() {
+        let dir = std::env::temp_dir().join(format!("xtask-sign-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = dir.join("Siftshot.app");
+        let bin = app.join("Contents/MacOS");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+        std::fs::write(
+            app.join("Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Siftshot</string><key>CFBundleIdentifier</key><string>io.github.siftshot.test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#,
+        )
+        .unwrap();
+        let src = dir.join("main.c");
+        std::fs::write(&src, "int main(void){return 0;}").unwrap();
+        for name in ["Siftshot", "siftshot-cli"] {
+            assert!(Command::new("cc").arg(&src).arg("-o").arg(bin.join(name)).status().unwrap().success());
+        }
+        std::fs::write(app.join("Contents/Resources/mlx.metallib"), b"data").unwrap();
+        std::os::unix::fs::symlink("../Resources/mlx.metallib", bin.join("mlx.metallib")).unwrap();
+        assert_eq!(mac_nested_code(&app).unwrap(), vec![bin.join("Siftshot"), bin.join("siftshot-cli")], "symlinks and data skipped");
+        let s = MacSigning { identity: "-".into(), name: String::new(), profile: None };
+        s.app(&app).unwrap();
+        for f in [app.clone(), bin.join("siftshot-cli")] {
+            let o = Command::new("codesign").args(["-d", "--verbose=2"]).arg(&f).output().unwrap();
+            let text = String::from_utf8_lossy(&o.stderr);
+            assert!(text.lines().any(|l| l.contains("flags=") && l.contains("runtime")), "{f:?}: {text}");
+        }
+        let o = Command::new("codesign").args(["-d", "--entitlements", "-", "--xml"]).arg(&app).output().unwrap();
+        assert!(String::from_utf8_lossy(&o.stdout).contains("disable-library-validation"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
