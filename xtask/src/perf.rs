@@ -237,7 +237,10 @@ fn target_dir() -> PathBuf {
 /// Scratch for the fixture, runs and binaries: `SIFTSHOT_PERF_DIR`, else `<temp>/siftshot-perf` (never inside a
 /// cargo target dir, which other worktrees share and sweep).
 fn scratch() -> PathBuf {
-    std::env::var_os("SIFTSHOT_PERF_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("siftshot-perf"))
+    let p = std::env::var_os("SIFTSHOT_PERF_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("siftshot-perf"));
+    let _ = std::fs::create_dir_all(&p);
+    // The real path (macOS's /var is /private/var): `mount` lists mount points by it.
+    std::fs::canonicalize(&p).unwrap_or(p)
 }
 
 fn example(name: &str) -> PathBuf {
@@ -557,7 +560,9 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
     }
     let locked = screen_locked();
     let launched = now_ms();
-    let mut child = c.spawn().with_context(|| format!("starting {}", exe.display()))?;
+    // Quit exactly this process however the run ends (an error, a timeout, a panic).
+    let mut child = Launched(c.spawn().with_context(|| format!("starting {}", exe.display()))?);
+    let child = &mut child.0;
     let pid = child.id() as i32;
     // Keep the display awake (a sleeping display throttles the webview's frames).
     let caffeinate =
@@ -583,10 +588,12 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
             }
         }
         // New trace lines.
-        file.seek(std::io::SeekFrom::Start(pos))?;
+        if file.seek(std::io::SeekFrom::Start(pos)).is_err() {
+            break;
+        }
         let mut r = std::io::BufReader::new(&file);
         let mut line = String::new();
-        while r.read_line(&mut line)? > 0 {
+        while r.read_line(&mut line).unwrap_or(0) > 0 {
             if !line.ends_with('\n') {
                 break; // a line still being written
             }
@@ -599,7 +606,10 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
                 };
                 if m.name == "idle_end" && script == "card" && !inserted {
                     // "Insert" the card.
-                    card.insert()?;
+                    if let Err(e) = card.insert() {
+                        eprintln!("perf: couldn't insert the card: {e:#}");
+                        break;
+                    }
                     inserted = true;
                     marks.push(Mark { name: "card_inserted".into(), t: now_ms(), data: Map::new() });
                 }
@@ -616,7 +626,7 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
     if let Some((total, own)) = tree_memory(pid) {
         samples.push((now_ms(), total, own));
     }
-    stop(&mut child);
+    stop(child);
     if let Some(mut c) = caffeinate {
         let _ = c.kill();
     }
@@ -638,6 +648,17 @@ fn screen_locked() -> bool {
     cfg!(target_os = "macos")
         && output(Command::new("ioreg").args(["-n", "Root", "-d1"]))
             .is_ok_and(|o| o.lines().any(|l| l.contains("\"IOConsoleLocked\" = Yes")))
+}
+
+/// The app under test: stopped when dropped.
+struct Launched(Child);
+
+impl Drop for Launched {
+    fn drop(&mut self) {
+        if let Ok(None) = self.0.try_wait() {
+            stop(&mut self.0);
+        }
+    }
 }
 
 fn stop(child: &mut Child) {
