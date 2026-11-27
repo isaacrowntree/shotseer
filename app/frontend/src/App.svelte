@@ -26,7 +26,12 @@
   let loupe = $state<ReturnType<typeof Loupe>>();
   let main: HTMLElement;
   onMount(() => { app.boot().catch((e) => (window as any).__siftshotErrors?.push(String(e))); });
-  $effect(() => { void app.view; main?.scrollTo({ top: 0 }); });
+  // A new page starts at the top; the same page changing in place (a tethered batch) keeps its scroll (R7).
+  const page = $derived.by(() => {
+    const v = app.view;
+    return v.kind === "library" ? `library|${v.stream}|${v.day?.path ?? ""}|${v.month?.key ?? ""}` : v.kind === "import" ? `import|${v.root}` : v.kind === "search" ? `search|${v.query}` : v.kind;
+  });
+  $effect(() => { void page; main?.scrollTo({ top: 0 }); });
   $effect(() => { document.documentElement.style.setProperty("--tile", `${app.tile}px`); });
 
   let viewerFrom: Element | null = null;
@@ -134,7 +139,7 @@
       {:else if v.kind === "tidy" && app.tidy.job && app.tidy.old}<TidyView />
       {:else if v.kind === "sync"}<SyncView />
       {:else if v.kind === "search"}<SearchView query={v.query} />
-      {:else if v.kind === "library" && v.day}<DayView stream={v.stream} day={v.day} />
+      {:else if v.kind === "library" && v.day}{#key v.day.path}<DayView stream={v.stream} day={v.day} />{/key}
       {:else if v.kind === "library" && v.month}<MonthView stream={v.stream} month={v.month} />
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}
     </main>

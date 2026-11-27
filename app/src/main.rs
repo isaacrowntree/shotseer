@@ -106,6 +106,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             take_pending_open,
             ack_open,
             cull_day,
+            cull_cancel,
             set_flag,
             set_rating,
             set_label,

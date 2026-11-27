@@ -1,6 +1,9 @@
 <script lang="ts">
   import { mark as perfMark } from "../lib/perf";
+  import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { bind } from "../lib/keys";
+  import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { commands } from "../lib/bindings";
   import { plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
@@ -13,8 +16,11 @@
   $effect(() => {
     const q = query;
     res = null; error = null;
-    commands.searchTag(q).then((r) => { if (q === query) res = r; }).catch((e) => (error = String(e)));
+    const stamp = marks.stamp();
+    commands.searchTag(q).then((r) => { if (q === query) { marks.settle(r.shots, stamp); res = r; } }).catch((e) => (error = String(e)));
   });
+  // Flags, stars and labels work here as in a day, in the grid and the loupe (R18).
+  onMount(() => bind(markKeys(targetIn(() => res?.shots ?? []))));
   $effect(() => { if (res) perfMark("view:search", { shots: res.shots.length }); }); // perf trace (lib/perf.ts)
 </script>
 
@@ -27,6 +33,6 @@
 {:else if !res}<div class="loading"><div class="spinner"></div>Searching your library…</div>
 {:else if !res.shots.length}<div class="empty"><h2>Nothing found</h2><p>{app.ai.indexed ? "Try another word: surfing, sunset, salsa, portrait, beach, stage lighting…" : "Siftshot is still analysing your library. Search works on analysed photos."}</p></div>
 {:else}
-  <div class="days"><Grid>{#each res.shots as s, i (s.id + i)}<Tile shot={s} onopen={() => (app.viewer = { list: res!.shots, index: i })} />{/each}</Grid></div>
+  <div class="days"><Grid>{#each res.shots as s, i (s.id + i)}<Tile shot={s} marks={marks.of(s)} onopen={() => (app.viewer = { list: res!.shots, index: i })} />{/each}</Grid></div>
 {/if}
 <style>.days { padding: 14px 24px 24px; }</style>

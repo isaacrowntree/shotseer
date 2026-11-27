@@ -1,18 +1,23 @@
 <script lang="ts">
   import { thumbUrl } from "../lib/api";
   import { LABEL_COLORS, stars } from "../lib/format";
+  import type { Marks } from "../lib/marks.svelte";
   import type { Cull, Shot } from "../lib/types";
 
-  let { shot, onopen, dim = false, pick = null, cull = null, onexpand = null }: {
+  let { shot, onopen, dim = false, pick = null, marks = null, verdict = null, collapsed = true, onexpand = null }: {
     shot: Shot;
     onopen: () => void;
     dim?: boolean;
     pick?: { on: boolean; toggle: () => void } | null;
-    /** Culling verdict + your flag (library days). */
-    cull?: (Cull & { collapsed: boolean }) | null;
+    /** Your flag, stars and label (library shots; lib/marks.svelte.ts). */
+    marks?: Marks | null;
+    /** The automatic verdict (library days, once analysed): chips only, never a reject (D3). */
+    verdict?: Cull | null;
+    /** A burst's best frame stands for the collapsed burst. */
+    collapsed?: boolean;
     onexpand?: (() => void) | null;
   } = $props();
-  const rejected = $derived(cull?.flag === "reject" || (!cull?.flag && (cull?.blurry || cull?.misfire || cull?.eyes_closed || cull?.soft_face)));
+  const rejected = $derived(marks?.flag === "reject");
 
   let loaded = $state(false);
   let measured = $state<number | null>(null);
@@ -26,29 +31,31 @@
   }
 </script>
 
-<button class="tile" class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={cull?.flag === "pick"} type="button" data-id={shot.id}
+<button class="tile" class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} type="button" data-id={shot.id}
   title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)} onclick={onopen}>
   <img src={thumbUrl(shot.thumb, 400)} alt="" loading="lazy" decoding="async" draggable="false"
     class:loaded onload={onload} onerror={() => (loaded = true)} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
   <span class="badges">{#each badges as b (b)}<span class="badge">{b}</span>{/each}
-    {#if cull?.label}<span class="badge label" style:--label={LABEL_COLORS[cull.label]} title={`${cull.label} label`}></span>{/if}
-    {#if cull?.rating}<span class="badge stars" title={`${cull.rating} star${cull.rating === 1 ? "" : "s"}`}>{stars(cull.rating)}</span>{/if}</span>
+    {#if marks?.label}<span class="badge label" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
+    {#if marks?.rating}<span class="badge stars" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}</span>
   <span class="name">{shot.name}</span>
-  {#if cull}
+  {#if marks || verdict}
     <span class="cull">
-      {#if cull.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>
-      {:else if cull.flag === "reject"}<span class="chip rej" title="You rejected this (X)">Rejected</span>
-      {:else if cull.misfire}<span class="chip rej" title={cull.reasons.join("; ")}>Misfire</span>
-      {:else if cull.blurry}<span class="chip soft" title={cull.reasons.join("; ")}>Soft</span>
-      {:else if cull.eyes_closed}<span class="chip soft" title={cull.reasons.join("; ")}>Eyes closed</span>
-      {:else if cull.soft_face}<span class="chip soft" title={cull.reasons.join("; ")}>Soft face</span>
-      {:else if cull.pick}<span class="chip sug" title="Suggested pick">★</span>{/if}
-      {#if cull.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
+      {#if marks?.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>
+      {:else if marks?.flag === "reject"}<span class="chip rej" title="You rejected this (X)">Rejected</span>{/if}
+      {#if verdict && !marks?.flag}
+        {#if verdict.misfire}<span class="chip soft" title={verdict.reasons.join("; ")}>Misfire</span>
+        {:else if verdict.blurry}<span class="chip soft" title={verdict.reasons.join("; ")}>Soft</span>
+        {:else if verdict.eyes_closed}<span class="chip soft" title={verdict.reasons.join("; ")}>Eyes closed</span>
+        {:else if verdict.soft_face}<span class="chip soft" title={verdict.reasons.join("; ")}>Soft face</span>
+        {:else if verdict.suggested}<span class="chip sug" title="Suggested pick">★</span>{/if}
+      {/if}
+      {#if marks && shot.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
     </span>
-    {#if cull.stack_size > 1 && cull.best}
-      <span class="stack" role="button" tabindex="-1" title={cull.collapsed ? `Show all ${cull.stack_size} frames of this burst (S)` : "Collapse this burst (S)"}
-        onclick={(e) => { e.stopPropagation(); onexpand?.(); }} onkeydown={() => {}}>{cull.collapsed ? `×${cull.stack_size}` : "−"}</span>
+    {#if verdict && verdict.stack_size > 1 && verdict.best}
+      <span class="stack" role="button" tabindex="-1" title={collapsed ? `Show all ${verdict.stack_size} frames of this burst (S)` : "Collapse this burst (S)"}
+        onclick={(e) => { e.stopPropagation(); onexpand?.(); }} onkeydown={() => {}}>{collapsed ? `×${verdict.stack_size}` : "−"}</span>
     {/if}
   {/if}
   {#if pick}

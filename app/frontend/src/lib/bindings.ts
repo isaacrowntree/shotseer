@@ -62,6 +62,8 @@ export const commands = {
 	/**  The UI opened `path` from an "open-path" event: it's no longer pending. */
 	ackOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ack_open", { path }, options),
 	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
+	/**  Stop analysing a day (the day view was left). */
+	cullCancel: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cull_cancel", { path }, options),
 	/**  Runs on the writer thread (see [`serial_writes`]). */
 	setFlag: (path: string, flag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_flag", { path, flag }, options),
 	/**  0–5 stars (0 removes them). Runs on the writer thread. */
@@ -332,11 +334,13 @@ export type ComponentsDone_Serialize = {
 
 export type ComponentsProgressEvent = ComponentProgress;
 
+/**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull = Cull_Serialize | Cull_Deserialize;
 
 /**  A day's face checks finished in the background (the day's folder). */
 export type CullFacesEvent = string;
 
+/**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull_Deserialize = {
 	id: string,
 	stack?: number | null,
@@ -348,19 +352,12 @@ export type Cull_Deserialize = {
 	eyes_closed: boolean,
 	/**  A main subject's face is soft although the frame is sharp. */
 	soft_face: boolean,
-	pick: boolean,
+	/**  Suggested pick (never counted as a Pick: that's only your flag). */
+	suggested: boolean,
 	reasons: string[],
-	/**  Your own flag: "pick" | "reject" (overrides the suggestion). */
-	flag?: string | null,
-	/**  Your stars, 0 (none) to 5. */
-	rating: number,
-	/**  Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
-	label?: string | null,
-	/**  You have exported this shot before. */
-	exported: boolean,
-	path: string,
 };
 
+/**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull_Serialize = {
 	id: string,
 	stack: number | null,
@@ -372,17 +369,9 @@ export type Cull_Serialize = {
 	eyes_closed: boolean,
 	/**  A main subject's face is soft although the frame is sharp. */
 	soft_face: boolean,
-	pick: boolean,
+	/**  Suggested pick (never counted as a Pick: that's only your flag). */
+	suggested: boolean,
 	reasons: string[],
-	/**  Your own flag: "pick" | "reject" (overrides the suggestion). */
-	flag: string | null,
-	/**  Your stars, 0 (none) to 5. */
-	rating: number,
-	/**  Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
-	label: string | null,
-	/**  You have exported this shot before. */
-	exported: boolean,
-	path: string,
 };
 
 export type DayGroup = DayGroup_Serialize | DayGroup_Deserialize;
@@ -1109,6 +1098,18 @@ export type Shot_Deserialize = {
 	new_bytes: number,
 	/**  Library view: the segment of its day this shot is in (`None`: the day folder itself). */
 	segment?: Segment_Deserialize | null,
+	/**
+	 *  Library view: your flag, "pick" | "reject" (`None`: unflagged). Marks travel with the shot (ADR
+	 *  0010), so every view can show and change them without waiting for an analysis. They are stored
+	 *  for the file in `thumb` (the RAW, else the JPEG; the clip).
+	 */
+	flag?: string | null,
+	/**  Library view: your stars, 0 (none) to 5. */
+	rating: number,
+	/**  Library view: your colour label, "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
+	label?: string | null,
+	/**  Library view: you have exported this shot before. */
+	exported: boolean,
 };
 
 export type Shot_Serialize = {
@@ -1135,6 +1136,18 @@ export type Shot_Serialize = {
 	new_bytes: number,
 	/**  Library view: the segment of its day this shot is in (`None`: the day folder itself). */
 	segment: Segment_Serialize | null,
+	/**
+	 *  Library view: your flag, "pick" | "reject" (`None`: unflagged). Marks travel with the shot (ADR
+	 *  0010), so every view can show and change them without waiting for an analysis. They are stored
+	 *  for the file in `thumb` (the RAW, else the JPEG; the clip).
+	 */
+	flag: string | null,
+	/**  Library view: your stars, 0 (none) to 5. */
+	rating: number,
+	/**  Library view: your colour label, "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
+	label: string | null,
+	/**  Library view: you have exported this shot before. */
+	exported: boolean,
 };
 
 /**  Scrub thumbnails: one sprite of up to 100 frames (10 × 10) spread over the clip. */

@@ -1,6 +1,7 @@
 //! Culling a day: stacks (bursts, brackets), sharpness, misfires and suggested picks.
 
 use crate::prelude::*;
+use std::sync::atomic::AtomicBool;
 
 // ---------- culling ----------
 
@@ -53,6 +54,39 @@ fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>) {
     });
 }
 
+/// Each day's cancel flag while it is being analysed: leaving the day (`cull_cancel`) or analysing it
+/// again (a tethered batch, faces arriving) stops the pass in progress; what it measured is kept.
+static RUNS: Mutex<Vec<(String, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
+/// Register a new pass for `day`, cancelling the one before it.
+fn start_run(day: &str) -> Arc<AtomicBool> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut runs = RUNS.lock().unwrap_or_else(|p| p.into_inner());
+    for (d, f) in runs.iter() {
+        if d == day {
+            f.store(true, Ordering::Relaxed);
+        }
+    }
+    runs.retain(|(d, _)| d != day);
+    runs.push((day.to_string(), flag.clone()));
+    flag
+}
+
+fn end_run(day: &str, flag: &Arc<AtomicBool>) {
+    RUNS.lock().unwrap_or_else(|p| p.into_inner()).retain(|(d, f)| !(d == day && Arc::ptr_eq(f, flag)));
+}
+
+/// Stop analysing a day (the day view was left).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn cull_cancel(path: String) {
+    for (d, f) in RUNS.lock().unwrap_or_else(|p| p.into_inner()).iter() {
+        if *d == path {
+            f.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
@@ -65,14 +99,17 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
             .collect();
         let paths: Vec<PathBuf> = shots.iter().map(|(_, p)| p.clone()).collect();
         let state = app.state::<AppState>();
-        let (signals, faces_todo) = {
-            let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
-            let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
-            let s = siftshot::cull::measure_all(&paths, cache);
-            cache.save();
-            let todo = face_engine().map(|e| cache.faces_todo(&paths, e)).unwrap_or_default();
-            (s, todo)
-        };
+        // The cache is locked only to look up and to store; photos are measured outside it, so marks,
+        // other days and the face pass never wait for this one (R9).
+        let cancel = start_run(&path);
+        let measured = siftshot::cull::measure_day(&state.cull_cache, &paths, &cancel, |p| siftshot::cull::measure(p));
+        end_run(&path, &cancel);
+        let signals = measured.map_err(|_| "Analysis cancelled.".to_string())?;
+        let faces_todo = face_engine()
+            .map(|e| {
+                state.cull_cache.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|c| c.faces_todo(&paths, e)).unwrap_or_default()
+            })
+            .unwrap_or_default();
         // Faces take longer than the classical measures: they fill in afterwards, and the day
         // view asks again when "cull-faces" names its folder.
         if !faces_todo.is_empty() {
@@ -103,22 +140,12 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
                 }
             }
         }
-        let exported = root.as_ref().map(|r| siftshot::picks::exported_originals(r)).unwrap_or_default();
-        let marks = root.map(|r| {
-            let m = (siftshot::library::load_flags(&r), siftshot::library::load_ratings(&r), siftshot::library::load_labels(&r));
-            (r, m)
-        });
         Ok(shots
             .iter()
             .zip(report.verdicts)
             .enumerate()
-            .map(|(i, ((id, p), v))| {
+            .map(|(i, ((id, _), v))| {
                 let st = v.stack;
-                let rel = marks.as_ref().and_then(|(root, _)| Some(p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/")));
-                let (flag, rating, label) = match (&marks, &rel) {
-                    (Some((_, (f, r, l))), Some(rel)) => (f.get(rel).cloned(), r.get(rel).copied().unwrap_or(0), l.get(rel).cloned()),
-                    _ => (None, 0, None),
-                };
                 CullDto {
                     id: id.clone(),
                     stack: st,
@@ -128,13 +155,8 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
                     misfire: v.misfire,
                     eyes_closed: v.eyes_closed,
                     soft_face: v.soft_face,
-                    pick: v.pick,
+                    suggested: v.pick,
                     reasons: v.reasons,
-                    exported: rel.as_ref().is_some_and(|r| exported.contains(r)),
-                    flag,
-                    rating,
-                    label,
-                    path: p.display().to_string(),
                 }
             })
             .collect())
