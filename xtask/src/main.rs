@@ -907,7 +907,11 @@ fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
         .arg(format!("{}:/src", root().display()))
         .arg("-v")
         .arg(format!("{}:/e2e", w.display()))
-        .args(["-v", "siftshot-e2e-target:/target", "-v", "siftshot-e2e-cargo:/opt/cargo/registry"])
+        // One target volume per checkout: every checkout is /src inside the container, so a shared
+        // volume let cargo reuse another worktree's build as "fresh" (same paths, newer mtimes).
+        .arg("-v")
+        .arg(format!("{}:/target", e2e_target_volume(&root())))
+        .args(["-v", "siftshot-e2e-cargo:/opt/cargo/registry"])
         .args(["-e", "SIFTSHOT_E2E_DIR=/e2e"]);
     if real {
         c.args(["-e", "SIFTSHOT_E2E_REAL_CARD=1"]);
@@ -918,6 +922,17 @@ fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
     run(c.args(["siftshot-e2e-linux", "cargo", "xtask", "e2e"]))?;
     println!("screenshots: {}", w.join("run/shots").display());
     Ok(())
+}
+
+/// The Docker volume holding this checkout's Linux build: `siftshot-e2e-target-<FNV-1a of its path>`
+/// (stable across Rust versions, unlike DefaultHasher). Remove a deleted worktree's volume with
+/// `docker volume rm`.
+fn e2e_target_volume(root: &Path) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in root.to_string_lossy().as_bytes() {
+        h = (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("siftshot-e2e-target-{h:016x}")
 }
 
 /// Inside the e2e/linux container: fixture card, CLI and app, then the test under Xvfb + a D-Bus session.
@@ -1242,6 +1257,14 @@ mod mac_signing_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn each_checkout_has_its_own_linux_target_volume() {
+        let a = super::e2e_target_volume(std::path::Path::new("/Users/x/src/siftshot"));
+        let b = super::e2e_target_volume(std::path::Path::new("/Users/x/src/siftshot-wt/A1"));
+        assert_ne!(a, b);
+        assert_eq!(a, super::e2e_target_volume(std::path::Path::new("/Users/x/src/siftshot")));
+        assert!(a.starts_with("siftshot-e2e-target-") && a.len() == "siftshot-e2e-target-".len() + 16);
+    }
     use super::*;
 
     /// The test bridge is opt-in: never a default feature of the app.
