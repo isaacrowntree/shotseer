@@ -159,7 +159,9 @@ pub fn index_with(
         let detector = engine.id();
         use rayon::prelude::*;
         let mut done = 0;
-        for chunk in todo.chunks(32) {
+        // A few photos at a time: a full-size decode of a 60 MP JPEG is ~180 MB before it's shrunk.
+        let per = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+        for chunk in todo.chunks(per) {
             let found: Vec<(PathBuf, Vec<Found>)> = chunk
                 .par_iter()
                 .map(|p| {

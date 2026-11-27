@@ -181,3 +181,17 @@ fn index_a_library_then_switch_models() {
     store::forget_all(lib).unwrap();
     assert!(!Store::path(lib).exists());
 }
+
+/// Sync carries photos and the per-photo marks, never the People database (faces, vectors,
+/// crops, names): it isn't a media file, it's in `.siftshot`, and it isn't a per-photo file.
+#[test]
+fn sync_never_sends_faces() {
+    let d = tempfile::tempdir().unwrap();
+    let s = Store::open(d.path()).unwrap();
+    let p = store::tests_photo(d.path(), "2026/2026-01-01/a.jpg");
+    s.put_photo(&p, "test", "m", vec![new_face(0.1, near(0, 1))]).unwrap();
+    assert!(Store::path(d.path()).exists());
+    let sent = crate::sync::media_files(d.path());
+    assert_eq!(sent, vec![p]);
+    assert!(!crate::library::PER_PHOTO.contains(&store::DB));
+}

@@ -18,3 +18,4 @@
 | [0014](0014-mac-native-video-and-imageio.md) | On the Mac, Apple's decoders come first: native 4:2:2 HEVC, AVFoundation clip frames, ImageIO for HEIF | Accepted, 2026-11-27 |
 | [0015](0015-mlx-jit-kernels.md) | MLX builds with JIT kernels; nothing version-locked ships beside the app (amends 0004) | Accepted, 2026-11-27 |
 | [0016](0016-lens-correction.md) | Lens correction: the file's own data first, lensfun as a downloaded component, never twice | Proposed, 2026-11-27 |
+| [0018](0018-people.md) | People: ArcFace by default, SFace for commercial use and as the fallback; local, opt-in, incremental clustering | Accepted, 2026-11-27 |
