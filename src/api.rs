@@ -109,6 +109,8 @@ pub struct AiStatus {
 pub struct SearchResult {
     pub tag: Option<String>,
     pub shots: Vec<Shot>,
+    /// Ranked by the phrase itself (SigLIP 2 text encoder), not a tag.
+    pub by_text: bool,
 }
 
 #[derive(Serialize, Clone, Default, specta::Type)]

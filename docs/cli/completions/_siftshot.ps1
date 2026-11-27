@@ -31,6 +31,11 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
             [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
             [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
+            [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag')
+            [CompletionResult]::new('similar', 'similar', [CompletionResultType]::ParameterValue, 'Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep')
+            [CompletionResult]::new('collections', 'collections', [CompletionResultType]::ParameterValue, 'Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people')
+            [CompletionResult]::new('catalog', 'catalog', [CompletionResultType]::ParameterValue, 'Refresh the library''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren''t plugged in')
+            [CompletionResult]::new('keywords', 'keywords', [CompletionResultType]::ParameterValue, 'Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars')
             [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos')
             [CompletionResult]::new('exports-reorg', 'exports-reorg', [CompletionResultType]::ParameterValue, 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync')
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
@@ -116,6 +121,125 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
             [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'exports')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Write the full match list as JSON to this file')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;search' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'At most this many')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;similar' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'n')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--window', '--window', [CompletionResultType]::ParameterName, 'Duplicates: compare shots taken at most this many seconds apart')
+            [CompletionResult]::new('--min', '--min', [CompletionResultType]::ParameterName, 'Duplicates: how alike (cosine, 0–1)')
+            [CompletionResult]::new('--duplicates', '--duplicates', [CompletionResultType]::ParameterName, 'duplicates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;collections' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List saved collections')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Save a collection (replaces one of the same name)')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'The shots in a collection (by name or id), or in an unsaved query')
+            [CompletionResult]::new('remove', 'remove', [CompletionResultType]::ParameterValue, 'Delete a collection (by name or id)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;collections;list' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;collections;add' {
+            [CompletionResult]::new('--flag', '--flag', [CompletionResultType]::ParameterName, 'pick, reject or none (repeat for any of them)')
+            [CompletionResult]::new('--stars', '--stars', [CompletionResultType]::ParameterName, 'At least this many stars')
+            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Red, Yellow, Green, Blue, Purple or none')
+            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Shot on or after (YYYY-MM-DD)')
+            [CompletionResult]::new('--to', '--to', [CompletionResultType]::ParameterName, 'Shot on or before (YYYY-MM-DD)')
+            [CompletionResult]::new('--camera', '--camera', [CompletionResultType]::ParameterName, 'camera')
+            [CompletionResult]::new('--lens', '--lens', [CompletionResultType]::ParameterName, 'lens')
+            [CompletionResult]::new('--folder', '--folder', [CompletionResultType]::ParameterName, 'Part of the folder name')
+            [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A phrase ("kids on the beach")')
+            [CompletionResult]::new('--person', '--person', [CompletionResultType]::ParameterName, 'A person id (face identities)')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;collections;show' {
+            [CompletionResult]::new('--flag', '--flag', [CompletionResultType]::ParameterName, 'pick, reject or none (repeat for any of them)')
+            [CompletionResult]::new('--stars', '--stars', [CompletionResultType]::ParameterName, 'At least this many stars')
+            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Red, Yellow, Green, Blue, Purple or none')
+            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Shot on or after (YYYY-MM-DD)')
+            [CompletionResult]::new('--to', '--to', [CompletionResultType]::ParameterName, 'Shot on or before (YYYY-MM-DD)')
+            [CompletionResult]::new('--camera', '--camera', [CompletionResultType]::ParameterName, 'camera')
+            [CompletionResult]::new('--lens', '--lens', [CompletionResultType]::ParameterName, 'lens')
+            [CompletionResult]::new('--folder', '--folder', [CompletionResultType]::ParameterName, 'Part of the folder name')
+            [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A phrase ("kids on the beach")')
+            [CompletionResult]::new('--person', '--person', [CompletionResultType]::ParameterName, 'A person id (face identities)')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;collections;remove' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;collections;help' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List saved collections')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Save a collection (replaces one of the same name)')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'The shots in a collection (by name or id), or in an unsaved query')
+            [CompletionResult]::new('remove', 'remove', [CompletionResultType]::ParameterValue, 'Delete a collection (by name or id)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;collections;help;list' {
+            break
+        }
+        'siftshot;collections;help;add' {
+            break
+        }
+        'siftshot;collections;help;show' {
+            break
+        }
+        'siftshot;collections;help;remove' {
+            break
+        }
+        'siftshot;collections;help;help' {
+            break
+        }
+        'siftshot;catalog' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--offline', '--offline', [CompletionResultType]::ParameterName, 'offline')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;keywords' {
+            [CompletionResult]::new('--add', '--add', [CompletionResultType]::ParameterName, 'add')
+            [CompletionResult]::new('--remove', '--remove', [CompletionResultType]::ParameterName, 'remove')
+            [CompletionResult]::new('--title', '--title', [CompletionResultType]::ParameterName, 'title')
+            [CompletionResult]::new('--caption', '--caption', [CompletionResultType]::ParameterName, 'caption')
+            [CompletionResult]::new('--headline', '--headline', [CompletionResultType]::ParameterName, 'headline')
+            [CompletionResult]::new('--creator', '--creator', [CompletionResultType]::ParameterName, 'creator')
+            [CompletionResult]::new('--copyright', '--copyright', [CompletionResultType]::ParameterName, 'copyright')
+            [CompletionResult]::new('--location', '--location', [CompletionResultType]::ParameterName, 'Sublocation (IPTC Location)')
+            [CompletionResult]::new('--city', '--city', [CompletionResultType]::ParameterName, 'city')
+            [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'state')
+            [CompletionResult]::new('--country', '--country', [CompletionResultType]::ParameterName, 'country')
+            [CompletionResult]::new('--clear', '--clear', [CompletionResultType]::ParameterName, 'Remove every keyword first')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -259,6 +383,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;components' {
+            [CompletionResult]::new('--only', '--only', [CompletionResultType]::ParameterName, 'Only this component (e.g. ai-model)')
             [CompletionResult]::new('--install', '--install', [CompletionResultType]::ParameterName, 'install')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -284,6 +409,11 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
             [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
             [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
+            [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag')
+            [CompletionResult]::new('similar', 'similar', [CompletionResultType]::ParameterValue, 'Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep')
+            [CompletionResult]::new('collections', 'collections', [CompletionResultType]::ParameterValue, 'Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people')
+            [CompletionResult]::new('catalog', 'catalog', [CompletionResultType]::ParameterValue, 'Refresh the library''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren''t plugged in')
+            [CompletionResult]::new('keywords', 'keywords', [CompletionResultType]::ParameterValue, 'Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars')
             [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos')
             [CompletionResult]::new('exports-reorg', 'exports-reorg', [CompletionResultType]::ParameterValue, 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync')
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
@@ -313,6 +443,37 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;picks' {
+            break
+        }
+        'siftshot;help;search' {
+            break
+        }
+        'siftshot;help;similar' {
+            break
+        }
+        'siftshot;help;collections' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List saved collections')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Save a collection (replaces one of the same name)')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'The shots in a collection (by name or id), or in an unsaved query')
+            [CompletionResult]::new('remove', 'remove', [CompletionResultType]::ParameterValue, 'Delete a collection (by name or id)')
+            break
+        }
+        'siftshot;help;collections;list' {
+            break
+        }
+        'siftshot;help;collections;add' {
+            break
+        }
+        'siftshot;help;collections;show' {
+            break
+        }
+        'siftshot;help;collections;remove' {
+            break
+        }
+        'siftshot;help;catalog' {
+            break
+        }
+        'siftshot;help;keywords' {
             break
         }
         'siftshot;help;index' {

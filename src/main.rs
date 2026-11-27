@@ -116,6 +116,61 @@ pub(crate) enum Cmd {
         #[arg(long)]
         json: Option<PathBuf>,
     },
+    /// Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag.
+    Search {
+        #[arg(required = true)]
+        phrase: Vec<String>,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// At most this many.
+        #[arg(short = 'n', default_value_t = 50)]
+        n: usize,
+    },
+    /// Shots that look like a photo, or with --duplicates near-duplicates across the library
+    /// (alike and taken close together), each group with the one to keep.
+    Similar {
+        file: Option<PathBuf>,
+        #[arg(short = 'n', default_value_t = 30)]
+        n: usize,
+        #[arg(long)]
+        duplicates: bool,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Duplicates: compare shots taken at most this many seconds apart.
+        #[arg(long, default_value_t = 120)]
+        window: u64,
+        /// Duplicates: how alike (cosine, 0–1).
+        #[arg(long, default_value_t = 0.95)]
+        min: f32,
+    },
+    /// Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people.
+    Collections {
+        #[command(subcommand)]
+        cmd: cli::find::CollectionsCmd,
+        #[arg(long, global = true)]
+        library: Option<PathBuf>,
+    },
+    /// Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with
+    /// --offline list the libraries that aren't plugged in.
+    Catalog {
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        offline: bool,
+    },
+    /// Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars.
+    Keywords {
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        add: Vec<String>,
+        #[arg(long)]
+        remove: Vec<String>,
+        /// Remove every keyword first.
+        #[arg(long)]
+        clear: bool,
+        #[command(flatten)]
+        iptc: cli::find::IptcArgs,
+    },
     /// Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos.
     Index {
         library: PathBuf,
@@ -324,6 +379,11 @@ fn main() {
         Some(Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes }) => {
             cli::tidy::run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
         }
+        Some(Cmd::Search { phrase, library, n }) => cli::find::search(phrase, library, n),
+        Some(Cmd::Similar { file, n, duplicates, library, window, min }) => cli::find::similar(file, n, duplicates, library, window, min),
+        Some(Cmd::Collections { cmd, library }) => cli::find::collections(cmd, library),
+        Some(Cmd::Catalog { library, offline }) => cli::find::catalog(library, offline),
+        Some(Cmd::Keywords { files, add, remove, clear, iptc }) => cli::find::keywords(files, add, remove, clear, iptc),
         Some(Cmd::Index { library, exports, limit, tag }) => cli::ai::index(library, exports, limit, tag),
         Some(Cmd::Picks { library, exports, json }) => cli::ai::picks(library, exports, json),
         Some(Cmd::Import { source, o, dry_run, yes }) => cli::import::run_import(source, o, dry_run, yes, Mode::Copy, true),

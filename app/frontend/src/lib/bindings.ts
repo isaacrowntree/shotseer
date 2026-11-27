@@ -72,6 +72,23 @@ export const commands = {
 	shotTags: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<TagScore[]>("shot_tags", { path }, options),
 	/**  Find shots by tag across the whole library ("surfing", "sunset", "salsa"). */
 	searchTag: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<SearchResult_Serialize>("search_tag", { query }, options),
+	/**  Search the library by any phrase (SigLIP 2's text encoder); without it, by the tag the words name. */
+	searchAny: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<SearchResult_Serialize>("search_any", { query }, options),
+	/**  Shots that look like this one, most alike first. */
+	findSimilar: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("find_similar", { path }, options),
+	/**  Near-duplicates across the library, each group with the shot to keep. */
+	nearDuplicates: (options?: InvokeOptions) => __TAURI_INVOKE<DupGroup[]>("near_duplicates", undefined, options),
+	collectionsList: (options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize[]>("collections_list", undefined, options),
+	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_save", { collection }, options),
+	collectionRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("collection_remove", { id }, options),
+	/**  The shots matching a (saved or unsaved) query. */
+	collectionShots: (query: Query_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("collection_shots", { query }, options),
+	photoInfo: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PhotoInfo_Serialize>("photo_info", { path }, options),
+	/**  Add and remove keywords on photos (written to their Lightroom sidecars when that's on). */
+	editKeywords: (paths: string[], add: string[], remove: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("edit_keywords", { paths, add, remove }, options),
+	setIptc: (path: string, iptc: Iptc_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_iptc", { path, iptc }, options),
+	offlineLibraries: (options?: InvokeOptions) => __TAURI_INVOKE<OfflineLibrary_Serialize[]>("offline_libraries", undefined, options),
+	offlineDay: (id: string, day: string, options?: InvokeOptions) => __TAURI_INVOKE<OfflineShot_Serialize[]>("offline_day", { id, day }, options),
 	/**  Render an edit for the live preview (decoded once per photo, ~1600 px), as a data URL. */
 	developPreview: (path: string, edit: Edit_Deserialize, max: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("develop_preview", { path, edit, max }, options),
 	getEdit: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Edit_Serialize>("get_edit", { path }, options),
@@ -270,6 +287,20 @@ export type CardsBlockedEvent_Serialize = string | null;
 /**  The cards present now (the card watcher, on every change). */
 export type CardsEvent = CardInfo[];
 
+export type Collection = Collection_Serialize | Collection_Deserialize;
+
+export type Collection_Deserialize = {
+	id: string,
+	name: string,
+	query: Query_Deserialize,
+};
+
+export type Collection_Serialize = {
+	id: string,
+	name: string,
+	query: Query_Serialize,
+};
+
 export type ComponentProgress = {
 	id: string,
 	got: number,
@@ -422,6 +453,16 @@ export type DumpSummary = {
 	videos_left: number,
 };
 
+/**  A group of near-duplicate shots. */
+export type DupGroup = {
+	/**  Each shot as its file (library-relative), in time order. */
+	members: string[],
+	/**  The one to keep (index into `members`). */
+	best: number,
+	/**  How alike the least-alike linked pair is (cosine). */
+	similarity: number,
+};
+
 export type Edit = Edit_Serialize | Edit_Deserialize;
 
 export type Edit_Deserialize = {
@@ -536,6 +577,37 @@ export type ImportPreview_Serialize = {
 };
 
 export type ImportProgressEvent = Progress;
+
+/**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
+export type Iptc = Iptc_Serialize | Iptc_Deserialize;
+
+/**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
+export type Iptc_Deserialize = {
+	title?: string | null,
+	caption?: string | null,
+	headline?: string | null,
+	creator?: string | null,
+	copyright?: string | null,
+	/**  Sublocation ("Bondi Beach"). */
+	location?: string | null,
+	city?: string | null,
+	state?: string | null,
+	country?: string | null,
+};
+
+/**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
+export type Iptc_Serialize = {
+	title?: string,
+	caption?: string,
+	headline?: string,
+	creator?: string,
+	copyright?: string,
+	/**  Sublocation ("Bondi Beach"). */
+	location?: string,
+	city?: string,
+	state?: string,
+	country?: string,
+};
 
 /**  What a travel machine does with its copies once the main library has them (verified). */
 export type Keep = 
@@ -825,6 +897,91 @@ export type Meta_Serialize = {
 	subsec_ms: number | null,
 };
 
+/**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
+export type OfflineDay = OfflineDay_Serialize | OfflineDay_Deserialize;
+
+/**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
+export type OfflineDay_Deserialize = {
+	name: string,
+	rel: string,
+	/**  Where it was (not reachable now). */
+	path: string,
+	year: string,
+	shots: number,
+	/**  The cover's file (`rel`), for [`thumb_key`]. */
+	cover?: string | null,
+};
+
+/**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
+export type OfflineDay_Serialize = {
+	name: string,
+	rel: string,
+	/**  Where it was (not reachable now). */
+	path: string,
+	year: string,
+	shots: number,
+	/**  The cover's file (`rel`), for [`thumb_key`]. */
+	cover: string | null,
+};
+
+/**  A library that isn't plugged in, browsable from its catalog. */
+export type OfflineLibrary = OfflineLibrary_Serialize | OfflineLibrary_Deserialize;
+
+/**  A library that isn't plugged in, browsable from its catalog. */
+export type OfflineLibrary_Deserialize = {
+	id: string,
+	root: string,
+	/**  When it was last seen (RFC 3339). */
+	seen: string,
+	days: OfflineDay_Deserialize[],
+};
+
+/**  A library that isn't plugged in, browsable from its catalog. */
+export type OfflineLibrary_Serialize = {
+	id: string,
+	root: string,
+	/**  When it was last seen (RFC 3339). */
+	seen: string,
+	days: OfflineDay_Serialize[],
+};
+
+/**  A shot of an offline library: its files' records and the thumbnail cache key of the first. */
+export type OfflineShot = OfflineShot_Serialize | OfflineShot_Deserialize;
+
+/**  A shot of an offline library: its files' records and the thumbnail cache key of the first. */
+export type OfflineShot_Deserialize = {
+	id: string,
+	files: string[],
+	kind: string,
+	taken: string,
+	camera?: string | null,
+	lens?: string | null,
+	/**
+	 *  Where the thumbnail was (absolute path when last seen), with size and mtime: the thumbnail
+	 *  server finds its cached JPEG from these without touching the drive.
+	 */
+	thumb_path: string,
+	thumb_size: number,
+	thumb_mtime: number,
+};
+
+/**  A shot of an offline library: its files' records and the thumbnail cache key of the first. */
+export type OfflineShot_Serialize = {
+	id: string,
+	files: string[],
+	kind: string,
+	taken: string,
+	camera: string | null,
+	lens: string | null,
+	/**
+	 *  Where the thumbnail was (absolute path when last seen), with size and mtime: the thumbnail
+	 *  server finds its cached JPEG from these without touching the drive.
+	 */
+	thumb_path: string,
+	thumb_size: number,
+	thumb_mtime: number,
+};
+
 export type OldImports = OldImports_Serialize | OldImports_Deserialize;
 
 export type OldImports_Deserialize = {
@@ -892,6 +1049,21 @@ export type PerfMark_Serialize = {
 	name: string,
 	t: number,
 	data: { [key in string]: number } | null,
+};
+
+/**  A photo's keywords and IPTC fields. */
+export type PhotoInfo = PhotoInfo_Serialize | PhotoInfo_Deserialize;
+
+/**  A photo's keywords and IPTC fields. */
+export type PhotoInfo_Deserialize = {
+	keywords: string[],
+	iptc: Iptc_Deserialize,
+};
+
+/**  A photo's keywords and IPTC fields. */
+export type PhotoInfo_Serialize = {
+	keywords: string[],
+	iptc: Iptc_Serialize,
 };
 
 /**  The player's view of a clip: how to play it and where from. */
@@ -981,6 +1153,54 @@ export type Progress = {
 	current: string,
 };
 
+export type Query = Query_Serialize | Query_Deserialize;
+
+export type Query_Deserialize = {
+	/**  "pick", "reject" or "none" (unflagged); any of them. */
+	flags?: string[],
+	/**  At least this many stars (1–5). */
+	min_stars?: number | null,
+	/**  Lightroom label names, or "none"; any of them. */
+	labels?: string[],
+	/**  Shot on or after this day (`YYYY-MM-DD`). */
+	from?: string | null,
+	/**  Shot on or before this day (`YYYY-MM-DD`). */
+	to?: string | null,
+	/**  Camera models; any of them. */
+	cameras?: string[],
+	/**  Lens names; any of them. */
+	lenses?: string[],
+	/**  Part of the folder path (a day or segment name: "Fiesta"), any case. */
+	folder?: string | null,
+	/**  A phrase ("kids on the beach at sunset"). */
+	text?: string | null,
+	/**  Everyone named must be in the photo. */
+	people?: string[],
+};
+
+export type Query_Serialize = {
+	/**  "pick", "reject" or "none" (unflagged); any of them. */
+	flags: string[],
+	/**  At least this many stars (1–5). */
+	min_stars: number | null,
+	/**  Lightroom label names, or "none"; any of them. */
+	labels: string[],
+	/**  Shot on or after this day (`YYYY-MM-DD`). */
+	from: string | null,
+	/**  Shot on or before this day (`YYYY-MM-DD`). */
+	to: string | null,
+	/**  Camera models; any of them. */
+	cameras: string[],
+	/**  Lens names; any of them. */
+	lenses: string[],
+	/**  Part of the folder path (a day or segment name: "Fiesta"), any case. */
+	folder: string | null,
+	/**  A phrase ("kids on the beach at sunset"). */
+	text: string | null,
+	/**  Everyone named must be in the photo. */
+	people: string[],
+};
+
 /**  What this computer is in a main-library + travel-machine setup. */
 export type Role = 
 /**  Just this computer. */
@@ -995,11 +1215,15 @@ export type SearchResult = SearchResult_Serialize | SearchResult_Deserialize;
 export type SearchResult_Deserialize = {
 	tag?: string | null,
 	shots: Shot_Deserialize[],
+	/**  Ranked by the phrase itself (SigLIP 2 text encoder), not a tag. */
+	by_text: boolean,
 };
 
 export type SearchResult_Serialize = {
 	tag: string | null,
 	shots: Shot_Serialize[],
+	/**  Ranked by the phrase itself (SigLIP 2 text encoder), not a tag. */
+	by_text: boolean,
 };
 
 /**  How a [`Segment`] is sent: its fields plus its folder name. */

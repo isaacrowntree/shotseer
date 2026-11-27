@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-similar 1  "similar " 
+.SH NAME
+siftshot\-similar \- Shots that look like a photo, or with \-\-duplicates near\-duplicates across the library (alike and taken close together), each group with the one to keep
+.SH SYNOPSIS
+\fBsiftshot similar\fR [\fB\-n \fR] [\fB\-\-duplicates\fR] [\fB\-\-library\fR] [\fB\-\-window\fR] [\fB\-\-min\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILE\fR] 
+.SH DESCRIPTION
+Shots that look like a photo, or with \-\-duplicates near\-duplicates across the library (alike and taken close together), each group with the one to keep
+.SH OPTIONS
+.TP
+\fB\-n\fR \fI<N>\fR [default: 30]
+
+.TP
+\fB\-\-duplicates\fR
+
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+
+.TP
+\fB\-\-window\fR \fI<WINDOW>\fR [default: 120]
+Duplicates: compare shots taken at most this many seconds apart
+.TP
+\fB\-\-min\fR \fI<MIN>\fR [default: 0.95]
+Duplicates: how alike (cosine, 0–1)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fIFILE\fR]
+
