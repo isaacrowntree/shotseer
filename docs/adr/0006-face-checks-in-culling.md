@@ -48,4 +48,6 @@ second look (speed), so small faces get no face-sharpness verdict there.
 Each engine keeps detections from its own confidence cutoff (2026-11-27): YuNet 0.7 as before, Vision
 0.6. Vision scores clear faces lower than YuNet, close-ups filling the frame in the 0.6s; the shared
 0.7 dropped 29% of GFIQA-20k's faces. At 0.6 Vision finds 98% of them, CEW's closed-eye precision and
-false rejects are unchanged, and small-face recall rises (docs/research/faces.md, "Detector confidence").
+false rejects are unchanged, and small-face recall rises (docs/research/faces.md, "Detector confidence"). A Vision request that
+fails is retried (transient failures twice, with a short pause), then run on the CPU only; if it still
+fails, the photo's faces are recorded as not measured (measured again later), never as "no faces".

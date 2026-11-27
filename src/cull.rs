@@ -152,9 +152,22 @@ pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
     // Sharpness is judged on the full-size preview: a camera's small preview hides soft focus.
     // Its 1/4-scale decode (1752 px for a Sony) is what faces are looked for in.
     let big = crate::preview::decode_at_least(path, 1024)?;
-    let faces = engine.map(|e| e.analyse(path, &big));
+    // A face engine's request that failed even after retrying leaves the faces unmeasured (None),
+    // never "no faces": the photo is then measured again on the next pass.
+    let not_measured = |what: &str, e: anyhow::Error| {
+        eprintln!("siftshot: {what} of {} not measured, will try again: {e:#}", path.display());
+    };
+    let mut faces = engine.and_then(|e| e.analyse(path, &big).map_err(|e| not_measured("faces", e)).ok());
     let img = crate::preview::fit(big, 1024);
-    let scene = engine.map(|e| e.scene(&img)).filter(|s| *s != Scene::default());
+    let scene = match engine.map(|e| e.scene(&img)) {
+        Some(Ok(s)) => Some(s).filter(|s| *s != Scene::default()),
+        Some(Err(e)) => {
+            not_measured("scene scores", e);
+            faces = None;
+            None
+        }
+        None => None,
+    };
     let gray: GrayImage = imageops::grayscale(&img);
     let (w, h) = gray.dimensions();
     if w < 32 || h < 32 {

@@ -50,6 +50,11 @@ blendshape scale; face sharpness is the shared eye + nose region; small main fac
 `overallScore`, `isUtility`) and `VNGenerateImageFeaturePrintRequest` (stored as 768 signed bytes),
 both stored in the cull cache as `Signals::scene`. The chain everywhere is Vision → ONNX models → off;
 `SIFTSHOT_FACES=vision|onnx|off` forces a step (tested in `faces::tests::engine_chain_can_be_forced`).
+A failed Vision request (the Neural Engine can refuse work while other apps use it: "no ANE resources
+(transient; retry)", seen during these measurements) is retried twice after 50 and 200 ms, then run on
+the CPU only (`usesCPUOnly`; tested to find faces); if that fails too the photo's faces and scene scores
+are left unmeasured with a log line, and measured again on the next cull, never stored as "no faces"
+(`vision::tests::failed_requests_are_retried_then_tried_on_the_cpu`).
 
 ### Datasets used here (downloaded to a scratch folder only, never committed)
 

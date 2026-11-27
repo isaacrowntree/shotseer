@@ -147,7 +147,7 @@ fn eyes(dir: &Path, engine: &Engine, tsv: Option<String>, a: &[String]) {
     let res: Vec<(bool, PathBuf, Option<Face>)> = rows
         .par_iter()
         .map(|(label, p)| {
-            let f = as_photo(p).and_then(|img| main_face(&engine.analyse_from(p, &img, min).faces).cloned());
+            let f = as_photo(p).and_then(|img| main_face(&engine.analyse_from(p, &img, min).ok()?.faces).cloned());
             (*label, p.clone(), f)
         })
         .collect();
@@ -221,10 +221,10 @@ fn agree(dir: &Path, n: usize) {
     for p in &files {
         let Some(img) = siftshot::preview::decode_at_least(p, 1024) else { continue };
         let t = Instant::now();
-        let a = v.analyse(p, &img);
+        let Ok(a) = v.analyse(p, &img) else { continue };
         tv += t.elapsed().as_secs_f32();
         let t = Instant::now();
-        let b = o.analyse(p, &img);
+        let Ok(b) = o.analyse(p, &img) else { continue };
         to += t.elapsed().as_secs_f32();
         let aspect = img.width() as f32 / img.height() as f32;
         let (ma, mb) = (main_faces(&a.faces, aspect), main_faces(&b.faces, aspect));
@@ -308,7 +308,7 @@ fn speed(dir: &Path, n: usize, faces: Option<PathBuf>) {
         let t = Instant::now();
         let mut found = 0;
         for (p, img) in &imgs {
-            found += e.analyse(p, img).faces.len();
+            found += e.analyse(p, img).map(|s| s.faces.len()).unwrap_or(0);
         }
         let fa = t.elapsed().as_secs_f32() / imgs.len() as f32;
         let small: Vec<_> = imgs.iter().map(|(_, i)| siftshot::preview::fit(i.clone(), 1024)).collect();
@@ -361,7 +361,7 @@ fn scores(list: &Path, out: &Path, engine: &Engine) {
         .par_iter()
         .flat_map_iter(|p| {
             let o = |v: Option<f32>| v.map(|v| format!("{v:.4}")).unwrap_or_default();
-            let set = siftshot::preview::decode_at_least(p, 1024).map(|img| engine.analyse_from(p, &img, 0.0)).map(|s| s.faces);
+            let set = siftshot::preview::decode_at_least(p, 1024).and_then(|img| engine.analyse_from(p, &img, 0.0).ok()).map(|s| s.faces);
             let faces = set.unwrap_or_default();
             let largest = faces.iter().map(|f| f.h).fold(0.0, f32::max);
             faces
@@ -488,7 +488,7 @@ fn sizes(dir: &Path, n: usize, a: &[String]) {
             let (x, y) = (300 + (k as i64 * 97) % 1000, 200 + (k as i64 * 53) % 600);
             image::imageops::overlay(&mut img, &face, x, y);
             for (e, (_, eng)) in engines.iter().enumerate() {
-                let set = eng.analyse_from(f, &img, min_score(eng, a));
+                let set = eng.analyse_from(f, &img, min_score(eng, a)).unwrap();
                 let cx = (x as f32 + side as f32 / 2.0) / 1752.0;
                 let cy = (y as f32 + side as f32 / 2.0) / 1168.0;
                 found[e] += set.faces.iter().any(|g| (g.x + g.w / 2.0 - cx).abs() < 0.03 && (g.y + g.h / 2.0 - cy).abs() < 0.04) as usize;

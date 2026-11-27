@@ -229,25 +229,26 @@ impl Engine {
 
     /// Whole-picture scores (aesthetics, a feature print) where the engine has them; empty
     /// elsewhere, which switches those ranking terms off.
-    pub fn scene(&self, img: &RgbImage) -> Scene {
+    pub fn scene(&self, img: &RgbImage) -> anyhow::Result<Scene> {
         match self {
-            Engine::Onnx(_) => Scene::default(),
+            Engine::Onnx(_) => Ok(Scene::default()),
             #[cfg(target_os = "macos")]
             Engine::Vision => vision::scene(img),
         }
     }
 
-    /// Faces in `img`; only those at least `min_h` px tall need eyes and landmarks.
-    fn detect(&self, img: &RgbImage, min_h: f32) -> Vec<RawFace> {
+    /// Faces in `img`; only those at least `min_h` px tall need eyes and landmarks. An error means
+    /// the picture wasn't looked at (not that it has no faces).
+    fn detect(&self, img: &RgbImage, min_h: f32) -> anyhow::Result<Vec<RawFace>> {
         match self {
             Engine::Onnx(pool) => {
                 // One set of sessions per worker thread at a time; more are made as needed.
                 let nets = pool.lock().unwrap_or_else(|p| p.into_inner()).pop();
-                let Some(mut nets) = nets.or_else(|| onnx::Nets::load().ok()) else { return vec![] };
-                let r = nets.detect(img, min_h).unwrap_or_else(|e| {
-                    eprintln!("siftshot: face detection failed: {e:#}");
-                    vec![]
-                });
+                let mut nets = match nets {
+                    Some(n) => n,
+                    None => onnx::Nets::load()?,
+                };
+                let r = nets.detect(img, min_h);
                 pool.lock().unwrap_or_else(|p| p.into_inner()).push(nets);
                 r
             }
@@ -255,10 +256,7 @@ impl Engine {
             Engine::Vision => {
                 // Vision finds small faces itself (no tiling); `min_h` only saves ONNX work.
                 let _ = min_h;
-                vision::detect(img).unwrap_or_else(|e| {
-                    eprintln!("siftshot: face detection failed: {e:#}");
-                    vec![]
-                })
+                vision::detect(img)
             }
         }
     }
@@ -274,8 +272,10 @@ impl Engine {
     }
 
     /// Faces of the photo at `path`, given its analysis image (`img`, ~1/4 of a Sony's full
-    /// size). Small main faces are looked at again in a sharper decode.
-    pub fn analyse(&self, path: &Path, img: &RgbImage) -> FaceSet {
+    /// size). Small main faces are looked at again in a sharper decode. An error (a detector request
+    /// that failed even after retrying) means the faces weren't measured: callers store none, so
+    /// the photo is measured again later, never recorded as having no faces.
+    pub fn analyse(&self, path: &Path, img: &RgbImage) -> anyhow::Result<FaceSet> {
         self.analyse_from(path, img, self.min_score())
     }
 
@@ -292,10 +292,10 @@ impl Engine {
 
     /// [`Engine::analyse`] keeping detections from `min_score` up: for choosing the cutoff
     /// (`faceeval scores`); the app always uses [`Engine::min_score`].
-    pub fn analyse_from(&self, path: &Path, img: &RgbImage, min_score: f32) -> FaceSet {
+    pub fn analyse_from(&self, path: &Path, img: &RgbImage, min_score: f32) -> anyhow::Result<FaceSet> {
         let (iw, ih) = (img.width() as f32, img.height() as f32);
         // Faces too small to ever be a main subject aren't looked at closely.
-        let mut raw = self.detect(img, iw.min(ih) * MAIN_MIN_SHARE * 0.8);
+        let mut raw = self.detect(img, iw.min(ih) * MAIN_MIN_SHARE * 0.8)?;
         raw.retain(|f| f.score >= min_score);
         let mut faces: Vec<(RawFace, f32, Option<f32>)> = Vec::new(); // face, scale to img px, sharpness
         let big = main_candidates(&raw, ih.min(iw));
@@ -308,7 +308,7 @@ impl Engine {
                 // Decode the full-size preview once (only for photos that need it) and look again.
                 let hires = hi.get_or_insert_with(|| crate::preview::decode_at_least(path, (iw.max(ih) * 2.0) as u32));
                 if let Some(h) = hires.as_ref().filter(|h| h.width() as f32 > iw * 1.5)
-                    && let Some((g, s)) = self.look_again(h, &f, h.width() as f32 / iw, min_score)
+                    && let Some((g, s)) = self.look_again(h, &f, h.width() as f32 / iw, min_score)?
                 {
                     faces.push((g, 1.0 / s, None));
                     continue;
@@ -325,12 +325,12 @@ impl Engine {
                 to_face(&f, back, iw, ih, sharp)
             })
             .collect();
-        FaceSet { engine: self.id(), faces }
+        Ok(FaceSet { engine: self.id(), faces })
     }
 
     /// Detect again in a crop of the sharper image around `f` (in `img` px; `scale` = hires/img).
     /// Returns the face in hires px and the scale.
-    fn look_again(&self, hi: &RgbImage, f: &RawFace, scale: f32, min_score: f32) -> Option<(RawFace, f32)> {
+    fn look_again(&self, hi: &RgbImage, f: &RawFace, scale: f32, min_score: f32) -> anyhow::Result<Option<(RawFace, f32)>> {
         let [x, y, w, h] = f.rect.map(|v| v * scale);
         let side = w.max(h) * 3.0;
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
@@ -339,16 +339,19 @@ impl Engine {
         let x1 = ((cx + side / 2.0) as u32).min(hi.width());
         let y1 = ((cy + side / 2.0) as u32).min(hi.height());
         if x1 <= x0 + 16 || y1 <= y0 + 16 {
-            return None;
+            return Ok(None);
         }
         let crop = image::imageops::crop_imm(hi, x0, y0, x1 - x0, y1 - y0).to_image();
-        let found = self.detect(&crop, 0.0);
+        let found = self.detect(&crop, 0.0)?;
         let (lx, ly) = (cx - x0 as f32, cy - y0 as f32);
-        let mut best = found
+        let Some(mut best) = found
             .into_iter()
             .filter(|g| g.score >= min_score * 0.8)
             .min_by(|a, b| centre_dist(a, lx, ly).total_cmp(&centre_dist(b, lx, ly)))
-            .filter(|g| centre_dist(g, lx, ly) < w.max(h) * 0.6)?;
+            .filter(|g| centre_dist(g, lx, ly) < w.max(h) * 0.6)
+        else {
+            return Ok(None);
+        };
         let (ox, oy) = (x0 as f32, y0 as f32);
         best.rect[0] += ox;
         best.rect[1] += oy;
@@ -356,7 +359,7 @@ impl Engine {
             p[0] += ox;
             p[1] += oy;
         }
-        Some((best, scale))
+        Ok(Some((best, scale)))
     }
 }
 
@@ -561,7 +564,7 @@ mod tests {
         };
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/faces/armstrong.jpg");
         let img = image::open(&path).unwrap().to_rgb8();
-        let set = engine.analyse(&path, &img);
+        let set = engine.analyse(&path, &img).unwrap();
         assert!(set.engine.starts_with("vision:"));
         let main = main_faces(&set.faces, img.width() as f32 / img.height() as f32);
         assert_eq!(main.len(), 1, "{set:?}");
@@ -574,10 +577,10 @@ mod tests {
         assert!(f.quality.is_some_and(|q| q > 0.0), "{f:?}");
         // Noise and a smooth gradient: no faces.
         let noise = crate::testkit::picture(7, 640, 480);
-        assert!(engine.analyse(&path, &noise).faces.is_empty());
-        let scene = engine.scene(&img);
+        assert!(engine.analyse(&path, &noise).unwrap().faces.is_empty());
+        let scene = engine.scene(&img).unwrap();
         assert!(scene.print.as_ref().is_some_and(|p| p.0.len() >= 128), "{scene:?}");
-        let other = engine.scene(&noise);
+        let other = engine.scene(&noise).unwrap();
         let (a, b) = (scene.print.unwrap(), other.print.unwrap());
         assert!(a.similarity(&b) < a.similarity(&a) - 0.1);
     }
@@ -608,12 +611,12 @@ mod tests {
         let (x, y) = (0.625 * w - side / 2.0, 0.30 * h - side / 2.0);
         let crop = image::imageops::crop_imm(&img, x as u32, y as u32, side as u32, side as u32).to_image();
         let close = image::imageops::resize(&crop, 512, 512, image::imageops::FilterType::Lanczos3);
-        let all = engine.analyse_from(&path, &close, 0.0);
+        let all = engine.analyse_from(&path, &close, 0.0).unwrap();
         let f = all.faces.iter().max_by(|a, b| a.h.total_cmp(&b.h)).expect("Vision finds the close-up");
         // Under the old shared cutoff (0.7), so this face used to be dropped.
         assert!((0.6..0.7).contains(&f.score), "a close-up Vision scores in the 0.6s: {f:?}");
         eprintln!("close-up confidence {:.3}", f.score);
-        let set = engine.analyse(&path, &close);
+        let set = engine.analyse(&path, &close).unwrap();
         assert_eq!(main_faces(&set.faces, 1.0).len(), 1, "{set:?}");
         assert!(set.faces[0].closed.is_some_and(|c| c < 0.5) && set.faces[0].sharpness.is_some(), "{set:?}");
     }
