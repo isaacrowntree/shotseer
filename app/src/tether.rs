@@ -52,8 +52,8 @@ pub(crate) fn apply_tether(app: &AppHandle) {
             let _ = TetherReceivedEvent(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).emit(&app3);
             importer.uploaded(p);
         };
-        // The UI test's receiver listens on loopback only (no firewall prompt, nothing on the LAN).
-        let r = if test_tether_on() {
+        // Under test the receiver listens on loopback only (no Local Network prompt, nothing on the LAN).
+        let r = if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() || !crate::sync::local_network("tether FTP receiver") {
             tether::serve_on(std::net::SocketAddr::from(([127, 0, 0, 1], s.tether.port)), &s.tether, &staging, on, on_upload)
         } else {
             tether::serve_listener_on(&s.tether, &staging, on, on_upload)

@@ -4,6 +4,18 @@ use crate::prelude::*;
 
 // ---------- main library ⇄ travel machine ----------
 
+/// May Siftshot use the local network (Bonjour, the sync server, finding peers) for `what`? Always, except
+/// in a UI test (`SIFTSHOT_TEST_INSTANCE`) that hasn't asked for it with `SIFTSHOT_TEST_NETWORK=1`: macOS
+/// asks the user before an app touches the local network, and a test must never trigger that. Every use is
+/// logged as `siftshot: local network: <what>` so the UI test can assert there was none.
+pub(crate) fn local_network(what: &str) -> bool {
+    let allowed = std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() || std::env::var_os("SIFTSHOT_TEST_NETWORK").is_some();
+    if allowed {
+        eprintln!("siftshot: local network: {what}");
+    }
+    allowed
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn sync_status() -> Res<SyncStatus> {
@@ -14,7 +26,11 @@ pub(crate) async fn sync_status() -> Res<SyncStatus> {
             role: s.sync.role,
             name: s.sync.device_name.clone(),
             peers: s.sync.peers.iter().map(|p| (p.name.clone(), p.addr.clone())).collect(),
-            found: siftshot::sync::discover(2).into_iter().filter(|f| f.id != me).collect(),
+            found: if local_network("Bonjour browse") {
+                siftshot::sync::discover(2).into_iter().filter(|f| f.id != me).collect()
+            } else {
+                vec![]
+            },
             keep: s.sync.keep,
             keep_days: s.sync.keep_days,
         }
@@ -30,6 +46,9 @@ pub(crate) fn apply_role(app: &AppHandle) {
     let mut mdns = state.mdns.lock().unwrap_or_else(|p| p.into_inner());
     if s.sync.role != siftshot::config::Role::Main {
         *mdns = None; // stop advertising; the server refuses requests while not main
+        return;
+    }
+    if !local_network("sync server and Bonjour advertisement") {
         return;
     }
     if mdns.is_some() {
@@ -101,6 +120,9 @@ pub(crate) fn pair_code(state: State<AppState>) -> String {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn pair_with(addr: String, code: String) -> Res<String> {
+    if !local_network("pair with the main library") {
+        return Err("The local network is off in this test run.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || siftshot::sync::pair(&addr, &code).map(|p| p.name).map_err(err)).await.map_err(err)?
 }
 
@@ -131,7 +153,7 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
         let Some(peer) = s.sync.peers.first().cloned() else {
             return done(blank(String::new(), "Not paired with a main library yet.".into()));
         };
-        let Some(addr) = siftshot::sync::locate(&peer) else {
+        let Some(addr) = local_network("find the main library").then(|| siftshot::sync::locate(&peer)).flatten() else {
             return done(blank(peer.name.clone(), format!("{} isn't on this network right now.", peer.name)));
         };
         let mut last = std::time::Instant::now();
@@ -189,8 +211,10 @@ pub(crate) async fn sync_free(app: AppHandle, keep: siftshot::config::Keep) -> R
         let s = Settings::load();
         let peer = s.sync.peers.first().cloned().ok_or("Not paired with a main library.")?;
         // The main library must be here to confirm, file by file, that it has each one right now.
-        let addr =
-            siftshot::sync::locate(&peer).ok_or_else(|| format!("{} isn't on this network, so nothing can be freed yet.", peer.name))?;
+        let addr = local_network("find the main library")
+            .then(|| siftshot::sync::locate(&peer))
+            .flatten()
+            .ok_or_else(|| format!("{} isn't on this network, so nothing can be freed yet.", peer.name))?;
         let r = siftshot::sync::free(&addr, &peer, &rep, keep, s.sync.keep_days).map_err(err)?;
         *app.state::<AppState>().last_sync.lock().unwrap_or_else(|p| p.into_inner()) = None;
         Ok(r)
