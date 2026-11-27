@@ -13,6 +13,7 @@ mod library;
 mod media;
 mod open;
 mod paths;
+mod perf;
 mod platform;
 mod prelude;
 mod settings;
@@ -119,6 +120,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             lens_report,
             lens_correction,
             library_lenses,
+            perf::perf_marks,
         ])
         .events(events::all())
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.
@@ -128,6 +130,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
 }
 
 fn main() {
+    perf::init(); // SIFTSHOT_PERF trace (no-op when unset)
     // Velopack's install / update / uninstall hooks run (and exit) here, before anything else.
     update::velopack_hooks(unregister_explorer_menu, cli_on_path);
     if std::env::args().any(|a| a == "--update-now") {
@@ -170,6 +173,9 @@ fn main() {
     #[cfg(not(target_os = "macos"))]
     {
         builder = builder.plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])));
+    }
+    if let Some(p) = perf::plugin() {
+        builder = builder.plugin(p);
     }
     builder
         .plugin(tauri_plugin_deep_link::init())
@@ -289,6 +295,7 @@ fn main() {
             if real {
                 register_explorer_menu();
             }
+            perf::mark("setup_done", &[]);
             Ok(())
         })
         .on_window_event(|w, e| {
@@ -299,7 +306,7 @@ fn main() {
                 window_hidden(w.app_handle()); // macOS: out of the Dock and ⌘Tab until shown again
             }
         })
-        .build(tauri::generate_context!())
+        .build(perf::context(tauri::generate_context!()))
         .expect("error while building siftshot")
         .run(move |_app, _event| {
             // stream MAC: once launched, the Finder service and Dock menu, then show the window

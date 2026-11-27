@@ -1,0 +1,128 @@
+# Performance harness and results
+
+Measures the targets T1–T22 of the [best-in-class study](../best-in-class-2026-11-27.md) (§3) the same way on the Mac
+and on Windows. Budgets: [budgets.toml](budgets.toml). Raw runs: [results/](results/). Every speed or memory change
+(streams H, H2, PIPE, MAC, DUST, V…) reports a before/after from here.
+
+## Running it
+
+```sh
+cargo xtask perf                      # 2k fixture: benches + the app, 3 runs per app scenario
+cargo xtask perf --size 10k           # 10k card and library (adds browsing 3 more days: T17)
+cargo xtask perf --check              # also fail if a budget is missed by more than 15%
+cargo xtask perf --only bench,cull    # parts: bench, cull, search, ingest, video, app
+cargo xtask perf --runs 5 --ai        # more runs; --ai links the installed AI model in (indexing runs during the app runs)
+cargo xtask perf --reuse              # keep the benches' last results (target: the app part again)
+cargo xtask perf --clean              # detach and delete the disk image and scratch ($SIFTSHOT_PERF_DIR, default <temp>/siftshot-perf)
+```
+
+Not part of `cargo xtask check` or CI (minutes long; shared runners are noisy). Run it before a release on both
+machines, and before/after any change that claims a speed or memory win. It waits for `rustc` to go quiet before each
+measurement (other worktrees share the machine), but anything else busy on the machine still shows up as spread.
+
+## What it does
+
+1. **Fixture** (`examples/perfcard.rs`): a Sony-style card of N RAW+JPEG shots (7008×4672 full-size embedded JPEG,
+   24 MB of sensor-like data, about 35 MB per ARW) and a library with a 3,000-shot day plus ~400-shot days. Pictures
+   come from 24 scenes × 3 sharpness variants; bursts of 2–6 frames with mixed sharpness; every file patched in its
+   first 4 KB with its shot time and a seed, so its BLAKE3 is unique, and lengthened by up to 4 MB (a hole) so sizes
+   differ like real files' (the import's duplicate check compares sizes first). On the Mac the files are APFS clones on
+   sparse disk images in the scratch folder (`$SIFTSHOT_PERF_DIR`, default `<temp>/siftshot-perf`): the library's at
+   `mnt`, the card's at `mnt-card`, so 2 × 50k shots cost a few GB.
+   Windows: a Dev Drive (ReFS block cloning) folder, or `--raw-mb 1`.
+2. **Library benches** (`examples/*.rs`, `--json` output; shared helpers in `examples/perfkit/`):
+   - `bench`: per-item p50/p95 (one thread) and throughput on all cores, peak RSS; AI embedding when installed (T13).
+   - `cullbench`: classical cull per shot and per 1,000, `analyse`, faces where installed (T10–T12).
+   - `searchbench`: tag search over 50k synthetic vectors as `search_tag` does it, p50/p95 and the memory it adds (T14).
+   - `ingest`: uncached raw read of 8 GB of the card (`F_NOCACHE` / `FILE_FLAG_NO_BUFFERING`), then `plan::execute`
+     with verify off, on, and with a second destination (T5). Destination on the host disk.
+   - `vframe` on a 4K 10-bit 4:2:2 HEVC clip made with ffmpeg (T20).
+3. **The app drives itself** (no WebDriver, so WKWebView and WebView2 run the same scenario):
+   - `SIFTSHOT_PERF=<trace.jsonl>`: Rust (`app/src/perf.rs`) and the frontend (`lib/perf.ts`, `performance.now()` on
+     the epoch clock) append named marks. Each view marks when it has rendered (`view:import`, `view:day`, …); every
+     thumbnail load is marked by a captured `load` listener. Unset, nothing runs: no plugin, no IPC, no listener, the
+     scenario code (`lib/perfscript.ts`) is never loaded.
+   - `SIFTSHOT_PERF_SCRIPT=card`: boot, 10 s idle with the library open (T15, T21), then the driver attaches the card's
+     disk image (a real mount, which DiskArbitration reports; T1 runs from the moment the mount point changes volume) where
+     `SIFTSHOT_CARD_ROOTS` points (elsewhere: renames a folder into place), import preview, first thumbnail (T2), viewport (T3), then pages
+     through the grid as fast as thumbnails arrive (T4).
+   - `SIFTSHOT_PERF_SCRIPT=day`: open the 3,000-shot day (T8), wait for its cull, loupe cold open, next ×100 and prev ×100
+     at up to 10/s, each step timed to the 2560 px frame decoded (T6), zoom to 100% ×5 (T7), held Shift+P across 50
+     frames (main-thread cost per mark, T8), 10 s auto-scroll from `requestAnimationFrame` gaps (T9), then (10k, 50k)
+     three more days and the library home (T17/T18). Memory peak over the day and loupe part is T16.
+   - Each run gets a fresh home folder (empty thumbnail and cull caches, its own WebKit data; ffmpeg linked in) and a
+     freshly re-attached disk image. Under `SIFTSHOT_PERF` only, the window is kept on top, WebKit's background
+     throttling is off (`backgroundThrottling: disabled`: a hidden page or a locked screen would otherwise suspend its
+     timers) and the display kept awake (`caffeinate`). A locked screen draws no frames and WebKit holds back its image
+     loads, so the app scenarios wait for the screen to be unlocked (up to 15 minutes) and are otherwise left out
+     (`app_skipped` in the results); a frame wait that times out (250 ms) counts as a `stall`, and T9 needs none. Each run records whether the screen was
+     locked and the load average.
+   - The app is launched with `SIFTSHOT_TEST_INSTANCE=1` and scratch settings (standalone: no sync, Bonjour or tether,
+     so no Local Network prompt), and the exact process is quit however the run ends.
+   - Memory: every 250 ms, the app plus every process it is responsible for (macOS: WebKit WebContent, Networking and
+     GPU helpers via `responsibility_get_pid_responsible_for_pid`; physical footprint, as Activity Monitor) or, on
+     Windows, Siftshot.exe and its descendants (WebView2), private bytes.
+4. **Results**: `results/<date>-<host>-<size>.json` (commit, machine, every metric as median/min/max over the runs,
+   each bench's raw output, per-run metrics), a row below, and a table on stderr.
+
+### Limits worth knowing
+
+- Cold means the image's volume cache is empty. The host still caches the sparse image's blocks, and clones share
+  blocks, so the "reader" MB/s in T5 is the disk-image driver's speed, not a card reader's: T5's *ratio* is the
+  meaningful part. For a real reader number, run `ingest` against a real card (read-only: `--mode raw`).
+- The AI model is not linked in by default: indexing a new library would run through every scenario (CPU, GPU and the
+  model's memory). `--ai` measures that case.
+- Other builds on the machine skew every number. The driver waits up to 5 minutes for `rustc` to go quiet before each
+  measurement and records the load average; numbers taken under load are kept (with their spread), not hidden.
+- `thumbs::warm_library` starts 15 s after launch and fills 400 px thumbnails newest day first (the 3,000-shot day is
+  the oldest), as in normal use.
+- T22 (accessibility) belongs to stream F's axe checks; the budget is listed so the summary shows it.
+- Windows: the app's caches (`%LOCALAPPDATA%\siftshot`) can't be moved per run, so thumbnails may be warm after the
+  first run; run it natively on Windows (from WSL the app's trace isn't reachable). `e2e/tests/perf.rs` (real-input
+  cross-check) is still to come, after stream T's e2e restructuring.
+
+## Mac baseline (M3 Pro, 12 cores, 36 GB, macOS 27.2): main at 0a17145 + this harness
+
+Measured 2026-11-27 while seven other worktrees were compiling (load average 60–180 throughout; the driver's 5-minute
+wait for a quiet `rustc` rarely got one), so every number here is pessimistic and noisy; re-run on a quiet machine before
+quoting them. Raw: [results/2026-11-27-isaacs-macbook-pro-2k.json](results/2026-11-27-isaacs-macbook-pro-2k.json).
+
+**Library benches (2k fixture; the 3,000-shot day, 7008×4672 embedded JPEGs):**
+
+| # | Metric | Value | Budget | |
+|---|---|---|---|---|
+| T5 | import / raw read, verify off · on | 0.12 · 0.12 (289 · 286 MB/s vs 2,374 MB/s uncached image read) | ≥ 0.90 · ≥ 0.85 | missed |
+| T5b | second destination costs | 47% (152 MB/s) | ≤ 10% | missed |
+| T10 | classical cull, all cores | 24.8 ms/shot (one photo p50 90 ms, p95 190 ms) | < 10 ms | missed |
+| T11 | cull per 1,000 (no faces on the Mac) | 24.8 s | < 30 s | met (classical only) |
+| T12 | faces per shot | no face engine on the Mac | < 10 ms | not measured |
+| T13 | AI index, MLX pipelined | 19.2 /s (inference alone 17–19 /s) | ≥ 40 /s | missed |
+| T14 | tag search over 50k vectors, p95 | 5.1 s (p50 4.5 s), +170 MB per query | < 200 ms, no spike | missed |
+| T20 | 4K 10-bit 4:2:2 HEVC first frame (AVFoundation) | 194 ms (168–215) | < 150 ms | missed |
+| – | thumbnail 400 px from the 33 MP embedded JPEG | p95 318 ms one thread; 55 /s all cores | (T4 needs ≥ 200 /s) | |
+
+**App scenarios: not in the baseline yet.** The owner's screen was locked for the measured runs; WebKit then draws no
+frames and holds back image loads, so the driver skipped them (`app_skipped`). Run `cargo xtask perf --reuse` with the
+screen unlocked to add them. One earlier trial run (unlocked, 1 run, load ~100, before two driver fixes) is indicative
+only:
+
+- import preview of the 2,000-shot card 2.6 s after it was listed; first thumbnail 3.7 s (T2 ≤ 0.3 s), viewport 4.6 s
+  (T3 ≤ 1 s); paging the grid ran at 1.6 thumbnails/s and didn't finish in 4 minutes (T4);
+- 3,000-shot day: tiles in 4.7 s (T8 ≤ 1 s), viewport not filled after 60 s, its cull took 94 s; scrolling drew a frame
+  every 185 ms (T9);
+- the app process alone peaked at 738 MB on the day (T16 ≤ 500 MB, before adding WebKit's processes, which that run
+  didn't count).
+
+Not measured on this Mac today: T1 (no unlocked run since the card got a real mount), T6–T7 (the loupe trial was
+invalid: its keys went to the components sheet), T12, T15–T19, T21, T22 (stream F). 10k: not run (16 GB left on the
+disk after other streams' builds; the 10k library benches use the same 3,000-shot day as 2k, so only the app part
+differs).
+
+## Runs
+
+`met` / `missed` / `not measured` count budgets; `missed` lists value and unit (over budget, whether or not beyond the
+15% `--check` slack).
+
+| Date | Host | Commit | Size | Met | Missed | Not measured | Missed (value) | Raw |
+|---|---|---|---|---|---|---|---|---|
+| 2026-11-27 | isaacs-macbook-pro | 0dddabd | 2k | 1 | 8 | 20 | T5 0.12 ×; T5v 0.12 ×; T5b 0.47 share; T10 24.8 ms; T13 19.2 /s; T14 5105 ms; T14m 170 MB; T20 194 ms | [json](results/2026-11-27-isaacs-macbook-pro-2k.json) |

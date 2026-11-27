@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mark as perfMark } from "../lib/perf";
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { bind, run } from "../lib/keys";
@@ -181,6 +182,7 @@
     },
   }));
   const dn = $derived(dayName(day.name));
+  $effect(() => { if (shots) perfMark("view:day", { shots: shots.length }); }); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar">

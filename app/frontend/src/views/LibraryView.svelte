@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mark as perfMark } from "../lib/perf";
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
@@ -15,6 +16,7 @@
     const date = dayName(d.name, false).date;
     return { t: m[2] || date, s: `${m[2] ? `${date} · ` : `${m[1]} · `}${plural(d.shots, noun)}` };
   }
+  $effect(() => perfMark("view:library", { days: days.length })); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar">

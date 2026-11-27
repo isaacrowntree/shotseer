@@ -11,9 +11,13 @@
 //! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
 //! notices          write THIRD_PARTY_NOTICES.md and site/licenses.html (licences of everything shipped)
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
+//! mac-install      build Siftshot from source on this Mac and install it (what ./build-mac.sh runs)
 //! clean [--dry-run] remove stale build outputs from target/ (also done after every build task)
+//! perf [--check] [--size 2k|10k|50k]  performance harness: benches + the self-driving app vs docs/research/perf/budgets.toml
 //! ```
 //! Read CLAUDE.md for the machines and tools these expect.
+
+mod perf;
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -41,11 +45,18 @@ fn main() {
         Some("notices") => oss::notices(args.iter().any(|a| a == "--check")),
         Some("mac") => mac(&args[1..]),
         Some("mac-install") => macinstall::run_task(&args[1..]), // stream MACBUILD
+        Some("perf") => perf::perf(&args[1..]),
         Some("clean") => sweep(args.iter().any(|a| a == "--dry-run" || a == "-n"), true),
         _ => {
             println!(
                 "{}",
-                include_str!("main.rs").lines().skip(3).take(10).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
+                include_str!("main.rs")
+                    .lines()
+                    .skip(3)
+                    .take_while(|l| !l.starts_with("//! ```"))
+                    .map(|l| l.trim_start_matches("//! "))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             );
             Ok(())
         }

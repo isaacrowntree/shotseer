@@ -93,6 +93,8 @@ export const commands = {
 	lensCorrection: (path: string, width: number, height: number, options?: InvokeOptions) => __TAURI_INVOKE<LensCorrection | null>("lens_correction", { path, width, height }, options),
 	/**  Every lens a library (or folder) was shot with, most used first. */
 	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
+	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
+	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 };
 
 /** Events */
@@ -873,6 +875,23 @@ export type Peer_Serialize = {
 	token: string,
 	/**  Last address it was reached at ("192.168.1.20:47821"); refreshed by Bonjour. */
 	addr: string | null,
+};
+
+/**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
+export type PerfMark = PerfMark_Serialize | PerfMark_Deserialize;
+
+/**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
+export type PerfMark_Deserialize = {
+	name: string,
+	t: number,
+	data?: { [key in string]: number } | null,
+};
+
+/**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
+export type PerfMark_Serialize = {
+	name: string,
+	t: number,
+	data: { [key in string]: number } | null,
 };
 
 /**  The player's view of a clip: how to play it and where from. */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mark as perfMark } from "../lib/perf";
   // A whole month: day sections that load as they scroll into view.
   import { app } from "../lib/state.svelte";
   import { dayName, plural } from "../lib/format";
@@ -24,6 +25,7 @@
     io.observe(node);
     return { destroy: () => io.disconnect() };
   }
+  $effect(() => perfMark("view:month", { days: month.days.length })); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar">

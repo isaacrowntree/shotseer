@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mark as perfMark } from "../lib/perf";
   // Main library ⇄ travel machine. One computer holds the library; travel computers import while
   // away and hand everything over on the home network. Freeing the travel copies is the user's call.
   import { app } from "../lib/state.svelte";
@@ -31,6 +32,7 @@
     queueMicrotask(() => (document.querySelector(`[data-role="${next.id}"]`) as HTMLElement | null)?.focus());
   }
   const pct = $derived(sy.progress && sy.progress.bytes_total ? (100 * sy.progress.bytes_done) / sy.progress.bytes_total : sy.progress && sy.progress.files_total ? (100 * sy.progress.files_done) / sy.progress.files_total : 0);
+  $effect(() => perfMark("view:sync")); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar"><h1>Main library &amp; travel</h1>
