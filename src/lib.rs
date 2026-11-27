@@ -12,6 +12,8 @@
 //! Nothing in this crate ever writes to or deletes from the source card.
 
 pub mod api;
+#[cfg(target_os = "macos")]
+pub mod apple;
 pub mod browse;
 pub mod card;
 pub mod components;

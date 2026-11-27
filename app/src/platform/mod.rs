@@ -63,3 +63,49 @@ pub(crate) fn eject(root: &Path) -> bool {
         eject_volume(root)
     }
 }
+
+// ---------- stream MAC: what macOS does natively, the other systems' equivalents ----------
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn window_shown(_app: &AppHandle) {}
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn window_hidden(_app: &AppHandle) {}
+/// Windows/Linux start hidden only with `--hidden` (the Run key passes it).
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn hidden_start() -> bool {
+    false
+}
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn may_read_cards() -> bool {
+    true
+}
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn check_card_access(_app: &AppHandle) {}
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn wait_for_cards(_seen: &mut u64, limit: Duration) {
+    std::thread::sleep(limit);
+}
+/// Only macOS asks for permission to read cards.
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn open_privacy_settings() -> Res<()> {
+    Ok(())
+}
+/// "Start with Windows": the autostart plugin's Run key.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn login_item_enabled(app: &AppHandle) -> bool {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn login_item_status_note(_app: &AppHandle) -> Option<String> {
+    None
+}
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let al = app.autolaunch();
+    if on { al.enable() } else { al.disable() }.map_err(err)?;
+    al.is_enabled().map_err(err)
+}

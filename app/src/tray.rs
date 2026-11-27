@@ -6,6 +6,7 @@ use crate::prelude::*;
 
 pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        crate::platform::window_shown(app); // stream MAC: macOS back in the Dock and ⌘Tab first
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -83,7 +84,10 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
         let mut stamp = ledger_stamp();
         let mut tick = 0u32;
         // Cards already in when Siftshot starts hidden (at login) are offered, but don't pop the window up.
-        let mut quiet = start_hidden;
+        // stream MAC: macOS decides "hidden at login" as it finishes launching; DiskArbitration
+        // wakes this loop when a card mounts (the 2 s wait stays as the poll).
+        let mut quiet = start_hidden || crate::platform::hidden_start();
+        let mut disk_events = 0u64;
         loop {
             tick += 1;
             if tick.is_multiple_of(15) {
@@ -97,6 +101,13 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
                 std::thread::sleep(Duration::from_millis(500));
                 continue;
             }
+            // stream MAC: no peeking into volumes (macOS's Removable Volumes prompt) until the window
+            // has been seen or this library has imported before; then report a refusal.
+            if !crate::platform::may_read_cards() {
+                crate::platform::wait_for_cards(&mut disk_events, Duration::from_secs(2));
+                continue;
+            }
+            crate::platform::check_card_access(&app);
             let now = card::find_cards();
             let state = app.state::<AppState>();
             let (added, changed) = {
@@ -122,7 +133,7 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
                 let _ = CardInsertedEvent(card_info(&c)).emit(&app);
             }
             quiet = false;
-            std::thread::sleep(Duration::from_secs(2));
+            crate::platform::wait_for_cards(&mut disk_events, Duration::from_secs(2));
         }
     });
 }

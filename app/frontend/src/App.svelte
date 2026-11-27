@@ -9,6 +9,7 @@
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
   import ComponentsSheet from "./components/ComponentsSheet.svelte";
   import Toast from "./components/Toast.svelte";
+  import PrivacyNote from "./components/PrivacyNote.svelte"; // stream MAC
   import LibraryView from "./views/LibraryView.svelte";
   import TetherBar from "./components/TetherBar.svelte";
   import DayView from "./views/DayView.svelte";
@@ -148,6 +149,7 @@
 {#if app.comp.open}<ComponentsSheet />{/if}
 {#if app.helpOpen}<ShortcutsSheet />{/if}
 <Toast />
+<PrivacyNote />
 
 <style>
   .shell { display: grid; grid-template-columns: 240px minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }

@@ -145,15 +145,7 @@ pub fn probe(path: &Path) -> anyhow::Result<VideoInfo> {
     };
     let codec = v["codec_name"].as_str().unwrap_or("").to_string();
     let pix_fmt = v["pix_fmt"].as_str().unwrap_or("").to_string();
-    let chroma_420 = pix_fmt.starts_with("yuv420") || pix_fmt.starts_with("yuvj420") || pix_fmt == "nv12" || pix_fmt == "p010le";
-    let ten_bit = pix_fmt.contains("10");
-    let mime = match codec.as_str() {
-        "h264" if chroma_420 && !ten_bit => Some("avc1.640033"),
-        "hevc" if chroma_420 => Some(if ten_bit { "hvc1.2.4.L153.B0" } else { "hvc1.1.6.L153.B0" }),
-        "vp9" if chroma_420 => Some("vp09.00.50.08"),
-        "av1" if chroma_420 => Some("av01.0.08M.08"),
-        _ => None,
-    };
+    let mime = codec_mime(&codec, &pix_fmt, native_hevc_422());
     let has_audio = streams.iter().any(|s| s["codec_type"] == "audio");
     let audio = if has_audio { ", mp4a.40.2" } else { "" };
     let rotated = is_rotated_quarter(v);
@@ -171,6 +163,34 @@ pub fn probe(path: &Path) -> anyhow::Result<VideoInfo> {
         pix_fmt,
         has_audio,
     })
+}
+
+/// The `codecs=` value a webview may play natively, or None (play the live preview). `hevc_422`:
+/// this webview decodes HEVC Range Extensions 4:2:2 (Sony's 10-bit 4:2:2), which WKWebView on
+/// Apple silicon does in hardware (docs/research/apple-silicon.md); Chromium/WebView2 don't.
+fn codec_mime(codec: &str, pix_fmt: &str, hevc_422: bool) -> Option<&'static str> {
+    let chroma_420 = pix_fmt.starts_with("yuv420") || pix_fmt.starts_with("yuvj420") || pix_fmt == "nv12" || pix_fmt == "p010le";
+    let chroma_422 = pix_fmt.starts_with("yuv422") || pix_fmt.starts_with("yuvj422");
+    let ten_bit = pix_fmt.contains("10");
+    match codec {
+        "h264" if chroma_420 && !ten_bit => Some("avc1.640033"),
+        "hevc" if chroma_420 => Some(if ten_bit { "hvc1.2.4.L153.B0" } else { "hvc1.1.6.L153.B0" }),
+        // stream MAC: Rext profile (4), 4:2:2 10-bit constraint flags; the UI still asks canPlayType
+        // and falls back to the preview stream if the webview refuses or fails to decode it.
+        "hevc" if chroma_422 && hevc_422 => Some("hvc1.4.10.L153.B0"),
+        "vp9" if chroma_420 => Some("vp09.00.50.08"),
+        "av1" if chroma_420 => Some("av01.0.08M.08"),
+        _ => None,
+    }
+}
+
+/// Does this platform's webview play 4:2:2 HEVC? macOS (WKWebView, hardware decode) unless the
+/// Apple routes are switched off (`SIFTSHOT_APPLE=0`); never Windows (WebView2 says "no").
+fn native_hevc_422() -> bool {
+    #[cfg(target_os = "macos")]
+    return crate::apple::enabled();
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 /// Does ffprobe's video stream say it's displayed turned by ±90° (display matrix side data, or
@@ -363,6 +383,19 @@ mod tests {
             mime: None,
             needs_preview: true,
         }
+    }
+
+    #[test]
+    fn sony_422_plays_natively_only_where_the_webview_decodes_it() {
+        // macOS: WKWebView plays Sony's 10-bit 4:2:2 HEVC itself (no 720p ffmpeg preview).
+        assert_eq!(codec_mime("hevc", "yuv422p10le", true), Some("hvc1.4.10.L153.B0"));
+        // Windows (WebView2) and macOS with SIFTSHOT_APPLE=0: the preview stream, as before.
+        assert_eq!(codec_mime("hevc", "yuv422p10le", false), None);
+        assert_eq!(codec_mime("hevc", "yuv420p10le", false), Some("hvc1.2.4.L153.B0"));
+        assert_eq!(codec_mime("h264", "yuv422p10le", true), None, "10-bit 4:2:2 H.264 stays on the preview");
+        assert_eq!(codec_mime("prores", "yuv422p10le", true), None);
+        #[cfg(windows)]
+        assert!(!native_hevc_422());
     }
 
     #[test]

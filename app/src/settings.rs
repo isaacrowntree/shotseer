@@ -29,7 +29,9 @@ pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
             defaults: defaults(),
             cards: cards.iter().map(|c| card_info(c)).collect(),
             importing: state.progress.lock().unwrap_or_else(|p| p.into_inner()).is_some(),
-            autostart: app.autolaunch().is_enabled().unwrap_or(false),
+            // stream MAC: Login Items (SMAppService) on macOS, the Run key elsewhere.
+            autostart: crate::platform::login_item_enabled(&app),
+            autostart_note: crate::platform::login_item_status_note(&app),
             settings_path: Settings::path().display().to_string(),
             version: env!("CARGO_PKG_VERSION").into(),
             needs_components: siftshot::video::ffmpeg().is_none() || !siftshot::ml::available(),
@@ -54,9 +56,7 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<()> {
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn set_autostart(app: AppHandle, on: bool) -> Res<bool> {
-    let al = app.autolaunch();
-    if on { al.enable() } else { al.disable() }.map_err(err)?;
-    al.is_enabled().map_err(err)
+    crate::platform::set_login_item(&app, on) // stream MAC
 }
 
 #[tauri::command]

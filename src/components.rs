@@ -1303,6 +1303,9 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<Outcome> {
     }
     match swap(id) {
         Ok(()) => {
+            // stream MAC: re-downloadable, so kept out of Time Machine (sticky per-folder flag).
+            #[cfg(target_os = "macos")]
+            crate::apple::backup::exclude_downloads();
             progress(id, total, total, "Installed");
             Ok(Outcome::Installed)
         }
