@@ -281,7 +281,7 @@ fn main() {
                 let _ = w.hide();
             }
         })
-        .build(tauri::generate_context!())
+        .build(perf::context(tauri::generate_context!()))
         .expect("error while building siftshot")
         .run(|_app, _event| {
             // macOS: clicking the Dock icon with the window closed brings it back.

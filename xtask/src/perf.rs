@@ -96,7 +96,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
     vol.attach()?;
     let mnt = vol.mount.clone();
     let settings = scratch.join("settings.json");
-    let stamp = format!("card {card_shots} library {lib_shots} raw 24 MB v1\n");
+    let stamp = format!("card {card_shots} library {lib_shots} raw 24 MB v2\n");
     if std::fs::read_to_string(mnt.join(".fixture")).ok().as_deref() != Some(stamp.as_str()) || !settings.is_file() {
         put_card_back(&mnt)?;
         let _ = std::fs::remove_file(mnt.join(".fixture"));
@@ -277,7 +277,7 @@ fn machine() -> Value {
     json!({ "cpu": cpu, "cores": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0), "mem_gb": mem, "os": os })
 }
 
-/// Wait (up to 10 minutes) until no compiler is running: other worktrees share this machine.
+/// Wait (up to 5 minutes) until no compiler is running: other worktrees share this machine.
 fn wait_quiet() {
     if cfg!(windows) {
         return;
@@ -285,7 +285,7 @@ fn wait_quiet() {
     let t = Instant::now();
     let busy = || Command::new("pgrep").args(["-x", "rustc"]).output().is_ok_and(|o| !o.stdout.is_empty());
     let mut said = false;
-    while busy() && t.elapsed() < Duration::from_secs(600) {
+    while busy() && t.elapsed() < Duration::from_secs(300) {
         if !said {
             eprintln!("perf: waiting for rustc to finish (other builds make timings noisy)…");
             said = true;
@@ -506,6 +506,7 @@ fn app_run(scratch: &Path, mnt: &Path, settings: &Path, script: &str, browse_day
         }
         c.env("HOME", &home);
     }
+    let locked = screen_locked();
     let launched = now_ms();
     let mut child = c.spawn().with_context(|| format!("starting {}", exe.display()))?;
     let pid = child.id() as i32;
@@ -577,10 +578,17 @@ fn app_run(scratch: &Path, mnt: &Path, settings: &Path, script: &str, browse_day
         marks.iter().map(|m| m.name.as_str()).filter(|n| n.starts_with("timeout:") || n.starts_with("script_error")).collect();
     let _ = std::fs::remove_dir_all(&home);
     Ok(json!({
-        "script": script, "run": i, "completed": done, "errors": errors, "metrics": metrics,
+        "script": script, "run": i, "completed": done, "screen_locked": locked, "errors": errors, "metrics": metrics,
         "memory": { "samples": samples.len(), "peak_mb": samples.iter().map(|s| s.1).fold(0.0, f64::max) },
         "trace": trace.strip_prefix(root()).unwrap_or(&trace).display().to_string(),
     }))
+}
+
+/// Is the Mac's screen locked (no frames drawn; timing still works with background throttling off)?
+fn screen_locked() -> bool {
+    cfg!(target_os = "macos")
+        && output(Command::new("ioreg").args(["-n", "Root", "-d1"]))
+            .is_ok_and(|o| o.lines().any(|l| l.contains("\"IOConsoleLocked\" = Yes")))
 }
 
 fn stop(child: &mut Child) {
@@ -722,7 +730,10 @@ fn run_metrics(script: &str, launched: f64, marks: &[Mark], samples: &[Sample], 
         put("T6_loupe_prev_p95_ms", first("loupe_prev_summary").and_then(|f| f.num("p95")));
         let zooms: Vec<f64> = all("zoom").into_iter().filter(|z| z.num("ok") == Some(1.0)).filter_map(|z| z.num("ms")).collect();
         put("T7_zoom_p95_ms", pct(&zooms, 0.95));
-        put("T9_scroll_janky_pct", first("scroll").and_then(|s| s.num("over_16_7")).map(|v| v * 100.0));
+        // Frames only count when the screen drew them (a locked screen draws none: the driver times out instead).
+        let drawn = first("scroll").is_some_and(|s| s.num("stalls") == Some(0.0));
+        put("scroll_stalls", first("scroll").and_then(|s| s.num("stalls")));
+        put("T9_scroll_janky_pct", first("scroll").filter(|_| drawn).and_then(|s| s.num("over_16_7")).map(|v| v * 100.0));
         put("scroll_frame_median_ms", first("scroll").and_then(|s| s.num("median")));
         put("T16_mem_day_peak_mb", mem_between(open, first("scroll")).into_iter().reduce(f64::max));
         if first("browse_done").is_some() {

@@ -6,7 +6,8 @@
 //! ```
 //! - Every shot is a RAW (TIFF with EXIF and an embedded full-size JPEG, like a Sony ARW) + its JPEG twin,
 //!   cloned from a few template pictures (K scenes × sharp / soft / very soft) and patched in their first
-//!   4 KB block: the shot time and a seed, so every file's content (BLAKE3) is unique.
+//!   4 KB block: the shot time and a seed, so every file's content (BLAKE3) is unique, and lengthened by up to
+//!   4 MB (a hole) so sizes differ as real files' do.
 //! - Bursts of 2–6 frames of one scene with mixed sharpness, singles in between, ~10 hours a day.
 //! - On macOS the files are APFS clones (`clonefile`): 50k shots of 35 MB cost a few hundred MB of disk.
 //!   Elsewhere `std::fs::copy` (block-cloned on a Windows Dev Drive / ReFS; plain copies otherwise: use
@@ -29,6 +30,7 @@ const HEAD: usize = 4096;
 /// One template file: its path and the patch points in its first block.
 struct Template {
     path: PathBuf,
+    len: u64,
     head: Vec<u8>,
     dates: Vec<usize>,
     seeds: Vec<usize>,
@@ -42,7 +44,7 @@ impl Template {
             |pat: &[u8]| -> Vec<usize> { (0..head.len().saturating_sub(pat.len())).filter(|&i| &head[i..i + pat.len()] == pat).collect() };
         let (dates, seeds) = (find(DATE0.as_bytes()), find(SEED0));
         assert!(!dates.is_empty() && !seeds.is_empty(), "{}: patch points not in the first block", path.display());
-        Template { path, head, dates, seeds }
+        Template { path, len: b.len() as u64, head, dates, seeds }
     }
 
     /// Clone to `to`, then write the patched first block (shot time, seed).
@@ -60,6 +62,10 @@ impl Template {
         let mut f = std::fs::OpenOptions::new().write(true).open(to).expect("open clone");
         f.seek(std::io::SeekFrom::Start(0)).unwrap();
         f.write_all(&h).expect("patch clone");
+        // Sizes differ like real files (the import's duplicate check compares sizes first): up to 4 MB more,
+        // a hole at the end (zeros after the JPEG's end marker / the raw data), so it costs no disk.
+        let extra = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(self.len) >> 40 & 0x3F_FFFF;
+        f.set_len(self.len + extra).expect("extend clone");
     }
 }
 

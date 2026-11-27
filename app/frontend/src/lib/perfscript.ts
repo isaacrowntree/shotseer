@@ -10,7 +10,12 @@ import { flush, mark, now } from "./perf";
 type Args = { idle_s?: number; steps?: number; zooms?: number; marks?: number; scroll_s?: number; browse_days?: number; page_s?: number };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const raf = () => new Promise<number>((r) => requestAnimationFrame(r));
+/** The next frame; with no frames for 250 ms (a locked screen draws none) it resolves anyway, counted in `stalls`. */
+let stalls = 0;
+const raf = () => new Promise<number>((r) => {
+  const t = setTimeout(() => { stalls++; r(performance.now()); }, 250);
+  requestAnimationFrame((f) => { clearTimeout(t); r(f); });
+});
 
 /** Poll `cond` (every 2 ms) until it's truthy; null after `ms`. */
 async function waitFor<T>(what: string, cond: () => T, ms = 30000): Promise<T | null> {
@@ -173,13 +178,14 @@ async function day(a: Args) {
     gaps.push(f - last);
     last = f;
   }
-  mark("flag_marks", { n: cost.length, p50: pct(cost, 0.5), p95: pct(cost, 0.95), max: Math.max(...cost), gap_p95: pct(gaps, 0.95) });
+  mark("flag_marks", { stalls, n: cost.length, p50: pct(cost, 0.5), p95: pct(cost, 0.95), max: Math.max(...cost), gap_p95: pct(gaps, 0.95) });
 
   // Scroll: a steady auto-scroll, frame gaps from requestAnimationFrame.
   const m = main();
   m.scrollTop = 0;
   await raf();
   const fr: number[] = [];
+  const stalls0 = stalls;
   const end = performance.now() + (a.scroll_s ?? 10) * 1000;
   let prev = await raf();
   while (prev < end) {
@@ -189,7 +195,7 @@ async function day(a: Args) {
     prev = f;
   }
   const median = pct(fr, 0.5);
-  mark("scroll", { frames: fr.length, median, p95: pct(fr, 0.95), max: Math.max(...fr), over_16_7: fr.filter((x) => x > 17.5).length / Math.max(1, fr.length) });
+  mark("scroll", { frames: fr.length, median, p95: pct(fr, 0.95), max: Math.max(...fr), over_16_7: fr.filter((x) => x > 17.5).length / Math.max(1, fr.length), stalls: stalls - stalls0 });
 
   // Browse: more days and the library home (memory with several days seen).
   for (const d of days.slice(1, 1 + (a.browse_days ?? 0))) {

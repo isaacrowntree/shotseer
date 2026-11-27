@@ -66,6 +66,17 @@ pub(crate) fn plugin<R: tauri::Runtime>() -> Option<tauri::plugin::TauriPlugin<R
     )
 }
 
+/// When tracing, the webview keeps running while the window is hidden, covered or the screen is locked
+/// (WebKit otherwise suspends its timers, and an unattended run stalls). Unchanged otherwise.
+pub(crate) fn context<R: tauri::Runtime>(mut ctx: tauri::Context<R>) -> tauri::Context<R> {
+    if sink().is_some() {
+        for w in &mut ctx.config_mut().app.windows {
+            w.background_throttling = Some(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+        }
+    }
+    ctx
+}
+
 /// A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`).
 #[derive(serde::Deserialize, specta::Type)]
 pub(crate) struct PerfMark {
