@@ -103,10 +103,11 @@ fn debug() -> bool {
 
 /// Check a spot against the photo before it is used: over its own area, the depth that best
 /// explains the photo for this shape (least squares on log luminance against a plane fitted to
-/// the ring 2.5–4.5 radii out), allowing 1.5 px of shift and four edge hardnesses. It is kept,
-/// with that depth (at most 1.25× the expected), only when the dip is clearly there
-/// (signal-to-noise ≥ 3) and dividing it out takes away at least 15 % of what deviates from
-/// the background there. So a "speck" that isn't in this photo
+/// the ring 2.5–4.5 radii out), allowing 1.5 px of shift and four edge hardnesses. A
+/// prediction is kept only when the photo looks more like it than like nothing (fitted depth
+/// at least half the predicted one), at the fitted depth (at most 1.25× the predicted); in
+/// texture too noisy to tell, that is a fair coin either way, and texture hides what it gets
+/// wrong. Dividing it out must lower the deviation from the background. So a "speck" that isn't in this photo
 /// (a false positive from texture, a misplaced prediction) is never divided out into a bright
 /// blot, and an over-estimate can't become a bright dot. A measured spot keeps its own depth.
 /// `measured`: the spot was fitted in this photo (its depth stands; only the check applies).
@@ -154,11 +155,10 @@ fn verify(img: &image::RgbImage, s: &Spot, measured: bool) -> Option<Spot> {
     }
     let co = super::remove::solve3_pub(m, b)?;
     let bg = |u: f32, v: f32| (co[0] + co[1] * u as f64 + co[2] * v as f64) as f32;
-    let noise = (ring.iter().map(|&(u, v, l)| (l - bg(u, v)).powi(2)).sum::<f32>() / ring.len() as f32).sqrt().max(2e-3);
     let a_want = -(1.0 - s.depth).ln();
     // The best explanation within 1.5 px of where it's expected (lens corrections move pixels a
     // little) and at any of four hardnesses (wide apertures soften the edge).
-    let mut best: Option<(f32, f32, f32, f32, f32, f32)> = None; // after, a, snr, ox, oy, hard
+    let mut best: Option<(f32, f32, f32, f32, f32, f32)> = None; // after, a, fitted a, ox, oy, hard
     let mut ee = 0f32;
     for &(_, u, v, l) in &core {
         ee += (l - bg(u, v)).powi(2);
@@ -176,18 +176,17 @@ fn verify(img: &image::RgbImage, s: &Spot, measured: bool) -> Option<Spot> {
                 if pp <= 0.0 {
                     continue;
                 }
-                let a = (-pe / pp).min(1.25 * a_want);
+                let fitted = -pe / pp;
+                let a = fitted.min(1.25 * a_want);
                 let after = ee + 2.0 * a * pe + a * a * pp;
-                // Neighbouring pixels' noise is correlated: count 4 px as one sample.
-                let snr = a * (pp / 4.0).sqrt() / noise;
                 if best.is_none_or(|b| after < b.0) {
-                    best = Some((after, a, snr, ox * r, oy * r, hard));
+                    best = Some((after, a, fitted, ox * r, oy * r, hard));
                 }
             }
         }
     }
-    let (after, a, snr, dx, dy, hard) = best?;
-    if a <= 0.0 || snr < 3.0 || after > 0.85 * ee {
+    let (after, a, fitted, dx, dy, hard) = best?;
+    if a <= 0.0 || after >= ee || (!measured && fitted < 0.5 * a_want) {
         return None;
     }
     if measured {
