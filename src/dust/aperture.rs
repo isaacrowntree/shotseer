@@ -86,10 +86,10 @@ impl Aperture {
     }
 
     /// Can it be predicted at `n`? Towards wider apertures the blur dominates and the shape is
-    /// known; past a third of a stop beyond the narrowest seen it isn't.
+    /// known; more than a stop beyond the narrowest seen it isn't (f/32 from f/18: no).
     pub fn sure_at(&self, n: f32) -> bool {
         let n = if n.is_finite() && n > 0.5 { n } else { 8.0 };
-        n <= self.n_hi * 1.25
+        n <= self.n_hi * 1.5
     }
 
     /// Worth taking out at `n`?

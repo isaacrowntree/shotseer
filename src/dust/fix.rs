@@ -57,10 +57,34 @@ pub fn spots_for(shot: &Shot, specks: &[Speck]) -> Vec<Spot> {
                 measured = false;
                 predicted
             }
-            _ => continue,
+            _ => {
+                if debug() {
+                    eprintln!(
+                        "dust {}: speck {:.3},{:.3} not measurable, not predicted (depth {:.1}%, sure {sure})",
+                        shot.name,
+                        k.x,
+                        k.y,
+                        pd * 100.0
+                    );
+                }
+                continue;
+            }
         };
         // Whatever it came from, the photo itself must bear it out.
-        if let Some(s) = verify(&shot.img, &spot, measured) {
+        let v = verify(&shot.img, &spot, measured);
+        if debug() {
+            eprintln!(
+                "dust {}: speck {:.3},{:.3} {} r {:.2}px depth {:.1}% → {}",
+                shot.name,
+                k.x,
+                k.y,
+                if measured { "measured" } else { "predicted" },
+                spot.r * long,
+                spot.depth * 100.0,
+                v.map_or("dropped by the check".into(), |s| format!("kept, depth {:.1}%", s.depth * 100.0))
+            );
+        }
+        if let Some(s) = v {
             out.push(s);
         }
     }
@@ -71,11 +95,18 @@ pub fn spots_for(shot: &Shot, specks: &[Speck]) -> Vec<Spot> {
     out
 }
 
+/// `SIFTSHOT_DUST_DEBUG`: say why each spot is placed or not.
+fn debug() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("SIFTSHOT_DUST_DEBUG").is_some())
+}
+
 /// Check a spot against the photo before it is used: over its own area, the depth that best
 /// explains the photo for this shape (least squares on log luminance against a plane fitted to
-/// the ring 2.5–4.5 radii out). It is kept, with that depth (at most 1.25× the expected), only
-/// when the dip is clearly there (signal-to-noise ≥ 4) and dividing it out takes away at least
-/// a fifth of what deviates from the background there. So a "speck" that isn't in this photo
+/// the ring 2.5–4.5 radii out), allowing 1.5 px of shift and four edge hardnesses. It is kept,
+/// with that depth (at most 1.25× the expected), only when the dip is clearly there
+/// (signal-to-noise ≥ 3) and dividing it out takes away at least 15 % of what deviates from
+/// the background there. So a "speck" that isn't in this photo
 /// (a false positive from texture, a misplaced prediction) is never divided out into a bright
 /// blot, and an over-estimate can't become a bright dot. A measured spot keeps its own depth.
 /// `measured`: the spot was fitted in this photo (its depth stands; only the check applies).
@@ -124,27 +155,46 @@ fn verify(img: &image::RgbImage, s: &Spot, measured: bool) -> Option<Spot> {
     let co = super::remove::solve3_pub(m, b)?;
     let bg = |u: f32, v: f32| (co[0] + co[1] * u as f64 + co[2] * v as f64) as f32;
     let noise = (ring.iter().map(|&(u, v, l)| (l - bg(u, v)).powi(2)).sum::<f32>() / ring.len() as f32).sqrt().max(2e-3);
-    let (mut pe, mut pp, mut ee) = (0f32, 0f32, 0f32);
-    for &(rho, u, v, l) in &core {
-        let e = l - bg(u, v);
-        let p = super::profile(rho, s.hard);
-        pe += p * e;
-        pp += p * p;
-        ee += e * e;
-    }
     let a_want = -(1.0 - s.depth).ln();
-    let a = (-pe / pp).min(1.25 * a_want);
-    // Neighbouring pixels' noise is correlated: count 4 px as one sample (as the detector).
-    let snr = a * (pp / 4.0).sqrt() / noise;
-    let after = ee + 2.0 * a * pe + a * a * pp;
-    if a <= 0.0 || snr < 4.0 || after > 0.8 * ee {
+    // The best explanation within 1.5 px of where it's expected (lens corrections move pixels a
+    // little) and at any of four hardnesses (wide apertures soften the edge).
+    let mut best: Option<(f32, f32, f32, f32, f32, f32)> = None; // after, a, snr, ox, oy, hard
+    let mut ee = 0f32;
+    for &(_, u, v, l) in &core {
+        ee += (l - bg(u, v)).powi(2);
+    }
+    for hard in [s.hard, 1.0, 2.0, 4.0] {
+        for iy in -3..=3 {
+            for ix in -3..=3 {
+                let (ox, oy) = (ix as f32 * 0.5 / r, iy as f32 * 0.5 / r);
+                let (mut pe, mut pp) = (0f32, 0f32);
+                for &(_, u, v, l) in &core {
+                    let p = super::profile((u - ox).hypot(v - oy), hard);
+                    pe += p * (l - bg(u, v));
+                    pp += p * p;
+                }
+                if pp <= 0.0 {
+                    continue;
+                }
+                let a = (-pe / pp).min(1.25 * a_want);
+                let after = ee + 2.0 * a * pe + a * a * pp;
+                // Neighbouring pixels' noise is correlated: count 4 px as one sample.
+                let snr = a * (pp / 4.0).sqrt() / noise;
+                if best.is_none_or(|b| after < b.0) {
+                    best = Some((after, a, snr, ox * r, oy * r, hard));
+                }
+            }
+        }
+    }
+    let (after, a, snr, dx, dy, hard) = best?;
+    if a <= 0.0 || snr < 3.0 || after > 0.85 * ee {
         return None;
     }
     if measured {
         return Some(*s);
     }
     let depth = 1.0 - (-a).exp();
-    (depth >= aperture::MIN_DEPTH).then_some(Spot { depth, ..*s })
+    (depth >= aperture::MIN_DEPTH).then_some(Spot { x: s.x + dx / w, y: s.y + dy / h, hard, depth, ..*s })
 }
 
 /// The specks of the body that took `photo`, from its day's analysis (cached in the library,
