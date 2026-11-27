@@ -50,8 +50,33 @@ fn manager() -> Option<UpdateManager> {
 }
 
 pub fn check_app() -> (AppUpdate, Option<UpdateInfo>) {
-    let (a, info, _) = check_app_reach();
+    let (mut a, info, _) = check_app_reach();
+    describe(&mut a);
     (a, info)
+}
+
+/// What the Siftshot row says (stream ONBOARD, J12-12/13): a failed check is never "Up to date", and
+/// each state that needs the user names what to do.
+pub fn describe(a: &mut AppUpdate) {
+    let (status, note): (&str, Option<String>) = if a.self_built {
+        ("self-built", Some(SELF_BUILT_NOTE.into()))
+    } else if let Some(v) = &a.pending {
+        ("pending", Some(format!("Siftshot {v} is downloaded. Restart Siftshot to finish updating.")))
+    } else if let Some(v) = &a.available {
+        ("available", Some(format!("Siftshot {v} is ready to download.")))
+    } else if a.error.is_some() {
+        ("check-failed", Some("Couldn't check for a new version of Siftshot: you may be offline. This version keeps working; Try again later.".into()))
+    } else if a.installed {
+        ("up-to-date", None)
+    } else if cfg!(target_os = "macos") && !cfg!(debug_assertions) {
+        ("not-installed", Some("Move Siftshot to Applications to get updates and open at login.".into()))
+    } else if cfg!(debug_assertions) {
+        ("dev", Some("A development build: it doesn't update itself.".into()))
+    } else {
+        ("not-installed", Some("This copy wasn't installed by the Siftshot installer, so it can't update itself. Install it from the Siftshot website to get updates.".into()))
+    };
+    a.status = status.into();
+    a.note = note;
 }
 
 /// Whether a check got an answer from the feed.
@@ -93,7 +118,9 @@ fn check_app_reach() -> (AppUpdate, Option<UpdateInfo>, Reach) {
 
 /// A self-built copy: its own version, nothing offered, no feed contacted.
 fn self_built_status() -> AppUpdate {
-    AppUpdate { current: env!("CARGO_PKG_VERSION").to_string(), installed: installed(), self_built: true, ..Default::default() }
+    let mut a = AppUpdate { current: env!("CARGO_PKG_VERSION").to_string(), installed: installed(), self_built: true, ..Default::default() };
+    describe(&mut a);
+    a
 }
 
 /// The HTTP status a feed request was refused with, if that's what went wrong.
@@ -110,7 +137,8 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
         return Err(SELF_BUILT_NOTE.into());
     }
     let um = manager().ok_or("This copy of Siftshot wasn't installed by its installer, so it can't update itself.")?;
-    let info = match um.check_for_updates().map_err(|e| e.to_string())? {
+    let failed = |e: velopack::Error| format!("The update didn't download. Siftshot is unchanged: check your connection, then Try again.\n\n{e}");
+    let info = match um.check_for_updates().map_err(failed)? {
         UpdateCheck::UpdateAvailable(i) => i,
         _ => return Err("Siftshot is already up to date.".into()),
     };
@@ -121,7 +149,7 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
             let _ = AppUpdateProgressEvent(p).emit(&app2);
         }
     });
-    um.download_updates(&info, Some(tx)).map_err(|e| e.to_string())?;
+    um.download_updates(&info, Some(tx)).map_err(failed)?;
     let _ = ticker.join();
     let _ = AppUpdateProgressEvent(100i16).emit(app);
     // The updater waits for this process to exit, then applies and restarts. (Velopack's
@@ -156,6 +184,10 @@ pub fn spawn_checker(app: AppHandle) {
                     .map(|s| (s.title.to_string(), s.latest.unwrap_or_default()))
                     .collect();
                 let what = Available { app: a.available, components: comps.iter().map(|c| c.0.clone()).collect() };
+                // Kept until the next check (or an install) says otherwise: the window, the tray and
+                // the sidebar show it for as long as it's true, not just as a toast (J12-02).
+                record_pending(&what);
+                crate::tray::refresh_tray(&app);
                 // Once per day at most, and never the same offer twice.
                 let key = format!("{:?} {comps:?}", what.app);
                 if (what.app.is_some() || !what.components.is_empty()) && should_announce(&key) {
@@ -169,6 +201,51 @@ pub fn spawn_checker(app: AppHandle) {
 }
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
+
+// ---------- what's waiting to be installed, kept between checks (stream ONBOARD, J12-02) ----------
+
+fn pending_file() -> std::path::PathBuf {
+    siftshot::components::root().with_file_name("updates-available.json")
+}
+
+/// Remember what the last check found (an empty one clears it).
+pub fn record_pending(a: &Available) {
+    record_pending_in(&pending_file(), a)
+}
+
+fn record_pending_in(f: &std::path::Path, a: &Available) {
+    if a.app.is_none() && a.components.is_empty() {
+        let _ = std::fs::remove_file(f);
+        return;
+    }
+    let _ = std::fs::create_dir_all(f.parent().unwrap_or(std::path::Path::new(".")));
+    let _ = std::fs::write(f, serde_json::to_vec(a).unwrap_or_default());
+}
+
+/// What's waiting: the app (only while newer than this one; never for a self-built copy) and components.
+pub fn pending() -> Available {
+    pending_in(&pending_file())
+}
+
+fn pending_in(f: &std::path::Path) -> Available {
+    let mut a: Available = std::fs::read(f).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let newer = |v: &String| {
+        let n = |s: &str| s.split(['.', '-']).map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+        n(v) > n(env!("CARGO_PKG_VERSION"))
+    };
+    a.app = a.app.filter(|v| !SELF_BUILT && newer(v));
+    a
+}
+
+/// Record a check's rows and app state as the pending list (a manual check counts as much as the daily one).
+pub fn record_check(app: &AppUpdate, rows: &[siftshot::components::Status]) {
+    // A failed check knows nothing new: keep what the last good one found.
+    if app.error.is_some() && rows.iter().all(|r| r.latest.is_none()) {
+        return;
+    }
+    let components = rows.iter().filter(|s| s.action == "update").map(|s| s.title.to_string()).collect();
+    record_pending(&Available { app: app.available.clone(), components });
+}
 
 fn stamp_file() -> std::path::PathBuf {
     siftshot::components::root().with_file_name("last-update-check")
@@ -263,6 +340,41 @@ pub fn update_now_and_exit() -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// J12-12: offline, the row says the check failed and what to do, never "Up to date".
+    #[test]
+    fn a_failed_check_never_reads_up_to_date() {
+        let mut a = AppUpdate { current: "0.1.5".into(), installed: true, error: Some("dns error".into()), ..Default::default() };
+        describe(&mut a);
+        assert_eq!(a.status, "check-failed");
+        assert!(a.note.as_deref().is_some_and(|n| n.contains("offline") && n.contains("keeps working")), "{:?}", a.note);
+        let mut ok = AppUpdate { current: "0.1.5".into(), installed: true, ..Default::default() };
+        describe(&mut ok);
+        assert_eq!((ok.status.as_str(), ok.note), ("up-to-date", None));
+        let mut waiting = AppUpdate { installed: true, pending: Some("0.1.6".into()), ..Default::default() };
+        describe(&mut waiting);
+        assert_eq!(waiting.status, "pending");
+        let mut sb = AppUpdate { self_built: true, available: Some("9.9.9".into()), ..Default::default() };
+        describe(&mut sb);
+        assert_eq!(sb.status, "self-built", "a self-built copy keeps its Built from source wording");
+    }
+
+    /// J12-02: what a check found stays until a later check (or an install) clears it; an app version
+    /// that isn't newer than this one is never offered.
+    #[test]
+    fn pending_updates_persist_until_cleared() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("updates-available.json");
+        assert_eq!(pending_in(&f), Available::default());
+        record_pending_in(&f, &Available { app: Some("999.0.0".into()), components: vec!["ffmpeg".into()] });
+        let p = pending_in(&f);
+        assert_eq!(p.components, vec!["ffmpeg".to_string()]);
+        assert_eq!(p.app.is_some(), !SELF_BUILT);
+        record_pending_in(&f, &Available { app: Some(env!("CARGO_PKG_VERSION").into()), components: vec![] });
+        assert_eq!(pending_in(&f).app, None, "this version is not an update to itself");
+        record_pending_in(&f, &Available::default());
+        assert!(!f.exists());
+    }
 
     /// A self-built copy never contacts the feed and offers nothing; an ordinary build has no such flag.
     #[test]

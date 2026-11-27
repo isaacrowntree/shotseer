@@ -26,6 +26,8 @@ pub const RUNTIME: &str = "ai-runtime";
 pub const MODEL: &str = "ai-model";
 /// Face detection and landmark models for culling (Windows, Linux; macOS uses Apple's Vision).
 pub const FACES: &str = "face-models";
+/// Every component, in the order the list shows them (recovery, removal and the CLI go through this).
+pub const ALL: [&str; 5] = [FFMPEG, RUNTIME, MODEL, FACES, crate::lens::lensfun::COMPONENT];
 const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
 const UA: &str = concat!("siftshot/", env!("CARGO_PKG_VERSION"), " (+https://github.com/siftshot)");
 
@@ -82,9 +84,6 @@ fn pending(id: &str) -> Option<String> {
 
 /// `<id>.lock`: one installer at a time, shared by the app and the CLI. None while another
 /// holds it (released when the returned file is dropped).
-fn lock(id: &str) -> Result<Option<std::fs::File>> {
-    lock_in(&root(), id)
-}
 fn lock_in(root: &Path, id: &str) -> Result<Option<std::fs::File>> {
     std::fs::create_dir_all(root)?;
     let f = std::fs::File::create(root.join(format!("{id}.lock")))?;
@@ -106,7 +105,7 @@ fn recover_all_in(root: &Path, lock: impl Fn(&str) -> Option<Box<dyn std::any::A
     if !root.is_dir() {
         return;
     }
-    for id in [FFMPEG, RUNTIME, MODEL, FACES] {
+    for id in ALL {
         if let Some(_held) = lock(id) {
             recover_in(root, id);
         }
@@ -122,9 +121,6 @@ fn recover_all_in(root: &Path, lock: impl Fn(&str) -> Option<Box<dyn std::any::A
 }
 
 /// Finish or undo an interrupted install. The caller holds `<id>.lock`.
-fn recover(id: &str) {
-    recover_in(&root(), id)
-}
 fn recover_in(root: &Path, id: &str) {
     let (target, old, stage) = folders_in(root, id);
     // Cut off mid-swap: the current copy is gone but the parked one is whole.
@@ -147,9 +143,6 @@ fn recover_in(root: &Path, id: &str) {
 
 /// Swap `<id>.new` in for `<id>`. On failure what was installed stays installed, and so does the
 /// stage. (On Windows a folder holding a loaded DLL or a running exe can't be renamed.)
-fn swap(id: &str) -> std::io::Result<()> {
-    swap_in(&root(), id)
-}
 fn swap_in(root: &Path, id: &str) -> std::io::Result<()> {
     let (target, old, stage) = folders_in(root, id);
     let _ = std::fs::remove_dir_all(&old);
@@ -174,6 +167,12 @@ pub struct Status {
     pub id: &'static str,
     pub title: &'static str,
     pub purpose: &'static str,
+    /// What still works without it, in a sentence (the first-run offer and the row say so).
+    pub without: &'static str,
+    /// Another component this one can't work without (face models need the AI runtime).
+    pub needs: Option<&'static str>,
+    /// Part of macOS or of Siftshot itself: nothing to download, reinstall or remove.
+    pub built_in: bool,
     pub installed: Option<String>,
     pub latest: Option<String>,
     /// Download size of the latest version, bytes.
@@ -181,9 +180,61 @@ pub struct Status {
     /// "ok" (up to date) | "install" | "update" | "system" (a good copy is already on this PC) | "error"
     pub action: &'static str,
     pub note: Option<String>,
+    /// Why the check failed, in words, with the raw detail (D10).
+    pub problem: Option<Problem>,
+    /// The folder it's installed in (Show in Finder / File Explorer), when it is.
+    pub folder: Option<String>,
     #[serde(skip)]
     plan: Option<Plan>,
 }
+
+impl Status {
+    fn row(id: &'static str, title: &'static str, purpose: &'static str, without: &'static str) -> Status {
+        Status {
+            id,
+            title,
+            purpose,
+            without,
+            needs: None,
+            built_in: false,
+            installed: installed(id).map(|i| i.version),
+            latest: None,
+            size: 0,
+            action: "ok",
+            note: None,
+            problem: None,
+            folder: installed(id).map(|_| dir(id).display().to_string()),
+            plan: None,
+        }
+    }
+
+    /// The newest version is `latest`, fetched by `plan`.
+    fn offer(&mut self, latest: String, size: u64, plan: Plan) {
+        self.action = match &self.installed {
+            None => "install",
+            Some(i) if *i != latest => "update",
+            _ => "ok",
+        };
+        self.latest = Some(latest);
+        self.size = size;
+        self.plan = Some(plan);
+    }
+
+    /// Checking failed: an installed copy keeps working ("ok"); otherwise it can't be offered now.
+    fn failed(&mut self, e: &anyhow::Error) {
+        let p = Problem::of(e, true);
+        self.action = if self.installed.is_some() { "ok" } else { "error" };
+        self.note = Some(if self.installed.is_some() { format!("{} This version keeps working.", p.sentence) } else { p.sentence.clone() });
+        self.problem = Some(p);
+    }
+}
+
+const WITHOUT_FFMPEG: &str =
+    "Without it: clips your system can play still play; others (10-bit 4:2:2, HEVC on some PCs) and clip thumbnails don't. Import, culling and Lightroom sidecars work.";
+const WITHOUT_AI: &str =
+    "Without it: no search by words, tags or suggestions from your taste. Import, culling, stars and Lightroom sidecars all work.";
+const WITHOUT_FACES: &str = "Without it: no closed-eyes or soft-face checks while culling. Everything else works.";
+const WITHOUT_LENS: &str = "Without it: lenses whose photos carry their own corrections are still corrected; others aren't.";
 
 /// A single-file download: (url, saved name, sha256).
 type FileDl = (String, String, Option<String>);
@@ -353,14 +404,13 @@ fn sha256_file(p: &Path) -> Result<String> {
 
 /// Download to `dest` (via a .part file next to it), reporting bytes as they arrive; with
 /// `sha256` the content must match it, with `size` its length. Nothing is left behind on
-/// failure. Returns the content's sha256.
-fn download(url: &str, dest: &Path, sha256: Option<&str>, size: Option<u64>, progress: &mut dyn FnMut(u64)) -> Result<String> {
+/// failure. Returns the content's sha256. Stops on Cancel or when no byte arrives for `ctl.stall`.
+fn download(url: &str, dest: &Path, sha256: Option<&str>, size: Option<u64>, ctl: &Ctl, progress: &mut dyn FnMut(u64)) -> Result<String> {
     let tmp = dest.with_extension("part");
     let r = (|| -> Result<String> {
         use sha2::Digest;
         let mut h = sha2::Sha256::new();
-        let mut r = agent().get(url).call().with_context(|| format!("GET {url}"))?;
-        let mut body = r.body_mut().with_config().limit(u64::MAX).reader();
+        let mut body = ctl.get(url)?;
         let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
         let mut buf = vec![0u8; 1 << 20];
         let mut got = 0u64;
@@ -394,6 +444,215 @@ fn download(url: &str, dest: &Path, sha256: Option<&str>, size: Option<u64>, pro
         let _ = std::fs::remove_file(&tmp);
     }
     r
+}
+
+// ---------- stopping a download: Cancel, and a connection that stalls (J12-01) ----------
+
+/// How long a download may go without a single byte before it's given up (the connection dropped
+/// midway, a captive portal holding it open). `SIFTSHOT_TEST_STALL_SECS` shortens it for the UI test.
+pub fn stall_timeout() -> std::time::Duration {
+    let secs = std::env::var("SIFTSHOT_TEST_STALL_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    std::time::Duration::from_secs(secs)
+}
+
+/// Why a download stopped before the end, when it wasn't the network or the disk saying so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stopped {
+    /// The user pressed Cancel.
+    Cancelled,
+    /// No data arrived for the stall timeout.
+    Stalled,
+}
+
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Stopped::Cancelled => "cancelled",
+            Stopped::Stalled => "no data arrived for a while (the connection stalled)",
+        })
+    }
+}
+impl std::error::Error for Stopped {}
+
+/// What an install may be stopped by, and where it goes.
+#[derive(Clone)]
+pub struct Ctl {
+    /// Set by Cancel: the download in progress stops within a fraction of a second.
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// No byte for this long: the download fails as stalled.
+    pub stall: std::time::Duration,
+    /// The components folder ([`root`] unless a test gives its own).
+    pub root: PathBuf,
+    /// Free space to assume on `root`'s disk (tests); None: ask the disk.
+    pub free: Option<u64>,
+}
+
+impl Default for Ctl {
+    fn default() -> Self {
+        Ctl { cancel: Default::default(), stall: stall_timeout(), root: root(), free: None }
+    }
+}
+
+impl Ctl {
+    fn cancelled(&self) -> bool {
+        self.cancel.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// GET `url` and read its body through [`Watched`] (Cancel and the stall timeout apply).
+    fn get(&self, url: &str) -> Result<Watched> {
+        if self.cancelled() {
+            return Err(Stopped::Cancelled.into());
+        }
+        let r = agent().get(url).call().with_context(|| format!("GET {url}"))?;
+        Ok(Watched::new(r.into_body().into_with_config().limit(u64::MAX).reader(), self))
+    }
+}
+
+/// A response body read on its own thread, so a read that never returns (a dead connection with no
+/// timeout of its own) can't hold the install: [`Read`] here waits in short steps, checking Cancel and
+/// the stall timeout. A stopped download's reader thread is left to end with its connection.
+pub struct Watched {
+    rx: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>,
+    pending: Vec<u8>,
+    at: usize,
+    done: bool,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    stall: std::time::Duration,
+}
+
+impl Watched {
+    pub fn new(mut body: impl Read + Send + 'static, ctl: &Ctl) -> Watched {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<u8>>>(8);
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; 256 << 10];
+            loop {
+                let r = body.read(&mut buf).map(|n| buf[..n].to_vec());
+                let end = !matches!(&r, Ok(b) if !b.is_empty());
+                if tx.send(r).is_err() || end {
+                    return; // stopped by the reader, or the body ended
+                }
+            }
+        });
+        Watched { rx, pending: vec![], at: 0, done: false, cancel: ctl.cancel.clone(), stall: ctl.stall }
+    }
+}
+
+impl Read for Watched {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        use std::sync::mpsc::RecvTimeoutError;
+        let since = std::time::Instant::now();
+        while self.at >= self.pending.len() && !self.done {
+            if self.cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(std::io::Error::other(Stopped::Cancelled));
+            }
+            match self.rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                Ok(Ok(b)) if b.is_empty() => self.done = true,
+                Ok(Ok(b)) => (self.pending, self.at) = (b, 0),
+                Ok(Err(e)) => return Err(e),
+                Err(RecvTimeoutError::Disconnected) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+                Err(RecvTimeoutError::Timeout) if since.elapsed() >= self.stall => return Err(std::io::Error::other(Stopped::Stalled)),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+        if self.cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(std::io::Error::other(Stopped::Cancelled));
+        }
+        let n = out.len().min(self.pending.len() - self.at);
+        out[..n].copy_from_slice(&self.pending[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+// ---------- what went wrong, in words (D10: a sentence, what to do, then the detail) ----------
+
+/// A failed check or install as the user reads it.
+#[derive(Debug, Clone, Serialize, specta::Type, PartialEq, Eq)]
+pub struct Problem {
+    /// "offline" | "stalled" | "cancelled" | "space" | "denied" | "damaged" | "other"
+    pub kind: &'static str,
+    /// What happened, in a plain sentence.
+    pub sentence: String,
+    /// What to do about it.
+    pub todo: String,
+    /// The raw error chain (behind "Details").
+    pub detail: String,
+}
+
+impl Problem {
+    /// Classify an error from checking (`checking`) or installing a component.
+    pub fn of(e: &anyhow::Error, checking: bool) -> Problem {
+        let detail = format!("{e:#}");
+        let kind = kind_of(e);
+        let (sentence, todo) = match kind {
+            "offline" if checking => ("Couldn't reach the download site.", "Check your internet connection, then Try again."),
+            "offline" => ("The download couldn't reach its site.", "Check your internet connection, then Try again. What was installed still works."),
+            "stalled" => ("The download stopped: no data arrived for a while.", "Check your connection, then Try again. What was installed still works."),
+            "cancelled" => ("Cancelled.", "Nothing was changed. Install it whenever you like."),
+            "space" => ("The disk is full.", "Free some space, then Try again. What was installed still works."),
+            "denied" => (
+                "Siftshot wasn't allowed to write its downloads (security software may have blocked a file).",
+                "Allow Siftshot in your security software, or Try again. What was installed still works.",
+            ),
+            "damaged" => ("The download arrived damaged.", "Try again. What was installed still works."),
+            _ if checking => ("Couldn't check for the latest version.", "Try again later."),
+            _ => ("The install didn't finish.", "Try again. What was installed still works."),
+        };
+        Problem { kind, sentence: sentence.into(), todo: todo.into(), detail }
+    }
+}
+
+fn kind_of(e: &anyhow::Error) -> &'static str {
+    use std::io::ErrorKind as K;
+    for c in e.chain() {
+        if let Some(s) = c.downcast_ref::<Stopped>() {
+            return if *s == Stopped::Cancelled { "cancelled" } else { "stalled" };
+        }
+        if let Some(u) = c.downcast_ref::<ureq::Error>() {
+            match u {
+                ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Timeout(_) => return "offline",
+                ureq::Error::Io(io) => return io_kind(io).unwrap_or("offline"),
+                _ => {}
+            }
+        }
+        if let Some(io) = c.downcast_ref::<std::io::Error>() {
+            if let Some(s) = io.get_ref().and_then(|i| i.downcast_ref::<Stopped>()) {
+                return if *s == Stopped::Cancelled { "cancelled" } else { "stalled" };
+            }
+            if let Some(k) = io_kind(io) {
+                return k;
+            }
+            if matches!(io.kind(), K::UnexpectedEof) {
+                return "offline";
+            }
+        }
+    }
+    let s = format!("{e:#}").to_ascii_lowercase();
+    if s.contains("checksum") || s.contains("cut short") {
+        "damaged"
+    } else if ["dns", "lookup", "connection", "network", "timed out", "unreachable"].iter().any(|w| s.contains(w)) {
+        "offline"
+    } else {
+        "other"
+    }
+}
+
+fn io_kind(io: &std::io::Error) -> Option<&'static str> {
+    use std::io::ErrorKind as K;
+    match io.kind() {
+        K::StorageFull | K::QuotaExceeded => Some("space"),
+        K::PermissionDenied | K::ReadOnlyFilesystem => Some("denied"),
+        K::ConnectionRefused
+        | K::ConnectionReset
+        | K::ConnectionAborted
+        | K::NotConnected
+        | K::TimedOut
+        | K::HostUnreachable
+        | K::NetworkUnreachable
+        | K::NetworkDown
+        | K::AddrNotAvailable => Some("offline"),
+        _ => None,
+    }
 }
 
 // ---------- latest versions ----------
@@ -896,167 +1155,119 @@ pub fn check() -> Vec<Status> {
 }
 
 fn check_rows() -> Vec<Status> {
-    let mut out = Vec::new();
-    let nvidia = has_nvidia();
+    if let Some(feed) = test_feed() {
+        return feed_rows(&feed);
+    }
+    // Each source is asked at once (a captive portal or a slow site holds only its own row).
+    std::thread::scope(|sc| {
+        let rows: Vec<std::thread::ScopedJoinHandle<Vec<Status>>> = if cfg!(target_os = "macos") {
+            vec![sc.spawn(|| vec![ffmpeg_row()]), sc.spawn(|| vec![mlx_row(), mac_model()]), sc.spawn(|| vec![mac_faces()])]
+        } else {
+            let nvidia = has_nvidia();
+            vec![
+                sc.spawn(|| vec![ffmpeg_row()]),
+                sc.spawn(move || vec![runtime_row(nvidia)]),
+                sc.spawn(move || vec![model_row(nvidia)]),
+                sc.spawn(|| vec![face_models()]),
+            ]
+        };
+        let mut out: Vec<Status> = rows.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect();
+        out.push(lens_profiles());
+        out
+    })
+}
 
-    // ffmpeg
-    let mut s = Status {
-        id: FFMPEG,
-        title: "ffmpeg",
-        purpose: "Video previews in the true colours of your footage",
-        installed: installed(FFMPEG).map(|i| i.version),
-        latest: None,
-        size: 0,
-        action: "ok",
-        note: None,
-        plan: None,
-    };
-    if cfg!(windows) {
-        match ffmpeg_latest() {
-            Ok((ver, date, url, size, sha256)) => {
-                // BtbN rebuilds each release branch nightly: the version is what counts, not the build date.
-                let latest = ver.clone();
-                let _ = date;
-                let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
-                let want = vparse(&ver);
-                s.latest = Some(latest.clone());
-                s.size = size;
-                if s.installed.is_none() && sys.as_ref().is_some_and(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want).is_ge()) {
-                    let (p, v) = sys.unwrap();
-                    s.action = "system";
-                    s.note = Some(format!("Using ffmpeg {}.{} already on this PC ({})", v.0, v.1, p.display()));
-                } else {
-                    s.action = match &s.installed {
-                        None => "install",
-                        Some(i) if *i != latest => "update",
-                        _ => "ok",
-                    };
-                    s.plan = Some(Plan::Zips {
-                        zips: vec![Zip { url, sha256, size: Some(size) }],
-                        keep: vec!["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"],
-                    });
-                }
-            }
-            Err(e) => {
-                s.action = if s.installed.is_some() { "ok" } else { "error" };
-                s.note = Some(format!("Couldn't check for ffmpeg: {e:#}"));
-            }
-        }
+fn ffmpeg_row() -> Status {
+    let mut s = Status::row(FFMPEG, "ffmpeg", "Video previews in the true colours of your footage", WITHOUT_FFMPEG);
+    let here = if cfg!(target_os = "macos") { "this Mac" } else { "this PC" };
+    let latest = if cfg!(windows) {
+        ffmpeg_latest().map(|(ver, _date, url, size, sha256)| {
+            // BtbN rebuilds each release branch nightly: the version is what counts, not the build date.
+            let plan = Plan::Zips { zips: vec![Zip { url, sha256, size: Some(size) }], keep: vec!["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"] };
+            (ver, size, plan)
+        })
     } else if cfg!(target_os = "macos") {
-        match ffmpeg_latest_mac() {
-            Ok((ver, zips)) => {
-                let want = vparse(&ver);
-                let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
-                s.latest = Some(ver.clone());
-                s.size = zips.iter().filter_map(|z| z.size).sum();
-                if s.installed.is_none()
-                    && sys.as_ref().is_some_and(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want[..2.min(want.len())]).is_ge())
-                {
-                    let (p, v) = sys.unwrap();
-                    s.action = "system";
-                    s.note = Some(format!("Using ffmpeg {}.{} already on this Mac ({})", v.0, v.1, p.display()));
-                } else {
-                    s.action = match &s.installed {
-                        None => "install",
-                        Some(i) if *i != ver => "update",
-                        _ => "ok",
-                    };
-                    s.plan = Some(Plan::Zips { zips, keep: vec!["ffmpeg", "ffprobe"] });
-                }
-            }
-            Err(e) => {
-                s.action = if s.installed.is_some() { "ok" } else { "error" };
-                s.note = Some(format!("Couldn't check for ffmpeg: {e:#}"));
+        ffmpeg_latest_mac().map(|(ver, zips)| {
+            let size = zips.iter().filter_map(|z| z.size).sum();
+            (ver, size, Plan::Zips { zips, keep: vec!["ffmpeg", "ffprobe"] })
+        })
+    } else {
+        if let Some(p) = which("ffmpeg") {
+            s.action = "system";
+            s.note = Some(format!("Using {}", p.display()));
+        } else {
+            s.action = "error";
+            s.note = Some("Install ffmpeg with your package manager.".into());
+        }
+        return s;
+    };
+    match latest {
+        Ok((ver, size, plan)) => {
+            let want = vparse(&ver);
+            let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
+            if s.installed.is_none() && sys.as_ref().is_some_and(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want[..2.min(want.len())]).is_ge()) {
+                let (p, v) = sys.unwrap();
+                s.action = "system";
+                s.latest = Some(ver);
+                s.note = Some(format!("Using ffmpeg {}.{} already on {here} ({})", v.0, v.1, p.display()));
+            } else {
+                s.offer(ver, size, plan);
             }
         }
-    } else if let Some(p) = which("ffmpeg") {
-        s.action = "system";
-        s.note = Some(format!("Using {}", p.display()));
-    } else {
-        s.action = "error";
-        s.note = Some(if cfg!(target_os = "macos") {
-            "Install ffmpeg with Homebrew: brew install ffmpeg".into()
-        } else {
-            "Install ffmpeg with your package manager".into()
-        });
+        Err(e) => s.failed(&e),
     }
-    out.push(s);
+    s
+}
 
-    // AI runtime (on a Mac the model runs on MLX, which is built into Siftshot)
-    if cfg!(target_os = "macos") {
-        out.push(Status {
-            id: RUNTIME,
-            title: "AI engine (MLX)",
-            purpose: "Apple's MLX, built into Siftshot: runs the AI on the Apple silicon GPU",
-            installed: Some("built in".into()),
-            latest: None,
-            size: 0,
-            action: "ok",
-            note: None,
-            plan: None,
-        });
-        out.push(mac_model());
-        out.push(mac_faces());
-        return out;
-    }
-    let mut s = Status {
-        id: RUNTIME,
-        title: if nvidia {
-            "AI runtime (NVIDIA CUDA)"
-        } else if cfg!(windows) {
-            "AI runtime (DirectML)"
-        } else {
-            "AI runtime"
-        },
-        purpose: if nvidia {
-            "ONNX Runtime with NVIDIA CUDA, cuDNN and cuBLAS: runs the AI on your GeForce/RTX card"
-        } else {
-            "ONNX Runtime: runs the AI on your graphics card"
-        },
-        installed: installed(RUNTIME).map(|i| i.version),
-        latest: None,
-        size: 0,
-        action: "ok",
-        note: None,
-        plan: None,
+/// On a Mac the model runs on MLX, which is built into Siftshot: nothing to download or remove.
+fn mlx_row() -> Status {
+    let mut s = Status::row(RUNTIME, "AI engine (MLX)", "Apple's MLX, built into Siftshot: runs the AI on the Apple silicon GPU", WITHOUT_AI);
+    s.installed = Some("built in".into());
+    s.built_in = true;
+    s.folder = None;
+    s
+}
+
+fn runtime_row(nvidia: bool) -> Status {
+    let title = if nvidia {
+        "AI runtime (NVIDIA CUDA)"
+    } else if cfg!(windows) {
+        "AI runtime (DirectML)"
+    } else {
+        "AI runtime"
     };
+    let purpose = if nvidia {
+        "ONNX Runtime with NVIDIA CUDA, cuDNN and cuBLAS: runs the AI on your GeForce/RTX card"
+    } else {
+        "ONNX Runtime: runs the AI on your graphics card"
+    };
+    let mut s = Status::row(RUNTIME, title, purpose, WITHOUT_AI);
     match resolve_runtime(nvidia) {
         Ok((wheels, notes)) => {
             if !notes.is_empty() {
                 s.note = Some(notes.join("; "));
             }
             let latest = wheels.iter().map(|w| format!("{} {}", w.name, w.version)).collect::<Vec<_>>().join(", ");
-            s.size = wheels.iter().map(|w| w.size).sum();
-            s.action = match &s.installed {
-                None => "install",
-                Some(i) if *i != latest => "update",
-                _ => "ok",
-            };
-            s.latest = Some(latest);
-            s.plan = Some(Plan::Wheels(wheels.into_iter().map(|w| (w.url, format!("{}-{}", w.name, w.version), w.sha256)).collect()));
+            let size = wheels.iter().map(|w| w.size).sum();
+            s.offer(latest, size, Plan::Wheels(wheels.into_iter().map(|w| (w.url, format!("{}-{}", w.name, w.version), w.sha256)).collect()));
         }
-        Err(e) => {
-            s.action = if s.installed.is_some() { "ok" } else { "error" };
-            s.note = Some(format!("Couldn't check for ONNX Runtime: {e:#}"));
-        }
+        Err(e) => s.failed(&e),
     }
-    out.push(s);
+    s
+}
 
-    // AI model: the image and text encoders and the tokenizer, each checked against its sha256.
+/// The AI model: the image and text encoders and the tokenizer, each checked against its sha256.
+fn model_row(nvidia: bool) -> Status {
     let gpu = nvidia || cfg!(windows) || cfg!(target_os = "macos");
     let file = if gpu { "vision_model_fp16.onnx" } else { "vision_model.onnx" };
     let text = if gpu { "text_model_fp16.onnx" } else { "text_model.onnx" };
-    let mut s = Status {
-        id: MODEL,
-        title: "AI model (SigLIP 2)",
-        purpose: "Google's SigLIP 2 image and text models: search by any phrase, tags and learning your taste",
-        installed: installed(MODEL).map(|i| i.version),
-        latest: None,
-        size: 0,
-        action: "ok",
-        note: None,
-        plan: None,
-    };
+    let mut s = Status::row(
+        MODEL,
+        "AI model (SigLIP 2)",
+        "Google's SigLIP 2 image and text models: search by any phrase, tags and learning your taste",
+        WITHOUT_AI,
+    );
+    s.needs = Some(RUNTIME);
     // Versioned by the files' own checksums, so repo edits (README, other files) don't re-download them.
     let r = (|| -> Result<(String, u64, Vec<FileDl>)> {
         let j = get_json(&format!("https://huggingface.co/api/models/{HF_REPO}/tree/main/onnx"))?;
@@ -1076,25 +1287,65 @@ fn check_rows() -> Vec<Status> {
         Ok((version.join(", "), size, files))
     })();
     match r {
-        Ok((latest, size, files)) => {
-            s.size = size;
-            s.action = match &s.installed {
-                None => "install",
-                Some(i) if *i != latest => "update",
-                _ => "ok",
-            };
-            s.latest = Some(latest);
-            s.plan = Some(Plan::Files(files));
-        }
-        Err(e) => {
-            s.action = if s.installed.is_some() { "ok" } else { "error" };
-            s.note = Some(format!("Couldn't check Hugging Face: {e:#}"));
-        }
+        Ok((latest, size, files)) => s.offer(latest, size, Plan::Files(files)),
+        Err(e) => s.failed(&e),
     }
-    out.push(s);
-    out.push(face_models());
-    out.push(lens_profiles());
-    out
+    s
+}
+
+// ---------- a local download site for tests (`SIFTSHOT_TEST_COMPONENTS`) ----------
+
+/// The UI test's components list: `SIFTSHOT_TEST_COMPONENTS` names a JSON file listing rows, each
+/// asking a local fake server for its latest version (`testkit::downloads`). Never the internet.
+fn test_feed() -> Option<PathBuf> {
+    std::env::var_os("SIFTSHOT_TEST_COMPONENTS").map(PathBuf::from)
+}
+
+/// A row of the test feed: `check` answers `{"version", "size", "files": [{"url", "name", "sha256"}]}`.
+#[derive(Deserialize)]
+struct FeedRow {
+    id: String,
+    title: String,
+    purpose: String,
+    #[serde(default)]
+    without: String,
+    #[serde(default)]
+    needs: Option<String>,
+    check: String,
+}
+
+#[derive(Deserialize)]
+struct FeedLatest {
+    version: String,
+    size: u64,
+    files: Vec<FeedFile>,
+}
+
+#[derive(Deserialize)]
+struct FeedFile {
+    url: String,
+    name: String,
+    sha256: String,
+}
+
+fn feed_rows(feed: &Path) -> Vec<Status> {
+    // Leaked once per check: test-only rows that live as long as the process anyway.
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let rows: Vec<FeedRow> = std::fs::read(feed).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    rows.into_iter()
+        .map(|r| {
+            let mut s = Status::row(leak(r.id), leak(r.title), leak(r.purpose), leak(r.without));
+            s.needs = r.needs.map(leak);
+            match get_json(&r.check).and_then(|j| Ok(serde_json::from_value::<FeedLatest>(j)?)) {
+                Ok(l) => {
+                    let files = l.files.into_iter().map(|f| (f.url, f.name, Some(f.sha256))).collect();
+                    s.offer(l.version, l.size, Plan::Files(files));
+                }
+                Err(e) => s.failed(&e),
+            }
+            s
+        })
+        .collect()
 }
 
 /// (sha256, size) of an LFS file in a Hugging Face tree listing.
@@ -1115,17 +1366,12 @@ fn tokenizer_download() -> Result<(String, u64, FileDl)> {
 /// each file checked against the git blob id GitHub lists for it (ADR 0016).
 fn lens_profiles() -> Status {
     use crate::lens::lensfun::{COMPONENT, REPO, files_from_tree};
-    let mut s = Status {
-        id: COMPONENT,
-        title: "Lens profiles",
-        purpose: "Distortion, vignetting and colour-fringe corrections for lenses whose photos don't carry their own (lensfun database, CC BY-SA 3.0)",
-        installed: installed(COMPONENT).map(|i| i.version),
-        latest: None,
-        size: 0,
-        action: "ok",
-        note: None,
-        plan: None,
-    };
+    let mut s = Status::row(
+        COMPONENT,
+        "Lens profiles",
+        "Distortion, vignetting and colour-fringe corrections for lenses whose photos don't carry their own (lensfun database, CC BY-SA 3.0)",
+        WITHOUT_LENS,
+    );
     let r = (|| -> Result<(String, u64, Vec<FileDl>)> {
         let commit = get_json(&format!("https://api.github.com/repos/{REPO}/commits/master"))?["sha"]
             .as_str()
@@ -1139,20 +1385,8 @@ fn lens_profiles() -> Status {
         Ok((format!("lensfun {}", &commit[..12.min(commit.len())]), size, files))
     })();
     match r {
-        Ok((latest, size, files)) => {
-            s.action = match &s.installed {
-                None => "install",
-                Some(i) if *i != latest => "update",
-                _ => "ok",
-            };
-            s.latest = Some(latest);
-            s.size = size;
-            s.plan = Some(Plan::Files(files));
-        }
-        Err(e) => {
-            s.action = if s.installed.is_some() { "ok" } else { "error" };
-            s.note = Some(format!("Couldn't check GitHub: {e:#}"));
-        }
+        Ok((latest, size, files)) => s.offer(latest, size, Plan::Files(files)),
+        Err(e) => s.failed(&e),
     }
     s
 }
@@ -1184,32 +1418,19 @@ fn newest_yunet(paths: &[&str]) -> Option<String> {
 /// download). The ONNX face models are only the fallback where Vision can't run.
 fn mac_faces() -> Status {
     let vision = crate::faces::Engine::load_vision().is_some();
-    Status {
-        id: FACES,
-        title: "Face checks (Apple Vision)",
-        purpose: "Built into macOS: finds faces for culling (closed eyes, soft faces, looking down)",
-        installed: vision.then(|| "built in".into()),
-        latest: None,
-        size: 0,
-        action: if vision { "ok" } else { "error" },
-        note: if vision { None } else { crate::faces::Engine::why_off() },
-        plan: None,
-    }
+    let mut s = Status::row(FACES, "Face checks (Apple Vision)", "Built into macOS: finds faces for culling (closed eyes, soft faces, looking down)", WITHOUT_FACES);
+    s.built_in = true;
+    s.folder = None;
+    s.installed = vision.then(|| "built in".into());
+    s.action = if vision { "ok" } else { "error" };
+    s.note = if vision { None } else { crate::faces::Engine::why_off() };
+    s
 }
 
 /// The face models: three small files, each checked against its Hugging Face LFS sha256.
 fn face_models() -> Status {
-    let mut s = Status {
-        id: FACES,
-        title: "Face models",
-        purpose: "Finds faces for culling: closed eyes and soft faces (YuNet, MediaPipe Face Mesh)",
-        installed: installed(FACES).map(|i| i.version),
-        latest: None,
-        size: 0,
-        action: "ok",
-        note: None,
-        plan: None,
-    };
+    let mut s = Status::row(FACES, "Face models", "Finds faces for culling: closed eyes and soft faces (YuNet, MediaPipe Face Mesh)", WITHOUT_FACES);
+    s.needs = Some(RUNTIME);
     let r = (|| -> Result<(String, u64, Vec<FileDl>)> {
         let tree = |repo: &str, dir: &str| get_json(&format!("https://huggingface.co/api/models/{repo}/tree/main{dir}"));
         let yunet_tree = tree(YUNET_REPO, "")?;
@@ -1238,20 +1459,8 @@ fn face_models() -> Status {
         Ok((version.join(", "), size, files))
     })();
     match r {
-        Ok((latest, size, files)) => {
-            s.action = match &s.installed {
-                None => "install",
-                Some(i) if *i != latest => "update",
-                _ => "ok",
-            };
-            s.latest = Some(latest);
-            s.size = size;
-            s.plan = Some(Plan::Files(files));
-        }
-        Err(e) => {
-            s.action = if s.installed.is_some() { "ok" } else { "error" };
-            s.note = Some(format!("Couldn't check Hugging Face: {e:#}"));
-        }
+        Ok((latest, size, files)) => s.offer(latest, size, Plan::Files(files)),
+        Err(e) => s.failed(&e),
     }
     s
 }
@@ -1315,17 +1524,12 @@ const GOOGLE_REPO: &str = "google/siglip2-base-patch16-512";
 /// The model for MLX: Google's original weights, downloaded whole and checked against their
 /// sha256, kept as the vision half (as published) and the text half (in f16), plus the tokenizer.
 fn mac_model() -> Status {
-    let mut s = Status {
-        id: MODEL,
-        title: "AI model (SigLIP 2)",
-        purpose: "Google's SigLIP 2 image and text models: search by any phrase, tags and learning your taste",
-        installed: installed(MODEL).map(|i| i.version),
-        latest: None,
-        size: 0,
-        action: "ok",
-        note: None,
-        plan: None,
-    };
+    let mut s = Status::row(
+        MODEL,
+        "AI model (SigLIP 2)",
+        "Google's SigLIP 2 image and text models: search by any phrase, tags and learning your taste",
+        WITHOUT_AI,
+    );
     let url = format!("https://huggingface.co/{GOOGLE_REPO}/resolve/main/model.safetensors");
     let r = (|| -> Result<(String, u64, String, FileDl)> {
         let j = get_json(&format!("https://huggingface.co/api/models/{GOOGLE_REPO}/tree/main"))?;
@@ -1335,27 +1539,13 @@ fn mac_model() -> Status {
     })();
     match r {
         Ok((latest, size, sha256, tok)) => {
-            s.action = match &s.installed {
-                None => "install",
-                Some(i) if *i != latest => "update",
-                _ => "ok",
-            };
-            s.latest = Some(latest);
-            s.size = size;
-            s.plan = Some(Plan::Split {
-                url,
-                sha256,
-                parts: vec![
-                    Part { prefix: "vision_model.".into(), file: MAC_MODEL_FILE.into(), f16: false },
-                    Part { prefix: "text_model.".into(), file: MAC_TEXT_FILE.into(), f16: true },
-                ],
-                extra: vec![tok],
-            });
+            let parts = vec![
+                Part { prefix: "vision_model.".into(), file: MAC_MODEL_FILE.into(), f16: false },
+                Part { prefix: "text_model.".into(), file: MAC_TEXT_FILE.into(), f16: true },
+            ];
+            s.offer(latest, size, Plan::Split { url, sha256, parts, extra: vec![tok] });
         }
-        Err(e) => {
-            s.action = if s.installed.is_some() { "ok" } else { "error" };
-            s.note = Some(format!("Couldn't check Hugging Face: {e:#}"));
-        }
+        Err(e) => s.failed(&e),
     }
     s
 }
@@ -1375,6 +1565,15 @@ pub struct Report {
     pub restart: Vec<String>,
     /// One message per component that failed (the others were still installed).
     pub errors: Vec<String>,
+    /// The same failures in words, per component id (D10).
+    pub problems: Vec<(String, Problem)>,
+}
+
+impl Report {
+    fn fail(&mut self, s: &Status, p: Problem) {
+        self.errors.push(format!("Installing {}: {}", s.title, p.detail));
+        self.problems.push((s.id.to_string(), p));
+    }
 }
 
 enum Outcome {
@@ -1385,38 +1584,138 @@ enum Outcome {
 /// Install or update every component in `rows` whose action is "install" or "update". One
 /// failing doesn't stop the others.
 pub fn install(rows: &[Status], progress: Progress) -> Report {
+    install_with(rows, None, &Ctl::default(), progress)
+}
+
+/// Bytes the downloads of `rows` need free on the components disk: each download, room to unpack
+/// it (zips and wheels are unpacked beside themselves) and a margin.
+pub fn space_needed(rows: &[&Status]) -> u64 {
+    let unpack = |s: &&Status| match s.plan {
+        Some(Plan::Zips { .. } | Plan::Wheels(_)) => 2 * s.size,
+        _ => s.size,
+    };
+    rows.iter().map(unpack).sum::<u64>() + if rows.is_empty() { 0 } else { 64 << 20 }
+}
+
+fn human(b: u64) -> String {
+    if b >= 1_000_000_000 { format!("{:.1} GB", b as f64 / 1e9) } else { format!("{} MB", (b / 1_000_000).max(1)) }
+}
+
+/// Is there room for `need` bytes on `root`'s disk (`free`: what the disk says)? A D10 problem if not.
+pub fn room_for(need: u64, free: Option<u64>, root: &Path) -> Result<(), Problem> {
+    match free {
+        Some(f) if f < need => Err(Problem {
+            kind: "space",
+            sentence: format!("These downloads need {} free on the disk that holds Siftshot's data, and it has {}.", human(need), human(f)),
+            todo: "Free some space (or pick fewer downloads), then Try again. Nothing was downloaded.".into(),
+            detail: format!("{} needs {need} bytes, {f} available", root.display()),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Install the rows `only` names (None: every row that's missing or out of date). A named row that's
+/// already up to date is downloaded again (Reinstall: a damaged file that still counts as complete).
+/// Checks free space first, then installs one by one; one failing doesn't stop the others, Cancel
+/// stops them all. Nothing in use is ever broken: each builds in `<id>.new` and is swapped in whole.
+pub fn install_with(rows: &[Status], only: Option<&[String]>, ctl: &Ctl, progress: Progress) -> Report {
     let mut r = Report::default();
-    for s in rows.iter().filter(|s| matches!(s.action, "install" | "update")) {
-        let Some(plan) = &s.plan else { continue };
-        match install_one(s, plan, progress) {
+    let picked: Vec<&Status> = rows
+        .iter()
+        .filter(|s| s.plan.is_some())
+        .filter(|s| match only {
+            None => matches!(s.action, "install" | "update"),
+            Some(ids) => ids.iter().any(|i| i == s.id),
+        })
+        .collect();
+    let free = ctl.free.or_else(|| crate::plan::free_space(&ctl.root));
+    if let Err(p) = room_for(space_needed(&picked), free, &ctl.root) {
+        for s in &picked {
+            r.fail(s, p.clone());
+        }
+        return r;
+    }
+    for s in picked {
+        // Needs another component that isn't there and isn't coming: say so instead of a useless download.
+        if let Some(need) = s.needs
+            && installed_in(&ctl.root, need).is_none()
+            && !rows.iter().any(|o| o.id == need && (o.built_in || r.installed.iter().chain(&r.restart).any(|i| i == need)))
+        {
+            let title = rows.iter().find(|o| o.id == need).map_or(need, |o| o.title);
+            r.fail(
+                s,
+                Problem {
+                    kind: "other",
+                    sentence: format!("{} needs the {title}.", s.title),
+                    todo: format!("Install the {title} too."),
+                    detail: format!("{} needs {need}", s.id),
+                },
+            );
+            continue;
+        }
+        let force = only.is_some();
+        match install_one(s, force, ctl, progress) {
             Ok(Outcome::Installed) => r.installed.push(s.id.to_string()),
             Ok(Outcome::Restart) => r.restart.push(s.id.to_string()),
-            Err(e) => r.errors.push(format!("Installing {}: {e:#}", s.title)),
+            Err(e) => {
+                let p = Problem::of(&e, false);
+                let stop = p.kind == "cancelled";
+                r.fail(s, p);
+                if stop {
+                    break;
+                }
+            }
         }
     }
     r
 }
 
-fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<Outcome> {
+/// The `component.json` of `id` under `root`, if complete.
+fn installed_in(root: &Path, id: &str) -> Option<Installed> {
+    complete(&root.join(id))
+}
+
+/// Remove a downloaded component (and any half-done or waiting copy of it). It's offered again.
+pub fn remove(id: &str) -> Result<()> {
+    remove_in(&root(), id)
+}
+
+fn remove_in(root: &Path, id: &str) -> Result<()> {
+    anyhow::ensure!(ALL.contains(&id), "no component {id:?}");
+    let Some(_held) = lock_in(root, id)? else { bail!("it's being installed right now") };
+    let (target, old, stage) = folders_in(root, id);
+    for d in [&stage, &old, &target] {
+        if d.exists() {
+            std::fs::remove_dir_all(d).with_context(|| format!("removing {} (in use? Restart Siftshot, then Remove)", d.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn install_one(s: &Status, force: bool, ctl: &Ctl, progress: Progress) -> Result<Outcome> {
     let id = s.id;
+    let root = &ctl.root;
+    let Some(plan) = &s.plan else { bail!("nothing to download for {id}") };
     // One installer at a time across processes (the app and the CLI share this folder).
-    let Some(_held) = lock(id)? else { bail!("it's already being installed by another siftshot") };
-    recover(id);
+    let Some(_held) = lock_in(root, id)? else { bail!("it's already being installed by another siftshot") };
+    recover_in(root, id);
     let latest = s.latest.clone().unwrap_or_default();
     let total = s.size.max(1);
-    if installed(id).is_some_and(|i| i.version == latest) {
-        progress(id, total, total, "Installed");
-        return Ok(Outcome::Installed); // a download waiting for a restart was just swapped in
-    }
-    if pending(id).is_some_and(|v| v == latest) {
-        progress(id, total, total, "Downloaded: restart Siftshot to finish");
-        return Ok(Outcome::Restart);
+    let (_, _, stage) = folders_in(root, id);
+    if !force {
+        if installed_in(root, id).is_some_and(|i| i.version == latest) {
+            progress(id, total, total, "Installed");
+            return Ok(Outcome::Installed); // a download waiting for a restart was just swapped in
+        }
+        if complete(&stage).is_some_and(|i| i.version == latest) {
+            progress(id, total, total, "Downloaded: restart Siftshot to finish");
+            return Ok(Outcome::Restart);
+        }
     }
     // Build in a fresh folder, then swap it in, so a failed download never breaks a working install.
-    let stage = folders(id).2;
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage)?;
-    let built = build(id, plan, &stage, total, progress).and_then(|(detail, files)| {
+    let built = build(id, plan, &stage, total, ctl, progress).and_then(|(detail, files)| {
         let meta = Installed { version: latest, detail, files };
         // Written last: its presence marks the stage as finished.
         Ok(std::fs::write(stage.join("component.json"), serde_json::to_vec_pretty(&meta)?)?)
@@ -1425,7 +1724,7 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<Outcome> {
         let _ = std::fs::remove_dir_all(&stage);
         return Err(e);
     }
-    match swap(id) {
+    match swap_in(root, id) {
         Ok(()) => {
             // stream MAC: re-downloadable, so kept out of Time Machine (sticky per-folder flag).
             #[cfg(target_os = "macos")]
@@ -1445,7 +1744,7 @@ fn install_one(s: &Status, plan: &Plan, progress: Progress) -> Result<Outcome> {
 
 /// Download and unpack `plan` into `stage`: (detail, files kept). Downloads land in the stage too,
 /// so a failure leaves nothing behind once the stage is removed.
-fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) -> Result<(String, Vec<String>)> {
+fn build(id: &str, plan: &Plan, stage: &Path, total: u64, ctl: &Ctl, progress: Progress) -> Result<(String, Vec<String>)> {
     let mut got = 0u64;
     let mut files: Vec<String> = Vec::new();
     let detail = match plan {
@@ -1454,7 +1753,7 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
                 progress(id, got, total, &format!("Downloading {name}"));
                 // A git blob id (lens profiles from GitHub) is checked after the download.
                 let git = sha.as_deref().and_then(|s| s.strip_prefix("git-sha1:"));
-                download(url, &stage.join(name), sha.as_deref().filter(|_| git.is_none()), None, &mut |n| {
+                download(url, &stage.join(name), sha.as_deref().filter(|_| git.is_none()), None, ctl, &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
@@ -1473,8 +1772,7 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
         }
         Plan::Split { url, sha256, parts, extra } => {
             progress(id, 0, total, "Downloading the model");
-            let mut r = agent().get(url).call().with_context(|| format!("GET {url}"))?;
-            let body = r.body_mut().with_config().limit(u64::MAX).reader();
+            let body = ctl.get(url)?;
             split_safetensors(body, sha256, parts, stage, &mut |n| {
                 got += n;
                 progress(id, got, total, "");
@@ -1483,7 +1781,7 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
             files.extend(parts.iter().map(|p| p.file.clone()));
             for (u, name, sha) in extra {
                 progress(id, got, total, &format!("Downloading {name}"));
-                download(u, &stage.join(name), sha.as_deref(), None, &mut |n| {
+                download(u, &stage.join(name), sha.as_deref(), None, ctl, &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
@@ -1497,7 +1795,7 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
                 let name = z.url.rsplit('/').next().unwrap_or("download.zip").to_string();
                 let zip = stage.join(format!("{name}.download"));
                 progress(id, got, total, &format!("Downloading {name}"));
-                let digest = download(&z.url, &zip, None, z.size, &mut |n| {
+                let digest = download(&z.url, &zip, None, z.size, ctl, &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
@@ -1522,7 +1820,7 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
             for (url, label, sha) in list {
                 let whl = stage.join(format!("{label}.whl"));
                 progress(id, got, total, &format!("Downloading {label}"));
-                download(url, &whl, sha.as_deref(), None, &mut |n| {
+                download(url, &whl, sha.as_deref(), None, ctl, &mut |n| {
                     got += n;
                     progress(id, got, total, "");
                 })?;
@@ -2068,5 +2366,173 @@ mod resolver_tests {
         let first = lock_in(tmp.path(), MODEL).unwrap();
         assert!(first.is_some());
         assert!(lock_in(tmp.path(), MODEL).unwrap().is_none());
+    }
+}
+
+/// Installing from a local fake site (`testkit::downloads`), each test in its own folder: stalls,
+/// Cancel, offline, a full disk, picking rows, reinstall and remove (J12-01/03/11/14, J1-05).
+#[cfg(test)]
+mod install_tests {
+    use super::*;
+    use crate::testkit::downloads::{OFFLINE, Serve, Site, write_feed};
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    fn rows(site_rows: &[serde_json::Value]) -> (tempfile::TempDir, Vec<Status>) {
+        let d = tempfile::tempdir().unwrap();
+        let feed = d.path().join("feed.json");
+        write_feed(&feed, site_rows);
+        let r = feed_rows(&feed);
+        (d, r)
+    }
+
+    fn ctl(root: &Path) -> Ctl {
+        Ctl { cancel: Default::default(), stall: Duration::from_secs(1), root: root.to_path_buf(), free: Some(u64::MAX) }
+    }
+
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_stalled_download_stops_with_a_plain_sentence_and_leaves_nothing() {
+        let site = Site::start();
+        let row = site.component("stall", "Stalling", "1", &[("big.bin", vec![7u8; 1 << 20], Serve::Stall { after: 1000 })]);
+        let (d, rows) = rows(&[row]);
+        let started = Instant::now();
+        let r = install_with(&rows, Some(&ids(&["stall"])), &ctl(d.path()), &mut |_, _, _, _| {});
+        assert!(started.elapsed() < Duration::from_secs(10), "gave up after the stall timeout, not never");
+        let (id, p) = &r.problems[0];
+        assert_eq!((id.as_str(), p.kind), ("stall", "stalled"));
+        assert_eq!(p.sentence, "The download stopped: no data arrived for a while.");
+        assert!(p.todo.contains("Try again") && p.todo.contains("still works"), "{}", p.todo);
+        assert!(installed_in(d.path(), "stall").is_none() && !d.path().join("stall.new").exists());
+    }
+
+    #[test]
+    fn cancel_stops_at_once_and_keeps_the_working_copy() {
+        let site = Site::start();
+        let v1 = site.component("slow", "Slow", "1", &[("a.bin", vec![1u8; 2000], Serve::Fast)]);
+        let (d, first) = rows(&[v1]);
+        let c = ctl(d.path());
+        assert!(install_with(&first, None, &c, &mut |_, _, _, _| {}).problems.is_empty());
+        assert_eq!(installed_in(d.path(), "slow").unwrap().version, "1");
+        // Version 2 trickles in; Cancel once the first bytes arrive.
+        let every = Duration::from_millis(50);
+        let v2 = site.component("slow", "Slow", "2", &[("a.bin", vec![2u8; 200_000], Serve::Slow { chunk: 1000, every })]);
+        let (_d2, second) = rows(&[v2]);
+        let cancel = c.cancel.clone();
+        let started = Instant::now();
+        let r = install_with(&second, Some(&ids(&["slow"])), &c, &mut |_, got, _, _| {
+            if got > 0 {
+                cancel.store(true, Ordering::SeqCst);
+            }
+        });
+        assert!(started.elapsed() < Duration::from_secs(3), "stopped promptly");
+        assert_eq!(r.problems[0].1.kind, "cancelled");
+        assert_eq!(installed_in(d.path(), "slow").unwrap().version, "1", "the working copy is untouched");
+        assert!(!d.path().join("slow.new").exists());
+    }
+
+    #[test]
+    fn offline_checks_say_so_in_one_sentence_with_the_detail_behind() {
+        let row = serde_json::json!({ "id": "far", "title": "Far away", "purpose": "p", "check": format!("{OFFLINE}/far.json") });
+        let (_d, rows) = rows(&[row]);
+        let s = &rows[0];
+        assert_eq!(s.action, "error");
+        assert_eq!(s.note.as_deref(), Some("Couldn't reach the download site."));
+        let p = s.problem.as_ref().unwrap();
+        assert_eq!(p.kind, "offline");
+        assert!(p.detail.contains("127.0.0.1:1"), "the raw error is kept for Details: {}", p.detail);
+        assert!(!s.note.as_deref().unwrap().contains("http"), "no URLs in the sentence");
+    }
+
+    #[test]
+    fn no_room_is_refused_before_anything_downloads() {
+        let site = Site::start();
+        let row = site.component("big", "Big", "1", &[("a.bin", vec![0u8; 50_000], Serve::Fast)]);
+        let (d, rows) = rows(&[row]);
+        let c = Ctl { free: Some(1_000_000), ..ctl(d.path()) };
+        let r = install_with(&rows, None, &c, &mut |_, _, _, _| {});
+        let p = &r.problems[0].1;
+        assert_eq!(p.kind, "space");
+        assert!(p.sentence.contains("need") && p.sentence.contains("MB"), "{}", p.sentence);
+        assert_eq!(site.hits("/big/a.bin"), 0, "nothing was downloaded");
+        assert!(r.installed.is_empty());
+    }
+
+    #[test]
+    fn only_the_picked_rows_install_and_a_picked_current_one_reinstalls() {
+        let site = Site::start();
+        let a = site.component("a", "A", "1", &[("a.bin", b"aaaa".to_vec(), Serve::Fast)]);
+        let b = site.component("b", "B", "1", &[("b.bin", b"bbbb".to_vec(), Serve::Fast)]);
+        let (d, rows) = rows(&[a, b]);
+        let c = ctl(d.path());
+        let r = install_with(&rows, Some(&ids(&["a"])), &c, &mut |_, _, _, _| {});
+        assert_eq!(r.installed, ids(&["a"]));
+        assert!(installed_in(d.path(), "a").is_some() && installed_in(d.path(), "b").is_none());
+        // A damaged file that still counts as complete: Reinstall downloads it again.
+        std::fs::write(d.path().join("a").join("a.bin"), b"junk").unwrap();
+        let r = install_with(&rows, Some(&ids(&["a"])), &c, &mut |_, _, _, _| {});
+        assert_eq!(r.installed, ids(&["a"]));
+        assert_eq!(site.hits("/a/a.bin"), 2);
+        assert_eq!(std::fs::read(d.path().join("a").join("a.bin")).unwrap(), b"aaaa");
+    }
+
+    #[test]
+    fn a_component_that_needs_another_says_which() {
+        let site = Site::start();
+        let mut faces = site.component("faces", "Face models", "1", &[("f.bin", b"f".to_vec(), Serve::Fast)]);
+        faces["needs"] = "runtime".into();
+        let runtime = site.component("runtime", "AI runtime", "1", &[("r.bin", b"r".to_vec(), Serve::Fast)]);
+        let (d, rows) = rows(&[runtime, faces]);
+        let c = ctl(d.path());
+        let r = install_with(&rows, Some(&ids(&["faces"])), &c, &mut |_, _, _, _| {});
+        assert_eq!(r.problems[0].1.sentence, "Face models needs the AI runtime.");
+        assert_eq!(site.hits("/faces/f.bin"), 0);
+        // Picked together, the runtime comes first and both install.
+        let r = install_with(&rows, Some(&ids(&["runtime", "faces"])), &c, &mut |_, _, _, _| {});
+        assert_eq!(r.installed, ids(&["runtime", "faces"]));
+    }
+
+    #[test]
+    fn remove_takes_every_copy_away() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (target, old, stage) = folders_in(tmp.path(), FFMPEG);
+        for d in [&target, &old, &stage] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        remove_in(tmp.path(), FFMPEG).unwrap();
+        assert!(!target.exists() && !old.exists() && !stage.exists());
+        assert!(remove_in(tmp.path(), "not-a-component").is_err());
+    }
+
+    /// J12-19: an interrupted lens-profile install is finished at the next start like the others.
+    #[test]
+    fn recovery_covers_every_component() {
+        let tmp = tempfile::tempdir().unwrap();
+        for id in ALL {
+            let (_, _, stage) = folders_in(tmp.path(), id);
+            std::fs::create_dir_all(&stage).unwrap();
+            std::fs::write(stage.join("x"), "1").unwrap();
+            let meta = Installed { version: "2".into(), detail: String::new(), files: vec!["x".into()] };
+            std::fs::write(stage.join("component.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+        }
+        recover_all_in(tmp.path(), |_| Some(Box::new(()) as Box<dyn std::any::Any>));
+        for id in ALL {
+            assert_eq!(installed_in(tmp.path(), id).map(|i| i.version).as_deref(), Some("2"), "{id}");
+        }
+    }
+
+    #[test]
+    fn problems_by_cause() {
+        let full: anyhow::Error = std::io::Error::from(std::io::ErrorKind::StorageFull).into();
+        assert_eq!(Problem::of(&full, false).kind, "space");
+        let denied: anyhow::Error = std::io::Error::from(std::io::ErrorKind::PermissionDenied).into();
+        assert_eq!(Problem::of(&denied, false).kind, "denied");
+        let damaged = anyhow!("https://x didn't match its published checksum (damaged or tampered download)");
+        assert_eq!(Problem::of(&damaged, false).kind, "damaged");
+        let stalled: anyhow::Error = std::io::Error::other(Stopped::Stalled).into();
+        assert_eq!(Problem::of(&stalled.context("GET x"), false).kind, "stalled");
     }
 }

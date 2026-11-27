@@ -41,6 +41,9 @@ specta = "=2.0.0-rc.28"
 specta-typescript = "0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 
+[dev-dependencies]
+tempfile = "3.27.0"
+
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = [] }
 
@@ -59,7 +62,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_Diagnostics_Debug", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 winreg = "0.56.0"
 
 [features]

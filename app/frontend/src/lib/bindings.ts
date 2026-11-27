@@ -32,9 +32,40 @@ export const commands = {
 	/**  Travel machine, after a sync: free copies the main library verifiably has, as the user chose. */
 	syncFree: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<[number, number]>("sync_free", { keep }, options),
 	updatesCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesDto_Serialize>("updates_check", undefined, options),
+	/**  What the last check found waiting (kept between checks: the sidebar and tray badge, J12-02). */
+	updatesPending: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesAvailable_Serialize>("updates_pending", undefined, options),
 	appUpdateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_install", undefined, options),
-	componentsInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("components_install", undefined, options),
+	/**
+	 *  Install the components `ids` names (None: everything missing or out of date), in the background:
+	 *  progress arrives as `components-progress`, the end as `components-done`. A picked row that's up to
+	 *  date is downloaded again (Reinstall).
+	 */
+	componentsInstall: (ids: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("components_install", { ids }, options),
+	/**  Stop the install in progress: the download stops within a moment; what was installed stays. */
+	componentsCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_cancel", undefined, options),
+	/**  Remove a downloaded component (it's offered again; the features that need it switch off). */
+	componentsRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("components_remove", { id }, options),
+	/**
+	 *  The user put the optional downloads off: they're offered again only where a feature needs one
+	 *  (the search box, a clip that won't play) or from Settings › Updates & components.
+	 */
+	componentsLater: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_later", undefined, options),
 	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restart_app", undefined, options),
+	/**  What's in a folder someone picked as their library (photos, clips, years, layout, camera folders). */
+	inspectLibrary: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryFound_Serialize>("inspect_library", { path }, options),
+	/**  Lightroom Classic catalogs on this computer and the photo folders they point at. */
+	lightroomLibraries: (options?: InvokeOptions) => __TAURI_INVOKE<LightroomLibrary[]>("lightroom_libraries", undefined, options),
+	/**  Save this computer's settings to a file (a save dialog asks where). */
+	exportSettings: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export_settings", undefined, options),
+	/**  Use settings saved on another computer (an open dialog asks for the file). Returns them, saved. */
+	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize | null>("import_settings", undefined, options),
+	problemReport: (options?: InvokeOptions) => __TAURI_INVOKE<ProblemReport_Serialize>("problem_report", undefined, options),
+	/**  Open the prefilled issue in the user's browser (they submit it there, or not). */
+	openProblemReport: (what: string, logs: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_problem_report", { what, logs }, options),
+	/**  Show the log file in Finder / File Explorer (Help › Show Logs). */
+	showLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_logs", undefined, options),
+	/**  The user has seen (reported or dismissed) the newest crash report. */
+	crashSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("crash_seen", undefined, options),
 	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
 	setAutostart: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_autostart", { on }, options),
 	/**  System Settings › Privacy & Security › Files & Folders. */
@@ -238,6 +269,17 @@ export type AppInfo_Deserialize = {
 	version: string,
 	/**  ffmpeg or the AI runtime/model isn't installed yet: offer the components setup. */
 	needs_components: boolean,
+	/**  stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later"). */
+	offer_components: boolean,
+	/**  Siftshot can open at login from where it runs (installed; not a test instance). */
+	autostart_possible: boolean,
+	/**  Where the tray / menu bar icon is, in words for this OS. */
+	tray_hint: string,
+	/**  The log file (Show Logs), and a crash report from the last run not yet looked at. */
+	log_path?: string | null,
+	last_crash?: string | null,
+	/**  "Windows 11 (26100)", "macOS 15.3": for the problem report. */
+	os: string,
 };
 
 export type AppInfo_Serialize = {
@@ -253,6 +295,17 @@ export type AppInfo_Serialize = {
 	version: string,
 	/**  ffmpeg or the AI runtime/model isn't installed yet: offer the components setup. */
 	needs_components: boolean,
+	/**  stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later"). */
+	offer_components: boolean,
+	/**  Siftshot can open at login from where it runs (installed; not a test instance). */
+	autostart_possible: boolean,
+	/**  Where the tray / menu bar icon is, in words for this OS. */
+	tray_hint: string,
+	/**  The log file (Show Logs), and a crash report from the last run not yet looked at. */
+	log_path: string | null,
+	last_crash: string | null,
+	/**  "Windows 11 (26100)", "macOS 15.3": for the problem report. */
+	os: string,
 };
 
 export type AppUpdate = AppUpdate_Serialize | AppUpdate_Deserialize;
@@ -273,6 +326,13 @@ export type AppUpdate_Deserialize = {
 	error?: string | null,
 	/**  Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead. */
 	self_built: boolean,
+	/**
+	 *  What the row says: "self-built" | "pending" | "available" | "up-to-date" | "check-failed" |
+	 *  "not-installed" | "dev" (stream ONBOARD: a failed check never reads "Up to date").
+	 */
+	status: string,
+	/**  The sentence under it (what to do), when there's something to say. */
+	note?: string | null,
 };
 
 export type AppUpdate_Serialize = {
@@ -286,6 +346,13 @@ export type AppUpdate_Serialize = {
 	error: string | null,
 	/**  Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead. */
 	self_built: boolean,
+	/**
+	 *  What the row says: "self-built" | "pending" | "available" | "up-to-date" | "check-failed" |
+	 *  "not-installed" | "dev" (stream ONBOARD: a failed check never reads "Up to date").
+	 */
+	status: string,
+	/**  The sentence under it (what to do), when there's something to say. */
+	note: string | null,
 };
 
 /**  What the importer did with one batch of uploads. */
@@ -430,6 +497,12 @@ export type Collection_Serialize = {
 	query: Query_Serialize,
 };
 
+export type ComponentProblem = {
+	id: string,
+	title: string,
+	problem: Problem,
+};
+
 export type ComponentProgress = {
 	id: string,
 	got: number,
@@ -445,6 +518,12 @@ export type ComponentStatus_Deserialize = {
 	id: string,
 	title: string,
 	purpose: string,
+	/**  What still works without it, in a sentence (the first-run offer and the row say so). */
+	without: string,
+	/**  Another component this one can't work without (face models need the AI runtime). */
+	needs?: string | null,
+	/**  Part of macOS or of Siftshot itself: nothing to download, reinstall or remove. */
+	built_in: boolean,
 	installed?: string | null,
 	latest?: string | null,
 	/**  Download size of the latest version, bytes. */
@@ -452,6 +531,10 @@ export type ComponentStatus_Deserialize = {
 	/**  "ok" (up to date) | "install" | "update" | "system" (a good copy is already on this PC) | "error" */
 	action: string,
 	note?: string | null,
+	/**  Why the check failed, in words, with the raw detail (D10). */
+	problem?: Problem | null,
+	/**  The folder it's installed in (Show in Finder / File Explorer), when it is. */
+	folder?: string | null,
 };
 
 /**  One row of the components list. */
@@ -459,6 +542,12 @@ export type ComponentStatus_Serialize = {
 	id: string,
 	title: string,
 	purpose: string,
+	/**  What still works without it, in a sentence (the first-run offer and the row say so). */
+	without: string,
+	/**  Another component this one can't work without (face models need the AI runtime). */
+	needs: string | null,
+	/**  Part of macOS or of Siftshot itself: nothing to download, reinstall or remove. */
+	built_in: boolean,
 	installed: string | null,
 	latest: string | null,
 	/**  Download size of the latest version, bytes. */
@@ -466,6 +555,10 @@ export type ComponentStatus_Serialize = {
 	/**  "ok" (up to date) | "install" | "update" | "system" (a good copy is already on this PC) | "error" */
 	action: string,
 	note: string | null,
+	/**  Why the check failed, in words, with the raw detail (D10). */
+	problem: Problem | null,
+	/**  The folder it's installed in (Show in Finder / File Explorer), when it is. */
+	folder: string | null,
 };
 
 export type ComponentsDone = ComponentsDone_Serialize | ComponentsDone_Deserialize;
@@ -479,6 +572,10 @@ export type ComponentsDoneEvent_Serialize = ComponentsDone_Serialize;
 export type ComponentsDone_Deserialize = {
 	installed: string[],
 	error?: string | null,
+	/**  Each component that failed, in words (D10). */
+	problems: ComponentProblem[],
+	/**  Stopped by Cancel. */
+	cancelled: boolean,
 	/**  The AI runtime changed after it was already loaded: a restart picks it up. */
 	restart: boolean,
 };
@@ -486,6 +583,10 @@ export type ComponentsDone_Deserialize = {
 export type ComponentsDone_Serialize = {
 	installed: string[],
 	error: string | null,
+	/**  Each component that failed, in words (D10). */
+	problems: ComponentProblem[],
+	/**  Stopped by Cancel. */
+	cancelled: boolean,
 	/**  The AI runtime changed after it was already loaded: a restart picks it up. */
 	restart: boolean,
 };
@@ -959,6 +1060,58 @@ export type LibDay_Serialize = {
 	cover: string | null,
 };
 
+/**  What's in a folder someone wants to use as their library. */
+export type LibraryFound = LibraryFound_Serialize | LibraryFound_Deserialize;
+
+/**  What's in a folder someone wants to use as their library. */
+export type LibraryFound_Deserialize = {
+	/**  Photos (a RAW and its JPEG count once) and clips. */
+	photos: number,
+	clips: number,
+	/**  Folders that directly hold photos or clips. */
+	folders: number,
+	/**  The years seen in dated folder names, oldest and newest. */
+	first_year?: string | null,
+	last_year?: string | null,
+	/**  The layout new imports should follow (`{year}/{date}`), when most folders agree on one. */
+	layout?: string | null,
+	/**  That layout in words ("Year / Date", "Year / Month / Day"). */
+	layout_words?: string | null,
+	/**  Camera folders (`100MSDCF`, `DCIM`) Tidy up › Old imports can file by day later. */
+	camera_folders: number,
+	/**  Already a Siftshot library (it has `.siftshot`): flags, edits and the AI index come with it. */
+	siftshot: boolean,
+};
+
+/**  What's in a folder someone wants to use as their library. */
+export type LibraryFound_Serialize = {
+	/**  Photos (a RAW and its JPEG count once) and clips. */
+	photos: number,
+	clips: number,
+	/**  Folders that directly hold photos or clips. */
+	folders: number,
+	/**  The years seen in dated folder names, oldest and newest. */
+	first_year: string | null,
+	last_year: string | null,
+	/**  The layout new imports should follow (`{year}/{date}`), when most folders agree on one. */
+	layout: string | null,
+	/**  That layout in words ("Year / Date", "Year / Month / Day"). */
+	layout_words: string | null,
+	/**  Camera folders (`100MSDCF`, `DCIM`) Tidy up › Old imports can file by day later. */
+	camera_folders: number,
+	/**  Already a Siftshot library (it has `.siftshot`): flags, edits and the AI index come with it. */
+	siftshot: boolean,
+};
+
+/**  A Lightroom Classic catalog and the top folders of the photos it holds. */
+export type LightroomLibrary = {
+	catalog: string,
+	/**  The catalog's name ("Lightroom Catalog"). */
+	name: string,
+	/**  Its photo folders (Lightroom's root folders), most photos first: (folder, photos). */
+	folders: ([string, number])[],
+};
+
 /**  Travel machine: its main library appeared on the network (its name). */
 export type MainFoundEvent = string;
 
@@ -1275,6 +1428,13 @@ export type PlayerSource_Deserialize = {
 	live_url: string,
 	/**  Scrub storyboard sprite (made on first request). */
 	story_url: string,
+	/**
+	 *  stream ONBOARD (J11-04): ffprobe/ffmpeg aren't installed, so `info` is only a guess from the
+	 *  file name: the webview tries the file itself, and a clip it can't play offers video support.
+	 */
+	unprobed: boolean,
+	/**  ffmpeg is there (the live preview stream for clips the webview can't play). */
+	ffmpeg: boolean,
 };
 
 /**  The player's view of a clip: how to play it and where from. */
@@ -1286,6 +1446,13 @@ export type PlayerSource_Serialize = {
 	live_url: string,
 	/**  Scrub storyboard sprite (made on first request). */
 	story_url: string,
+	/**
+	 *  stream ONBOARD (J11-04): ffprobe/ffmpeg aren't installed, so `info` is only a guess from the
+	 *  file name: the webview tries the file itself, and a clip it can't play offers video support.
+	 */
+	unprobed: boolean,
+	/**  ffmpeg is there (the live preview stream for clips the webview can't play). */
+	ffmpeg: boolean,
 };
 
 /**
@@ -1340,6 +1507,43 @@ export type Preset_Serialize = {
 	keep_companions: boolean,
 	/**  Optional second copy: a mirror of the same day folders on another drive. */
 	backup: string | null,
+};
+
+/**  A failed check or install as the user reads it. */
+export type Problem = {
+	/**  "offline" | "stalled" | "cancelled" | "space" | "denied" | "damaged" | "other" */
+	kind: string,
+	/**  What happened, in a plain sentence. */
+	sentence: string,
+	/**  What to do about it. */
+	todo: string,
+	/**  The raw error chain (behind "Details"). */
+	detail: string,
+};
+
+/**  What *Report a Problem…* shows the user before anything leaves their computer. */
+export type ProblemReport = ProblemReport_Serialize | ProblemReport_Deserialize;
+
+/**  What *Report a Problem…* shows the user before anything leaves their computer. */
+export type ProblemReport_Deserialize = {
+	version: string,
+	os: string,
+	/**  The components installed (versions only: nothing is checked online). */
+	components: string,
+	/**  The end of the log (and the newest crash report, if unseen), home folder taken out. */
+	logs: string,
+	log_path?: string | null,
+};
+
+/**  What *Report a Problem…* shows the user before anything leaves their computer. */
+export type ProblemReport_Serialize = {
+	version: string,
+	os: string,
+	/**  The components installed (versions only: nothing is checked online). */
+	components: string,
+	/**  The end of the log (and the newest crash report, if unseen), home folder taken out. */
+	logs: string,
+	log_path: string | null,
 };
 
 export type Progress = {
