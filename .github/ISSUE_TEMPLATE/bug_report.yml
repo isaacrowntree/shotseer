@@ -1,0 +1,65 @@
+name: Bug report
+description: Something siftshot did wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. Please don't attach photos you don't want public, and report security problems
+        privately instead (see SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: |
+        The card or folder layout, the camera, and the exact command or clicks. A `siftshot info <file>` of an
+        affected file helps a lot, and `siftshot import --dry-run` output for import problems.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: siftshot version
+      description: Settings › Updates & components, or `siftshot --version`
+      placeholder: "0.1.5"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple silicon)
+        - Linux (CLI)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: "Windows 11 24H2, macOS 15.3 …"
+  - type: input
+    id: camera
+    attributes:
+      label: Camera(s)
+      placeholder: "Sony A7 IV, DJI Mini 4 Pro …"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      render: text

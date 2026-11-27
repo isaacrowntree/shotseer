@@ -5,7 +5,8 @@
 Please report security issues **privately** through GitHub Security Advisories:
 [Report a vulnerability](https://github.com/isaacrowntree/siftshot/security/advisories/new).
 
-Don't open a public issue for anything security-sensitive. You can expect a first reply within a week.
+Don't open a public issue for anything security-sensitive. You can expect a first reply within a week. If that
+link doesn't offer a form, open an issue asking for a private contact, without any details of the problem.
 
 ## Supported versions
 

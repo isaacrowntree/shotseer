@@ -70,9 +70,12 @@
           {/if}
         {/if}
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
+        {#if app.info?.autostart_note}<span class="hint" id="autostart-note">{app.info.autostart_note}</span>{/if}
         <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.comp.show()}>Updates & components…</button>
           <span class="hint">Siftshot, ffmpeg and the AI runtime, kept at their latest versions.</span></div>
         <span class="hint mono">{app.info?.settings_path}</span>
+        <!-- Acknowledgements (stream OSS): the licences the binaries owe; the full texts ship beside the app. -->
+        <span class="hint" id="set-licences">Siftshot is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/siftshot/licenses.html.</span>
       </section>
     </div>
     <footer>

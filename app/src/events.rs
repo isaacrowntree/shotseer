@@ -24,6 +24,9 @@ macro_rules! events {
 events! {
     /// The cards present now (the card watcher, on every change).
     "cards" => CardsEvent(Vec<CardInfo>);
+    /// macOS refuses to let Siftshot read this volume (Privacy › Files & Folders › Removable
+    /// Volumes), or None once it may again.
+    "cards-blocked" => CardsBlockedEvent(Option<String>);
     /// A card was just inserted (or picked in the tray menu).
     "card-inserted" => CardInsertedEvent(CardInfo);
     /// A tray or Mac menu item the UI handles (its id).

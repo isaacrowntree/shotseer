@@ -1,0 +1,131 @@
+# Release: a pushed tag `v<version>` builds the Windows and macOS installers with Velopack (`cargo xtask package`),
+# then makes a *draft* GitHub Release with the installers, the update feeds, SHA256SUMS.txt, an SPDX SBOM and
+# (on a public repository) build-provenance attestations. Nothing is published until a maintainer reviews the
+# draft and presses Publish. Run it by hand (Actions › release › Run workflow) to build the packages only.
+#
+# Signing is optional and skipped cleanly when its secrets are absent:
+#   macOS  MAC_CERTIFICATE_P12 (base64 .p12) + MAC_CERTIFICATE_PASSWORD: imported into a throwaway keychain and
+#          used by `cargo xtask package` through SIFTSHOT_MAC_IDENTITY; without them the app is signed ad hoc.
+#   Windows: not signed yet (no certificate). Notarisation: not yet (CLAUDE.md › Packaging).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            out: target/velopack/Releases
+          - os: macos-latest
+            out: target/velopack-mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version from Cargo.toml (must match the tag)
+        id: version
+        shell: bash
+        run: |
+          v=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p;}' Cargo.toml)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$v" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match the workspace version $v"; exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
+      - run: pnpm --dir app/frontend install --frozen-lockfile
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "9.0.x" }
+      - run: dotnet tool install -g vpk
+      - name: macOS tools (Metal toolchain for MLX, tauri-cli, uv for dmgbuild, zstd for delta packages)
+        if: runner.os == 'macOS'
+        run: |
+          xcodebuild -downloadComponent MetalToolchain || true
+          brew install zstd uv
+      - uses: taiki-e/install-action@v2
+        if: runner.os == 'macOS'
+        with: { tool: tauri-cli }
+      - name: macOS signing certificate (skipped without secrets)
+        if: runner.os == 'macOS'
+        env:
+          P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then echo "No MAC_CERTIFICATE_P12: the app will be signed ad hoc."; exit 0; fi
+          kc="$RUNNER_TEMP/signing.keychain-db"; kp=$(uuidgen)
+          echo "::add-mask::$kp"
+          security create-keychain -p "$kp" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kp" "$kc"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kp" "$kc" >/dev/null
+          # shellcheck disable=SC2046 # one argument per existing keychain
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          id=$(security find-identity -v -p codesigning "$kc" | awk 'NR==1 {print $2}')
+          if [ -z "$id" ]; then echo "::error::no signing identity in MAC_CERTIFICATE_P12"; exit 1; fi
+          echo "SIFTSHOT_MAC_IDENTITY=$id" >> "$GITHUB_ENV"
+      - run: cargo xtask package ${{ steps.version.outputs.version }}
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          SIFTSHOT_KEEP_BUILDS: "1" # a fresh runner: nothing stale to sweep
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ runner.os }}
+          path: |
+            ${{ matrix.out }}/*
+            !${{ matrix.out }}/stage
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the draft release
+      id-token: write # sign the provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: SBOM (SPDX, from Cargo.lock and the frontend lockfile)
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/siftshot-${{ github.ref_name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      # Attestations need a public repository (or GitHub Enterprise Cloud); skipped while private.
+      - uses: actions/attest-build-provenance@v2
+        if: ${{ !github.event.repository.private }}
+        with: { subject-path: "dist/*" }
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md)
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Siftshot ${GITHUB_REF_NAME#v}" --notes "${notes:-See CHANGELOG.md.}"

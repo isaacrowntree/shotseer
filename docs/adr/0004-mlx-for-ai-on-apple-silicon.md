@@ -1,6 +1,6 @@
 # 0004. MLX runs the AI on Apple Silicon
 
-- Status: accepted
+- Status: accepted; amended by [0015](0015-mlx-jit-kernels.md) (JIT kernels, no 136 MB metallib)
 - Date: 2026-11-21
 
 ## Context

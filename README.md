@@ -14,6 +14,18 @@ Import camera cards **once**, into folders by **the day you shot them**, then si
 
 > Status: in final testing, used daily, end-to-end tested. Not yet released.
 
+## Install
+
+| Platform | Support |
+|---|---|
+| **Windows 10 and 11, x64** | The app and CLI: a per-user installer (`SiftshotApp-win-Setup.exe`, no admin) |
+| **macOS 14 or later, Apple silicon** | The app and CLI: a drag-to-Applications DMG (`Siftshot-<version>.dmg`) |
+| Linux | The CLI and library build and pass CI; no packaged app yet |
+
+Installers will be on [GitHub Releases](https://github.com/isaacrowntree/siftshot/releases) from the first public
+release, with `SHA256SUMS.txt` beside them; installed copies update themselves. Until then, build from source
+(below). Intel Macs and Windows on Arm aren't built.
+
 ## What it does
 
 - **Import**: every card once, into `{year}/{date}` folders by shot date; verified, deduplicated by content, resumable.
@@ -82,7 +94,21 @@ On Windows the installer puts it on your PATH as `siftshot-cli`; on macOS use Si
 
 ### First launch on macOS
 
-Until Siftshot is notarised, macOS doesn't recognise its developer. Drag it to Applications, then the first time: Control-click Siftshot › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**). After that it opens normally and updates itself. Run it from Applications, not from the DMG: a copy run from the disk image can't update itself.
+Siftshot for Mac needs **Apple silicon (M1 or later) and macOS 14 or later**. Until Siftshot is notarised, macOS doesn't recognise its developer. Drag it to Applications, then the first time: Control-click Siftshot › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**). After that it opens normally and updates itself. Run it from Applications, not from the DMG: a copy run from the disk image can't update itself.
+
+macOS asks once before Siftshot reads a camera card (*Removable Volumes*) and, if your library is there, a network drive or your Documents/Desktop folder. If you clicked Don't Allow, Siftshot shows **Open Privacy Settings**: turn Siftshot on under Privacy & Security › Files & Folders. Settings › Open at login adds Siftshot to System Settings › General › Login Items, where you can also switch it off. In Finder, right-click photos, clips or a folder › Quick Actions (or Services) › **Open in Siftshot**.
+
+### Removing Siftshot from a Mac
+
+Drag Siftshot from Applications to the Bin; its login item goes with it. If you installed the command line tool, remove its link first: `sudo rm /usr/local/bin/siftshot`. What's left is Siftshot's own data, never your photos (your library folders and their `.siftshot` index stay where they are):
+
+| Folder | What | Safe to delete |
+|---|---|---|
+| `~/Library/Application Support/siftshot` | settings, downloaded components (ffmpeg, AI model; kept out of Time Machine) | yes (settings are lost) |
+| `~/Library/Caches/siftshot` | thumbnails, video storyboards, cull cache | yes |
+| `~/Library/WebKit/io.github.siftshot` | the window's web storage | yes |
+| `~/Library/Logs/Siftshot` | the log (`Siftshot.log`, one rotated copy; also in Console.app) | yes |
+| `~/Library/LaunchAgents/Siftshot.plist` | only from versions before 0.2 ("Open at login"); newer ones remove it themselves | yes |
 
 ## Installer, updates, components
 
@@ -90,7 +116,7 @@ Siftshot installs and updates itself with [Velopack](https://velopack.io): a one
 
 | Component | Windows | macOS |
 |---|---|---|
-| ffmpeg | BtbN LGPL build | native Apple Silicon build |
+| ffmpeg | BtbN LGPL build | native Apple Silicon build (osxexperts.net, GPL) |
 | AI runtime | ONNX Runtime from PyPI (+ NVIDIA CUDA/cuDNN/cuBLAS on NVIDIA) | MLX, built in |
 | AI model | onnx-community SigLIP 2 (fp16) | Google's SigLIP 2 weights (vision half, one range request) |
 | Face models | OpenCV YuNet (MIT) + MediaPipe Face Mesh (Apache-2.0), ~6 MB | not needed yet (Apple Vision planned) |
@@ -114,7 +140,15 @@ cargo xtask help
 - `cargo xtask e2e`: drives `Siftshot.exe` through `tauri-driver` and Edge WebDriver: first run, import, re-import, library, viewer, develop (GPU and Rust renders must match), export, tidy-up, light theme, with screenshots of each step.
 - Generated from the Rust source by the tests, and checked for drift by CI: the frontend's typed commands, events and types (tauri-specta), and the CLI's man pages, shell completions (`docs/cli/`) and [reference page](site/cli.html) (clap). `cargo xtask gen` regenerates them.
 
-Building needs Rust, Node (frontend), and for the app the platform webview (WebView2 / WKWebView). Cross-building Windows from Linux needs mingw-w64; macOS builds need Xcode with its Metal toolchain (MLX). See [CONTRIBUTING.md](CONTRIBUTING.md) to get started and [CLAUDE.md](CLAUDE.md) for the full map of the code.
+### From source
+
+```sh
+git clone https://github.com/isaacrowntree/siftshot && cd siftshot
+cargo install --path . --locked      # the CLI (`siftshot`)
+cargo xtask app                      # the desktop app for this OS (target/release)
+```
+
+Building needs Rust (latest stable), Node 22 with pnpm (frontend), and for the app the platform webview (WebView2 / WKWebView). Cross-building Windows from Linux needs mingw-w64; macOS builds need Xcode with its Metal toolchain (MLX). See [CONTRIBUTING.md](CONTRIBUTING.md) to get started and [CLAUDE.md](CLAUDE.md) for the full map of the code.
 
 ## Performance
 
@@ -130,4 +164,10 @@ On a Core Ultra 9 285K with an RTX 4070 Ti (Sony A7 V RAWs; `cargo run --release
 
 ## Licence
 
-MIT: see [LICENSE](LICENSE). Downloaded components keep their own licences (ffmpeg LGPL; ONNX Runtime MIT; SigLIP 2 Apache-2.0; YuNet MIT; MediaPipe Apache-2.0). Security reports: [SECURITY.md](SECURITY.md).
+MIT: see [LICENSE](LICENSE). The open-source crates and packages built into Siftshot, and their licence texts, are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (shipped with the app; also on the website's
+[licences page](https://isaacrowntree.com/siftshot/licenses.html)). Components downloaded on request keep their own
+licences: ffmpeg (LGPL build on Windows, GPL build on macOS, run as a separate program), ONNX Runtime (MIT), NVIDIA's
+CUDA libraries on NVIDIA PCs (NVIDIA's licence), SigLIP 2 (Apache-2.0), YuNet (MIT), MediaPipe face models (Apache-2.0).
+
+Help: [SUPPORT.md](SUPPORT.md). Security reports: [SECURITY.md](SECURITY.md).

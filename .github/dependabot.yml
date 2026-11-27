@@ -1,3 +1,6 @@
+# Weekly dependency updates. Minor/patch bumps arrive grouped (one PR per ecosystem); major bumps one PR each,
+# since they can need code changes. `cargo xtask notices` must be rerun on Cargo.lock / frontend changes (CI fails
+# otherwise), so a Dependabot PR needs that commit before merging.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -13,3 +16,5 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }

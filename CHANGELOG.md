@@ -1,9 +1,13 @@
 # Changelog
 
-siftshot follows [Semantic Versioning](https://semver.org) from 1.0; until then any minor version may change
-behaviour. Dates are when the version was cut.
+All notable changes to siftshot (library, CLI and app share one version: the root `Cargo.toml`'s
+`[workspace.package]`). The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and siftshot
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0 any minor version may change
+behaviour. Dates are when the version was cut; releases are tagged `v<version>`.
 
-## Unreleased
+## [Unreleased]
+
+### Changed
 
 - Tethering's FTP server is now [libunftp](https://github.com/bolcom/libunftp) instead of siftshot's own: passive only,
   a lockout after repeated wrong passwords, and nothing can be downloaded back.
@@ -14,6 +18,11 @@ behaviour. Dates are when the version was cut.
   reference](site/cli.html) for the website are generated from its clap definitions.
   ([ADR 0009](docs/adr/0009-tauri-specta-for-commands-and-events.md))
 
+### Added
+
+- **Third-party notices.** `THIRD_PARTY_NOTICES.md` (shipped with the app) and the website's licences page list
+  every crate, package and component siftshot is built from or downloads, with their licences; `cargo xtask check`
+  and CI keep them current and enforce the licence policy with cargo-deny.
 - **Lightroom Classic's keyboard shortcuts.** Star ratings (0–5), colour labels (6–9), Shift+P/X/U and Shift+number
   to flag or rate and move on (or Caps Lock, as in Lightroom), backtick, Ctrl/⌘+↑/↓, Z zoom, \ before, Ctrl/⌘+Shift+C/V
   copy and paste develop settings, Ctrl/⌘+Shift+E export, Ctrl/⌘+Z undo, Tab, F. Ctrl/⌘+/ lists them all; so does
@@ -42,16 +51,25 @@ behaviour. Dates are when the version was cut.
 - **Sensor dust detection.** `siftshot dust` stacks a camera body's photos over smooth areas, in sensor
   coordinates, and lists the specks it finds. ([ADR 0007](docs/adr/0007-sensor-dust-from-the-stack.md))
 
-## 0.1.5 — 2026-11-21
+## [0.1.5] - 2026-11-21
+
+### Added
 
 - Sync between a main library and travel computers: SPAKE2 pairing over a 6-digit code, every request and answer
   signed, staged and verified receiving; free the travel copies, keep the last 30 days, or keep everything.
 - Video player: native playback with range requests, or a live preview stream (Quick Sync / VideoToolbox) for
   clips the webview can't play (Sony 10-bit 4:2:2 HEVC).
+
+### Changed
+
 - macOS: signed builds keep their privacy permissions across updates; the bundled CLI and the AI work on any Mac.
 - Ten review rounds of hardening across import, decoders, components, sync and the app.
 
-## 0.1.0 – 0.1.4 — 2026-11-20 to 2026-11-21
+## [0.1.4] - 2026-11-21
+
+The first builds, 0.1.0 (2026-11-20) to 0.1.4, together.
+
+### Added
 
 - Idempotent card import into shot-date folders: content dedupe, verify, resume, RAW+JPEG rules, backup mirror,
   multi-card, video event folders, eject.
@@ -62,3 +80,7 @@ behaviour. Dates are when the version was cut.
   every file that moves; exports re-organised by shoot.
 - Velopack installer and self-update; heavy dependencies (ffmpeg, AI runtime, model) downloaded at their latest
   versions and checked against published SHA-256.
+
+[Unreleased]: https://github.com/isaacrowntree/siftshot/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/isaacrowntree/siftshot/releases/tag/v0.1.5
+[0.1.4]: https://github.com/isaacrowntree/siftshot/releases/tag/v0.1.4

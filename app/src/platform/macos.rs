@@ -1,4 +1,5 @@
-//! macOS: the menu bar and ejecting cards.
+//! macOS: the menu bar (stream G) and ejecting cards; below the menus, stream MAC's parts: the login
+//! item, Dock presence and Dock menu, the Finder service, privacy (Removable Volumes) and card events.
 
 use crate::prelude::*;
 
@@ -125,4 +126,425 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
         }
     });
     Ok(())
+}
+
+// ======================================================================================
+// Stream MAC (non-menu parts). Each OS integration degrades instead of failing (ADR 0001):
+// SMAppService failing → login item off with a sentence; DiskArbitration failing → the 2 s poll.
+// ======================================================================================
+
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObject, Sel};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem, NSPasteboard};
+use objc2_foundation::{NSArray, NSObjectProtocol, NSString, NSURL};
+use objc2_service_management::{SMAppService, SMAppServiceStatus};
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+// ---------- Dock presence (M14) ----------
+
+/// The window was shown: Siftshot is a regular app (Dock icon, ⌘Tab, menu bar).
+pub(crate) fn window_shown(app: &AppHandle) {
+    WINDOW_SHOWN.store(true, Ordering::SeqCst);
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+}
+
+/// The window was hidden or closed: Siftshot lives in the menu bar only (no Dock icon, not in ⌘Tab).
+pub(crate) fn window_hidden(app: &AppHandle) {
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+// ---------- login item (M13) ----------
+
+/// Was this launch macOS opening Siftshot at login? (The login item can't pass `--hidden`; the
+/// launch Apple Event says so instead.) Only meaningful while the app finishes launching (Ready).
+fn launched_as_login_item() -> bool {
+    use objc2_foundation::NSAppleEventManager;
+    const OAPP: u32 = u32::from_be_bytes(*b"oapp");
+    const PROP_DATA: u32 = u32::from_be_bytes(*b"prdt");
+    const LOGIN_ITEM: u32 = u32::from_be_bytes(*b"lgit");
+    // SAFETY: reading the current Apple Event on the main thread, while launching.
+    unsafe {
+        let Some(ev) = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent() else { return false };
+        // eventID / paramDescriptorForKeyword: (FourCharCodes; their typed bindings need CoreServices).
+        let id: u32 = msg_send![&*ev, eventID];
+        let prop: Option<Retained<objc2_foundation::NSAppleEventDescriptor>> = msg_send![&*ev, paramDescriptorForKeyword: PROP_DATA];
+        id == OAPP && prop.is_some_and(|d| d.enumCodeValue() == LOGIN_ITEM)
+    }
+}
+
+/// Decided once the app has finished launching: start hidden (login) or show the window.
+static HIDDEN_START: (Mutex<Option<bool>>, std::sync::Condvar) = (Mutex::new(None), std::sync::Condvar::new());
+
+/// At `RunEvent::Ready`: show the window (hidden in tauri.macos.conf.json so nothing flashes),
+/// unless started with `--hidden` or as a login item; then Siftshot waits in the menu bar.
+pub(crate) fn finish_launch(app: &AppHandle, start_hidden: bool) {
+    let hidden = start_hidden || launched_as_login_item();
+    *HIDDEN_START.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(hidden);
+    HIDDEN_START.1.notify_all();
+    let pending_open = app.state::<AppState>().pending_open.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+    if hidden && !pending_open {
+        window_hidden(app);
+    } else {
+        show_main(app);
+    }
+}
+
+/// Did Siftshot start hidden (at login)? Waits (up to 3 s) until launching has decided.
+pub(crate) fn hidden_start() -> bool {
+    let g = HIDDEN_START.0.lock().unwrap_or_else(|p| p.into_inner());
+    let (g, _) = HIDDEN_START.1.wait_timeout_while(g, Duration::from_secs(3), |d| d.is_none()).unwrap_or_else(|p| p.into_inner());
+    g.unwrap_or(false)
+}
+
+fn main_service() -> Retained<SMAppService> {
+    // SAFETY: SMAppService class method, any thread.
+    unsafe { SMAppService::mainAppService() }
+}
+
+/// Is Siftshot set to open at login (as System Settings › General › Login Items shows it)?
+/// Read back from macOS every time: the user can switch it off there.
+pub(crate) fn login_item_enabled(_app: &AppHandle) -> bool {
+    // SAFETY: as above.
+    unsafe { main_service().status() == SMAppServiceStatus::Enabled }
+}
+
+/// Words for the login item's state when it isn't simply on or off.
+pub(crate) fn login_item_status_note(_app: &AppHandle) -> Option<String> {
+    login_item_note(unsafe { main_service().status() })
+}
+
+fn login_item_note(status: SMAppServiceStatus) -> Option<String> {
+    match status {
+        SMAppServiceStatus::RequiresApproval => {
+            Some("Waiting for your approval: System Settings › General › Login Items › Siftshot.".into())
+        }
+        SMAppServiceStatus::NotFound if crate::update::installed() => {
+            Some("macOS can't find this copy of Siftshot for Login Items. Open it from Applications and try again.".into())
+        }
+        _ => None,
+    }
+}
+
+/// Open at login on or off (SMAppService: listed under "Siftshot" in Login Items, removed with
+/// the app). A refusal leaves it off and says why in a sentence.
+pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> {
+    if !crate::update::installed() || std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() {
+        return Err("Only Siftshot in Applications can open at login.".into());
+    }
+    let s = main_service();
+    // SAFETY: SMAppService register/unregister; errors come back as NSError.
+    let r = unsafe { if on { s.registerAndReturnError() } else { s.unregisterAndReturnError() } };
+    if let Err(e) = r
+        && on
+    {
+        return Err(format!("macOS didn't add Siftshot to Login Items: {}", e.localizedDescription()));
+    }
+    if on && unsafe { s.status() } == SMAppServiceStatus::RequiresApproval {
+        // SAFETY: opens System Settings › Login Items.
+        unsafe { SMAppService::openSystemSettingsLoginItems() };
+    }
+    Ok(login_item_enabled(app))
+}
+
+/// Before SMAppService, "Open at login" was a LaunchAgent plist (tauri-plugin-autostart). Remove
+/// the one we wrote (it outlives the app and shows as "Background Items Added"); if it was on,
+/// carry the choice over to Login Items. Only ever our own file: a `Siftshot.plist` whose program
+/// is a Siftshot.app.
+pub(crate) fn retire_launch_agent(app: &AppHandle) {
+    let Some(home) = dirs::home_dir() else { return };
+    let dir = home.join("Library/LaunchAgents");
+    if let Some(plist) = our_launch_agent(&dir) {
+        let _ = std::fs::remove_file(&plist);
+        if !login_item_enabled(app) {
+            let _ = set_login_item(app, true);
+        }
+    }
+}
+
+/// `<dir>/Siftshot.plist` if it is the LaunchAgent an older Siftshot wrote.
+fn our_launch_agent(dir: &Path) -> Option<PathBuf> {
+    let p = dir.join("Siftshot.plist");
+    let text = std::fs::read_to_string(&p).ok()?;
+    (text.contains("<string>Siftshot</string>") && text.contains("Siftshot.app/Contents/MacOS/Siftshot")).then_some(p)
+}
+
+// ---------- privacy: Removable Volumes (M16) ----------
+
+static WINDOW_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// May the card watcher look inside volumes yet? Reading a card's folders is what makes macOS ask
+/// for *Removable Volumes*; a prompt from an app with no window is confusing. So: once the window
+/// has been shown, or straight away when this library has imported before (the user has already
+/// answered).
+pub(crate) fn may_read_cards() -> bool {
+    static IMPORTED_BEFORE: OnceLock<bool> = OnceLock::new();
+    WINDOW_SHOWN.load(Ordering::SeqCst)
+        || *IMPORTED_BEFORE.get_or_init(|| {
+            let s = Settings::load();
+            [s.photos.dest, s.videos.dest]
+                .into_iter()
+                .flatten()
+                .any(|d| d.join(siftshot::library::STATE_DIR).join("imported.tsv").is_file())
+        })
+}
+
+/// The volume macOS refuses to let Siftshot read (privacy, not file permissions), if any.
+fn blocked_volume(roots: &[PathBuf]) -> Option<PathBuf> {
+    roots.iter().find(|r| std::fs::read_dir(r).is_err_and(|e| tcc_denied(&e))).cloned()
+}
+
+/// Privacy (TCC) refusals are EPERM; plain permission bits give EACCES.
+fn tcc_denied(e: &std::io::Error) -> bool {
+    const EPERM: i32 = 1;
+    e.raw_os_error() == Some(EPERM)
+}
+
+/// Tell the UI when Siftshot isn't allowed to read cards (and when it is again).
+pub(crate) fn check_card_access(app: &AppHandle) {
+    static LAST: Mutex<Option<String>> = Mutex::new(None);
+    let now = blocked_volume(&card::candidate_roots()).map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    if *last != now {
+        last.clone_from(&now);
+        let _ = CardsBlockedEvent(now).emit(app);
+    }
+}
+
+/// System Settings › Privacy & Security › Files & Folders.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn open_privacy_settings() -> Res<()> {
+    std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
+        .status()
+        .map_err(err)
+        .map(|_| ())
+}
+
+/// Wait for a card to come or go (DiskArbitration), at most `limit` (the poll).
+pub(crate) fn wait_for_cards(seen: &mut u64, limit: Duration) {
+    siftshot::apple::volumes::wait(seen, limit);
+}
+
+// ---------- Finder service and Dock menu (M20, M29) ----------
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements; MacHooks has no Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SiftshotMacHooks"]
+    struct MacHooks;
+
+    unsafe impl NSObjectProtocol for MacHooks {}
+
+    impl MacHooks {
+        /// Finder › right-click › Quick Actions/Services › Open in Siftshot (NSServices in Info.plist).
+        #[unsafe(method(openInSiftshot:userData:error:))]
+        fn open_in_siftshot(&self, pb: &NSPasteboard, _data: Option<&NSString>, _error: *mut *mut NSString) {
+            let classes = NSArray::from_slice(&[NSURL::class()]);
+            // SAFETY: reading file URLs off the service's pasteboard.
+            let urls = unsafe { pb.readObjectsForClasses_options(&classes, None) };
+            let paths: Vec<PathBuf> = urls
+                .into_iter()
+                .flatten()
+                .filter_map(|o| o.downcast::<NSURL>().ok())
+                .filter_map(|u| u.to_file_path())
+                .collect();
+            if let (Some(app), Some(p)) = (APP.get().cloned(), paths.into_iter().next()) {
+                // Checking the path touches the disk: off the main thread.
+                std::thread::spawn(move || request_open(&app, p));
+            }
+        }
+
+        /// A Dock menu item: its id is the item's represented object.
+        #[unsafe(method(dockItem:))]
+        fn dock_item(&self, item: &NSMenuItem) {
+            let id = item.representedObject().and_then(|o| o.downcast::<NSString>().ok()).map(|s| s.to_string());
+            if let (Some(app), Some(id)) = (APP.get(), id) {
+                on_tray_menu(app, &id);
+            }
+        }
+    }
+);
+
+thread_local! {
+    static HOOKS: std::cell::OnceCell<Retained<MacHooks>> = const { std::cell::OnceCell::new() };
+}
+
+fn hooks(mtm: MainThreadMarker) -> Retained<MacHooks> {
+    HOOKS.with(|h| h.get_or_init(|| unsafe { msg_send![MacHooks::alloc(mtm), init] }).clone())
+}
+
+/// The Dock icon's menu (right-click), at parity with the Windows tray menu: each inserted card,
+/// Main Library and Travel, Settings. Built each time the Dock asks, so cards are current.
+fn dock_menu(mtm: MainThreadMarker) -> Option<Retained<NSMenu>> {
+    let app = APP.get()?;
+    let target = hooks(mtm);
+    let menu = NSMenu::new(mtm);
+    let add = |title: &str, id: &str| {
+        // SAFETY: plain NSMenuItem setup on the main thread.
+        unsafe {
+            let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str(title),
+                Some(sel!(dockItem:)),
+                &NSString::new(),
+            );
+            item.setTarget(Some(&target));
+            item.setRepresentedObject(Some(&NSString::from_str(id)));
+            menu.addItem(&item);
+        }
+    };
+    let cards: Vec<PathBuf> = app.state::<AppState>().cards.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    for c in &cards {
+        add(&format!("Import from {}…", card_info(c).label), &format!("card:{}", c.display()));
+    }
+    if !cards.is_empty() {
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+    }
+    add("Main Library and Travel…", "tray-sync");
+    add("Check for Updates…", "tray-updates");
+    add("Settings…", "tray-settings");
+    Some(menu)
+}
+
+/// `applicationDockMenu:` added to the app delegate (Tao's), which doesn't implement it.
+unsafe extern "C-unwind" fn application_dock_menu(_this: *mut AnyObject, _sel: Sel, _app: *mut AnyObject) -> *mut NSMenu {
+    let Some(mtm) = MainThreadMarker::new() else { return std::ptr::null_mut() };
+    match dock_menu(mtm) {
+        Some(m) => Retained::autorelease_return(m),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// Register the Finder service provider and the Dock menu. Call once the app is running (Ready).
+pub(crate) fn install_mac_hooks(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let ns_app = NSApplication::sharedApplication(mtm);
+    let target = hooks(mtm);
+    // SAFETY: AppKit on the main thread. The provider is kept alive in HOOKS.
+    unsafe {
+        ns_app.setServicesProvider(Some(&target));
+        objc2_app_kit::NSUpdateDynamicServices();
+        if let Some(delegate) = ns_app.delegate() {
+            let cls = (*Retained::as_ptr(&delegate).cast::<AnyObject>()).class();
+            type DockMenuFn = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> *mut NSMenu;
+            let imp: DockMenuFn = application_dock_menu;
+            objc2::ffi::class_addMethod(
+                (cls as *const objc2::runtime::AnyClass).cast_mut(),
+                sel!(applicationDockMenu:),
+                std::mem::transmute::<DockMenuFn, objc2::runtime::Imp>(imp),
+                c"@@:@".as_ptr(),
+            );
+        }
+    }
+}
+
+/// Time Machine: keep re-downloadable components and models out of backups (M18).
+pub(crate) fn exclude_downloads_from_backup() {
+    std::thread::spawn(siftshot::apple::backup::exclude_downloads);
+}
+
+// ---------- log file ----------
+
+/// Biggest the log grows before it's rotated (one old copy kept: `Siftshot.1.log`).
+const LOG_MAX: u64 = 4 << 20;
+
+/// `~/Library/Logs/Siftshot` (Console.app lists it), or `SIFTSHOT_LOG_DIR`.
+fn log_dir() -> Option<PathBuf> {
+    std::env::var_os("SIFTSHOT_LOG_DIR").map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join("Library/Logs/Siftshot")))
+}
+
+/// Open `<dir>/Siftshot.log` for appending, first moving a full one to `Siftshot.1.log`.
+fn open_log(dir: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let log = dir.join("Siftshot.log");
+    if std::fs::metadata(&log).is_ok_and(|m| m.len() > LOG_MAX) {
+        std::fs::rename(&log, dir.join("Siftshot.1.log"))?;
+    }
+    std::fs::OpenOptions::new().create(true).append(true).open(log)
+}
+
+/// A Mac app opened from Finder has nowhere to print: send stderr (every `eprintln!`, panics) to
+/// the log file, unless it's a terminal (a developer running it by hand). Windows has its console
+/// or the debugger; this is the Mac's equivalent of "where did that error go".
+pub(crate) fn start_log() {
+    use std::os::fd::AsRawFd;
+    // SAFETY: isatty / dup2 on the process's own stderr.
+    if unsafe { libc::isatty(2) } == 1 {
+        return;
+    }
+    let Some(f) = log_dir().and_then(|d| open_log(&d).ok()) else { return };
+    unsafe { libc::dup2(f.as_raw_fd(), 2) };
+    eprintln!("--- Siftshot {} started {:?}", env!("CARGO_PKG_VERSION"), std::time::SystemTime::now());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_rotates_when_full() {
+        let dir = tempfile_dir();
+        std::fs::write(dir.join("Siftshot.log"), vec![b'x'; (LOG_MAX + 1) as usize]).unwrap();
+        use std::io::Write;
+        open_log(&dir).unwrap().write_all(b"new\n").unwrap();
+        assert_eq!(std::fs::read(dir.join("Siftshot.log")).unwrap(), b"new\n");
+        assert_eq!(std::fs::metadata(dir.join("Siftshot.1.log")).unwrap().len(), LOG_MAX + 1);
+        // Below the limit it appends.
+        open_log(&dir).unwrap().write_all(b"more\n").unwrap();
+        assert_eq!(std::fs::read(dir.join("Siftshot.log")).unwrap(), b"new\nmore\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn privacy_refusal_is_eperm_not_eacces() {
+        assert!(tcc_denied(&std::io::Error::from_raw_os_error(1)));
+        assert!(!tcc_denied(&std::io::Error::from_raw_os_error(13)), "a chmod 000 folder isn't a privacy refusal");
+        assert!(!tcc_denied(&std::io::Error::from_raw_os_error(2)));
+        // An unreadable folder by permission bits is not reported as blocked.
+        let dir = tempfile_dir();
+        let locked = dir.join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(blocked_volume(&[locked.clone(), dir.clone()]), None);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retires_only_our_own_launch_agent() {
+        let dir = tempfile_dir();
+        assert_eq!(our_launch_agent(&dir), None);
+        // What tauri-plugin-autostart (auto-launch) wrote for Siftshot.
+        let ours = r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>Siftshot</string>
+<key>ProgramArguments</key><array><string>/Applications/Siftshot.app/Contents/MacOS/Siftshot</string><string>--hidden</string></array>
+<key>RunAtLoad</key><true/></dict></plist>"#;
+        std::fs::write(dir.join("Siftshot.plist"), ours).unwrap();
+        assert_eq!(our_launch_agent(&dir), Some(dir.join("Siftshot.plist")));
+        // Someone else's file of the same name is left alone.
+        std::fs::write(dir.join("Siftshot.plist"), ours.replace("Siftshot.app", "Other.app")).unwrap();
+        assert_eq!(our_launch_agent(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn login_item_states_in_words() {
+        assert!(login_item_note(SMAppServiceStatus::RequiresApproval).is_some_and(|s| s.contains("Login Items")));
+        assert_eq!(login_item_note(SMAppServiceStatus::Enabled), None);
+        assert_eq!(login_item_note(SMAppServiceStatus::NotRegistered), None);
+    }
+
+    fn tempfile_dir() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("siftshot-mac-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
 }
