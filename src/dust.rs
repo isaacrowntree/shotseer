@@ -134,9 +134,9 @@ impl Plane {
             for x in (0..w).rev() {
                 hh[x] = if x == w - 1 || (x + 1) % k == 0 { s[x] } else { op(hh[x + 1], s[x]) };
             }
-            for x in 0..w {
+            for (x, o) in o.iter_mut().enumerate() {
                 let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
-                o[x] = op(hh[a], g[b]);
+                *o = op(hh[a], g[b]);
             }
         });
         // Down columns, whole rows at a time.
