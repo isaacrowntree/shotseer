@@ -602,7 +602,8 @@ async fn light_theme_and_layout(c: &mut Ctx) {
     s.click("#cards li:first-child button").await;
     let card = s.route.card_label();
     s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 10, |v| v == &json!(card)).await;
-    s.wait_js("[...document.querySelectorAll('#main .tile img')].every(i => i.complete)", 20, TRUE).await;
+    // The thumbnails on screen have loaded (lazy ones further down load when scrolled to).
+    s.wait_js("[...document.querySelectorAll('#main .tile img')].filter(i => i.getBoundingClientRect().top < innerHeight).every(i => i.complete && i.naturalWidth > 0)", 20, TRUE).await;
     s.shot("08-import-light").await;
     let overflow = s.js("return ['.sidebar nav', '.inspector .scroll', '.main'].map(s => document.querySelector(s)).filter(Boolean).filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className)").await;
     assert_eq!(overflow, json!([]), "panes scroll sideways");
