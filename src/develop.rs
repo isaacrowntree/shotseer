@@ -259,12 +259,13 @@ pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
     if e.is_identity() {
         all.remove(&rel);
     } else {
-        all.insert(rel, e.clone());
+        all.insert(rel.clone(), e.clone());
     }
     let p = edits_path(&root);
     let tmp = p.with_extension("tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(&all)?)?;
     std::fs::rename(tmp, p)?;
+    crate::records::touch(&root, &rel, crate::records::EDITS)?;
     crate::xmp::after_change(file, crate::xmp::Force { develop: true, ..Default::default() });
     Ok(())
 }

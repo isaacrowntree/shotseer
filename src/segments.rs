@@ -177,18 +177,7 @@ pub fn rename_folder(library: &Path, from: &Path, to: &Path, catalog: Option<&Pa
         (r == from_rel || r.starts_with(&format!("{from_rel}/"))).then(|| format!("{to_rel}{}", &r[from_rel.len()..]))
     };
     let mut errors: Vec<String> = vec![];
-    let mut rekey_json = |file: &Path| {
-        let Ok(b) = std::fs::read(file) else { return };
-        let Ok(map) = serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&b) else { return };
-        let out: serde_json::Map<String, serde_json::Value> = map.into_iter().map(|(k, v)| (moved(&k).unwrap_or(k), v)).collect();
-        if let Err(e) = write_atomic(file, &serde_json::to_vec_pretty(&out).unwrap_or_default()) {
-            errors.push(format!("{}: {e}", file.display()));
-        }
-    };
-    for name in crate::library::PER_PHOTO {
-        rekey_json(&state.join(name));
-    }
-    rekey_json(&crate::develop::edits_path(library));
+    errors.extend(crate::records::rekey(library, moved));
     for (name, col) in [("imported.tsv", 1usize), ("hashes.tsv", 0usize)] {
         let p = state.join(name);
         let Ok(text) = std::fs::read_to_string(&p) else { continue };
