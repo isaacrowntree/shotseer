@@ -1,7 +1,10 @@
 <script lang="ts">
   import { mark as perfMark } from "../lib/perf";
   // A whole month: day sections that load as they scroll into view.
+  import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { bind } from "../lib/keys";
+  import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { dayName, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
@@ -11,6 +14,7 @@
   let { stream, month }: { stream: Stream; month: { key: string; label: string; year: string; days: LibDay[] } } = $props();
 
   let loaded = $state<Record<string, Shot[]>>({});
+  let failed = $state<Record<string, string>>({});
   const order = $derived([...month.days].reverse());
   const all = $derived(order.flatMap((d) => loaded[d.path] ?? []));
   const total = $derived(month.days.reduce((a, d) => a + d.shots, 0));
@@ -19,19 +23,23 @@
     const io = new IntersectionObserver(async (es) => {
       if (!es.some((e) => e.isIntersecting)) return;
       io.disconnect();
-      const shots = app.dayCache.get(path) ?? (await app.loadDay(path));
-      loaded = { ...loaded, [path]: shots };
+      try {
+        const shots = app.dayCache.get(path) ?? (await app.loadDay(path));
+        loaded = { ...loaded, [path]: shots };
+      } catch (e) { failed = { ...failed, [path]: String(e) }; }
     }, { root: node.closest("main"), rootMargin: "800px" });
     io.observe(node);
     return { destroy: () => io.disconnect() };
   }
+  // Flags, stars and labels work here as in a day, in the grid and the loupe (R18).
+  onMount(() => bind(markKeys(targetIn(() => all))));
   $effect(() => perfMark("view:month", { days: month.days.length })); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar">
   <button class="btn ghost" type="button" onclick={() => app.showLibrary(stream)}><Icon name="back" /> All days</button>
   <h1>{month.label} {month.year}</h1>
-  <span class="meta num">{plural(total, stream === "videos" ? "clip" : "shot")} · {plural(month.days.length, "day")}</span>
+  <span class="meta num">{plural(total, stream === "videos" ? "clip" : "photo")} · {plural(month.days.length, "day")}</span>
   <span class="spacer"></span>
   <Zoom />
 </div>
@@ -41,14 +49,16 @@
     <section class="day" use:lazy={d.path}>
       <header class="day-head">
         <h2><button class="link" type="button" onclick={() => app.showDay(stream, d)}>{dn.event ? `${dn.date} · ${dn.event}` : dn.date}</button></h2>
-        <span class="meta">{plural(d.shots, "shot")}</span>
+        <span class="meta">{plural(d.shots, stream === "videos" ? "clip" : "photo")}</span>
       </header>
       {#if loaded[d.path]}
         <Grid>
           {#each loaded[d.path] as s (s.id)}
-            <Tile shot={s} onopen={() => (app.viewer = { list: all, index: all.indexOf(s) })} />
+            <Tile shot={s} marks={marks.of(s)} onopen={() => (app.viewer = { list: all, index: all.indexOf(s) })} />
           {/each}
         </Grid>
+      {:else if failed[d.path]}
+        <div class="wait">{failed[d.path]}</div>
       {:else}
         <div class="wait">…</div>
       {/if}

@@ -70,6 +70,7 @@ pub(crate) async fn search_tag(query: String) -> Res<SearchResult> {
         // Keep relevance order.
         let order: HashMap<String, usize> = hits.iter().enumerate().map(|(k, (_, p))| (p.display().to_string(), k)).collect();
         shots.sort_by_key(|s| order.get(&s.thumb).copied().unwrap_or(usize::MAX));
+        siftshot::browse::fill_marks(&mut shots); // your marks, for the loupe (R18)
         Ok(SearchResult { tag: Some(name), shots })
     })
     .await

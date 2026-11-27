@@ -8,6 +8,7 @@
   import VideoPlayer from "./VideoPlayer.svelte";
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
+  import { marks as markStore } from "../lib/marks.svelte";
   import { commands, type LensReport } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
   import { LABEL_COLORS, fmtBytes, fmtN, kbd, stars, store } from "../lib/format";
@@ -57,7 +58,9 @@
   /** \ : the photo as it was before its edit. */
   let before = $state(false);
   const gpu = $derived(developing && editable && !glFailed && glShot === shot && !before);
-  const marks = $derived(v.marks?.(shot.id));
+  /** Library shots carry your marks (a card's shots in the import view don't). */
+  const markable = $derived(!shot.status);
+  const marks = $derived(markable ? markStore.of(shot) : null);
   $effect(() => {
     if (!canvas) { gl?.dispose(); gl = null; return; }
     try { gl = new GlDevelop(canvas); } catch { glFailed = true; gl = null; }
@@ -69,14 +72,16 @@
   let pendingSave: { path: string; edit: Edit } | null = null;
   /** Each photo's settings as last saved, so a save can be undone (Ctrl/⌘+Z). */
   const saved = new Map<string, Edit>();
-  function flushSave() {
+  /** Save the pending edit now; resolves once it is stored (or failed: the toast says so). */
+  let lastSave: Promise<void> = Promise.resolve();
+  function flushSave(): Promise<void> {
     clearTimeout(saveTimer);
     const p = pendingSave;
     pendingSave = null;
-    if (!p) return;
+    if (!p) return lastSave;
     const was = saved.get(p.path) ?? { ...NO_EDIT };
     saved.set(p.path, p.edit);
-    commands.saveEdit(p.path, p.edit).catch((e) => app.showToast(`Couldn't save the edit: ${e}`, true));
+    lastSave = commands.saveEdit(p.path, p.edit).then(() => {}, (e) => app.showToast(`Couldn't save the edit: ${e}`, true));
     undo.push(`edit (${p.path.split(/[\\/]/).pop()})`, async () => {
       await commands.saveEdit(p.path, was);
       saved.set(p.path, was);
@@ -85,6 +90,7 @@
         edit = { ...was }; crop = was.crop ?? [0, 0, 1, 1]; queueRender();
       }
     });
+    return lastSave;
   }
   /** A crop being drawn is kept (like Lightroom) when you step, close or leave Develop. */
   function commitCrop() {
@@ -239,10 +245,15 @@
     changed({ ...edit, angle: a });
     ruler = false;
   }
+  /** Export exactly what's on screen: a crop being drawn is kept and the edit saved first (R5). */
   async function exportThis() {
+    if (exporting) return;
     exporting = true;
+    const s = shot;
     try {
-      const [out] = await commands.exportPhotos([shot.view], 92);
+      commitCrop();
+      await flushSave();
+      const [out] = await commands.exportPhotos([s.view], 92);
       app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => commands.reveal(out)]);
     } catch (e) { app.showToast(String(e), true); }
     exporting = false;
@@ -313,7 +324,7 @@
     before: () => { if (!developing || !editable) return false; before = !before; if (!before) queueRender(); },
     "copy-settings": () => { copySettings().catch((e) => app.showToast(String(e), true)); },
     "paste-settings": () => { pasteSettings().catch((e) => app.showToast(String(e), true)); },
-    export: () => { if (!editable || exporting) return false; flushSave(); exportThis(); },
+    export: () => { if (!editable || exporting) return false; exportThis(); },
     // A pending edit is saved first, so Ctrl/⌘+Z takes back the latest change (App does the undo).
     undo: () => { commitCrop(); flushSave(); return false; },
   }));
@@ -363,7 +374,7 @@
     {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
-    {#if shot.kind !== "video"}<KeyHints class="hint" items={[developing ? "before" : "zoom", ...(v.marks ? ["pick", "rate", "label"] : []), "help"]} />{/if}
+    {#if shot.kind !== "video"}<KeyHints class="hint" items={[developing ? "before" : "zoom", ...(markable ? ["pick", "rate", "label"] : []), "help"]} />{/if}
     <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>Show in folder</button>
   </footer>
   {#if developing && editable && app.panels}

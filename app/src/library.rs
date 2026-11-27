@@ -7,13 +7,52 @@ use crate::prelude::*;
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_days(root: String) -> Res<Vec<siftshot::browse::Day>> {
-    tauri::async_runtime::spawn_blocking(move || siftshot::browse::days(Path::new(&root))).await.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || days_of(Path::new(&root))).await.map_err(err)?
+}
+
+/// A library's days, or an error when it can't be reached (a drive asleep or unplugged, a share offline):
+/// the UI then keeps the days it last saw instead of showing an empty library (R16). A library folder
+/// that simply isn't made yet (its parent is there) has no days.
+pub(crate) fn days_of(root: &Path) -> Res<Vec<siftshot::browse::Day>> {
+    if root.is_dir() {
+        std::fs::read_dir(root).map_err(|e| format!("Siftshot can't read {}. {e}", root.display()))?;
+        return Ok(siftshot::browse::days(root));
+    }
+    if root.parent().is_some_and(Path::is_dir) {
+        return Ok(vec![]);
+    }
+    Err(format!("{} isn't reachable. Is its drive connected?", root.display()))
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_day(path: String) -> Res<Vec<Shot>> {
-    tauri::async_runtime::spawn_blocking(move || siftshot::browse::shots_in(Path::new(&path))).await.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || shots_of(Path::new(&path))).await.map_err(err)?
+}
+
+/// A day's shots with your marks; an error (never an empty day) when its folder can't be read.
+pub(crate) fn shots_of(dir: &Path) -> Res<Vec<Shot>> {
+    std::fs::read_dir(dir).map_err(|e| format!("Siftshot can't read {}. Is its drive connected? ({e})", dir.display()))?;
+    Ok(siftshot::browse::shots_in(dir))
+}
+
+#[cfg(test)]
+#[test]
+fn unreachable_libraries_and_days_are_errors() {
+    let tmp = std::env::temp_dir().join(format!("siftshot-unreachable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let lib = tmp.join("Photos");
+    // Not made yet (its folder is there): simply no days.
+    assert_eq!(days_of(&lib).map(|d| d.len()), Ok(0));
+    std::fs::create_dir_all(lib.join("2026").join("2026-11-08")).unwrap();
+    assert!(days_of(&lib).is_ok());
+    assert!(shots_of(&lib.join("2026").join("2026-11-08")).is_ok_and(|s| s.is_empty()));
+    // The drive is gone: the library and its days are errors, not empty.
+    let gone = tmp.join("Drive").join("Photos");
+    assert!(days_of(&gone).is_err());
+    assert!(shots_of(&gone.join("2026").join("2026-11-08")).is_err());
+    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 // ---------- ordered writes ----------

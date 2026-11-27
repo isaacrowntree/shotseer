@@ -27,7 +27,12 @@
   {#if p?.dest}<button class="btn ghost" type="button" onclick={() => commands.openPath(p.dest!)}>Open folder</button>{/if}
 </div>
 
-{#if !p?.dest || !days.length}
+{#if p?.dest && app.libError[stream]}
+  <p class="unreachable" id="library-unreachable" role="status">{days.length ? `Can't reach the ${stream} folder: showing the days from when it was last read. ` : ""}{app.libError[stream]}</p>
+{/if}
+{#if p?.dest && !days.length && app.libError[stream]}
+  <!-- Unreachable and never read this session: the note above says why, no "nothing yet" -->
+{:else if !p?.dest || !days.length}
   <div class="empty">
     <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <h2>{p?.dest ? `Nothing in ${stream} yet` : `Choose where ${stream} go`}</h2>
@@ -50,6 +55,7 @@
 {/if}
 
 <style>
+  .unreachable { margin: 14px 24px 0; padding: 10px 14px; border-radius: 6px; background: var(--raised); color: var(--fg); }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; padding: 18px 24px 48px; }
   .year-title { grid-column: 1 / -1; margin: 18px 0 0; font: 600 var(--step-2) var(--font-display); font-variant-numeric: tabular-nums; }
   .year-title:first-child { margin-top: 0; }

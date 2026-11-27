@@ -103,6 +103,7 @@ pub struct ComponentsDone {
 
 #[derive(Serialize, specta::Type)]
 #[serde(rename = "Cull")]
+/// A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here.
 pub struct CullDto {
     pub id: String,
     pub stack: Option<usize>,
@@ -114,17 +115,9 @@ pub struct CullDto {
     pub eyes_closed: bool,
     /// A main subject's face is soft although the frame is sharp.
     pub soft_face: bool,
-    pub pick: bool,
+    /// Suggested pick (never counted as a Pick: that's only your flag).
+    pub suggested: bool,
     pub reasons: Vec<String>,
-    /// Your own flag: "pick" | "reject" (overrides the suggestion).
-    pub flag: Option<String>,
-    /// Your stars, 0 (none) to 5.
-    pub rating: u8,
-    /// Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple".
-    pub label: Option<String>,
-    /// You have exported this shot before.
-    pub exported: bool,
-    pub path: String,
 }
 
 #[derive(Serialize, specta::Type)]

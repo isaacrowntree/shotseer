@@ -88,6 +88,16 @@ pub struct Shot {
     pub new_bytes: u64,
     /// Library view: the segment of its day this shot is in (`None`: the day folder itself).
     pub segment: Option<crate::segments::Segment>,
+    /// Library view: your flag, "pick" | "reject" (`None`: unflagged). Marks travel with the shot (ADR
+    /// 0010), so every view can show and change them without waiting for an analysis. They are stored
+    /// for the file in `thumb` (the RAW, else the JPEG; the clip).
+    pub flag: Option<String>,
+    /// Library view: your stars, 0 (none) to 5.
+    pub rating: u8,
+    /// Library view: your colour label, "Red" | "Yellow" | "Green" | "Blue" | "Purple".
+    pub label: Option<String>,
+    /// Library view: you have exported this shot before.
+    pub exported: bool,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -192,6 +202,10 @@ pub fn make_shot(id: &str, files: &[&Item]) -> Shot {
         new_files: 0,
         new_bytes: 0,
         segment: None,
+        flag: None,
+        rating: 0,
+        label: None,
+        exported: false,
     }
 }
 
@@ -468,10 +482,10 @@ pub fn day_items(dir: &Path) -> Vec<Item> {
     items
 }
 
-/// The shots in one library day, each with the segment it's in.
+/// The shots in one library day, each with the segment it's in and your marks (flag, stars, label).
 pub fn shots_in(dir: &Path) -> Vec<Shot> {
     let items = day_items(dir);
-    shots_from(&items)
+    let mut shots: Vec<Shot> = shots_from(&items)
         .iter()
         .map(|(id, files)| {
             let mut shot = make_shot(id, files);
@@ -483,7 +497,76 @@ pub fn shots_in(dir: &Path) -> Vec<Shot> {
                 .and_then(|n| crate::segments::Segment::parse(&n.to_string_lossy()));
             shot
         })
-        .collect()
+        .collect();
+    fill_marks(&mut shots);
+    shots
+}
+
+/// Fill in your marks (flag, stars, label, exported) from each shot's library, for shots made
+/// from library files (a day, search results). Shots outside a library keep none.
+pub fn fill_marks(shots: &mut [Shot]) {
+    type Marks = (HashMap<String, String>, HashMap<String, u8>, HashMap<String, String>, std::collections::HashSet<String>);
+    let mut libs: HashMap<PathBuf, Option<(PathBuf, Marks)>> = HashMap::new();
+    for shot in shots {
+        let file = Path::new(&shot.thumb);
+        let Some(dir) = file.parent() else { continue };
+        let lib = libs.entry(dir.to_path_buf()).or_insert_with(|| {
+            let root = crate::library::root_of(file)?;
+            let m = (
+                crate::library::load_flags(&root),
+                crate::library::load_ratings(&root),
+                crate::library::load_labels(&root),
+                crate::picks::exported_originals(&root),
+            );
+            Some((root, m))
+        });
+        let Some((root, (flags, ratings, labels, exported))) = lib else { continue };
+        let Ok(rel) = file.strip_prefix(&*root) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        shot.flag = flags.get(&rel).cloned();
+        shot.rating = ratings.get(&rel).copied().unwrap_or(0);
+        shot.label = labels.get(&rel).cloned();
+        shot.exported = exported.contains(&rel);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shots_in_carries_marks() {
+        // A library day with two photo pairs and a clip; marks set the way the app sets them.
+        let tmp = tempfile::tempdir().unwrap();
+        let card = crate::testkit::Card::new(&tmp.path().join("card"));
+        card.photo("DSC00001", "2026:11:08 10:00:00", 1, (320, 200), 1);
+        card.photo("DSC00002", "2026:11:08 10:05:00", 2, (320, 200), 1);
+        let lib = tmp.path().join("Photos");
+        let day = lib.join("2026").join("2026-11-08");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        for e in std::fs::read_dir(tmp.path().join("card/DCIM/100MSDCF")).unwrap().flatten() {
+            std::fs::copy(e.path(), day.join(e.file_name())).unwrap();
+        }
+        std::fs::write(day.join("C0001.MP4"), b"clip").unwrap();
+        crate::library::set_flag(&day.join("DSC00001.ARW"), Some("pick")).unwrap();
+        crate::library::set_rating(&day.join("DSC00001.ARW"), 3).unwrap();
+        crate::library::set_label(&day.join("DSC00002.ARW"), Some("Yellow")).unwrap();
+        crate::library::set_rating(&day.join("C0001.MP4"), 4).unwrap(); // clips are rated too (R19)
+        let shots = shots_in(&day);
+        let by = |n: &str| shots.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("{n} in the day"));
+        let a = by("DSC00001");
+        assert_eq!((a.flag.as_deref(), a.rating, a.label.as_deref()), (Some("pick"), 3, None));
+        let b = by("DSC00002");
+        assert_eq!((b.flag.as_deref(), b.rating, b.label.as_deref()), (None, 0, Some("Yellow")));
+        assert_eq!(by("C0001").rating, 4);
+        assert!(shots.iter().all(|s| !s.exported));
+        // Outside a library: no marks, no error.
+        let loose = tmp.path().join("loose");
+        std::fs::create_dir_all(&loose).unwrap();
+        std::fs::copy(day.join("DSC00001.ARW"), loose.join("DSC00001.ARW")).unwrap();
+        assert!(shots_in(&loose).iter().all(|s| s.flag.is_none() && s.rating == 0));
+    }
 }
 
 #[cfg(test)]
