@@ -61,8 +61,8 @@ impl Model {
     /// clustering threshold, tuned on LFW (docs/research/people.md).
     pub fn join(self) -> f32 {
         match self {
-            Model::ArcFace => 0.45,
-            Model::SFace => 0.45,
+            Model::ArcFace => 0.48,
+            Model::SFace => 0.60,
         }
     }
     pub fn path(self) -> PathBuf {
@@ -128,6 +128,13 @@ impl Recognizer {
             .map_err(e)
             .with_context(|| format!("loading {}", path.display()))?;
         Ok(Recognizer { model, key, backend: "ONNX Runtime (CPU)".into(), run: Runner::Onnx(Box::new(session)) })
+    }
+
+    /// A recognizer for an ONNX graph already in memory, on MLX (tests: a made-up model).
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn from_graph(model: Model, key: &str, g: super::onnxpb::Graph) -> Result<Recognizer> {
+        let net = super::mlx_net::Net::from_graph(g, mlx_rs::Dtype::Float32)?;
+        Ok(Recognizer { model, key: key.into(), backend: "MLX (test)".into(), run: Runner::Mlx(net) })
     }
 
     /// Unit-length identity vectors for aligned 112×112 crops.
@@ -227,7 +234,9 @@ mod tests {
         assert_eq!(c.got, Some(Model::SFace));
         assert!(c.note.unwrap().starts_with("Using SFace: ArcFace couldn't load"));
         // Someone who uses siftshot commercially never falls "up" to ArcFace.
-        let c = chain(Model::SFace, None, |m: Model| -> Result<Model> { if m == Model::ArcFace { Ok(m) } else { bail!("no") } });
+        let c = chain(Model::SFace, None, |m: Model| -> Result<Model> {
+            if m == Model::ArcFace { Ok(m) } else { bail!("no") }
+        });
         assert_eq!(c.got, None);
         assert_eq!(c.note.as_deref(), Some(INSTALL));
         assert_eq!(chain(Model::ArcFace, None, none).got, None);

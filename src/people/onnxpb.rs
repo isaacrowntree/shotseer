@@ -344,6 +344,75 @@ pub(crate) mod tests {
         out.extend_from_slice(b);
     }
 
+    pub(crate) fn tensor(name: &str, dims: &[i64], data: &[f32]) -> Vec<u8> {
+        let mut t = vec![];
+        for d in dims {
+            key(1, 0, &mut t);
+            varint(*d as u64, &mut t);
+        }
+        key(2, 0, &mut t);
+        varint(1, &mut t);
+        bytes(8, name.as_bytes(), &mut t);
+        let raw: Vec<u8> = data.iter().flat_map(|f| f.to_le_bytes()).collect();
+        bytes(9, &raw, &mut t);
+        t
+    }
+
+    pub(crate) fn ints(name: &str, v: &[i64]) -> Vec<u8> {
+        let mut a = vec![];
+        bytes(1, name.as_bytes(), &mut a);
+        for x in v {
+            key(8, 0, &mut a);
+            varint(*x as u64, &mut a);
+        }
+        key(20, 0, &mut a);
+        varint(7, &mut a);
+        a
+    }
+
+    pub(crate) fn int(name: &str, v: i64) -> Vec<u8> {
+        let mut a = vec![];
+        bytes(1, name.as_bytes(), &mut a);
+        key(3, 0, &mut a);
+        varint(v as u64, &mut a);
+        key(20, 0, &mut a);
+        varint(2, &mut a);
+        a
+    }
+
+    pub(crate) fn node(op: &str, inputs: &[&str], output: &str, attrs: &[Vec<u8>]) -> Vec<u8> {
+        let mut n = vec![];
+        for i in inputs {
+            bytes(1, i.as_bytes(), &mut n);
+        }
+        bytes(2, output.as_bytes(), &mut n);
+        bytes(4, op.as_bytes(), &mut n);
+        for a in attrs {
+            bytes(5, a, &mut n);
+        }
+        n
+    }
+
+    /// A whole model: weights, nodes in order, one input and one output.
+    pub(crate) fn model(weights: &[(&str, Vec<i64>, Vec<f32>)], nodes: &[Vec<u8>], input: &str, output: &str) -> Vec<u8> {
+        let mut g = vec![];
+        for (n, d, v) in weights {
+            bytes(5, &tensor(n, d, v), &mut g);
+        }
+        for n in nodes {
+            bytes(1, n, &mut g);
+        }
+        let mut vi = vec![];
+        bytes(1, input.as_bytes(), &mut vi);
+        bytes(11, &vi, &mut g);
+        let mut vo = vec![];
+        bytes(1, output.as_bytes(), &mut vo);
+        bytes(12, &vo, &mut g);
+        let mut m = vec![];
+        bytes(7, &g, &mut m);
+        m
+    }
+
     #[test]
     fn reads_nodes_attributes_and_weights() {
         // TensorProto "w": dims [2, 2] (packed), float raw data.

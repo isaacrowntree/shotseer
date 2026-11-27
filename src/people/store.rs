@@ -166,7 +166,8 @@ impl Store {
         };
         let mut ids = Vec::new();
         for f in faces {
-            let carried = old.iter().filter(|o| iou(&o.rect, &f.rect) >= 0.5).max_by(|a, b| iou(&a.rect, &f.rect).total_cmp(&iou(&b.rect, &f.rect)));
+            let carried =
+                old.iter().filter(|o| iou(&o.rect, &f.rect) >= 0.5).max_by(|a, b| iou(&a.rect, &f.rect).total_cmp(&iou(&b.rect, &f.rect)));
             tx.execute(
                 "INSERT INTO faces (rel, x, y, w, h, eye_px, score, crop, model, vec, person, pinned) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
@@ -186,7 +187,10 @@ impl Store {
             )?;
             let id = tx.last_insert_rowid();
             if let Some(o) = carried {
-                tx.execute("INSERT OR IGNORE INTO not_person (face, person) SELECT ?1, person FROM not_person WHERE face = ?2", params![id, o.id])?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO not_person (face, person) SELECT ?1, person FROM not_person WHERE face = ?2",
+                    params![id, o.id],
+                )?;
                 tx.execute("UPDATE persons SET cover = ?1 WHERE cover = ?2", params![id, o.id])?;
             }
             ids.push(id);
@@ -291,9 +295,10 @@ impl Store {
     }
 
     pub fn set_cover(&self, person: i64, face: i64) -> Result<()> {
-        self.conn.execute("UPDATE persons SET cover = ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM faces WHERE id = ?1 AND person = ?2)", params![
-            face, person
-        ])?;
+        self.conn.execute(
+            "UPDATE persons SET cover = ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM faces WHERE id = ?1 AND person = ?2)",
+            params![face, person],
+        )?;
         Ok(())
     }
 
@@ -304,7 +309,10 @@ impl Store {
         for &p in from.iter().filter(|&&p| p != into) {
             tx.execute("UPDATE faces SET person = ?1, pinned = 1 WHERE person = ?2", params![into, p])?;
             tx.execute("UPDATE OR IGNORE not_person SET person = ?1 WHERE person = ?2", params![into, p])?;
-            tx.execute("UPDATE persons SET name = (SELECT name FROM persons WHERE id = ?2) WHERE id = ?1 AND name IS NULL", params![into, p])?;
+            tx.execute(
+                "UPDATE persons SET name = (SELECT name FROM persons WHERE id = ?2) WHERE id = ?1 AND name IS NULL",
+                params![into, p],
+            )?;
             tx.execute("DELETE FROM persons WHERE id = ?1", [p])?;
         }
         tx.execute("UPDATE faces SET pinned = 1 WHERE person = ?1", [into])?;
@@ -319,7 +327,10 @@ impl Store {
         let id = tx.last_insert_rowid();
         for f in faces {
             // The faces aren't whoever they were with before.
-            tx.execute("INSERT OR IGNORE INTO not_person (face, person) SELECT id, person FROM faces WHERE id = ?1 AND person IS NOT NULL", [f])?;
+            tx.execute(
+                "INSERT OR IGNORE INTO not_person (face, person) SELECT id, person FROM faces WHERE id = ?1 AND person IS NOT NULL",
+                [f],
+            )?;
             tx.execute("UPDATE faces SET person = ?1, pinned = 1 WHERE id = ?2", params![id, f])?;
         }
         tx.commit()?;
@@ -341,7 +352,10 @@ impl Store {
     /// Delete persons left without faces and without a name (a named person with no faces left
     /// is kept: names are the user's).
     pub fn drop_empty(&self) -> Result<usize> {
-        Ok(self.conn.execute("DELETE FROM persons WHERE name IS NULL AND id NOT IN (SELECT DISTINCT person FROM faces WHERE person IS NOT NULL)", [])?)
+        Ok(self.conn.execute(
+            "DELETE FROM persons WHERE name IS NULL AND id NOT IN (SELECT DISTINCT person FROM faces WHERE person IS NOT NULL)",
+            [],
+        )?)
     }
 
     /// Forget a person: their name, their grouping and their faces (vectors and crops) are
@@ -378,8 +392,12 @@ impl Store {
     pub fn rename_prefix(&self, from_rel: &str, to_rel: &str) -> Result<usize> {
         let (f, t) = (format!("{from_rel}/"), format!("{to_rel}/"));
         let tx = self.conn.unchecked_transaction()?;
-        let n = tx.execute("UPDATE faces SET rel = ?2 || substr(rel, length(?1) + 1) WHERE substr(rel, 1, length(?1)) = ?1", params![f, t])?;
-        tx.execute("UPDATE OR REPLACE photos SET rel = ?2 || substr(rel, length(?1) + 1) WHERE substr(rel, 1, length(?1)) = ?1", params![f, t])?;
+        let n =
+            tx.execute("UPDATE faces SET rel = ?2 || substr(rel, length(?1) + 1) WHERE substr(rel, 1, length(?1)) = ?1", params![f, t])?;
+        tx.execute(
+            "UPDATE OR REPLACE photos SET rel = ?2 || substr(rel, length(?1) + 1) WHERE substr(rel, 1, length(?1)) = ?1",
+            params![f, t],
+        )?;
         tx.commit()?;
         Ok(n)
     }
@@ -422,8 +440,8 @@ pub(crate) fn tests_photo(d: &Path, rel: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::tests_photo as photo;
+    use super::*;
 
     fn face(x: f32, v: f32) -> NewFace {
         NewFace { rect: [x, 0.1, 0.2, 0.3], eye_px: 40.0, score: 0.9, crop: vec![1, 2, 3], vec: vec![v, 1.0 - v] }
@@ -458,7 +476,12 @@ mod tests {
         drop(s);
         forget_all(d.path()).unwrap();
         assert!(!Store::path(d.path()).exists());
-        assert!(std::fs::read_dir(d.path().join(".siftshot")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with("people")));
+        assert!(
+            std::fs::read_dir(d.path().join(".siftshot"))
+                .unwrap()
+                .flatten()
+                .all(|e| !e.file_name().to_string_lossy().starts_with("people"))
+        );
         assert!(p.exists(), "photos are never touched");
         let s = Store::open(d.path()).unwrap();
         assert!(s.faces().unwrap().is_empty() && s.persons().unwrap().is_empty());

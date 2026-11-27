@@ -10,8 +10,7 @@ pub const SIDE: u32 = 112;
 /// Where the five points sit in the 112×112 crop (ArcFace's template, also OpenCV's
 /// `FaceRecognizerSF::alignCrop`): image-left eye, image-right eye, nose tip, image-left mouth
 /// corner, image-right mouth corner.
-pub const TEMPLATE: [[f32; 2]; 5] =
-    [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
+pub const TEMPLATE: [[f32; 2]; 5] = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
 
 /// A similarity transform `p' = s·R·p + t`, stored as the 2×3 matrix [[a, -b, tx], [b, a, ty]].
 #[derive(Debug, Clone, Copy, PartialEq)]

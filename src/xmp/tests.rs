@@ -177,7 +177,11 @@ fn people_names_live_under_people_beside_ai_keywords() {
     assert!(!bag(&d, NS_DC, "subject").contains(&"Maria".to_string()));
     // A name the user edited in Lightroom is left alone.
     let edited = out.replace("People|Juan", "People|Juan Carlos");
-    let m = run(Some(&edited), &Want { people: Tags::Set(vec!["Maria".into()]), tags: Tags::Set(vec!["dance".into()]), ..Default::default() }, Force::default());
+    let m = run(
+        Some(&edited),
+        &Want { people: Tags::Set(vec!["Maria".into()]), tags: Tags::Set(vec!["dance".into()]), ..Default::default() },
+        Force::default(),
+    );
     assert!(m.kept.iter().any(|k| k.starts_with("people: edited in Lightroom")), "{:?}", m.kept);
 }
 

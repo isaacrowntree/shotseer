@@ -49,8 +49,11 @@ pub fn run(cmd: PeopleCmd) -> Result<()> {
                         if !ask("Accept and use ArcFace?") {
                             bail!("not switched on (answer --commercial yes to use SFace, Apache-2.0, instead)");
                         }
-                        s.people.arcface_terms =
-                            Some(format!("{} @ {}", siftshot::components::ARCFACE_TERMS_VERSION, chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ")));
+                        s.people.arcface_terms = Some(format!(
+                            "{} @ {}",
+                            siftshot::components::ARCFACE_TERMS_VERSION,
+                            chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ")
+                        ));
                     }
                 }
                 other => bail!("on or off, not {other}"),

@@ -91,7 +91,8 @@ fn embed(root: &Path, out: &Path, a: &[String]) {
     let vecs = rec.embed(&found).unwrap();
     let emb = t.elapsed().as_secs_f64();
     let mut it = vecs.into_iter();
-    let rows: Vec<(String, Option<Vec<f32>>)> = imgs.iter().zip(&crops).map(|((rel, _), c)| (rel.clone(), c.as_ref().and_then(|_| it.next()))).collect();
+    let rows: Vec<(String, Option<Vec<f32>>)> =
+        imgs.iter().zip(&crops).map(|((rel, _), c)| (rel.clone(), c.as_ref().and_then(|_| it.next()))).collect();
     let n = found.len();
     println!(
         "{} images: faces in {} ({:.2}% missed); find+align {:.1} ms/image wall on all cores; embed {:.2} ms/face ({}); peak memory {:.0} MB",
@@ -128,7 +129,8 @@ fn verify(cache: &Path, pairs: &Path) {
     for f in 0..folds {
         for k in 0..2 * per {
             let w: Vec<&str> = lines.next().unwrap().split_whitespace().collect();
-            let (a, b, same) = if w.len() == 3 { (key(w[0], w[1]), key(w[0], w[2]), true) } else { (key(w[0], w[1]), key(w[2], w[3]), false) };
+            let (a, b, same) =
+                if w.len() == 3 { (key(w[0], w[1]), key(w[0], w[2]), true) } else { (key(w[0], w[1]), key(w[2], w[3]), false) };
             let _ = k;
             let s = match (by.get(&a).cloned().flatten(), by.get(&b).cloned().flatten()) {
                 (Some(x), Some(y)) => Some(cos(&x, &y)),
@@ -175,11 +177,8 @@ fn verify(cache: &Path, pairs: &Path) {
 
 fn cluster_eval(cache: &Path, a: &[String]) {
     let c = load(cache);
-    let joins: Vec<f32> = arg(a, "--join")
-        .unwrap_or_else(|| "0.25,0.3,0.35,0.4,0.45,0.5,0.55".into())
-        .split(',')
-        .map(|x| x.parse().unwrap())
-        .collect();
+    let joins: Vec<f32> =
+        arg(a, "--join").unwrap_or_else(|| "0.25,0.3,0.35,0.4,0.45,0.5,0.55".into()).split(',').map(|x| x.parse().unwrap()).collect();
     let rows: Vec<(String, Vec<f32>)> = c.rows.into_iter().filter_map(|(r, v)| Some((r, v?))).collect();
     let mut ids: HashMap<String, u32> = HashMap::new();
     let truth: Vec<u32> = rows
@@ -200,8 +199,10 @@ fn cluster_eval(cache: &Path, a: &[String]) {
     }
     println!("{} ({} faces, {} identities)", c.model, rows.len(), ids.len());
     for j in joins {
-        let items: Vec<cluster::Item> =
-            order.iter().map(|&k| cluster::Item { id: k as i64, vec: rows[k].1.clone(), person: None, quality: 1.0, not: vec![] }).collect();
+        let items: Vec<cluster::Item> = order
+            .iter()
+            .map(|&k| cluster::Item { id: k as i64, vec: rows[k].1.clone(), person: None, quality: 1.0, not: vec![] })
+            .collect();
         let t = Instant::now();
         let mut next = 0;
         let got = cluster::assign(&items, j, |_| {
@@ -245,7 +246,11 @@ fn parity(root: &Path, n: usize, a: &[String]) {
             rec.embed(std::slice::from_ref(c)).unwrap();
         }
         let single = 1000.0 * t.elapsed().as_secs_f64() / crops.len().min(100) as f64;
-        println!("  {}: {batched:.2} ms/face batched, {single:.2} ms/face one at a time; peak memory so far {:.0} MB", rec.backend, peak_mb());
+        println!(
+            "  {}: {batched:.2} ms/face batched, {single:.2} ms/face one at a time; peak memory so far {:.0} MB",
+            rec.backend,
+            peak_mb()
+        );
         v
     };
     println!("{} on {} crops", m.name(), crops.len());
@@ -267,7 +272,8 @@ fn main() {
         Some("cluster") => cluster_eval(Path::new(&a[1]), &a),
         Some("landmarks") => {
             // Vision's 76 landmarks beside YuNet's five points, for faces both find (by box overlap).
-            let (v, o) = (siftshot::faces::Engine::load_vision().expect("Vision"), siftshot::faces::Engine::load_onnx().expect("ONNX face models"));
+            let (v, o) =
+                (siftshot::faces::Engine::load_vision().expect("Vision"), siftshot::faces::Engine::load_onnx().expect("ONNX face models"));
             let rows: Vec<String> = images(Path::new(&a[1]), None)
                 .par_iter()
                 .filter_map(|(rel, p)| {
@@ -277,8 +283,15 @@ fn main() {
                     for f in &vf {
                         let lm = f.landmarks.as_ref().filter(|l| l.len() == 76)?;
                         let c = [f.rect[0] + f.rect[2] / 2.0, f.rect[1] + f.rect[3] / 2.0];
-                        let g = of.iter().find(|g| (g.rect[0] + g.rect[2] / 2.0 - c[0]).abs() < f.rect[2] * 0.2 && (g.rect[1] + g.rect[3] / 2.0 - c[1]).abs() < f.rect[3] * 0.25)?;
-                        let nums: Vec<String> = lm.iter().chain(g.pts5.as_ref()?.iter()).flat_map(|q| [format!("{:.2}", q[0]), format!("{:.2}", q[1])]).collect();
+                        let g = of.iter().find(|g| {
+                            (g.rect[0] + g.rect[2] / 2.0 - c[0]).abs() < f.rect[2] * 0.2
+                                && (g.rect[1] + g.rect[3] / 2.0 - c[1]).abs() < f.rect[3] * 0.25
+                        })?;
+                        let nums: Vec<String> = lm
+                            .iter()
+                            .chain(g.pts5.as_ref()?.iter())
+                            .flat_map(|q| [format!("{:.2}", q[0]), format!("{:.2}", q[1])])
+                            .collect();
                         out.push(format!("{rel}\t{}", nums.join("\t")));
                     }
                     Some(out.join("\n"))
@@ -298,7 +311,13 @@ fn main() {
                         let p = f.pts5.unwrap();
                         let (ex, ey) = (p[1][0] - p[0][0], p[1][1] - p[0][1]);
                         let turn = ((p[2][0] - p[0][0]) * ex + (p[2][1] - p[0][1]) * ey) / (ex * ex + ey * ey);
-                        format!("score {:.2} eye {:.0} turn {:.2} pts {:?}", f.score, (ex * ex + ey * ey).sqrt(), turn, p.map(|q| q.map(|v| v.round())))
+                        format!(
+                            "score {:.2} eye {:.0} turn {:.2} pts {:?}",
+                            f.score,
+                            (ex * ex + ey * ey).sqrt(),
+                            turn,
+                            p.map(|q| q.map(|v| v.round()))
+                        )
                     })
                     .collect();
                 if let Some(out) = arg(&a, "--save") {

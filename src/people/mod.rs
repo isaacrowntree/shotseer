@@ -12,9 +12,9 @@
 
 pub mod align;
 pub mod cluster;
-pub mod model;
 #[cfg(target_os = "macos")]
 mod mlx_net;
+pub mod model;
 #[cfg(any(target_os = "macos", test))]
 mod onnxpb;
 pub mod store;
@@ -116,6 +116,23 @@ pub fn index_library(
     library: &Path,
     people: &crate::config::PeopleSettings,
     limit: Option<usize>,
+    progress: impl FnMut(usize, usize) -> bool,
+) -> Result<IndexReport> {
+    let (mut rec, note) = load(people).map_err(anyhow::Error::msg)?;
+    let engine = || {
+        crate::faces::Engine::load()
+            .ok_or_else(|| anyhow::anyhow!(crate::faces::Engine::why_off().unwrap_or_else(|| "No face detector.".into())))
+    };
+    index_with(library, &mut rec, note, engine, limit, progress)
+}
+
+/// [`index_library`] with the recognizer and the face engine given (tests bring their own).
+pub fn index_with(
+    library: &Path,
+    rec: &mut Recognizer,
+    note: Option<String>,
+    engine: impl FnOnce() -> Result<crate::faces::Engine>,
+    limit: Option<usize>,
     mut progress: impl FnMut(usize, usize) -> bool,
 ) -> Result<IndexReport> {
     std::fs::create_dir_all(library.join(crate::library::STATE_DIR))?;
@@ -123,14 +140,13 @@ pub fn index_library(
     if lock.try_lock().is_err() {
         bail!("another siftshot is already finding people in this library");
     }
-    let (mut rec, note) = load(people).map_err(anyhow::Error::msg)?;
     let store = Store::open(library)?;
     let _ = store.prune();
     let mut report = IndexReport { model: Some(rec.model), backend: rec.backend.clone(), note, ..Default::default() };
     // Another model (or alignment rules) than the stored vectors': make them again from the crops.
     let stale = store.stale(&rec.key)?;
     let switched = !stale.is_empty() && store.faces()?.iter().any(|f| f.person.is_some());
-    report.reembedded = reembed(&store, &mut rec, stale)? as u32;
+    report.reembedded = reembed(&store, rec, stale)? as u32;
     if switched {
         regroup(&store, rec.model.join())?;
     }
@@ -139,8 +155,7 @@ pub fn index_library(
         todo.truncate(l);
     }
     if !todo.is_empty() {
-        let engine = crate::faces::Engine::load()
-            .ok_or_else(|| anyhow::anyhow!(crate::faces::Engine::why_off().unwrap_or_else(|| "No face detector.".into())))?;
+        let engine = engine()?;
         let detector = engine.id();
         use rayon::prelude::*;
         let mut done = 0;

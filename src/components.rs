@@ -1237,8 +1237,10 @@ const ARCFACE_FILE: &str = "w600k_r50.onnx";
 /// SHA-256 of InsightFace's release assets that GitHub publishes no digest for (uploaded before
 /// GitHub kept digests), as downloaded from InsightFace's release on 2026-11-27. A newer asset
 /// must come with a published digest, or it isn't installed.
-const INSIGHTFACE_KNOWN: &[(&str, &str)] =
-    &[("https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip", "80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f")];
+const INSIGHTFACE_KNOWN: &[(&str, &str)] = &[(
+    "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip",
+    "80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f",
+)];
 
 /// The summary of InsightFace's model licence the user is shown and accepts (its version is
 /// recorded with their answer, `PeopleSettings::arcface_terms`).
@@ -1332,12 +1334,17 @@ fn people_rows(p: &crate::config::PeopleSettings) -> Vec<Status> {
         let tree = get_json(&format!("https://huggingface.co/api/models/{SFACE_REPO}/tree/main"))?;
         let names: Vec<&str> = tree.as_array().into_iter().flatten().filter_map(|f| f["path"].as_str()).collect();
         let file = newest_sface(&names).ok_or_else(|| anyhow!("no SFace model in {SFACE_REPO}"))?;
-        let f = tree.as_array().into_iter().flatten().find(|f| f["path"].as_str() == Some(&file)).ok_or_else(|| anyhow!("{file} vanished"))?;
+        let f =
+            tree.as_array().into_iter().flatten().find(|f| f["path"].as_str() == Some(&file)).ok_or_else(|| anyhow!("{file} vanished"))?;
         let sha = f["lfs"]["oid"].as_str().ok_or_else(|| anyhow!("{file} has no published checksum"))?.to_string();
         Ok((
             format!("{file} @ {}", &sha[..12.min(sha.len())]),
             f["size"].as_u64().unwrap_or(0),
-            vec![(format!("https://huggingface.co/{SFACE_REPO}/resolve/main/{file}"), crate::people::Model::SFace.file().to_string(), Some(sha))],
+            vec![(
+                format!("https://huggingface.co/{SFACE_REPO}/resolve/main/{file}"),
+                crate::people::Model::SFace.file().to_string(),
+                Some(sha),
+            )],
         ))
     })();
     match r {
@@ -1763,7 +1770,12 @@ mod tests {
 
     #[test]
     fn newest_sface_by_date() {
-        let names = ["face_recognition_sface_2021dec.onnx", "face_recognition_sface_2021dec_int8.onnx", "face_recognition_sface_2023mar.onnx", "README.md"];
+        let names = [
+            "face_recognition_sface_2021dec.onnx",
+            "face_recognition_sface_2021dec_int8.onnx",
+            "face_recognition_sface_2023mar.onnx",
+            "README.md",
+        ];
         assert_eq!(newest_sface(&names).as_deref(), Some("face_recognition_sface_2023mar.onnx"));
         assert_eq!(newest_sface(&["LICENSE"]), None);
     }

@@ -858,7 +858,8 @@ impl Library {
     /// Also write the names of the people in each photo (`People|Name`), or take out the ones
     /// siftshot wrote when `on` is false.
     pub fn with_people(mut self, on: bool) -> Library {
-        self.people = if on && crate::people::Store::path(&self.root).exists() { crate::people::Store::open(&self.root).ok() } else { None };
+        self.people =
+            if on && crate::people::Store::path(&self.root).exists() { crate::people::Store::open(&self.root).ok() } else { None };
         self.people_on = on;
         self
     }

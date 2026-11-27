@@ -96,9 +96,8 @@ pub(crate) async fn people_setup(app: AppHandle, enabled: bool, commercial: bool
         s.people.enabled = enabled;
         if enabled {
             s.people.commercial = Some(commercial);
-            s.people.arcface_terms = (!commercial).then(|| {
-                format!("{} @ {}", siftshot::components::ARCFACE_TERMS_VERSION, chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"))
-            });
+            s.people.arcface_terms = (!commercial)
+                .then(|| format!("{} @ {}", siftshot::components::ARCFACE_TERMS_VERSION, chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ")));
         }
         s.save().map_err(err)?;
         if enabled {

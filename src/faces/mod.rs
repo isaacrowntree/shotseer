@@ -358,8 +358,9 @@ impl Engine {
 
 /// Weights turning Apple Vision's 76 landmarks into the five alignment points identity models
 /// expect (YuNet's: eye centres, nose tip, mouth corners), one row per point; each row sums to 1,
-/// so the mapping follows the face through any move, turn or scale. Fitted by least squares on
-/// faces both engines found (docs/research/people.md, "Vision's five points").
+/// so the mapping follows the face through any move, turn or scale. Fitted by robust ridge least
+/// squares on 14,217 LFW faces both engines found (`docs/research/people/fit5.py`; held-out median
+/// error 4–6% of the eye distance; docs/research/people.md, "Vision's five points").
 #[rustfmt::skip]
 const VISION_FIVE: &[[f32; 76]] = &[
     [0.0921373, -0.0590956, 0.17839, 0.0855345, 0.0401048, -0.0341653, -0.0271868, -0.0823523, 0.0658463, 0.0135792, 0.159408, 0.0558242, 0.0517303, -0.0221352, -0.0736288, 0.00208486, -0.0698074, 0.0751392, 0.11672, -0.003378, -0.0772085, 0.0960096, -0.116787, -0.0222707, 0.156331, -0.049478, 0.0911224, -0.0220296, -0.00595026, 0.0879725, 0.020995, -0.0332272, 0.0733298, 0.0428235, -0.107004, -0.0461061, 7.98589e-05, 0.0124363, 0.0308073, 0.0570026, -0.0552184, -0.0125342, -0.0785471, -0.00674373, -0.0793654, 0.0737314, 0.0669228, 0.0507086, 0.0224971, -0.0156793, 0.041372, -0.0290722, -0.0741676, -0.025429, -0.0328476, -0.0135316, 0.342499, 0.0199477, -0.0451998, -0.0332636, -0.0395085, 0.0848472, 0.0741802, -0.105688, -0.116165, -0.0222756, 0.027593, 0.00367684, 0.0160749, 0.0298708, 0.0911026, 0.0289994, -0.104503, -0.0843711, 0.0765164, 0.169972],
@@ -372,7 +373,7 @@ const VISION_FIVE: &[[f32; 76]] = &[
 /// The five alignment points from Vision's 76 landmarks ([`VISION_FIVE`]); None for another
 /// constellation (Vision changes its landmark set with a new revision).
 pub(crate) fn calibrated_five(all: &[[f32; 2]]) -> Option<[[f32; 2]; 5]> {
-    if VISION_FIVE.len() != 5 || all.len() != 76 || std::env::var_os("SIFTSHOT_PEOPLE_VPTS").is_some() {
+    if VISION_FIVE.len() != 5 || all.len() != 76 {
         return None;
     }
     let mut out = [[0f32; 2]; 5];
@@ -567,6 +568,25 @@ mod tests {
         assert_eq!(chain(None, none, none), None);
         assert_eq!(chain(Some("anything else"), none, o), Some("onnx"));
         assert!(Engine::why_off_forced(Some("off")).unwrap().contains("switched off"));
+    }
+
+    #[test]
+    fn vision_landmarks_map_to_five_points_that_follow_the_face() {
+        assert_eq!(VISION_FIVE.len(), 5);
+        for w in VISION_FIVE {
+            assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-3, "each row sums to 1");
+        }
+        // Any constellation moved, scaled and turned gives its five points moved the same way.
+        let base: Vec<[f32; 2]> = (0..76).map(|k| [((k * 37) % 50) as f32, ((k * 11) % 60) as f32]).collect();
+        let a = calibrated_five(&base).unwrap();
+        let (c, s) = (0.3f32.cos(), 0.3f32.sin());
+        let t = |p: [f32; 2]| [2.0 * (p[0] * c - p[1] * s) + 100.0, 2.0 * (p[0] * s + p[1] * c) - 40.0];
+        let b = calibrated_five(&base.iter().map(|&p| t(p)).collect::<Vec<_>>()).unwrap();
+        for (p, q) in a.iter().zip(b) {
+            let want = t(*p);
+            assert!((want[0] - q[0]).abs() < 0.05 && (want[1] - q[1]).abs() < 0.05, "{want:?} vs {q:?}");
+        }
+        assert!(calibrated_five(&base[..60]).is_none(), "another constellation isn't guessed at");
     }
 
     #[test]

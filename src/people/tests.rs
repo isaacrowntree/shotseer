@@ -101,3 +101,83 @@ fn not_this_person_sticks_through_regrouping() {
     regroup(&s, 0.7).unwrap();
     assert_ne!(s.face(ids[3]).unwrap().unwrap().person, Some(a));
 }
+
+/// A made-up identity model (a strided conv and a projection) with a given seed: deterministic,
+/// so the same face always gets the same vector, and another seed is "another model".
+#[cfg(target_os = "macos")]
+fn toy_model(seed: u32, dim: usize) -> super::onnxpb::Graph {
+    use super::onnxpb::tests::{int, ints, model, node};
+    let vals =
+        |n: usize, s: u32| (0..n).map(|k| (((k as u32).wrapping_mul(2654435761) ^ s) % 1000) as f32 / 500.0 - 1.0).collect::<Vec<f32>>();
+    let m = model(
+        &[
+            ("w", vec![4, 3, 16, 16], vals(4 * 3 * 256, seed)),
+            ("b", vec![4], vals(4, seed + 1)),
+            ("g", vec![dim as i64, 4 * 7 * 7], vals(dim * 196, seed + 2)),
+            ("gb", vec![dim as i64], vals(dim, seed + 3)),
+        ],
+        &[
+            node("Conv", &["data", "w", "b"], "c", &[ints("strides", &[16, 16])]),
+            node("Relu", &["c"], "r", &[]),
+            node("Flatten", &["r"], "f", &[]),
+            node("Gemm", &["f", "g", "gb"], "out", &[int("transB", 1)]),
+        ],
+        "data",
+        "out",
+    );
+    super::onnxpb::parse(&m).unwrap()
+}
+
+/// The whole run on a throwaway library with real faces (a public-domain portrait, twice, and a
+/// picture without anyone): faces found with Apple Vision, aligned, embedded, stored and grouped
+/// into one person; a second run has nothing to do; switching models re-embeds the stored crops
+/// without reading a photo again and the person keeps their name. Photos are never written.
+#[cfg(target_os = "macos")]
+#[test]
+fn index_a_library_then_switch_models() {
+    let d = tempfile::tempdir().unwrap();
+    let lib = d.path();
+    let day = lib.join("2026/2026-11-27");
+    std::fs::create_dir_all(&day).unwrap();
+    let portrait = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/faces/armstrong.jpg");
+    for n in ["DSC0001.JPG", "DSC0002.JPG"] {
+        std::fs::copy(&portrait, day.join(n)).unwrap();
+    }
+    crate::testkit::picture(3, 800, 600).save(day.join("DSC0003.JPG")).unwrap();
+    let before: Vec<(PathBuf, Vec<u8>)> =
+        ["DSC0001.JPG", "DSC0002.JPG", "DSC0003.JPG"].iter().map(|n| (day.join(n), std::fs::read(day.join(n)).unwrap())).collect();
+    let vision = || crate::faces::Engine::load_forced(Some("vision")).ok_or_else(|| anyhow::anyhow!("Vision runs on every supported Mac"));
+    let mut a = Recognizer::from_graph(Model::SFace, "toy-a", toy_model(1, 128)).unwrap();
+    let mut seen = vec![];
+    let r = index_with(lib, &mut a, None, vision, None, |d, t| {
+        seen.push((d, t));
+        true
+    })
+    .unwrap();
+    assert_eq!((r.photos, r.faces, r.persons), (3, 2, 1), "{r:?}");
+    assert_eq!(seen.last(), Some(&(3, 3)));
+    let st = Store::open(lib).unwrap();
+    let who = persons(&st).unwrap();
+    assert_eq!(who.len(), 1);
+    assert_eq!(who[0].photos, 2);
+    st.rename(who[0].id, Some("Neil")).unwrap();
+    let crop = decode_crop(&st.crop(who[0].cover.unwrap()).unwrap()).unwrap();
+    assert_eq!(crop.dimensions(), (align::SIDE, align::SIDE));
+    // Nothing new: no detector needed.
+    let r = index_with(lib, &mut a, None, || anyhow::bail!("not needed"), None, |_, _| true).unwrap();
+    assert_eq!((r.photos, r.reembedded), (0, 0));
+    // Another model: the crops are embedded again, no photo is looked at, the name stays.
+    let mut b = Recognizer::from_graph(Model::ArcFace, "toy-b", toy_model(99, 512)).unwrap();
+    let r = index_with(lib, &mut b, None, || anyhow::bail!("photos aren't read again"), None, |_, _| true).unwrap();
+    assert_eq!((r.photos, r.reembedded, r.persons), (0, 2, 1), "{r:?}");
+    let st = Store::open(lib).unwrap();
+    assert!(st.faces().unwrap().iter().all(|f| f.model == "toy-b" && f.vec.as_ref().is_some_and(|v| v.len() == 512)));
+    assert_eq!(persons(&st).unwrap()[0].name.as_deref(), Some("Neil"));
+    for (p, bytes) in before {
+        assert_eq!(std::fs::read(&p).unwrap(), bytes, "{} was changed", p.display());
+    }
+    // Forget all faces: nothing about faces is left.
+    drop(st);
+    store::forget_all(lib).unwrap();
+    assert!(!Store::path(lib).exists());
+}
