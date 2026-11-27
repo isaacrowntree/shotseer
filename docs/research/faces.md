@@ -74,7 +74,7 @@ arm64 wheel + the three .onnx files>`).
 | | Vision | ONNX (YuNet + mesh + blendshapes) |
 |---|---|---|
 | Faces found, closed / open | 1,097 / 1,217 (92% / 99%) | 1,174 / 1,228 (98% / 100%) |
-| Eyes judged (facing, not looking down), closed / open | 1,075 / 1,209 | 1,047 / 1,115 |
+| Eyes judged (facing, not looking down), closed / open | 1,076 / 1,209 | 1,048 / 1,115 |
 | "Eyes closed" at the shipped 0.5: precision / recall | **98.4% / 69.7%** | **99.1% / 74.1%** |
 | Open eyes flagged closed (false rejects) | **1.0%** | **0.6%** |
 | Closure score ROC AUC | 0.984 | 0.990 |
@@ -99,29 +99,32 @@ arm64 wheel + the three .onnx files>`).
   side: Vision whole picture 0/0/0/38%; Vision with tiles 45/88/100/100%; ONNX 35/73/100/100%). Hence
   the tiles; they run only when the largest face found leaves room for smaller main subjects.
 - On synthetic 7008×4672 frames with 1–3 pasted closed-eye faces each (`faceeval agree <speed dir>`),
-  Vision and ONNX found 69 and 65 main faces, 62 the same; closure agreement there is poor (37 of 57
-  verdicts, r = 0.28): upscaled internet crops pasted onto landscapes are a hard, unnatural case.
+  Vision and ONNX found 70 and 65 main faces, 63 the same; pitch r = 0.68; closure agreement there is
+  poor (37 of 58 verdicts, r = 0.23): upscaled internet crops pasted onto landscapes are a hard,
+  unnatural case.
   Real photos decide (`faceeval agree <shoot>`, command below).
 
 ### Speed on the M3 Pro (12 cores, 36 GB)
 
 `cargo run --release --example faceeval -- speed <scratch dir> 40 <CEW>/dataset_B_FacialImages_highResolution`
-(writes 40 synthetic 7008×4672 JPEGs with pasted faces, then times). **Measured while seven other
-build streams were compiling (load average ~100)**, so these are upper bounds; rerun on an idle Mac.
+(writes 40 synthetic 7008×4672 JPEGs with pasted faces, then times). **Other build streams were
+compiling throughout** (load average 70–107); the best run (load ~70) is first, the worst second.
+Upper bounds: rerun on an idle Mac.
 
 | Per photo | one thread | all cores |
 |---|---|---|
-| decode + classical measures, no faces | 127–357 ms | 18–50 ms |
-| + faces and scene scores, Vision | 242–1,130 ms | 53–212 ms |
-| Vision detection alone (whole + tiles + landmarks + quality) | 370 ms | |
-| Vision scene scores (aesthetics + feature print) | 10–14 ms | |
-| + faces, ONNX (CPU) on the Mac | 495–1,090 ms | 830–1,800 ms (contended: one session set per worker, slower than one thread) |
+| decode + classical measures, no faces | 87 (–357) ms | 12.8 (–50) ms |
+| + faces and scene scores, Vision | 303 (–1,130) ms | 91 (–212) ms |
+| Vision detection alone (whole + tiles, landmarks, quality) | 123 (–370) ms | |
+| Vision scene scores (aesthetics + feature print) | 13 ms | |
+| + faces, ONNX (CPU) on the Mac | 495–1,090 ms | 830–1,800 ms (one session set per worker contends: slower than one thread) |
 | dust (`dust::day`, half-size decode) | | 600–630 ms |
 
-The full-size second look for small main faces (a 7008 px decode) is most of the face cost on these
-synthetic frames. Against the 1,000-shots-in-30-s target this is not there yet on the Mac; first
-re-measure idle, then consider: Vision on the GPU/ANE in parallel is capped by the system, so batch
-fewer tiles, and skip the second look when Vision's own landmarks are confident.
+Of Vision's ~400 ms of face work per photo (one thread), detection is ~120 ms; the rest is the full-size
+second look for small main faces (a 7008 px decode of these synthetic JPEGs; a camera's embedded preview
+may decode faster). So 1,000 shots with faces take ~90 s on all cores here, against a target of < 30 s.
+Next, in order: re-measure idle and on real ARWs; skip the second look for Vision when its landmarks
+already judge the face (eyes ≥ 22 px apart), checked with `faceeval eyes`/`agree`; then fewer tiles.
 
 ## Culling: gaps and plan (Nov 2026)
 
