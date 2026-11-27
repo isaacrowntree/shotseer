@@ -1,0 +1,27 @@
+# Line endings: LF everywhere, on every OS. Files are embedded (include_str!) or compared byte for byte by the
+# generated-file checks, so a CRLF checkout on Windows must not change them. PowerShell (eject.ps1, the
+# completions) reads LF scripts fine; only batch files need CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets.
+*.png binary
+*.webp binary
+*.jpg binary
+*.ico binary
+*.icns binary
+*.f32 binary
+*.onnx binary
+
+# Generated (ADR 0009 and `cargo xtask notices`): collapsed in diffs and left out of language stats.
+app/frontend/src/lib/bindings.ts linguist-generated
+docs/cli/** linguist-generated
+site/cli.html linguist-generated
+site/shortcuts.html linguist-generated
+site/licenses.html linguist-generated
+THIRD_PARTY_NOTICES.md linguist-generated
+Cargo.lock linguist-generated
+app/frontend/pnpm-lock.yaml linguist-generated
+# Research scripts are documentation, not the product.
+docs/research/** linguist-documentation
