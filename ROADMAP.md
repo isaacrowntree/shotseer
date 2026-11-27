@@ -52,4 +52,6 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - Not planned: notarising the Mac app (no Developer ID). Releases are signed with one long-lived identity so privacy permissions survive updates (ADR 0013).
 
 ## Known issues
+- [ ] `components::resolver_tests::recover_swaps_in_a_finished_stage_and_clears_strays` fails about 1 in 5 full `--lib` runs on the Mac (always passes alone): it sets `SIFTSHOT_COMPONENTS` process-wide while other lib tests run; isolate it (serial lock or a root parameter).
+- [ ] Tether host address picks a VPN tunnel when one is the default route (plan stream C1).
 - [ ] `tests/sync` crashed once (SIGSEGV) in a full `cargo xtask check`; dozens of reruns alone and under load passed. Watch for it.
