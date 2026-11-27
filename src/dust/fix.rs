@@ -104,10 +104,10 @@ fn debug() -> bool {
 /// Check a spot against the photo before it is used: over its own area, the depth that best
 /// explains the photo for this shape (least squares on log luminance against a plane fitted to
 /// the ring 2.5–4.5 radii out), allowing 1.5 px of shift and four edge hardnesses. A
-/// prediction is kept only when the photo looks more like it than like nothing (fitted depth
-/// at least half the predicted one), at the fitted depth (at most 1.25× the predicted); in
-/// texture too noisy to tell, that is a fair coin either way, and texture hides what it gets
-/// wrong. Dividing it out must lower the deviation from the background. So a "speck" that isn't in this photo
+/// prediction is kept, as predicted, only when the photo looks more like it than like nothing
+/// (fitted depth at least half the predicted one); in texture too noisy to tell, that is a fair
+/// coin either way, and texture hides what it gets wrong. Dividing it out must lower the
+/// deviation from the background. So a "speck" that isn't in this photo
 /// (a false positive from texture, a misplaced prediction) is never divided out into a bright
 /// blot, and an over-estimate can't become a bright dot. A measured spot keeps its own depth.
 /// `measured`: the spot was fitted in this photo (its depth stands; only the check applies).
@@ -185,15 +185,16 @@ fn verify(img: &image::RgbImage, s: &Spot, measured: bool) -> Option<Spot> {
             }
         }
     }
-    let (after, a, fitted, dx, dy, hard) = best?;
+    let (after, a, fitted, _, _, _) = best?;
     if a <= 0.0 || after >= ee || (!measured && fitted < 0.5 * a_want) {
         return None;
     }
     if measured {
         return Some(*s);
     }
-    let depth = 1.0 - (-a).exp();
-    (depth >= aperture::MIN_DEPTH).then_some(Spot { x: s.x + dx / w, y: s.y + dy / h, hard, depth, ..*s })
+    // Accepted: the prediction as it is (fitting its place, edge or depth to the photo here
+    // would fit the texture instead).
+    Some(*s)
 }
 
 /// The specks of the body that took `photo`, from its day's analysis (cached in the library,
