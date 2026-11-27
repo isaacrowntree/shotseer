@@ -31,6 +31,7 @@ pub mod lightroom;
 pub mod ljpeg;
 pub mod media;
 pub mod merge;
+pub mod people;
 pub mod ml;
 #[cfg(target_os = "macos")]
 pub mod mlx_siglip;

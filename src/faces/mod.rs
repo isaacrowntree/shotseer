@@ -81,6 +81,9 @@ pub struct RawFace {
     pub yaw: Option<f32>,
     /// The engine's face capture quality, 0..1.
     pub quality: Option<f32>,
+    /// The five points identity models align on (`people::align::TEMPLATE`), image-left first:
+    /// eye, eye, nose tip, mouth corner, mouth corner.
+    pub pts5: Option<[[f32; 2]; 5]>,
 }
 
 /// Whole-picture scores that some engines give (Apple Vision on macOS); absent elsewhere, so the
@@ -263,6 +266,14 @@ impl Engine {
         }
     }
 
+    /// Faces for recognising people (`people`): each with its five alignment points. The ONNX
+    /// engine runs only YuNet (its points are the ones SFace and ArcFace expect); Vision its usual pass.
+    pub fn identity_faces(&self, img: &RgbImage) -> Vec<RawFace> {
+        let mut v = self.detect(img, f32::INFINITY);
+        v.retain(|f| f.score >= MIN_SCORE && f.pts5.is_some());
+        v
+    }
+
     /// Whether small main faces are looked at again in a sharper decode (the ONNX engine: its
     /// mesh needs the pixels; Vision doesn't).
     fn looks_again(&self) -> bool {
@@ -335,7 +346,7 @@ impl Engine {
         let (ox, oy) = (x0 as f32, y0 as f32);
         best.rect[0] += ox;
         best.rect[1] += oy;
-        for p in [&mut best.eye_r, &mut best.eye_l, &mut best.nose] {
+        for p in [&mut best.eye_r, &mut best.eye_l, &mut best.nose].into_iter().chain(best.pts5.iter_mut().flatten()) {
             p[0] += ox;
             p[1] += oy;
         }
@@ -478,6 +489,7 @@ mod tests {
             pitch,
             yaw: None,
             quality: None,
+            pts5: None,
         }
     }
 

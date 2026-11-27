@@ -321,6 +321,13 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                 std::mem::swap(&mut a, &mut b);
             }
             let ear = contour_ear(&a).zip(contour_ear(&b)).map(|(x, y)| [x, y]);
+            let pts5 = five_points(
+                [centroid(&a), centroid(&b)],
+                [region(unsafe { lm.leftPupil() }), region(unsafe { lm.rightPupil() })],
+                region(unsafe { lm.noseCrest() }),
+                region(unsafe { lm.nose() }),
+                region(unsafe { lm.outerLips() }),
+            );
             let deg = |v: Option<f64>| v.map(|v| v.to_degrees() as f32);
             out.push(RawFace {
                 rect,
@@ -334,10 +341,50 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                 pitch: deg(d.pose[2]),
                 yaw: deg(d.pose[1]),
                 quality,
+                pts5,
             });
         }
         Ok(out)
     })
+}
+
+/// The five alignment points identity models expect (`people::align`), image-left first: the
+/// eyes' centres (the pupils where Vision places them, else the eye contours' centroids), the nose
+/// tip, and the mouth's corners (the outer lip contour's extremes along the eye line).
+fn five_points(
+    eyes: [[f32; 2]; 2],
+    pupils: [Option<Vec<[f32; 2]>>; 2],
+    crest: Option<Vec<[f32; 2]>>,
+    nose: Option<Vec<[f32; 2]>>,
+    lips: Option<Vec<[f32; 2]>>,
+) -> Option<[[f32; 2]; 5]> {
+    let mode = std::env::var("SIFTSHOT_PEOPLE_VPTS").unwrap_or_default();
+    let mut e = eyes;
+    if !mode.contains("centroid") {
+        let mut p: Vec<[f32; 2]> = pupils.iter().filter_map(|p| p.as_ref().map(|v| centroid(v))).collect();
+        if p.len() == 2 {
+            p.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            e = [p[0], p[1]];
+        }
+    }
+    let (ux, uy) = {
+        let (dx, dy) = (e[1][0] - e[0][0], e[1][1] - e[0][1]);
+        let l = (dx * dx + dy * dy).sqrt().max(1e-3);
+        (dx / l, dy / l)
+    };
+    // Down the face: the eye line turned a quarter (image y grows downwards).
+    let down = |p: &[f32; 2]| -p[0] * uy + p[1] * ux;
+    let along = |p: &[f32; 2]| p[0] * ux + p[1] * uy;
+    let tip = if mode.contains("nosecentroid") {
+        nose.as_ref().map(|n| centroid(n))?
+    } else {
+        // The crest runs from the bridge to the tip: its lowest point down the face.
+        crest.as_ref().or(nose.as_ref())?.iter().copied().max_by(|a, b| down(a).total_cmp(&down(b)))?
+    };
+    let lips = lips?;
+    let left = lips.iter().copied().min_by(|a, b| along(a).total_cmp(&along(b)))?;
+    let right = lips.iter().copied().max_by(|a, b| along(a).total_cmp(&along(b)))?;
+    Some([e[0], e[1], tip, left, right])
 }
 
 /// Overlapping detections of one face (from the whole picture and tiles): the most confident stays.

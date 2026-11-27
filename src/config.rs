@@ -51,6 +51,27 @@ pub struct Settings {
     pub xmp: XmpSettings,
     /// Shots sent straight from the camera over FTP while shooting (see `tether`).
     pub tether: TetherSettings,
+    /// People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on.
+    pub people: PeopleSettings,
+}
+
+/// People (ADR 0018): everything stays on this computer.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type, PartialEq)]
+#[serde(default)]
+pub struct PeopleSettings {
+    /// Recognise faces and group them into people. Off by default.
+    pub enabled: bool,
+    /// The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+    /// No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
+    pub commercial: Option<bool>,
+    /// The InsightFace licence summary the user saw and accepted with their answer (its version),
+    /// recorded with when: "insightface-models-2024 @ 2026-11-27T10:00:00Z".
+    pub arcface_terms: Option<String>,
+    /// Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default.
+    pub xmp_names: bool,
+    /// Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
+    /// reserved: sync doesn't carry people yet.
+    pub sync_names: bool,
 }
 
 /// Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
@@ -224,6 +245,7 @@ impl Default for Settings {
             sync: SyncSettings::default(),
             xmp: XmpSettings::default(),
             tether: TetherSettings::default(),
+            people: PeopleSettings::default(),
         }
     }
 }
