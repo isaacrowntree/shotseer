@@ -121,6 +121,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             lens_correction,
             library_lenses,
             perf::perf_marks,
+            thumbs::thumbs_leave,
         ])
         .events(events::all())
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.

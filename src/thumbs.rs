@@ -78,24 +78,34 @@ impl<T> Queue<T> {
             out.extend(lane.pop_front().map(|(_, j)| j));
         }
         drop(st);
-        self.cv.notify_one();
+        // Every worker: one kept for the loupe mustn't swallow the wake-up for a grid job.
+        self.cv.notify_all();
         out
     }
 
     /// The most urgent job: the highest class, newest first. None when empty.
     pub fn try_pop(&self) -> Option<(Class, T)> {
-        Self::take(&mut lock(&self.st))
+        Self::take(&mut lock(&self.st), Class::Grid)
     }
 
-    fn take(st: &mut Lanes<T>) -> Option<(Class, T)> {
-        [Class::View, Class::Prefetch, Class::Grid].into_iter().find_map(|c| st.lanes[c as usize].pop_back().map(|(_, j)| (c, j)))
+    fn take(st: &mut Lanes<T>, upto: Class) -> Option<(Class, T)> {
+        [Class::View, Class::Prefetch, Class::Grid]
+            .into_iter()
+            .filter(|&c| c <= upto)
+            .find_map(|c| st.lanes[c as usize].pop_back().map(|(_, j)| (c, j)))
     }
 
     /// Like [`Queue::try_pop`], waiting for a job.
     pub fn pop(&self) -> (Class, T) {
+        self.pop_upto(Class::Grid)
+    }
+
+    /// Waits for a job of class `upto` or more urgent: a worker kept for the loupe passes
+    /// `Class::Prefetch`, so a full grid never delays the picture being looked at.
+    pub fn pop_upto(&self, upto: Class) -> (Class, T) {
         let mut st = lock(&self.st);
         loop {
-            if let Some(j) = Self::take(&mut st) {
+            if let Some(j) = Self::take(&mut st, upto) {
                 return j;
             }
             st = self.cv.wait(st).unwrap_or_else(|p| p.into_inner());
@@ -153,8 +163,11 @@ const FP_SPAN: u64 = 64 * 1024;
 /// `paths.tsv`, so an unchanged file costs one stat.
 struct Fingerprints {
     file: PathBuf,
-    map: Mutex<Option<HashMap<PathBuf, (u64, u128, String)>>>,
+    map: Mutex<Option<KeyMap>>,
 }
+
+/// path → (size, mtime ns, content key)
+type KeyMap = HashMap<PathBuf, (u64, u128, String)>;
 
 fn stamp(md: &std::fs::Metadata) -> u128 {
     md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())
@@ -178,7 +191,7 @@ fn content_key(path: &Path, len: u64) -> Option<String> {
 }
 
 impl Fingerprints {
-    fn load(&self) -> HashMap<PathBuf, (u64, u128, String)> {
+    fn load(&self) -> KeyMap {
         let mut map = HashMap::new();
         let mut lines = 0usize;
         for l in std::fs::read_to_string(&self.file).unwrap_or_default().lines() {
@@ -692,6 +705,19 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         q.push(Class::Grid, "/x".into(), 42);
         assert_eq!(t.join().unwrap(), (Class::Grid, 42));
+    }
+
+    #[test]
+    fn the_loupe_worker_never_takes_grid_jobs() {
+        let q = Arc::new(Queue::<u32>::new(LANE_CAPS));
+        q.push(Class::Grid, "/g".into(), 1);
+        let q2 = q.clone();
+        let t = std::thread::spawn(move || q2.pop_upto(Class::Prefetch));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(!t.is_finished(), "waits although a grid job is queued");
+        q.push(Class::Prefetch, "/p".into(), 2);
+        assert_eq!(t.join().unwrap(), (Class::Prefetch, 2));
+        assert_eq!(q.try_pop(), Some((Class::Grid, 1)));
     }
 
     #[test]

@@ -21,12 +21,20 @@
   import ShortcutsSheet from "./components/ShortcutsSheet.svelte";
   import { bind, dispatch } from "./lib/keys";
   import { undo } from "./lib/undo";
+  import { commands } from "./lib/bindings"; // stream H: thumbsLeave
   import { getCurrentWindow } from "@tauri-apps/api/window";
 
   let loupe = $state<ReturnType<typeof Loupe>>();
   let main: HTMLElement;
   onMount(() => { app.boot().catch((e) => (window as any).__siftshotErrors?.push(String(e))); });
   $effect(() => { void app.view; main?.scrollTo({ top: 0 }); });
+  // stream H: a day left behind cancels its thumbnails still waiting in the server's queue.
+  let shownDay = "";
+  $effect(() => {
+    const d = app.view.kind === "library" ? (app.view.day?.path ?? "") : "";
+    if (shownDay && shownDay !== d) commands.thumbsLeave(shownDay);
+    shownDay = d;
+  });
   $effect(() => { document.documentElement.style.setProperty("--tile", `${app.tile}px`); });
 
   let viewerFrom: Element | null = null;
@@ -103,8 +111,8 @@
       if (e.key === "Escape" && (loupe?.unzoom() || loupe?.leaveTools())) return;
       if (loupe) loupe.close(); else app.viewer = null;
     },
-    prev: () => { loupe?.step(-1); },
-    next: () => { loupe?.step(1); },
+    prev: (e) => { loupe?.step(-1, e.repeat); },
+    next: (e) => { loupe?.step(1, e.repeat); },
     develop: () => { loupe?.toggleDevelop(); },
     crop: () => { loupe?.toggleCrop(); },
     filmstrip: () => { loupe?.toggleFilm(); },

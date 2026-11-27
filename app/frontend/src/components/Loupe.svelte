@@ -226,7 +226,10 @@
     const big = new Image();
     big.src = thumbUrl(s.kind === "video" ? s.thumb : s.view, 2560);
     big.onload = () => { if (shot === s && !zoomed) src = big.src; };
-    for (const n of [1, -1]) {
+    // stream H: no prefetch while a key is held (the frames go by faster than they decode); the server keeps only
+    // the loupe's newest requests, so the frame you stop on comes first. Same URL as the frame, so the
+    // WebView reuses the bytes.
+    if (!held) for (const n of [1, -1]) {
       const o = v.list[(v.index + n + v.list.length) % v.list.length];
       if (o) new Image().src = thumbUrl(o.kind === "video" ? o.thumb : o.view, 2560);
     }
@@ -241,7 +244,8 @@
     if (el && strip) strip.scrollLeft = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
   });
 
-  export function step(d: number) { go(v.index + d); }
+  let held = false; // stream H: the step came from a repeating key
+  export function step(d: number, repeat = false) { held = repeat; go(v.index + d); }
   function go(i: number) { commitCrop(); flushSave(); v.index = (i + v.list.length) % v.list.length; }
   /** Back to the grid, keeping a crop being drawn. */
   export function close() { commitCrop(); flushSave(); app.viewer = null; }

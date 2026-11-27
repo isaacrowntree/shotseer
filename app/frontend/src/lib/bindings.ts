@@ -95,6 +95,8 @@ export const commands = {
 	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
 	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
 	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
+	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
+	thumbsLeave: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("thumbs_leave", { dir }, options),
 };
 
 /** Events */
@@ -1052,6 +1054,8 @@ export type Settings_Deserialize = {
 	xmp?: XmpSettings_Deserialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether?: TetherSettings_Deserialize,
+	/**  Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`). */
+	thumb_cache_mb?: number,
 };
 
 export type Settings_Serialize = {
@@ -1078,6 +1082,8 @@ export type Settings_Serialize = {
 	xmp: XmpSettings_Serialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether: TetherSettings_Serialize,
+	/**  Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`). */
+	thumb_cache_mb: number,
 };
 
 export type Shot = Shot_Serialize | Shot_Deserialize;

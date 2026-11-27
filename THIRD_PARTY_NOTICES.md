@@ -24,7 +24,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | Velopack updater (Update.exe / UpdateMac, built in) | velopack/velopack, added to the installers by vpk | MIT | Copyright (c) Velopack Ltd. |
 | WebView2Loader.dll (Windows, when present) | Microsoft Edge WebView2 SDK | Microsoft WebView2 SDK licence (redistributable) | Distributed unmodified as a redistributable file. |
 
-## Rust crates (551)
+## Rust crates (552)
 
 | Package | Version | Licence |
 |---|---|---|
@@ -332,6 +332,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | [objc2-quartz-core](https://crates.io/crates/objc2-quartz-core/0.3.2) | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | [objc2-security](https://crates.io/crates/objc2-security/0.3.2) | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | [objc2-service-management](https://crates.io/crates/objc2-service-management/0.3.2) | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| [objc2-vision](https://crates.io/crates/objc2-vision/0.3.2) | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | [objc2-web-kit](https://crates.io/crates/objc2-web-kit/0.3.2) | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | [oid-registry](https://crates.io/crates/oid-registry/0.8.1) | 0.8.1 | MIT OR Apache-2.0 |
 | [once_cell](https://crates.io/crates/once_cell/1.21.4) | 1.21.4 | MIT OR Apache-2.0 |
@@ -9030,6 +9031,34 @@ standard MIT text (the package ships none):
 MIT License
 
 Copyright (c) the objc2-service-management authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+### objc2-vision 0.3.2
+
+standard MIT text (the package ships none):
+
+````text
+MIT License
+
+Copyright (c) the objc2-vision authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

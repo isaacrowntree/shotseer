@@ -13,7 +13,7 @@
   $effect(() => {
     const q = query;
     res = null; error = null;
-    commands.searchTag(q).then((r) => { if (q === query) res = r; }).catch((e) => (error = String(e)));
+    commands.searchTag(q).then((r) => { if (q === query) res = r; }).catch((e) => { if (q === query) error = String(e); }); // stream H: only this query's error
   });
   $effect(() => { if (res) perfMark("view:search", { shots: res.shots.length }); }); // perf trace (lib/perf.ts)
 </script>
