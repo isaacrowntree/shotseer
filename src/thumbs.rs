@@ -554,7 +554,7 @@ impl Thumbs {
             Rung::Full => u32::MAX,
         };
         let mut order: Vec<u32> = RUNGS.to_vec();
-        order.sort_by_key(|&r| (r < want, if r >= want { r - want } else { want - r }));
+        order.sort_by_key(|&r| (r < want, r.abs_diff(want)));
         order.into_iter().find_map(|r| self.disk.get(&Self::name_for(path, &fp, Rung::Px(r)))).map(|b| {
             self.stats.disk.fetch_add(1, Relaxed);
             (Arc::new(b), Source::Disk)

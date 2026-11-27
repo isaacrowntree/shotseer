@@ -213,6 +213,27 @@ pub fn warm_library(root: PathBuf) {
 }
 
 #[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    fn req(q: &str) -> Request<Vec<u8>> {
+        Request::builder().uri(format!("thumb://localhost/%2Ftmp%2Fa.jpg?{q}")).body(vec![]).unwrap()
+    }
+
+    /// The offline catalog's `s`/`m` (stream LIB) and the lane (`p`) read alongside the width.
+    #[test]
+    fn query_parameters() {
+        let r = req("w=480&s=12345&m=1700000000&p=pre&r=2");
+        assert_eq!((width(&r), param(&r, "s"), param(&r, "m"), param(&r, "p")), (480, Some("12345"), Some("1700000000"), Some("pre")));
+        assert_eq!(Class::from_request(param(&r, "p"), width(&r)), Class::Prefetch);
+        // `s` is not `sx`, and a missing width is the old default.
+        let r = req("sx=1");
+        assert_eq!((param(&r, "s"), width(&r)), (None, 480));
+        assert_eq!(width(&req("w=99999")), 8192);
+    }
+}
+
+#[cfg(test)]
 mod placeholder_tests {
     /// stream MAC: a HEIF tile on a computer without a decoder says why, never a blank.
     #[test]
