@@ -108,6 +108,6 @@
     </dict>
   </array>
   <key>NSHumanReadableCopyright</key>
-  <string>MIT licensed</string>
+  <string>Licensed under MIT or Apache-2.0</string>
 </dict>
 </plist>

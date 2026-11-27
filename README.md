@@ -1,6 +1,6 @@
 # siftshot
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green.svg)](#licence)
 [![CI](https://github.com/isaacrowntree/siftshot/actions/workflows/ci.yml/badge.svg)](https://github.com/isaacrowntree/siftshot/actions/workflows/ci.yml)
 [![Website](https://img.shields.io/badge/site-isaacrowntree.com%2Fsiftshot-orange.svg)](https://isaacrowntree.com/siftshot/)
 
@@ -200,7 +200,7 @@ On a Core Ultra 9 285K with an RTX 4070 Ti (Sony A7 V RAWs; `cargo run --release
 
 ## Licence
 
-MIT: see [LICENSE](LICENSE). The open-source crates and packages built into Siftshot, and their licence texts, are in
+Dual-licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The open-source crates and packages built into Siftshot, and their licence texts, are in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (shipped with the app; also on the website's
 [licences page](https://isaacrowntree.com/siftshot/licenses.html)). Components downloaded on request keep their own
 licences: ffmpeg (LGPL build on Windows, GPL build on macOS, run as a separate program), ONNX Runtime (MIT), NVIDIA's

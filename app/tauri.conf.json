@@ -34,7 +34,7 @@
     "category": "Photography",
     "shortDescription": "Import camera cards and browse your photo library",
     "longDescription": "Siftshot waits in the tray for a camera card, imports every shot once into folders by the day it was taken, and keeps photos and videos where you want them. Video and AI support (ffmpeg, ONNX Runtime with CUDA on NVIDIA, SigLIP 2) download on first run at their latest versions.",
-    "copyright": "Copyright © 2026 Isaac Rowntree and contributors. MIT licensed.",
+    "copyright": "Copyright © 2026 Isaac Rowntree and contributors. Licensed under MIT or Apache-2.0.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
