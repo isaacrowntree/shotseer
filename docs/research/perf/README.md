@@ -12,6 +12,7 @@ cargo xtask perf --size 10k           # 10k card and library (adds browsing 3 mo
 cargo xtask perf --check              # also fail if a budget is missed by more than 15%
 cargo xtask perf --only bench,cull    # parts: bench, cull, search, ingest, video, app
 cargo xtask perf --runs 5 --ai        # more runs; --ai links the installed AI model in (indexing runs during the app runs)
+cargo xtask perf --reuse              # keep the benches' last results (target: the app part again)
 cargo xtask perf --clean              # detach and delete the disk image and scratch ($SIFTSHOT_PERF_DIR, default <temp>/siftshot-perf)
 ```
 
@@ -24,8 +25,10 @@ measurement (other worktrees share the machine), but anything else busy on the m
 1. **Fixture** (`examples/perfcard.rs`): a Sony-style card of N RAW+JPEG shots (7008×4672 full-size embedded JPEG,
    24 MB of sensor-like data, about 35 MB per ARW) and a library with a 3,000-shot day plus ~400-shot days. Pictures
    come from 24 scenes × 3 sharpness variants; bursts of 2–6 frames with mixed sharpness; every file patched in its
-   first 4 KB with its shot time and a seed, so its BLAKE3 is unique. On the Mac the files are APFS clones on a sparse
-   disk image (`<scratch>/perf.sparseimage`, mounted at `<scratch>/mnt`), so 2 × 50k shots cost a few GB.
+   first 4 KB with its shot time and a seed, so its BLAKE3 is unique, and lengthened by up to 4 MB (a hole) so sizes
+   differ like real files' (the import's duplicate check compares sizes first). On the Mac the files are APFS clones on
+   sparse disk images in the scratch folder (`$SIFTSHOT_PERF_DIR`, default `<temp>/siftshot-perf`): the library's at
+   `mnt`, the card's at `mnt-card`, so 2 × 50k shots cost a few GB.
    Windows: a Dev Drive (ReFS block cloning) folder, or `--raw-mb 1`.
 2. **Library benches** (`examples/*.rs`, `--json` output; shared helpers in `examples/perfkit/`):
    - `bench`: per-item p50/p95 (one thread) and throughput on all cores, peak RSS; AI embedding when installed (T13).
@@ -39,16 +42,23 @@ measurement (other worktrees share the machine), but anything else busy on the m
      the epoch clock) append named marks. Each view marks when it has rendered (`view:import`, `view:day`, …); every
      thumbnail load is marked by a captured `load` listener. Unset, nothing runs: no plugin, no IPC, no listener, the
      scenario code (`lib/perfscript.ts`) is never loaded.
-   - `SIFTSHOT_PERF_SCRIPT=card`: boot, 10 s idle with the library open (T15, T21), then the driver renames the card
-     into the folder `SIFTSHOT_CARD_ROOTS` watches (T1), import preview, first thumbnail (T2), viewport (T3), then pages
+   - `SIFTSHOT_PERF_SCRIPT=card`: boot, 10 s idle with the library open (T15, T21), then the driver attaches the card's
+     disk image (a real mount, which DiskArbitration reports; T1 runs from the moment the mount point changes volume) where
+     `SIFTSHOT_CARD_ROOTS` points (elsewhere: renames a folder into place), import preview, first thumbnail (T2), viewport (T3), then pages
      through the grid as fast as thumbnails arrive (T4).
    - `SIFTSHOT_PERF_SCRIPT=day`: open the 3,000-shot day (T8), wait for its cull, loupe cold open, next ×100 and prev ×100
      at up to 10/s, each step timed to the 2560 px frame decoded (T6), zoom to 100% ×5 (T7), held Shift+P across 50
      frames (main-thread cost per mark, T8), 10 s auto-scroll from `requestAnimationFrame` gaps (T9), then (10k, 50k)
      three more days and the library home (T17/T18). Memory peak over the day and loupe part is T16.
    - Each run gets a fresh home folder (empty thumbnail and cull caches, its own WebKit data; ffmpeg linked in) and a
-     freshly re-attached disk image. The window is kept on top and the display awake (`caffeinate`) so frames aren't
-     throttled.
+     freshly re-attached disk image. Under `SIFTSHOT_PERF` only, the window is kept on top, WebKit's background
+     throttling is off (`backgroundThrottling: disabled`: a hidden page or a locked screen would otherwise suspend its
+     timers) and the display kept awake (`caffeinate`). A locked screen draws no frames and WebKit holds back its image
+     loads, so the app scenarios wait for the screen to be unlocked (up to 15 minutes) and are otherwise left out
+     (`app_skipped` in the results); a frame wait that times out (250 ms) counts as a `stall`, and T9 needs none. Each run records whether the screen was
+     locked and the load average.
+   - The app is launched with `SIFTSHOT_TEST_INSTANCE=1` and scratch settings (standalone: no sync, Bonjour or tether,
+     so no Local Network prompt), and the exact process is quit however the run ends.
    - Memory: every 250 ms, the app plus every process it is responsible for (macOS: WebKit WebContent, Networking and
      GPU helpers via `responsibility_get_pid_responsible_for_pid`; physical footprint, as Activity Monitor) or, on
      Windows, Siftshot.exe and its descendants (WebView2), private bytes.
@@ -62,6 +72,8 @@ measurement (other worktrees share the machine), but anything else busy on the m
   meaningful part. For a real reader number, run `ingest` against a real card (read-only: `--mode raw`).
 - The AI model is not linked in by default: indexing a new library would run through every scenario (CPU, GPU and the
   model's memory). `--ai` measures that case.
+- Other builds on the machine skew every number. The driver waits up to 5 minutes for `rustc` to go quiet before each
+  measurement and records the load average; numbers taken under load are kept (with their spread), not hidden.
 - `thumbs::warm_library` starts 15 s after launch and fills 400 px thumbnails newest day first (the 3,000-shot day is
   the oldest), as in normal use.
 - T22 (accessibility) belongs to stream F's axe checks; the budget is listed so the summary shows it.

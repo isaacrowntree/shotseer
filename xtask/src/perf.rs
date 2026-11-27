@@ -1,4 +1,4 @@
-//! `cargo xtask perf [--check] [--size 2k|10k|50k] [--runs N] [--only bench,cull,search,ingest,video,app] [--ai] [--clean]`
+//! `cargo xtask perf [--check] [--size 2k|10k|50k] [--runs N] [--only bench,cull,search,ingest,video,app] [--ai] [--reuse] [--clean]`
 //!
 //! The performance harness of docs/research/best-in-class-2026-11-27.md §3 (stream PERF):
 //! 1. builds the release app and the benchmark examples;
@@ -35,6 +35,7 @@ struct Opts {
     runs: usize,
     only: Option<Vec<String>>,
     ai: bool,
+    reuse: bool,
 }
 
 impl Opts {
@@ -64,6 +65,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
         runs: val("--runs").and_then(|v| v.parse().ok()).unwrap_or(3),
         only: val("--only").map(|v| v.split(',').map(str::to_string).collect()),
         ai: args.iter().any(|a| a == "--ai"),
+        reuse: args.iter().any(|a| a == "--reuse"),
     };
     let (card_shots, lib_shots, browse_days) = size_params(&o.size)?;
 
@@ -127,19 +129,27 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
     let out = scratch.join("out");
     std::fs::create_dir_all(&out)?;
     let bench_json = |name: &str| out.join(format!("{name}.json"));
-    if o.wants("bench") {
+    // --reuse: take a bench's result from the last run instead of running it again (e.g. after the app part failed).
+    let reuse = |name: &str| o.reuse && bench_json(name).is_file();
+    if o.wants("bench") && reuse("bench") {
+        benches.insert("bench".into(), read_json(&bench_json("bench"))?);
+    } else if o.wants("bench") {
         wait_quiet();
         vol.remount()?;
         run(Command::new(example("bench")).arg(&big_day).arg("300").arg("--json").arg(bench_json("bench")))?;
         benches.insert("bench".into(), loaded(read_json(&bench_json("bench"))?));
     }
-    if o.wants("cull") {
+    if o.wants("cull") && reuse("cull") {
+        benches.insert("cull".into(), read_json(&bench_json("cull"))?);
+    } else if o.wants("cull") {
         wait_quiet();
         vol.remount()?;
         run(Command::new(example("cullbench")).arg(&big_day).arg("--json").arg(bench_json("cull")))?;
         benches.insert("cull".into(), loaded(read_json(&bench_json("cull"))?));
     }
-    if o.wants("search") {
+    if o.wants("search") && reuse("search") {
+        benches.insert("search".into(), read_json(&bench_json("search"))?);
+    } else if o.wants("search") {
         wait_quiet();
         run(Command::new(example("searchbench"))
             .args(["--vectors", "50000", "--files"])
@@ -148,7 +158,13 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
             .arg(bench_json("search")))?;
         benches.insert("search".into(), loaded(read_json(&bench_json("search"))?));
     }
-    if o.wants("ingest") {
+    if o.wants("ingest") && ["raw", "copy", "verify", "backup"].iter().all(|m| reuse(&format!("ingest-{m}"))) {
+        let mut modes = Map::new();
+        for m in ["raw", "copy", "verify", "backup"] {
+            modes.insert(m.into(), read_json(&bench_json(&format!("ingest-{m}")))?);
+        }
+        benches.insert("ingest".into(), Value::Object(modes));
+    } else if o.wants("ingest") {
         let mut modes = Map::new();
         for mode in ["raw", "copy", "verify", "backup"] {
             wait_quiet();
@@ -166,7 +182,9 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
         card.eject()?;
         benches.insert("ingest".into(), Value::Object(modes));
     }
-    if o.wants("video")
+    if o.wants("video") && reuse("video") {
+        benches.insert("video".into(), read_json(&bench_json("video"))?);
+    } else if o.wants("video")
         && let Some(clip) = hevc_clip(&scratch)
     {
         let mut ms = vec![];
@@ -176,14 +194,31 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
                 ms.push(parse_duration_ms(d));
             }
         }
-        benches.insert("video".into(), json!({ "clip": "3840x2160 HEVC 10-bit 4:2:2, 2 s", "ms": ms }));
+        let v = loaded(json!({ "clip": "3840x2160 HEVC 10-bit 4:2:2, 2 s", "ms": ms }));
+        std::fs::write(bench_json("video"), serde_json::to_vec_pretty(&v)?)?;
+        benches.insert("video".into(), v);
     }
 
     // 4. The app, driving itself.
     let mut app_runs: Vec<Value> = vec![];
+    let mut app_skipped: Option<String> = None;
     if app_ok && o.wants("app") {
-        for i in 0..o.runs {
+        'runs: for i in 0..o.runs {
             for script in ["card", "day"] {
+                // A locked screen leaves the page without frames, and WebKit holds back its image loads: wait for the
+                // owner (up to 15 minutes), else leave the app scenarios out.
+                let t = Instant::now();
+                if screen_locked() {
+                    eprintln!("perf: the screen is locked; the app scenarios wait for it to be unlocked (15 min)…");
+                }
+                while screen_locked() && t.elapsed() < Duration::from_secs(900) {
+                    std::thread::sleep(Duration::from_secs(5));
+                }
+                if screen_locked() {
+                    app_skipped = Some(format!("screen locked: {} of {} app runs done", app_runs.len(), o.runs * 2));
+                    eprintln!("perf: still locked; skipping the rest of the app scenarios");
+                    break 'runs;
+                }
                 wait_quiet();
                 card.eject()?;
                 vol.remount()?;
@@ -213,7 +248,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
         "fixture": { "card_shots": card_shots, "library_shots": lib_shots, "big_day": big_day.file_name().map(|n| n.to_string_lossy().into_owned()), "raw_mb": 24, "px": "7008x4672" },
         "machine": machine(), "ai": o.ai, "runs": o.runs,
         "cold": if cfg!(target_os = "macos") { "disk image reattached before every run; the host may still cache the image's blocks" } else { "scratch folder: OS cache not cleared" },
-        "metrics": metrics, "verdicts": verdicts, "benches": benches, "app_runs": app_runs,
+        "app_skipped": app_skipped, "metrics": metrics, "verdicts": verdicts, "benches": benches, "app_runs": app_runs,
     });
     let dir = root().join("docs/research/perf/results");
     std::fs::create_dir_all(&dir)?;
@@ -599,6 +634,7 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
         c.env("HOME", &home);
     }
     let locked = screen_locked();
+    let before: std::collections::HashSet<i32> = all_pids().into_iter().collect();
     let load = load_average();
     let launched = now_ms();
     // Quit exactly this process however the run ends (an error, a timeout, a panic).
@@ -624,7 +660,7 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
         }
         if last_sample.elapsed() >= Duration::from_millis(250) {
             last_sample = Instant::now();
-            if let Some((total, own)) = tree_memory(pid) {
+            if let Some((total, own)) = tree_memory(pid, &before) {
                 samples.push((now_ms(), total, own));
             }
         }
@@ -663,7 +699,7 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    if let Some((total, own)) = tree_memory(pid) {
+    if let Some((total, own)) = tree_memory(pid, &before) {
         samples.push((now_ms(), total, own));
     }
     stop(child);
@@ -737,9 +773,8 @@ fn dir_size(p: &Path) -> u64 {
 
 /// Memory of the app's whole process tree, MB: (total, the app process itself).
 #[cfg(target_os = "macos")]
-fn tree_memory(pid: i32) -> Option<(f64, f64)> {
+fn tree_memory(pid: i32, before: &std::collections::HashSet<i32>) -> Option<(f64, f64)> {
     unsafe extern "C" {
-        fn proc_listallpids(buffer: *mut i32, buffersize: i32) -> i32;
         fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
         fn responsibility_get_pid_responsible_for_pid(pid: i32) -> i32;
     }
@@ -750,19 +785,51 @@ fn tree_memory(pid: i32) -> Option<(f64, f64)> {
         (unsafe { proc_pid_rusage(p, 2, buf.as_mut_ptr()) } == 0).then(|| buf[9] as f64 / 1e6)
     };
     let own = footprint(pid)?;
-    let mut pids = vec![0i32; 8192];
-    let n = unsafe { proc_listallpids(pids.as_mut_ptr(), (pids.len() * 4) as i32) }.max(0) as usize;
-    // WebKit's helpers (WebContent, Networking, GPU) are launchd's children, but the app is responsible for them.
-    let helpers: f64 = pids[..n.min(pids.len())]
-        .iter()
-        .filter(|&&p| p != pid && p > 0 && unsafe { responsibility_get_pid_responsible_for_pid(p) } == pid)
-        .filter_map(|&p| footprint(p))
+    // WebKit's helpers (WebContent, Networking, GPU) are launchd's children. macOS makes the app responsible for
+    // them when it was opened from Finder; started from a terminal, the terminal is responsible for both. So: the
+    // WebKit processes that appeared after the launch with the same responsible process as the app (or the app).
+    let resp = unsafe { responsibility_get_pid_responsible_for_pid(pid) };
+    let helpers: f64 = all_pids()
+        .into_iter()
+        .filter(|p| *p != pid && !before.contains(p))
+        .filter(|&p| {
+            let r = unsafe { responsibility_get_pid_responsible_for_pid(p) };
+            (r == pid || r == resp) && pid_path(p).contains("com.apple.WebKit")
+        })
+        .filter_map(footprint)
         .sum();
     Some((own + helpers, own))
 }
 
+#[cfg(target_os = "macos")]
+fn all_pids() -> Vec<i32> {
+    unsafe extern "C" {
+        fn proc_listallpids(buffer: *mut i32, buffersize: i32) -> i32;
+    }
+    let mut pids = vec![0i32; 16384];
+    let n = unsafe { proc_listallpids(pids.as_mut_ptr(), (pids.len() * 4) as i32) }.max(0) as usize;
+    pids.truncate(n.min(pids.len()));
+    pids.retain(|p| *p > 0);
+    pids
+}
+
+#[cfg(not(target_os = "macos"))]
+fn all_pids() -> Vec<i32> {
+    vec![]
+}
+
+#[cfg(target_os = "macos")]
+fn pid_path(pid: i32) -> String {
+    unsafe extern "C" {
+        fn proc_pidpath(pid: i32, buffer: *mut u8, buffersize: u32) -> i32;
+    }
+    let mut buf = vec![0u8; 4096];
+    let n = unsafe { proc_pidpath(pid, buf.as_mut_ptr(), buf.len() as u32) }.max(0) as usize;
+    String::from_utf8_lossy(&buf[..n.min(buf.len())]).into_owned()
+}
+
 #[cfg(windows)]
-fn tree_memory(pid: i32) -> Option<(f64, f64)> {
+fn tree_memory(pid: i32, _before: &std::collections::HashSet<i32>) -> Option<(f64, f64)> {
     // Private bytes of Siftshot.exe and every descendant (msedgewebview2.exe processes).
     let out = output(Command::new("powershell").args([
         "-NoProfile",
@@ -789,7 +856,7 @@ fn tree_memory(pid: i32) -> Option<(f64, f64)> {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn tree_memory(_pid: i32) -> Option<(f64, f64)> {
+fn tree_memory(_pid: i32, _before: &std::collections::HashSet<i32>) -> Option<(f64, f64)> {
     None
 }
 
