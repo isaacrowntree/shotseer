@@ -279,6 +279,11 @@ pub fn heal_reach(a: f32, hard: f32) -> f32 {
     r.max(1.0) * 1.15
 }
 
+/// [`solve3`] for the rest of the dust module.
+pub(super) fn solve3_pub(m: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
+    solve3(m, b)
+}
+
 /// 3×3 linear solve (Cramer); `None` when singular.
 fn solve3(m: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
     let det = |m: [[f64; 3]; 3]| {

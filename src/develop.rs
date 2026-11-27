@@ -220,7 +220,9 @@ pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
     let (src, o) = crate::preview::decode_unoriented(path, max, max)?;
     let mut src = crate::preview::orient(src, o);
     spots(&mut src, e, o);
-    let mut out = geometry(&src, e);
+    // No straighten or crop: the decoded image is the output (no full-size copy).
+    let g = e.sanitize();
+    let mut out = if g.angle == 0.0 && g.crop.is_none() { src } else { geometry(&src, e) };
     tone(&mut out, e);
     Some(out)
 }

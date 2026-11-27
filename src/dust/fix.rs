@@ -20,6 +20,7 @@ pub fn spots_for(shot: &Shot, specks: &[Speck]) -> Vec<Spot> {
     let half = std::sync::OnceLock::new();
     let mut out: Vec<Spot> = vec![];
     for k in specks {
+        let sure = k.aperture.is_none_or(|m| m.sure_at(n));
         let (pr, pd, ph) = match k.aperture {
             Some(m) => {
                 let (r, d) = m.at(n);
@@ -29,6 +30,7 @@ pub fn spots_for(shot: &Shot, specks: &[Speck]) -> Vec<Spot> {
         };
         let (cx, cy) = (k.x * w, k.y * h);
         let predicted = Spot { x: k.x, y: k.y, r: pr, hard: ph, depth: pd, heal: None, auto: true };
+        let mut measured = true;
         let spot = match fit_ms(&p, &half, cx, cy, (pr * long).max(1.0), true) {
             // Seen here: this photo's own measurement (it knows this aperture and lens shift).
             Some(f) if confirmed(&f) && (f.x - cx).hypot(f.y - cy) < (2.0 * pr * long).max(3.0) => {
@@ -36,17 +38,99 @@ pub fn spots_for(shot: &Shot, specks: &[Speck]) -> Vec<Spot> {
             }
             // Smooth enough to tell, and it isn't there to any visible degree.
             Some(f) if f.depth < aperture::MIN_DEPTH && f.snr < 2.0 && pd < 4.0 * aperture::MIN_DEPTH => continue,
-            // Texture or noise hides it: the prediction.
-            _ if pd >= aperture::MIN_DEPTH => predicted,
+            // Texture or noise hides it: the prediction, where the model is sure of it.
+            _ if pd >= aperture::MIN_DEPTH && sure => {
+                measured = false;
+                predicted
+            }
             _ => continue,
         };
-        out.push(spot);
+        // Whatever it came from, the photo itself must bear it out.
+        if let Some(s) = verify(&shot.img, &spot, measured) {
+            out.push(s);
+        }
     }
     let all = out.clone();
     for s in out.iter_mut().filter(|s| s.depth >= HEAL_FROM) {
         s.heal = find_heal(&shot.img, s, &all);
     }
     out
+}
+
+/// Check a spot against the photo before it is used: over its own area, the depth that best
+/// explains the photo for this shape (least squares on log luminance against a plane fitted to
+/// the ring 2.5–4.5 radii out). It is kept, with that depth (at most 1.25× the expected), only
+/// when the dip is clearly there (signal-to-noise ≥ 4) and dividing it out takes away at least
+/// a fifth of what deviates from the background there. So a "speck" that isn't in this photo
+/// (a false positive from texture, a misplaced prediction) is never divided out into a bright
+/// blot, and an over-estimate can't become a bright dot. A measured spot keeps its own depth.
+/// `measured`: the spot was fitted in this photo (its depth stands; only the check applies).
+fn verify(img: &image::RgbImage, s: &Spot, measured: bool) -> Option<Spot> {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let long = w.max(h);
+    let (cx, cy, r) = (s.x * w, s.y * h, (s.r * long).max(0.7));
+    let reach = (4.5 * r).max(6.0);
+    let (x0, y0) = ((cx - reach).floor().max(0.0) as u32, (cy - reach).floor().max(0.0) as u32);
+    let (x1, y1) = ((cx + reach).ceil().min(w - 1.0) as u32, (cy + reach).ceil().min(h - 1.0) as u32);
+    if x1 <= x0 + 2 || y1 <= y0 + 2 {
+        return None;
+    }
+    let lin = |v: u8| super::remove::srgb_to_lin(v as f32 / 255.0);
+    let (mut ring, mut core) = (vec![], vec![]);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let p = img.get_pixel(x, y);
+            if p.0.iter().any(|&c| c >= 250) {
+                continue;
+            }
+            let l = (0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2]) + 1e-3).ln();
+            let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+            let rho = dx.hypot(dy) / r;
+            if (2.5..4.5).contains(&rho) {
+                ring.push((dx / r, dy / r, l));
+            } else if rho < 2.5 {
+                core.push((rho, dx / r, dy / r, l));
+            }
+        }
+    }
+    if ring.len() < 12 || core.len() < 3 {
+        return None;
+    }
+    // Plane over the ring.
+    let (mut m, mut b) = ([[0f64; 3]; 3], [0f64; 3]);
+    for &(u, v, l) in &ring {
+        let q = [1.0, u as f64, v as f64];
+        for i in 0..3 {
+            b[i] += q[i] * l as f64;
+            for j in 0..3 {
+                m[i][j] += q[i] * q[j];
+            }
+        }
+    }
+    let co = super::remove::solve3_pub(m, b)?;
+    let bg = |u: f32, v: f32| (co[0] + co[1] * u as f64 + co[2] * v as f64) as f32;
+    let noise = (ring.iter().map(|&(u, v, l)| (l - bg(u, v)).powi(2)).sum::<f32>() / ring.len() as f32).sqrt().max(2e-3);
+    let (mut pe, mut pp, mut ee) = (0f32, 0f32, 0f32);
+    for &(rho, u, v, l) in &core {
+        let e = l - bg(u, v);
+        let p = super::profile(rho, s.hard);
+        pe += p * e;
+        pp += p * p;
+        ee += e * e;
+    }
+    let a_want = -(1.0 - s.depth).ln();
+    let a = (-pe / pp).min(1.25 * a_want);
+    // Neighbouring pixels' noise is correlated: count 4 px as one sample (as the detector).
+    let snr = a * (pp / 4.0).sqrt() / noise;
+    let after = ee + 2.0 * a * pe + a * a * pp;
+    if a <= 0.0 || snr < 4.0 || after > 0.8 * ee {
+        return None;
+    }
+    if measured {
+        return Some(*s);
+    }
+    let depth = 1.0 - (-a).exp();
+    (depth >= aperture::MIN_DEPTH).then_some(Spot { depth, ..*s })
 }
 
 /// The specks of the body that took `photo`, from its day's analysis (cached in the library,
@@ -121,15 +205,21 @@ pub fn remove_day(dir: &Path, state: Option<&Path>, progress: &(dyn Fn(usize, us
     let d = super::day(dir, state, true)?;
     let photos = super::photos_in(dir);
     let done = std::sync::atomic::AtomicUsize::new(0);
+    // A few photos at a time (each holds its half-size pixels and planes while measured).
+    let par = std::env::var("SIFTSHOT_DUST_PAR").ok().and_then(|v| v.parse().ok()).unwrap_or(4usize).clamp(1, 32);
     let planned: Vec<(PathBuf, Vec<Spot>)> = photos
-        .par_iter()
-        .with_max_len(1)
-        .filter_map(|p| {
-            let body = super::body_of(p);
-            let specks = d.bodies.iter().find(|b| b.body == body).map(|b| b.specks.clone()).unwrap_or_default();
-            let spots = if specks.is_empty() { Some(vec![]) } else { photo_spots(p, &specks) };
-            progress(done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1, photos.len());
-            Some((p.clone(), spots?))
+        .chunks(par)
+        .flat_map(|chunk| {
+            chunk
+                .par_iter()
+                .filter_map(|p| {
+                    let body = super::body_of(p);
+                    let specks = d.bodies.iter().find(|b| b.body == body).map(|b| b.specks.clone()).unwrap_or_default();
+                    let spots = if specks.is_empty() { Some(vec![]) } else { photo_spots(p, &specks) };
+                    progress(done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1, photos.len());
+                    Some((p.clone(), spots?))
+                })
+                .collect::<Vec<_>>()
         })
         .collect();
     let mut out = vec![];
@@ -331,6 +421,46 @@ mod tests {
     /// `truth` at twice the size (the decode halves it again).
     fn truth2(n: f32) -> Vec<Truth> {
         truth(n).into_iter().map(|t| Truth { x: t.x * 2.0, y: t.y * 2.0, r: t.r * 2.0, ..t }).collect()
+    }
+
+    /// A "speck" that isn't there (a false positive from texture, EVAL day A clean) must never be
+    /// divided out: on a clean textured photo nothing is placed, and nothing gets brighter.
+    #[test]
+    fn a_speck_that_isnt_there_is_never_divided_out() {
+        let fake = Speck {
+            x: 450.0 / W as f32,
+            y: 450.0 / H as f32,
+            r: 7.0 / W as f32,
+            depth: 0.07,
+            seen: 4,
+            measurable: 4,
+            confidence: 1.0,
+            aperture: None,
+            seeded: false,
+            hits: vec![],
+        };
+        for seed in 0..6 {
+            let clean = scene(W, H, seed + 60, &[], 0.55);
+            let shot = Shot { name: "c".into(), img: clean.clone(), orientation: 1, fnumber: Some(8.0), taken: None };
+            let spots = spots_for(&shot, std::slice::from_ref(&fake));
+            assert!(spots.is_empty(), "seed {seed}: {spots:?}");
+        }
+    }
+
+    /// Predicting beyond the narrowest aperture the map has seen is a guess (the dust's own size
+    /// decides it): an f/32 photo gets only what it measures itself, never an extrapolation.
+    #[test]
+    fn no_extrapolation_past_the_narrowest_aperture_seen() {
+        let specks = day(&[5.6, 8.0, 5.6, 8.0, 5.6, 8.0, 5.6, 8.0, 5.6]);
+        assert!(!specks.is_empty());
+        // A textured f/32 photo with no dust: the extrapolated specks would be deep and small
+        // there; nothing measured, nothing placed.
+        let img = scene(W, H, 77, &[], 0.0);
+        let shot = Shot { name: "n".into(), img, orientation: 1, fnumber: Some(32.0), taken: None };
+        let spots = spots_for(&shot, &specks);
+        assert!(spots.is_empty(), "{spots:?}");
+        let m = specks[0].aperture.unwrap();
+        assert!(m.sure_at(2.0) && m.sure_at(8.0) && !m.sure_at(32.0));
     }
 
     #[test]

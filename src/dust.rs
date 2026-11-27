@@ -42,7 +42,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Bumped whenever detection changes: older caches are ignored and rebuilt (ADR 0001).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
+
+/// Radius of the closing that keeps deep specks from masking themselves (px of the half-size image).
+const CLOSE_R: usize = 8;
 
 // ---------- planes ----------
 
@@ -112,6 +115,59 @@ impl Plane {
                     n -= 1;
                 }
             }
+        });
+        out
+    }
+    /// Running max (`max`) or min over a window of radius r along rows and down columns (van
+    /// Herk / Gil-Werman: three comparisons per pixel whatever r; windows clipped at the edges).
+    fn morph(&self, r: usize, max: bool) -> Plane {
+        let op = |a: f32, b: f32| if max { a.max(b) } else { a.min(b) };
+        let (w, h) = (self.w, self.h);
+        let k = 2 * r + 1;
+        // Along rows.
+        let mut rows = Plane::new(w, h);
+        rows.d.par_chunks_mut(w.max(1)).zip(self.d.par_chunks(w.max(1))).for_each(|(o, s)| {
+            let (mut g, mut hh) = (vec![0f32; w], vec![0f32; w]);
+            for x in 0..w {
+                g[x] = if x % k == 0 { s[x] } else { op(g[x - 1], s[x]) };
+            }
+            for x in (0..w).rev() {
+                hh[x] = if x == w - 1 || (x + 1) % k == 0 { s[x] } else { op(hh[x + 1], s[x]) };
+            }
+            for x in 0..w {
+                let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
+                o[x] = op(hh[a], g[b]);
+            }
+        });
+        // Down columns, whole rows at a time.
+        let mut g = Plane::new(w, h);
+        let mut hh = Plane::new(w, h);
+        for y in 0..h {
+            let (prev, cur) = g.d.split_at_mut(y * w);
+            let cur = &mut cur[..w];
+            let src = &rows.d[y * w..(y + 1) * w];
+            if y % k == 0 {
+                cur.copy_from_slice(src);
+            } else {
+                let p = &prev[(y - 1) * w..];
+                cur.iter_mut().zip(src).zip(p).for_each(|((c, s), p)| *c = op(*p, *s));
+            }
+        }
+        for y in (0..h).rev() {
+            let (cur, next) = hh.d.split_at_mut((y + 1) * w);
+            let cur = &mut cur[y * w..];
+            let src = &rows.d[y * w..(y + 1) * w];
+            if y == h - 1 || (y + 1) % k == 0 {
+                cur.copy_from_slice(src);
+            } else {
+                cur.iter_mut().zip(src).zip(&next[..w]).for_each(|((c, s), n)| *c = op(*n, *s));
+            }
+        }
+        let mut out = Plane::new(w, h);
+        out.d.par_chunks_mut(w.max(1)).enumerate().for_each(|(y, o)| {
+            let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
+            let (ha, gb) = (&hh.d[a * w..(a + 1) * w], &g.d[b * w..(b + 1) * w]);
+            o.iter_mut().zip(ha).zip(gb).for_each(|((o, x), y)| *o = op(*x, *y));
         });
         out
     }
@@ -214,8 +270,21 @@ pub fn prep(img: &RgbImage) -> Prep {
             *u = p.iter().all(|&c| c < 250) && y > 0.01;
         }
     });
+    // A speck must not hide itself: dark holes up to 17 px across are filled (a closing: max then
+    // min) before texture is judged, so a deep or opaque speck's own hard edge and black core
+    // don't make its surroundings "busy" or "too dark". Many holes (gravel, print) stay busy:
+    // at most a third of the window may be filled holes.
+    let closed = logy.morph(CLOSE_R, true).morph(CLOSE_R, false);
+    let holes =
+        Plane { w, h, d: closed.d.par_iter().zip(&logy.d).map(|(c, l)| if c - l > 0.05 { 1.0 } else { 0.0 }).collect() }.box_blur(16);
+    usable.par_iter_mut().zip(&closed.d).zip(&logy.d).for_each(|((u, c), l)| {
+        // Not clipped (from the pixel itself) and not near black (from its surroundings).
+        if (c - l) > 0.05 && *c > (0.01f32 + 1e-4).ln() {
+            *u = true;
+        }
+    });
     // Fine texture: share of pixels in a 33 px window with a gradient above 2 % per pixel.
-    let s = logy.box_blur(1);
+    let s = closed.box_blur(1);
     let mut busy = Plane::new(w, h);
     busy.d.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         if y == 0 || y + 1 >= h {
@@ -231,7 +300,7 @@ pub fn prep(img: &RgbImage) -> Prep {
         row[w - 1] = 1.0;
     });
     let busy = busy.box_blur(16);
-    let smooth = usable.par_iter().zip(&busy.d).map(|(u, b)| *u && *b < 0.15).collect();
+    let smooth = usable.par_iter().zip(&busy.d).zip(&holes.d).map(|((u, b), o)| *u && *b < 0.15 && *o < 0.34).collect();
     Prep { w, h, logy, smooth }
 }
 
@@ -258,7 +327,7 @@ impl Prep {
     /// Log luminance minus its smooth-area background (0 where not smooth).
     fn residual(&self, sigma: f32) -> Vec<f32> {
         let bg = masked_gauss_coarse(&self.logy, &self.smooth, sigma, 4);
-        (0..self.w * self.h).map(|i| if self.smooth[i] { (self.logy.d[i] - bg.d[i]).clamp(-0.4, 0.15) } else { 0.0 }).collect()
+        (0..self.w * self.h).map(|i| if self.smooth[i] { (self.logy.d[i] - bg.d[i]).clamp(-3.0, 0.15) } else { 0.0 }).collect()
     }
 }
 
@@ -1162,6 +1231,32 @@ mod tests {
         let s = found.iter().find(|s| (s.x * W as f32 - 150.0).abs() < 2.0).unwrap();
         let h = s.hits.iter().find(|h| h.photo == "p0").unwrap();
         assert!((h.x - (1.0 - 100.0 / H as f32)).abs() < 0.01 && (h.y - 150.0 / W as f32).abs() < 0.01);
+    }
+
+    /// The darkest specks are the most visible: an opaque clump (black core, hard edge) and a
+    /// deep one must be found like the faint ones (EVAL day A #14, #15, #11 were not).
+    #[test]
+    fn finds_opaque_and_deep_specks() {
+        use super::synth::{Truth, scene};
+        let specks = [
+            Truth { x: 200.3, y: 110.6, r: 6.0, depth: 0.999, hard: 3.0 },
+            Truth { x: 520.4, y: 150.2, r: 4.0, depth: 0.85, hard: 2.0 },
+            Truth { x: 720.6, y: 90.3, r: 3.0, depth: 0.2, hard: 1.0 },
+        ];
+        let found = analyse(12, |i| {
+            Some(Shot {
+                name: format!("p{i}"),
+                img: scene(W, H, i as u64 + 900, &specks, 0.55),
+                orientation: if i % 3 == 0 { 6 } else { 1 },
+                fnumber: Some(16.0),
+                taken: Some(i as i64 * 60),
+            })
+        });
+        for t in &specks {
+            let s = found.iter().find(|s| (s.x * W as f32 - t.x).hypot(s.y * H as f32 - t.y) < 2.5);
+            assert!(s.is_some_and(|s| s.depth > 0.5 * t.depth), "missed {t:?}: {found:?}");
+        }
+        assert_eq!(found.len(), specks.len());
     }
 
     #[test]

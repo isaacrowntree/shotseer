@@ -27,6 +27,10 @@ pub struct Aperture {
     pub mass: f32,
     /// Hardness seen at narrow apertures (wide ones soften towards a Gaussian).
     pub hard: f32,
+    /// The narrowest aperture it was seen at: beyond it the dust's own size decides the shape,
+    /// which the wider ones can't tell (a guess, so not predicted: `sure_at`).
+    #[serde(default)]
+    pub n_hi: f32,
 }
 
 impl Aperture {
@@ -62,7 +66,8 @@ impl Aperture {
             let a2 = my - k2 * mx;
             if a2 < 0.0 { (0.0, my / mx) } else { (a2, k2) }
         };
-        Some(Aperture { a0: a0sq.sqrt(), k: ksq.sqrt(), mass, hard })
+        let n_hi = obs.iter().map(|o| o.0).fold(0f32, f32::max);
+        Some(Aperture { a0: a0sq.sqrt(), k: ksq.sqrt(), mass, hard, n_hi })
     }
 
     /// Radius (fraction of the long edge) and depth (share of light) at f-number `n`.
@@ -78,6 +83,13 @@ impl Aperture {
         let (r, _) = self.at(n);
         let dust = (self.a0 / r).clamp(0.0, 1.0);
         1.0 + (self.hard - 1.0).max(0.0) * dust
+    }
+
+    /// Can it be predicted at `n`? Towards wider apertures the blur dominates and the shape is
+    /// known; past a third of a stop beyond the narrowest seen it isn't.
+    pub fn sure_at(&self, n: f32) -> bool {
+        let n = if n.is_finite() && n > 0.5 { n } else { 8.0 };
+        n <= self.n_hi * 1.25
     }
 
     /// Worth taking out at `n`?
