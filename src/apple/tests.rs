@@ -90,12 +90,18 @@ fn disk_events_start() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert!(volumes::events() > 0, "initial disk enumeration arrived");
-    // Once that settles, a wait without disk changes lasts the poll's length.
+    // A wait lasts the poll's length unless a disk event arrives first, and then it reports it.
+    // (Any process on this Mac can attach or eject a disk meanwhile: other tests mount disk images.)
     std::thread::sleep(std::time::Duration::from_millis(500));
     let mut seen = volumes::events();
+    let before = seen;
     let t = std::time::Instant::now();
     volumes::wait(&mut seen, std::time::Duration::from_millis(200));
-    assert!(t.elapsed() >= std::time::Duration::from_millis(150));
+    if seen == before {
+        assert!(t.elapsed() >= std::time::Duration::from_millis(150), "no disk event, so the wait ran its full length");
+    } else {
+        assert!(seen > before && t.elapsed() < std::time::Duration::from_millis(200), "an event ended the wait early");
+    }
 }
 
 /// A card-like disk image mounted, listed by `card::find_cards` within 500 ms of the mount
