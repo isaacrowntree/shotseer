@@ -137,7 +137,11 @@ pub(crate) fn cli_on_path(add: bool) {
 }
 
 /// Eject the volume at `root` (see eject.ps1).
-pub(crate) fn eject_volume(root: &Path) -> bool {
+pub(crate) fn eject_volume(root: &Path) -> Result<(), EjectRefused> {
+    if eject_drive(root) { Ok(()) } else { Err(EjectRefused::default()) }
+}
+
+fn eject_drive(root: &Path) -> bool {
     use std::os::windows::process::CommandExt;
     // Only a plain drive root ("H:\\") is ever ejected; the letter goes into a script.
     let s = root.display().to_string();

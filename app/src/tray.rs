@@ -41,7 +41,8 @@ pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Men
 pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
-        "quit" => quit_after_import(app),
+        // Through the exit request, like ⌘Q: a running import finishes its file first (import::on_exit_requested).
+        "quit" => app.exit(0),
         "tray-sync" | "tray-updates" | "tray-settings" => {
             show_main(app);
             let _ = MenuEvent(id.trim_start_matches("tray-").to_string()).emit(app);
@@ -52,31 +53,6 @@ pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
         }
         _ => {}
     }
-}
-
-/// Quit, but not in the middle of a copy: cancel a running import or merge and give it up to
-/// ten seconds (off the main thread) to stop cleanly, so no half-written file is left behind.
-pub(crate) fn quit_after_import(app: &AppHandle) {
-    let running = app
-        .state::<AppState>()
-        .progress
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_ref()
-        .map(|p| p.cancel.store(true, Ordering::Relaxed))
-        .is_some();
-    if !running {
-        return app.exit(0);
-    }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let t = std::time::Instant::now();
-        while t.elapsed() < Duration::from_secs(10) && app.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()).is_some()
-        {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        app.exit(0);
-    });
 }
 
 pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {

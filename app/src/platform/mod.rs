@@ -36,12 +36,18 @@ pub(crate) fn being_ejected(p: &Path) -> bool {
         && EJECTING_ROOT.lock().unwrap_or_else(|p| p.into_inner()).as_deref().is_some_and(|r| crate::paths::is_under(p, r))
 }
 
-/// Safely eject a card. Returns true once the volume is gone.
+/// Why a card didn't eject: the app holding it, when the system names it (macOS).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct EjectRefused {
+    pub(crate) holder: Option<String>,
+}
+
+/// Safely eject a card. Ok once the volume is gone.
 ///
 /// Windows: card readers that report as removable get the shell's Eject verb; readers that
 /// report as fixed disks (e.g. ProGrade CFexpress/SD) have no Eject verb, so eject.ps1 asks Plug
 /// and Play to eject the reader's USB device instead, as "Safely Remove Hardware" does.
-pub(crate) fn eject(root: &Path) -> bool {
+pub(crate) fn eject(root: &Path) -> Result<(), EjectRefused> {
     /// Clears the ejecting state however eject ends (even by a panic).
     struct Ejecting;
     impl Drop for Ejecting {
@@ -57,11 +63,11 @@ pub(crate) fn eject(root: &Path) -> bool {
     crate::media::stop_live_under(root);
     // A thumbnail or storyboard that was mid-read when the eject began holds the card for a
     // moment longer: one retry a second later.
-    eject_volume(root) || {
+    eject_volume(root).or_else(|_| {
         std::thread::sleep(Duration::from_secs(1));
         crate::media::stop_live_under(root);
         eject_volume(root)
-    }
+    })
 }
 
 // ---------- stream MAC: what macOS does natively, the other systems' equivalents ----------

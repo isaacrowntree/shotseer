@@ -46,9 +46,62 @@ fn failed(root: &Path, e: String) -> DoneDto {
         ejected: false,
         eject_note: None,
         cancelled: false,
-        errors: vec![(root.display().to_string(), e)],
+        stopped: Some(e),
+        failures: vec![],
+        verdict: Verdict { safe: false, text: "Not safe to format: the import didn't finish.".into() },
         folders: vec![],
     }
+}
+
+/// What to say when a card wouldn't eject after a clean import. On a Mac, pulling a mounted card
+/// gives "Disk Not Ejected Properly" and can leave it needing repair, so the user ejects it in
+/// Finder; Windows' quick removal makes a card Siftshot only read from safe to pull out.
+pub(crate) fn eject_note(macos: bool, holder: Option<&str>, verified: bool) -> String {
+    let done = if verified { "Everything is copied and verified" } else { "Everything is copied" };
+    if macos {
+        let who = holder.map(|h| format!("{h} is using it")).unwrap_or_else(|| "another app is using it".into());
+        format!("macOS couldn't eject the card because {who}. {done}. Eject it in Finder before you take it out.")
+    } else if cfg!(target_os = "linux") {
+        let who = holder.map(|h| format!("{h} is using it")).unwrap_or_else(|| "another program is using it".into());
+        format!("The card couldn't be ejected because {who}. {done}. Eject it in your file manager before you take it out.")
+    } else {
+        let who = holder.map(|h| format!("{h} still has it open")).unwrap_or_else(|| "another program still has it open".into());
+        format!("Windows couldn't eject the card because {who}. {done}, and Siftshot only reads cards, so it's safe to pull out.")
+    }
+}
+
+/// Set once the app is quitting: no new import starts.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Is an import or merge copying right now?
+pub(crate) fn copying(app: &AppHandle) -> bool {
+    app.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+}
+
+/// The app is about to quit (its Quit, ⌘Q, Dock › Quit, logout, restart, shutdown): let the file
+/// being copied finish and the import end cleanly (no half file, a correct ledger). A file that
+/// takes longer than a few seconds (a long clip) is abandoned cleanly instead. Blocks (at most
+/// 15 s); returns at once when nothing is copying.
+pub(crate) fn finish_for_exit(app: &AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    let running = app.state::<AppState>().progress.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(p) = running {
+        p.stop_for_exit(Duration::from_secs(5), Duration::from_secs(15), || !copying(app));
+    }
+}
+
+/// Quit asked for while copying: hold the exit, finish cleanly off the main thread, then exit.
+/// (`RunEvent::ExitRequested`; the second request, after the import ended, goes through.)
+pub(crate) fn on_exit_requested(app: &AppHandle, api: &tauri::ExitRequestApi) {
+    if QUITTING.load(Ordering::SeqCst) || !copying(app) {
+        return;
+    }
+    api.prevent_exit();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        finish_for_exit(&app);
+        app.exit(0);
+    });
 }
 
 /// Holds the import/merge slot for the import worker. However the worker ends, even by a panic
@@ -86,6 +139,9 @@ pub(crate) fn start_import(
     let progress = Arc::new(Progress::default());
     {
         let mut slot = state.progress.lock().unwrap_or_else(|p| p.into_inner());
+        if QUITTING.load(Ordering::SeqCst) {
+            return Err("Siftshot is quitting.".into());
+        }
         if slot.is_some() {
             return Err("An import or merge is already running.".into());
         }
@@ -103,6 +159,7 @@ pub(crate) fn start_import(
     opts.day_names = day_names;
     opts.video_names = video_names.unwrap_or_default();
     let eject_after = settings.eject;
+    let verify = settings.verify;
     let app2 = app.clone();
     std::thread::spawn(move || {
         let slot = slot; // released when this thread ends, however it ends
@@ -145,19 +202,14 @@ pub(crate) fn start_import(
             spawn_indexer(app2.clone());
         }
         // Eject only after a clean, complete import.
-        let try_eject = eject_after && !out.cancelled && out.errors.is_empty();
+        let try_eject = eject_after && !out.cancelled && out.stopped.is_none() && out.failures.is_empty();
         // Every card in the batch (several cards in one reader eject together anyway).
         // Try every card, even after one fails (each needs its own attempt).
-        let ejected = try_eject && roots_of(&root).iter().map(|r| eject(r)).collect::<Vec<bool>>().into_iter().all(|ok| ok);
+        let refusals: Vec<EjectRefused> = if try_eject { roots_of(&root).iter().filter_map(|r| eject(r).err()).collect() } else { vec![] };
+        let ejected = try_eject && refusals.is_empty();
         // The slot stays claimed until the eject is over, so nothing starts on a card being ejected.
         drop(slot);
-        let eject_note = (try_eject && !ejected).then(|| {
-            format!(
-                "{} wouldn't eject a card because another program still has it open. \
-                 Everything copied and verified, and Siftshot only reads cards, so it's safe to pull out.",
-                if cfg!(target_os = "macos") { "macOS" } else { "Windows" }
-            )
-        });
+        let eject_note = refusals.first().map(|r| eject_note(cfg!(target_os = "macos"), r.holder.as_deref(), verify));
         let _ = ImportDoneEvent(DoneDto {
             root: root.display().to_string(),
             copied: out.copied,
@@ -167,7 +219,9 @@ pub(crate) fn start_import(
             ejected,
             eject_note,
             cancelled: out.cancelled,
-            errors: out.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect(),
+            stopped: out.stopped.as_ref().map(|s| s.sentence()),
+            failures: out.failures.iter().map(FailedFile::from).collect(),
+            verdict: verdict(&out.skipped, &out.untried, &out.failures, true),
             folders,
         })
         .emit(&app2);
@@ -175,10 +229,50 @@ pub(crate) fn start_import(
     Ok(())
 }
 
+/// Save an import's list of failed files where the user picks.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_import_log(app: AppHandle, text: String) -> Res<Option<String>> {
+    let picked = app.dialog().file().set_title("Save import log").set_file_name("Siftshot import log.txt").blocking_save_file();
+    leave_cards(); // the dialog may have changed our working directory
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    std::fs::write(&path, text).map_err(err)?;
+    Ok(Some(path.display().to_string()))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn cancel_import(state: State<AppState>) {
     if let Some(p) = state.progress.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
         p.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::eject_note;
+
+    #[test]
+    fn a_failed_eject_on_a_mac_never_says_pull_it_out() {
+        let mac = eject_note(true, Some("Spotlight"), true);
+        assert_eq!(
+            mac,
+            "macOS couldn't eject the card because Spotlight is using it. Everything is copied and verified. Eject it in Finder before you take it out."
+        );
+        assert!(!mac.contains("pull"));
+        assert_eq!(
+            eject_note(true, None, false),
+            "macOS couldn't eject the card because another app is using it. Everything is copied. Eject it in Finder before you take it out."
+        );
+        assert!(eject_note(true, Some("Photos"), true).contains("because Photos is using it"));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn windows_keeps_safe_to_pull_out() {
+        assert_eq!(
+            eject_note(false, None, true),
+            "Windows couldn't eject the card because another program still has it open. Everything is copied and verified, and Siftshot only reads cards, so it's safe to pull out."
+        );
     }
 }

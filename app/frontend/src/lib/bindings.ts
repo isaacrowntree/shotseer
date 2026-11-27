@@ -52,6 +52,8 @@ export const commands = {
 	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan }, options),
 	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames }, options),
 	cancelImport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_import", undefined, options),
+	/**  Save an import's list of failed files where the user picks. */
+	saveImportLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_import_log", { text }, options),
 	libraryDays: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LibDay_Serialize[]>("library_days", { root }, options),
 	libraryDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("library_day", { path }, options),
 	findOldImports: (options?: InvokeOptions) => __TAURI_INVOKE<OldImports_Serialize>("find_old_imports", undefined, options),
@@ -465,6 +467,17 @@ export type Edit_Serialize = {
 /**  Photos exported so far, of how many. */
 export type ExportProgressEvent = [number, number];
 
+export type FailedFile = {
+	/**  The file on the card. */
+	path: string,
+	name: string,
+	stage: Stage,
+	/**  What happened and what to do, in a sentence. */
+	reason: string,
+	/**  The raw error. */
+	detail: string,
+};
+
 export type FileDto = {
 	path: string,
 	name: string,
@@ -494,10 +507,18 @@ export type ImportDone_Deserialize = {
 	verified: number,
 	backed_up: number,
 	ejected: boolean,
-	/**  Set when an eject was asked for but Windows refused it. */
+	/**  Set when an eject was asked for but the system refused it: what happened and what to do. */
 	eject_note?: string | null,
 	cancelled: boolean,
-	errors: ([string, string])[],
+	/**
+	 *  Why the import ended early by itself, in a sentence ("The card was removed after 412 of
+	 *  2,000 files. Insert it again to copy the rest.").
+	 */
+	stopped?: string | null,
+	/**  Every file that didn't make it (the UI groups them: not copied / copied, backup failed). */
+	failures: FailedFile[],
+	/**  Safe to format the card now, or what's still only on it. */
+	verdict: Verdict,
 	folders: string[],
 };
 
@@ -508,10 +529,18 @@ export type ImportDone_Serialize = {
 	verified: number,
 	backed_up: number,
 	ejected: boolean,
-	/**  Set when an eject was asked for but Windows refused it. */
+	/**  Set when an eject was asked for but the system refused it: what happened and what to do. */
 	eject_note: string | null,
 	cancelled: boolean,
-	errors: ([string, string])[],
+	/**
+	 *  Why the import ended early by itself, in a sentence ("The card was removed after 412 of
+	 *  2,000 files. Insert it again to copy the rest.").
+	 */
+	stopped: string | null,
+	/**  Every file that didn't make it (the UI groups them: not copied / copied, backup failed). */
+	failures: FailedFile[],
+	/**  Safe to format the card now, or what's still only on it. */
+	verdict: Verdict,
 	folders: string[],
 };
 
@@ -519,6 +548,8 @@ export type ImportPreview = ImportPreview_Serialize | ImportPreview_Deserialize;
 
 export type ImportPreview_Deserialize = {
 	card: CardInfo,
+	/**  Could the card be formatted now (everything on it already in the library)? */
+	verdict: Verdict,
 	days: DayGroup_Deserialize[],
 	photos: StreamSum_Deserialize,
 	videos: StreamSum_Deserialize,
@@ -528,6 +559,8 @@ export type ImportPreview_Deserialize = {
 
 export type ImportPreview_Serialize = {
 	card: CardInfo,
+	/**  Could the card be formatted now (everything on it already in the library)? */
+	verdict: Verdict,
 	days: DayGroup_Serialize[],
 	photos: StreamSum_Serialize,
 	videos: StreamSum_Serialize,
@@ -1137,6 +1170,13 @@ export type Shot_Serialize = {
 	segment: Segment_Serialize | null,
 };
 
+/**  What happened to a file that didn't make it. */
+export type Stage = 
+/**  Not in the library: only on the card. */
+"NotCopied" | 
+/**  In the library, but its backup copy wasn't made. */
+"BackupFailed";
+
 /**  Scrub thumbnails: one sprite of up to 100 frames (10 × 10) spread over the clip. */
 export type Storyboard = {
 	/**  The sprite JPEG on disk (cached). */
@@ -1446,6 +1486,17 @@ export type UsbStatus_Serialize = {
 	/**  Why it isn't, or the last problem the camera stack reported. */
 	error: string | null,
 	cameras: UsbCamera_Serialize[],
+};
+
+/**  Is the card safe to format, and if not, what's only on it. */
+export type Verdict = {
+	/**  Every photo and clip on the card is in the library (and on its backup drive, when one is set). */
+	safe: boolean,
+	/**
+	 *  One line: "Safe to format: every photo and clip is in your library." / "Not safe to format:
+	 *  1 photo not ticked, 3 clips not backed up."
+	 */
+	text: string,
 };
 
 /**  What the player needs to know about a clip. */

@@ -97,6 +97,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             preview_import,
             start_import,
             cancel_import,
+            save_import_log,
             library_days,
             library_day,
             find_old_imports,
@@ -309,6 +310,15 @@ fn main() {
         .build(perf::context(tauri::generate_context!()))
         .expect("error while building siftshot")
         .run(move |_app, _event| {
+            // Quitting mid-import lets the file being copied finish (no half file, a correct ledger):
+            // Siftshot's own Quit and app.exit arrive as ExitRequested (held while it finishes);
+            // macOS's terminate (⌘Q, Dock › Quit, logout, restart) and Windows' session end arrive
+            // only as Exit, just before the process ends, so that one waits right there.
+            match &_event {
+                tauri::RunEvent::ExitRequested { api, .. } => on_exit_requested(_app, api),
+                tauri::RunEvent::Exit => finish_for_exit(_app),
+                _ => {}
+            }
             // stream MAC: once launched, the Finder service and Dock menu, then show the window
             // (macOS keeps it hidden until here) unless started hidden or as a login item.
             #[cfg(target_os = "macos")]

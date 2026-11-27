@@ -55,7 +55,7 @@
   {/if}
 {:else if !sections.length}
   <div class="empty"><h2>{imp.filter === "new" ? "Nothing new on this card" : "Nothing to show"}</h2>
-    <p>{imp.filter === "new" ? "Every shot on this card is already in your library. You can reformat it in the camera." : "Try another filter."}</p></div>
+    <p id="import-verdict">{imp.filter !== "new" ? "Try another filter." : p.verdict.safe ? "Every photo and clip on this card is in your library. It's safe to format it in the camera." : p.verdict.text}</p></div>
 {:else}
   <div class="days">
     {#each sections as sec (sec.day)}

@@ -177,6 +177,12 @@ pub fn holder_name(path: Option<&str>, program: &str) -> String {
     if matches!(program, "mds" | "mds_stores" | "mdworker" | "mdworker_shared" | "mdsync" | "corespotlightd") {
         return "Spotlight".into();
     }
+    // Background helpers of apps people know.
+    match program {
+        "photolibraryd" | "photoanalysisd" | "mediaanalysisd" => return "Photos".into(),
+        "ptpcamerad" | "icdd" | "Image Capture Extension" => return "Image Capture".into(),
+        _ => {}
+    }
     // The outermost app bundle ("…/Adobe Lightroom Classic.app/Contents/…" → "Adobe Lightroom Classic").
     path.and_then(|p| p.split('/').find(|c| c.ends_with(".app")))
         .map(|app| app.trim_end_matches(".app").to_string())

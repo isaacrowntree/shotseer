@@ -390,9 +390,10 @@ export class AppState {
     const imp = this.running?.card.root === d.root ? this.running : this.imp?.card.root === d.root ? this.imp : null;
     this.running = null;
     if (imp) { imp.progress = null; imp.done = d; }
+    const trouble = d.stopped ?? (d.failures.length ? `${d.failures.length.toLocaleString()} didn't make it: see the list.` : "");
     this.showToast(
-      d.errors.length ? `Imported ${d.copied.toLocaleString()} files. ${d.errors.length} failed.` : `Imported ${d.copied.toLocaleString()} files.`,
-      !!d.errors.length,
+      `Imported ${d.copied.toLocaleString()} ${d.copied === 1 ? "file" : "files"}.${trouble ? ` ${trouble}` : ""}`,
+      !!trouble,
       d.folders.length ? ["Open folder", () => commands.openPath(d.folders[0])] : undefined,
     );
     await this.refreshLibraries();

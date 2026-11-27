@@ -218,5 +218,6 @@ fn holder_names_in_words() {
     );
     assert_eq!(volumes::holder_name(Some("/System/Applications/Photos.app/Contents/MacOS/Photos"), "Photos"), "Photos");
     assert_eq!(volumes::holder_name(Some("/usr/bin/tail"), "tail"), "tail");
-    assert_eq!(volumes::holder_name(None, "photolibraryd"), "photolibraryd");
+    assert_eq!(volumes::holder_name(None, "photolibraryd"), "Photos");
+    assert_eq!(volumes::holder_name(Some("/usr/libexec/ptpcamerad"), "ptpcamerad"), "Image Capture");
 }
