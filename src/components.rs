@@ -6,7 +6,8 @@
 //!   otherwise the DirectML build (any DirectX 12 GPU). Core ML on macOS, CPU elsewhere.
 //! * **AI model** — SigLIP 2 (onnx-community export on Hugging Face), fp16 for GPUs.
 //! * **Face models** — YuNet (OpenCV Zoo, MIT) and MediaPipe Face Mesh V2 + blendshapes
-//!   (Apache-2.0, ONNX conversions) for culling's eye and face checks. Not on macOS (Vision).
+//!   (Apache-2.0, ONNX conversions) for culling's eye and face checks. macOS uses Apple Vision,
+//!   built in (shown as "built in").
 //!
 //! Everything lands in `<data>/siftshot/components/<id>/` with a `component.json` saying which
 //! version is there. [`check`] asks the internet what's newest; [`install`] fetches what's missing
@@ -977,6 +978,7 @@ fn check_rows() -> Vec<Status> {
             plan: None,
         });
         out.push(mac_model());
+        out.push(mac_faces());
         return out;
     }
     let mut s = Status {
@@ -1141,6 +1143,23 @@ fn newest_yunet(paths: &[&str]) -> Option<String> {
         })
         .max()
         .map(|(_, p)| p)
+}
+
+/// Face checks on a Mac: Apple's Vision framework, part of macOS (always current, nothing to
+/// download). The ONNX face models are only the fallback where Vision can't run.
+fn mac_faces() -> Status {
+    let vision = crate::faces::Engine::load_vision().is_some();
+    Status {
+        id: FACES,
+        title: "Face checks (Apple Vision)",
+        purpose: "Built into macOS: finds faces for culling (closed eyes, soft faces, looking down)",
+        installed: vision.then(|| "built in".into()),
+        latest: None,
+        size: 0,
+        action: if vision { "ok" } else { "error" },
+        note: if vision { None } else { crate::faces::Engine::why_off() },
+        plan: None,
+    }
 }
 
 /// The face models: three small files, each checked against its Hugging Face LFS sha256.
@@ -1582,6 +1601,22 @@ pub fn describe(rows: &[Status]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// On a Mac face checks are Apple Vision: built in, nothing to download.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_face_checks_are_built_in() {
+        let s = mac_faces();
+        assert_eq!(s.id, FACES);
+        assert!(s.plan.is_none() && s.size == 0);
+        if crate::faces::Engine::load_vision().is_some() {
+            assert_eq!((s.installed.as_deref(), s.action), (Some("built in"), "ok"));
+        } else {
+            assert_eq!(s.action, "error");
+            assert!(s.note.is_some());
+        }
+    }
+
     #[test]
     fn newest_yunet_by_date() {
         let names = [

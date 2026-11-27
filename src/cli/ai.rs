@@ -16,6 +16,18 @@ pub fn index(library: PathBuf, exports: Option<PathBuf>, limit: Option<usize>, t
     })?;
     let secs = t.elapsed().as_secs_f32();
     println!("\nEmbedded {n} shots on {} in {:.0}s ({:.1}/s)", backend.name, secs, n as f32 / secs.max(0.001));
+    // [stream V: taste retrain] Without --exports: retrain from the export record and flags when they changed.
+    if exports.is_none() {
+        match ml::retrain_if_stale(&library)? {
+            Some(m) => println!(
+                "Taste model retrained: {} shots, {} picks; you keep about {:.0}% of a day.",
+                m.trained_on,
+                m.picks,
+                100.0 * m.keep_share.unwrap_or(ml::DEFAULT_KEEP_SHARE)
+            ),
+            None => println!("Taste model up to date (or not enough picks yet)."),
+        }
+    }
     if let Some(ex) = exports {
         let idx = siftshot::picks::index_originals(&library);
         let picked: std::collections::HashSet<PathBuf> =

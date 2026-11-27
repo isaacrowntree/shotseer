@@ -1,6 +1,6 @@
 # 0006. Face checks in culling: YuNet + MediaPipe Face Mesh through ONNX Runtime
 
-- Status: accepted (Windows/Linux); macOS engine (Apple Vision) still to do
+- Status: accepted; macOS uses Apple Vision (added 2026-11-27, see the last section)
 - Date: 2026-11-22
 
 ## Context
@@ -28,4 +28,19 @@ small, fast, and licensed for an MIT project that may be used commercially, whic
 - One more ~6 MB download; the CPU does the work (no GPU needed; a GPU round trip costs more than these models).
 - Cost on the Core Ultra 9 285K (CPU only): ~100 ms of one core per photo (YuNet 33 ms, mesh 24 ms, blendshapes 1 ms, 1/2-scale re-decode 27 ms averaged over photos), ~19–21 ms per photo across all cores, so a 300-photo day's faces fill in within ~6–7 s after the first pass.
 - The landmark/blendshape ONNX files come from a third-party conversion rather than Google; if that repo disappears, the component reports an error and face checks stay off (or keep the installed copy).
-- macOS has no face checks until the Vision engine is written (the component isn't offered there).
+- macOS: see below.
+
+## Addendum 2026-11-27: Apple Vision on macOS
+
+The macOS engine is Apple's Vision framework (`src/faces/vision.rs`): face rectangles with roll/yaw/pitch,
+76-point landmarks on those faces, and face capture quality. Vision has no blink output, so eye closure is
+the eye contour's aspect ratio mapped onto the blendshape scale (calibrated on CEW, docs/research/faces.md);
+face sharpness uses the same eye + nose region as the ONNX engine. Nothing is downloaded, so face checks
+are on by default on a Mac. The chain on every OS is: Vision (macOS) → the ONNX models if installed →
+off with a sentence (`Engine::why_off`); `SIFTSHOT_FACES=vision|onnx|off` forces a step. Both engines now
+report head pitch (Vision directly, ONNX from the mesh's depth): a head pitched 20° or more down isn't
+judged for closed eyes. Vision also scores the whole picture (aesthetics, macOS 15+; a feature print), stored
+with the faces. The burst rule weighs aesthetics at 0.15 (it predicts human quality scores better than
+sharpness on BID, LIVE Challenge and AADB; docs/research/faces.md) and face capture quality at 0; both
+terms are off where an engine has no scores (Windows), per ADR 0001. On the Mac, Vision skips the full-size
+second look (speed), so small faces get no face-sharpness verdict there.

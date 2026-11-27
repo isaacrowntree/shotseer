@@ -18,6 +18,12 @@ linear light with a Gaussian profile:
 Recall 5/5, precision 5/5: the moving person and a 20 %-deep speck sitting in the textured half are not
 reported; a clean sensor reports nothing.
 
+## Speed on Apple Silicon (M3 Pro, 2026-11-27)
+`cargo run --release --example faceeval -- speed <scratch dir> 40` writes 40 synthetic 7008×4672 JPEGs
+(a Sony A7 V's size) and runs `dust::day` over them: 24–25 s for the folder, 600–630 ms per photo, all
+12 cores. Measured while other builds loaded the machine (load average ~100): an upper bound; rerun
+idle. Windows natively is still to measure.
+
 ## Real photos: 2026-11-21 (beach baptism), Sony ILCE-7M5
 23 ARWs (f/4.5–f/8), 6.5 s for the day from WSL reading D: over 9P (24 threads). Three specks, all
 checked by eye as real dust in the sky:

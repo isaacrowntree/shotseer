@@ -159,6 +159,9 @@ impl Nets {
                     nose: pt(2),
                     closed: None,
                     ear: None,
+                    pitch: None,
+                    yaw: None,
+                    quality: None,
                 });
             }
         }
@@ -182,6 +185,7 @@ impl Nets {
             angle: dy.atan2(dx),
         };
         let mut pts = Vec::new();
+        let mut pitch = None;
         for pass in 0..2 {
             let crop = roi.sample(img);
             let input = ort::value::TensorRef::from_array_view(([1usize, MESH_PX, MESH_PX, 3], &crop[..])).map_err(e)?;
@@ -195,6 +199,7 @@ impl Nets {
                 return Ok(false); // no face after all (or too blurred to place)
             }
             pts = (0..478).map(|k| roi.project(lm[3 * k] / MESH_PX as f32, lm[3 * k + 1] / MESH_PX as f32)).collect::<Vec<_>>();
+            pitch = Some(mesh_pitch(lm));
             if pass == 0 {
                 roi = Roi::from_landmarks(&pts);
             }
@@ -207,6 +212,7 @@ impl Nets {
         let ear_r = (d(160, 144) + d(158, 153)) / (2.0 * d(33, 133)).max(1e-3);
         let ear_l = (d(385, 380) + d(387, 373)) / (2.0 * d(362, 263)).max(1e-3);
         f.ear = Some([ear_r, ear_l]);
+        f.pitch = pitch;
         let sub: Vec<f32> = BLEND_SUBSET.iter().flat_map(|&k| pts[k]).collect();
         let input = ort::value::TensorRef::from_array_view(([1usize, 146, 2], &sub[..])).map_err(e)?;
         let out = self.blend.run(ort::inputs![input]).map_err(e)?;
@@ -216,6 +222,22 @@ impl Nets {
         }
         Ok(true)
     }
+}
+
+/// Forehead (10) and chin (152) in the mesh.
+const FOREHEAD: usize = 10;
+const CHIN: usize = 152;
+/// The mesh's forehead-to-chin line leans this far (degrees) on a face Vision calls level:
+/// subtracted so both engines share a zero (median difference on 2,307 CEW faces; slope 0.91).
+const MESH_PITCH_ZERO: f32 = 7.5;
+
+/// Head pitch from the mesh's depth (degrees, positive looking down): looking down brings the
+/// forehead towards the camera and takes the chin away. The crop is rolled upright, so its y
+/// runs down the face; x, y and z share the crop's pixel scale.
+fn mesh_pitch(lm: &[f32]) -> f32 {
+    let p = |k: usize| [lm[3 * k], lm[3 * k + 1], lm[3 * k + 2]];
+    let (top, chin) = (p(FOREHEAD), p(CHIN));
+    (chin[2] - top[2]).atan2((chin[1] - top[1]).max(1e-3)).to_degrees() - MESH_PITCH_ZERO
 }
 
 /// A rotated square region of the image.
@@ -326,6 +348,19 @@ mod tests {
         assert_eq!(p.first(), Some(&0));
         assert_eq!(*p.last().unwrap() + 640, 1280);
         assert!(p.windows(2).all(|w| w[1] - w[0] <= 480));
+    }
+
+    #[test]
+    fn pitch_from_mesh_depth() {
+        let mut lm = vec![0f32; 478 * 3];
+        // Forehead at the top, chin 100 px below, same depth: level.
+        lm[3 * CHIN + 1] = 100.0;
+        assert!((mesh_pitch(&lm) + MESH_PITCH_ZERO).abs() < 1e-3);
+        // Chin 58 px further from the camera than the forehead: looking down about 30°.
+        lm[3 * CHIN + 2] = 57.7;
+        assert!((mesh_pitch(&lm) + MESH_PITCH_ZERO - 30.0).abs() < 0.5);
+        lm[3 * CHIN + 2] = -57.7;
+        assert!(mesh_pitch(&lm) + MESH_PITCH_ZERO < -29.0);
     }
 
     #[test]

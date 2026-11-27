@@ -53,6 +53,21 @@ fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>) {
     });
 }
 
+/// [stream V: taste retrain] Retrain the taste model in the background when what it learns from
+/// changed (one run at a time; a no-op when nothing changed).
+fn retrain_taste_later(root: PathBuf) {
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Err(e) = siftshot::ml::retrain_if_stale(&root) {
+            eprintln!("siftshot: retraining the taste model failed: {e:#}");
+        }
+        RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
@@ -80,6 +95,10 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
         }
         let mut report = siftshot::cull::analyse(&signals, &siftshot::cull::Options::default());
         let root = siftshot::library::root_of(Path::new(&path).join("x").as_path());
+        // [stream V: taste retrain] Imports and flag changes both end in a re-cull: retrain then.
+        if let Some(root) = &root {
+            retrain_taste_later(root.clone());
+        }
         // With a taste model, star only the day's strongest moments (about the share you usually keep).
         if let Some(root) = &root
             && let (Some(taste), Ok(store)) = (siftshot::ml::Taste::load(root), siftshot::ml::Store::open(root))
@@ -94,7 +113,7 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
                 .collect();
             if !cand.is_empty() {
                 cand.sort_by(|a, b| b.1.total_cmp(&a.1));
-                let keep = ((paths.len() as f32) * 0.15).ceil().max(1.0) as usize;
+                let keep = siftshot::ml::keep_count(paths.len(), Some(&taste)); // [stream V: learned share]
                 let top: std::collections::HashSet<usize> = cand.iter().take(keep).map(|c| c.0).collect();
                 for (i, v) in report.verdicts.iter_mut().enumerate() {
                     if scores[i].is_some() {

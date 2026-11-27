@@ -7,7 +7,7 @@
 | [0003](0003-components-downloaded-at-latest.md) | Heavy dependencies are components, downloaded at their latest versions | Accepted, 2026-11-21 |
 | [0004](0004-mlx-for-ai-on-apple-silicon.md) | MLX runs the AI on Apple Silicon | Accepted, 2026-11-21 |
 | [0005](0005-lightroom-via-xmp-sidecars.md) | Lightroom Classic gets siftshot's flags and edits through XMP sidecars | Accepted, 2026-11-22 |
-| [0006](0006-face-checks-in-culling.md) | Face checks in culling: YuNet + MediaPipe Face Mesh through ONNX Runtime | Accepted, 2026-11-22 |
+| [0006](0006-face-checks-in-culling.md) | Face checks in culling: YuNet + MediaPipe Face Mesh through ONNX Runtime; Apple Vision on macOS | Accepted, 2026-11-22; Vision 2026-11-27 |
 | [0007](0007-sensor-dust-from-the-stack.md) | Sensor dust is found by stacking a body's photos, in sensor coordinates, over smooth areas only | Accepted, 2026-11-22 |
 | [0008](0008-libunftp-for-tethering.md) | Tethering's FTP server is libunftp | Accepted, 2026-11-26 |
 | [0009](0009-tauri-specta-for-commands-and-events.md) | The UI's commands, events and types are generated from Rust with tauri-specta (ts-rs removed) | Accepted, 2026-11-26 |
