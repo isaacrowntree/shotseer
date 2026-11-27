@@ -33,17 +33,28 @@ waits. The Windows, macOS and Linux routes have separate folders, so they can ru
 
 WKWebView has no WebDriver, so the app is built with the cargo feature `e2e`, which adds a small test bridge
 (`app/src/e2e_bridge.rs`): 127.0.0.1 only, a random token per run, started only under `SIFTSHOT_TEST_INSTANCE`.
-It evaluates JavaScript in the page, takes screenshots of the web view and reports where the window is. Input
-does not go through it: the test posts real CGEvent key and mouse events to the Siftshot process (only to that
-process, so nothing can be typed into another app if you switch windows mid-run), and AppKit handles them as it
-would your keyboard: ⌘Z and ⌘, meet the menu bar first, and WebKit decides what a click focuses.
+It evaluates JavaScript in the page, takes screenshots of the web view and reports where the window is.
 
-**Accessibility permission**: posting events needs it for the app you run cargo from. The first run without it
-stops with one line naming that app (Terminal, iTerm, Ghostty, VS Code…); allow it in **System Settings ›
+Input is real. Keys are CGEvent key events posted to the Siftshot process only (nothing can be typed into another
+app if you switch windows mid-run), and AppKit handles them as it would your keyboard: ⌘Z and ⌘, meet the menu
+bar first. Clicks are AppKit mouse events the bridge hands to `NSApp.sendEvent` (the path a click takes after the
+window server), so WebKit decides what a click focuses exactly as for yours. Mouse CGEvents sent to a process are
+dropped by AppKit, and system-wide ones would move your pointer: `SIFTSHOT_E2E_MAC_INPUT=hid` uses them anyway,
+for an idle Mac only.
+
+**Accessibility permission**: posting key events needs it for the app you run cargo from. The first run without
+it stops with one line naming that app (Terminal, iTerm, Ghostty, VS Code…); allow it in **System Settings ›
 Privacy & Security › Accessibility** and run again. The test never tries to get around the permission.
 
-The window comes to the front while the test runs, and the test card appears in `/Volumes` (not in Finder's
-sidebar: it's attached with `-nobrowse`). `cargo xtask package` refuses a binary built with the bridge.
+**Leave the Mac unlocked and alone during a run** (about two minutes): the app runs as its own bundle,
+`Siftshot-e2e.app` (`io.github.siftshot.e2e`), opened through LaunchServices so it can become the active app, and
+keys only reach the active app. A locked screen or another app taking the front makes the test stop and say so.
+The bundle is signed with the identity in `~/.siftshot-signing` when there is one (as `package` does), so a privacy
+grant sticks across builds. The test stops the app it opened however it ends (and, first, any leftover instance of
+that bundle path, nothing else). The test card appears in `/Volumes` (not in Finder's sidebar: it's attached with
+`-nobrowse`). The run never touches the local network (no Local Network prompt): the app keeps Bonjour, sync and
+pairing off under test and the run fails if its log shows any use. `cargo xtask package` refuses a binary built
+with the bridge.
 
 ## Linux (OrbStack or Docker)
 
@@ -73,6 +84,7 @@ A step is an `async fn(c: &mut Ctx)` added to the list in `ui()`. Use only `Sess
 Never dispatch synthetic key events: they can't reproduce focus bugs. A step that reproduces an open bug runs as
 `xfail!(c, "R13", step, recover)`; once it passes, the run fails until the fix removes the mark.
 
-Test hooks the app honours (only for tests): `SIFTSHOT_TEST_CULL_DELAY_MS=<ms>` slows each photo's analysis (to act
+Steps wait on conditions (`wait_js`), never on fixed sleeps. Test hooks the app honours (only for tests):
+`SIFTSHOT_TEST_NETWORK=1` lets a test instance use the local network (off by default), `SIFTSHOT_TEST_CULL_DELAY_MS=<ms>` slows each photo's analysis (to act
 mid-analysis, R9), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>` (with `SIFTSHOT_TEST_INSTANCE`) turns tethering on
 with FTP on that loopback port and login, without touching the settings file.

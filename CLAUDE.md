@@ -59,16 +59,18 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
 
 - **UI test** (e2e/README.md, ADR 0012): one suite of named steps (`e2e/tests/ui.rs`) on three routes. Windows:
   tauri-driver + msedgedriver. macOS: the app built with the test-only feature `e2e` (a 127.0.0.1 bridge with a
-  per-run token for page queries and screenshots; `package` refuses a binary that has it) and real CGEvent clicks
-  and keys posted to the app's process, which needs the **Accessibility permission** for the app you run cargo
-  from (the test names it; System Settings › Privacy & Security › Accessibility). Linux: tauri-driver +
+  per-run token for page queries, screenshots and clicks through `NSApp.sendEvent`; `package` refuses a binary
+  that has it) as its own signed bundle `Siftshot-e2e.app`, with CGEvent keys posted to the app's process, which
+  needs the **Accessibility permission** for the app you run cargo from (the test names it; System Settings ›
+  Privacy & Security › Accessibility); leave the Mac unlocked and alone during a run. Under
+  `SIFTSHOT_TEST_INSTANCE` the app never uses the local network (no Local Network prompt; the run checks). Linux: tauri-driver +
   WebKitWebDriver under Xvfb in the container, building into the Docker volume `siftshot-e2e-target`, never the
   host's target/. Everything goes to the fixture folder's `run/` (`%TEMP%\siftshot-e2e`, `$TMPDIR/siftshot-e2e`,
   `$TMPDIR/siftshot-e2e-linux`), the app runs with `SIFTSHOT_TEST_INSTANCE=1`, and only the test card is mounted
   (S: by `subst`, a FAT32 image at `/Volumes/SONY_E2E`, a folder). **One run at a time**: `cargo xtask e2e` holds
   `<fixture folder>/.lock` and a second run waits. Steps use real input only (`click`, `press("Mod+z")`, `press_on`,
   `drag`); known bugs run as `xfail!(…, "R13", …)` and a passing one fails the run until its mark is removed.
-  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`.
+  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`, `SIFTSHOT_TEST_NETWORK=1`.
 - `target/` is swept after every build task: cargo keeps a new copy of each changed unit forever (target/ reached 71 GB in a week). Our packages keep the last day's units and the newest 24; dependencies an old variant for 30 days; incremental caches 3 days. Anything removed that was still needed is just rebuilt. A `CARGO_TARGET_DIR` outside the checkout (shared by several worktrees) is never swept automatically, only by an explicit `cargo xtask clean`.
 - The app crate builds for Windows and macOS on the host (no webkit dev packages in WSL; `cargo xtask check` checks it for Windows there) and for Linux inside the e2e/linux container.
 - Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).
