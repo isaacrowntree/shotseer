@@ -9,6 +9,7 @@
 //! art              render the installer splash and DMG background (headless Edge/Chrome)
 //! gen              regenerate the frontend bindings and the CLI docs (also done by `check`)
 //! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
+//! notices          write THIRD_PARTY_NOTICES.md and site/licenses.html (licences of everything shipped)
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
 //! clean [--dry-run] remove stale build outputs from target/ (also done after every build task)
 //! ```
@@ -17,6 +18,8 @@
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+mod oss; // licences: cargo-deny, THIRD_PARTY_NOTICES.md (stream OSS)
 
 const WIN: &str = "x86_64-pc-windows-gnu";
 
@@ -31,12 +34,13 @@ fn main() {
         Some("art") => art(),
         Some("gen" | "bindings" | "cli-docs") => generate(),
         Some("shortcuts") => shortcuts(false),
+        Some("notices") => oss::notices(args.iter().any(|a| a == "--check")),
         Some("mac") => mac(&args[1..]),
         Some("clean") => sweep(args.iter().any(|a| a == "--dry-run" || a == "-n"), true),
         _ => {
             println!(
                 "{}",
-                include_str!("main.rs").lines().skip(3).take(9).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
+                include_str!("main.rs").lines().skip(3).take(10).map(|l| l.trim_start_matches("//! ")).collect::<Vec<_>>().join("\n")
             );
             Ok(())
         }
@@ -307,6 +311,7 @@ fn check() -> Result<()> {
         shortcuts(true)?;
     }
     run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
+    oss::check()?; // licence policy (cargo-deny) and fresh third-party notices
     if !root().join(".git").exists() {
         return Ok(());
     }
@@ -351,6 +356,7 @@ fn package_windows(v: &str) -> Result<()> {
     std::fs::rename(rel.join("siftshot.exe"), pack.join("siftshot-cli.exe"))?;
     run(cargo().args(["build", "-q", "--release", "-p", "siftshot-app"]).args(tgt))?;
     std::fs::copy(rel.join("Siftshot.exe"), pack.join("Siftshot.exe")).context("Siftshot.exe")?;
+    oss::ship(&pack)?; // LICENSE + THIRD_PARTY_NOTICES.md beside the app
     // Only some toolchains emit the loader (others link it in).
     if rel.join("WebView2Loader.dll").is_file() {
         std::fs::copy(rel.join("WebView2Loader.dll"), pack.join("WebView2Loader.dll"))?;
@@ -405,6 +411,7 @@ fn package_mac(v: &str) -> Result<()> {
     ]))?;
     let app = root().join("target/release/bundle/macos/Siftshot.app");
     std::fs::copy(&cli, app.join("Contents/MacOS/siftshot-cli"))?;
+    oss::ship(&app.join("Contents/Resources"))?; // LICENSE + THIRD_PARTY_NOTICES.md (sealed with the bundle)
     // Guard: it must really be the CLI (not a second copy of the app).
     let out = Command::new(app.join("Contents/MacOS/siftshot-cli")).arg("--version").output()?;
     if !out.status.success() || !String::from_utf8_lossy(&out.stdout).to_lowercase().contains("siftshot") {
