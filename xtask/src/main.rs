@@ -607,7 +607,10 @@ fn e2e_mac(card: Option<PathBuf>) -> Result<()> {
 </dict></plist>
 "#,
     )?;
-    run(Command::new("codesign").args(["--force", "--sign", "-"]).arg(&bundle))?;
+    // Signed with the same identity as the real app when there is one (~/.siftshot-signing): macOS keys
+    // its privacy grants to the signature, so anything granted once stays granted across test builds.
+    let id = mac_identity();
+    signing(Command::new("codesign").args(["--force", "--sign", &id]).arg(&bundle), &id)?;
     // Each copy is whole (another build may replace target/release/* mid-copy when the target folder is
     // shared) and is what it should be: the app has the bridge, the CLI (no bridge) isn't a second app.
     for f in ["Siftshot", "siftshot-cli"] {

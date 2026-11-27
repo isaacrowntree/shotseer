@@ -151,8 +151,9 @@ async fn first_run(c: &mut Ctx) {
     assert_eq!(saved["photos"]["dest"], json!(s.app(&["Photos"])));
     // Without ffmpeg or the AI (a fresh data folder: the macOS and Linux routes), Siftshot offers its
     // components next. Decline for now ("Later"), as a first-time user might.
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    if s.js("return !!document.querySelector('#components')?.open").await == json!(true) {
+    let info = s.js("return await window.__TAURI__.core.invoke('app_info')").await;
+    if info["needs_components"] == json!(true) {
+        s.wait_js("!!document.querySelector('#components')?.open", 10, TRUE).await;
         s.wait_js("!document.querySelector('#components footer .btn:not(.primary), #components .btn:not(.primary)')?.disabled", 60, TRUE)
             .await;
         let later = tag(
@@ -304,7 +305,8 @@ async fn loupe(c: &mut Ctx) {
     let exif =
         s.wait_js("document.querySelector('#viewer-exif')?.textContent", 20, |v| v.as_str().is_some_and(|s| s.contains("ILCE-7M5"))).await;
     println!("viewer exif: {exif}");
-    tokio::time::sleep(Duration::from_millis(1500)).await; // full-size preview
+    // The full-size preview has replaced the quick one.
+    s.wait_js("(() => { const i = document.querySelector('#viewer-img'); return !!i && i.complete && i.naturalWidth > 0 && i.src.endsWith('w=2560'); })()", 20, TRUE).await;
     let covered = s.js("const a = document.querySelector('#viewer-img').getBoundingClientRect(), b = document.querySelector('#viewer-info').getBoundingClientRect(); return a.bottom > b.top + 1").await;
     assert_eq!(covered, json!(false), "viewer image covers the info bar");
     s.shot("07-viewer").await;
@@ -321,7 +323,12 @@ async fn loupe(c: &mut Ctx) {
     s.press("F6").await;
     s.wait_js("document.querySelector('#filmstrip').hidden", 5, TRUE).await;
     s.press("F6").await;
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    s.wait_js(
+        "!document.querySelector('#filmstrip').hidden && [...document.querySelectorAll('#filmstrip img')].every(i => i.complete)",
+        10,
+        TRUE,
+    )
+    .await;
     s.shot("07a-loupe-filmstrip").await;
 }
 
@@ -399,7 +406,7 @@ async fn crop_and_straighten(c: &mut Ctx) {
     let square =
         tag(s, "[...document.querySelectorAll('.develop .aspects button')].find(b => b.textContent === '1:1')", "aspect-1-1").await;
     s.click(&square).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.wait_js("(() => { const r = document.querySelector('.overlay .frame').getBoundingClientRect(); return Math.abs(r.width - r.height) < 2; })()", 5, TRUE).await;
     s.shot("07d-crop").await;
     // Straighten tool: Ctrl+drag along a line 3° downhill to the right → Angle −3.0°. (Synthetic pointer
     // events: Ctrl+drag is a right-button drag on macOS, so the real gesture differs per platform.)
@@ -420,7 +427,8 @@ async fn crop_and_straighten(c: &mut Ctx) {
 /// The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure); D closes develop.
 async fn gpu_matches_export(c: &mut Ctx) {
     let s = &c.s;
-    tokio::time::sleep(Duration::from_millis(700)).await; // let the edit save
+    // The straightened, square edit is saved (the parity check reads it back).
+    s.wait_js("(async () => { const path = document.querySelector('#viewer-canvas').dataset.path; const e = await window.__TAURI__.core.invoke('get_edit', {path}); return e.angle < -2.9; })()", 10, TRUE).await;
     s.js("window.__parity = null; (async () => { const cv = document.querySelector('#viewer-canvas'), path = cv.dataset.path; const edit = await window.__TAURI__.core.invoke('get_edit', {path}); const url = await window.__TAURI__.core.invoke('develop_preview', {path, edit, max: 2400}); const im = new Image(); im.src = url; await im.decode(); const W = 96, H = Math.round(W * cv.height / cv.width); const shrink = (src, w, h) => { let cur = src, cw = src.width || src.naturalWidth, ch = src.height || src.naturalHeight; do { cw = Math.max(w, Math.round(cw / 2)); ch = Math.max(h, Math.round(ch / 2)); const k = document.createElement('canvas'); k.width = cw; k.height = ch; const g = k.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, cw, ch); cur = k; } while (cw > w || ch > h); return cur.getContext('2d').getImageData(0, 0, w, h).data; }; const px = (src) => shrink(src, W, H); const a = px(cv), b = px(im); let d = 0; const sg = [0, 0, 0]; for (let i = 0; i < a.length; i += 4) { for (let k = 0; k < 3; k++) { d += Math.abs(a[i+k] - b[i+k]); sg[k] += (a[i+k] - b[i+k]) / (W * H); } } window.__gpuUrl = cv.toDataURL('image/png'); window.__rustUrl = url; window.__parity = {diff: d / (W * H * 3), signed: sg.map(v => +v.toFixed(2)), angle: edit.angle, exposure: edit.exposure, gpu: [cv.width, cv.height], rust: [im.naturalWidth, im.naturalHeight]}; })().catch(e => window.__parity = {error: String(e)}); return 1").await;
     let parity = s.wait_js("window.__parity", 30, |v| !v.is_null()).await;
     println!("gpu vs rust: {parity}");
@@ -583,7 +591,6 @@ async fn recover_r13(c: &mut Ctx) {
             break;
         }
         s.press("Escape").await;
-        tokio::time::sleep(Duration::from_millis(200)).await;
     }
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
 }
@@ -593,7 +600,9 @@ async fn light_theme_and_layout(c: &mut Ctx) {
     let s = &c.s;
     s.js("document.documentElement.dataset.theme = 'light'; return 1").await;
     s.click("#cards li:first-child button").await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let card = s.route.card_label();
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 10, |v| v == &json!(card)).await;
+    s.wait_js("[...document.querySelectorAll('#main .tile img')].every(i => i.complete)", 20, TRUE).await;
     s.shot("08-import-light").await;
     let overflow = s.js("return ['.sidebar nav', '.inspector .scroll', '.main'].map(s => document.querySelector(s)).filter(Boolean).filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className)").await;
     assert_eq!(overflow, json!([]), "panes scroll sideways");

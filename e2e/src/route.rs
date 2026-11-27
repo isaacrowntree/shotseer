@@ -199,11 +199,16 @@ impl Route {
             // Only the process this run started (above): on Linux the app and WebKitWebDriver go with the
             // WebDriver session and the container; on macOS the app is that process.
             Platform::Linux => {}
+            #[cfg(target_os = "macos")]
             Platform::Mac => {
                 if let Some(pid) = self.mac_pid.take() {
-                    let _ = Command::new("/bin/kill").arg(pid.to_string()).status();
+                    crate::macos::stop(pid);
                 }
+                // An app whose bridge never came up has no recorded pid: only this run's bundle is looked for.
+                crate::macos::stop_test_apps(&self.dir);
             }
+            #[cfg(not(target_os = "macos"))]
+            Platform::Mac => {}
         }
     }
 

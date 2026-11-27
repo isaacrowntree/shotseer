@@ -93,6 +93,7 @@ impl Session {
             #[cfg(target_os = "macos")]
             Platform::Mac => {
                 macos::check_accessibility();
+                macos::stop_test_apps(&route.dir); // left over from a run that was killed outright
                 let token = token();
                 let port_file = route.run.join("bridge-port");
                 // Through LaunchServices (`open`), as Finder starts an app: macOS only lets an app that was
@@ -107,7 +108,8 @@ impl Session {
                 let st = cmd.status().unwrap_or_else(|e| panic!("open {}: {e}", route.app_exe()));
                 assert!(st.success(), "open {} failed ({st})", route.app_exe());
                 let mac = macos::Mac::connect(&port_file, token, &route.app_exe(), &log).await;
-                route.mac_pid = Some(mac.pid());
+                route.mac_pid = Some(mac.pid()); // stopped when the route drops, however the test ends
+                mac.focus().await;
                 Driver::Mac(mac)
             }
             #[cfg(not(target_os = "macos"))]
@@ -304,6 +306,14 @@ impl Session {
         }
         println!("screenshots: {}", self.shots.display());
         assert_eq!(errs, json!([]), "frontend errors");
+        // A test run never touches the local network (macOS would ask the user to allow it): the app logs
+        // every use (`siftshot: local network: …`, app/src/sync.rs), and the macOS route captures its log.
+        if self.route.platform == Platform::Mac {
+            let log = std::fs::read_to_string(self.route.run.join("app.log")).unwrap_or_default();
+            let used: Vec<&str> = log.lines().filter(|l| l.contains("siftshot: local network:")).collect();
+            assert!(used.is_empty(), "the test run used the local network: {used:?}");
+            println!("local network: not used");
+        }
         let xpass: Vec<&String> = self.log.iter().filter(|(_, o, _)| matches!(o, Outcome::XPass(_))).map(|(n, _, _)| n).collect();
         assert!(xpass.is_empty(), "steps marked as known bugs now pass (remove their marks): {xpass:?}");
     }

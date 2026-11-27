@@ -1,7 +1,8 @@
 //! macOS: WKWebView has no WebDriver, so queries go through the app's test bridge (feature `e2e`,
-//! `app/src/e2e_bridge.rs`) and input is real: CGEvent keyboard and mouse events posted to the app's
-//! process, which AppKit routes exactly like a person's (menu key equivalents such as ⌘Z and ⌘, first,
-//! then the key window's first responder; clicks focus, or don't, as WebKit decides). ADR 0012.
+//! `app/src/e2e_bridge.rs`) and input is real: CGEvent key events posted to the app's process, which AppKit
+//! routes like a person's (menu key equivalents such as ⌘Z and ⌘, first, then the key window's first
+//! responder), and AppKit mouse events handed to `NSApp.sendEvent` (clicks focus, or don't, as WebKit
+//! decides). ADR 0012.
 //!
 //! Posting events needs the Accessibility permission for the app the test runs from (Terminal, iTerm,
 //! VS Code…): [`check_accessibility`] says which one when it's missing.
@@ -74,12 +75,13 @@ fn responsible_app() -> String {
     "the terminal app you run cargo from".into()
 }
 
-/// How events reach the app. `Pid` (default) posts to Siftshot's process only, so nothing typed can land in
-/// another app if focus moves during the run; `Hid` posts at the system level (moves the real cursor),
-/// for comparison (`SIFTSHOT_E2E_MAC_INPUT=hid`).
+/// How input reaches the app. `App` (default): keys are CGEvents posted to Siftshot's process only (nothing
+/// typed can land in another app if focus moves during the run) and clicks are AppKit events sent through the
+/// app (see [`Mac::mouse`]). `Hid` (`SIFTSHOT_E2E_MAC_INPUT=hid`): both posted system-wide, as from the
+/// keyboard and trackpad; it moves the real pointer, so only on an idle Mac.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Route {
-    Pid,
+    App,
     Hid,
 }
 
@@ -95,14 +97,13 @@ pub struct Mac {
 
 #[derive(Debug, Clone, Copy)]
 struct Win {
-    window: i64,
     key: bool,
     x: f64,
     y: f64,
 }
 
 impl Mac {
-    /// Wait for the app (started by `open`) to write its bridge port, then bring its window to the front.
+    /// Wait for the app (started by `open`) to write its bridge port.
     pub async fn connect(port_file: &Path, token: String, bundle: &str, log: &Path) -> Mac {
         let start = Instant::now();
         let port = loop {
@@ -118,11 +119,10 @@ impl Mac {
         };
         let agent: ureq::Agent =
             ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(90))).build().into();
-        let route = if std::env::var("SIFTSHOT_E2E_MAC_INPUT").as_deref() == Ok("hid") { Route::Hid } else { Route::Pid };
+        let route = if std::env::var("SIFTSHOT_E2E_MAC_INPUT").as_deref() == Ok("hid") { Route::Hid } else { Route::App };
         let mut m = Mac { agent, base: format!("http://127.0.0.1:{port}"), token, pid: 0, route, bundle: bundle.to_string() };
         let w: Value = serde_json::from_slice(&m.get("/window")).expect("window info");
         m.pid = w["pid"].as_i64().expect("the app's pid") as i32;
-        m.focus().await;
         m
     }
 
@@ -181,19 +181,24 @@ impl Mac {
             if w["key"] == json!(true) {
                 return;
             }
-            assert!(start.elapsed() < Duration::from_secs(15), "Siftshot's window never became the key window: {w}");
+            if start.elapsed() > Duration::from_secs(15) {
+                let front = front_app();
+                if front.contains("loginwindow") {
+                    panic!(
+                        "The Mac is locked (or showing the screen saver): unlock it, leave it be while the UI test runs, and run again."
+                    );
+                }
+                panic!(
+                    "Siftshot's window never became the active window ({front} stayed in front): leave the Mac be while the UI test runs. {w}"
+                );
+            }
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }
 
     fn window(&self) -> Win {
         let w: Value = serde_json::from_slice(&self.get("/window")).expect("window info");
-        Win {
-            window: w["window"].as_i64().unwrap_or(0),
-            key: w["key"] == json!(true),
-            x: w["x"].as_f64().unwrap_or(0.0),
-            y: w["y"].as_f64().unwrap_or(0.0),
-        }
+        Win { key: w["key"] == json!(true), x: w["x"].as_f64().unwrap_or(0.0), y: w["y"].as_f64().unwrap_or(0.0) }
     }
 
     /// `(fx, fy)` of the element (fractions of its box) in the page, after scrolling it into view; fails if
@@ -221,22 +226,38 @@ impl Mac {
         CGEventSource::new(CGEventSourceStateID::HIDSystemState).expect("CGEventSource")
     }
 
+    /// Key events: to Siftshot's process only (default), or system-wide (`Hid`).
     fn post_event(&self, e: &CGEvent) {
         match self.route {
-            Route::Pid => e.post_to_pid(self.pid),
+            Route::App => e.post_to_pid(self.pid),
             Route::Hid => e.post(CGEventTapLocation::HID),
         }
     }
 
+    /// One mouse event at page point `at`. `App` (default): an AppKit event handed to `NSApp.sendEvent` by the
+    /// bridge (mouse CGEvents posted to a process are dropped by AppKit). `Hid`: a system-wide CGEvent (moves the
+    /// real pointer; use only on an idle Mac with the test window on top).
     fn mouse(&self, w: Win, ty: CGEventType, at: (f64, f64), clicks: i64, flags: CGEventFlags) {
-        let p = CGPoint::new(w.x + at.0, w.y + at.1);
-        let e = CGEvent::new_mouse_event(Self::source(), ty, p, CGMouseButton::Left).expect("mouse event");
-        e.set_integer_value_field(core_graphics::event::EventField::MOUSE_EVENT_CLICK_STATE, clicks);
-        // Which window is under the pointer: the window server fills these in for events it routes itself.
-        e.set_integer_value_field(91, w.window); // kCGMouseEventWindowUnderMousePointer
-        e.set_integer_value_field(92, w.window); // …ThatCanHandleThisEvent
-        e.set_flags(flags);
-        self.post_event(&e);
+        match self.route {
+            Route::App => {
+                let kind = match ty {
+                    CGEventType::LeftMouseDown => "down",
+                    CGEventType::LeftMouseUp => "up",
+                    CGEventType::LeftMouseDragged => "drag",
+                    _ => "move",
+                };
+                let body = json!({ "type": kind, "x": at.0, "y": at.1, "clicks": clicks, "flags": flags.bits() }).to_string();
+                let (code, msg) = self.post("/mouse", &body);
+                assert!(code < 300, "bridge mouse {kind}: {code} {msg}");
+            }
+            Route::Hid => {
+                let p = CGPoint::new(w.x + at.0, w.y + at.1);
+                let e = CGEvent::new_mouse_event(Self::source(), ty, p, CGMouseButton::Left).expect("mouse event");
+                e.set_integer_value_field(core_graphics::event::EventField::MOUSE_EVENT_CLICK_STATE, clicks);
+                e.set_flags(flags);
+                e.post(CGEventTapLocation::HID);
+            }
+        }
         std::thread::sleep(Duration::from_millis(15));
     }
 
@@ -448,6 +469,54 @@ fn keycode(key: &str) -> Option<(u16, bool)> {
         return lookup(c.to_ascii_lowercase()).map(|k| (k, true));
     }
     SHIFTED.iter().find(|(s, _)| *s == c).and_then(|(_, b)| lookup(*b)).map(|k| (k, true))
+}
+
+/// The name of the app in front (`lsappinfo`), for messages.
+fn front_app() -> String {
+    let asn = std::process::Command::new("/usr/bin/lsappinfo")
+        .arg("front")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    std::process::Command::new("/usr/bin/lsappinfo")
+        .args(["info", "-only", "name", &asn])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string())
+        .unwrap_or_default()
+}
+
+/// Stop the test app instances under `dir` (the test bundle and the bare binary older runs used): only
+/// processes whose executable is there, never /Applications/Siftshot.app or anything else. Waits for them.
+pub fn stop_test_apps(dir: &Path) {
+    let ours: Vec<i32> = {
+        let Ok(o) = std::process::Command::new("/bin/ps").args(["-axo", "pid=,comm="]).output() else { return };
+        let bundle = format!("{}/", dir.join("Siftshot-e2e.app").display());
+        let bare = dir.join("Siftshot").display().to_string();
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .filter_map(|l| {
+                let (pid, comm) = l.trim().split_once(' ')?;
+                let comm = comm.trim();
+                (comm.starts_with(&bundle) || comm == bare).then(|| pid.parse().ok()).flatten()
+            })
+            .collect()
+    };
+    for pid in ours {
+        stop(pid);
+    }
+}
+
+/// SIGTERM, wait up to 5 s, then SIGKILL; returns once `pid` is gone.
+pub fn stop(pid: i32) {
+    let alive = |p: i32| std::process::Command::new("/bin/kill").args(["-0", &p.to_string()]).output().is_ok_and(|o| o.status.success());
+    let _ = std::process::Command::new("/bin/kill").arg(pid.to_string()).status();
+    let start = Instant::now();
+    while alive(pid) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if alive(pid) {
+        let _ = std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).status();
+    }
 }
 
 #[cfg(test)]
