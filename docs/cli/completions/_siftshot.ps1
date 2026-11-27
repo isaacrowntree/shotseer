@@ -106,8 +106,10 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         }
         'siftshot;dust' {
             [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'Keep the cache in this folder instead of the library''s .siftshot')
+            [CompletionResult]::new('--sheet', '--sheet', [CompletionResultType]::ParameterName, 'Write an HTML sheet of every speck before and after removal into DIR (saves nothing)')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the full result (every speck in every photo) as JSON')
             [CompletionResult]::new('--no-save', '--no-save', [CompletionResultType]::ParameterName, 'Write no cache')
+            [CompletionResult]::new('--remove', '--remove', [CompletionResultType]::ParameterName, 'Take the dust out: save each photo''s spots in its edit (spots placed by hand stay)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break

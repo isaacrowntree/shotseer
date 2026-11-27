@@ -105,6 +105,12 @@ pub(crate) enum Cmd {
         /// Write no cache.
         #[arg(long)]
         no_save: bool,
+        /// Take the dust out: save each photo's spots in its edit (spots placed by hand stay).
+        #[arg(long)]
+        remove: bool,
+        /// Write an HTML sheet of every speck before and after removal into DIR (saves nothing).
+        #[arg(long, value_name = "DIR")]
+        sheet: Option<PathBuf>,
     },
     /// Trace exports back to their originals (your picks) and report per shoot / per day.
     Picks {
@@ -316,7 +322,9 @@ fn main() {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
         Some(Cmd::Cull { dir, json, no_faces }) => cli::cull::run_cull(&dir, json, !no_faces),
-        Some(Cmd::Dust { dir, json, state, no_save }) => cli::dust::run_dust(&dir, json, state.as_deref(), no_save),
+        Some(Cmd::Dust { dir, json, state, no_save, remove, sheet }) => {
+            cli::dust::run_dust(&dir, json, state.as_deref(), no_save, remove, sheet.as_deref())
+        }
         Some(Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes }) => {
             cli::tidy::run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
         }

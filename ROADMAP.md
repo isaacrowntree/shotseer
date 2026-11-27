@@ -16,11 +16,15 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [ ] Tell "looking down" from blinking (head pitch from the face mesh).
 
 ## Dust
-- [ ] Removal in the edit: divide specks out in linear light, heal fallback; both `develop.rs` and `gldevelop.ts`; "Remove dust" per photo / per day.
-- [ ] "Visualize spots" overlay and a Dust filter in the day view.
-- [ ] Aperture model per speck (predict faint wide blobs at f/1.8–2.8 from narrow-aperture maps).
-- [ ] Body map across days (specks appearing/disappearing; seed sparse days).
-- [ ] Specks → `crs:RetouchAreas` in the XMP writer so Lightroom gets the dust fixes.
+- [x] Removal in the edit: specks divided out in linear light (heal for opaque ones on smooth areas), in both `develop.rs` (`dust::remove`) and `gldevelop.ts` (`gldust.ts`), parity-checked; "Remove dust" per photo / per day (library, Tauri commands, `siftshot dust --remove`).
+- [x] "Visualize spots" view (WebGL) and a Dust filter in the day view (minimal; Streams D/E style them).
+- [x] Aperture model per speck (predicts faint wide blobs at f/1.8–2.8; skips those too faint to matter).
+- [x] Body map across days (seeds sparse days; specks appearing/gone).
+- [x] Specks → `crs:RetouchAreas` in the XMP writer.
+- [ ] **Try it on real days** at several apertures: `siftshot dust <day> --sheet <dir>`, then tune ([dust/README.md](docs/research/dust/README.md)).
+- [ ] Windows: WIC scaled JPEG decode for the dust pass (macOS uses ImageIO's hardware decode).
+- [ ] Hairs: a brush-shaped spot.
+- [ ] UI e2e: "Remove dust" on a fixture photo + GPU-vs-export parity with spots (Stream T).
 
 ## Mac parity
 - [ ] Face checks via Apple Vision (`Engine` has room for a second variant); compare with Windows on the same photos.

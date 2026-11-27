@@ -1,6 +1,7 @@
 // Develop on the GPU: the same straighten/crop/tone maths as src/develop.rs (which renders
 // exports), as a WebGL2 fragment shader, so every slider move redraws within a frame.
 import type { Edit } from "./types";
+import { SPOTS_FS, spotTexels, markVecs, type Mark } from "./gldust";
 
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
@@ -20,12 +21,15 @@ float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 
 float srgb(float v) { v = max(v, 0.0); return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
 vec3 lin3(vec3 c) { return vec3(lin(c.r), lin(c.g), lin(c.b)); }
 vec3 srgb3(vec3 c) { return vec3(srgb(c.r), srgb(c.g), srgb(c.b)); }
+${SPOTS_FS}
 void main() {
   // Output pixel centre -> frame coords -> centred -> un-zoom -> un-rotate -> source (as develop::geometry).
   vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
   vec2 f = (crop.xy * size + px - size / 2.0) / k;
   vec2 s = vec2(f.x * cs - f.y * sn, f.x * sn + f.y * cs) + size / 2.0;
   vec3 c = texture(src, s / size).rgb;
+  // Dust spots (as dust::remove::apply, before geometry in Rust).
+  c = spots(c, s);
   // Tone (as develop::tone).
   vec3 l3 = lin3(c) * gain * wb;
   float l = max(dot(l3, LUM), 1e-6);
@@ -41,6 +45,7 @@ void main() {
   float sNow = mx > 0.0 ? (mx - mn) / mx : 0.0;
   float amt = 1.0 + sat + vib * (1.0 - sNow);
   o = vec4(clamp(y + (c - y) * amt, 0.0, 1.0), 1.0);
+  if (viz == 1) o = vec4(vizView(s), 1.0);
 }`;
 
 /** Scale that makes a W×H image rotated by `deg` still fill a W×H frame (develop::fill_scale). */
@@ -62,6 +67,13 @@ export class GlDevelop {
   private gl: WebGL2RenderingContext;
   private prog: WebGLProgram;
   private tex: WebGLTexture;
+  private spotTex: WebGLTexture;
+  private spotKey = "";
+  /** EXIF orientation of the photo shown: spots are in sensor coordinates, the image upright. */
+  orientation = 1;
+  /** "Visualize spots": the high-contrast dust view, with rings round `marks`. */
+  viz = false;
+  marks: Mark[] = [];
   private u: Record<string, WebGLUniformLocation | null> = {};
   w = 0;
   h = 0;
@@ -85,7 +97,7 @@ export class GlDevelop {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["src", "size", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "wb"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["src", "size", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "wb", "spotTex", "nSpots", "viz", "nMarks", "marks"]) this.u[n] = gl.getUniformLocation(p, n);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -96,6 +108,31 @@ export class GlDevelop {
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
       gl.texParameteri(gl.TEXTURE_2D, k, v);
+    this.spotTex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.spotTex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  }
+
+  /** Upload the edit's spots (4 RGBA32F texels each) when they or the image changed. */
+  private uploadSpots(e: Edit) {
+    const gl = this.gl;
+    const { data, count } = spotTexels(e.spots ?? [], this.w, this.h, this.orientation);
+    const key = `${this.w}x${this.h}/${this.orientation}/${data.join(",")}`;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.spotTex);
+    if (key !== this.spotKey) {
+      this.spotKey = key;
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, Math.max(1, count), 0, gl.RGBA, gl.FLOAT, count ? data : new Float32Array(16));
+    }
+    gl.uniform1i(this.u.spotTex, 1);
+    gl.uniform1i(this.u.nSpots, count);
+    const m = markVecs(this.viz ? this.marks : [], this.w, this.h);
+    gl.uniform1i(this.u.viz, this.viz ? 1 : 0);
+    gl.uniform1i(this.u.nMarks, m.count);
+    gl.uniform4fv(this.u.marks, m.data);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
   }
 
   setImage(img: HTMLImageElement) {
@@ -131,6 +168,7 @@ export class GlDevelop {
     gl.uniform1f(u.sh, e.shadows / 100);
     gl.uniform1f(u.sat, e.saturation / 100);
     gl.uniform1f(u.vib, e.vibrance / 100);
+    this.uploadSpots(e);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

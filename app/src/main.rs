@@ -112,6 +112,11 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             save_edit,
             auto_straighten,
             export_photos,
+            develop::dust_photo,
+            develop::remove_dust,
+            develop::remove_dust_day,
+            develop::dust_day,
+            develop::dust_body_maps,
         ])
         .events(events::all())
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.

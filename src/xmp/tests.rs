@@ -266,3 +266,93 @@ fn ratings_and_labels_follow_the_flag_rules() {
     let m = run(Some(&lr_changed), &w(Some(5), None), Force::default());
     assert!(m.xml.is_none() && m.kept == ["rating: Lightroom's (2 stars)"], "{m:?}");
 }
+
+// ---------- dust spots → crs:RetouchAreas ----------
+
+/// The ACR sample in docs/research/dust/lightroom-retouch-areas.md (§1): X 0.290216, Y 0.190122,
+/// SizeX 0.005845, SourceX 0.260958, OffsetY 0.189526, written the way ACR 17 writes heal circles.
+#[test]
+fn retouch_areas_carry_the_documented_values() {
+    let s = LrSpot { x: 0.290216, y: 0.190122, size: 0.005845, source_x: 0.260958, source_y: 0.189526, feather: 0.0 };
+    let xml = retouch_xml(&[s], "crs", "rdf", "   ");
+    for want in [
+        "crs:SpotType=\"heal\"",
+        "crs:SourceState=\"sourceSetExplicitly\"",
+        "crs:Method=\"gaussian\"",
+        "crs:SourceX=\"0.260958\"",
+        "crs:OffsetY=\"0.189526\"",
+        "crs:Opacity=\"1\"",
+        "crs:Feather=\"0\"",
+        "crs:What=\"Mask/Ellipse\"",
+        "crs:X=\"0.290216\"",
+        "crs:Y=\"0.190122\"",
+        "crs:SizeX=\"0.005845\"",
+        "crs:SizeY=\"0.005845\"",
+        "crs:CenterValue=\"1\"",
+        "crs:PerimeterValue=\"0\"",
+    ] {
+        assert!(xml.contains(want), "{want} missing:\n{xml}");
+    }
+    // Structure readers expect: RetouchAreas > Seq > li > Description (+ Masks > Seq > li).
+    let e = doc::fragment(&xml).unwrap();
+    let seq = e.child_elems().next().unwrap().1;
+    let li = seq.child_elems().next().unwrap().1;
+    let desc = li.child_elems().next().unwrap().1;
+    assert_eq!((seq.name.as_str(), li.name.as_str(), desc.name.as_str()), ("rdf:Seq", "rdf:li", "rdf:Description"));
+    let mask = desc.child_elems().next().unwrap().1.child_elems().next().unwrap().1.child_elems().next().unwrap().1;
+    assert_eq!(mask.attr("crs:X").unwrap().value(), "0.290216");
+}
+
+#[test]
+fn dust_spots_map_to_lightroom_spots_in_sensor_space() {
+    use crate::dust::{Heal, Spot};
+    // A 3:2 sensor: x, y carry over; a heal offset of the long edge becomes a fraction of each axis.
+    let healed = Spot {
+        x: 0.290216,
+        y: 0.190122,
+        r: 0.002,
+        hard: 1.0,
+        depth: 0.9,
+        heal: Some(Heal { dx: -0.029258, dy: -0.000397, reach: 1.4, gain: [0.0; 3], grad: [0.0; 2] }),
+        auto: true,
+    };
+    let s = lr_spots(&[healed], 1.5)[0];
+    assert_eq!((s.x, s.y), (0.290216f32 as f64, 0.190122f32 as f64));
+    assert!((s.source_x - 0.260958).abs() < 1e-6 && (s.source_y - 0.189526).abs() < 2e-6, "{s:?}");
+    // Radius covers the speck out to < 0.5 % of light: ln(1/0.1)/0.005 → 2.89 half-depth radii.
+    assert!((s.size - 0.002 * ((-(0.1f64).ln()) / 0.005).log2().sqrt()).abs() < 1e-6, "{s:?}");
+    // A faint speck still gets 1.2 radii; no heal source: beside it, towards the centre.
+    let faint = Spot { x: 0.8, y: 0.3, r: 0.004, depth: 0.004, ..Default::default() };
+    let f = lr_spots(&[faint], 1.5)[0];
+    assert!((f.size - 0.0048).abs() < 1e-6 && f.source_x < f.x && f.source_y == f.y, "{f:?}");
+    // Portrait-stored image (2:3): the long edge is the height.
+    let p = lr_spots(&[Spot { heal: Some(Heal { dx: 0.0, dy: 0.01, reach: 1.0, ..Default::default() }), ..healed }], 2.0 / 3.0)[0];
+    assert!((p.source_y - (healed.y as f64 + 0.01)).abs() < 1e-6, "{p:?}");
+}
+
+#[test]
+fn dust_spots_are_written_once_and_lightrooms_own_spots_are_kept() {
+    use crate::dust::Spot;
+    let spots = vec![Spot { x: 0.3, y: 0.2, r: 0.003, depth: 0.1, ..Default::default() }];
+    let w = Want { edit: Edit { spots: spots.clone(), ..Default::default() }, frame: Some((1.5, 1)), ..Default::default() };
+    let m = run(Some(LR), &w, Force::default());
+    let out = m.xml.unwrap();
+    assert!(m.changes.iter().any(|c| c == "dust spots (1)"), "{:?}", m.changes);
+    assert!(out.contains("<crs:RetouchAreas>") && out.contains("siftshot:Retouch="), "{out}");
+    assert!(Doc::parse(&out).is_ok());
+    // Same again: nothing to write.
+    assert!(run(Some(&out), &w, Force::default()).xml.is_none());
+    // Moved in siftshot: replaced.
+    let w2 = Want { edit: Edit { spots: vec![Spot { x: 0.31, ..spots[0] }], ..Default::default() }, ..w.clone() };
+    let moved = run(Some(&out), &w2, Force::default()).xml.unwrap();
+    assert!(moved.contains("crs:X=\"0.31\"") && moved.matches("<crs:RetouchAreas>").count() == 1);
+    // Edited in Lightroom since: Lightroom's stay, even after a newer change in siftshot.
+    let lr_edit = moved.replace("crs:X=\"0.31\"", "crs:X=\"0.5\"");
+    let m = run(Some(&lr_edit), &w, Force { develop: true, ..Default::default() });
+    assert!(m.xml.as_deref().is_none_or(|x| x.contains("crs:X=\"0.5\"")), "{m:?}");
+    assert!(m.kept.iter().any(|k| k.contains("Lightroom's spot removal")), "{:?}", m.kept);
+    // Spots taken out in siftshot: ours go.
+    let cleared = run(Some(&moved), &Want { frame: Some((1.5, 1)), ..Default::default() }, Force { develop: true, ..Default::default() });
+    let c = cleared.xml.unwrap();
+    assert!(!c.contains("RetouchAreas") && !c.contains("siftshot:Retouch"), "{c}");
+}

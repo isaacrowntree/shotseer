@@ -30,12 +30,15 @@ masked out and divides it out.
    (quadratic background, radial profile, SNR). Dust = confirmed in ≥ 3 photos and ≥ half of those that
    could show it, across ≥ 3 scenes (or 2 scenes and ≥ 5 photos): a burst of one subject is one vote.
 6. Work in linear light (sRGB-decoded) and log: a speck is a multiplication, the same dip whatever the
-   brightness. Removal (later) divides by the fitted transmission, as focalcut does.
+   brightness. Removal divides by the fitted transmission, as focalcut does (`dust::remove`, the same
+   maths in the WebGL preview), and heals only what is too opaque to divide on a smooth surround.
+7. Spots live in the edit in sensor coordinates (`develop::Edit.spots`), like Lightroom's
+   `crs:RetouchAreas`, so the same spot is right on every photo of the body whatever its orientation.
 
 ## Consequences
 
-- A day with few smooth narrow-aperture photos finds little; borrowing a body's specks from other days
-  is the next step (see `docs/research/dust/README.md`).
+- A day with few smooth narrow-aperture photos finds little alone; it is seeded with the body's specks
+  from the library's other days (`dust::body`), confirmed there on less evidence.
 - Sony's in-camera lens correction moves pixels in the embedded JPEG, so a speck's position can shift a
   little between lenses; the per-photo fit recentres within half a radius.
 - Fallback: a photo that can't be decoded is skipped; a folder outside a library is analysed without a

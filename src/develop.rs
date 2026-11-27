@@ -27,6 +27,9 @@ pub struct Edit {
     pub tint: f32,
     pub vibrance: f32,
     pub saturation: f32,
+    /// Dust spots taken out (sensor coordinates; `dust::remove`), before everything else.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<crate::dust::Spot>,
 }
 
 impl Edit {
@@ -50,6 +53,7 @@ impl Edit {
             tint: r(self.tint, 100.0),
             vibrance: r(self.vibrance, 100.0),
             saturation: r(self.saturation, 100.0),
+            spots: self.spots.iter().filter_map(crate::dust::Spot::sanitize).take(crate::dust::remove::MAX_SPOTS).collect(),
         }
     }
 }
@@ -205,9 +209,17 @@ fn lin_to_srgb(v: f32) -> f32 {
     if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
 }
 
+/// Take the edit's dust spots out of an upright image of a photo with EXIF `orientation`
+/// (self-contained: the maths is `dust::remove`, mirrored in `gldust.ts`).
+pub fn spots(img: &mut RgbImage, e: &Edit, orientation: u16) {
+    crate::dust::remove::apply(img, &e.spots, orientation);
+}
+
 /// Render an edit on a photo at most `max` px on the long edge.
 pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
-    let src = crate::preview::decode(path, max)?;
+    let (src, o) = crate::preview::decode_unoriented(path, max, max)?;
+    let mut src = crate::preview::orient(src, o);
+    spots(&mut src, e, o);
     let mut out = geometry(&src, e);
     tone(&mut out, e);
     Some(out)

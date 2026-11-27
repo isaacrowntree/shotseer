@@ -82,8 +82,10 @@ complete -c siftshot -n "__fish_siftshot_using_subcommand cull" -l json -d 'Prin
 complete -c siftshot -n "__fish_siftshot_using_subcommand cull" -l no-faces -d 'Skip the face checks (closed eyes, soft faces)'
 complete -c siftshot -n "__fish_siftshot_using_subcommand cull" -s h -l help -d 'Print help'
 complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -l state -d 'Keep the cache in this folder instead of the library\'s .siftshot' -r -F
+complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -l sheet -d 'Write an HTML sheet of every speck before and after removal into DIR (saves nothing)' -r -F
 complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -l json -d 'Print the full result (every speck in every photo) as JSON'
 complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -l no-save -d 'Write no cache'
+complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -l remove -d 'Take the dust out: save each photo\'s spots in its edit (spots placed by hand stay)'
 complete -c siftshot -n "__fish_siftshot_using_subcommand dust" -s h -l help -d 'Print help'
 complete -c siftshot -n "__fish_siftshot_using_subcommand picks" -l library -r -F
 complete -c siftshot -n "__fish_siftshot_using_subcommand picks" -l exports -r -F

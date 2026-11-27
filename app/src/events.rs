@@ -38,6 +38,8 @@ events! {
     "merge-done" => MergeDoneEvent(MergeDone);
     /// Photos exported so far, of how many.
     "export-progress" => ExportProgressEvent(usize, usize);
+    /// Photos done by "Remove dust" on a day, of how many.
+    "dust-progress" => DustProgressEvent(usize, usize);
     /// Shots indexed so far, of how many; (0, 0) when the indexer stops.
     "ai-progress" => AiProgressEvent(usize, usize);
     /// A day's face checks finished in the background (the day's folder).

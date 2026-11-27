@@ -23,6 +23,17 @@
 //!
 //! Results are cached per day in the library's `.siftshot/dust-v1/` (versioned, rebuilt freely).
 
+pub mod aperture;
+pub mod body;
+pub mod decode;
+pub mod fix;
+pub mod remove;
+pub mod report;
+pub mod synth;
+
+pub use aperture::Aperture;
+pub use remove::{Heal, Spot};
+
 use crate::media::{Kind, classify, open_tiff, read_meta};
 use image::RgbImage;
 use rayon::prelude::*;
@@ -31,7 +42,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Bumped whenever detection changes: older caches are ignored and rebuilt (ADR 0001).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 // ---------- planes ----------
 
@@ -48,20 +59,6 @@ impl Plane {
     }
     fn at(&self, x: usize, y: usize) -> f32 {
         self.d[y * self.w + x]
-    }
-    fn transpose(&self) -> Plane {
-        let mut o = Plane::new(self.h, self.w);
-        const B: usize = 64;
-        for by in (0..self.h).step_by(B) {
-            for bx in (0..self.w).step_by(B) {
-                for y in by..(by + B).min(self.h) {
-                    for x in bx..(bx + B).min(self.w) {
-                        o.d[x * self.h + y] = self.d[y * self.w + x];
-                    }
-                }
-            }
-        }
-        o
     }
     /// Box mean of radius r along rows (window clipped at the edges).
     fn box_rows(&mut self, r: usize) {
@@ -83,12 +80,45 @@ impl Plane {
             }
         });
     }
+    /// Box mean of radius r down columns, out of place: bands of rows in parallel, each keeping
+    /// a running sum per column (whole rows at a time, so it vectorises; no transposes).
+    fn box_cols(&self, r: usize) -> Plane {
+        let (w, h) = (self.w, self.h);
+        let mut out = Plane::new(w, h);
+        if w == 0 || h == 0 {
+            return out;
+        }
+        let band = (h / (rayon::current_num_threads() * 2)).max(32);
+        let src = &self.d;
+        let row = |y: usize| &src[y * w..(y + 1) * w];
+        out.d.par_chunks_mut(band * w).enumerate().for_each(|(bi, chunk)| {
+            let y0 = bi * band;
+            let (lo, hi) = (y0.saturating_sub(r), (y0 + r).min(h - 1));
+            let mut acc = vec![0f32; w];
+            for y in lo..=hi {
+                acc.iter_mut().zip(row(y)).for_each(|(a, v)| *a += v);
+            }
+            let mut n = hi - lo + 1;
+            for (k, o) in chunk.chunks_mut(w).enumerate() {
+                let y = y0 + k;
+                let inv = 1.0 / n as f32;
+                o.iter_mut().zip(&acc).for_each(|(o, a)| *o = a * inv);
+                if y + r + 1 < h {
+                    acc.iter_mut().zip(row(y + r + 1)).for_each(|(a, v)| *a += v);
+                    n += 1;
+                }
+                if y >= r {
+                    acc.iter_mut().zip(row(y - r)).for_each(|(a, v)| *a -= v);
+                    n -= 1;
+                }
+            }
+        });
+        out
+    }
     fn box_blur(&self, r: usize) -> Plane {
         let mut a = self.clone();
         a.box_rows(r);
-        let mut t = a.transpose();
-        t.box_rows(r);
-        t.transpose()
+        a.box_cols(r)
     }
     /// Gaussian of sigma (three box passes).
     fn gauss(&self, sigma: f32) -> Plane {
@@ -113,6 +143,49 @@ fn masked_gauss(v: &Plane, m: &[bool], sigma: f32) -> (Plane, Plane) {
     (out, mb)
 }
 
+/// [`masked_gauss`] for a wide blur, computed on `f`×`f` block sums and interpolated back:
+/// the background is smooth at this scale, so this costs 1/f² of the full-size blur.
+fn masked_gauss_coarse(v: &Plane, m: &[bool], sigma: f32, f: usize) -> Plane {
+    let (w, h) = (v.w, v.h);
+    let (cw, ch) = (w.div_ceil(f), h.div_ceil(f));
+    let mut vm = Plane::new(cw, ch);
+    let mut mm = Plane::new(cw, ch);
+    vm.d.par_chunks_mut(cw).zip(mm.d.par_chunks_mut(cw)).enumerate().for_each(|(cy, (rv, rm))| {
+        for y in cy * f..((cy + 1) * f).min(h) {
+            for x in 0..w {
+                let i = y * w + x;
+                if m[i] {
+                    rv[x / f] += v.d[i];
+                    rm[x / f] += 1.0;
+                }
+            }
+        }
+    });
+    let (vb, mb) = (vm.gauss(sigma / f as f32), mm.gauss(sigma / f as f32));
+    let mut out = Plane::new(w, h);
+    let lerp_axis = |p: usize, n: usize| {
+        let c = ((p as f32 + 0.5) / f as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+        let i = (c as usize).min(n.saturating_sub(2));
+        (i, (i + 1).min(n - 1), c - i as f32)
+    };
+    let xs: Vec<(usize, usize, f32)> = (0..w).map(|x| lerp_axis(x, cw)).collect();
+    let floor = 1e-3 * (f * f) as f32;
+    out.d.par_chunks_mut(w).enumerate().for_each(|(y, o)| {
+        let (y0, y1, fy) = lerp_axis(y, ch);
+        for (x, ov) in o.iter_mut().enumerate() {
+            let (x0, x1, fx) = xs[x];
+            let at = |p: &Plane| {
+                let a = p.d[y0 * cw + x0] + (p.d[y0 * cw + x1] - p.d[y0 * cw + x0]) * fx;
+                let b = p.d[y1 * cw + x0] + (p.d[y1 * cw + x1] - p.d[y1 * cw + x0]) * fx;
+                a + (b - a) * fy
+            };
+            let mw = at(&mb);
+            *ov = if mw > floor { at(&vb) / mw } else { 0.0 };
+        }
+    });
+    out
+}
+
 // ---------- one photo ----------
 
 /// A photo ready for measuring: log linear luminance and where it is smooth, in sensor orientation.
@@ -133,11 +206,14 @@ pub fn prep(img: &RgbImage) -> Prep {
     let lut: Vec<f32> = (0..256).map(|v| srgb_to_lin(v as f32 / 255.0)).collect();
     let mut logy = Plane::new(w, h);
     let mut usable = vec![false; w * h];
-    for (i, p) in img.as_raw().as_chunks::<3>().0.iter().enumerate() {
-        let y = 0.2126 * lut[p[0] as usize] + 0.7152 * lut[p[1] as usize] + 0.0722 * lut[p[2] as usize];
-        logy.d[i] = (y + 1e-4).ln();
-        usable[i] = p.iter().all(|&c| c < 250) && y > 0.01;
-    }
+    let px = img.as_raw().as_chunks::<3>().0;
+    logy.d.par_chunks_mut(w.max(1)).zip(usable.par_chunks_mut(w.max(1))).zip(px.par_chunks(w.max(1))).for_each(|((l, u), row)| {
+        for ((l, u), p) in l.iter_mut().zip(u.iter_mut()).zip(row) {
+            let y = 0.2126 * lut[p[0] as usize] + 0.7152 * lut[p[1] as usize] + 0.0722 * lut[p[2] as usize];
+            *l = (y + 1e-4).ln();
+            *u = p.iter().all(|&c| c < 250) && y > 0.01;
+        }
+    });
     // Fine texture: share of pixels in a 33 px window with a gradient above 2 % per pixel.
     let s = logy.box_blur(1);
     let mut busy = Plane::new(w, h);
@@ -155,7 +231,7 @@ pub fn prep(img: &RgbImage) -> Prep {
         row[w - 1] = 1.0;
     });
     let busy = busy.box_blur(16);
-    let smooth = (0..w * h).map(|i| usable[i] && busy.d[i] < 0.15).collect();
+    let smooth = usable.par_iter().zip(&busy.d).map(|(u, b)| *u && *b < 0.15).collect();
     Prep { w, h, logy, smooth }
 }
 
@@ -181,15 +257,57 @@ impl Prep {
     }
     /// Log luminance minus its smooth-area background (0 where not smooth).
     fn residual(&self, sigma: f32) -> Vec<f32> {
-        let (bg, _) = masked_gauss(&self.logy, &self.smooth, sigma);
+        let bg = masked_gauss_coarse(&self.logy, &self.smooth, sigma, 4);
         (0..self.w * self.h).map(|i| if self.smooth[i] { (self.logy.d[i] - bg.d[i]).clamp(-0.4, 0.15) } else { 0.0 }).collect()
     }
 }
 
 /// Per photo: name, orientation, f-number, width, height.
 type PhotoMeta = (String, u16, Option<f32>, usize, usize);
-/// Pass 1 per photo: the shot, its (maybe halved) prep, residual, narrow aperture?
-type Pass1 = (Shot, Prep, Vec<f32>, bool);
+/// Pass 1 per photo: its meta, shot time, (maybe halved) prep, residual, narrow aperture?
+type Pass1 = (PhotoMeta, Option<i64>, Prep, Vec<f32>, bool);
+
+/// Where a day's time goes, printed when `SIFTSHOT_DUST_TIMES` is set (summed over threads).
+struct Times {
+    on: bool,
+    load: std::sync::atomic::AtomicU64,
+    prep: std::sync::atomic::AtomicU64,
+    residual: std::sync::atomic::AtomicU64,
+    load2: std::sync::atomic::AtomicU64,
+    fit: std::sync::atomic::AtomicU64,
+    wall: std::time::Instant,
+}
+
+impl Times {
+    fn start() -> Times {
+        let z = || std::sync::atomic::AtomicU64::new(0);
+        let on = std::env::var_os("SIFTSHOT_DUST_TIMES").is_some();
+        Times { on, load: z(), prep: z(), residual: z(), load2: z(), fit: z(), wall: std::time::Instant::now() }
+    }
+    fn time<T>(&self, slot: &std::sync::atomic::AtomicU64, f: impl FnOnce() -> T) -> T {
+        if !self.on {
+            return f();
+        }
+        let t = std::time::Instant::now();
+        let r = f();
+        slot.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+        r
+    }
+    fn report(&self, what: &str) {
+        if self.on {
+            let g = |a: &std::sync::atomic::AtomicU64| a.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6;
+            eprintln!(
+                "dust {what}: {:.2} s wall; cpu-s: decode {:.2}, prep {:.2}, residual {:.2}, decode again {:.2}, fits {:.2}",
+                self.wall.elapsed().as_secs_f64(),
+                g(&self.load),
+                g(&self.prep),
+                g(&self.residual),
+                g(&self.load2),
+                g(&self.fit)
+            );
+        }
+    }
+}
 
 // ---------- the stack ----------
 
@@ -289,15 +407,15 @@ pub fn profile(rho: f32, hard: f32) -> f32 {
 
 /// Fit a speck near (cx, cy) with radius hint `r0`, widening the window while the speck fills it.
 /// None when the area isn't smooth enough to tell.
-fn fit(p: &Prep, cx: f32, cy: f32, r0: f32) -> Option<Fit> {
+fn fit(p: &Prep, cx: f32, cy: f32, r0: f32, fine: bool) -> Option<Fit> {
     let mut r0 = r0;
-    let mut f = fit_once(p, cx, cy, r0)?;
+    let mut f = fit_once(p, cx, cy, r0, fine)?;
     for _ in 0..4 {
         if f.r < 0.4 * (2.4 * r0).max(r0 + 5.0) || r0 > 40.0 {
             break;
         }
         r0 = f.r * 1.6;
-        match fit_once(p, cx, cy, r0) {
+        match fit_once(p, cx, cy, r0, fine) {
             Some(g) => f = g,
             None => break,
         }
@@ -305,7 +423,81 @@ fn fit(p: &Prep, cx: f32, cy: f32, r0: f32) -> Option<Fit> {
     Some(f)
 }
 
-fn fit_once(p: &Prep, cx: f32, cy: f32, r0: f32) -> Option<Fit> {
+/// Measure every candidate (x, y, radius hint) in one photo. Few candidates: only the regions the
+/// fits can reach are prepared (exactly the same result, a fraction of the work); many: the
+/// whole photo once.
+fn fit_all(img: &RgbImage, hints: &[(f32, f32, f32)]) -> Vec<Option<Fit>> {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let area: f32 = hints.iter().map(|&(_, _, r0)| (2.0 * (window(r0) + MARGIN)).powi(2)).sum();
+    if area > 0.5 * (w * h) as f32 {
+        let p = prep(img);
+        let half = std::sync::OnceLock::new();
+        return hints.par_iter().with_max_len(4).map(|&(x, y, r0)| fit_ms(&p, &half, x, y, r0, false)).collect();
+    }
+    hints.par_iter().with_max_len(4).map(|&(x, y, r0)| fit_region(img, x, y, r0)).collect()
+}
+
+/// Pixels the smooth mask looks around a pixel (33 px window, 3 px gradient), plus slack: a
+/// region prepared with this margin round a fit's window measures exactly as the whole photo.
+const MARGIN: f32 = 20.0;
+
+/// The fit window for a radius hint (as `fit_once`).
+fn window(r0: f32) -> f32 {
+    (4.5 * r0).clamp(14.0, 160.0)
+}
+
+/// Prep of the region within `half` px of (cx, cy) (clipped to the photo, origin on even pixels
+/// so its half size lines up with the photo's), and its origin.
+fn region(img: &RgbImage, cx: f32, cy: f32, half: f32) -> (Prep, f32, f32) {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    let x0 = (((cx - half).floor().max(0.0) as u32) / 2) * 2;
+    let y0 = (((cy - half).floor().max(0.0) as u32) / 2) * 2;
+    let x1 = (cx + half).ceil().min(w) as u32;
+    let y1 = (cy + half).ceil().min(h) as u32;
+    let sub = image::imageops::crop_imm(img, x0, y0, x1.saturating_sub(x0).max(1), y1.saturating_sub(y0).max(1)).to_image();
+    (prep(&sub), x0 as f32, y0 as f32)
+}
+
+/// [`fit_ms`] on regions of the photo: the hint's own window first; when the fit would widen
+/// (a bigger speck than hinted), the widest window `fit` can reach.
+fn fit_region(img: &RgbImage, cx: f32, cy: f32, r0: f32) -> Option<Fit> {
+    let shift = |f: Fit, ox: f32, oy: f32| Fit { x: f.x + ox, y: f.y + oy, ..f };
+    if r0 <= 24.0 {
+        let (p, ox, oy) = region(img, cx, cy, window(r0) + MARGIN);
+        let f = fit_once(&p, cx - ox, cy - oy, r0, false)?;
+        let widen = !(f.r < 0.4 * (2.4 * r0).max(r0 + 5.0) || r0 > 40.0);
+        if !widen {
+            return Some(shift(f, ox, oy));
+        }
+        let (p, ox, oy) = region(img, cx, cy, 160.0 + MARGIN);
+        let f = fit(&p, cx - ox, cy - oy, r0, false)?;
+        if f.r <= 24.0 {
+            return Some(shift(f, ox, oy));
+        }
+    }
+    // Wide blob: at half size (as `fit_ms`).
+    let (p, ox, oy) = region(img, cx, cy, 2.0 * (160.0 + MARGIN));
+    let hp = p.half();
+    let f = fit(&hp, (cx - ox) / 2.0, (cy - oy) / 2.0, r0 / 2.0, false)?;
+    Some(Fit { x: f.x * 2.0 + ox, y: f.y * 2.0 + oy, r: f.r * 2.0, ..f })
+}
+
+/// [`fit`] that measures wide blobs (radius hint over 24 px) at half size, where they fit the window.
+fn fit_ms(p: &Prep, half: &std::sync::OnceLock<Prep>, cx: f32, cy: f32, r0: f32, fine: bool) -> Option<Fit> {
+    if r0 <= 24.0 {
+        let f = fit(p, cx, cy, r0, fine)?;
+        if f.r <= 24.0 {
+            return Some(f);
+        }
+    }
+    let h = half.get_or_init(|| p.half());
+    let f = fit(h, cx / 2.0, cy / 2.0, r0 / 2.0, fine)?;
+    Some(Fit { x: f.x * 2.0, y: f.y * 2.0, r: f.r * 2.0, ..f })
+}
+
+/// One fit with this window. `fine`: refine centre (sub-pixel), radius and hardness continuously
+/// after the grid search (for removal, where a few % of profile error would leave a ring).
+fn fit_once(p: &Prep, cx: f32, cy: f32, r0: f32, fine: bool) -> Option<Fit> {
     let win = (4.5 * r0).clamp(14.0, 160.0);
     let (x0, y0) = ((cx - win).floor() as isize, (cy - win).floor() as isize);
     let (x1, y1) = ((cx + win).ceil() as isize, (cy + win).ceil() as isize);
@@ -369,28 +561,81 @@ fn fit_once(p: &Prep, cx: f32, cy: f32, r0: f32) -> Option<Fit> {
     let (ox, oy) = (best_c.0, best_c.1);
     let mut best: Option<(f32, f32, f32, f32)> = None; // sse, r, hard, a
     let rmax = ring_in / 2.0;
+    // One pass per radius for all three hardnesses: ρ^(2·hard) as powers of ρ², and the error
+    // in closed form, Σ(q + a·P)² = Σq² + 2a·Σq·P + a²·ΣP².
+    let d2: Vec<f32> = core.iter().map(|q| (q.0 - ox).powi(2) + (q.1 - oy).powi(2)).collect();
+    let sq: f32 = core.iter().map(|q| q.2 * q.2).sum();
     let mut r = 0.8f32;
     while r <= rmax {
-        for hard in [1.0f32, 2.0, 4.0] {
-            let (mut pe, mut pp) = (0f32, 0f32);
-            for q in &core {
-                let pr = profile(((q.0 - ox).powi(2) + (q.1 - oy).powi(2)).sqrt() / r, hard);
-                pe += pr * q.2;
-                pp += pr * pr;
-            }
-            if pp <= 0.0 {
+        let inv = 1.0 / (r * r);
+        let (mut pe, mut pp) = ([0f32; 3], [0f32; 3]);
+        for (q, d) in core.iter().zip(&d2) {
+            let t = d * inv;
+            if t > 30.0 {
                 continue;
             }
-            let a = (-pe / pp).max(0.0);
-            let sse: f32 =
-                core.iter().map(|q| (q.2 + a * profile(((q.0 - ox).powi(2) + (q.1 - oy).powi(2)).sqrt() / r, hard)).powi(2)).sum();
+            let t2 = t * t;
+            let p = [(-std::f32::consts::LN_2 * t).exp(), (-std::f32::consts::LN_2 * t2).exp(), (-std::f32::consts::LN_2 * t2 * t2).exp()];
+            for k in 0..3 {
+                pe[k] += p[k] * q.2;
+                pp[k] += p[k] * p[k];
+            }
+        }
+        for (k, hard) in [1.0f32, 2.0, 4.0].into_iter().enumerate() {
+            if pp[k] <= 0.0 {
+                continue;
+            }
+            let a = (-pe[k] / pp[k]).max(0.0);
+            let sse = sq + 2.0 * a * pe[k] + a * a * pp[k];
             if best.is_none_or(|b| sse < b.0) {
                 best = Some((sse, r, hard, a));
             }
         }
         r *= 1.15;
     }
-    let (_, r, hard, a) = best?;
+    let (sse0, mut r, mut hard, mut a) = best?;
+    let (mut ox, mut oy) = (ox, oy);
+    if fine {
+        let eval = |ox: f32, oy: f32, r: f32, hard: f32| {
+            let (mut pe, mut pp) = (0f32, 0f32);
+            for q in &core {
+                let pr = profile(((q.0 - ox).powi(2) + (q.1 - oy).powi(2)).sqrt() / r, hard);
+                pe += pr * q.2;
+                pp += pr * pr;
+            }
+            let a = if pp > 0.0 { (-pe / pp).max(0.0) } else { 0.0 };
+            let sse: f32 =
+                core.iter().map(|q| (q.2 + a * profile(((q.0 - ox).powi(2) + (q.1 - oy).powi(2)).sqrt() / r, hard)).powi(2)).sum();
+            (sse, a)
+        };
+        let mut cur = [ox, oy, r, hard];
+        let mut best_sse = sse0;
+        let mut step = [0.5f32, 0.5, 0.08, 0.3];
+        for _ in 0..60 {
+            let mut improved = false;
+            for k in 0..4 {
+                for sign in [1.0f32, -1.0] {
+                    let mut t = cur;
+                    t[k] = if k == 2 { t[k] * (1.0 + sign * step[k]) } else { t[k] + sign * step[k] };
+                    if t[2] < 0.5 || t[2] > rmax || t[3] < 0.6 || t[3] > 6.0 || t[0].hypot(t[1]) > reach + 1.0 {
+                        continue;
+                    }
+                    let (e, _) = eval(t[0], t[1], t[2], t[3]);
+                    if e < best_sse {
+                        (best_sse, cur, improved) = (e, t, true);
+                    }
+                }
+            }
+            if !improved {
+                step.iter_mut().for_each(|s| *s *= 0.5);
+                if step[0] < 0.02 {
+                    break;
+                }
+            }
+        }
+        [ox, oy, r, hard] = cur;
+        a = eval(ox, oy, r, hard).1;
+    }
     let pp: f32 = core.iter().map(|q| profile(((q.0 - ox).powi(2) + (q.1 - oy).powi(2)).sqrt() / r, hard).powi(2)).sum();
     // Neighbouring pixels' noise is correlated (demosaicing, JPEG): count 4 px as one sample.
     let snr = a * (pp / 4.0).sqrt() / noise;
@@ -450,8 +695,25 @@ pub struct Speck {
     pub seen: usize,
     pub measurable: usize,
     pub confidence: f32,
+    /// How it changes with the aperture (from its hits), to predict it where it is too faint to fit.
+    #[serde(default)]
+    pub aperture: Option<Aperture>,
+    /// Known from other days of this body (`body`), so confirmed on less evidence.
+    #[serde(default)]
+    pub seeded: bool,
     /// Every photo that shows it.
     pub hits: Vec<Hit>,
+}
+
+/// A known speck (seeded from other days) looked for and not there: measurable in `measurable`
+/// photos where it should have shown, seen in `seen`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Absent {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub seen: usize,
+    pub measurable: usize,
 }
 
 /// One speck in one photo, in that photo's upright frame (fractions; radius of the long edge).
@@ -487,44 +749,65 @@ const NARROW_FROM: f32 = 5.0;
 /// Find the dust in photos of one body. `load(i)` gives photo i (decoded on demand: each photo is
 /// read twice, once for the stack and once to measure the candidates).
 pub fn analyse<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F) -> Vec<Speck> {
+    analyse_seeded(count, load, &[]).0
+}
+
+/// [`analyse`], with the specks the body is known to have from other days: they are looked for
+/// even when the stack doesn't show them, confirmed on less evidence (2 photos, half of those
+/// that could show them, any scene), and reported [`Absent`] when clearly not there.
+pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F, seeds: &[Speck]) -> (Vec<Speck>, Vec<Absent>) {
     // Pass 1: the stacks. A few photos at a time, so memory stays bounded.
     let mut narrow: Option<Stack> = None;
     let mut wide: Option<Stack> = None;
     let mut meta: Vec<Option<PhotoMeta>> = vec![None; count];
     let mut taken: Vec<Option<i64>> = vec![None; count];
     let idx: Vec<usize> = (0..count).collect();
-    for chunk in idx.chunks(8) {
+    let t = Times::start();
+    // A few photos at once (decoding is serial per photo; the planes are worked row-parallel),
+    // and only their measurements are kept until stacked: the pixels go as soon as they're read.
+    // `SIFTSHOT_DUST_PAR` overrides how many (memory ∝ it: ~100 MB each at 33 MP).
+    let par = std::env::var("SIFTSHOT_DUST_PAR").ok().and_then(|v| v.parse().ok()).unwrap_or(4usize).clamp(1, 32);
+    for chunk in idx.chunks(par) {
         let done: Vec<(usize, Option<Pass1>)> = chunk
             .par_iter()
             .map(|&i| {
-                let r = load(i).map(|s| {
-                    let p = prep(&s.img);
+                let r = t.time(&t.load, || load(i)).map(|s| {
+                    let (w, h) = (s.img.width() as usize, s.img.height() as usize);
+                    let p = t.time(&t.prep, || prep(&s.img));
                     let is_narrow = s.fnumber.unwrap_or(8.0) >= NARROW_FROM;
-                    let (p2, r) = if is_narrow {
-                        let r = p.residual(16.0);
-                        (p, r)
-                    } else {
-                        let q = p.half();
-                        let r = q.residual(24.0);
-                        (q, r)
-                    };
-                    (s, p2, r, is_narrow)
+                    let m: PhotoMeta = (s.name, s.orientation, s.fnumber, w, h);
+                    t.time(&t.residual, || {
+                        if is_narrow {
+                            let r = p.residual(16.0);
+                            (m, s.taken, p, r, is_narrow)
+                        } else {
+                            let q = p.half();
+                            drop(p);
+                            let r = q.residual(24.0);
+                            (m, s.taken, q, r, is_narrow)
+                        }
+                    })
                 });
                 (i, r)
             })
             .collect();
         for (i, r) in done {
-            let Some((s, p, r, is_narrow)) = r else { continue };
-            let (w, h) = (s.img.width() as usize, s.img.height() as usize);
-            taken[i] = s.taken;
-            meta[i] = Some((s.name, s.orientation, s.fnumber, w, h));
+            let Some((m, tk, p, r, is_narrow)) = r else { continue };
+            taken[i] = tk;
+            meta[i] = Some(m);
             let st = if is_narrow { &mut narrow } else { &mut wide };
             st.get_or_insert_with(|| Stack::new(p.w, p.h)).add(&p, &r);
         }
     }
+    t.report("stack");
     // Candidates in half-size sensor pixels of the first photo's size.
-    let Some(&(_, _, _, w0, h0)) = meta.iter().flatten().next().map(|m| (&m.0, m.1, m.2, m.3, m.4)).as_ref() else { return vec![] };
-    let mut cands: Vec<(f32, f32, f32)> = vec![];
+    let Some(&(_, _, _, w0, h0)) = meta.iter().flatten().next().map(|m| (&m.0, m.1, m.2, m.3, m.4)).as_ref() else {
+        return (vec![], vec![]);
+    };
+    let long = w0.max(h0) as f32;
+    // Seeds first (index < n_seeds), then the stack's own candidates.
+    let mut cands: Vec<(f32, f32, f32)> = seeds.iter().map(|s| (s.x * w0 as f32, s.y * h0 as f32, (s.r * long).max(1.0))).collect();
+    let n_seeds = cands.len();
     for (st, k) in [(&narrow, 1.0f32), (&wide, 2.0)] {
         if let Some(st) = st {
             for (x, y, s) in st.candidates(3) {
@@ -536,27 +819,60 @@ pub fn analyse<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F) -> Ve
         }
     }
     if cands.is_empty() {
-        return vec![];
+        return (vec![], vec![]);
     }
     // Pass 2: measure every candidate in every photo.
-    let fits: Vec<Vec<Option<Fit>>> = (0..count)
-        .into_par_iter()
-        .with_max_len(1)
-        .map(|i| {
-            let Some(s) = meta[i].as_ref().and_then(|_| load(i)) else { return vec![None; cands.len()] };
-            if s.img.width() as usize != w0 || s.img.height() as usize != h0 {
-                return vec![None; cands.len()];
-            }
-            let p = prep(&s.img);
-            cands.iter().map(|&(x, y, sc)| fit(&p, x, y, sc.max(1.0))).collect()
+    // The same few photos at a time as pass 1; the fits within a photo run in parallel.
+    let fits: Vec<Vec<Option<Fit>>> = idx
+        .chunks(par)
+        .flat_map(|chunk| {
+            chunk
+                .par_iter()
+                .map(|&i| {
+                    let Some(s) = meta[i].as_ref().and_then(|_| t.time(&t.load2, || load(i))) else { return vec![None; cands.len()] };
+                    if s.img.width() as usize != w0 || s.img.height() as usize != h0 {
+                        return vec![None; cands.len()];
+                    }
+                    t.time(&t.fit, || {
+                        let hints: Vec<(f32, f32, f32)> = cands
+                            .iter()
+                            .enumerate()
+                            .map(|(c, &(x, y, sc))| {
+                                // A seed's size at this photo's aperture, when its model is known.
+                                let r0 = match seeds.get(c).and_then(|k| k.aperture) {
+                                    Some(m) => m.at(s.fnumber.unwrap_or(8.0)).0 * long,
+                                    None => sc,
+                                };
+                                (x, y, r0.max(1.0))
+                            })
+                            .collect();
+                        fit_all(&s.img, &hints)
+                    })
+                })
+                .collect::<Vec<_>>()
         })
         .collect();
-    let long = w0.max(h0) as f32;
+    if t.on {
+        eprintln!("dust: {} candidates ({} seeds)", cands.len(), n_seeds);
+    }
+    t.report("measured");
     let mut out = vec![];
+    let mut absent = vec![];
     for (c, _) in cands.iter().enumerate() {
-        let per: Vec<(usize, Fit)> = (0..count).filter_map(|i| fits[i][c].map(|f| (i, f))).collect();
+        let seeded = c < n_seeds;
+        let mut per: Vec<(usize, Fit)> = (0..count).filter_map(|i| fits[i][c].map(|f| (i, f))).collect();
+        if let Some(m) = seeds.get(c).and_then(|k| k.aperture) {
+            // A known speck only counts where its model says it is clear enough to see.
+            per.retain(|(i, _)| m.at(meta[*i].as_ref().and_then(|x| x.2).unwrap_or(8.0)).1 >= 2.0 * aperture::MIN_DEPTH);
+        }
         let hits: Vec<&(usize, Fit)> = per.iter().filter(|(_, f)| confirmed(f)).collect();
-        if hits.len() < 3 || hits.len() * 2 < per.len() {
+        if seeded && per.len() >= 3 && hits.len() * 4 < per.len() {
+            let k = &seeds[c];
+            absent.push(Absent { x: k.x, y: k.y, r: k.r, seen: hits.len(), measurable: per.len() });
+            continue;
+        }
+        let need = if seeded { 2 } else { 3 };
+        if hits.len() < need || hits.len() * 2 < per.len() {
             continue;
         }
         // At least 3 scenes (or 2 with 5 photos): frames shot within 5 s of each other (a burst of the same shirt or
@@ -564,7 +880,7 @@ pub fn analyse<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F) -> Ve
         let mut ts: Vec<i64> = hits.iter().filter_map(|(i, _)| taken[*i]).collect();
         ts.sort();
         let scenes = if ts.len() == hits.len() { 1 + ts.windows(2).filter(|w| w[1] - w[0] > 5).count() } else { hits.len() };
-        if scenes < 3 && (scenes < 2 || hits.len() < 5) {
+        if !seeded && scenes < 3 && (scenes < 2 || hits.len() < 5) {
             continue;
         }
         let med = |v: &mut Vec<f32>| {
@@ -578,17 +894,22 @@ pub fn analyse<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F) -> Ve
             continue;
         }
         let r = med(&mut hits.iter().map(|h| h.1.r).collect()) / long;
-        // Hard against the frame's edge the background can't be modelled (vignetting, the
-        // camera's edge processing): not judged.
-        let margin = (2.0 * r * long + 4.0) / w0.min(h0) as f32;
-        if x * w0 as f32 <= margin * h0.min(w0) as f32
-            || y * h0 as f32 <= margin * h0.min(w0) as f32
-            || (1.0 - x) * w0 as f32 <= margin * h0.min(w0) as f32
-            || (1.0 - y) * h0 as f32 <= margin * h0.min(w0) as f32
-        {
+        // Hard against the frame's edge the background is harder to model (vignetting, the
+        // camera's edge processing): there a speck needs more evidence (most photos that could
+        // show it, from at least 4 scenes; seeds from other days count as evidence).
+        let edge = (2.0 * r * long + 4.0).min(x * w0 as f32).min(y * h0 as f32);
+        let edge = edge.min((1.0 - x) * w0 as f32).min((1.0 - y) * h0 as f32);
+        let near_edge = edge < 2.0 * r * long + 4.0;
+        if near_edge && !seeded && (hits.len() * 5 < per.len() * 4 || scenes < 4 || hits.len() < 5) {
             continue;
         }
         let depth = med(&mut hits.iter().map(|h| h.1.depth).collect());
+        let model = Aperture::fit(
+            &hits
+                .iter()
+                .map(|(i, f)| (meta[*i].as_ref().and_then(|m| m.2).unwrap_or(8.0), f.r / long, f.depth, f.hard))
+                .collect::<Vec<_>>(),
+        );
         let hits: Vec<Hit> = hits
             .iter()
             .map(|(i, f)| {
@@ -597,10 +918,21 @@ pub fn analyse<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F) -> Ve
                 Hit { photo: name, x: ux, y: uy, r: f.r / long, hard: f.hard, depth: f.depth, snr: f.snr, fnumber: fnum }
             })
             .collect();
-        out.push(Speck { x, y, r, depth, seen: hits.len(), measurable: per.len(), confidence: hits.len() as f32 / per.len() as f32, hits });
+        out.push(Speck {
+            x,
+            y,
+            r,
+            depth,
+            seen: hits.len(),
+            measurable: per.len(),
+            confidence: hits.len() as f32 / per.len() as f32,
+            aperture: model,
+            seeded,
+            hits,
+        });
     }
     out.sort_by(|a, b| b.depth.total_cmp(&a.depth));
-    out
+    (out, absent)
 }
 
 // ---------- files ----------
@@ -627,12 +959,8 @@ pub fn load(path: &Path) -> Option<Shot> {
         Kind::Jpeg => std::fs::read(path).ok(),
         _ => None,
     };
-    let img = jpeg
-        .and_then(|b| {
-            let (w, h) = crate::preview::jpeg_size(&b)?;
-            crate::preview::decode_jpeg(&b, w.max(h).div_ceil(2))
-        })
-        .or_else(|| crate::preview::decode_unoriented(path, 3600, u32::MAX).map(|(i, _)| i))?;
+    let img =
+        jpeg.and_then(|b| decode::half_jpeg(&b)).or_else(|| crate::preview::decode_unoriented(path, 3600, u32::MAX).map(|(i, _)| i))?;
     let taken = meta.and_then(|m| m.taken).map(|t| t.and_utc().timestamp());
     Some(Shot { name: path.file_name()?.to_string_lossy().into_owned(), img, orientation, fnumber, taken })
 }
@@ -643,6 +971,9 @@ pub struct BodyDust {
     pub body: String,
     pub photos: usize,
     pub specks: Vec<Speck>,
+    /// Specks known from other days that this day shows are gone.
+    #[serde(default)]
+    pub absent: Vec<Absent>,
 }
 
 /// The day's result as cached in `.siftshot/dust-v1/<day>.json`.
@@ -708,14 +1039,24 @@ pub fn day(dir: &Path, state: Option<&Path>, save: bool) -> anyhow::Result<DayDu
     for p in &paths {
         by_body.entry(body_of(p)).or_default().push(p.clone());
     }
+    let day_name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    // The body's specks from the library's other analysed days seed this one (a day with few
+    // smooth frames still finds the known specks). The cache stays keyed on the photos only:
+    // a day is not re-analysed every time another day is.
+    let state_dir = cache_path(dir, state).and_then(|c| Some(c.parent()?.parent()?.to_path_buf()));
     let bodies = by_body
         .into_iter()
         .map(|(body, ps)| {
-            let specks = if ps.len() >= 3 { analyse(ps.len(), |i| load(&ps[i])) } else { vec![] };
-            BodyDust { body, photos: ps.len(), specks }
+            let seeds = state_dir.as_deref().map(|s| body::seeds(s, &body, &day_name)).unwrap_or_default();
+            let (specks, absent) = if ps.len() >= 3 || (!seeds.is_empty() && ps.len() >= 2) {
+                analyse_seeded(ps.len(), |i| load(&ps[i]), &seeds)
+            } else {
+                (vec![], vec![])
+            };
+            BodyDust { body, photos: ps.len(), specks, absent }
         })
         .collect();
-    let d = DayDust { version: VERSION, day: dir.file_name().unwrap_or_default().to_string_lossy().into_owned(), key, bodies };
+    let d = DayDust { version: VERSION, day: day_name, key, bodies };
     if save && let Some(c) = cache {
         std::fs::create_dir_all(c.parent().unwrap())?;
         let tmp = c.with_extension("tmp");

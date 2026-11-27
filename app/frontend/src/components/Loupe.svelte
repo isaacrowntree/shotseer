@@ -117,6 +117,7 @@
       im.onload = () => {
         if (shot !== s || !gl) return;
         try { gl.setImage(im); glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+        dustShow(s);
       };
     }
     if (untrack(() => editFor) !== s) {
@@ -129,6 +130,34 @@
       }).catch((e) => { if (shot === s) app.showToast(`Couldn't read the edit: ${e}`, true); });
     } else untrack(queueRender);
   });
+  // ---- Dust (stream DUST, named hunk): "Remove dust" and "Visualize spots". The preview needs the
+  // photo's orientation to place the edit's spots (they are in sensor coordinates).
+  let dustViz = $state(false), dustBusy = $state(false);
+  function dustShow(s: Shot) {
+    commands.exif(s.view).then((m) => { if (gl && shot === s) { gl.orientation = m?.orientation ?? 1; queueRender(); } }).catch(() => {});
+    if (gl) { gl.viz = dustViz; gl.marks = []; }
+    if (dustViz) commands.dustPhoto(s.view).then((d) => { if (gl && shot === s) { gl.orientation = d.orientation; gl.marks = d.specks; queueRender(); } })
+      .catch((e) => app.showToast(`Couldn't find dust: ${e}`, true));
+  }
+  function toggleDustViz() { dustViz = !dustViz; dustShow(shot); queueRender(); }
+  async function removeDust() {
+    flushSave();
+    const s = shot, was = saved.get(s.view) ?? { ...NO_EDIT };
+    dustBusy = true;
+    try {
+      const e = await commands.removeDust(s.view);
+      saved.set(s.view, e);
+      if (shot === s) { edit = { ...NO_EDIT, ...e }; queueRender(); }
+      const n = (e.spots ?? []).filter((x) => x.auto).length;
+      app.showToast(n ? `Removed ${n} dust spot${n === 1 ? "" : "s"}` : "No dust found on this photo");
+      undo.push(`remove dust (${s.name})`, async () => {
+        await commands.saveEdit(s.view, was);
+        saved.set(s.view, was);
+        if (app.viewer && shot === s) { edit = { ...was }; queueRender(); }
+      });
+    } catch (e) { app.showToast(`Couldn't remove dust: ${e}`, true); } finally { dustBusy = false; }
+  }
+  // ---- end Dust
   function queueRender() {
     if (gl && glShot === shot) {
       cancelAnimationFrame(frame);
@@ -306,7 +335,9 @@
     </span>{/if}
     {#if before}<span class="before" id="viewer-before">Before</span>{/if}
     <span class="spacer"></span>
-    {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
+    {#if developing && editable && !glFailed}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
+      <button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}
+        {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
