@@ -4,6 +4,7 @@
   import { app } from "../lib/state.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
+  import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import KeyHints from "../components/KeyHints.svelte";
   import { commands, events } from "../lib/bindings";
   import { dayName, fmtN, kbd, plural } from "../lib/format";
@@ -136,6 +137,7 @@
     return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
   });
   const ordered = $derived(sections.flatMap((x) => x.shots));
+  const sel = useSelection(() => ordered);
   async function renameSegment(seg: Segment, name: string | null, place: string | null) {
     try {
       await commands.segmentRename(path, seg.number, name, place);
@@ -163,14 +165,15 @@
   // ---- your flags, stars and colour labels: lib/marks.svelte.ts (they need no analysis, R9) ----
   const inGrid = targetIn(() => ordered);
   /** A folder outside the library has nowhere to keep marks. */
-  const target = () => day.outside ? null : inGrid();
+  const target = () => day.outside ? [] : inGrid();
   onMount(() => bind({
     ...markKeys(target),
     bursts: () => { allOpen = !allOpen; expanded = new Set(); },
     export: () => {
       if (app.viewer) return false;
-      const s = target();
-      if (!s || s.kind === "video") return false;
+      const s = target()[0];
+      if (!s) return false;
+      if (s.kind === "video") { app.showToast("Clips can't be exported here: only photos."); return; }
       commands.exportPhotos([s.view], 92)
         .then(([out]) => app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => commands.reveal(out)]))
         .catch((err) => app.showToast(String(err), true));
@@ -217,15 +220,15 @@
       {:else if sections.length > 1}
         <div class="segment-head"><span class="meta">In the day folder</span></div>
       {/if}
-      <Grid>
+      <Grid select label={sec.seg ? `Segment ${sec.seg.number}` : dn.event || dn.date}>
         {#each sec.shots as s (s.id)}
           {@const c = cull[s.id]}
-          <Tile shot={s} onopen={() => (app.viewer = { list: ordered, index: ordered.indexOf(s) })} marks={day.outside ? null : marks.of(s)}
+          <Tile shot={s} {sel} marks={day.outside ? null : marks.of(s)}
             verdict={c ?? null} collapsed={!allOpen && !expanded.has(c?.stack ?? -1)} onexpand={() => toggleStack(c?.stack ?? null)} />
         {/each}
       </Grid>
     {/each}
-    <KeyHints class="day-keys" items={["move", ...(app.tether?.running ? ["new-segment", ["loupe", 1]] : [["loupe", 0]]) as (string | [string, number])[], "pick", "reject", "unflag", "rate", "label", "bursts", "undo", "help"]} />
+    <KeyHints class="day-keys" items={["move", ...(app.tether?.running ? ["new-segment", ["open", 1]] : [["open", 0]]) as (string | [string, number])[], "pick", "reject", "unflag", "rate", "label", "bursts", "undo", "help"]} />
   </div>
 {/if}
 

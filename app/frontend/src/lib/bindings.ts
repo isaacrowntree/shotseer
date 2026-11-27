@@ -1465,6 +1465,11 @@ export type Settings_Deserialize = {
 	xmp?: XmpSettings_Deserialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether?: TetherSettings_Deserialize,
+	/**
+	 *  Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
+	 *  input and stray key presses can't flag or rate by accident).
+	 */
+	single_key_shortcuts?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -1491,6 +1496,11 @@ export type Settings_Serialize = {
 	xmp: XmpSettings_Serialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether: TetherSettings_Serialize,
+	/**
+	 *  Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
+	 *  input and stray key presses can't flag or rate by accident).
+	 */
+	single_key_shortcuts: boolean,
 };
 
 export type Shot = Shot_Serialize | Shot_Deserialize;

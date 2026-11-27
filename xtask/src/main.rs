@@ -301,7 +301,12 @@ fn shortcuts(check: bool) -> Result<()> {
     if check {
         c.arg("--check");
     }
-    run(&mut c)
+    run(&mut c)?;
+    // Stream A2 (named hunk): the key table's matching (layouts, the Mac's ⌘, single-key switch).
+    if check {
+        run(Command::new(which("node").unwrap()).current_dir(&fe).arg("scripts/keys-test.mjs"))?;
+    }
+    Ok(())
 }
 
 /// Regenerate everything in [`GENERATED`].

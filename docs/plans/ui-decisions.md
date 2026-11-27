@@ -3,8 +3,10 @@
 Settled before any stream starts; every stream follows these. Changing one means updating this file (and the ADR it
 points to) first.
 
-**D1. Selection** (ADR 0010). `lib/selection.svelte.ts`: `{ ids: Set<ShotId>, anchor, focus }` per grid view.
-Click selects, Ctrl/⌘-click toggles, Shift-click and Shift+arrows extend, Ctrl/⌘+A selects all visible;
+**D1. Selection** (ADR 0010). `lib/selection.svelte.ts`: `{ ids, anchor, focus }` per grid view, keyed by the
+shot's file (`Shot.thumb`: `Shot.id` repeats across a month's days). Click selects, Ctrl-click (⌘-click on the Mac,
+where Control-click is the context menu) toggles, Shift-click and Shift+arrows extend, Ctrl/⌘+A selects all
+visible, Ctrl/⌘+D none; a mark on N photos is one undo step ("Rejected 140 photos" · Undo);
 double-click or Enter opens the loupe. The grid is one tab stop (roving tabindex). The loupe's current photo is the
 selection's `focus` (one source of truth). Marks (P/X/U, stars, labels) apply to the whole selection. Selection
 ring ≠ pick ring ≠ focus ring.
@@ -25,11 +27,16 @@ of its burst") show as a hollow dot labelled Suggested, never ★, never counted
 - Backspace/Delete do nothing (Lightroom deletes; siftshot never deletes from a shortcut). Back = Alt+← (Windows),
   ⌘[ (Mac); Forward = Alt+→ / ⌘].
 - G grid, E loupe, D develop (no toggling), R crop, Z zoom, F full screen, `\` before.
-- Space: zoom in the loupe (Lightroom). While tethering is on: Space = new segment in the grid **and** the loupe
-  (Z still zooms), Ctrl/⌘+Shift+T anywhere.
+- Space: zoom in the loupe (Lightroom), open from the grid. While tethering is on: Space = new segment in the grid
+  **and** the loupe (Z still zooms), Ctrl/⌘+Shift+T anywhere.
+- P and X set the flag (again: unchanged), U clears; key repeat never marks twice (Lightroom).
 - Esc priority: open dialog → zoom → crop/tools → loupe → full screen.
 - A focused slider keeps ←/→/↑/↓/Home/End/PageUp/PageDown; every other key dispatches; sliders blur on pointerup.
-- Video player: Shift+digits to seek, so 0–5 rate clips; F is full screen app-wide.
+- Video player (keys in the table, scope "video", while it has focus): Space/K, J/L ±5 s, Shift+←/→ ±10 s, `,` `.`,
+  Shift+`,`/`.` speed, Home/End, M, ↑/↓. No digit seeking: 0–5 rate and Shift+0–5 rate-and-advance clips exactly as
+  photos (the first draft's "Shift+digits seek" collided with rate-and-advance). F is full screen app-wide. Edit,
+  crop and export keys on a clip say "Clips can't be edited here".
+- "mod" is ⌘ on the Mac and Ctrl elsewhere, never both (Control is not ⌘ on the Mac).
 - Redo: Ctrl+Y (Windows), ⇧⌘Z (Mac). Home/End: first/last tile.
 - WCAG 2.1.4: Settings → "Single-key shortcuts" (on by default); off = they need Alt/⌥.
 

@@ -10,7 +10,7 @@
 //! A step that reproduces an open bug runs under `xfail!(c, "R13", step, recover)`.
 
 use serde_json::{Value, json};
-use siftshot_e2e::{Session, step, xfail};
+use siftshot_e2e::{Session, step};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -54,14 +54,14 @@ async fn ui() {
     step!(c, grid_arrow_keys);
     step!(c, loupe);
     step!(c, develop_open);
-    xfail!(c, "R11", slider_focus_keeps_shortcuts, recover_r11);
+    step!(c, slider_focus_keeps_shortcuts);
     step!(c, develop_export);
     step!(c, crop_and_straighten);
     step!(c, gpu_matches_export);
     step!(c, zoom_and_back);
     step!(c, deep_link);
     step!(c, video);
-    xfail!(c, "R19", video_digits_rate_the_clip, recover_loupe);
+    step!(c, video_digits_rate_the_clip);
     step!(c, rate_a_clip);
     step!(c, mark_during_slow_analysis);
     step!(c, picks_filter_counts_flags_only);
@@ -72,14 +72,15 @@ async fn ui() {
     step!(c, mark_from_month_view);
     step!(c, export_right_after_a_drag);
     step!(c, ai_search);
-    xfail!(c, "R13", click_selects_then_p, recover_r13);
-    xfail!(c, "D1", shift_click_range_then_p, recover_loupe);
-    xfail!(c, "D1", select_all_and_none, recover_loupe);
-    xfail!(c, "R14", filtered_flagging_keeps_selection, recover_r14);
-    xfail!(c, "R12", tab_leaves_the_grid, recover_r12);
-    xfail!(c, "R10", loupe_space_and_enter, recover_loupe);
-    xfail!(c, "D4", lightroom_view_keys, recover_d4);
-    xfail!(c, "D4", esc_order_and_single_key_switch, recover_single_keys);
+    step!(c, click_selects_then_p);
+    step!(c, shift_click_range_then_p);
+    step!(c, select_all_and_none);
+    step!(c, pick_sets_never_toggles);
+    step!(c, filtered_flagging_keeps_selection);
+    step!(c, tab_leaves_the_grid);
+    step!(c, loupe_space_and_enter);
+    step!(c, lightroom_view_keys);
+    step!(c, esc_order_and_single_key_switch);
     step!(c, light_theme_and_layout);
     step!(c, accessibility_report);
     step!(c, tidy_up);
@@ -405,15 +406,6 @@ async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
 }
 
-async fn recover_r11(c: &mut Ctx) {
-    let s = &c.s;
-    s.js("document.activeElement?.blur?.(); return 1").await;
-    if s.js("return !!document.querySelector('#viewer-before')").await == json!(true) {
-        s.press("\\").await;
-    }
-    s.wait_js("!!document.querySelector('.develop') && !document.querySelector('#viewer-before')", 5, TRUE).await;
-}
-
 /// Export writes a JPEG with the camera's metadata.
 async fn develop_export(c: &mut Ctx) {
     let s = &c.s;
@@ -454,7 +446,7 @@ async fn crop_and_straighten(c: &mut Ctx) {
     println!("crop square diff: {square}");
 }
 
-/// The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure); D closes develop.
+/// The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure); E closes develop.
 async fn gpu_matches_export(c: &mut Ctx) {
     let s = &c.s;
     // The straightened, square edit is saved (the parity check reads it back).
@@ -478,7 +470,7 @@ async fn gpu_matches_export(c: &mut Ctx) {
             && parity["angle"].as_f64().is_some_and(|a| a < -2.9),
         "GPU preview matches the export renderer: {parity}"
     );
-    s.press("d").await;
+    s.press("e").await; // E: the plain loupe (D never toggles, D4)
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
 }
 
@@ -526,7 +518,7 @@ async fn deep_link(c: &mut Ctx) {
 }
 
 /// An H.264 clip plays natively; Sony-style 10-bit 4:2:2 HEVC through the live preview stream (ffmpeg →
-/// fragmented MP4 → Media Source); "5" jumps to 50%; hovering the timeline shows a thumbnail and the time.
+/// fragmented MP4 → Media Source); L skips 5 s on; hovering the timeline shows a thumbnail and the time.
 async fn video(c: &mut Ctx) {
     let s = &c.s;
     let videos: Vec<PathBuf> =
@@ -553,8 +545,8 @@ async fn video(c: &mut Ctx) {
             assert_eq!(badge, json!(p), "{clip}: native playback vs preview stream");
         }
         let preview = badge == json!(true);
-        // Jump to 50% with the "5" key, as on YouTube: playback continues from there.
-        s.press_on(".player", "5").await;
+        // L: 5 s on, as on YouTube; playback continues from there.
+        s.press_on(".player", "l").await;
         s.wait_js("document.querySelector('.player video').currentTime", 30, |v| v.as_f64().unwrap_or(0.0) > 3.3).await;
         s.hover(".player .bar", (0.5, 0.5)).await;
         s.wait_js("document.querySelector('.player .peek .when')?.textContent", 10, |v| v.as_str().is_some_and(|s| s.contains(':'))).await;
@@ -777,7 +769,8 @@ async fn mark_from_month_view(c: &mut Ctx) {
     s.press("p").await;
     s.wait_js("!!document.querySelector('#viewer-marks .flag.pick')", 5, TRUE).await;
     wait_for(5, || picks() == had + 1).await;
-    s.press("p").await; // again: cleared
+    s.press("p").await; // again: still a pick (Lightroom: P sets, U clears)
+    s.press("u").await;
     s.wait_js("!document.querySelector('#viewer-marks .flag')", 5, TRUE).await;
 }
 
@@ -822,7 +815,7 @@ async fn export_right_after_a_drag(c: &mut Ctx) {
     let (ex, now, old) = (r["ex"].as_f64().unwrap(), r["now"].as_f64().unwrap(), r["old"].as_f64().unwrap());
     assert!((now - old).abs() > 6.0, "the drag changed the photo: {r}");
     assert!((ex - now).abs() < (ex - old).abs(), "the export has the dragged exposure, not the one before: {r}");
-    s.press("d").await;
+    s.press("e").await;
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
     s.press("Escape").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
@@ -877,17 +870,6 @@ async fn click_selects_then_p(c: &mut Ctx) {
     s.press("u").await;
 }
 
-async fn recover_r13(c: &mut Ctx) {
-    let s = &c.s;
-    for _ in 0..3 {
-        if s.js("return !!document.querySelector('#viewer')").await != json!(true) {
-            break;
-        }
-        s.press("Escape").await;
-    }
-    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
-}
-
 // ---------- selection, focus and keys (stream A2: D1, D4, R10–R14, M8, M23, M24) ----------
 
 /// The indices of the day's tiles for which `test` (a JS function of a tile) holds.
@@ -897,19 +879,8 @@ fn tiles_where(test: &str) -> String {
 const SELECTED: &str = "t => t.getAttribute('aria-selected') === 'true'";
 const PICKED: &str = "t => t.classList.contains('flag-pick')";
 
-/// The loupe (and anything open over it) closed again, back in the grid.
-async fn recover_loupe(c: &mut Ctx) {
-    let s = &c.s;
-    for _ in 0..4 {
-        if s.js("return !!document.querySelector('#viewer') || !!document.querySelector('dialog[open]')").await != json!(true) {
-            break;
-        }
-        s.press("Escape").await;
-    }
-    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
-}
-
-/// R19 in the player (D4): 0–5 rate a clip even while the player has focus; Shift+digits seek.
+/// R19 in the player (D4): 0–5 rate a clip even while the player has focus (seeking is J/L, Shift+←/→,
+/// Home/End: no digits, so Shift+0–5 stay "rate and go on").
 async fn video_digits_rate_the_clip(c: &mut Ctx) {
     let s = &c.s;
     let clip = walk_files(&s.run().join("Videos"))
@@ -924,7 +895,7 @@ async fn video_digits_rate_the_clip(c: &mut Ctx) {
     s.press_on(".player", "3").await;
     s.wait_js("document.querySelector('#viewer-marks .stars')?.textContent", 5, |v| v == &json!("★★★")).await;
     wait_for(5, || std::fs::read_to_string(state.join("ratings.json")).unwrap_or_default().contains(": 3")).await;
-    s.press("Shift+5").await;
+    s.press("Shift+ArrowRight").await;
     s.wait_js("(() => { const v = document.querySelector('.player video'); return v.currentTime / v.duration; })()", 10, |v| {
         v.as_f64().is_some_and(|f| f > 0.4)
     })
@@ -971,14 +942,43 @@ async fn select_all_and_none(c: &mut Ctx) {
     s.wait_js(&format!("{sel}.length"), 3, |v| v.as_u64() == Some(0)).await;
 }
 
+/// J3-05 / J3-08 (Lightroom): P sets the flag, pressing it again keeps it (U clears); X on several photos
+/// rejects them all and one Mod+Z restores every one; the toast says what happened and offers Undo.
+async fn pick_sets_never_toggles(c: &mut Ctx) {
+    let s = &c.s;
+    let rejected = tiles_where("t => t.classList.contains('rejected')");
+    s.click("#main .tile").await; // (after Select None, a click selects again)
+    s.press("p").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, TRUE).await;
+    s.press("p").await;
+    s.press("x").await; // a later key shows that the second P was handled
+    s.wait_js(&rejected, 5, |v| v == &json!([0])).await;
+    s.press("x").await;
+    assert_eq!(s.js(&format!("return {rejected}")).await, json!([0]), "X again keeps the reject");
+    s.press("u").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([])).await;
+    // Several at once: one step to undo.
+    s.click_with("Shift", "#main .tile:nth-child(4)").await;
+    s.press("x").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([0, 1, 2, 3])).await;
+    let toast = s
+        .wait_js("document.querySelector('#toast')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("Rejected 4 photos")))
+        .await;
+    assert!(toast.as_str().unwrap().contains("Undo"), "the toast offers Undo: {toast}");
+    s.press("Mod+z").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([])).await;
+}
+
 /// R14: with a filter on, flagging a shot hides it and the selection moves on to the next one, so the
 /// next key acts there.
 async fn filtered_flagging_keeps_selection(c: &mut Ctx) {
     let s = &c.s;
     let count = "document.querySelectorAll('#main .tile').length";
+    let all = s.js(&format!("return {count}")).await; // (All collapses bursts; the other filters don't)
     s.click("#main [data-filter=unflagged]").await;
     let n = s.wait_js(count, 5, |v| v.as_u64().unwrap_or(0) > 3).await.as_u64().unwrap();
-    s.press_on("#main .tile", "p").await;
+    s.click("#main .tile").await;
+    s.press("p").await;
     s.wait_js(count, 5, |v| v.as_u64() == Some(n - 1)).await;
     s.press("p").await;
     s.wait_js(count, 3, |v| v.as_u64() == Some(n - 2)).await;
@@ -991,11 +991,7 @@ async fn filtered_flagging_keeps_selection(c: &mut Ctx) {
     s.press("u").await;
     s.wait_js(count, 5, |v| v.as_u64() == Some(0)).await;
     s.click("#main [data-filter=all]").await;
-    s.wait_js(count, 5, |v| v.as_u64() == Some(n)).await;
-}
-
-async fn recover_r14(c: &mut Ctx) {
-    c.s.click("#main [data-filter=all]").await;
+    s.wait_js(count, 5, |v| v == &all).await;
 }
 
 /// R12: Tab moves focus on out of the grid (one tab stop: roving tabindex); it never hides the panels.
@@ -1004,14 +1000,6 @@ async fn tab_leaves_the_grid(c: &mut Ctx) {
     s.press_on("#main .tile", "Tab").await;
     let r = s.js("const a = document.activeElement; return [!!a?.closest?.('.tile'), document.querySelector('.sidebar').getBoundingClientRect().width > 100]").await;
     assert_eq!(r, json!([false, true]), "[focus still on a tile, sidebar shown]");
-}
-
-async fn recover_r12(c: &mut Ctx) {
-    let s = &c.s;
-    if s.js("return document.querySelector('.sidebar').getBoundingClientRect().width > 100").await != json!(true) {
-        s.press_on("#main .tile", "Tab").await;
-    }
-    s.wait_js("document.querySelector('.sidebar').getBoundingClientRect().width > 100", 5, TRUE).await;
 }
 
 /// R10: in the loupe, focus is inside the viewer and the grid behind it is inert: Enter doesn't reopen
@@ -1068,22 +1056,6 @@ async fn lightroom_view_keys(c: &mut Ctx) {
     s.wait_js(sidebar, 3, TRUE).await;
 }
 
-async fn recover_d4(c: &mut Ctx) {
-    recover_loupe(c).await;
-    let s = &c.s;
-    // Backspace went Back before the fix: return to the day.
-    if s.js("return document.querySelectorAll('#main .tile').length").await == json!(0) {
-        let fiesta = tag(
-            s,
-            "[...document.querySelectorAll('.tree button.day')].find(b => b.dataset.day.endsWith('Fiesta del Sol'))",
-            "tree-fiesta-d4",
-        )
-        .await;
-        s.click(&fiesta).await;
-        s.wait_js("document.querySelectorAll('#main .tile').length", 10, |v| v.as_u64().unwrap_or(0) > 0).await;
-    }
-}
-
 /// D4: Esc closes an open dialog before the shortcuts overlay. WCAG 2.1.4: with Settings → "Single-key
 /// shortcuts" off, P does nothing and Alt+P (⌥P) flags; switched on again afterwards.
 async fn esc_order_and_single_key_switch(c: &mut Ctx) {
@@ -1124,14 +1096,6 @@ async fn set_single_keys(c: &mut Ctx, on: bool) {
     let file = s.run().join("settings.json");
     let want = format!("\"single_key_shortcuts\": {on}");
     wait_for(5, || std::fs::read_to_string(&file).unwrap_or_default().contains(&want)).await;
-}
-
-async fn recover_single_keys(c: &mut Ctx) {
-    recover_loupe(c).await;
-    let s = &c.s;
-    if s.js("return !!document.querySelector('#shortcuts')").await == json!(true) {
-        s.press("Escape").await;
-    }
 }
 
 /// The light theme renders; no sideways scrolling in the panes; no "null" toast.

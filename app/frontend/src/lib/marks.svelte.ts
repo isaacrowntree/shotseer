@@ -6,6 +6,7 @@
 import { SvelteMap } from "svelte/reactivity";
 import { commands } from "./bindings";
 import { run, type Handler } from "./keys";
+import { grid } from "./selection.svelte";
 import { undo } from "./undo";
 import { app } from "./state.svelte";
 import type { Shot } from "./types";
@@ -60,7 +61,7 @@ class MarksStore {
     if (keys.every((x) => cur[x] === m[x])) return;
     const before = Object.fromEntries(keys.map((x) => [x, cur[x]])) as Partial<Marks>;
     this.now.set(k, { ...cur, ...m });
-    if (undoable) undo.push(`${describe(m)} (${fileName(k)})`, () => this.set(s, before, false));
+    if (undoable) undo.push(`${describe(m)} (${fileName(k)})`, () => this.set(s, before, false), () => this.set(s, m, false));
     this.pending.set(k, (this.pending.get(k) ?? 0) + 1);
     const write = (this.chain.get(k) ?? Promise.resolve()).then(async () => {
       if (m.flag !== undefined) await commands.setFlag(k, m.flag);
@@ -88,57 +89,77 @@ export const marks = new MarksStore();
 function advance(e: KeyboardEvent, always = false) {
   if (!always && !e.getModifierState?.("CapsLock")) return;
   if (app.viewer) { run("next", e); return; }
-  const tiles = [...document.querySelectorAll("#main .tile")] as HTMLElement[];
-  const i = tiles.indexOf((document.activeElement as HTMLElement | null)?.closest?.(".tile") as HTMLElement);
-  tiles[i + 1]?.focus();
-  tiles[i + 1]?.scrollIntoView({ block: "nearest" });
+  grid.sel?.move("arrowright", false);
 }
 
-/** The shot the keys act on: the loupe's, or the focused tile's in `list` (the grid's shots, in order). */
-export function targetIn(list: () => Shot[]): () => Shot | null {
+/** The shots the keys act on: the loupe's photo, or the grid's selection (D1; shown in `list`, in order). */
+export function targetIn(list: () => Shot[]): () => Shot[] {
   return () => {
-    if (app.viewer) return app.viewer.list[app.viewer.index] ?? null;
-    const tile = (document.activeElement as HTMLElement | null)?.closest?.("#main .tile") as HTMLElement | null;
-    if (!tile) return null;
+    if (app.viewer) { const s = app.viewer.list[app.viewer.index]; return s ? [s] : []; }
+    const sel = grid.sel;
+    if (!sel) return [];
     const shots = list();
-    const i = [...document.querySelectorAll("#main .tile")].indexOf(tile);
-    const id = tile.dataset.id;
-    return shots[i]?.id === id ? shots[i] : shots.find((s) => s.id === id) ?? null;
+    return sel.list() === shots ? sel.targets() : shots.filter((s) => sel.has(s));
   };
 }
 
-/** The flag, star and label keys (lib/keys.ts) acting on `target`; a view binds them (`bind(markKeys(…))`). */
-export function markKeys(target: () => Shot | null): Record<string, Handler> {
-  const on = (fn: (s: Shot, e: KeyboardEvent) => void, next = false): Handler => (e) => {
-    const s = target();
-    if (!s) return false;
-    fn(s, e);
+const VERBS: Record<string, string> = { pick: "Picked", reject: "Rejected" };
+/** "Rejected 140 photos", "3 stars on 12 photos": what one key did to a selection. */
+function summary(m: Partial<Marks>, n: number) {
+  const what = `${n} ${n === 1 ? "photo" : "photos"}`;
+  if (m.flag !== undefined) return m.flag ? `${VERBS[m.flag]} ${what}` : `Flag removed from ${what}`;
+  if (m.rating !== undefined) return m.rating ? `${m.rating} ★ on ${what}` : `Stars removed from ${what}`;
+  return m.label ? `${m.label} label on ${what}` : `Label removed from ${what}`;
+}
+
+/**
+ * The flag, star and label keys (lib/keys.ts) acting on `target` (the selection: every shot in it, one
+ * undo step); a view binds them (`bind(markKeys(…))`). As in Lightroom, P and X set the flag (U clears
+ * it) and a held key changes nothing more than one press (key repeat is ignored).
+ */
+export function markKeys(target: () => Shot[] | Shot | null): Record<string, Handler> {
+  const shots = () => { const t = target(); return !t ? [] : Array.isArray(t) ? t : [t]; };
+  const on = (fn: (s: Shot, e: KeyboardEvent) => Partial<Marks> | null, next = false): Handler => (e) => {
+    const list = shots();
+    if (!list.length) return false;
+    if (!e.repeat) {
+      let shown: Partial<Marks> | null = null;
+      undo.group((n) => summary(shown ?? {}, n), () => {
+        for (const s of list) {
+          const m = fn(s, e);
+          if (!m) continue;
+          shown = m;
+          marks.set(s, m).catch((err) => app.showToast(String(err), true));
+        }
+      });
+      if (list.length > 1 && shown) {
+        app.showToast(summary(shown, list.length), false, ["Undo", () => { run("undo", e); }]);
+      }
+    }
     advance(e, next);
   };
-  const set = (s: Shot, m: Partial<Marks>) => { marks.set(s, m).catch((err) => app.showToast(String(err), true)); };
   const digit = (e: KeyboardEvent) => +e.code.slice(-1);
   const FLAGS = ["reject", null, "pick"] as const;
-  /** P / X: pressing the same key again clears the flag. */
-  const flag = (s: Shot, f: Flag) => set(s, { flag: marks.of(s).flag === f ? null : f });
   const stepFlag = (s: Shot, d: number) => {
     const i = FLAGS.indexOf(marks.of(s).flag);
-    set(s, { flag: FLAGS[Math.max(0, Math.min(2, (i < 0 ? 1 : i) + d))] });
+    return { flag: FLAGS[Math.max(0, Math.min(2, (i < 0 ? 1 : i) + d))] };
   };
-  const label = (s: Shot, e: KeyboardEvent) => { const l = LABELS[digit(e) - 6]; set(s, { label: marks.of(s).label === l ? null : l }); };
+  /** 6–9 on a photo with that label already: remove it (Lightroom). */
+  const label = (s: Shot, e: KeyboardEvent) => { const l = LABELS[digit(e) - 6]; return { label: marks.of(s).label === l ? null : l }; };
   return {
-    pick: on((s) => flag(s, "pick")),
-    reject: on((s) => flag(s, "reject")),
-    unflag: on((s) => set(s, { flag: null })),
-    "pick-next": on((s) => set(s, { flag: "pick" }), true),
-    "reject-next": on((s) => set(s, { flag: "reject" }), true),
-    "unflag-next": on((s) => set(s, { flag: null }), true),
-    "flag-toggle": on((s) => set(s, { flag: marks.of(s).flag ? null : "pick" })),
+    pick: on(() => ({ flag: "pick" })),
+    reject: on(() => ({ flag: "reject" })),
+    unflag: on(() => ({ flag: null })),
+    "pick-next": on(() => ({ flag: "pick" }), true),
+    "reject-next": on(() => ({ flag: "reject" }), true),
+    "unflag-next": on(() => ({ flag: null }), true),
+    "flag-toggle": on((s) => ({ flag: marks.of(s).flag ? null : "pick" })),
     "flag-up": on((s) => stepFlag(s, 1)),
     "flag-down": on((s) => stepFlag(s, -1)),
-    rate: on((s, e) => set(s, { rating: digit(e) })),
-    "rate-next": on((s, e) => set(s, { rating: digit(e) }), true),
-    "rate-up": on((s) => set(s, { rating: Math.min(5, marks.of(s).rating + 1) })),
-    "rate-down": on((s) => set(s, { rating: Math.max(0, marks.of(s).rating - 1) })),
+    rate: on((_, e) => ({ rating: digit(e) })),
+    "rate-next": on((_, e) => ({ rating: digit(e) }), true),
+    "rate-up": on((s) => ({ rating: Math.min(5, marks.of(s).rating + 1) })),
+    "rate-down": on((s) => ({ rating: Math.max(0, marks.of(s).rating - 1) })),
     label: on(label),
     "label-next": on(label, true),
   };

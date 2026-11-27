@@ -27,7 +27,7 @@
     ],
     Help: () => [
       { label: "Keyboard shortcuts", keys: kbd("help"), run: () => (app.helpOpen = true) },
-      { label: "Hide side panels", keys: kbd("panels"), run: () => (app.panels = !app.panels) },
+      { label: "Hide or show the right panel", keys: kbd("panels"), run: () => (app.panels = !app.panels) },
       { label: `Siftshot ${app.info?.version ?? ""}`, run: () => {}, disabled: true },
     ],
   };

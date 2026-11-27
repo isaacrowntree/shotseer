@@ -5,6 +5,7 @@
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
+  import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import type { Shot } from "../lib/types";
 
   const imp = $derived(app.imp!);
@@ -22,6 +23,7 @@
     return out;
   });
   const flat = $derived(sections.flatMap((s) => s.shots));
+  const sel = useSelection(() => flat);
   const flows = $derived((["photos", "videos"] as const).filter((st) => imp.work[st].enabled && imp.work[st].dest));
   const filters = [["all", "All"], ["new", "New"], ["imported", "Already in library"]] as const;
   $effect(() => { if (p) perfMark("view:import", { shots: p.total_shots }); }); // perf trace (lib/perf.ts)
@@ -98,9 +100,9 @@
             </div>
           {/if}
         </header>
-        <Grid>
+        <Grid select label={`Shots on ${sec.day}`}>
           {#each sec.shots as s (s.id)}
-            <Tile shot={s} dim={s.status !== "new"} onopen={() => (app.viewer = { list: flat, index: flat.indexOf(s) })}
+            <Tile shot={s} {sel} dim={s.status !== "new"}
               pick={s.status === "new" ? { on: imp.sel?.has(s.id) ?? false, toggle: () => app.toggleShot(s.id) } : null} />
           {/each}
         </Grid>

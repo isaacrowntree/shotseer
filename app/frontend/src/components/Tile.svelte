@@ -2,12 +2,18 @@
   import { thumbUrl } from "../lib/api";
   import { LABEL_COLORS, stars } from "../lib/format";
   import type { Marks } from "../lib/marks.svelte";
+  import type { Selection } from "../lib/selection.svelte";
   import type { Cull, Shot } from "../lib/types";
 
-  let { shot, onopen, dim = false, pick = null, marks = null, verdict = null, collapsed = true, onexpand = null }: {
+  let { shot, onopen = null, sel = null, dim = false, reason = null, pick = null, marks = null, verdict = null, collapsed = true, onexpand = null, oncontextmenu = null }: {
     shot: Shot;
-    onopen: () => void;
+    /** Double-click or Enter (without a selection: a click too). */
+    onopen?: (() => void) | null;
+    /** The grid's selection (D1): a click selects, Ctrl/⌘-click adds, Shift-click a range, double-click opens. */
+    sel?: Selection | null;
     dim?: boolean;
+    /** Why a dimmed tile is dimmed ("Already in your library"), shown on it (Stream B2). */
+    reason?: string | null;
     pick?: { on: boolean; toggle: () => void } | null;
     /** Your flag, stars and label (library shots; lib/marks.svelte.ts). */
     marks?: Marks | null;
@@ -16,7 +22,24 @@
     /** A burst's best frame stands for the collapsed burst. */
     collapsed?: boolean;
     onexpand?: (() => void) | null;
+    /** Right-click (Control-click on the Mac): the tile joins the selection first (Stream G's menu). */
+    oncontextmenu?: ((e: MouseEvent) => void) | null;
   } = $props();
+  const selected = $derived(!!sel?.has(shot));
+  const focus = $derived(!!sel?.isFocus(shot));
+  const tabindex = $derived(sel ? (sel.tabStop(shot) ? 0 : -1) : 0);
+  // A click's mousedown focuses the tile (Windows, Linux): the click decides, not the focus.
+  let pressing = false;
+  function click(e: MouseEvent) {
+    pressing = false;
+    if (!sel) { onopen?.(); return; }
+    if (e.detail > 1) return; // the second click of a double-click: `dblclick` opens
+    sel.click(shot, e);
+  }
+  function dblclick(e: MouseEvent) {
+    if (!sel || e.shiftKey || e.ctrlKey || e.metaKey) return;
+    if (onopen) onopen(); else sel.open(shot);
+  }
   const rejected = $derived(marks?.flag === "reject");
 
   let loaded = $state(false);
@@ -31,8 +54,13 @@
   }
 </script>
 
-<button class="tile" class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} type="button" data-id={shot.id}
-  title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)} onclick={onopen}>
+<button class="tile" class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} class:selected class:focus type="button"
+  data-id={shot.id} data-key={shot.thumb} role={sel ? "option" : undefined} aria-selected={sel ? selected : undefined}
+  aria-checked={pick ? pick.on : undefined} {tabindex}
+  title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)}
+  onpointerdown={() => (pressing = true)} onclick={click} ondblclick={dblclick}
+  onfocus={() => { if (!pressing) sel?.focused(shot); }}
+  oncontextmenu={(e) => { pressing = false; sel?.context(shot); oncontextmenu?.(e); }}>
   <img src={thumbUrl(shot.thumb, 400)} alt="" loading="lazy" decoding="async" draggable="false"
     class:loaded onload={onload} onerror={() => (loaded = true)} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
@@ -40,6 +68,7 @@
     {#if marks?.label}<span class="badge label" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
     {#if marks?.rating}<span class="badge stars" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}</span>
   <span class="name">{shot.name}</span>
+  {#if dim && reason}<span class="reason">{reason}</span>{/if}
   {#if marks || verdict}
     <span class="cull">
       {#if marks?.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>
@@ -54,13 +83,13 @@
       {#if marks && shot.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
     </span>
     {#if verdict && verdict.stack_size > 1 && verdict.best}
-      <span class="stack" role="button" tabindex="-1" title={collapsed ? `Show all ${verdict.stack_size} frames of this burst (S)` : "Collapse this burst (S)"}
-        onclick={(e) => { e.stopPropagation(); onexpand?.(); }} onkeydown={() => {}}>{collapsed ? `×${verdict.stack_size}` : "−"}</span>
+      <span class="stack" aria-hidden="true" title={collapsed ? `Show all ${verdict.stack_size} frames of this burst (S)` : "Collapse this burst (S)"}
+        onclick={(e) => { e.stopPropagation(); onexpand?.(); }}>{collapsed ? `×${verdict.stack_size}` : "−"}</span>
     {/if}
   {/if}
   {#if pick}
-    <span class="pick" role="checkbox" aria-checked={pick.on} aria-label={`Import ${shot.name}`} title="Include in import (X)" tabindex="-1"
-      onclick={(e) => { e.stopPropagation(); pick.toggle(); }} onkeydown={() => {}}></span>
+    <span class="pick" aria-hidden="true" data-on={pick.on} title="Include in import (X)"
+      onclick={(e) => { e.stopPropagation(); pick.toggle(); }}></span>
   {/if}
 </button>
 
@@ -74,8 +103,13 @@
   }
   img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.25s; }
   img.loaded { opacity: 1; }
-  .tile:hover { box-shadow: 0 0 0 1px var(--line); }
-  .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Three rings, never confused (D1): your pick (amber, tight), the selection (a light frame around the
+     tile, brighter on the focus shot) and keyboard focus (the outline, outside both). */
+  .tile { box-shadow: var(--pick-ring, 0 0 0 0 transparent), var(--sel-ring, 0 0 0 0 transparent); }
+  .tile:hover { --sel-ring: 0 0 0 1px var(--line); }
+  .tile.selected { --sel-ring: 0 0 0 4px var(--bg), 0 0 0 6px color-mix(in oklch, var(--fg) 55%, transparent); }
+  .tile.selected.focus { --sel-ring: 0 0 0 4px var(--bg), 0 0 0 6px var(--fg); }
+  .tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 8px; }
   .badges { position: absolute; left: 5px; bottom: 5px; display: flex; gap: 3px; }
   .badge {
     font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.04em; padding: 3px 5px; border-radius: 3px;
@@ -93,7 +127,7 @@
   .video-mark { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%; background: oklch(0.15 0 0 / 0.55); display: grid; place-items: center; }
   .video-mark::after { content: ""; border-left: 11px solid oklch(0.97 0 0); border-block: 7px solid transparent; margin-left: 3px; }
   .tile.rejected img { opacity: 0.35; filter: grayscale(0.7); }
-  .tile.flag-pick { box-shadow: 0 0 0 2px var(--accent); }
+  .tile.flag-pick { --pick-ring: inset 0 0 0 2px var(--accent); }
   .cull { position: absolute; right: 5px; top: 5px; display: flex; gap: 4px; }
   .chip { font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); backdrop-filter: blur(6px); }
   .chip.pick-flag, .chip.sug { background: var(--accent); color: var(--accent-ink); }
@@ -106,6 +140,7 @@
     position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: 5px;
     background: oklch(0.15 0 0 / 0.55); border: 1.5px solid oklch(1 0 0 / 0.85); display: grid; place-items: center; cursor: default;
   }
-  .pick[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
-  .pick[aria-checked="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--accent-ink); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+  .reason { position: absolute; left: 5px; top: 5px; font: 600 0.6875rem/1 var(--font-ui); padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); }
+  .pick[data-on="true"] { background: var(--accent); border-color: var(--accent); }
+  .pick[data-on="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--accent-ink); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
 </style>

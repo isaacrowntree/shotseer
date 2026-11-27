@@ -51,6 +51,9 @@ pub struct Settings {
     pub xmp: XmpSettings,
     /// Shots sent straight from the camera over FTP while shooting (see `tether`).
     pub tether: TetherSettings,
+    /// Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
+    /// input and stray key presses can't flag or rate by accident).
+    pub single_key_shortcuts: bool,
 }
 
 /// Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
@@ -224,6 +227,7 @@ impl Default for Settings {
             sync: SyncSettings::default(),
             xmp: XmpSettings::default(),
             tether: TetherSettings::default(),
+            single_key_shortcuts: true,
         }
     }
 }
@@ -258,5 +262,22 @@ impl Settings {
         std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
         std::fs::rename(&tmp, p)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG 2.1.4: single-key shortcuts are on unless switched off, also for a settings file written
+    /// before the switch existed; switched off, they stay off.
+    #[test]
+    fn single_key_shortcuts_default_on_and_round_trip() {
+        let old: Settings = serde_json::from_str(r#"{"confirm": false}"#).unwrap();
+        assert!(old.single_key_shortcuts);
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        Settings { single_key_shortcuts: false, ..Settings::default() }.save_to(&p).unwrap();
+        assert!(!Settings::load_from(&p).single_key_shortcuts);
     }
 }
