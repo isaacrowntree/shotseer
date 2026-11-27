@@ -146,6 +146,11 @@ impl Store {
         if cfg!(windows) { r.replace('\\', "/") } else { r.into_owned() }
     }
 
+    /// A stored (library-relative, `/`-separated) path as a path on this computer.
+    pub fn abs(&self, rel: &str) -> PathBuf {
+        abs(&self.root, rel)
+    }
+
     /// This photo, as it is now, has been looked at for faces.
     pub fn done(&self, p: &Path) -> bool {
         let (size, mt) = file_stamp(p);
@@ -380,7 +385,7 @@ impl Store {
         };
         let tx = self.conn.unchecked_transaction()?;
         let mut n = 0;
-        for r in rels.iter().filter(|r| !self.root.join(r.as_str()).exists()) {
+        for r in rels.iter().filter(|r| !self.abs(r).exists()) {
             tx.execute("DELETE FROM faces WHERE rel = ?1", [r])?;
             n += tx.execute("DELETE FROM photos WHERE rel = ?1", [r])?;
         }
@@ -412,6 +417,12 @@ impl Store {
         let mut st = self.conn.prepare("SELECT person, count(DISTINCT rel) FROM faces WHERE person IS NOT NULL GROUP BY person")?;
         Ok(st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as usize)))?.collect::<rusqlite::Result<_>>()?)
     }
+}
+
+/// `library` + a stored relative path, with this system's separators (so it equals the paths
+/// the library browser lists: `C:\\Photos\\2026\\…` on Windows).
+pub fn abs(library: &Path, rel: &str) -> PathBuf {
+    rel.split('/').filter(|c| !c.is_empty()).fold(library.to_path_buf(), |p, c| p.join(c))
 }
 
 /// Delete every face, vector, crop, person and name of this library: the whole database file

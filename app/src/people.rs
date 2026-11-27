@@ -133,7 +133,7 @@ pub(crate) async fn person_faces(person: i64) -> Res<Vec<FaceCard>> {
         faces.sort_by(|a, b| b.quality().total_cmp(&a.quality()).then(a.id.cmp(&b.id)));
         Ok(faces
             .into_iter()
-            .filter_map(|f| Some(FaceCard { id: f.id, photo: lib.join(&f.rel).display().to_string(), image: data_url(&st.crop(f.id)?) }))
+            .filter_map(|f| Some(FaceCard { id: f.id, photo: st.abs(&f.rel).display().to_string(), image: data_url(&st.crop(f.id)?) }))
             .collect())
     })
     .await
@@ -182,8 +182,7 @@ fn changed(app: &AppHandle, photos: Vec<String>) {
 }
 
 fn photos_of(st: &Store, persons: &[i64]) -> Vec<String> {
-    let lib = st.root().to_path_buf();
-    persons.iter().flat_map(|&p| st.photos_of(p).unwrap_or_default()).map(|r| lib.join(r).display().to_string()).collect()
+    persons.iter().flat_map(|&p| st.photos_of(p).unwrap_or_default()).map(|r| st.abs(&r).display().to_string()).collect()
 }
 
 #[tauri::command]
@@ -259,9 +258,8 @@ pub(crate) async fn people_split(app: AppHandle, faces: Vec<i64>) -> Res<i64> {
 pub(crate) async fn person_not(app: AppHandle, person: i64, faces: Vec<i64>) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = store()?;
-        let lib = st.root().to_path_buf();
         let photos: Vec<String> =
-            faces.iter().filter_map(|&f| st.face(f).ok().flatten()).map(|f| lib.join(f.rel).display().to_string()).collect();
+            faces.iter().filter_map(|&f| st.face(f).ok().flatten()).map(|f| st.abs(&f.rel).display().to_string()).collect();
         st.not_person(person, &faces).map_err(err)?;
         st.drop_empty().map_err(err)?;
         changed(&app, photos);

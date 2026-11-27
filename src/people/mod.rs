@@ -349,7 +349,7 @@ pub fn photos_with(library: &Path, persons: &[i64]) -> Result<Vec<PathBuf>> {
         let s: std::collections::HashSet<String> = s?.into_iter().collect();
         keep.retain(|r| s.contains(r));
     }
-    Ok(keep.into_iter().map(|r| library.join(r)).collect())
+    Ok(keep.into_iter().map(|r| store::abs(library, &r)).collect())
 }
 
 /// Names of the persons in a photo (for XMP keywords): visible, named persons only.

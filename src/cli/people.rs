@@ -138,7 +138,7 @@ pub fn run(cmd: PeopleCmd) -> Result<()> {
                 let Some(who) = person else { bail!("name a person, or --all") };
                 let (_, st) = open(Some(lib.clone()))?;
                 let id = people::find_person(&st, &who)?;
-                let photos: Vec<PathBuf> = st.photos_of(id)?.into_iter().map(|r| lib.join(r)).collect();
+                let photos: Vec<PathBuf> = st.photos_of(id)?.into_iter().map(|r| st.abs(&r)).collect();
                 let n = st.forget_person(id)?;
                 for p in photos {
                     siftshot::xmp::after_change(&p, siftshot::xmp::Force::default());
@@ -157,7 +157,7 @@ fn names_changed(lib: &Path, st: &Store, persons: &[i64]) {
     }
     for &p in persons {
         for r in st.photos_of(p).unwrap_or_default() {
-            siftshot::xmp::after_change(&lib.join(r), siftshot::xmp::Force::default());
+            siftshot::xmp::after_change(&st.abs(&r), siftshot::xmp::Force::default());
         }
     }
 }
