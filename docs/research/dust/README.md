@@ -15,7 +15,8 @@ linear light with a Gaussian profile:
 | 12, 4 % | ±0.5 px | 13.1 | 3.9 % | 12/12 |
 | 18, 3 % | ±1.5 px | 17.3 | 3.2 % | 9/12 |
 
-Recall 5/5, precision 5/5: the moving person and a 20 %-deep speck sitting in the textured half are not
+(Detector v1's numbers; v3 keeps recall and precision here, `cargo test dust -- --nocapture` prints
+its fits.) Recall 5/5, precision 5/5: the moving person and a 20 %-deep speck sitting in the textured half are not
 reported; a clean sensor reports nothing.
 
 ## Real photos: 2026-11-21 (beach baptism), Sony ILCE-7M5
@@ -80,7 +81,7 @@ a fixture photo, then its existing GPU-vs-export parity comparison with spots in
 the edge), day A (sky, sea, walls, f/1.8–32), day B (people, wide open), and A's dust-free twin.
 Scored by EVAL's `eval.py` (CIELAB ΔE76 inside each shadow, against the clean twin); all
 builds here in this branch's own target dir. `c0` = this branch's first commit (0bc8f11),
-`now` = after the fixes below (218fcb6).
+`now` = after the fixes below (091ab85).
 
 | Day A | main | c0 | now |
 |---|---|---|---|
@@ -89,11 +90,13 @@ builds here in this branch's own target dir. `c0` = this branch's first commit (
 | ΔE p90 | 9.8 | 9.9 | **3.9** |
 | pairs made worse | | 21.7 % | **16.5 %** |
 | opaque specks ΔE (before 12.4) | 12.4 | 12.4 | **2.5** |
-| dust-free twin: worst brightening | | 11 levels (a texture false positive divided out) | **5** |
+| dust-free twin: worst brightening | | 11 levels (a texture false positive divided out) | **4** |
 | f/32 photo: worst pixel | | 21 levels (over-corrected) | 5 (left alone: the map can't speak for f/32) |
-| library `dust --remove` peak memory | | 1.02 GB | **0.85 GB** |
+| library `dust --remove` peak memory (detect + remove, 30 × 10.7 MP) | | 0.97 GB | **0.81 GB** |
 
-Day B (people, f/1.4–4): 4 / 17 found both times; removal median 1.96 → 1.96.
+Day B (people, f/1.4–4): 4 / 17 found both times; removal median 1.96 → 1.96. EVAL's own 1.7 GB
+"remove + render" peak is its driver rendering every photo at full size in parallel; the
+library never renders to remove dust.
 
 What changed, each with a test that failed first: smoothness is judged on a closing of the
 luminance near compact deep holes, so opaque and deep specks no longer mask themselves
@@ -123,11 +126,13 @@ fair comparison; both binaries built from their commits in the same target dir.
 
 | Build | CPU time (user + sys) | Peak memory | Wall (under load) | Found |
 |---|---|---|---|---|
-| main (`f9e63eb`) | 36.3–39.3 s | 2.70–2.84 GB | 19 s | 6/6 |
-| this branch, CPU decode (`SIFTSHOT_CPU_DECODE=1`; Windows' path) | 19.3–20.3 s (−48 %) | 1.03–1.09 GB (−62 %) | 4.5–9.4 s | 6/6 |
-| this branch, ImageIO hardware decode (macOS default) | 14.6–15.4 s (−61 %) | 1.66–1.76 GB (−39 %) | 5.1–16 s | 6/6 |
+| main (`f9e63eb`) | 36.0–38.6 s | 2.51–2.84 GB | 5.7–7.1 s | 6/6 |
+| this branch, CPU decode (`SIFTSHOT_CPU_DECODE=1`; Windows' path) | 31.2–32.5 s (−14 %) | 1.56–1.67 GB (−40 %) | 5.8–9.2 s | 6/6 |
+| this branch, ImageIO hardware decode (macOS default) | 26.9–27.1 s (−27 %) | 1.57–1.66 GB (−40 %) | 5.0–6.5 s | 6/6 |
 
-(Earlier, at lower load: main 5.9 s wall for the same day.)
+Before the real-photo fixes (opaque specks, hairs, the in-photo check) this branch took 15 s
+(ImageIO) / 20 s (CPU) and 1.0–1.7 GB here; the closing that lets deep specks be seen, run where
+a texture-heavy day has dark detail, is most of the difference. (Earlier, at lower load: main 5.9 s wall for the same day.)
 
 What changed: box blurs without transposes (running column sums over row bands); the stack's
 background blur at 1/4 size (it is smooth at σ = 16); pass 1 keeps measurements, not pixels, and

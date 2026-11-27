@@ -23,7 +23,9 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [x] Specks → `crs:RetouchAreas` in the XMP writer.
 - [ ] **Try it on real days** at several apertures: `siftshot dust <day> --sheet <dir>`, then tune ([dust/README.md](docs/research/dust/README.md)).
 - [ ] Windows: WIC scaled JPEG decode for the dust pass (macOS uses ImageIO's hardware decode).
-- [ ] Hairs: a brush-shaped spot.
+- [x] Hairs: found as lines and taken out as chains of dabs (EVAL #17; #16 still missed).
+- [ ] Texture false positives that pass the 3-scene vote (EVAL day A 78.5 %, 89.5 %): removal no longer harms (the in-photo check), detection still reports them.
+- [ ] Days of wide apertures (EVAL day B, 4 / 17): seed from narrow-aperture days of the body.
 - [ ] UI e2e: "Remove dust" on a fixture photo + GPU-vs-export parity with spots (Stream T).
 
 ## Mac parity
