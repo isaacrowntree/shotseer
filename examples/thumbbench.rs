@@ -124,6 +124,8 @@ struct Rig {
     rx: std::sync::mpsc::Receiver<(usize, f64, bool)>,
     t0: Instant,
     thumbs: Option<Arc<Thumbs>>,
+    /// Every answer so far (an id asked again is taken out first).
+    seen: std::cell::RefCell<std::collections::HashMap<usize, (f64, bool)>>,
     _dir: tempfile::TempDir,
 }
 
@@ -141,27 +143,30 @@ fn rig(mode: &str) -> Rig {
         let t = Arc::new(Thumbs::open(dir.path(), siftshot::thumbs::DEFAULT_CAP_MB << 20, siftshot::thumbs::DEFAULT_MEM_MB << 20));
         (Box::new(New::start(t.clone(), workers(), tx, t0)), Some(t))
     };
-    Rig { server, rx, t0, thumbs, _dir: dir }
+    Rig { server, rx, t0, thumbs, seen: Default::default(), _dir: dir }
 }
 
 impl Rig {
     fn now(&self) -> f64 {
         self.t0.elapsed().as_secs_f64() * 1e3
     }
+    fn ask(&self, id: usize, p: PathBuf, w: u32, c: Class) {
+        self.seen.borrow_mut().remove(&id);
+        self.server.ask(id, p, w, c);
+    }
     /// Wait until every id in `ids` is answered; returns id → (ms, served).
     fn wait(&self, ids: &[usize]) -> std::collections::HashMap<usize, (f64, bool)> {
-        let want: std::collections::HashSet<usize> = ids.iter().copied().collect();
-        let mut got = std::collections::HashMap::new();
-        while !want.iter().all(|i| got.contains_key(i)) {
+        while !ids.iter().all(|i| self.seen.borrow().contains_key(i)) {
             let (id, ms, ok) = self.rx.recv().unwrap();
-            got.insert(id, (ms, ok));
+            self.seen.borrow_mut().insert(id, (ms, ok));
         }
-        got
+        let seen = self.seen.borrow();
+        ids.iter().map(|i| (*i, seen[i])).collect()
     }
     /// One request, waited for alone: ms.
     fn one(&self, id: usize, p: &Path, w: u32, c: Class) -> f64 {
         let t = self.now();
-        self.server.ask(id, p.to_path_buf(), w, c);
+        self.ask(id, p.to_path_buf(), w, c);
         self.wait(&[id])[&id].0 - t
     }
 }
@@ -192,7 +197,7 @@ fn main() {
         let r = rig(&mode);
         let t = r.now();
         for (i, p) in shots.iter().enumerate() {
-            r.server.ask(i, p.clone(), 400, Class::Grid);
+            r.ask(i, p.clone(), 400, Class::Grid);
         }
         let ids: Vec<usize> = (0..n).collect();
         // New mode drops what overflows its lane; those come back unserved and are asked again, as the
@@ -205,7 +210,7 @@ fn main() {
             }
             for chunk in again.chunks(300) {
                 for &i in chunk {
-                    r.server.ask(i, shots[i].clone(), 400, Class::Grid);
+                    r.ask(i, shots[i].clone(), 400, Class::Grid);
                 }
                 got.extend(r.wait(chunk));
             }
@@ -221,20 +226,20 @@ fn main() {
         let r = rig(&mode);
         let t = r.now();
         for (i, p) in shots.iter().take(960).enumerate() {
-            r.server.ask(i, p.clone(), 400, Class::Grid);
+            r.ask(i, p.clone(), 400, Class::Grid);
         }
         let vis: Vec<usize> = (900..960).collect();
         let got = r.wait(&vis);
         let seen: Vec<f64> = vis.iter().map(|i| got[i].0 - t).collect();
         put("scroll_visible_ms", seen.iter().copied().fold(0.0, f64::max).into());
         put("scroll_first_visible_ms", seen.iter().copied().fold(f64::MAX, f64::min).into());
-        r.wait(&(0..900).filter(|i| !got.contains_key(i)).collect::<Vec<_>>()); // idle before the next scenario
+        r.wait(&(0..900).collect::<Vec<_>>()); // idle before the next scenario
     }
     // loupe_busy: the loupe opens while 500 tiles are queued
     if on("loupe_busy") {
         let r = rig(&mode);
         for (i, p) in shots.iter().take(500).enumerate() {
-            r.server.ask(i, p.clone(), 400, Class::Grid);
+            r.ask(i, p.clone(), 400, Class::Grid);
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
         let ms = r.one(10_000, &shots[700], 2560, Class::View);
@@ -261,7 +266,7 @@ fn main() {
     if on("rss") {
         let r = rig(&mode);
         for (i, p) in shots.iter().enumerate() {
-            r.server.ask(i, p.clone(), 400, Class::Grid);
+            r.ask(i, p.clone(), 400, Class::Grid);
             if i % 300 == 299 {
                 r.wait(&((i - 299)..=i).collect::<Vec<_>>());
             }

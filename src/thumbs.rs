@@ -602,6 +602,11 @@ pub fn passthrough(path: &Path, rung: Option<u32>) -> Option<Vec<u8>> {
                 return None;
             }
             let o = crate::media::read_meta(path).map_or(1, |m| m.orientation);
+            // The ladder's sizes also feed WebGL (the develop view), which may upload pixels as stored,
+            // ignoring EXIF: a turned picture is rendered upright instead. Only 100% zoom is a plain <img>.
+            if rung.is_some() && o != 1 {
+                return None;
+            }
             with_orientation(&b, o)
         }
         // A JPEG at 100%: the file itself (its own EXIF orientation applies).
@@ -854,14 +859,21 @@ mod tests {
             std::fs::write(&p, b).unwrap();
             crate::media::read_meta(&p).map_or(1, |m| m.orientation)
         };
-        // 2560 and 100%: the 3000 px preview fits both; not decoded, turned by its EXIF tag.
-        for w in [2560, 8192] {
-            let (b, s) = t.get(&r, w).unwrap();
-            assert_eq!(s, Source::Embedded, "{w}");
-            assert_eq!(o(&b), 6);
-            assert_eq!(preview::decode_jpeg(&b, 9000).unwrap().dimensions(), (3000, 2000));
-        }
-        assert_eq!(t.stats.rendered.load(Relaxed), 0);
+        // 100%: the 3000 px preview as it is, turned by its EXIF tag.
+        let (b, s) = t.get(&r, 8192).unwrap();
+        assert_eq!((s, o(&b)), (Source::Embedded, 6));
+        assert_eq!(preview::decode_jpeg(&b, 9000).unwrap().dimensions(), (3000, 2000));
+        // 2560 fits too, but a turned picture there is rendered upright (WebGL may ignore EXIF).
+        let (b, s) = t.get(&r, 2560).unwrap();
+        assert_eq!((s, o(&b)), (Source::Rendered, 1));
+        assert_eq!(preview::decode_jpeg(&b, 9000).unwrap().dimensions(), (1707, 2560), "turned, fitted to the rung");
+        // Upright, the same file goes through as it is at 2560.
+        let up = tmp.path().join("up.ARW");
+        let mut bytes = std::fs::read(&r).unwrap();
+        let at = bytes.windows(12).position(|w| w == [0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0]).unwrap();
+        bytes[at + 8] = 1;
+        std::fs::write(&up, bytes).unwrap();
+        assert_eq!(t.get(&up, 2560).unwrap().1, Source::Embedded);
         // A grid tile is rendered small with its pixels turned (no EXIF for the WebView to act on).
         let (b, s) = t.get(&r, 400).unwrap();
         assert_eq!((s, o(&b)), (Source::Rendered, 1));
