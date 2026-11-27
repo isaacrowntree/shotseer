@@ -266,3 +266,125 @@ fn ratings_and_labels_follow_the_flag_rules() {
     let m = run(Some(&lr_changed), &w(Some(5), None), Force::default());
     assert!(m.xml.is_none() && m.kept == ["rating: Lightroom's (2 stars)"], "{m:?}");
 }
+
+// ---------- keywords and IPTC ----------
+
+fn kw(k: &[&str]) -> Want {
+    Want { keywords: Some(k.iter().map(|s| s.to_string()).collect()), ..Default::default() }
+}
+
+fn bags(xml: &str) -> (Vec<String>, Vec<String>) {
+    let d = Doc::parse(xml).unwrap();
+    (bag(&d, NS_LR, "hierarchicalSubject"), bag(&d, NS_DC, "subject"))
+}
+
+fn sv(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn keywords_are_written_the_way_lightroom_writes_them() {
+    // Lightroom keeps the whole path in lr:hierarchicalSubject and the keyword itself in dc:subject
+    // (the fixture: `Places|Sydney` → `Sydney`).
+    let out = run(None, &kw(&["Places|Australia|Sydney", " beach ", "Events | Wedding;Reception"]), Force::default()).xml.unwrap();
+    let (h, s) = bags(&out);
+    assert_eq!(h, sv(&["Events|Wedding Reception", "Places|Australia|Sydney", "beach"]));
+    assert_eq!(s, sv(&["Wedding Reception", "Sydney", "beach"]));
+    assert!(out.contains("<lr:hierarchicalSubject>\n    <rdf:Bag>\n     <rdf:li>Events|Wedding Reception</rdf:li>"), "{out}");
+    // Re-running changes nothing.
+    assert!(run(Some(&out), &kw(&["Places|Australia|Sydney", "beach", "Events|Wedding Reception"]), Force::default()).xml.is_none());
+}
+
+#[test]
+fn keywords_merge_with_lightroom_and_only_siftshots_go_again() {
+    let base = LR.to_string();
+    // Lightroom has Places|Sydney (+ flat Sydney, beach). siftshot adds one, and also wants Lightroom's.
+    let added = run(Some(&base), &kw(&["Places|Sydney", "Events|Wedding"]), Force::default());
+    assert_eq!(added.changes, ["keywords (+Events|Wedding)"]);
+    let x = added.xml.unwrap();
+    assert_eq!(bags(&x), (sv(&["Places|Sydney", "Events|Wedding"]), sv(&["Sydney", "beach", "Wedding"])));
+    // Removed in siftshot: only what siftshot wrote goes; Lightroom's Places|Sydney stays even when dropped.
+    let y = run(Some(&x), &kw(&[]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&y), (sv(&["Places|Sydney"]), sv(&["Sydney", "beach"])));
+    // And the sidecar is Lightroom's again, byte for byte, but for the date and siftshot's namespace.
+    let expect = LR.replace("xmp:MetadataDate=\"2026-07-05T22:30:55+10:00\"", &format!("xmp:MetadataDate=\"{NOW}\"")).replace(
+        "    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n",
+        &format!("    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n    xmlns:siftshot=\"{NS_SIFT}\"\n"),
+    );
+    assert_eq!(y, expect);
+}
+
+#[test]
+fn a_keyword_lightroom_removed_stays_removed_unless_just_edited() {
+    let x = run(Some(LR), &kw(&["Events|Wedding"]), Force::default()).xml.unwrap();
+    // Lightroom takes it out (hierarchical and flat).
+    let lr_removed = x.replace("     <rdf:li>Events|Wedding</rdf:li>\n", "").replace("     <rdf:li>Wedding</rdf:li>\n", "");
+    assert_eq!(bags(&lr_removed).0, sv(&["Places|Sydney"]));
+    let m = run(Some(&lr_removed), &kw(&["Events|Wedding"]), Force::default());
+    assert!(m.changes.is_empty() && m.kept == ["keyword Events|Wedding: removed in Lightroom"], "{m:?}");
+    let back = run(Some(&lr_removed), &kw(&["Events|Wedding"]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&back).0, sv(&["Places|Sydney", "Events|Wedding"]));
+}
+
+#[test]
+fn a_shared_leaf_stays_while_another_path_ends_in_it() {
+    let x = run(None, &kw(&["Places|Sydney", "Bands|Sydney"]), Force::default()).xml.unwrap();
+    assert_eq!(bags(&x).1, sv(&["Sydney"]));
+    let y = run(Some(&x), &kw(&["Bands|Sydney"]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&y), (sv(&["Bands|Sydney"]), sv(&["Sydney"])));
+}
+
+fn iptc_want(i: crate::library::Iptc) -> Want {
+    Want { iptc: i, ..Default::default() }
+}
+
+#[test]
+fn iptc_fields_land_in_lightrooms_properties() {
+    let i = crate::library::Iptc {
+        title: Some("Fiesta & friends".into()),
+        caption: Some("First dance".into()),
+        headline: Some("Fiesta del Sol".into()),
+        creator: Some("Isaac".into()),
+        copyright: Some("© 2026 Isaac".into()),
+        location: Some("Town Hall".into()),
+        city: Some("Sydney".into()),
+        state: Some("NSW".into()),
+        country: Some("Australia".into()),
+    };
+    let out = run(None, &iptc_want(i.clone()), Force::default()).xml.unwrap();
+    // The forms the IPTC Photo Metadata standard gives (and Lightroom writes): language
+    // alternatives for title, caption and copyright, an ordered list of creators, simple text else.
+    for s in [
+        "<dc:title>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">Fiesta &amp; friends</rdf:li>\n    </rdf:Alt>\n   </dc:title>",
+        "<dc:description>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">First dance</rdf:li>",
+        "<dc:creator>\n    <rdf:Seq>\n     <rdf:li>Isaac</rdf:li>\n    </rdf:Seq>\n   </dc:creator>",
+        "<dc:rights>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">© 2026 Isaac</rdf:li>",
+        "photoshop:Headline=\"Fiesta del Sol\"",
+        "xmlns:Iptc4xmpCore=\"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/\"",
+        "Iptc4xmpCore:Location=\"Town Hall\"",
+        "photoshop:City=\"Sydney\"",
+        "photoshop:State=\"NSW\"",
+        "photoshop:Country=\"Australia\"",
+    ] {
+        assert!(out.contains(s), "missing {s:?} in\n{out}");
+    }
+    let d = Doc::parse(&out).unwrap();
+    assert_eq!(get_form(&d, NS_DC, "title", Form::Alt).as_deref(), Some("Fiesta & friends"));
+    assert!(run(Some(&out), &iptc_want(i), Force::default()).xml.is_none(), "idempotent");
+}
+
+#[test]
+fn lightrooms_title_wins_and_other_languages_survive() {
+    let with_fr = LR.replace(
+        "     <rdf:li xml:lang=\"x-default\">Bondi &amp; the &lt;baths&gt;</rdf:li>\n",
+        "     <rdf:li xml:lang=\"x-default\">Bondi &amp; the &lt;baths&gt;</rdf:li>\n     <rdf:li xml:lang=\"fr\">Bondi et les bains</rdf:li>\n",
+    );
+    let want = iptc_want(crate::library::Iptc { title: Some("Icebergs".into()), ..Default::default() });
+    let m = run(Some(&with_fr), &want, Force::default());
+    assert!(m.xml.is_none() && m.kept[0].starts_with("title: Lightroom's"), "{m:?}");
+    let out = run(Some(&with_fr), &want, Force { iptc: true, ..Default::default() }).xml.unwrap();
+    assert!(out.contains("<rdf:li xml:lang=\"x-default\">Icebergs</rdf:li>\n     <rdf:li xml:lang=\"fr\">Bondi et les bains</rdf:li>"));
+    // Cleared in siftshot: siftshot's value goes, the property with it (Lightroom clears by removing).
+    let cleared = run(Some(&out), &Want::default(), Force { iptc: true, ..Default::default() }).xml.unwrap();
+    assert!(!cleared.contains("Icebergs") && !cleared.contains("siftshot:Title"));
+}

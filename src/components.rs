@@ -196,9 +196,17 @@ enum Plan {
     Wheels(Vec<(String, String, Option<String>)>),
     /// Download single files: (url, saved name, sha256).
     Files(Vec<FileDl>),
-    /// Take only the tensors whose names start with `prefix` out of a remote safetensors file
-    /// (one HTTP range request, as they're stored together) and save them as `file`.
-    TensorSlice { url: String, prefix: String, file: String },
+    /// Stream one remote safetensors file (checked against its sha256 as it arrives) and keep the
+    /// tensors of each part in their own file, optionally as f16; then fetch `extra` files.
+    Split { url: String, sha256: String, parts: Vec<Part>, extra: Vec<FileDl> },
+}
+
+/// Tensors named `prefix…` saved as `file` (in half precision when `f16`).
+#[derive(Debug, Clone)]
+struct Part {
+    prefix: String,
+    file: String,
+    f16: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -277,10 +285,31 @@ pub fn runtime_dir() -> Option<PathBuf> {
     installed(RUNTIME).is_some().then_some(d)
 }
 
-/// The model file from the component, if installed.
+/// The text encoder's tokenizer (in the AI model component, every platform).
+pub const TOKENIZER_FILE: &str = "tokenizer.json";
+/// macOS: the text half of Google's weights, for MLX.
+pub const MAC_TEXT_FILE: &str = "siglip2-text.safetensors";
+
+fn is_text_part(f: &str) -> bool {
+    f == TOKENIZER_FILE || f == MAC_TEXT_FILE || f.starts_with("text_model")
+}
+
+/// The image model file from the component, if installed.
 pub fn model_file() -> Option<PathBuf> {
     let i = installed(MODEL)?;
-    i.files.first().map(|f| dir(MODEL).join(f)).filter(|p| p.is_file())
+    i.files.iter().find(|f| !is_text_part(f)).map(|f| dir(MODEL).join(f)).filter(|p| p.is_file())
+}
+
+/// The ONNX text model from the component, if installed.
+pub fn text_model_file() -> Option<PathBuf> {
+    let i = installed(MODEL)?;
+    i.files.iter().find(|f| f.starts_with("text_model") && f.ends_with(".onnx")).map(|f| dir(MODEL).join(f)).filter(|p| p.is_file())
+}
+
+/// One named file of the AI model component, if installed.
+pub fn model_part(name: &str) -> Option<PathBuf> {
+    let i = installed(MODEL)?;
+    i.files.iter().any(|f| f == name).then(|| dir(MODEL).join(name)).filter(|p| p.is_file())
 }
 
 // ---------- network ----------
@@ -309,17 +338,6 @@ fn remote_size(url: &str) -> Result<u64> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse().ok())
         .ok_or_else(|| anyhow!("{url}: no Content-Length"))
-}
-
-/// GET bytes `a..=b` of `url`, refusing a server that ignores the range (it would send the
-/// whole file: 1.5 GB for the Mac model).
-fn get_range(url: &str, a: u64, b: u64) -> Result<ureq::http::Response<ureq::Body>> {
-    let r = agent().get(url).header("Range", &format!("bytes={a}-{b}")).call().with_context(|| format!("GET {url}"))?;
-    let cr = r.headers().get("content-range").and_then(|v| v.to_str().ok()).unwrap_or("");
-    if r.status().as_u16() != 206 || !(cr.is_empty() || cr.starts_with(&format!("bytes {a}-"))) {
-        bail!("{url} didn't honour the byte range request (HTTP {}, Content-Range {cr:?})", r.status().as_u16());
-    }
-    Ok(r)
 }
 
 fn hex(d: &[u8]) -> String {
@@ -1024,12 +1042,14 @@ fn check_rows() -> Vec<Status> {
     }
     out.push(s);
 
-    // AI model
-    let file = if nvidia || cfg!(windows) || cfg!(target_os = "macos") { "vision_model_fp16.onnx" } else { "vision_model.onnx" };
+    // AI model: the image and text encoders and the tokenizer, each checked against its sha256.
+    let gpu = nvidia || cfg!(windows) || cfg!(target_os = "macos");
+    let file = if gpu { "vision_model_fp16.onnx" } else { "vision_model.onnx" };
+    let text = if gpu { "text_model_fp16.onnx" } else { "text_model.onnx" };
     let mut s = Status {
         id: MODEL,
         title: "AI model (SigLIP 2)",
-        purpose: "Google's SigLIP 2 image model: search, tags and learning your taste",
+        purpose: "Google's SigLIP 2 image and text models: search by any phrase, tags and learning your taste",
         installed: installed(MODEL).map(|i| i.version),
         latest: None,
         size: 0,
@@ -1037,33 +1057,34 @@ fn check_rows() -> Vec<Status> {
         note: None,
         plan: None,
     };
-    // Versioned by the file's own checksum, so repo edits (README, other files) don't re-download it.
-    match get_json(&format!("https://huggingface.co/api/models/{HF_REPO}/tree/main/onnx")) {
-        Ok(j) => {
-            let entry = j.as_array().into_iter().flatten().find(|f| f["path"].as_str() == Some(&format!("onnx/{file}")));
-            match entry {
-                Some(f) => {
-                    let full = f["lfs"]["oid"].as_str().map(str::to_string); // LFS oid = the file's sha256
-                    let oid = full.as_deref().or(f["oid"].as_str()).unwrap_or("").get(..12).unwrap_or("").to_string();
-                    let latest = format!("{file} @ {oid}");
-                    s.size = f["size"].as_u64().unwrap_or(0);
-                    s.action = match &s.installed {
-                        None => "install",
-                        Some(i) if *i != latest => "update",
-                        _ => "ok",
-                    };
-                    s.latest = Some(latest);
-                    s.plan = Some(Plan::Files(vec![(
-                        format!("https://huggingface.co/{HF_REPO}/resolve/main/onnx/{file}"),
-                        file.to_string(),
-                        full,
-                    )]));
-                }
-                None => {
-                    s.action = if s.installed.is_some() { "ok" } else { "error" };
-                    s.note = Some(format!("{file} is no longer in {HF_REPO}"));
-                }
-            }
+    // Versioned by the files' own checksums, so repo edits (README, other files) don't re-download them.
+    let r = (|| -> Result<(String, u64, Vec<FileDl>)> {
+        let j = get_json(&format!("https://huggingface.co/api/models/{HF_REPO}/tree/main/onnx"))?;
+        let mut files = Vec::new();
+        let mut version = Vec::new();
+        let mut size = 0;
+        for name in [file, text] {
+            let (sha, n) = lfs_entry(&j, &format!("onnx/{name}")).ok_or_else(|| anyhow!("{name} is no longer in {HF_REPO}"))?;
+            version.push(format!("{name} @ {}", &sha[..12.min(sha.len())]));
+            files.push((format!("https://huggingface.co/{HF_REPO}/resolve/main/onnx/{name}"), name.to_string(), Some(sha)));
+            size += n;
+        }
+        let (tv, tn, tdl) = tokenizer_download()?;
+        version.push(tv);
+        files.push(tdl);
+        size += tn;
+        Ok((version.join(", "), size, files))
+    })();
+    match r {
+        Ok((latest, size, files)) => {
+            s.size = size;
+            s.action = match &s.installed {
+                None => "install",
+                Some(i) if *i != latest => "update",
+                _ => "ok",
+            };
+            s.latest = Some(latest);
+            s.plan = Some(Plan::Files(files));
         }
         Err(e) => {
             s.action = if s.installed.is_some() { "ok" } else { "error" };
@@ -1074,6 +1095,20 @@ fn check_rows() -> Vec<Status> {
     out.push(face_models());
     out.push(lens_profiles());
     out
+}
+
+/// (sha256, size) of an LFS file in a Hugging Face tree listing.
+fn lfs_entry(tree: &Value, path: &str) -> Option<(String, u64)> {
+    let f = tree.as_array()?.iter().find(|f| f["path"].as_str() == Some(path))?;
+    Some((f["lfs"]["oid"].as_str()?.to_string(), f["size"].as_u64().unwrap_or(0)))
+}
+
+/// SigLIP 2's tokenizer from Google's repository: (version part, size, download).
+fn tokenizer_download() -> Result<(String, u64, FileDl)> {
+    let j = get_json(&format!("https://huggingface.co/api/models/{GOOGLE_REPO}/tree/main"))?;
+    let (sha, n) = lfs_entry(&j, TOKENIZER_FILE).ok_or_else(|| anyhow!("{TOKENIZER_FILE} has no published checksum in {GOOGLE_REPO}"))?;
+    let v = format!("tokenizer @ {}", &sha[..12.min(sha.len())]);
+    Ok((v, n, (format!("https://huggingface.co/{GOOGLE_REPO}/resolve/main/{TOKENIZER_FILE}"), TOKENIZER_FILE.to_string(), Some(sha))))
 }
 
 /// Lens profiles: the lensfun database (CC BY-SA 3.0) at the newest commit of its repository,
@@ -1277,12 +1312,13 @@ fn osxexperts_newest(page: &str) -> Result<(String, String)> {
 pub const MAC_MODEL_FILE: &str = "siglip2-vision.safetensors";
 const GOOGLE_REPO: &str = "google/siglip2-base-patch16-512";
 
-/// The model for MLX: the vision half of Google's original weights, fetched as one slice.
+/// The model for MLX: Google's original weights, downloaded whole and checked against their
+/// sha256, kept as the vision half (as published) and the text half (in f16), plus the tokenizer.
 fn mac_model() -> Status {
     let mut s = Status {
         id: MODEL,
         title: "AI model (SigLIP 2)",
-        purpose: "Google's SigLIP 2 image model: search, tags and learning your taste",
+        purpose: "Google's SigLIP 2 image and text models: search by any phrase, tags and learning your taste",
         installed: installed(MODEL).map(|i| i.version),
         latest: None,
         size: 0,
@@ -1291,20 +1327,14 @@ fn mac_model() -> Status {
         plan: None,
     };
     let url = format!("https://huggingface.co/{GOOGLE_REPO}/resolve/main/model.safetensors");
-    let r = (|| -> Result<(String, u64)> {
+    let r = (|| -> Result<(String, u64, String, FileDl)> {
         let j = get_json(&format!("https://huggingface.co/api/models/{GOOGLE_REPO}/tree/main"))?;
-        let f = j
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|f| f["path"] == "model.safetensors")
-            .ok_or_else(|| anyhow!("model.safetensors not found"))?;
-        let oid = f["lfs"]["oid"].as_str().unwrap_or("").get(..12).unwrap_or("").to_string();
-        let (_, a, b, _) = slice_header(&url, "vision_model.")?;
-        Ok((format!("vision @ {oid}"), b - a))
+        let (sha, n) = lfs_entry(&j, "model.safetensors").ok_or_else(|| anyhow!("model.safetensors has no published checksum"))?;
+        let (tv, tn, tdl) = tokenizer_download()?;
+        Ok((format!("model.safetensors @ {}, {tv}", &sha[..12.min(sha.len())]), n + tn, sha, tdl))
     })();
     match r {
-        Ok((latest, size)) => {
+        Ok((latest, size, sha256, tok)) => {
             s.action = match &s.installed {
                 None => "install",
                 Some(i) if *i != latest => "update",
@@ -1312,7 +1342,15 @@ fn mac_model() -> Status {
             };
             s.latest = Some(latest);
             s.size = size;
-            s.plan = Some(Plan::TensorSlice { url, prefix: "vision_model.".into(), file: MAC_MODEL_FILE.into() });
+            s.plan = Some(Plan::Split {
+                url,
+                sha256,
+                parts: vec![
+                    Part { prefix: "vision_model.".into(), file: MAC_MODEL_FILE.into(), f16: false },
+                    Part { prefix: "text_model.".into(), file: MAC_TEXT_FILE.into(), f16: true },
+                ],
+                extra: vec![tok],
+            });
         }
         Err(e) => {
             s.action = if s.installed.is_some() { "ok" } else { "error" };
@@ -1433,13 +1471,24 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
                 _ => HF_REPO.to_string(),
             }
         }
-        Plan::TensorSlice { url, prefix, file } => {
+        Plan::Split { url, sha256, parts, extra } => {
             progress(id, 0, total, "Downloading the model");
-            tensor_slice(url, prefix, &stage.join(file), &mut |n| {
+            let mut r = agent().get(url).call().with_context(|| format!("GET {url}"))?;
+            let body = r.body_mut().with_config().limit(u64::MAX).reader();
+            split_safetensors(body, sha256, parts, stage, &mut |n| {
                 got += n;
                 progress(id, got, total, "");
-            })?;
-            files.push(file.clone());
+            })
+            .with_context(|| url.clone())?;
+            files.extend(parts.iter().map(|p| p.file.clone()));
+            for (u, name, sha) in extra {
+                progress(id, got, total, &format!("Downloading {name}"));
+                download(u, &stage.join(name), sha.as_deref(), None, &mut |n| {
+                    got += n;
+                    progress(id, got, total, "");
+                })?;
+                files.push(name.clone());
+            }
             url.clone()
         }
         Plan::Zips { zips, keep } => {
@@ -1491,71 +1540,109 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, progress: Progress) ->
     Ok((detail, files))
 }
 
-/// Read a remote safetensors header; return the (start, end) data span and the header for the
-/// tensors named `prefix…`, with offsets rebased to that span.
-fn slice_header(url: &str, prefix: &str) -> Result<(u64, u64, u64, serde_json::Map<String, Value>)> {
-    let mut r = get_range(url, 0, 7)?;
-    let mut n = [0u8; 8];
-    r.body_mut().as_reader().read_exact(&mut n)?;
-    let hlen = u64::from_le_bytes(n);
-    let mut r = get_range(url, 8, 7 + hlen)?;
-    let h: Value = serde_json::from_str(&r.body_mut().with_config().limit(hlen + 1).read_to_string()?)?;
-    let mut picked: Vec<(String, Value)> = h
-        .as_object()
-        .ok_or_else(|| anyhow!("bad safetensors header"))?
-        .iter()
-        .filter(|(k, _)| k.starts_with(prefix))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    if picked.is_empty() {
-        bail!("no {prefix}* tensors in {url}");
+/// Stream a safetensors file from `r`, hashing every byte, and write the tensors of each part to
+/// `<dest>/<part.file>` (a valid safetensors file of its own, f32 tensors turned to f16 where asked).
+/// Fails, leaving partial files for the caller's stage to remove, unless the sha256 matches.
+fn split_safetensors(r: impl Read, sha256: &str, parts: &[Part], dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()> {
+    use sha2::Digest;
+    struct Hashing<R> {
+        r: R,
+        h: sha2::Sha256,
+        n: u64,
     }
-    let off = |v: &Value, i: usize| v["data_offsets"][i].as_u64().unwrap_or(0);
-    picked.sort_by_key(|(_, v)| off(v, 0));
-    let (start, end) = (off(&picked[0].1, 0), off(&picked[picked.len() - 1].1, 1));
-    let mut out = serde_json::Map::new();
-    for (k, mut v) in picked {
-        let (a, b) = (off(&v, 0) - start, off(&v, 1) - start);
-        v["data_offsets"] = serde_json::json!([a, b]);
-        out.insert(k, v);
-    }
-    Ok((8 + hlen, start, end, out))
-}
-
-fn tensor_slice(url: &str, prefix: &str, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()> {
-    let (base, start, end, header) = slice_header(url, prefix)?;
-    let span = end - start;
-    if header.values().map(|v| v["data_offsets"][1].as_u64().unwrap_or(0) - v["data_offsets"][0].as_u64().unwrap_or(0)).sum::<u64>() != span
-    {
-        bail!("{prefix}* tensors aren't stored together; can't take them in one piece");
-    }
-    let mut hjson = serde_json::to_vec(&Value::Object(header))?;
-    while hjson.len() % 8 != 0 {
-        hjson.push(b' ');
-    }
-    let tmp = dest.with_extension("part");
-    let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
-    f.write_all(&(hjson.len() as u64).to_le_bytes())?;
-    f.write_all(&hjson)?;
-    let mut r = get_range(url, base + start, base + end - 1)?;
-    let mut body = r.body_mut().with_config().limit(u64::MAX).reader();
-    let mut buf = vec![0u8; 1 << 20];
-    let mut got = 0u64;
-    loop {
-        let n = body.read(&mut buf)?;
-        if n == 0 {
-            break;
+    impl<R: Read> Read for Hashing<R> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.r.read(buf)?;
+            self.h.update(&buf[..n]);
+            self.n += n as u64;
+            Ok(n)
         }
-        f.write_all(&buf[..n])?;
-        got += n as u64;
-        progress(n as u64);
     }
-    f.flush()?;
-    drop(f);
-    if got != span {
-        bail!("download cut short ({got} of {span} bytes)");
+    let mut r = Hashing { r, h: sha2::Sha256::new(), n: 0 };
+    let mut n8 = [0u8; 8];
+    r.read_exact(&mut n8)?;
+    let hlen = u64::from_le_bytes(n8);
+    anyhow::ensure!(hlen < 64 << 20, "not a safetensors file");
+    let mut hb = vec![0u8; hlen as usize];
+    r.read_exact(&mut hb)?;
+    let header: serde_json::Map<String, Value> = serde_json::from_slice(&hb).context("safetensors header")?;
+    let off = |v: &Value, i: usize| v["data_offsets"][i].as_u64().unwrap_or(0);
+    let mut all: Vec<(&String, &Value)> = header.iter().filter(|(k, _)| *k != "__metadata__").collect();
+    all.sort_by_key(|(_, v)| off(v, 0));
+    // Each part's own header: its tensors in file order, offsets packed from 0.
+    let part_of = |k: &str| parts.iter().position(|p| k.starts_with(&p.prefix));
+    let mut outs = Vec::new();
+    for (pi, p) in parts.iter().enumerate() {
+        let mut h = serde_json::Map::new();
+        let mut at = 0u64;
+        for (k, v) in all.iter().filter(|(k, _)| part_of(k) == Some(pi)) {
+            let mut v = (*v).clone();
+            let mut len = off(&v, 1) - off(&v, 0);
+            if p.f16 && v["dtype"] == "F32" {
+                v["dtype"] = "F16".into();
+                len /= 2;
+            }
+            v["data_offsets"] = serde_json::json!([at, at + len]);
+            at += len;
+            h.insert((*k).clone(), v);
+        }
+        anyhow::ensure!(!h.is_empty(), "no {}* tensors", p.prefix);
+        let mut hj = serde_json::to_vec(&Value::Object(h))?;
+        while hj.len() % 8 != 0 {
+            hj.push(b' ');
+        }
+        let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(dest.join(&p.file))?);
+        f.write_all(&(hj.len() as u64).to_le_bytes())?;
+        f.write_all(&hj)?;
+        outs.push(f);
     }
-    std::fs::rename(tmp, dest)?;
+    let mut pos = 0u64;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut half_out: Vec<u8> = Vec::with_capacity(1 << 19);
+    let mut copy = |r: &mut Hashing<_>, n: u64, mut sink: Option<(&mut dyn Write, bool)>| -> Result<()> {
+        let mut left = n;
+        while left > 0 {
+            let k = left.min(buf.len() as u64) as usize;
+            r.read_exact(&mut buf[..k])?;
+            progress(k as u64);
+            if let Some((w, f16)) = sink.as_mut() {
+                if *f16 {
+                    anyhow::ensure!(k % 4 == 0, "f32 tensor of odd length");
+                    half_out.clear();
+                    for c in buf[..k].as_chunks::<4>().0 {
+                        half_out.extend_from_slice(&half::f16::from_f32(f32::from_le_bytes(*c)).to_le_bytes());
+                    }
+                    w.write_all(&half_out)?;
+                } else {
+                    w.write_all(&buf[..k])?;
+                }
+            }
+            left -= k as u64;
+        }
+        Ok(())
+    };
+    for (k, v) in &all {
+        let (a, b) = (off(v, 0), off(v, 1));
+        anyhow::ensure!(a >= pos && b >= a, "overlapping tensors in the safetensors header");
+        copy(&mut r, a - pos, None)?; // a gap: hashed, not kept
+        match part_of(k) {
+            Some(pi) => {
+                let f16 = parts[pi].f16 && v["dtype"] == "F32";
+                copy(&mut r, b - a, Some((&mut outs[pi] as &mut dyn Write, f16)))?;
+            }
+            None => copy(&mut r, b - a, None)?,
+        }
+        pos = b;
+    }
+    // Anything after the last tensor still counts toward the checksum.
+    std::io::copy(&mut r, &mut std::io::sink())?;
+    for mut f in outs {
+        f.flush()?;
+    }
+    let digest = hex(&r.h.finalize());
+    if !digest.eq_ignore_ascii_case(sha256) {
+        bail!("didn't match its published checksum (damaged or tampered download)");
+    }
     Ok(())
 }
 
@@ -1600,6 +1687,98 @@ pub fn describe(rows: &[Status]) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A safetensors file: (name, dtype, shape, raw bytes), stored in the given order.
+    fn safetensors(tensors: &[(&str, &str, Vec<u64>, Vec<u8>)]) -> Vec<u8> {
+        let mut h = serde_json::Map::new();
+        let mut at = 0u64;
+        for (k, dt, shape, b) in tensors {
+            h.insert(k.to_string(), serde_json::json!({ "dtype": dt, "shape": shape, "data_offsets": [at, at + b.len() as u64] }));
+            at += b.len() as u64;
+        }
+        h.insert("__metadata__".into(), serde_json::json!({ "format": "pt" }));
+        let hj = serde_json::to_vec(&h).unwrap();
+        let mut out = (hj.len() as u64).to_le_bytes().to_vec();
+        out.extend(hj);
+        for (.., b) in tensors {
+            out.extend(b);
+        }
+        out
+    }
+
+    fn f32s(v: &[f32]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+
+    /// Read back a written part: name → (dtype, values as f32).
+    fn read_part(p: &Path) -> BTreeMap<String, (String, Vec<f32>)> {
+        let b = std::fs::read(p).unwrap();
+        let n = u64::from_le_bytes(b[..8].try_into().unwrap()) as usize;
+        assert_eq!(n % 8, 0, "header padded to 8 bytes");
+        let h: serde_json::Map<String, Value> = serde_json::from_slice(&b[8..8 + n]).unwrap();
+        let data = &b[8 + n..];
+        h.into_iter()
+            .map(|(k, v)| {
+                let (a, e) = (v["data_offsets"][0].as_u64().unwrap() as usize, v["data_offsets"][1].as_u64().unwrap() as usize);
+                let dt = v["dtype"].as_str().unwrap().to_string();
+                let vals = match dt.as_str() {
+                    "F32" => data[a..e].as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect(),
+                    "F16" => data[a..e].as_chunks::<2>().0.iter().map(|c| half::f16::from_le_bytes(*c).to_f32()).collect(),
+                    _ => panic!("{dt}"),
+                };
+                (k, (dt, vals))
+            })
+            .collect()
+    }
+
+    fn sha(b: &[u8]) -> String {
+        use sha2::Digest;
+        hex(&sha2::Sha256::digest(b))
+    }
+
+    #[test]
+    fn split_keeps_each_part_and_halves_the_text_tower() {
+        let file = safetensors(&[
+            ("logit_bias", "F32", vec![1], f32s(&[-16.5])),
+            ("text_model.b", "F32", vec![2], f32s(&[0.5, -2.0])),
+            ("text_model.a", "F32", vec![3], f32s(&[1.0, 0.25, 3.0])),
+            ("vision_model.w", "F32", vec![2], f32s(&[0.1, 0.2])),
+        ]);
+        let d = tempfile::tempdir().unwrap();
+        let parts = [
+            Part { prefix: "vision_model.".into(), file: "v.safetensors".into(), f16: false },
+            Part { prefix: "text_model.".into(), file: "t.safetensors".into(), f16: true },
+        ];
+        let mut seen = 0;
+        split_safetensors(&file[..], &sha(&file), &parts, d.path(), &mut |n| seen += n).unwrap();
+        let v = read_part(&d.path().join("v.safetensors"));
+        assert_eq!(v.len(), 1);
+        assert_eq!(v["vision_model.w"], ("F32".to_string(), vec![0.1, 0.2])); // bit for bit
+        let t = read_part(&d.path().join("t.safetensors"));
+        assert_eq!(t["text_model.a"], ("F16".to_string(), vec![1.0, 0.25, 3.0]));
+        assert_eq!(t["text_model.b"], ("F16".to_string(), vec![0.5, -2.0]));
+        assert!(!t.contains_key("logit_bias"));
+        assert_eq!(seen as usize, file.len() - 8 - u64::from_le_bytes(file[..8].try_into().unwrap()) as usize);
+    }
+
+    #[test]
+    fn split_refuses_a_file_that_does_not_match_its_checksum() {
+        let file = safetensors(&[("text_model.a", "F32", vec![1], f32s(&[1.0])), ("vision_model.w", "F32", vec![1], f32s(&[2.0]))]);
+        let mut bad = file.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        let d = tempfile::tempdir().unwrap();
+        let parts = [Part { prefix: "vision_model.".into(), file: "v.safetensors".into(), f16: false }];
+        let e = split_safetensors(&bad[..], &sha(&file), &parts, d.path(), &mut |_| {}).unwrap_err();
+        assert!(format!("{e:#}").contains("checksum"), "{e:#}");
+        // A cut-off download fails too.
+        assert!(split_safetensors(&file[..file.len() - 2], &sha(&file), &parts, d.path(), &mut |_| {}).is_err());
+    }
+
+    #[test]
+    fn text_parts_are_never_taken_for_the_image_model() {
+        assert!(is_text_part(TOKENIZER_FILE) && is_text_part(MAC_TEXT_FILE) && is_text_part("text_model_fp16.onnx"));
+        assert!(!is_text_part("vision_model_fp16.onnx") && !is_text_part(MAC_MODEL_FILE));
+    }
+
     use super::*;
 
     /// On a Mac face checks are Apple Vision: built in, nothing to download.

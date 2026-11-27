@@ -180,6 +180,9 @@ pub(crate) enum Cmd {
     Components {
         #[arg(long)]
         install: bool,
+        /// Only this component (e.g. ai-model).
+        #[arg(long)]
+        only: Option<String>,
     },
     /// Show what siftshot reads from files: kind, shot time and where it came from, the lens and its
     /// correction; for a folder, the lenses its photos were shot with.
@@ -305,7 +308,7 @@ fn main() {
         Some(Cmd::Watch) => cli::import::watch(),
         Some(Cmd::Tether { port, no_usb }) => cli::tether::run(port, no_usb),
         Some(Cmd::Segment { cmd }) => cli::tether::segment(cmd),
-        Some(Cmd::Components { install }) => cli::components::components(install),
+        Some(Cmd::Components { install, only }) => cli::components::components(install, only),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
         Some(Cmd::Config) => {
             println!("{}\n{}", Settings::path().display(), serde_json::to_string_pretty(&Settings::load()).unwrap());

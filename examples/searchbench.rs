@@ -118,5 +118,8 @@ fn main() {
         println!("phrase + similar: p50 {:.0} ms, p95 {:.0} ms", o.p50, o.p95);
     }
     let _ = std::fs::remove_dir_all(&lib);
-    perfkit::write_json(json_out.as_ref(), json!({ "bench": "searchbench", "route": if old { "old" } else { "index" }, "vectors": n, "ms": s, "spike_mb": spike, "build_ms": build_ms, "phrase_similar_ms": o, "words": words }));
+    perfkit::write_json(
+        json_out.as_ref(),
+        json!({ "bench": "searchbench", "route": if old { "old" } else { "index" }, "vectors": n, "ms": s, "spike_mb": spike, "build_ms": build_ms, "phrase_similar_ms": o, "words": words }),
+    );
 }
