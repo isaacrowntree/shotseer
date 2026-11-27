@@ -18,6 +18,11 @@ matters is never choosing a bad frame and ranking the day. Whole-day ranking: ta
 23% of the day's picks in its top-k (random 11%). The blur rule ("under 40% of its burst's sharpest")
 cut false rejects on exported photos from 9.8% to 0.5%.
 
+The taste model now retrains itself when picks, flags or embeddings change, and the share of a day it
+suggests is learned (median share you kept over culled days; 15% until three days exist). Face checks on
+the Mac use Apple Vision; both engines measured on Closed Eyes in the Wild in [faces.md](faces.md), with
+the gaps against Lightroom, Aftershoot, Narrative and others and the commands for a real library.
+
 ## Learned Sony looks (looks/)
 Every ARW embeds Sony's full-size rendering of itself. A 17³ LUT fitted per look (Creative Look
 from the maker notes, DRO off) from a neutral LibRaw development to that rendering, evaluated on

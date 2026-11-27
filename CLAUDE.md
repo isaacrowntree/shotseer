@@ -19,7 +19,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 | `dust` | sensor dust per camera body and day: stack of smooth areas in sensor coordinates, verified per photo (`siftshot dust`, ADR 0007) |
 | `ml/` (`embed`, `tags`, `taste`, `store`, `index`), `mlx_siglip` | SigLIP 2: ONNX Runtime (Windows/Linux), MLX (macOS) |
 | `cull` | stacks, blur, misfires, closed eyes / soft faces, suggested picks; per-file cache (`cull-v4.json`) |
-| `faces` | faces for culling (ADR 0006): YuNet + MediaPipe Face Mesh/blendshapes on ONNX Runtime; main subjects, eye closure, face sharpness |
+| `faces` | faces for culling (ADR 0006): Apple Vision on macOS (`vision.rs`, built in), else YuNet + MediaPipe Face Mesh/blendshapes on ONNX Runtime; main subjects, eye closure, head pitch (looking down isn't a blink), face sharpness; Vision also gives aesthetics + a feature print (`Scene`). `SIFTSHOT_FACES=vision\|onnx\|off` forces a step of the chain; `cargo run --release --example faceeval` evaluates (CEW, engine agreement, real bursts, speed) |
 | `components` | download ffmpeg / AI runtime / AI model / face models at their latest versions |
 | `sync` | main library ⇄ travel machine over HTTP + Bonjour |
 | `tether` | tethered shooting without camera control: libunftp (ADR 0008; passive only, uploads land flat in `.siftshot/tether/.incoming` and move into staging when complete) receives the camera's FTP transfer into `<library>/.siftshot/tether`, then the normal import runs in move mode when uploads pause (`siftshot tether`, Settings switch); `tests/tether.rs` simulates the camera over Wi-Fi (LAN address) and USB (127.0.0.2: macOS needs `sudo ifconfig lo0 alias 127.0.0.2`) |
@@ -88,7 +88,7 @@ Change the Rust, never these; tests write them, `cargo xtask check` and CI fail 
 | ffmpeg | BtbN LGPL build, newest `nX.Y` (skipped if PATH has one as new) | osxexperts.net arm64 (VideoToolbox) |
 | AI runtime | PyPI: `onnxruntime-gpu` + its `nvidia-*` deps if an NVIDIA driver is present, else `onnxruntime-directml` | none: MLX is compiled in |
 | AI model | `onnx-community/siglip2-base-patch16-512-ONNX` fp16 (versioned by file checksum) | vision tensors of `google/siglip2-base-patch16-512` `model.safetensors`, one HTTP range (374 MB) |
-| Face models | `opencv/face_detection_yunet` newest float YuNet (MIT) + `fernandotonon/QtMeshEditor-models` `mocap/face/face_landmarks.onnx`, `face_blendshapes.onnx` (MediaPipe, Apache-2.0); ~6 MB, needs the AI runtime | not offered: face checks off until the Vision engine exists |
+| Face models | `opencv/face_detection_yunet` newest float YuNet (MIT) + `fernandotonon/QtMeshEditor-models` `mocap/face/face_landmarks.onnx`, `face_blendshapes.onnx` (MediaPipe, Apache-2.0); ~6 MB, needs the AI runtime | "Face checks (Apple Vision)": built into macOS, nothing to download, on by default |
 
 Every download is checked against its published SHA-256 (PyPI digests, GitHub asset digests, Hugging Face LFS oids, the osxexperts page; on macOS ffmpeg and ffprobe are two zips). Installs build in `<id>.new` under a per-component OS lock and swap in; a runtime in use (Windows keeps loaded DLLs) stays staged and is swapped in at the next start (`components::recover_all`). The PyPI resolver honours every specifier and environment marker (small PEP 440/508 evaluator, with tests). Tag vectors are built into the binary (`models/tags.*`; `SIFTSHOT_TAGS=<dir>` overrides).
 

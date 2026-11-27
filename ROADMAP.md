@@ -10,10 +10,13 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [ ] **Sync round trip** Mac (travel) ⇄ Windows (main) with the installed apps, pairing included.
 
 ## Picks that match your taste
-- [ ] Retrain the taste model automatically (after imports and as flags change); today only `siftshot index --exports` trains it.
-- [ ] Replace the fixed 15%-of-the-day pick share with one learned from how many you usually keep per shoot.
+- [x] Retrain the taste model automatically when picks, flags or embeddings change (`ml::retrain_if_stale`: the app after each cull, `siftshot index` without `--exports`).
+- [x] The share of a day that gets suggested is learned from how many you usually keep per shoot (median over culled days; 15% until 3 days say otherwise).
 - [ ] Rerun the burst evaluation with faces on vs `--no-faces` against real exports (baseline 45.5%); tune the face weights.
-- [ ] Tell "looking down" from blinking (head pitch from the face mesh).
+- [x] Tell "looking down" from blinking: head pitch from Vision (Mac) and the mesh's depth (Windows); pitched ≥ 20° down isn't judged for closed eyes.
+- [ ] Calibrate the mesh pitch's zero against Vision on real photos (`faceeval agree`), and the 20° threshold on real "looking down" frames.
+- [ ] Turn on Vision aesthetics / face capture quality in the burst rule if `faceeval bursts` shows a gain (stored per photo, weight 0 now).
+- [ ] Culling gaps (see [faces.md](docs/research/faces.md#culling-gaps-and-plan-nov-2026)): near-duplicates across the whole shoot, per-person coverage, smiles, exposure reasons, panning vs blur.
 
 ## Dust
 - [ ] Removal in the edit: divide specks out in linear light, heal fallback; both `develop.rs` and `gldevelop.ts`; "Remove dust" per photo / per day.
@@ -23,8 +26,9 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [ ] Specks → `crs:RetouchAreas` in the XMP writer so Lightroom gets the dust fixes.
 
 ## Mac parity
-- [ ] Face checks via Apple Vision (`Engine` has room for a second variant); compare with Windows on the same photos.
-- [ ] Timings natively on Windows and Apple Silicon for faces and dust.
+- [x] Face checks via Apple Vision (`faces::vision`): built in, on by default; Vision → ONNX models → off, each forceable with `SIFTSHOT_FACES`.
+- [ ] Compare Vision with ONNX on the same real photos (`faceeval agree`; CEW done, see faces.md).
+- [ ] Timings natively on Windows and Apple Silicon for faces and dust (M3 Pro measured under heavy load, upper bounds in faces.md / dust README: rerun idle; Windows native still to do). Target: 1,000 shots culled with faces < 30 s.
 
 ## Lightroom
 - [ ] `siftshot xmp` warns about photos with catalog-only metadata (read the catalog read-only).
