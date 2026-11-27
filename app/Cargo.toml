@@ -1,9 +1,12 @@
 [package]
 name = "siftshot-app"
 version.workspace = true
-edition = "2024"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
 description = "siftshot desktop app: tray, import view and library browser"
-license = "MIT"
 
 [[bin]]
 name = "Siftshot"
