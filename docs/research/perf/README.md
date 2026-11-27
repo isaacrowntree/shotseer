@@ -88,3 +88,4 @@ measurement (other worktrees share the machine), but anything else busy on the m
 
 | Date | Host | Commit | Size | Met | Missed | Not measured | Missed (value) | Raw |
 |---|---|---|---|---|---|---|---|---|
+| 2026-11-27 | isaacs-macbook-pro | 0dddabd | 2k | 1 | 8 | 20 | T5 0.12 ×; T5v 0.12 ×; T5b 0.47 share; T10 24.8 ms; T13 19.2 /s; T14 5105 ms; T14m 170 MB; T20 194 ms | [json](results/2026-11-27-isaacs-macbook-pro-2k.json) |

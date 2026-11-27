@@ -1,0 +1,609 @@
+{
+  "ai": false,
+  "app_runs": [],
+  "app_skipped": "screen locked: 0 of 6 app runs done",
+  "benches": {
+    "bench": {
+      "bench": "bench",
+      "files": 300,
+      "peak_rss_mb": 4556.161024,
+      "results": [
+        {
+          "item": "blake3 hash MB/s",
+          "value": 4865.543850452205
+        },
+        {
+          "item": "read meta",
+          "ms": {
+            "max": 0.156417,
+            "mean": 0.034483,
+            "min": 0.022125,
+            "n": 32,
+            "p50": 0.034249999999999996,
+            "p95": 0.041417
+          },
+          "per_s": 5408.974841505768
+        },
+        {
+          "item": "extract embedded preview",
+          "ms": {
+            "max": 0.689708,
+            "mean": 0.19089584375,
+            "min": 0.022125,
+            "n": 32,
+            "p50": 0.297875,
+            "p95": 0.426375
+          },
+          "per_s": 7618.23345964703
+        },
+        {
+          "item": "thumbnail 400",
+          "ms": {
+            "max": 485.473416,
+            "mean": 150.8845885,
+            "min": 61.489917,
+            "n": 32,
+            "p50": 121.42575,
+            "p95": 318.41524999999996
+          },
+          "per_s": 55.330265316230104
+        },
+        {
+          "item": "decode 1024",
+          "ms": {
+            "max": 303.035125,
+            "mean": 139.89285940625,
+            "min": 54.047042,
+            "n": 32,
+            "p50": 127.90137500000002,
+            "p95": 301.160583
+          },
+          "per_s": 56.4320086585512
+        },
+        {
+          "item": "decode 1024 from full-size",
+          "ms": {
+            "max": 223.567083,
+            "mean": 105.91647528125,
+            "min": 50.142125,
+            "n": 32,
+            "p50": 89.685917,
+            "p95": 213.424708
+          },
+          "per_s": 39.813184593929904
+        },
+        {
+          "item": "decode 2400 (develop)",
+          "ms": {
+            "max": 417.377125,
+            "mean": 204.5125325625,
+            "min": 103.530209,
+            "n": 32,
+            "p50": 204.725625,
+            "p95": 374.960458
+          },
+          "per_s": 18.466001457725977
+        },
+        {
+          "item": "cull measure",
+          "ms": {
+            "max": 562.637417,
+            "mean": 199.65110540625,
+            "min": 74.927958,
+            "n": 32,
+            "p50": 193.90475,
+            "p95": 353.14187499999997
+          },
+          "per_s": 36.018095312435214
+        },
+        {
+          "item": "develop geometry+tone ms",
+          "value": 66.9509959
+        },
+        {
+          "item": "develop jpeg encode ms",
+          "value": 60.9834292
+        },
+        {
+          "item": "AI inference batch 1 /s",
+          "value": 19.982365562391188
+        },
+        {
+          "item": "AI inference batch 4 /s",
+          "value": 18.560418211509727
+        },
+        {
+          "item": "AI inference batch 16 /s",
+          "value": 19.64509700018807
+        },
+        {
+          "item": "AI inference batch 32 /s",
+          "value": 19.7149557542531
+        },
+        {
+          "item": "AI embed (pipelined) /s",
+          "value": 19.207238311372013
+        },
+        {
+          "item": "AI backend",
+          "value": "MLX (Apple GPU)"
+        }
+      ],
+      "threads": 12
+    },
+    "cull": {
+      "bench": "cullbench",
+      "classical": {
+        "all_cores_ms_per_shot": 24.764120555666665,
+        "analyse_ms": 0.447458,
+        "one_ms": {
+          "max": 237.671833,
+          "mean": 105.36547775,
+          "min": 48.917375,
+          "n": 32,
+          "p50": 90.382,
+          "p95": 190.255125
+        },
+        "s_per_1000": 24.764120555666665,
+        "stacks": 517
+      },
+      "faces": null,
+      "peak_rss_mb": 243.253248,
+      "shots": 3000,
+      "threads": 12
+    },
+    "ingest": {
+      "backup": {
+        "bench": "ingest",
+        "bytes": 8028080884,
+        "errors": 0,
+        "files": 446,
+        "mb_s": 152.10263233473702,
+        "mode": "backup",
+        "peak_rss_mb": 278.790144,
+        "secs": 52.780683416,
+        "threads": 12,
+        "verified": 892
+      },
+      "copy": {
+        "bench": "ingest",
+        "bytes": 8028080884,
+        "errors": 0,
+        "files": 446,
+        "mb_s": 288.9213857801051,
+        "mode": "copy",
+        "peak_rss_mb": 241.926144,
+        "secs": 27.786385083,
+        "threads": 12,
+        "verified": 0
+      },
+      "raw": {
+        "bench": "ingest",
+        "bytes": 8028080884,
+        "errors": 0,
+        "files": 446,
+        "mb_s": 2374.3871874294796,
+        "mode": "raw",
+        "peak_rss_mb": 20.496384,
+        "secs": 3.381117,
+        "threads": 12,
+        "verified": 0
+      },
+      "verify": {
+        "bench": "ingest",
+        "bytes": 8028080884,
+        "errors": 0,
+        "files": 446,
+        "mb_s": 285.5826247810501,
+        "mode": "verify",
+        "peak_rss_mb": 250.642432,
+        "secs": 28.111237125,
+        "threads": 12,
+        "verified": 446
+      }
+    },
+    "search": {
+      "bench": "searchbench",
+      "ms": {
+        "max": 5105.3387920000005,
+        "mean": 4511.4081836,
+        "min": 3808.470542,
+        "n": 5,
+        "p50": 4536.442542,
+        "p95": 5105.3387920000005
+      },
+      "peak_rss_mb": 189.415424,
+      "spike_mb": 169.853048,
+      "threads": 12,
+      "vectors": 50000,
+      "words": [
+        "portrait",
+        "group photo",
+        "people at a party",
+        "people dancing at a party",
+        "couple"
+      ]
+    },
+    "video": {
+      "clip": "3840x2160 HEVC 10-bit 4:2:2, 2 s",
+      "load_avg_after": 33.31,
+      "ms": [
+        214.815209,
+        167.82825,
+        194.480292
+      ]
+    }
+  },
+  "cold": "disk image reattached before every run; the host may still cache the image's blocks",
+  "commit": "0dddabd",
+  "date": "2026-11-27",
+  "dirty": false,
+  "fixture": {
+    "big_day": "2026-03-01",
+    "card_shots": 2000,
+    "library_shots": 3000,
+    "px": "7008x4672",
+    "raw_mb": 24
+  },
+  "host": "isaacs-macbook-pro",
+  "machine": {
+    "cores": 12,
+    "cpu": "Apple M3 Pro",
+    "mem_gb": 38.654705664,
+    "os": "macOS 27.2.1"
+  },
+  "metrics": {
+    "T10_cull_ms_per_shot": {
+      "n": 1,
+      "value": 24.764120555666665
+    },
+    "T10_cull_one_p95_ms": {
+      "n": 1,
+      "value": 190.255125
+    },
+    "T11_cull_s_per_1000": {
+      "n": 1,
+      "value": 24.764120555666665
+    },
+    "T13_ai_per_s": {
+      "n": 1,
+      "value": 19.207238311372013
+    },
+    "T14_search_p95_ms": {
+      "n": 1,
+      "value": 5105.3387920000005
+    },
+    "T14_search_spike_mb": {
+      "n": 1,
+      "value": 169.853048
+    },
+    "T20_video_frame_ms": {
+      "max": 214.815209,
+      "min": 167.82825,
+      "n": 3,
+      "value": 194.480292
+    },
+    "T5_backup_cost": {
+      "n": 1,
+      "value": 0.4673953555425483
+    },
+    "T5_copy_ratio": {
+      "n": 1,
+      "value": 0.12168250709476429
+    },
+    "T5_reader_mb_s": {
+      "n": 1,
+      "value": 2374.3871874294796
+    },
+    "T5_verify_ratio": {
+      "n": 1,
+      "value": 0.1202763501643651
+    },
+    "cull_measure_p95_ms": {
+      "n": 1,
+      "value": 353.14187499999997
+    },
+    "thumb400_p95_ms": {
+      "n": 1,
+      "value": 318.41524999999996
+    },
+    "thumb400_per_s": {
+      "n": 1,
+      "value": 55.330265316230104
+    }
+  },
+  "runs": 3,
+  "size": "2k",
+  "verdicts": [
+    {
+      "id": "T1",
+      "max": 500.0,
+      "metric": "T1_card_listed_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Card insert → card listed"
+    },
+    {
+      "id": "T2",
+      "max": 300.0,
+      "metric": "T2_first_thumb_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "First thumbnail after the card is listed"
+    },
+    {
+      "id": "T3",
+      "max": 1000.0,
+      "metric": "T3_viewport_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Visible viewport filled"
+    },
+    {
+      "id": "T4",
+      "max": 10000.0,
+      "metric": "T4_grid_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Grid fully thumbnailed (paged through)"
+    },
+    {
+      "id": "T4b",
+      "max": null,
+      "metric": "T4_thumbs_per_s",
+      "min": 200.0,
+      "status": "not measured",
+      "unit": "/s",
+      "value": null,
+      "what": "Thumbnails per second while paging"
+    },
+    {
+      "id": "T5",
+      "max": null,
+      "metric": "T5_copy_ratio",
+      "min": 0.9,
+      "status": "over",
+      "unit": "×",
+      "value": 0.12168250709476429,
+      "what": "Import vs raw reader, verify off"
+    },
+    {
+      "id": "T5v",
+      "max": null,
+      "metric": "T5_verify_ratio",
+      "min": 0.85,
+      "status": "over",
+      "unit": "×",
+      "value": 0.1202763501643651,
+      "what": "Import vs raw reader, verify on"
+    },
+    {
+      "id": "T5b",
+      "max": 0.1,
+      "metric": "T5_backup_cost",
+      "min": null,
+      "status": "over",
+      "unit": "share",
+      "value": 0.4673953555425483,
+      "what": "Cost of a second destination"
+    },
+    {
+      "id": "T6",
+      "max": 50.0,
+      "metric": "T6_loupe_next_p95_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Loupe next, p95 (≤10/s)"
+    },
+    {
+      "id": "T6c",
+      "max": 150.0,
+      "metric": "T6_loupe_cold_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Loupe cold first open"
+    },
+    {
+      "id": "T7",
+      "max": 250.0,
+      "metric": "T7_zoom_p95_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Zoom to 100%, p95"
+    },
+    {
+      "id": "T8",
+      "max": 1000.0,
+      "metric": "T8_day_interactive_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "3,000-shot day interactive"
+    },
+    {
+      "id": "T8m",
+      "max": 16.0,
+      "metric": "T8_mark_p95_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Mark cost (held Shift+P), p95"
+    },
+    {
+      "id": "T9",
+      "max": 5.0,
+      "metric": "T9_scroll_janky_pct",
+      "min": null,
+      "status": "not measured",
+      "unit": "%",
+      "value": null,
+      "what": "Scroll: frames over 16.7 ms"
+    },
+    {
+      "id": "T10",
+      "max": 10.0,
+      "metric": "T10_cull_ms_per_shot",
+      "min": null,
+      "status": "over",
+      "unit": "ms",
+      "value": 24.764120555666665,
+      "what": "Classical cull per shot, all cores"
+    },
+    {
+      "id": "T11",
+      "max": 30.0,
+      "metric": "T11_cull_s_per_1000",
+      "min": null,
+      "status": "met",
+      "unit": "s",
+      "value": 24.764120555666665,
+      "what": "Full cull per 1,000 shots (faces where available)"
+    },
+    {
+      "id": "T12",
+      "max": 10.0,
+      "metric": "T12_faces_ms_per_shot",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Faces per shot"
+    },
+    {
+      "id": "T13",
+      "max": null,
+      "metric": "T13_ai_per_s",
+      "min": 40.0,
+      "status": "over",
+      "unit": "/s",
+      "value": 19.207238311372013,
+      "what": "AI index throughput"
+    },
+    {
+      "id": "T14",
+      "max": 200.0,
+      "metric": "T14_search_p95_ms",
+      "min": null,
+      "status": "over",
+      "unit": "ms",
+      "value": 5105.3387920000005,
+      "what": "Tag search over 50k, p95"
+    },
+    {
+      "id": "T14m",
+      "max": 50.0,
+      "metric": "T14_search_spike_mb",
+      "min": null,
+      "status": "over",
+      "unit": "MB",
+      "value": 169.853048,
+      "what": "Memory added by a search"
+    },
+    {
+      "id": "T15",
+      "max": 250.0,
+      "metric": "T15_mem_idle_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory idle, library open (app + webview)"
+    },
+    {
+      "id": "T16",
+      "max": 500.0,
+      "metric": "T16_mem_day_peak_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory peak, 3k day + loupe"
+    },
+    {
+      "id": "T17",
+      "max": 600.0,
+      "metric": "T17_mem_browse_peak_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory peak, 10k library browsed"
+    },
+    {
+      "id": "T18",
+      "max": 800.0,
+      "metric": "T18_mem_browse_peak_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory peak, 50k library browsed"
+    },
+    {
+      "id": "T19",
+      "max": 2048.0,
+      "metric": "T19_thumb_cache_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Thumbnail cache after the day run"
+    },
+    {
+      "id": "T19c",
+      "max": 100.0,
+      "metric": "T19_cull_cache_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Cull cache size"
+    },
+    {
+      "id": "T20",
+      "max": 150.0,
+      "metric": "T20_video_frame_ms",
+      "min": null,
+      "status": "over",
+      "unit": "ms",
+      "value": 194.480292,
+      "what": "Video first frame, 4K HEVC 4:2:2"
+    },
+    {
+      "id": "T21",
+      "max": 1000.0,
+      "metric": "T21_start_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "App start → interactive"
+    },
+    {
+      "id": "T22",
+      "max": 0.0,
+      "metric": "T22_axe_violations",
+      "min": null,
+      "status": "not measured",
+      "unit": "",
+      "value": null,
+      "what": "Accessibility: serious/critical axe violations (stream F)"
+    }
+  ]
+}
