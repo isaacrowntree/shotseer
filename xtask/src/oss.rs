@@ -42,8 +42,8 @@ const COMPONENTS: &[(&str, &str, &str, &str)] = &[
         "Downloaded on request from NVIDIA's PyPI packages under NVIDIA's terms; not redistributed by Siftshot.",
     ),
     (
-        "SigLIP 2 image encoder",
-        "google/siglip2-base-patch16-512 (macOS); onnx-community/siglip2-base-patch16-512-ONNX (Windows)",
+        "SigLIP 2 image and text encoders, Gemma tokenizer",
+        "google/siglip2-base-patch16-512 model.safetensors + tokenizer.json (macOS; tokenizer everywhere); onnx-community/siglip2-base-patch16-512-ONNX (Windows, Linux)",
         "Apache-2.0",
         "Model weights by Google; downloaded on request.",
     ),

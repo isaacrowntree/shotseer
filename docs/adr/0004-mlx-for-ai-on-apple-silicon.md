@@ -20,7 +20,7 @@ Windows and Linux run SigLIP 2 through ONNX Runtime (CUDA on NVIDIA, DirectML ot
 
 ## Decision
 
-On macOS the model runs on MLX through `mlx-rs`, with SigLIP's vision tower written out in `src/mlx_siglip.rs`. Weights are Google's own `google/siglip2-base-patch16-512` `model.safetensors`: the components installer fetches only the vision tensors (one 374 MB HTTP range of the 1.5 GB file) and stores them as `siglip2-vision.safetensors`. ONNX Runtime isn't downloaded on a Mac. `SIFTSHOT_EP=onnx` forces the ONNX path for comparison.
+On macOS the model runs on MLX through `mlx-rs`, with SigLIP's vision tower written out in `src/mlx_siglip.rs`. Weights are Google's own `google/siglip2-base-patch16-512` `model.safetensors`. Since stream LIB (2026-11-27) the components installer downloads the whole 1.5 GB file once, checks it against its published sha256 while it streams, and keeps the vision tensors as published (`siglip2-vision.safetensors`, 374 MB) and the text tensors in f16 (`siglip2-text.safetensors`, 564 MB, for search by any phrase), plus `tokenizer.json`; the vision part alone used to be one unverifiable HTTP range, and the text tower is 75% of the file anyway. The text tower is in `src/mlx_siglip.rs` too (`SiglipText`), sharing the encoder layers; it matches PyTorch at cosine ≥ 0.99999 (`tests/text_parity.rs`). ONNX Runtime isn't downloaded on a Mac. `SIFTSHOT_EP=onnx` forces the ONNX path for comparison.
 
 ## Consequences
 
