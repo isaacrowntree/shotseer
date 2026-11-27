@@ -232,6 +232,11 @@ async fn import_run(c: &mut Ctx) {
     assert!(done.as_str().unwrap().starts_with("36"), "36 files: 30 photos + 3 clips + 3 XML, got {done}");
     let hint = s.js("return document.querySelector('#ins-foot .summary .hint').textContent").await;
     assert!(hint.as_str().unwrap().contains("checksums verified") && hint.as_str().unwrap().contains("30 backed up"), "{hint}");
+    // R1/R4: the done state says whether the card can be formatted, and what's only on it: the
+    // photo left unticked above.
+    let verdict = s.js("return document.querySelector('#ins-foot #import-verdict')?.textContent").await;
+    assert_eq!(verdict, json!("Not safe to format: 1 photo not ticked."));
+    assert_eq!(s.js("return !!document.querySelector('#import-failures')").await, json!(false), "nothing failed");
     let run = s.run();
     assert_eq!(count_files(&run.join("Photos")), 30);
     assert_eq!(count_files(&run.join("Backup").join("Photos")), 30, "backup mirrors the photos");
