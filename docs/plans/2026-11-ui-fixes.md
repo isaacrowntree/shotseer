@@ -211,7 +211,7 @@ arrow keys, roving tabindex and the UI test's tile lookups working).
    tether bar, segments, stars/labels, the export sheet, compare and the light theme.
 3. macOS: build and run on the Mac (owner's machine; see CLAUDE.local.md there): ⌘ shortcuts, menus, click-to-select,
    Finder wording, ⌘Z reaching the app; plus the Mac review's list: ⌘Q mid-import, Edit ▸ Undo by mouse, no in-window
-   menus, `&` in menu labels, card label, the first Removable Volumes prompt, the Open Anyway first launch on a second Mac.
+   menus, `&` in menu labels, card label, the first Removable Volumes prompt, `./build-mac.sh` on a second Mac (prompts kept across a rebuild).
 4. CLAUDE.md, CHANGELOG, ROADMAP, `site/shortcuts.html` updated.
 
 ## Mac review additions (2026-11-27)
@@ -235,7 +235,7 @@ Each item joins the stream that owns its files:
 **Stream MAC: Mac parity and Apple Silicon** (Wave 2, parallel; owns `app/src/platform/macos.rs` non-menu parts,
 `app/Info.plist`, `app/tauri.macos.conf.json`, the macOS branch of `xtask package`, new `src/apple/` bindings,
 `src/media.rs`/`src/preview.rs` HEIF route (named hunks), `src/components.rs` macOS branches)
-M1/M27 signing pipeline (no Developer ID by the owner's decision: not notarised; one long-lived signing identity) (hardened runtime, entitlements, notarise + staple in `xtask
+M1/M27 signing pipeline (notarised later; until then users build their own with `./build-mac.sh`) (hardened runtime, entitlements, notarise + staple in `xtask
 package` when the identity exists; "Apple silicon, macOS 14+" on the DMG and site), M16 privacy strings and
 denial detection, M13/M19 SMAppService login item and an uninstall story, M14 accessory policy while hidden,
 M18 Time Machine exclusion for components and caches, M6 HEIF through ImageIO (and a fix on Windows: WIC or
