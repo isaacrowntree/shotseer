@@ -4,7 +4,7 @@
 //! camera metadata carried over. The same code renders the live preview and the export.
 
 use anyhow::{Context, Result};
-use image::{GrayImage, RgbImage, imageops};
+use image::RgbImage;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -213,80 +213,9 @@ pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
     Some(out)
 }
 
-/// Estimate the tilt of the dominant long straight line (horizon, or a vertical like a building
-/// edge or door frame) with a Hough transform, and return the rotation that levels it.
-/// Returns None unless a line spans a good part of the frame (texture like waves doesn't count).
+/// The rotation that levels a photo, when one is found with confidence (`horizon::level_photo`).
 pub fn auto_straighten(path: &Path) -> Option<f32> {
-    let img = crate::preview::decode(path, 900)?;
-    let g: GrayImage = imageops::grayscale(&img);
-    let (w, h) = (g.width() as i32, g.height() as i32);
-    let v = |x: i32, y: i32| g.get_pixel(x as u32, y as u32)[0] as f32;
-    // Edge points with their dominant direction: strong vertical gradient → part of a horizontal line.
-    let mut horiz = vec![];
-    let mut vert = vec![];
-    for y in 1..h - 1 {
-        for x in 1..w - 1 {
-            let gx = (v(x + 1, y - 1) + 2.0 * v(x + 1, y) + v(x + 1, y + 1)) - (v(x - 1, y - 1) + 2.0 * v(x - 1, y) + v(x - 1, y + 1));
-            let gy = (v(x - 1, y + 1) + 2.0 * v(x, y + 1) + v(x + 1, y + 1)) - (v(x - 1, y - 1) + 2.0 * v(x, y - 1) + v(x + 1, y - 1));
-            if gx * gx + gy * gy < 60.0 * 60.0 {
-                continue;
-            }
-            if gy.abs() > 3.0 * gx.abs() {
-                horiz.push((x, y));
-            } else if gx.abs() > 3.0 * gy.abs() {
-                vert.push((x, y));
-            }
-        }
-    }
-    // Hough over ±10° in 0.1° steps. For horizontal lines rho = y·cos − x·sin; vertical: swap axes.
-    let best = |pts: &[(i32, i32)], span: i32, swap: bool| -> Option<(f32, f32)> {
-        if pts.len() < 50 {
-            return None;
-        }
-        let angles: Vec<f32> = (-100..=100).map(|i| i as f32 / 10.0).collect();
-        let diag = (w.max(h) as f32 * 1.5) as usize;
-        let mut top = (0u32, 0f32);
-        for &a in &angles {
-            let (s, c) = a.to_radians().sin_cos();
-            let mut acc = vec![0u32; diag * 2];
-            for &(x, y) in pts {
-                let (u, t) = if swap { (y, x) } else { (x, y) };
-                let rho = (t as f32 * c - u as f32 * s) as isize + diag as isize;
-                if rho >= 0 && (rho as usize) < acc.len() {
-                    acc[rho as usize] += 1;
-                }
-            }
-            let m = *acc.iter().max().unwrap_or(&0);
-            if m > top.0 {
-                top = (m, a);
-            }
-        }
-        // A real line covers a good share of the frame across.
-        (top.0 as f32 > span as f32 * 0.55).then_some((top.1, top.0 as f32 / span as f32))
-    };
-    let hl = best(&horiz, w, false);
-    let vl = best(&vert, h, true);
-    let (angle, _) = match (hl, vl) {
-        // Horizontal and vertical lines must agree; perspective (a receding edge, a tilted camera)
-        // makes them disagree, and then the honest answer is "not sure".
-        (Some(a), Some(b)) if (a.0 + b.0).abs() > 1.5 => return None,
-        (Some(a), Some(b)) => {
-            if a.1 >= b.1 {
-                a
-            } else {
-                (-b.0, b.1)
-            }
-        }
-        (Some(a), None) => a,
-        (None, Some(b)) => (-b.0, b.1),
-        (None, None) => return None,
-    };
-    if angle.abs() < 0.2 || angle.abs() > 3.0 {
-        return None; // already level, or a "tilt" that's really perspective
-    }
-    // `angle` is the line's tilt; the Edit angle that levels it is the opposite (see the
-    // convention test below). Lightroom's CropAngle is the tilt too: Edit angle = -CropAngle.
-    Some(-angle)
+    crate::horizon::level_photo(path).and_then(|l| l.angle)
 }
 
 // ---------- storage ----------

@@ -22,6 +22,7 @@ pub mod dng;
 pub mod dust;
 pub mod exports;
 pub mod faces;
+pub mod horizon;
 pub mod library;
 pub mod lightroom;
 pub mod ljpeg;
