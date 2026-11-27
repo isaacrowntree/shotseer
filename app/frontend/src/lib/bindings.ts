@@ -77,7 +77,11 @@ export const commands = {
 	getEdit: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Edit_Serialize>("get_edit", { path }, options),
 	/**  Runs on the writer thread, in the order edits were made (see `serial_writes`). */
 	saveEdit: (path: string, edit: Edit_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_edit", { path, edit }, options),
-	autoStraighten: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("auto_straighten", { path }, options),
+	/**
+	 *  The rotation that levels a photo and how sure it is (`angle` null: "No horizon found").
+	 *  Measured on the photo as shot, so the result replaces the edit's angle rather than adding to it.
+	 */
+	autoStraighten: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Level_Serialize>("auto_straighten", { path }, options),
 	/**  Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/. */
 	exportPhotos: (paths: string[], quality: number, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("export_photos", { paths, quality }, options),
 	/**  The photo's lens and what siftshot does about it: the info panel's lens line. */
@@ -631,6 +635,35 @@ export type LensUse_Serialize = {
 	photos: number,
 	/**  Focal lengths used, mm (min, max). */
 	focal: [number, number] | null,
+};
+
+/**  What levels a photo. `angle` is None when nothing trustworthy was found ("no horizon found"). */
+export type Level = Level_Serialize | Level_Deserialize;
+
+export type LevelSource = 
+/**  Nothing straight and long enough to trust. */
+"none" | "horizon" | "verticals" | 
+/**  Horizon and verticals agree. */
+"both";
+
+/**  What levels a photo. `angle` is None when nothing trustworthy was found ("no horizon found"). */
+export type Level_Deserialize = {
+	/**  Edit angle (degrees, positive = clockwise) that levels the photo; 0 = already level. */
+	angle?: number | null,
+	/**  0…1: how sure. `angle` is only given at [`ACT_FROM`] and above. */
+	confidence: number,
+	/**  What it was read from. */
+	source: LevelSource,
+};
+
+/**  What levels a photo. `angle` is None when nothing trustworthy was found ("no horizon found"). */
+export type Level_Serialize = {
+	/**  Edit angle (degrees, positive = clockwise) that levels the photo; 0 = already level. */
+	angle: number | null,
+	/**  0…1: how sure. `angle` is only given at [`ACT_FROM`] and above. */
+	confidence: number,
+	/**  What it was read from. */
+	source: LevelSource,
 };
 
 export type LibDay = LibDay_Serialize | LibDay_Deserialize;

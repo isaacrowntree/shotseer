@@ -68,8 +68,80 @@ way: the model first learned to read the rotated pixel/JPEG grid instead of the 
 blurring and downsampling every image after rotating), and siftshot's angle runs opposite to
 Lightroom's CropAngle (now pinned by a unit test).
 
-Conclusion: in this library almost every straightened photo is of people (10 of 719 held-out
+Conclusion then: in this library almost every straightened photo is of people (10 of 719 held-out
 photos have a horizon), and how level a person shot looks is a judgement call that neither physics
-(GeoCalib) nor learning recovers. siftshot ships Lightroom's manual Straighten tool (draw along
-what should be level) instead of an automatic guess. Worth revisiting on a library with more
-landscapes, where GeoCalib's physical horizon estimate has something to work with.
+(GeoCalib) nor learning recovers.
+
+### Auto straighten, second round (Nov 2026, `src/horizon.rs`)
+Public ground truth this time, all scored by `horizon/score.py` (exact commands in its docstring):
+- **MegaDepth-2k** (GeoCalib's benchmark, 2,000 Flickr photos of landmarks, roll from the SfM
+  reconstruction aligned to gravity; median |roll| 1.4°) — the closest to a photographer's photos.
+- **LaMAR-2k** (2,000 phone frames, indoor and outdoor, roll from the device; strong pitch).
+- **People**: 150 Unsplash Lite photos of people (licence: internal use, Unsplash dataset terms),
+  composed by photographers and expected level: any correction ≥ 1° counts as a false correction.
+- **Rotated seascapes**: 119 Unsplash sea/ocean photos rotated by known angles (±0.3…6°); most turn
+  out to have no visible horizon (aerials, waves), so the right answer there is often "no horizon".
+- Synthetic tilted horizons at -8…8°.
+
+Horizon Lines in the Wild (HLW) needs a request form and York Urban has 102 images; MegaDepth-2k and
+LaMAR-2k come with gravity for every photo, which is what straightening needs (downloaded from
+the GeoCalib authors' benchmark release; images under their original Flickr / LaMAR terms, used
+for evaluation only, never committed).
+
+MegaDepth-2k, photos whose true correction is within 10° (n = 1,756; leaving them alone: 1.17°):
+
+| Method | acts on | median error when it acts | ≤1° when it acts | made worse | median error, all | people: corrections ≥1° |
+|---|---|---|---|---|---|---|
+| Shipped Hough (`develop::auto_straighten` before) | 28% | 1.40° | 41% | 44% | 1.30° | 6% |
+| Apple Vision `VNDetectHorizonRequest` | 38% | 3.07° | 18% | 67% | 1.55° | 19% |
+| GeoCalib, every photo | 100% | 0.34° | 84% | 9% | 0.34° | 75% |
+| GeoCalib, roll uncertainty ≤ 1° | 47% | 0.24° | 97% | 1% | 0.51° | 1% |
+| **siftshot `horizon` (new)** | **59%** | **0.24°** | **90%** | **5%** | **0.46°** | **3%** |
+| new, only when GeoCalib agrees within 1° | 54% | 0.21° | 96% | 2% | 0.46° | 1% |
+| new, else Vision | 72% | 0.32° | 77% | 16% | 0.48° | 20% |
+| new, only when Vision agrees | 25% | 0.23° | 87% | 5% | 1.05° | 0% |
+
+LaMAR-2k (n = 1,552, leaving alone 3.10°): old Hough acts on 13% (2.24° when it acts, 37% made
+worse); Vision 52% (2.47°, 42% worse); new 53% (0.19°, 92% within 1°, 3% worse); GeoCalib
+0.27° on every frame, 57% with roll uncertainty ≤ 1° (0.19°, 99% within 1°); new where GeoCalib agrees
+49% (0.18°, 98%). Rotated seascapes:
+new acts on 19% (the ones with a visible horizon), 0.11° median, none made worse; old 23% / 0.40° /
+19% worse; Vision 32% / 0.38° / 21% worse; GeoCalib 1.91° (seascapes without structure are its weak
+spot). Synthetic horizons -8…8°: new exact to 0.01°; old refused anything past 3°; Vision refuses
+anything under 1° and rounds to 1/8°.
+
+What the earlier research and the shipped detector missed:
+- **Keystone.** With the camera pitched, verticals converge; the shipped code took the tilt of the
+  single strongest vertical, which is the roll plus the keystone at that line's position. The new
+  detector fits every vertical's lean as `α + β·x` and reads the roll from the vertical through the
+  centre (`atan α`), so pitch no longer looks like roll. Most of its MegaDepth answers come from
+  verticals (814 of 1,051 answers, 165 more where horizon and verticals agree).
+- **Large tilts were refused.** Anything over 3° was treated as perspective; real 3–10° tilts got
+  no help. Now up to 10° (`MAX_TILT`); larger is treated as a deliberate angle.
+- **"Already level" and "not sure" were the same `None`.** The result now carries a confidence and
+  its source, and 0 means "level", so the app can say "No horizon found".
+- **Any long line counted.** A table edge or a receding wall won over the horizon. Now a horizon
+  must be collinear segments across ≥ 35% of the width, and a second long line at another tilt
+  (perspective) lowers the confidence unless the horizon clearly dominates.
+- **Apple Vision is not an advantage here.** It only answers above 1°, follows receding façades on
+  architecture and answers on a fifth of people photos (up to 7.8° on a hand holding a bottle, an
+  elephant, a vase of flowers). No Mac-only route: the same detector runs on Windows and macOS.
+- **GeoCalib** (Apache-2.0 code, CC-BY 4.0 weights, 116 MB, ~0.7 s per photo on M3 Pro MPS) is the
+  most accurate over all photos but must be gated (75% false corrections on people otherwise);
+  gated, it is no better than the new detector, and agreement between the two only lifts "within
+  1°" from 90% to 96%. Worth it later as an ONNX component on both platforms if that last step
+  matters; not now.
+
+Known false corrections that remain (3% of people photos): reeds or a stick taken for verticals, a
+sloping hillside taken for a horizon. Speed: ~90 ms per photo single-threaded including the
+1024 px decode (M3 Pro, under load).
+
+Reproduce (all in `horizon/`, scratch paths for data): `cargo run --release --example horizon_eval --
+list.txt > p_new.tsv` (siftshot), `swiftc -O vhorizon.swift` then `vhorizon list.txt` (Apple Vision; Edit
+angle = minus its angle), `gc_run.py list.txt out.tsv` (GeoCalib, `pip install
+git+https://github.com/cvg/GeoCalib`, MPS), `rotate_set.py`, `synth_horizon.py`, `combos.py` (the
+combinations), `score.py <set> <truth> name=pred.tsv…`, `thumbsheet.py` (contact sheets with the
+implied level line).
+
+The Lightroom convention holds end to end: Edit angle + = clockwise, a horizon running down to the
+right by t° is levelled by -t, CropAngle = -angle (`develop` and `horizon` tests, `xmp::lr_crop`).

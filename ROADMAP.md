@@ -22,6 +22,10 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [ ] Body map across days (specks appearing/disappearing; seed sparse days).
 - [ ] Specks → `crs:RetouchAreas` in the XMP writer so Lightroom gets the dust fixes.
 
+## Straighten
+- [ ] "Auto" button in the develop panel: `autoStraighten` returns `{ angle, confidence, source }`; set the edit's angle to `angle` (it is measured on the photo as shot, so it replaces the angle, it doesn't add), "Already level" at 0, "No horizon found" when `angle` is null. ([README.md#horizon](docs/research/README.md))
+- [ ] Optional: GeoCalib as an ONNX component (both platforms) to confirm the line-based answer (90% → 96% within 1° on MegaDepth).
+
 ## Mac parity
 - [ ] Face checks via Apple Vision (`Engine` has room for a second variant); compare with Windows on the same photos.
 - [ ] Timings natively on Windows and Apple Silicon for faces and dust.

@@ -50,13 +50,17 @@ pub(crate) fn save_edit(path: String, edit: siftshot::develop::Edit) -> Res<()> 
     siftshot::develop::save_edit(&p, &edit).map_err(err)
 }
 
+/// The rotation that levels a photo and how sure it is (`angle` null: "No horizon found").
+/// Measured on the photo as shot, so the result replaces the edit's angle rather than adding to it.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn auto_straighten(path: String) -> Option<f32> {
-    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::develop::auto_straighten(&p)))
+pub(crate) async fn auto_straighten(path: String) -> siftshot::horizon::Level {
+    let none = siftshot::horizon::Level { angle: None, confidence: 0.0, source: siftshot::horizon::LevelSource::None };
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::horizon::level_photo(&p)))
         .await
         .ok()
         .flatten()
+        .unwrap_or(none)
 }
 
 /// Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/.
