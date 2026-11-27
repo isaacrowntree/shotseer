@@ -143,3 +143,80 @@ fn card_listed_fast() {
     eprintln!("card listed {at:?} after attach started");
     assert!(at < std::time::Duration::from_millis(2500));
 }
+
+/// A small exFAT disk image this test makes and attaches (never a real card), mounted inside a
+/// temp folder; detached (forced) however the test ends.
+struct TestDisk {
+    mount: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl TestDisk {
+    fn new() -> TestDisk {
+        let dir = tempfile::tempdir().unwrap();
+        let img = dir.path().join("card.dmg");
+        let made = Command::new("hdiutil")
+            .args(["create", "-quiet", "-size", "8m", "-fs", "ExFAT", "-volname", "SSTEST", "-ov"])
+            .arg(&img)
+            .status()
+            .unwrap();
+        assert!(made.success(), "hdiutil create");
+        let mount = dir.path().join("mnt");
+        std::fs::create_dir(&mount).unwrap();
+        let ok = Command::new("hdiutil").args(["attach", "-quiet", "-nobrowse", "-mountpoint"]).arg(&mount).arg(&img).status().unwrap();
+        assert!(ok.success(), "hdiutil attach");
+        TestDisk { mount, _dir: dir }
+    }
+    fn mounted(&self) -> bool {
+        Command::new("mount").output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&*self.mount.to_string_lossy()))
+    }
+}
+
+impl Drop for TestDisk {
+    fn drop(&mut self) {
+        if self.mounted() {
+            let _ = Command::new("hdiutil").args(["detach", "-quiet", "-force"]).arg(&self.mount).status();
+        }
+    }
+}
+
+#[test]
+fn eject_names_the_app_holding_the_card_then_ejects() {
+    let disk = TestDisk::new();
+    let file = disk.mount.join("DSC00001.ARW");
+    std::fs::write(&file, b"raw").unwrap();
+    // Another program holds a file open on the card, as Spotlight or Photos would.
+    let mut holder = Command::new("tail").arg("-f").arg(&file).stdout(std::process::Stdio::null()).spawn().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300)); // tail has opened it
+    let refused = volumes::eject(&disk.mount);
+    let _ = holder.kill();
+    let _ = holder.wait();
+    let r = refused.expect_err("a card with an open file doesn't eject");
+    assert_eq!(r.pid, Some(holder.id() as i32), "{r:?}");
+    assert_eq!(r.holder.as_deref(), Some("tail"), "{r:?}");
+    assert!(disk.mounted(), "still mounted after the refusal");
+    // Let go: now it ejects.
+    volumes::eject(&disk.mount).expect("ejects once nothing holds it");
+    assert!(!disk.mounted());
+}
+
+#[test]
+fn holder_names_in_words() {
+    assert_eq!(
+        volumes::holder_name(
+            Some("/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Support/mds_stores"),
+            "mds_stores"
+        ),
+        "Spotlight"
+    );
+    assert_eq!(
+        volumes::holder_name(
+            Some("/Applications/Adobe Lightroom Classic/Adobe Lightroom Classic.app/Contents/MacOS/Adobe Lightroom Classic"),
+            "Adobe Lightroom Classic"
+        ),
+        "Adobe Lightroom Classic"
+    );
+    assert_eq!(volumes::holder_name(Some("/System/Applications/Photos.app/Contents/MacOS/Photos"), "Photos"), "Photos");
+    assert_eq!(volumes::holder_name(Some("/usr/bin/tail"), "tail"), "tail");
+    assert_eq!(volumes::holder_name(None, "photolibraryd"), "photolibraryd");
+}
