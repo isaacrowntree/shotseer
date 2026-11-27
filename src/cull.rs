@@ -7,7 +7,7 @@
 //! 1/4-scale decode, and small faces at 1/2), so a day of 40 MB RAWs is analysed in
 //! seconds, and results are cached per file.
 
-use crate::faces::{Engine, Face, FaceSet, main_faces};
+use crate::faces::{Engine, Face, FaceSet, Scene, main_faces};
 use crate::media::{Item, Kind, read_meta};
 use image::{GrayImage, imageops};
 use rayon::prelude::*;
@@ -35,6 +35,9 @@ pub struct Signals {
     pub aspect: f32,
     /// Faces, once a face engine has looked (None: not measured, e.g. no face models installed).
     pub faces: Option<FaceSet>,
+    /// Whole-picture scores from the face engine where it has them (Apple Vision); None elsewhere.
+    #[serde(default)]
+    pub scene: Option<Scene>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +99,11 @@ pub struct Options {
     /// In a stack, how much open eyes and a sharp main face weigh against overall sharpness.
     pub w_eyes: f32,
     pub w_face: f32,
+    /// Extra burst-ranking terms from engines that have them (off where absent, ADR 0001):
+    /// Apple's aesthetics score (-1..1) and the main faces' capture quality (0..1). Off by
+    /// default until the burst evaluation shows they help (docs/research/faces.md).
+    pub w_aesthetic: f32,
+    pub w_face_quality: f32,
 }
 
 impl Default for Options {
@@ -110,6 +118,8 @@ impl Default for Options {
             face_vs_frame: 0.0,
             w_eyes: 0.3,
             w_face: 0.3,
+            w_aesthetic: 0.0,
+            w_face_quality: 0.0,
         }
     }
 }
@@ -126,6 +136,7 @@ pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
     let big = crate::preview::decode_at_least(path, 1024)?;
     let faces = engine.map(|e| e.analyse(path, &big));
     let img = crate::preview::fit(big, 1024);
+    let scene = engine.map(|e| e.scene(&img)).filter(|s| *s != Scene::default());
     let gray: GrayImage = imageops::grayscale(&img);
     let (w, h) = gray.dimensions();
     if w < 32 || h < 32 {
@@ -193,6 +204,7 @@ pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
         exposure_bias: meta.and_then(|m| m.exposure_bias),
         aspect: w as f32 / h as f32,
         faces,
+        scene,
     })
 }
 
@@ -382,6 +394,13 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
                 if let Some(fs) = m.sharpness.filter(|_| max_face > 0.0) {
                     r -= o.w_face * (1.0 - (fs / max_face).sqrt());
                 }
+                let q: Vec<f32> = m.faces.iter().filter_map(|f| f.quality).collect();
+                if !q.is_empty() {
+                    r += o.w_face_quality * q.iter().sum::<f32>() / q.len() as f32;
+                }
+            }
+            if let Some(a) = s.scene.as_ref().and_then(|c| c.aesthetic) {
+                r += o.w_aesthetic * a;
             }
             r
         };
@@ -488,11 +507,25 @@ mod tests {
             exposure_bias: None,
             aspect: 1.5,
             faces: faces.map(|faces| FaceSet { engine: "test".into(), faces }),
+            scene: None,
         })
     }
 
     fn face(h: f32, closed: Option<f32>, sharpness: Option<f32>) -> Face {
-        Face { x: 0.4, y: 0.3, w: h * 0.66, h, score: 0.9, turn: 0.5, closed, ear: None, sharpness, eye_px: 60.0 }
+        Face {
+            x: 0.4,
+            y: 0.3,
+            w: h * 0.66,
+            h,
+            score: 0.9,
+            turn: 0.5,
+            closed,
+            ear: None,
+            sharpness,
+            eye_px: 60.0,
+            pitch: None,
+            quality: None,
+        }
     }
 
     #[test]
@@ -519,6 +552,36 @@ mod tests {
         // A big face with closed eyes, and a small (crowd) one with closed eyes beside it: only the main one counts.
         let s = vec![shot(0, 100.0, Some(vec![face(0.3, Some(0.05), Some(200.0)), face(0.05, Some(0.9), None)]))];
         assert!(!analyse(&s, &Options::default()).verdicts[0].eyes_closed);
+    }
+
+    #[test]
+    fn aesthetics_and_face_quality_rank_only_when_weighted_and_present() {
+        // Two equally sharp frames; the earlier one looks better to Vision.
+        let mut s = vec![shot(0, 100.0, Some(vec![face(0.2, Some(0.1), None)])), shot(300, 100.0, Some(vec![face(0.2, Some(0.1), None)]))];
+        s[0].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(0.6), ..Default::default() });
+        s[1].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(-0.2), ..Default::default() });
+        // Shipped weights: the later-frame preference decides, as before.
+        assert_eq!(analyse(&s, &Options::default()).stacks[0].best, 1);
+        let o = Options { w_aesthetic: 0.3, ..Options::default() };
+        assert_eq!(analyse(&s, &o).stacks[0].best, 0);
+        // Without scores (an engine that has none) the term is off: same as the shipped rule.
+        let bare: Vec<_> = s
+            .iter()
+            .cloned()
+            .map(|x| {
+                x.map(|mut x| {
+                    x.scene = None;
+                    x
+                })
+            })
+            .collect();
+        assert_eq!(analyse(&bare, &o).stacks[0].best, 1);
+        // Face capture quality likewise.
+        let mut q = bare.clone();
+        q[0].as_mut().unwrap().faces.as_mut().unwrap().faces[0].quality = Some(0.9);
+        q[1].as_mut().unwrap().faces.as_mut().unwrap().faces[0].quality = Some(0.2);
+        assert_eq!(analyse(&q, &Options::default()).stacks[0].best, 1);
+        assert_eq!(analyse(&q, &Options { w_face_quality: 0.3, ..Options::default() }).stacks[0].best, 0);
     }
 
     #[test]

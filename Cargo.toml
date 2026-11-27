@@ -60,7 +60,10 @@ libc = "0.2"
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSRunLoop", "NSString", "NSURL", "NSValue", "block2"] }
 objc2-image-capture-core = "0.3.2"
-objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGImage"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGImage", "CGColorSpace", "CGDataProvider"] }
+# Face checks and image scores (Apple Vision, src/faces/vision.rs).
+objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "objc2-core-foundation", "VNRequest", "VNRequestHandler", "VNObservation", "VNFaceLandmarks", "VNDetectFaceLandmarksRequest", "VNDetectFaceCaptureQualityRequest", "VNDetectFaceRectanglesRequest", "VNCalculateImageAestheticsScoresRequest", "VNGenerateImageFeaturePrintRequest", "VNTypes", "VNGeometry", "VNDefines", "VNFaceObservationAccepting"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFCGTypes"] }
 dispatch2 = "0.3.1"
 block2 = "0.6.2"
 

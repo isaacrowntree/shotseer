@@ -1,10 +1,11 @@
 //! Faces for culling: where the faces are, whether their eyes are open, and whether the face
 //! itself is sharp (ADR 0006).
 //!
-//! The engine is ONNX Runtime with OpenCV Zoo's YuNet detector (MIT) and MediaPipe's Face Mesh
-//! V2 + blendshape models (Apache-2.0), downloaded as the `face-models` component (Windows,
-//! Linux). macOS is meant to use Apple's Vision framework instead; until that engine exists the
-//! face checks are off there (no component is offered), and culling works as before.
+//! Two engines report the same things. On Windows and Linux: ONNX Runtime with OpenCV Zoo's
+//! YuNet detector (MIT) and MediaPipe's Face Mesh V2 + blendshape models (Apache-2.0), downloaded
+//! as the `face-models` component. On macOS: Apple's Vision framework (`vision.rs`), built in, so
+//! face checks are on with nothing to install (`SIFTSHOT_FACES=onnx` runs the ONNX engine there
+//! instead, given the runtime and models in `SIFTSHOT_MODELS`, for comparing engines).
 //!
 //! An engine reports faces with eye centres, a nose point and an eye-closure measure; this
 //! module picks the main subjects, looks again at small faces in a higher-resolution decode,
@@ -21,6 +22,8 @@ pub const MESH_FILE: &str = "face_landmarks.onnx";
 pub const BLEND_FILE: &str = "face_blendshapes.onnx";
 
 mod onnx;
+#[cfg(target_os = "macos")]
+pub mod vision;
 
 /// One face in a photo. Coordinates are fractions of the upright image's width / height.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -43,6 +46,12 @@ pub struct Face {
     pub sharpness: Option<f32>,
     /// Inter-ocular distance in the pixels that were analysed (how much detail there was).
     pub eye_px: f32,
+    /// Head pitch in degrees, positive looking down (eyes then read as closed: see [`LOOKING_DOWN`]).
+    #[serde(default)]
+    pub pitch: Option<f32>,
+    /// The engine's own face capture quality, 0..1 (Apple Vision: lit, sharp, centred).
+    #[serde(default)]
+    pub quality: Option<f32>,
 }
 
 /// The faces of one photo, and which engine found them (results from another engine or an
@@ -67,6 +76,69 @@ pub struct RawFace {
     pub closed: Option<[f32; 2]>,
     /// Eye aspect ratios (right, left).
     pub ear: Option<[f32; 2]>,
+    /// Head pitch (degrees, positive looking down) and yaw, when the engine estimates them.
+    pub pitch: Option<f32>,
+    pub yaw: Option<f32>,
+    /// The engine's face capture quality, 0..1.
+    pub quality: Option<f32>,
+}
+
+/// Whole-picture scores that some engines give (Apple Vision on macOS); absent elsewhere, so the
+/// ranking terms that use them are off there (ADR 0001: degrade, don't fork).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Scene {
+    /// Apple's overall aesthetics score, -1..1 (macOS 15+).
+    pub aesthetic: Option<f32>,
+    /// A technically fine but forgettable picture (screenshot, receipt, documentation).
+    pub utility: Option<bool>,
+    /// Feature print for similarity between photos.
+    pub print: Option<Print>,
+}
+
+/// A unit-length feature vector stored as signed bytes (768 bytes for Vision's print).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Print(pub Vec<i8>);
+
+impl Print {
+    pub fn from_f32(v: &[f32]) -> Option<Print> {
+        let m = v.iter().fold(0f32, |m, x| m.max(x.abs()));
+        if v.is_empty() || m <= 0.0 || !m.is_finite() {
+            return None;
+        }
+        Some(Print(v.iter().map(|x| (x / m * 127.0).round() as i8).collect()))
+    }
+    /// Cosine similarity, 1 for the same picture.
+    pub fn similarity(&self, o: &Print) -> f32 {
+        if self.0.len() != o.0.len() {
+            return 0.0;
+        }
+        let (mut d, mut a, mut b) = (0f32, 0f32, 0f32);
+        for (x, y) in self.0.iter().zip(&o.0) {
+            let (x, y) = (*x as f32, *y as f32);
+            d += x * y;
+            a += x * x;
+            b += y * y;
+        }
+        if a <= 0.0 || b <= 0.0 { 0.0 } else { d / (a.sqrt() * b.sqrt()) }
+    }
+}
+
+impl Serialize for Print {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let hex: String = self.0.iter().map(|b| format!("{:02x}", *b as u8)).collect();
+        s.serialize_str(&hex)
+    }
+}
+
+impl<'de> Deserialize<'de> for Print {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Print, D::Error> {
+        let s = String::deserialize(d)?;
+        (0..s.len() / 2)
+            .map(|i| s.get(2 * i..2 * i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).map(|b| b as i8))
+            .collect::<Option<Vec<i8>>>()
+            .map(Print)
+            .ok_or_else(|| serde::de::Error::custom("bad feature print"))
+    }
 }
 
 /// Face crops are compared at this width (px), only ever downsampled.
@@ -79,20 +151,76 @@ const LOOK_AGAIN_PX: f32 = 60.0;
 pub enum Engine {
     /// ONNX sessions, one set per worker at a time.
     Onnx(std::sync::Mutex<Vec<onnx::Nets>>),
+    /// Apple Vision (macOS): built in, nothing to load.
+    #[cfg(target_os = "macos")]
+    Vision,
 }
 
+/// This module's measuring rules: part of every engine id, so a change re-measures (ADR 0001).
+/// f2: head pitch, capture quality, looking down isn't judged.
+const RULES: &str = "f2";
+
 impl Engine {
-    /// The face engine for this machine, if its parts are installed (None: face checks are off).
+    /// The face engine for this machine (None: face checks are off, with [`Engine::why_off`]).
+    /// The newest engine that runs wins: Apple Vision (macOS, built into the OS), then the ONNX
+    /// models if installed (the `face-models` component, as on Windows), then none.
+    /// `SIFTSHOT_FACES=vision|onnx|off` forces one step of that chain (for tests and comparisons).
     pub fn load() -> Option<Engine> {
+        let force = std::env::var("SIFTSHOT_FACES").ok();
+        match force.as_deref() {
+            Some("off") => None,
+            Some("onnx") => Self::load_onnx(),
+            Some("vision") => Self::load_vision(),
+            _ => Self::load_vision().or_else(Self::load_onnx),
+        }
+    }
+
+    /// Why there are no face checks, in a sentence for the UI (None when an engine loads).
+    pub fn why_off() -> Option<String> {
+        if Self::load().is_some() {
+            return None;
+        }
+        Some(if std::env::var("SIFTSHOT_FACES").as_deref() == Ok("off") {
+            "Face checks are switched off (SIFTSHOT_FACES=off).".into()
+        } else if cfg!(target_os = "macos") {
+            "Face checks are off: Apple Vision isn't available and the face models aren't installed.".into()
+        } else {
+            "Face checks are off until the face models and the AI runtime are installed (Settings → Updates & components).".into()
+        })
+    }
+
+    /// The ONNX engine, if its runtime and models are installed.
+    pub fn load_onnx() -> Option<Engine> {
         // Missing models or runtime: face checks are off, culling carries on without them (ADR 0001).
         let nets = onnx::Nets::load().ok()?;
         Some(Engine::Onnx(std::sync::Mutex::new(vec![nets])))
     }
 
+    /// Apple Vision, where it runs (macOS); None elsewhere.
+    pub fn load_vision() -> Option<Engine> {
+        #[cfg(target_os = "macos")]
+        if vision::available() {
+            return Some(Engine::Vision);
+        }
+        None
+    }
+
     /// Identifies the engine and this module's measuring rules, recorded with each result.
     pub fn id(&self) -> String {
         match self {
-            Engine::Onnx(_) => format!("onnx:{}:f1", onnx::models_version()),
+            Engine::Onnx(_) => format!("onnx:{}:{RULES}", onnx::models_version()),
+            #[cfg(target_os = "macos")]
+            Engine::Vision => format!("vision:{}:{RULES}", vision::EAR_HALF),
+        }
+    }
+
+    /// Whole-picture scores (aesthetics, a feature print) where the engine has them; empty
+    /// elsewhere, which switches those ranking terms off.
+    pub fn scene(&self, img: &RgbImage) -> Scene {
+        match self {
+            Engine::Onnx(_) => Scene::default(),
+            #[cfg(target_os = "macos")]
+            Engine::Vision => vision::scene(img),
         }
     }
 
@@ -109,6 +237,15 @@ impl Engine {
                 });
                 pool.lock().unwrap_or_else(|p| p.into_inner()).push(nets);
                 r
+            }
+            #[cfg(target_os = "macos")]
+            Engine::Vision => {
+                // Vision finds small faces itself (no tiling); `min_h` only saves ONNX work.
+                let _ = min_h;
+                vision::detect(img).unwrap_or_else(|e| {
+                    eprintln!("siftshot: face detection failed: {e:#}");
+                    vec![]
+                })
             }
         }
     }
@@ -206,10 +343,14 @@ fn turn(f: &RawFace) -> f32 {
     ((f.nose[0] - f.eye_r[0]) * ex + (f.nose[1] - f.eye_r[1]) * ey) / l2
 }
 
+/// A head pitched further down than this (degrees) isn't judged for closed eyes: the lids cover
+/// the eyes when someone looks down, and both engines read that as a blink.
+pub const LOOKING_DOWN: f32 = 20.0;
+
 fn to_face(f: &RawFace, back: f32, iw: f32, ih: f32, sharpness: Option<f32>) -> Face {
     let turn = turn(f);
     let eye_px = dist(f.eye_r, f.eye_l);
-    let judge = eye_px >= EYES_MIN_PX && (turn - 0.5).abs() <= MAX_TURN;
+    let judge = eye_px >= EYES_MIN_PX && (turn - 0.5).abs() <= MAX_TURN && f.pitch.is_none_or(|p| p < LOOKING_DOWN);
     Face {
         x: f.rect[0] * back / iw,
         y: f.rect[1] * back / ih,
@@ -222,6 +363,8 @@ fn to_face(f: &RawFace, back: f32, iw: f32, ih: f32, sharpness: Option<f32>) -> 
         ear: f.ear.map(|e| (e[0] + e[1]) / 2.0),
         sharpness,
         eye_px,
+        pitch: f.pitch,
+        quality: f.quality,
     }
 }
 
@@ -292,4 +435,107 @@ pub fn main_faces(faces: &[Face], aspect: f32) -> Vec<usize> {
         return vec![];
     }
     (0..faces.len()).filter(|&k| faces[k].h >= largest * MAIN_VS_LARGEST && faces[k].h >= short * MAIN_MIN_SHARE).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn raw(pitch: Option<f32>, closed: f32) -> RawFace {
+        RawFace {
+            rect: [100.0, 100.0, 120.0, 150.0],
+            score: 0.95,
+            eye_r: [130.0, 160.0],
+            eye_l: [190.0, 160.0],
+            nose: [160.0, 195.0],
+            closed: Some([closed, closed]),
+            ear: None,
+            pitch,
+            yaw: None,
+            quality: None,
+        }
+    }
+
+    #[test]
+    fn looking_down_is_not_judged_as_blinking() {
+        // Facing the camera, lids shut: closed. Same lids, head pitched well down: not judged.
+        assert_eq!(to_face(&raw(Some(2.0), 0.9), 1.0, 1000.0, 800.0, None).closed, Some(0.9));
+        assert_eq!(to_face(&raw(None, 0.9), 1.0, 1000.0, 800.0, None).closed, Some(0.9));
+        let down = to_face(&raw(Some(LOOKING_DOWN + 10.0), 0.9), 1.0, 1000.0, 800.0, None);
+        assert_eq!(down.closed, None);
+        assert_eq!(down.pitch, Some(LOOKING_DOWN + 10.0));
+        // Looking up stays judged.
+        assert!(to_face(&raw(Some(-25.0), 0.9), 1.0, 1000.0, 800.0, None).closed.is_some());
+    }
+
+    #[test]
+    fn prints_round_trip_and_compare() {
+        let a: Vec<f32> = (0..768).map(|k| ((k * 37 % 101) as f32 - 50.0) / 50.0).collect();
+        let b: Vec<f32> = (0..768).map(|k| ((k * 53 % 97) as f32 - 48.0) / 48.0).collect();
+        let (pa, pb) = (Print::from_f32(&a).unwrap(), Print::from_f32(&b).unwrap());
+        assert!((pa.similarity(&pa) - 1.0).abs() < 1e-5);
+        assert!(pa.similarity(&pb).abs() < 0.2);
+        let json = serde_json::to_string(&Scene { aesthetic: Some(0.3), utility: Some(false), print: Some(pa.clone()) }).unwrap();
+        let back: Scene = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.print, Some(pa));
+        assert!(Print::from_f32(&[0.0; 4]).is_none());
+    }
+
+    #[test]
+    fn engine_chain_can_be_forced() {
+        // SAFETY: tests touching SIFTSHOT_FACES run only here.
+        unsafe { std::env::set_var("SIFTSHOT_FACES", "off") };
+        assert!(Engine::load().is_none());
+        assert!(Engine::why_off().unwrap().contains("switched off"));
+        // Forcing ONNX: the ONNX engine or nothing, never Vision.
+        unsafe { std::env::set_var("SIFTSHOT_FACES", "onnx") };
+        assert!(Engine::load().is_none_or(|e| e.id().starts_with("onnx:")));
+        unsafe { std::env::set_var("SIFTSHOT_FACES", "vision") };
+        assert_eq!(Engine::load().map(|e| e.id().starts_with("vision:")), Engine::load_vision().map(|_| true));
+        unsafe { std::env::remove_var("SIFTSHOT_FACES") };
+        // The default chain: Vision where it runs.
+        if cfg!(target_os = "macos") && Engine::load_vision().is_some() {
+            assert!(Engine::load().unwrap().id().starts_with("vision:"));
+            assert!(Engine::why_off().is_none());
+        }
+    }
+
+    #[test]
+    fn faces_cached_before_pitch_still_load() {
+        let old = r#"{"x":0.1,"y":0.1,"w":0.2,"h":0.3,"score":0.9,"turn":0.5,"closed":0.1,"ear":0.3,"sharpness":5.0,"eye_px":40.0}"#;
+        let f: Face = serde_json::from_str(old).unwrap();
+        assert_eq!((f.pitch, f.quality), (None, None));
+    }
+
+    /// Vision on a real portrait (public domain, tests/fixtures/faces): one face, eyes open,
+    /// facing the camera, sharp; a picture without a face has none. Skips where Vision can't run.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn vision_finds_an_open_eyed_face_and_no_face_in_noise() {
+        let Some(engine) = Engine::load_vision() else {
+            eprintln!("Vision unavailable: skipped");
+            return;
+        };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/faces/armstrong.jpg");
+        let img = image::open(&path).unwrap().to_rgb8();
+        let set = engine.analyse(&path, &img);
+        assert!(set.engine.starts_with("vision:"));
+        let main = main_faces(&set.faces, img.width() as f32 / img.height() as f32);
+        assert_eq!(main.len(), 1, "{set:?}");
+        let f = &set.faces[main[0]];
+        // The face is in the upper middle of the portrait (x 0.5–0.75, y 0.15–0.45).
+        assert!(f.x > 0.45 && f.x + f.w < 0.8 && f.y > 0.1 && f.y + f.h < 0.5, "{f:?}");
+        assert!((f.turn - 0.5).abs() < MAX_TURN, "{f:?}");
+        assert!(f.closed.is_some_and(|c| c < 0.5), "eyes open: {f:?}");
+        assert!(f.pitch.is_some_and(|p| p.abs() < LOOKING_DOWN), "{f:?}");
+        assert!(f.quality.is_some_and(|q| q > 0.0), "{f:?}");
+        // Noise and a smooth gradient: no faces.
+        let noise = crate::testkit::picture(7, 640, 480);
+        assert!(engine.analyse(&path, &noise).faces.is_empty());
+        let scene = engine.scene(&img);
+        assert!(scene.print.as_ref().is_some_and(|p| p.0.len() >= 128), "{scene:?}");
+        let other = engine.scene(&noise);
+        let (a, b) = (scene.print.unwrap(), other.print.unwrap());
+        assert!(a.similarity(&b) < a.similarity(&a) - 0.1);
+    }
 }
