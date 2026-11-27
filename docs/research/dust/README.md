@@ -74,6 +74,38 @@ heal) max 1 level, mean 0.004; straightened −3°, +0.4 EV, +15 contrast: max 2
 the Rust test pins). The UI e2e (`e2e/tests/ui.rs`, Stream T) should add a step: "Remove dust" on
 a fixture photo, then its existing GPU-vs-export parity comparison with spots in the edit.
 
+## Real photos with injected dust (Stream EVAL's harness, Nov 2026)
+`docs/research/dust/eval-2026-11.md` on the EVAL branch: 54 Unsplash photos resized to one 4000 ×
+2667 sensor, 19 physically modelled specks per day (ordinary, 2 opaque clumps, 2 hairs, one at
+the edge), day A (sky, sea, walls, f/1.8–32), day B (people, wide open), and A's dust-free twin.
+Scored by EVAL's `eval.py` (CIELAB ΔE76 inside each shadow, against the clean twin); all
+builds here in this branch's own target dir. `c0` = this branch's first commit (0bc8f11),
+`now` = after the fixes below (218fcb6).
+
+| Day A | main | c0 | now |
+|---|---|---|---|
+| findable specks found | 9 / 16 | 8 / 16 | **12 / 16** (both opaque, deep #11, hair #17) |
+| removal ΔE median (before 2.10) | 1.92 (hits only) | 1.32 | **1.31** |
+| ΔE p90 | 9.8 | 9.9 | **3.9** |
+| pairs made worse | | 21.7 % | **16.5 %** |
+| opaque specks ΔE (before 12.4) | 12.4 | 12.4 | **2.5** |
+| dust-free twin: worst brightening | | 11 levels (a texture false positive divided out) | **5** |
+| f/32 photo: worst pixel | | 21 levels (over-corrected) | 5 (left alone: the map can't speak for f/32) |
+| library `dust --remove` peak memory | | 1.02 GB | **0.85 GB** |
+
+Day B (people, f/1.4–4): 4 / 17 found both times; removal median 1.96 → 1.96.
+
+What changed, each with a test that failed first: smoothness is judged on a closing of the
+luminance near compact deep holes, so opaque and deep specks no longer mask themselves
+(`finds_opaque_and_deep_specks`); hairs are found as lines and taken out as chains of dabs
+(`finds_and_removes_a_hair`, core −18.6 → 0.01 levels); every spot is checked in its photo (a
+prediction must look more like the speck than like nothing; a false speck on a clean photo is
+never divided out: `a_speck_that_isnt_there_is_never_divided_out`); no prediction more than a
+stop past the narrowest aperture a speck was seen at (`no_extrapolation_past_the_narrowest_aperture_seen`).
+Still open: the texture false positive itself is still reported (78.5 %, 89.5 % in 4 scenes),
+hair #16, day B's faint wide blobs, ordinary specks' median (1.07 vs 1.00 at c0: some
+predictions in texture are now refused).
+
 ## Aperture model and body map
 `dust::Aperture` per speck from its hits: `r(N)² = a0² + (k/N)²` (a line in 1/N²), `A·r²`
 conserved; with one aperture only, `k` defaults to 0.022 (1.5 mm of filter over 36 mm, which the

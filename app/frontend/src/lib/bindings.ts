@@ -147,7 +147,10 @@ export type AiStatus_Serialize = {
 };
 
 /**  A speck's aperture model (radii as fractions of the long edge). */
-export type Aperture = {
+export type Aperture = Aperture_Serialize | Aperture_Deserialize;
+
+/**  A speck's aperture model (radii as fractions of the long edge). */
+export type Aperture_Deserialize = {
 	/**  Size of the dust itself. */
 	a0: number,
 	/**  Blur at f/1 (radius × N). */
@@ -156,6 +159,28 @@ export type Aperture = {
 	mass: number,
 	/**  Hardness seen at narrow apertures (wide ones soften towards a Gaussian). */
 	hard: number,
+	/**
+	 *  The narrowest aperture it was seen at: beyond it the dust's own size decides the shape,
+	 *  which the wider ones can't tell (a guess, so not predicted: `sure_at`).
+	 */
+	n_hi?: number,
+};
+
+/**  A speck's aperture model (radii as fractions of the long edge). */
+export type Aperture_Serialize = {
+	/**  Size of the dust itself. */
+	a0: number,
+	/**  Blur at f/1 (radius × N). */
+	k: number,
+	/**  `A·r²`: log darkening × radius², the same at every aperture. */
+	mass: number,
+	/**  Hardness seen at narrow apertures (wide ones soften towards a Gaussian). */
+	hard: number,
+	/**
+	 *  The narrowest aperture it was seen at: beyond it the dust's own size decides the shape,
+	 *  which the wider ones can't tell (a guess, so not predicted: `sure_at`).
+	 */
+	n_hi: number,
 };
 
 export type AppInfo = AppInfo_Serialize | AppInfo_Deserialize;
@@ -270,7 +295,7 @@ export type BodySpeck_Deserialize = {
 	y: number,
 	r: number,
 	depth: number,
-	aperture?: Aperture | null,
+	aperture?: Aperture_Deserialize | null,
 	/**  Day folder names (sorted) where it was found. */
 	days: string[],
 	/**  Days where it was looked for, measurable, and not there. */
@@ -284,7 +309,7 @@ export type BodySpeck_Serialize = {
 	y: number,
 	r: number,
 	depth: number,
-	aperture: Aperture | null,
+	aperture: Aperture_Serialize | null,
 	/**  Day folder names (sorted) where it was found. */
 	days: string[],
 	/**  Days where it was looked for, measurable, and not there. */

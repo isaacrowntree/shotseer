@@ -272,46 +272,114 @@ pub fn prep(img: &RgbImage) -> Prep {
         }
     });
     // Fine texture: share of pixels in a 33 px window with a gradient above 2 % per pixel.
-    let busy_of = |l: &Plane| {
-        let s = l.box_blur(1);
-        let mut busy = Plane::new(w, h);
-        busy.d.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-            if y == 0 || y + 1 >= h {
-                row.fill(1.0);
-                return;
-            }
-            for (x, v) in row.iter_mut().enumerate().take(w - 1).skip(1) {
-                let gx = (s.at(x + 1, y) - s.at(x - 1, y)) / 2.0;
-                let gy = (s.at(x, y + 1) - s.at(x, y - 1)) / 2.0;
-                *v = if gx * gx + gy * gy > 0.02 * 0.02 { 1.0 } else { 0.0 };
-            }
-            row[0] = 1.0;
-            row[w - 1] = 1.0;
-        });
-        busy.box_blur(16)
-    };
     let busy = busy_of(&logy);
     let mut smooth: Vec<bool> = usable.par_iter().zip(&busy.d).map(|(u, b)| *u && *b < 0.15).collect();
-    // A deep speck must not hide itself: its black core and hard edge make its own window look
-    // busy and too dark. Where a compact hole at least 14 % darker than its surroundings sits
-    // (a closing, max then min, fills holes up to 17 px across), smoothness is judged on the
-    // filled image instead, if few of the window's pixels are holes (gravel, print stay busy).
-    let closed = logy.morph(CLOSE_R, true).morph(CLOSE_R, false);
-    let deep: Vec<bool> = closed.d.par_iter().zip(&logy.d).map(|(c, l)| c - l > 0.15).collect();
-    if deep.iter().any(|&d| d) {
-        let near = Plane { w, h, d: deep.iter().map(|&d| if d { 1.0 } else { 0.0 }).collect() }.box_blur(CLOSE_R + 4);
-        let holes =
-            Plane { w, h, d: closed.d.par_iter().zip(&logy.d).map(|(c, l)| if c - l > 0.05 { 1.0 } else { 0.0 }).collect() }.box_blur(16);
-        let busy_c = busy_of(&closed);
-        let px = img.as_raw().as_chunks::<3>().0;
-        smooth.par_iter_mut().enumerate().for_each(|(i, s)| {
-            if !*s && near.d[i] > 0.0 && busy_c.d[i] < 0.15 && holes.d[i] < 0.34 {
-                // Not clipped (the pixel itself), not near black (its surroundings).
-                *s = px[i].iter().all(|&c| c < 250) && closed.d[i] > (0.01f32 + 1e-4).ln();
-            }
-        });
-    }
+    rescue_deep(img, &logy, &busy, &mut smooth);
     Prep { w, h, logy, smooth }
+}
+
+/// Fine texture: share of pixels in a 33 px window with a gradient above 2 % per pixel.
+fn busy_of(l: &Plane) -> Plane {
+    let (w, h) = (l.w, l.h);
+    let s = l.box_blur(1);
+    let mut busy = Plane::new(w, h);
+    busy.d.par_chunks_mut(w.max(1)).enumerate().for_each(|(y, row)| {
+        if y == 0 || y + 1 >= h {
+            row.fill(1.0);
+            return;
+        }
+        for (x, v) in row.iter_mut().enumerate().take(w.saturating_sub(1)).skip(1) {
+            let gx = (s.at(x + 1, y) - s.at(x - 1, y)) / 2.0;
+            let gy = (s.at(x, y + 1) - s.at(x, y - 1)) / 2.0;
+            *v = if gx * gx + gy * gy > 0.02 * 0.02 { 1.0 } else { 0.0 };
+        }
+        row[0] = 1.0;
+        if w > 1 {
+            row[w - 1] = 1.0;
+        }
+    });
+    busy.box_blur(16)
+}
+
+/// A deep speck must not hide itself: its black core and hard edge make its own window look
+/// busy and too dark. Where a compact hole at least 14 % darker than its surroundings sits (a
+/// closing, max then min, fills holes up to 17 px across), smoothness is judged on the filled
+/// image instead, if few of the window's pixels are holes (gravel, print stay busy). Only
+/// 64 px tiles with a pixel that failed the texture test narrowly (busy < 0.7) and sits 8 %
+/// below its local mean are worked on, each with enough margin to decide its pixels as the
+/// whole photo would.
+fn rescue_deep(img: &RgbImage, logy: &Plane, busy: &Plane, smooth: &mut [bool]) {
+    const T: usize = 64;
+    const M: usize = 2 * CLOSE_R + 16 + 2 + 4 + 8;
+    let (w, h) = (logy.w, logy.h);
+    let mean = logy.box_blur(CLOSE_R);
+    let (tw, th) = (w.div_ceil(T), h.div_ceil(T));
+    let tiles: Vec<(usize, usize)> = (0..tw * th)
+        .into_par_iter()
+        .filter_map(|t| {
+            let (tx, ty) = (t % tw, t / tw);
+            let hit = (ty * T..((ty + 1) * T).min(h)).any(|y| {
+                (tx * T..((tx + 1) * T).min(w)).any(|x| {
+                    let i = y * w + x;
+                    !smooth[i] && busy.d[i] < 0.7 && logy.d[i] < mean.d[i] - 0.08
+                })
+            });
+            hit.then_some((tx, ty))
+        })
+        .collect();
+    let px = img.as_raw().as_chunks::<3>().0;
+    // Regions to work: (interior x0, y0, x1, y1). Many tiles: bands of 512 rows across the
+    // photo (a small tile's margin costs more than it saves; a band's planes stay small).
+    let regions: Vec<(usize, usize, usize, usize)> = if tiles.len() * 100 > tw * th * 15 {
+        (0..h.div_ceil(512)).map(|b| (0, b * 512, w, ((b + 1) * 512).min(h))).collect()
+    } else {
+        tiles.iter().map(|&(tx, ty)| (tx * T, ty * T, ((tx + 1) * T).min(w), ((ty + 1) * T).min(h))).collect()
+    };
+    if tiles.is_empty() {
+        return;
+    }
+    let rescued: Vec<usize> = regions
+        .par_iter()
+        .flat_map_iter(|&(ix0, iy0, ix1, iy1)| {
+            let (x0, y0) = (ix0.saturating_sub(M), iy0.saturating_sub(M));
+            let (x1, y1) = ((ix1 + M).min(w), (iy1 + M).min(h));
+            let (rw, rh) = (x1 - x0, y1 - y0);
+            let mut sub = Plane::new(rw, rh);
+            for y in 0..rh {
+                sub.d[y * rw..(y + 1) * rw].copy_from_slice(&logy.d[(y0 + y) * w + x0..(y0 + y) * w + x1]);
+            }
+            let closed = sub.morph(CLOSE_R, true).morph(CLOSE_R, false);
+            let deep = Plane { w: rw, h: rh, d: closed.d.iter().zip(&sub.d).map(|(c, l)| if c - l > 0.15 { 1.0 } else { 0.0 }).collect() };
+            let mut out = vec![];
+            if !deep.d.iter().any(|&d| d > 0.0) {
+                return out.into_iter();
+            }
+            let near = deep.box_blur(CLOSE_R + 4);
+            let holes = Plane { w: rw, h: rh, d: closed.d.iter().zip(&sub.d).map(|(c, l)| if c - l > 0.05 { 1.0 } else { 0.0 }).collect() }
+                .box_blur(16);
+            let busy_c = busy_of(&closed);
+            // Window clipped where the photo ends, as the whole-photo computation is.
+            for y in iy0..iy1 {
+                for x in ix0..ix1 {
+                    let (i, j) = (y * w + x, (y - y0) * rw + (x - x0));
+                    if !smooth[i]
+                        && near.d[j] > 0.0
+                        && busy_c.d[j] < 0.15
+                        && holes.d[j] < 0.34
+                        // Not clipped (the pixel itself), not near black (its surroundings).
+                        && px[i].iter().all(|&c| c < 250)
+                        && closed.d[j] > (0.01f32 + 1e-4).ln()
+                    {
+                        out.push(i);
+                    }
+                }
+            }
+            out.into_iter()
+        })
+        .collect();
+    for i in rescued {
+        smooth[i] = true;
+    }
 }
 
 impl Prep {
@@ -946,7 +1014,7 @@ pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F
         })
         .collect();
     if t.on {
-        eprintln!("dust: {} candidates ({} seeds)", cands.len(), n_seeds);
+        eprintln!("dust: {} candidates ({} seeds), {} lines", cands.len(), n_seeds, lines.len());
     }
     t.report("measured");
     let mut out = vec![];

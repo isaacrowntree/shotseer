@@ -115,6 +115,23 @@ impl Stack {
             if comp.len() < 12 {
                 continue;
             }
+            // Along the edge of what the stack can see (a horizon, the border of a smooth area)
+            // the background is extrapolated: dark lines there are that, not hairs.
+            let at_edge = comp
+                .iter()
+                .filter(|&&i| {
+                    let (x, y) = ((i % w) as isize, (i / w) as isize);
+                    (-2..=2).any(|dy| {
+                        (-2..=2).any(|dx| {
+                            let (nx, ny) = (x + dx, y + dy);
+                            nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h || !valid[ny as usize * w + nx as usize]
+                        })
+                    })
+                })
+                .count();
+            if at_edge * 10 > comp.len() * 3 {
+                continue;
+            }
             // Shape: principal axes.
             let n = comp.len() as f32;
             let (mx, my) = (comp.iter().map(|&i| (i % w) as f32).sum::<f32>() / n, comp.iter().map(|&i| (i / w) as f32).sum::<f32>() / n);
@@ -155,7 +172,14 @@ impl Stack {
                 acc[b].2 += 1.0;
             }
             let pts: Vec<(f32, f32)> = acc.iter().filter(|a| a.2 > 0.0).map(|a| (a.0 / a.2, a.1 / a.2)).collect();
-            if pts.len() >= 3 {
+            // A hair is dark (≥ 1.5 % on average along it, as clear as a speck must be); faint
+            // streaks along a stack's seams are not.
+            let md = comp.iter().map(|&i| a.d[i] - b.d[i]).sum::<f32>() / n;
+            let mq = comp.iter().map(|&i| q[i]).sum::<f32>() / n / mad.max(0.05);
+            if std::env::var_os("SIFTSHOT_DUST_DEBUG").is_some() {
+                eprintln!("dust line: at {mx:.0},{my:.0} length {length:.0} px, {} px, mean depth {md:.4}, mean q {mq:.1}", comp.len());
+            }
+            if pts.len() >= 3 && md < -0.015 && mq < -8.0 {
                 out.push(LineCand { pts });
             }
         }
@@ -187,39 +211,65 @@ impl LineFit {
 /// non-negative least squares; the width with the least error wins. None where the area isn't
 /// smooth enough to tell.
 pub(super) fn fit_line(p: &Prep, pts: &[(f32, f32)]) -> Option<LineFit> {
-    let mut best: Option<(f32, LineFit)> = None;
-    for r in [0.8f32, 1.2, 1.7, 2.4, 3.4, 4.8] {
-        let dabs = resample(pts, r);
-        let reach = 5.0 * r + 1.0;
-        let x0 = (dabs.iter().map(|d| d.0).fold(f32::MAX, f32::min) - reach).floor().max(0.0) as usize;
-        let y0 = (dabs.iter().map(|d| d.1).fold(f32::MAX, f32::min) - reach).floor().max(0.0) as usize;
-        let x1 = ((dabs.iter().map(|d| d.0).fold(f32::MIN, f32::max) + reach).ceil() as usize).min(p.w.saturating_sub(1));
-        let y1 = ((dabs.iter().map(|d| d.1).fold(f32::MIN, f32::max) + reach).ceil() as usize).min(p.h.saturating_sub(1));
-        if x1 <= x0 || y1 <= y0 {
-            return None;
+    // Every pixel within reach of the widest width: its distance to the line and its position
+    // along it (arc length), computed once for all widths.
+    const WIDEST: f32 = 4.8;
+    let reach = 5.0 * WIDEST + 1.0;
+    let x0 = (pts.iter().map(|d| d.0).fold(f32::MAX, f32::min) - reach).floor().max(0.0) as usize;
+    let y0 = (pts.iter().map(|d| d.1).fold(f32::MAX, f32::min) - reach).floor().max(0.0) as usize;
+    let x1 = ((pts.iter().map(|d| d.0).fold(f32::MIN, f32::max) + reach).ceil().max(0.0) as usize).min(p.w.saturating_sub(1));
+    let y1 = ((pts.iter().map(|d| d.1).fold(f32::MIN, f32::max) + reach).ceil().max(0.0) as usize).min(p.h.saturating_sub(1));
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let seg_start: Vec<f32> = std::iter::once(0.0)
+        .chain(pts.windows(2).scan(0.0, |acc, s| {
+            *acc += (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1);
+            Some(*acc)
+        }))
+        .collect();
+    let mut px: Vec<(f32, f32, f32, f32, usize)> = vec![]; // x, y, distance, arc length, index
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (mut best_d, mut best_t) = (f32::MAX, 0.0);
+            for (k, s) in pts.windows(2).enumerate() {
+                let (ax, ay, bx, by) = (s[0].0, s[0].1, s[1].0, s[1].1);
+                let (dx, dy) = (bx - ax, by - ay);
+                let l2 = (dx * dx + dy * dy).max(1e-6);
+                let t = (((fx - ax) * dx + (fy - ay) * dy) / l2).clamp(0.0, 1.0);
+                let d = (fx - ax - t * dx).hypot(fy - ay - t * dy);
+                if d < best_d {
+                    (best_d, best_t) = (d, seg_start[k] + t * l2.sqrt());
+                }
+            }
+            if best_d < reach {
+                px.push((fx, fy, best_d, best_t, y * p.w + x));
+            }
         }
+    }
+    let mut best: Option<(f32, LineFit)> = None;
+    for r in [0.8f32, 1.2, 1.7, 2.4, 3.4, WIDEST] {
+        let dabs = resample(pts, r);
         let (cx, cy) = ((x0 + x1) as f32 / 2.0, (y0 + y1) as f32 / 2.0);
+        // Dab k sits at arc length k·r (resample's spacing).
         let win = ((x1 - x0).max(y1 - y0) as f32 / 2.0).max(1.0);
         let basis = |x: f32, y: f32| {
             let (u, v) = ((x - cx) / win, (y - cy) / win);
             [1.0, u, v, u * u, v * v, u * v]
         };
-        let (mut ring, mut core, mut ring_all, mut core_all) = (vec![], vec![], 0usize, 0usize);
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-                let d = dist_to(&dabs, fx, fy);
-                let i = y * p.w + x;
-                if d < 2.5 * r {
-                    core_all += 1;
-                    if p.smooth[i] {
-                        core.push((fx, fy, p.logy.d[i]));
-                    }
-                } else if (3.0 * r..5.0 * r).contains(&d) {
-                    ring_all += 1;
-                    if p.smooth[i] {
-                        ring.push((fx, fy, p.logy.d[i]));
-                    }
+        let (mut ring, mut core, mut core_t, mut ring_all, mut core_all) = (vec![], vec![], vec![], 0usize, 0usize);
+        for &(fx, fy, d, t, i) in &px {
+            if d < 2.5 * r {
+                core_all += 1;
+                if p.smooth[i] {
+                    core.push((fx, fy, p.logy.d[i]));
+                    core_t.push(t);
+                }
+            } else if (3.0 * r..5.0 * r).contains(&d) {
+                ring_all += 1;
+                if p.smooth[i] {
+                    ring.push((fx, fy, p.logy.d[i]));
                 }
             }
         }
@@ -244,10 +294,14 @@ pub(super) fn fit_line(p: &Prep, pts: &[(f32, f32)]) -> Option<LineFit> {
         let n = dabs.len();
         let pr: Vec<Vec<(usize, f32)>> = core
             .iter()
-            .map(|q| {
-                dabs.iter()
-                    .enumerate()
-                    .filter_map(|(k, d)| {
+            .zip(&core_t)
+            .map(|(q, t)| {
+                // Only the dabs within 3 radii along the line can reach this pixel.
+                let lo = ((t / r) - 3.5).floor().max(0.0) as usize;
+                let hi = (((t / r) + 3.5).ceil() as usize).min(n.saturating_sub(1));
+                (lo..=hi)
+                    .filter_map(|k| {
+                        let d = dabs[k];
                         let rho = (q.0 - d.0).hypot(q.1 - d.1) / r;
                         (rho < 3.0).then(|| (k, profile(rho, 1.0)))
                     })
