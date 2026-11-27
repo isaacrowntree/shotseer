@@ -26,7 +26,7 @@
 
 <div class="toolbar">
   <h1>“{query}”</h1>
-  {#if res}<span class="meta num">{res.tag ? `${plural(res.shots.length, "shot")} tagged ${res.tag}` : "No tag matches that word yet"}</span>{/if}
+  {#if res}<span class="meta num">{res.tag ? `${plural(res.shots.length, "photo")} tagged ${res.tag}` : "No tag matches that word yet"}</span>{/if}
   <span class="spacer"></span><Zoom />
 </div>
 {#if error}<div class="empty"><h2>Search isn't available</h2><p>{error}</p></div>

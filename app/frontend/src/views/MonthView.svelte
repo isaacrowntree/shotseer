@@ -39,7 +39,7 @@
 <div class="toolbar">
   <button class="btn ghost" type="button" onclick={() => app.showLibrary(stream)}><Icon name="back" /> All days</button>
   <h1>{month.label} {month.year}</h1>
-  <span class="meta num">{plural(total, stream === "videos" ? "clip" : "shot")} · {plural(month.days.length, "day")}</span>
+  <span class="meta num">{plural(total, stream === "videos" ? "clip" : "photo")} · {plural(month.days.length, "day")}</span>
   <span class="spacer"></span>
   <Zoom />
 </div>
@@ -49,7 +49,7 @@
     <section class="day" use:lazy={d.path}>
       <header class="day-head">
         <h2><button class="link" type="button" onclick={() => app.showDay(stream, d)}>{dn.event ? `${dn.date} · ${dn.event}` : dn.date}</button></h2>
-        <span class="meta">{plural(d.shots, "shot")}</span>
+        <span class="meta">{plural(d.shots, stream === "videos" ? "clip" : "photo")}</span>
       </header>
       {#if loaded[d.path]}
         <Grid>
