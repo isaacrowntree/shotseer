@@ -1,5 +1,5 @@
 # Checks on every push and pull request: formatting, lints, tests and the app build on
-# Windows, macOS and Linux. Releases are packaged with Velopack (docs/adr/0002, scripts/).
+# Windows, macOS and Linux; the licence policy and third-party notices. Releases: release.yml.
 name: ci
 on:
   push:
@@ -7,6 +7,15 @@ on:
   pull_request:
     paths-ignore: ["site/**", "docs/**", "*.md"]
   workflow_dispatch:
+
+# Read-only token: nothing here writes to the repository.
+permissions:
+  contents: read
+
+# A new push to the same branch or PR supersedes the run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -29,6 +38,23 @@ jobs:
       - run: pnpm --dir app/frontend exec svelte-check --fail-on-warnings
       - run: node app/frontend/scripts/shortcuts-page.mjs --check # site/shortcuts.html matches the app's key table
       - run: pnpm --dir app/frontend build
+
+  # deny.toml (licence allow-list, advisories, bans, sources) and THIRD_PARTY_NOTICES.md / site/licenses.html
+  # matching Cargo.lock and the frontend's packages (`cargo xtask notices`).
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-deny }
+      - run: cargo deny --log-level error check
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: app/frontend/pnpm-lock.yaml }
+      - run: pnpm --dir app/frontend install --frozen-lockfile
+      - run: cargo xtask notices --check
 
   build:
     strategy:
