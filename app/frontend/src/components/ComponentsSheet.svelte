@@ -28,12 +28,13 @@
       <section class="row" data-component="app">
         <div class="head">
           <h2>Siftshot</h2>
-          <span class="state {a.available ? 'update' : 'ok'}">{a.pending ? "Restart to finish updating" : a.available ? "Update available" : a.installed ? "Up to date" : "Development build"}</span>
+          <span class="state {a.available ? 'update' : 'ok'}">{a.self_built ? "Built from source" : a.pending ? "Restart to finish updating" : a.available ? "Update available" : a.installed ? "Up to date" : "Development build"}</span>
         </div>
         <dl>
           <dt>Installed</dt><dd class="mono">{a.current}</dd>
           {#if a.available}<dt>Latest</dt><dd class="mono">{a.available}</dd>{/if}
-          {#if !a.installed}<dt></dt><dd class="note">Not installed by the Siftshot installer, so it can't update itself.</dd>{/if}
+          {#if a.self_built}<dt></dt><dd class="note" id="self-built">Built from source: update with <code>git pull &amp;&amp; ./build-mac.sh</code>.</dd>
+          {:else if !a.installed}<dt></dt><dd class="note">Not installed by the Siftshot installer, so it can't update itself.</dd>{/if}
         </dl>
         {#if c.appProgress !== null}
           <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={c.appProgress}><span style:width={`${c.appProgress}%`}></span></div>
