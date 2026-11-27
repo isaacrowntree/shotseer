@@ -94,7 +94,7 @@ On Windows the installer puts it on your PATH as `siftshot-cli`; on macOS use Si
 
 ### First launch on macOS
 
-Siftshot for Mac needs **Apple silicon (M1 or later) and macOS 14 or later**. Until Siftshot is notarised, macOS doesn't recognise its developer. Drag it to Applications, then the first time: Control-click Siftshot › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**). After that it opens normally and updates itself. Run it from Applications, not from the DMG: a copy run from the disk image can't update itself.
+Siftshot for Mac needs **Apple silicon (M1 or later) and macOS 14 or later**. Siftshot isn't notarised by Apple, so macOS doesn't recognise its developer. Drag it to Applications and open it once; macOS refuses. Then open System Settings › Privacy & Security, scroll to **"Siftshot" was blocked…** and click **Open Anyway** (macOS asks for your password). Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Siftshot.app`. After that it opens normally and updates itself. Run it from Applications, not from the DMG: a copy run from the disk image can't update itself.
 
 macOS asks once before Siftshot reads a camera card (*Removable Volumes*) and, if your library is there, a network drive or your Documents/Desktop folder. If you clicked Don't Allow, Siftshot shows **Open Privacy Settings**: turn Siftshot on under Privacy & Security › Files & Folders. Settings › Open at login adds Siftshot to System Settings › General › Login Items, where you can also switch it off. In Finder, right-click photos, clips or a folder › Quick Actions (or Services) › **Open in Siftshot**.
 

@@ -16,3 +16,4 @@ Thumbs.db
 .envrc
 *.local.md
 .claude/settings.local.json
+/target-main

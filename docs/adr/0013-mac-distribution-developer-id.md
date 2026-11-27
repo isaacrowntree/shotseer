@@ -1,6 +1,6 @@
-# 0013. macOS distribution: Developer ID, hardened runtime, notarised; not sandboxed; Apple silicon only
+# 0013. macOS distribution: hardened runtime, not notarised (no Developer ID); not sandboxed; Apple silicon only
 
-- Status: accepted (notarisation waits for the owner's Developer ID certificate)
+- Status: accepted; amended 2026-11-27: the owner decided against a Developer ID, so Siftshot isn't notarised
 - Date: 2026-11-27
 
 ## Context
@@ -17,7 +17,8 @@ Network, the firewall's "accept incoming connections") to it.
   first (`siftshot-cli`, Velopack's `UpdateMac`), then the app, each with `--options runtime` and `--timestamp`
   (no `--deep` for signing); the app with `app/Siftshot.entitlements`; the DMG signed too. `codesign --verify
   --strict` runs on every app it signs; `spctl` on the DMG is printed at the end.
-- **Notarise when it can**: a *Developer ID Application* identity in the keychain (picked automatically over a
+- **Notarisation stays dormant** (owner's decision: no Developer ID / Apple Developer Program). The code path is
+  kept because it costs nothing and switches on by itself if that ever changes: a *Developer ID Application* identity in the keychain (picked automatically over a
   development certificate) and a notarytool keychain profile (`SIFTSHOT_NOTARY_PROFILE` or `~/.siftshot-notary`).
   Then the app is notarised and stapled before the DMG is built, the DMG is notarised and stapled, and `vpk pack`
   gets `--notaryProfile` so update packages are notarised too. Without them the build says what's missing.
@@ -38,8 +39,13 @@ Network, the firewall's "accept incoming connections") to it.
 
 ## Consequences
 
-- Needs the paid Apple Developer Program for the Developer ID certificate and notarisation (owner action). Until
-  then the pipeline is exercised up to signing with the Apple Development certificate; Gatekeeper rejects it on
-  other Macs and the README keeps the "Open Anyway" steps.
-- Notarisation adds two uploads (app, DMG) to a release build, a few minutes each.
-- Privacy grants survive updates once the Developer ID signature is in place (same team, same identifier).
+- Gatekeeper rejects the first open on every other Mac. Since macOS 15 Control-click › Open no longer gets past it:
+  users open it once via System Settings › Privacy & Security › **Open Anyway** (README "First launch on macOS"),
+  or remove the quarantine flag in Terminal. After that, Velopack's in-app updates aren't quarantined, so updates
+  open normally.
+- Privacy grants (Removable Volumes, Local Network…) are tied to the signing identity, so releases must always be
+  signed with the **same long-lived identity**. An Apple Development certificate expires after a year (grants reset
+  on renewal) and belongs to a personal account; a self-signed code-signing certificate made for the project
+  (10-year validity, kept in the build Mac's keychain, `SIFTSHOT_MAC_IDENTITY`) keeps grants stable across every
+  update. Ad-hoc signing must never be used for releases (each build would look like a new app).
+- No notarisation uploads in release builds.
