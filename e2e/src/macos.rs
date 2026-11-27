@@ -269,12 +269,23 @@ impl Mac {
             w = self.window();
         }
         let flags = k.map(flags).unwrap_or(CGEventFlags::CGEventFlagNull);
+        // Count the trusted clicks the page receives, to know this one arrived (and say so if not).
+        self.js("if (!window.__e2eClickCount) { window.__e2eClickCount = { n: 0 }; document.addEventListener('click', (e) => { if (e.isTrusted) window.__e2eClickCount.n++; }, true); } return window.__e2eClickCount.n = 0").await;
         self.mouse(w, CGEventType::MouseMoved, p, 0, flags);
         for n in 1..=clicks {
             self.mouse(w, CGEventType::LeftMouseDown, p, n, flags);
             self.mouse(w, CGEventType::LeftMouseUp, p, n, flags);
         }
-        tokio::time::sleep(Duration::from_millis(60)).await;
+        let start = Instant::now();
+        loop {
+            let seen = self.js("return window.__e2eClickCount ? window.__e2eClickCount.n : -1").await;
+            // -1: the click navigated or reloaded the page (it arrived).
+            if seen.as_i64().is_none_or(|n| n >= clicks || n < 0) {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(3), "the click on {css} at {p:?} didn't reach the page (window {w:?})");
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
     }
 
     pub async fn click(&self, css: &str) {
