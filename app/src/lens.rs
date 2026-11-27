@@ -1,0 +1,33 @@
+//! Lens detection and correction for the UI (`siftshot::lens`, ADR 0016).
+
+use crate::prelude::*;
+
+/// The photo's lens and what siftshot does about it: the info panel's lens line.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn lens_report(path: String) -> Option<siftshot::lens::Report> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::lens::report(&p))).await.ok().flatten()
+}
+
+/// The correction table for the WebGL preview (`lib/glens.ts`), laid out on the picture the
+/// preview shows (`width` × `height`); null when there is nothing to correct.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn lens_correction(path: String, width: u32, height: u32) -> Option<siftshot::lens::model::Correction> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = local_path(&path)?;
+        (width > 0 && height > 0).then(|| siftshot::lens::correction(&p, width as f64 / height as f64, width.max(height))).flatten()
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Every lens a library (or folder) was shot with, most used first.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_lenses(root: String) -> Vec<siftshot::lens::LensUse> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&root).map(|p| siftshot::lens::library_lenses(&p)).unwrap_or_default())
+        .await
+        .unwrap_or_default()
+}

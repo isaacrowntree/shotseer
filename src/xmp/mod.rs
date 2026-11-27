@@ -410,7 +410,12 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
     simple(&mut d, &label, want.label.as_deref(), force.label, &mut m)?;
 
     // Edit → crs:.
+    let kept = m.kept.len();
     develop(&mut d, want, force, &mut m)?;
+    // Lens settings travel with the edit: not when Lightroom's own develop settings won.
+    if !m.kept[kept..].iter().any(|k| k.starts_with("develop: Lightroom's")) {
+        lens_correction(&mut d, want, force, &mut m)?;
+    }
 
     // AI tags → keywords.
     keywords(&mut d, &want.tags, &mut m)?;
@@ -596,6 +601,31 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     }
     if changed {
         m.changes.push(if identity { "develop reset".into() } else { "develop".into() });
+    }
+    Ok(())
+}
+
+/// Lens correction → Lightroom's own lens profile and CA removal (`crs:LensProfileEnable`,
+/// `crs:LensProfileSetup="LensDefaults"` so Lightroom picks its profile for the lens, never a
+/// profile name siftshot can't know; `crs:AutoLateralCA`). Written with an edit: on in Auto, off
+/// when the user turned it off; nothing for an unedited photo (Lightroom's defaults apply).
+fn lens_correction(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()> {
+    let e = want.edit.sanitize();
+    let on = (!e.is_identity()).then_some(e.lens == crate::lens::LensMode::Auto);
+    let v = on.map(|on| if on { "1" } else { "0" });
+    let onoff = |v: Option<&str>| match v.map(str::trim) {
+        Some("1") => "on".to_string(),
+        Some("0") => "off".to_string(),
+        _ => "Lightroom's default".to_string(),
+    };
+    let setup = |v: Option<&str>| v.unwrap_or("Lightroom's default").to_string();
+    for (local, marker, what, wanted, name) in [
+        ("LensProfileEnable", "LensProfile", "lens profile", v, onoff as fn(Option<&str>) -> String),
+        ("LensProfileSetup", "LensSetup", "lens profile setup", on.filter(|&o| o).map(|_| "LensDefaults"), setup),
+        ("AutoLateralCA", "LateralCA", "remove chromatic aberration", v, onoff),
+    ] {
+        let p = Simple { uri: NS_CRS, local, marker, what, cleared: None, name };
+        simple(d, &p, wanted, force.develop, m)?;
     }
     Ok(())
 }

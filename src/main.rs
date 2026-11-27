@@ -181,7 +181,8 @@ pub(crate) enum Cmd {
         #[arg(long)]
         install: bool,
     },
-    /// Show what siftshot reads from files: kind, shot time and where it came from.
+    /// Show what siftshot reads from files: kind, shot time and where it came from, the lens and its
+    /// correction; for a folder, the lenses its photos were shot with.
     Info { files: Vec<PathBuf> },
     /// Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one).
     Xmp {

@@ -27,6 +27,9 @@ pub struct Edit {
     pub tint: f32,
     pub vibrance: f32,
     pub saturation: f32,
+    /// Lens correction: automatic (default) or off (`crate::lens`, ADR 0016).
+    #[specta(optional)]
+    pub lens: crate::lens::LensMode,
 }
 
 impl Edit {
@@ -50,6 +53,7 @@ impl Edit {
             tint: r(self.tint, 100.0),
             vibrance: r(self.vibrance, 100.0),
             saturation: r(self.saturation, 100.0),
+            lens: self.lens,
         }
     }
 }
@@ -208,6 +212,7 @@ fn lin_to_srgb(v: f32) -> f32 {
 /// Render an edit on a photo at most `max` px on the long edge.
 pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
     let src = crate::preview::decode(path, max)?;
+    let src = crate::lens::apply(path, e.lens, src); // lens first: straighten and crop act on the corrected frame
     let mut out = geometry(&src, e);
     tone(&mut out, e);
     Some(out)

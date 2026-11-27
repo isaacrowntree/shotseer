@@ -1,6 +1,8 @@
 // Develop on the GPU: the same straighten/crop/tone maths as src/develop.rs (which renders
 // exports), as a WebGL2 fragment shader, so every slider move redraws within a frame.
 import type { Edit } from "./types";
+import type { LensCorrection } from "./bindings";
+import { LENS_GLSL, LensGl } from "./glens";
 
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
@@ -20,14 +22,14 @@ float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 
 float srgb(float v) { v = max(v, 0.0); return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
 vec3 lin3(vec3 c) { return vec3(lin(c.r), lin(c.g), lin(c.b)); }
 vec3 srgb3(vec3 c) { return vec3(srgb(c.r), srgb(c.g), srgb(c.b)); }
+${LENS_GLSL}
 void main() {
   // Output pixel centre -> frame coords -> centred -> un-zoom -> un-rotate -> source (as develop::geometry).
   vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
   vec2 f = (crop.xy * size + px - size / 2.0) / k;
   vec2 s = vec2(f.x * cs - f.y * sn, f.x * sn + f.y * cs) + size / 2.0;
-  vec3 c = texture(src, s / size).rgb;
+  vec3 c, l3 = lensSample(s) * gain * wb; // lens first, in linear light (as lens::apply)
   // Tone (as develop::tone).
-  vec3 l3 = lin3(c) * gain * wb;
   float l = max(dot(l3, LUM), 1e-6);
   float ld = srgb(l);
   float ws = pow(clamp(1.0 - ld / 0.5, 0.0, 1.0), 2.0);
@@ -63,6 +65,7 @@ export class GlDevelop {
   private prog: WebGLProgram;
   private tex: WebGLTexture;
   private u: Record<string, WebGLUniformLocation | null> = {};
+  private lens: LensGl;
   w = 0;
   h = 0;
 
@@ -86,6 +89,7 @@ export class GlDevelop {
     this.prog = p;
     gl.useProgram(p);
     for (const n of ["src", "size", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "wb"]) this.u[n] = gl.getUniformLocation(p, n);
+    this.lens = new LensGl(gl, p);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -107,6 +111,9 @@ export class GlDevelop {
     this.w = img.naturalWidth;
     this.h = img.naturalHeight;
   }
+
+  /** The photo's lens correction (`commands.lensCorrection`), or null. */
+  setLens(c: LensCorrection | null) { this.lens.set(c); }
 
   /** Draw the edit; `withCrop` false shows the whole straightened frame (while cropping). */
   render(e: Edit, withCrop: boolean) {
@@ -131,6 +138,7 @@ export class GlDevelop {
     gl.uniform1f(u.sh, e.shadows / 100);
     gl.uniform1f(u.sat, e.saturation / 100);
     gl.uniform1f(u.vib, e.vibrance / 100);
+    this.lens.bind(e.lens !== "off");
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

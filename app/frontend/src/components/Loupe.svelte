@@ -8,7 +8,7 @@
   import VideoPlayer from "./VideoPlayer.svelte";
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
-  import { commands } from "../lib/bindings";
+  import { commands, type LensReport } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
   import { LABEL_COLORS, fmtBytes, fmtN, kbd, stars, store } from "../lib/format";
   import { onMount, untrack } from "svelte";
@@ -27,6 +27,7 @@
   let zoomed = $state(false), loadingFull = $state(false);
   let src = $state("");
   let meta = $state<Meta | null>(null);
+  let lensRep = $state<LensReport | null>(null);
   let tags = $state<TagScore[]>([]);
   let stage: HTMLDivElement, strip: HTMLDivElement | undefined = $state();
   let img = $state<HTMLImageElement>() as HTMLImageElement; // absent while a video is shown
@@ -116,7 +117,9 @@
       im.src = thumbUrl(s.view, 2560);
       im.onload = () => {
         if (shot !== s || !gl) return;
-        try { gl.setImage(im); glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+        try { gl.setImage(im); gl.setLens(null); glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+        // Lens correction table for this photo (lib/glens.ts); none until it arrives.
+        commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); queueRender(); } }).catch(() => {});
       };
     }
     if (untrack(() => editFor) !== s) {
@@ -218,7 +221,7 @@
 
   $effect(() => {
     const s = shot;
-    zoomed = false; loadingFull = false; meta = null;
+    zoomed = false; loadingFull = false; meta = null; lensRep = null;
     src = thumbUrl(s.thumb, 400); // instant from cache, then sharpen
     const big = new Image();
     big.src = thumbUrl(s.kind === "video" ? s.thumb : s.view, 2560);
@@ -229,6 +232,7 @@
     }
     tags = [];
     if (s.kind !== "video") commands.exif(s.thumb).then((m) => { if (shot === s) meta = m; }).catch(() => {});
+    if (s.kind !== "video") commands.lensReport(s.view).then((l) => { if (shot === s) lensRep = l; }).catch(() => {});
     if (s.kind !== "video" && app.ai.available) commands.shotTags(s.thumb).then((t) => { if (shot === s) tags = t; }).catch(() => {});
   });
   $effect(() => {
@@ -324,6 +328,7 @@
   <footer class="info" id="viewer-info">
     <span class="exif num"><span>{shot.taken.replace("T", " ")}</span><span>{shot.files.map((f) => f.name.split(".").pop()!.toUpperCase()).join(" + ")}</span><span>{fmtBytes(shot.files.reduce((a, f) => a + f.size, 0))}</span></span>
     <span class="exif" id="viewer-exif">{#each exif as [pre, val] (pre + val)}<span>{pre}<b>{val}</b></span>{/each}</span>
+    {#if lensRep}<span class="exif" id="viewer-lens" title={lensRep.note}>Lens <b>{lensRep.lens ?? "unknown"}</b> · {lensRep.note}</span>{/if}
     {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>

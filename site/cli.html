@@ -85,7 +85,7 @@
       <li><a href="#siftshot-config"><code>config</code></a> Show the saved presets and where they live</li>
       <li><a href="#siftshot-sync"><code>sync</code></a> Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</li>
       <li><a href="#siftshot-components"><code>components</code></a> Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model</li>
-      <li><a href="#siftshot-info"><code>info</code></a> Show what siftshot reads from files: kind, shot time and where it came from</li>
+      <li><a href="#siftshot-info"><code>info</code></a> Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with</li>
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
     </ul>
   </article>
@@ -426,7 +426,7 @@
   </article>
   <article class="cli-cmd" id="siftshot-info">
     <h2><a href="#siftshot-info">siftshot info</a></h2>
-    <p>Show what siftshot reads from files: kind, shot time and where it came from</p>
+    <p>Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with</p>
     <pre class="usage">siftshot info [FILES]...</pre>
     <dl>
       <dt><code>&lt;FILES&gt;</code></dt>

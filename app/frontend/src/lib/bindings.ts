@@ -78,6 +78,15 @@ export const commands = {
 	autoStraighten: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("auto_straighten", { path }, options),
 	/**  Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/. */
 	exportPhotos: (paths: string[], quality: number, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("export_photos", { paths, quality }, options),
+	/**  The photo's lens and what siftshot does about it: the info panel's lens line. */
+	lensReport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LensReport_Serialize | null>("lens_report", { path }, options),
+	/**
+	 *  The correction table for the WebGL preview (`lib/glens.ts`), laid out on the picture the
+	 *  preview shows (`width` × `height`); null when there is nothing to correct.
+	 */
+	lensCorrection: (path: string, width: number, height: number, options?: InvokeOptions) => __TAURI_INVOKE<LensCorrection | null>("lens_correction", { path, width, height }, options),
+	/**  Every lens a library (or folder) was shot with, most used first. */
+	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
 };
 
 /** Events */
@@ -395,6 +404,8 @@ export type Edit_Deserialize = {
 	tint?: number,
 	vibrance?: number,
 	saturation?: number,
+	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
+	lens?: LensMode,
 };
 
 export type Edit_Serialize = {
@@ -412,6 +423,8 @@ export type Edit_Serialize = {
 	tint: number,
 	vibrance: number,
 	saturation: number,
+	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
+	lens?: LensMode,
 };
 
 /**  Photos exported so far, of how many. */
@@ -497,6 +510,103 @@ export type Keep =
 "recent" | 
 /**  Keep everything (copy only). */
 "all";
+
+/**  A profile laid out on a particular frame shape: what the renderers apply. */
+export type LensCorrection = {
+	/**  (m_r, m_g, m_b, gain) at output radius i / (KNOTS − 1). */
+	lut: ([number, number, number, number])[],
+	/**  Optical centre as fractions of the upright frame (x, y). */
+	center: [number, number],
+	/**  The auto-fill zoom folded into `lut` (1 = none; > 1 crops in after barrel correction). */
+	scale: number,
+};
+
+/**  Per photo: correct the lens automatically (the default) or not at all. */
+export type LensMode = "auto" | "off";
+
+/**
+ *  What siftshot knows about a photo's lens and what it does about it: the info panel's lens line,
+ *  `siftshot info`.
+ */
+export type LensReport = LensReport_Serialize | LensReport_Deserialize;
+
+/**
+ *  What siftshot knows about a photo's lens and what it does about it: the info panel's lens line,
+ *  `siftshot info`.
+ */
+export type LensReport_Deserialize = {
+	camera?: string | null,
+	lens?: string | null,
+	/**  "24–70 mm f/2.8" from LensSpecification. */
+	spec?: string | null,
+	focal?: number | null,
+	focal_35?: number | null,
+	aperture?: number | null,
+	/**  Metres. */
+	focus_distance?: number | null,
+	/**  The lens is named by the file (else nothing is corrected). */
+	identified: boolean,
+	source: LensSource,
+	/**  What is corrected: "distortion", "vignetting", "chromatic aberration". */
+	corrects: string[],
+	/**  For people: why this correction, or why none. */
+	note: string,
+};
+
+/**
+ *  What siftshot knows about a photo's lens and what it does about it: the info panel's lens line,
+ *  `siftshot info`.
+ */
+export type LensReport_Serialize = {
+	camera: string | null,
+	lens: string | null,
+	/**  "24–70 mm f/2.8" from LensSpecification. */
+	spec: string | null,
+	focal: number | null,
+	focal_35: number | null,
+	aperture: number | null,
+	/**  Metres. */
+	focus_distance: number | null,
+	/**  The lens is named by the file (else nothing is corrected). */
+	identified: boolean,
+	source: LensSource,
+	/**  What is corrected: "distortion", "vignetting", "chromatic aberration". */
+	corrects: string[],
+	/**  For people: why this correction, or why none. */
+	note: string,
+};
+
+/**  Where the correction comes from. */
+export type LensSource = 
+/**  The file's own data (Sony's raw parameters, DNG opcodes). */
+"file" | 
+/**  The lensfun database. */
+"lensfun" | "none";
+
+/**  One lens a library was shot with (for filters: "shot with the 85 mm f/1.4"). */
+export type LensUse = LensUse_Serialize | LensUse_Deserialize;
+
+/**  One lens a library was shot with (for filters: "shot with the 85 mm f/1.4"). */
+export type LensUse_Deserialize = {
+	lens: string,
+	spec?: string | null,
+	/**  Bodies it was used on. */
+	cameras: string[],
+	photos: number,
+	/**  Focal lengths used, mm (min, max). */
+	focal?: [number, number] | null,
+};
+
+/**  One lens a library was shot with (for filters: "shot with the 85 mm f/1.4"). */
+export type LensUse_Serialize = {
+	lens: string,
+	spec: string | null,
+	/**  Bodies it was used on. */
+	cameras: string[],
+	photos: number,
+	/**  Focal lengths used, mm (min, max). */
+	focal: [number, number] | null,
+};
 
 export type LibDay = LibDay_Serialize | LibDay_Deserialize;
 
