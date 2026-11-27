@@ -1,6 +1,7 @@
 <script lang="ts">
   // Inline (never modal) name + place fields for a segment. Enter saves and hands focus back, so
   // the next Space starts another segment; Escape leaves it as it was.
+  import { untrack } from "svelte";
   import type { Segment } from "../lib/types";
   import { orNull } from "../lib/segments";
 
@@ -11,8 +12,19 @@
   } = $props();
   let name = $state("");
   let place = $state("");
-  // Follow the segment when another one starts (or it was renamed elsewhere).
-  $effect(() => { name = segment.name ?? ""; place = segment.place ?? ""; });
+  // Follow the segment when another one starts, or when it was renamed elsewhere, but never wipe
+  // what's being typed: the segment arrives anew with every batch of shots (R8). A different segment
+  // number always starts afresh.
+  let editing = $state(false);
+  let synced = { number: -1, name: "", place: "" };
+  $effect(() => {
+    const next = { number: segment.number, name: segment.name ?? "", place: segment.place ?? "" };
+    untrack(() => {
+      const typed = name !== synced.name || place !== synced.place;
+      if (next.number !== synced.number || (!editing && !typed)) { name = next.name; place = next.place; }
+      synced = next;
+    });
+  });
   const dirty = $derived((orNull(name) ?? null) !== (segment.name ?? null) || (orNull(place) ?? null) !== (segment.place ?? null));
   function save() { if (dirty) onsave(orNull(name), orNull(place)); }
   function key(e: KeyboardEvent) {
@@ -21,7 +33,7 @@
   }
 </script>
 
-<span class="seg-name" class:compact>
+<span class="seg-name" class:compact onfocusin={() => (editing = true)} onfocusout={() => (editing = false)}>
   <input type="text" placeholder="Name" bind:value={name} onkeydown={key} onblur={save} aria-label={`Name of segment ${segment.number}`} />
   <input type="text" placeholder="Place" bind:value={place} onkeydown={key} onblur={save} aria-label={`Place of segment ${segment.number}`} class="place" />
 </span>
