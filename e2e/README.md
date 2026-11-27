@@ -1,0 +1,78 @@
+# UI test
+
+`tests/ui.rs` drives the real Siftshot app through a whole session (first run, import, library, culling keys,
+loupe, develop, export, crop, video, tidy up, card pulled) with **real input**: trusted clicks and key presses
+that go to the focused element as a person's would. One set of named steps runs on three routes (ADR 0012):
+
+```sh
+cargo xtask e2e              # this machine: the Windows app (from WSL or Windows) or the macOS app
+cargo xtask e2e --linux      # the Linux app in an OrbStack/Docker container (from macOS or Linux)
+cargo xtask e2e <card-dir>   # a real card's folder instead of the synthetic one (adds the AI search check)
+```
+
+`cargo xtask e2e` builds the fixture card (`examples/fixture_card.rs`), the CLI and the app, then runs the test.
+It never touches your settings, library or cards: everything goes to the fixture folder's `run/` (settings,
+libraries, screenshots in `run/shots/`), the app runs with `SIFTSHOT_TEST_INSTANCE=1` (no single-instance hand-off
+to your own Siftshot, no autostart, links or menus registered, no sync server), it only sees the test card
+(`SIFTSHOT_CARD_ROOTS`), and it unmounts only the card it mounted.
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| fixture folder | `%TEMP%\siftshot-e2e` | `$TMPDIR/siftshot-e2e` | `$TMPDIR/siftshot-e2e-linux` (mounted at `/e2e`) |
+| app | `Siftshot.exe` (release) | `Siftshot` (release, `--features e2e`) | `Siftshot` (release, built in the container) |
+| driver | tauri-driver + msedgedriver (matched to WebView2) | the app's test bridge + CGEvent input | tauri-driver + WebKitWebDriver under Xvfb |
+| test card | `subst` on a free letter (S:, T:…) | FAT32 disk image at `/Volumes/SONY_E2E` | a folder, renamed away to "pull" it |
+
+## One run at a time
+
+`cargo xtask e2e` takes a lock on `<fixture folder>/.lock` for the whole run (the folder, the card mount, the
+WebDriver port and the window can't be shared). A second run, say from another worktree, prints who holds it and
+waits. The Windows, macOS and Linux routes have separate folders, so they can run side by side.
+
+## macOS
+
+WKWebView has no WebDriver, so the app is built with the cargo feature `e2e`, which adds a small test bridge
+(`app/src/e2e_bridge.rs`): 127.0.0.1 only, a random token per run, started only under `SIFTSHOT_TEST_INSTANCE`.
+It evaluates JavaScript in the page, takes screenshots of the web view and reports where the window is. Input
+does not go through it: the test posts real CGEvent key and mouse events to the Siftshot process (only to that
+process, so nothing can be typed into another app if you switch windows mid-run), and AppKit handles them as it
+would your keyboard: ⌘Z and ⌘, meet the menu bar first, and WebKit decides what a click focuses.
+
+**Accessibility permission**: posting events needs it for the app you run cargo from. The first run without it
+stops with one line naming that app (Terminal, iTerm, Ghostty, VS Code…); allow it in **System Settings ›
+Privacy & Security › Accessibility** and run again. The test never tries to get around the permission.
+
+The window comes to the front while the test runs, and the test card appears in `/Volumes` (not in Finder's
+sidebar: it's attached with `-nobrowse`). `cargo xtask package` refuses a binary built with the bridge.
+
+## Linux (OrbStack or Docker)
+
+`cargo xtask e2e --linux` builds the image in `e2e/linux/Dockerfile` (Debian, WebKitGTK 4.1, Xvfb,
+WebKitWebDriver, tauri-driver; once, about 2 GB), then runs `cargo xtask e2e` inside it with the repository at
+`/src`. The container builds into its own target folder (the Docker volume `siftshot-e2e-target`, plus
+`siftshot-e2e-cargo` for downloads), never the host's `target/`. The frontend comes from the host's `app/dist`
+(`cargo xtask ui` runs first). Screenshots land in `$TMPDIR/siftshot-e2e-linux/run/shots`.
+`docker volume rm siftshot-e2e-target siftshot-e2e-cargo` frees the build space.
+
+## Windows (from WSL)
+
+As before: `%TEMP%\siftshot-e2e` gets `Siftshot.exe`, `siftshot-cli.exe`, `drivers/` (tauri-driver.exe and the
+msedgedriver that matches the installed WebView2) and `card/`. WSL needs mirrored networking (tauri-driver listens on
+127.0.0.1:4444 on the Windows side).
+
+## Writing steps
+
+A step is an `async fn(c: &mut Ctx)` added to the list in `ui()`. Use only `Session`:
+
+- input: `click(css)`, `double_click(css)`, `press("p")`, `press("Mod+z")` (Ctrl, or ⌘ on macOS),
+  `press_on(css, "ArrowRight")` (focus, then the key), `drag(css, (0.5, 0.5), (24.0, 0.0))`, `hover(css, (0.5, 0.5))`;
+- queries: `js("return …")`, `wait_js(expr, secs, |v| …)`, `shot(name)`, `axe("#main")` (axe-core from
+  `app/frontend/node_modules`, offline);
+- paths: `s.app(&["Photos"])` is a run-folder path as the app sees it; `s.run()` the same folder here.
+
+Never dispatch synthetic key events: they can't reproduce focus bugs. A step that reproduces an open bug runs as
+`xfail!(c, "R13", step, recover)`; once it passes, the run fails until the fix removes the mark.
+
+Test hooks the app honours (only for tests): `SIFTSHOT_TEST_CULL_DELAY_MS=<ms>` slows each photo's analysis (to act
+mid-analysis, R9), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>` (with `SIFTSHOT_TEST_INSTANCE`) turns tethering on
+with FTP on that loopback port and login, without touching the settings file.

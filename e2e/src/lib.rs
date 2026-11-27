@@ -1,1 +1,347 @@
-//! UI end-to-end tests live in tests/ui.rs.
+//! The UI test (tests/ui.rs) drives the real Siftshot app with real input, on three routes that run the
+//! same steps (see e2e/README.md and ADR 0012):
+//!
+//! - **Windows** (from WSL or Windows): tauri-driver + msedgedriver (WebDriver).
+//! - **macOS**: the app's test bridge (feature `e2e`) for queries and screenshots, CGEvent clicks and keys
+//!   posted to the app (needs the Accessibility permission).
+//! - **Linux**: tauri-driver + WebKitWebDriver under Xvfb, in a container (`cargo xtask e2e --linux`).
+//!
+//! Off by default; `cargo xtask e2e` builds everything and runs it (one run at a time: it takes a lock).
+//! Everything a run writes goes to `<fixture dir>/run/` (settings, libraries, screenshots); the app runs
+//! with `SIFTSHOT_TEST_INSTANCE=1` so the user's own Siftshot, settings, library and cards are never touched.
+
+pub mod keys;
+#[cfg(target_os = "macos")]
+pub mod macos;
+pub mod route;
+mod webdriver;
+
+use keys::Key;
+pub use route::{Platform, Route};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+enum Driver {
+    WebDriver(webdriver::WebDriver),
+    #[cfg(target_os = "macos")]
+    Mac(macos::Mac),
+}
+
+/// Prepare a run: `None` (skip) unless `SIFTSHOT_E2E` is set. Empties `<dir>/run`.
+pub fn prepare() -> Option<Route> {
+    if std::env::var_os("SIFTSHOT_E2E").is_none() {
+        eprintln!("skipped: `cargo xtask e2e` runs the UI test (it sets SIFTSHOT_E2E=1)");
+        return None;
+    }
+    let r = Route::new();
+    let _ = std::fs::remove_dir_all(&r.run);
+    std::fs::create_dir_all(r.run.join("shots")).unwrap();
+    Some(r)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Outcome {
+    Pass,
+    /// Failed as expected: a known bug (its id), for the stream fixing it to un-mark.
+    XFail(String),
+    /// Expected to fail but passed: the bug is fixed, remove the mark.
+    XPass(String),
+}
+
+pub struct Session {
+    pub route: Route,
+    driver: Driver,
+    pub shots: PathBuf,
+    log: Vec<(String, Outcome, Duration)>,
+    current: Option<(String, Instant)>,
+}
+
+impl Session {
+    /// Start the app on this platform's route with `env` (plus the test-instance switches).
+    pub async fn launch(mut route: Route, env: &[(&str, String)]) -> Session {
+        let shots = route.run.join("shots");
+        let mut env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        env.push(("SIFTSHOT_TEST_INSTANCE".into(), "1".into()));
+        if route.platform != Platform::Windows {
+            // The app's data, cache and config folders follow HOME: keep them in the run folder too.
+            let home = route.run.join("home");
+            std::fs::create_dir_all(&home).unwrap();
+            env.push(("HOME".into(), home.display().to_string()));
+        }
+        let driver = match route.platform {
+            Platform::Windows => {
+                let mut cmd = Command::new(route.dir.join("drivers").join("tauri-driver.exe"));
+                cmd.args(["--native-driver", &format!(r"{}\drivers\msedgedriver.exe", route.dir_app)]);
+                let mut wslenv = std::env::var("WSLENV").unwrap_or_default();
+                for (k, v) in &env {
+                    cmd.env(k, v);
+                    wslenv.push_str(&format!(":{k}"));
+                }
+                cmd.env("WSLENV", wslenv.trim_start_matches(':'));
+                route.child = Some(cmd.spawn().expect("start tauri-driver"));
+                Driver::WebDriver(webdriver::WebDriver::connect(&route.app_exe()).await)
+            }
+            Platform::Linux => {
+                let native = std::env::var("SIFTSHOT_E2E_NATIVE_DRIVER").unwrap_or_else(|_| "/usr/bin/WebKitWebDriver".into());
+                let mut cmd = Command::new("tauri-driver");
+                cmd.args(["--native-driver", &native]).envs(env.iter().map(|(k, v)| (k, v)));
+                route.child = Some(cmd.spawn().expect("start tauri-driver (is it on PATH? the e2e/linux image has it)"));
+                Driver::WebDriver(webdriver::WebDriver::connect(&route.app_exe()).await)
+            }
+            #[cfg(target_os = "macos")]
+            Platform::Mac => {
+                macos::check_accessibility();
+                let token = token();
+                let port_file = route.run.join("bridge-port");
+                // Through LaunchServices (`open`), as Finder starts an app: macOS only lets an app that was
+                // opened that way, or by the user, become the active app; keys go to the active app's window.
+                let log = route.run.join("app.log");
+                let mut cmd = Command::new("/usr/bin/open");
+                cmd.arg("-n").arg("--stdout").arg(&log).arg("--stderr").arg(&log);
+                for (k, v) in env.iter().map(|(k, v)| (k.as_str(), v.as_str())).chain([("SIFTSHOT_E2E_TOKEN", token.as_str())]) {
+                    cmd.arg("--env").arg(format!("{k}={v}"));
+                }
+                cmd.arg("--env").arg(format!("SIFTSHOT_E2E_BRIDGE={}", port_file.display())).arg(route.app_exe());
+                let st = cmd.status().unwrap_or_else(|e| panic!("open {}: {e}", route.app_exe()));
+                assert!(st.success(), "open {} failed ({st})", route.app_exe());
+                let mac = macos::Mac::connect(&port_file, token, &route.app_exe(), &log).await;
+                route.mac_pid = Some(mac.pid());
+                Driver::Mac(mac)
+            }
+            #[cfg(not(target_os = "macos"))]
+            Platform::Mac => unreachable!(),
+        };
+        Session { route, driver, shots, log: vec![], current: None }
+    }
+
+    // ---------- queries ----------
+
+    /// Run a script in the page (a function body: `return` gives the value; a promise is awaited).
+    pub async fn js(&self, script: &str) -> Value {
+        match &self.driver {
+            Driver::WebDriver(d) => d.js(script).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.js(script).await,
+        }
+    }
+
+    /// Poll a JS expression until `ok` accepts its value.
+    pub async fn wait_js(&self, expr: &str, secs: u64, ok: impl Fn(&Value) -> bool) -> Value {
+        let start = Instant::now();
+        loop {
+            let v = self.js(&format!("return ({expr});")).await;
+            if ok(&v) {
+                return v;
+            }
+            if start.elapsed() > Duration::from_secs(secs) {
+                let errs = self.js("return window.__siftshotErrors").await;
+                panic!("timed out waiting for `{expr}` (last: {v}); frontend errors: {errs}");
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// Screenshot `name.png` into the shots folder, after checking the screen has no stray
+    /// "null"/"undefined"/"NaN" text.
+    pub async fn shot(&self, name: &str) {
+        let bad = self.js("return [...document.querySelectorAll('body *:not(script):not(style)')].filter(e => e.offsetParent !== null || e.tagName === 'DIALOG').flatMap(e => [...e.childNodes]).filter(n => n.nodeType === 3 && /\\b(null|undefined|NaN)\\b/.test(n.textContent)).map(n => n.textContent)").await;
+        assert_eq!(bad, json!([]), "stray placeholder text on {name}");
+        let png = match &self.driver {
+            Driver::WebDriver(d) => d.screenshot().await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.screenshot().await,
+        };
+        std::fs::write(self.shots.join(format!("{name}.png")), png).unwrap();
+    }
+
+    /// axe-core's accessibility violations inside `selector` (`[{id, impact, nodes}]`), injected from
+    /// `app/frontend/node_modules/axe-core` (works offline).
+    pub async fn axe(&self, selector: &str) -> Value {
+        if self.js("return !!window.axe").await != json!(true) {
+            let path = std::env::var_os("SIFTSHOT_E2E_AXE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/frontend/node_modules/axe-core/axe.min.js"));
+            let src =
+                std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e} (run `pnpm install` in app/frontend)", path.display()));
+            self.js(&format!("{src}\n;window.axe = window.axe || axe; return 1")).await;
+        }
+        self.js(&format!(
+            "const r = await window.axe.run(document.querySelector({}), {{ resultTypes: ['violations'] }}); return r.violations.map(v => ({{ id: v.id, impact: v.impact, nodes: v.nodes.length }}));",
+            json!(selector)
+        ))
+        .await
+    }
+
+    // ---------- real input ----------
+
+    /// Click the element's centre (a real mouse click).
+    pub async fn click(&self, css: &str) {
+        match &self.driver {
+            Driver::WebDriver(d) => d.click(css).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.click(css).await,
+        }
+    }
+
+    pub async fn double_click(&self, css: &str) {
+        match &self.driver {
+            Driver::WebDriver(d) => d.double_click(css).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.double_click(css).await,
+        }
+    }
+
+    /// Press at `from` (fractions of the element's box; `(0.5, 0.5)` is its centre), move by `by` px, release.
+    pub async fn drag(&self, css: &str, from: (f64, f64), by: (f64, f64)) {
+        match &self.driver {
+            Driver::WebDriver(d) => d.drag(css, from, by).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.drag(css, from, by).await,
+        }
+    }
+
+    /// Move the pointer over `at` (fractions of the element's box).
+    pub async fn hover(&self, css: &str, at: (f64, f64)) {
+        match &self.driver {
+            Driver::WebDriver(d) => d.hover(css, at).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.hover(css, at).await,
+        }
+    }
+
+    /// A real key press to whatever has focus: `"p"`, `"Mod+z"` (Ctrl, or ⌘ on macOS), `"Shift+p"`, `"Escape"`.
+    pub async fn press(&self, spec: &str) {
+        let k = Key::parse(spec);
+        match &self.driver {
+            Driver::WebDriver(d) => d.press(&k).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.press(&k).await,
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+
+    /// Focus the element (`focus()`), then a real key press.
+    pub async fn press_on(&self, css: &str, spec: &str) {
+        let k = Key::parse(spec);
+        match &self.driver {
+            Driver::WebDriver(d) => d.press_on(css, &k).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => {
+                let ok = m
+                    .js(&format!(
+                        "const e = document.querySelector({}); if (!e) return false; e.focus(); return document.activeElement === e",
+                        json!(css)
+                    ))
+                    .await;
+                assert_eq!(ok, json!(true), "focus {css}");
+                m.press(&k).await
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+
+    // ---------- paths ----------
+
+    /// A path under the run folder as the app sees it.
+    pub fn app(&self, parts: &[&str]) -> String {
+        self.route.app(parts)
+    }
+
+    /// The run folder as this process sees it.
+    pub fn run(&self) -> &Path {
+        &self.route.run
+    }
+
+    /// Read a file's metadata with the siftshot CLI built for this host.
+    pub fn siftshot_info(&self, p: &Path) -> String {
+        let o = Command::new(self.route.cli()).arg("info").arg(p).output().expect("siftshot info");
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    }
+
+    // ---------- steps ----------
+
+    pub fn begin(&mut self, name: &str) {
+        println!("▶ {name}");
+        self.current = Some((name.to_string(), Instant::now()));
+    }
+
+    pub fn passed(&mut self) {
+        if let Some((n, t)) = self.current.take() {
+            println!("✓ {n} ({:.1} s)", t.elapsed().as_secs_f64());
+            self.log.push((n, Outcome::Pass, t.elapsed()));
+        }
+    }
+
+    /// The step ran as an expected failure (`failed`) or unexpectedly passed.
+    pub fn expected_failure(&mut self, bug: &str, failed: bool) {
+        if let Some((n, t)) = self.current.take() {
+            if failed {
+                println!("✗ {n}: expected failure, {bug} (still open)");
+                self.log.push((n, Outcome::XFail(bug.into()), t.elapsed()));
+            } else {
+                println!("! {n}: passed, but is marked as the known bug {bug}: remove the mark");
+                self.log.push((n, Outcome::XPass(bug.into()), t.elapsed()));
+            }
+        }
+    }
+
+    /// Print the summary; fail if a step marked as a known bug passed (the mark must go with the fix).
+    pub async fn finish(self) {
+        let errs = self.js("return window.__siftshotErrors").await;
+        if let Driver::WebDriver(d) = &self.driver {
+            d.close().await;
+        }
+        println!("\nUI test on {:?}:", self.route.platform);
+        for (n, o, d) in &self.log {
+            let what = match o {
+                Outcome::Pass => "pass".to_string(),
+                Outcome::XFail(b) => format!("expected failure ({b})"),
+                Outcome::XPass(b) => format!("PASSED but marked {b}"),
+            };
+            println!("  {n:<28} {what:<28} {:>5.1} s", d.as_secs_f64());
+        }
+        println!("screenshots: {}", self.shots.display());
+        assert_eq!(errs, json!([]), "frontend errors");
+        let xpass: Vec<&String> = self.log.iter().filter(|(_, o, _)| matches!(o, Outcome::XPass(_))).map(|(n, _, _)| n).collect();
+        assert!(xpass.is_empty(), "steps marked as known bugs now pass (remove their marks): {xpass:?}");
+    }
+}
+
+/// 48 hex characters from the OS's random source.
+#[cfg(target_os = "macos")]
+fn token() -> String {
+    let mut b = [0u8; 24];
+    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").expect("/dev/urandom"), &mut b).unwrap();
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Run a step: `step!(ctx, name)` calls `name(&mut ctx).await` and records it.
+#[macro_export]
+macro_rules! step {
+    ($c:expr, $f:ident) => {{
+        $c.s.begin(stringify!($f));
+        $f(&mut $c).await;
+        $c.s.passed();
+    }};
+}
+
+/// A step that reproduces a known bug: `xfail!(ctx, "R13", name, recover)` runs it, expects it to fail,
+/// then runs `recover(&mut ctx)` to put the app back for the next step. If it passes, the run fails at
+/// the end until the mark is removed (the fixing stream does that).
+#[macro_export]
+macro_rules! xfail {
+    ($c:expr, $bug:literal, $f:ident, $recover:ident) => {{
+        $c.s.begin(stringify!($f));
+        let failed = $crate::failed($f(&mut $c)).await;
+        $c.s.expected_failure($bug, failed);
+        $recover(&mut $c).await;
+    }};
+}
+
+/// Run a step, catching its panic: true if it failed (for [`xfail!`]).
+pub async fn failed<F: std::future::Future<Output = ()>>(f: F) -> bool {
+    use futures_util::FutureExt;
+    std::panic::AssertUnwindSafe(f).catch_unwind().await.is_err()
+}
