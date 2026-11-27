@@ -7,12 +7,16 @@
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
   import Icon from "../components/Icon.svelte";
+  import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
+  import { people } from "../lib/people.svelte";
   import type { LibDay, Shot, Stream } from "../lib/types";
   let { stream, month }: { stream: Stream; month: { key: string; label: string; year: string; days: LibDay[] } } = $props();
 
   let loaded = $state<Record<string, Shot[]>>({});
   const order = $derived([...month.days].reverse());
-  const all = $derived(order.flatMap((d) => loaded[d.path] ?? []));
+  // stream PEOPLE: the person filter applies to every day of the month.
+  const shown = (path: string) => (loaded[path] ?? []).filter((s) => people.matches(s));
+  const all = $derived(order.flatMap((d) => shown(d.path)));
   const total = $derived(month.days.reduce((a, d) => a + d.shots, 0));
 
   function lazy(node: HTMLElement, path: string) {
@@ -33,6 +37,7 @@
   <h1>{month.label} {month.year}</h1>
   <span class="meta num">{plural(total, stream === "videos" ? "clip" : "shot")} · {plural(month.days.length, "day")}</span>
   <span class="spacer"></span>
+  {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
 </div>
 <div class="days">
@@ -45,7 +50,7 @@
       </header>
       {#if loaded[d.path]}
         <Grid>
-          {#each loaded[d.path] as s (s.id)}
+          {#each shown(d.path) as s (s.id)}
             <Tile shot={s} onopen={() => (app.viewer = { list: all, index: all.indexOf(s) })} />
           {/each}
         </Grid>

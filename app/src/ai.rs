@@ -82,6 +82,7 @@ pub(crate) static INDEXING: std::sync::atomic::AtomicBool = std::sync::atomic::A
 pub(crate) static INDEX_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn spawn_indexer(app: AppHandle) {
+    crate::people::spawn_people(app.clone()); // stream PEOPLE: faces of new shots too (when switched on)
     if INDEXING.swap(true, Ordering::SeqCst) {
         INDEX_AGAIN.store(true, Ordering::SeqCst);
         return;

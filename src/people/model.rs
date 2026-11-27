@@ -61,7 +61,7 @@ impl Model {
     /// clustering threshold, tuned on LFW (docs/research/people.md).
     pub fn join(self) -> f32 {
         match self {
-            Model::ArcFace => 0.40,
+            Model::ArcFace => 0.45,
             Model::SFace => 0.45,
         }
     }

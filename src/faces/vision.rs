@@ -289,13 +289,31 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
         let input = NSArray::from_retained_slice(&faces);
         unsafe { ProtocolObject::<dyn VNFaceObservationAccepting>::from_ref(&*q).setInputFaceObservations(Some(&input)) };
         let reqs: Retained<NSArray<VNRequest>> = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(q.clone()))]);
+        // Results needn't come back in the order the faces went in: each is matched to its face by box.
+        let bbox = |o: &VNFaceObservation| {
+            let b = unsafe { o.boundingBox() };
+            [b.origin.x as f32 * w, h - (b.origin.y + b.size.height) as f32 * h, b.size.width as f32 * w, b.size.height as f32 * h]
+        };
+        let nearest = |r: [f32; 4], cands: &[[f32; 4]]| -> Option<usize> {
+            let c = |r: &[f32; 4]| [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0];
+            (0..cands.len())
+                .map(|k| (k, super::dist(c(&r), c(&cands[k]))))
+                .filter(|(k, d)| *d < cands[*k][3].min(r[3]) * 0.3)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(k, _)| k)
+        };
         let quality: Vec<Option<f32>> = match handler.performRequests_error(&reqs) {
             Ok(()) => {
                 let r = unsafe { q.results() }.map(|r| r.to_vec()).unwrap_or_default();
-                (0..faces.len()).map(|k| r.get(k).and_then(|o| unsafe { o.faceCaptureQuality() }).map(|n| n.floatValue())).collect()
+                let boxes: Vec<[f32; 4]> = r.iter().map(|o| bbox(o)).collect();
+                faces
+                    .iter()
+                    .map(|f| nearest(bbox(f), &boxes).and_then(|k| unsafe { r[k].faceCaptureQuality() }).map(|n| n.floatValue()))
+                    .collect()
             }
             Err(_) => vec![None; faces.len()],
         };
+        let found_boxes: Vec<[f32; 4]> = found.iter().map(|d| d.rect).collect();
         let size = CGSize { width: w as f64, height: h as f64 };
         // Vision's origin is the bottom left.
         let region = |r: Option<Retained<VNFaceLandmarkRegion2D>>| -> Option<Vec<[f32; 2]>> {
@@ -310,7 +328,8 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
             Some(s.iter().map(|q| [q.x as f32, h - q.y as f32]).collect())
         };
         let mut out = Vec::new();
-        for ((f, quality), d) in faces.iter().zip(quality).zip(&found) {
+        for (f, quality) in faces.iter().zip(quality) {
+            let Some(d) = nearest(bbox(f), &found_boxes).map(|k| &found[k]) else { continue };
             let rect = d.rect;
             let Some(lm) = (unsafe { f.landmarks() }) else { continue };
             // Vision's left/right are the image's (as drawn), not the subject's: sort by x below.
@@ -321,13 +340,14 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                 std::mem::swap(&mut a, &mut b);
             }
             let ear = contour_ear(&a).zip(contour_ear(&b)).map(|(x, y)| [x, y]);
-            let pts5 = five_points(
+            let all = region(unsafe { lm.allPoints() });
+            let pts5 = all.as_deref().and_then(super::calibrated_five).or_else(|| five_points(
                 [centroid(&a), centroid(&b)],
                 [region(unsafe { lm.leftPupil() }), region(unsafe { lm.rightPupil() })],
                 region(unsafe { lm.noseCrest() }),
                 region(unsafe { lm.nose() }),
                 region(unsafe { lm.outerLips() }),
-            );
+            ));
             let deg = |v: Option<f64>| v.map(|v| v.to_degrees() as f32);
             out.push(RawFace {
                 rect,
@@ -342,6 +362,7 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                 yaw: deg(d.pose[1]),
                 quality,
                 pts5,
+                landmarks: all,
             });
         }
         Ok(out)

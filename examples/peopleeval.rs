@@ -63,7 +63,7 @@ fn images(root: &Path, limit: Option<usize>) -> Vec<(String, PathBuf)> {
 fn centre_face(engine: &siftshot::faces::Engine, p: &Path) -> Option<image::RgbImage> {
     let img = image::open(p).ok()?.to_rgb8();
     let found = people::find(engine, &img);
-    let d = |f: &people::Found| ((f.rect[0] + f.rect[2] / 2.0 - 0.5).powi(2) + (f.rect[1] + f.rect[3] / 2.0 - 0.5).powi(2));
+    let d = |f: &people::Found| (f.rect[0] + f.rect[2] / 2.0 - 0.5).powi(2) + (f.rect[1] + f.rect[3] / 2.0 - 0.5).powi(2);
     let f = found.into_iter().min_by(|a, b| d(a).total_cmp(&d(b)))?;
     // As stored: through the JPEG crop.
     people::decode_crop(&people::encode_crop(&f.crop))
@@ -152,6 +152,16 @@ fn verify(cache: &Path, pairs: &Path) {
     let mean = accs.iter().sum::<f64>() / folds as f64;
     let sd = (accs.iter().map(|a| (a - mean).powi(2)).sum::<f64>() / folds as f64).sqrt();
     let missing = rows.iter().filter(|r| r.2.is_none()).count();
+    // The same protocol on pairs whose faces were both found (how good the vectors are).
+    let found: Vec<(usize, bool, Option<f32>)> = rows.iter().filter(|r| r.2.is_some()).cloned().collect();
+    let mut fa = vec![];
+    for f in 0..folds {
+        let train: Vec<&_> = found.iter().filter(|r| r.0 != f).collect();
+        let test: Vec<&_> = found.iter().filter(|r| r.0 == f).collect();
+        let t = (0..=200).map(|k| -0.2 + k as f32 * 0.006).max_by(|&x, &y| acc(&train, x).total_cmp(&acc(&train, y))).unwrap();
+        fa.push(acc(&test, t));
+    }
+    println!("  on the {} pairs with both faces found: {:.2}%", found.len(), 100.0 * fa.iter().sum::<f64>() / folds as f64);
     println!(
         "{} ({}): verification accuracy {:.2}% ± {:.2} over {folds} folds; thresholds {:.3}–{:.3}; {missing} pairs with a face not found",
         c.model,
@@ -255,6 +265,50 @@ fn main() {
         Some("embed") => embed(Path::new(&a[1]), Path::new(&a[2]), &a),
         Some("verify") => verify(Path::new(&a[1]), Path::new(&a[2])),
         Some("cluster") => cluster_eval(Path::new(&a[1]), &a),
+        Some("landmarks") => {
+            // Vision's 76 landmarks beside YuNet's five points, for faces both find (by box overlap).
+            let (v, o) = (siftshot::faces::Engine::load_vision().expect("Vision"), siftshot::faces::Engine::load_onnx().expect("ONNX face models"));
+            let rows: Vec<String> = images(Path::new(&a[1]), None)
+                .par_iter()
+                .filter_map(|(rel, p)| {
+                    let img = image::open(p).ok()?.to_rgb8();
+                    let (vf, of) = (v.identity_faces(&img), o.identity_faces(&img));
+                    let mut out = vec![];
+                    for f in &vf {
+                        let lm = f.landmarks.as_ref().filter(|l| l.len() == 76)?;
+                        let c = [f.rect[0] + f.rect[2] / 2.0, f.rect[1] + f.rect[3] / 2.0];
+                        let g = of.iter().find(|g| (g.rect[0] + g.rect[2] / 2.0 - c[0]).abs() < f.rect[2] * 0.2 && (g.rect[1] + g.rect[3] / 2.0 - c[1]).abs() < f.rect[3] * 0.25)?;
+                        let nums: Vec<String> = lm.iter().chain(g.pts5.as_ref()?.iter()).flat_map(|q| [format!("{:.2}", q[0]), format!("{:.2}", q[1])]).collect();
+                        out.push(format!("{rel}\t{}", nums.join("\t")));
+                    }
+                    Some(out.join("\n"))
+                })
+                .filter(|s| !s.is_empty())
+                .collect();
+            std::fs::write(&a[2], rows.join("\n") + "\n").unwrap();
+        }
+        Some("probe") => {
+            let engine = siftshot::faces::Engine::load().expect("no face detector");
+            for (rel, p) in images(Path::new(&a[1]), None).into_iter().step_by(40).take(60) {
+                let img = image::open(&p).unwrap().to_rgb8();
+                let raw = engine.identity_faces(&img);
+                let desc: Vec<String> = raw
+                    .iter()
+                    .map(|f| {
+                        let p = f.pts5.unwrap();
+                        let (ex, ey) = (p[1][0] - p[0][0], p[1][1] - p[0][1]);
+                        let turn = ((p[2][0] - p[0][0]) * ex + (p[2][1] - p[0][1]) * ey) / (ex * ex + ey * ey);
+                        format!("score {:.2} eye {:.0} turn {:.2} pts {:?}", f.score, (ex * ex + ey * ey).sqrt(), turn, p.map(|q| q.map(|v| v.round())))
+                    })
+                    .collect();
+                if let Some(out) = arg(&a, "--save") {
+                    for (k, f) in people::find(&engine, &img).iter().enumerate() {
+                        f.crop.save(Path::new(&out).join(format!("{}_{k}.png", rel.replace('/', "_")))).unwrap();
+                    }
+                }
+                println!("{rel}: {} found, {} kept; {}", raw.len(), people::find(&engine, &img).len(), desc.join(" | "));
+            }
+        }
         Some("parity") => parity(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(500), &a),
         _ => eprintln!("usage: peopleeval embed|verify|cluster|parity … (see the file's header)"),
     }

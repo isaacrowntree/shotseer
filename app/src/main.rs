@@ -13,6 +13,7 @@ mod library;
 mod media;
 mod open;
 mod paths;
+mod people;
 mod perf;
 mod platform;
 mod prelude;
@@ -121,6 +122,20 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             lens_correction,
             library_lenses,
             perf::perf_marks,
+            people::people_status,
+            people::people_setup,
+            people::people_list,
+            people::person_faces,
+            people::people_photos,
+            people::people_shots,
+            people::person_rename,
+            people::person_hide,
+            people::person_cover,
+            people::people_merge,
+            people::people_split,
+            people::person_not,
+            people::person_forget,
+            people::people_forget_all,
         ])
         .events(events::all())
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.

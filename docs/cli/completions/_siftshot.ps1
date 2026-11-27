@@ -40,6 +40,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
+            [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -269,6 +270,88 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'siftshot;people' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('setup', 'setup', [CompletionResultType]::ParameterValue, 'Switch People on (answering whether you use siftshot for paid or commercial work: "no" uses ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off')
+            [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Find and group the faces in photos not looked at yet (the app does this in the background)')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List the people found, most photographed first')
+            [CompletionResult]::new('name', 'name', [CompletionResultType]::ParameterValue, 'Name a person (by number from `list`, or their current name); an empty name clears it')
+            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge people who are the same person into the first one named')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget one person (their name, grouping and faces), or with --all every face, vector, crop and name of the library')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;people;setup' {
+            [CompletionResult]::new('--commercial', '--commercial', [CompletionResultType]::ParameterName, 'Do you use siftshot for paid or commercial work? yes or no')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;people;index' {
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'At most this many photos this run')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;people;list' {
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Also list hidden people')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;people;name' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;people;merge' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;people;forget' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'all')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;people;help' {
+            [CompletionResult]::new('setup', 'setup', [CompletionResultType]::ParameterValue, 'Switch People on (answering whether you use siftshot for paid or commercial work: "no" uses ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off')
+            [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Find and group the faces in photos not looked at yet (the app does this in the background)')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List the people found, most photographed first')
+            [CompletionResult]::new('name', 'name', [CompletionResultType]::ParameterValue, 'Name a person (by number from `list`, or their current name); an empty name clears it')
+            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge people who are the same person into the first one named')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget one person (their name, grouping and faces), or with --all every face, vector, crop and name of the library')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;people;help;setup' {
+            break
+        }
+        'siftshot;people;help;index' {
+            break
+        }
+        'siftshot;people;help;list' {
+            break
+        }
+        'siftshot;people;help;name' {
+            break
+        }
+        'siftshot;people;help;merge' {
+            break
+        }
+        'siftshot;people;help;forget' {
+            break
+        }
+        'siftshot;people;help;help' {
+            break
+        }
         'siftshot;xmp' {
             [CompletionResult]::new('--ai-tags', '--ai-tags', [CompletionResultType]::ParameterName, 'Also write AI tags as keywords under "siftshot" (default: the saved setting)')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'List exactly which sidecars would be created or changed; write nothing')
@@ -293,6 +376,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
+            [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -368,6 +452,33 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;info' {
+            break
+        }
+        'siftshot;help;people' {
+            [CompletionResult]::new('setup', 'setup', [CompletionResultType]::ParameterValue, 'Switch People on (answering whether you use siftshot for paid or commercial work: "no" uses ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off')
+            [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Find and group the faces in photos not looked at yet (the app does this in the background)')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List the people found, most photographed first')
+            [CompletionResult]::new('name', 'name', [CompletionResultType]::ParameterValue, 'Name a person (by number from `list`, or their current name); an empty name clears it')
+            [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge people who are the same person into the first one named')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget one person (their name, grouping and faces), or with --all every face, vector, crop and name of the library')
+            break
+        }
+        'siftshot;help;people;setup' {
+            break
+        }
+        'siftshot;help;people;index' {
+            break
+        }
+        'siftshot;help;people;list' {
+            break
+        }
+        'siftshot;help;people;name' {
+            break
+        }
+        'siftshot;help;people;merge' {
+            break
+        }
+        'siftshot;help;people;forget' {
             break
         }
         'siftshot;help;xmp' {

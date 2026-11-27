@@ -35,8 +35,6 @@ pub const MIN_EYE_PX: f32 = 16.0;
 /// Faces turned further than this from facing the camera (|turn − 0.5|, see `faces::Face::turn`)
 /// aren't recognised: a profile's identity vector is unreliable.
 pub const MAX_TURN: f32 = 0.35;
-/// Minimum detector confidence for a face to be recognised.
-pub const MIN_SCORE: f32 = 0.8;
 
 /// `SIFTSHOT_PEOPLE_MODEL=arcface|sface|off` forces one step of the model chain.
 fn forced() -> Option<String> {
@@ -71,9 +69,10 @@ pub fn find(engine: &crate::faces::Engine, img: &RgbImage) -> Vec<Found> {
         .filter_map(|f| {
             let p = f.pts5?;
             let eye_px = ((p[1][0] - p[0][0]).powi(2) + (p[1][1] - p[0][1]).powi(2)).sqrt();
-            let (ex, ey) = (p[1][0] - p[0][0], p[1][1] - p[0][1]);
-            let turn = ((p[2][0] - p[0][0]) * ex + (p[2][1] - p[0][1]) * ey) / (ex * ex + ey * ey).max(1e-6);
-            if f.score < MIN_SCORE || eye_px < MIN_EYE_PX || (turn - 0.5).abs() > MAX_TURN {
+            // How far the head is turned, from the engine's own eye and nose points (as culling judges it).
+            let (ex, ey) = (f.eye_l[0] - f.eye_r[0], f.eye_l[1] - f.eye_r[1]);
+            let turn = ((f.nose[0] - f.eye_r[0]) * ex + (f.nose[1] - f.eye_r[1]) * ey) / (ex * ex + ey * ey).max(1e-6);
+            if eye_px < MIN_EYE_PX || (turn - 0.5).abs() > MAX_TURN {
                 return None;
             }
             let crop = align::crop(img, &p)?;
@@ -111,12 +110,13 @@ pub struct IndexReport {
 }
 
 /// Find, recognise and group the faces of photos not looked at yet (all of them on the first
-/// run); re-embed and re-group if the model changed. `progress(done, total)` per photo.
+/// run); re-embed and re-group if the model changed. `progress(done, total)` per photo; it
+/// returns false to stop early (People switched off, "Forget all faces").
 pub fn index_library(
     library: &Path,
     people: &crate::config::PeopleSettings,
     limit: Option<usize>,
-    mut progress: impl FnMut(usize, usize),
+    mut progress: impl FnMut(usize, usize) -> bool,
 ) -> Result<IndexReport> {
     std::fs::create_dir_all(library.join(crate::library::STATE_DIR))?;
     let lock = std::fs::File::create(library.join(crate::library::STATE_DIR).join("people.lock"))?;
@@ -170,7 +170,9 @@ pub fn index_library(
                 store.put_photo(&p, &detector, &rec.key, rows)?;
                 done += 1;
                 report.photos += 1;
-                progress(done, todo.len());
+                if !progress(done, todo.len()) {
+                    return Ok(report);
+                }
             }
         }
     }

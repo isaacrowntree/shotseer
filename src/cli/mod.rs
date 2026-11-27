@@ -8,6 +8,7 @@ mod docs;
 pub mod dust;
 pub mod import;
 pub mod info;
+pub mod people;
 pub mod sync;
 pub mod tether;
 pub mod tidy;

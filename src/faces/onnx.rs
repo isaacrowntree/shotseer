@@ -163,6 +163,7 @@ impl Nets {
                     yaw: None,
                     quality: None,
                     pts5: Some([pt(0), pt(1), pt(2), pt(3), pt(4)]),
+                    landmarks: None,
                 });
             }
         }

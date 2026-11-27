@@ -2,6 +2,8 @@
   import { app } from "../lib/state.svelte";
   import { clone, platform } from "../lib/format";
   import StreamPreset from "./StreamPreset.svelte";
+  import PeopleSetup from "./PeopleSetup.svelte"; // stream PEOPLE
+  import { people } from "../lib/people.svelte";
   import type { Settings, TetherInfo } from "../lib/types";
   import { commands } from "../lib/bindings";
 
@@ -20,6 +22,7 @@
     if (v === "save") {
       try { await app.saveSettings($state.snapshot(work) as Settings, autostart); } catch (err) { app.showToast(String(err), true); return; }
       if (work.tether.enabled) await refreshTether();
+      people.refresh(); // stream PEOPLE
     }
     dlg.close();
     const wasFirst = first;
@@ -77,6 +80,7 @@
         <!-- Acknowledgements (stream OSS): the licences the binaries owe; the full texts ship beside the app. -->
         <span class="hint" id="set-licences">Siftshot is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/siftshot/licenses.html.</span>
       </section>
+      <PeopleSetup value={work.people} />
     </div>
     <footer>
       {#if !first}<button class="btn" value="cancel" type="submit">Cancel</button>{/if}

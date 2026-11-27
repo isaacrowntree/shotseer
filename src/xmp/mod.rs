@@ -75,6 +75,8 @@ pub struct Want {
     pub label: Option<String>,
     pub edit: Edit,
     pub tags: Tags,
+    /// Names of the people in it (People, opt-in), as keywords under `People|`.
+    pub people: Tags,
     /// The photo as siftshot shows it: width / height, and its EXIF orientation. Needed only for
     /// a straightened or cropped edit (Lightroom's crop is in the sensor's orientation).
     pub frame: Option<(f64, u16)>,
@@ -418,7 +420,9 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
     }
 
     // AI tags → keywords.
-    keywords(&mut d, &want.tags, &mut m)?;
+    keywords(&mut d, &want.tags, &AI_KEYWORDS, &mut m)?;
+    // People's names → keywords under People| (Lightroom's own convention for people).
+    keywords(&mut d, &want.people, &PEOPLE_KEYWORDS, &mut m)?;
 
     if m.changes.is_empty() {
         // Bookkeeping alone (a marker dropped) isn't worth a write, nor is a sidecar with nothing in it.
@@ -630,7 +634,21 @@ fn lens_correction(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Re
     Ok(())
 }
 
-fn keywords(d: &mut Doc, tags: &Tags, m: &mut Merged) -> Result<()> {
+/// A family of keywords siftshot manages: their parent in `lr:hierarchicalSubject`, and the
+/// private markers recording what siftshot wrote (so edits made in Lightroom are respected).
+struct Keywords {
+    root: &'static str,
+    marker: &'static str,
+    subjects: &'static str,
+    what: &'static str,
+}
+
+const AI_KEYWORDS: Keywords = Keywords { root: KEYWORD_ROOT, marker: "Tags", subjects: "Subjects", what: "AI keywords" };
+/// Person names: `People|Maria` (Lightroom Classic files the people it names under "People").
+pub const PEOPLE_ROOT: &str = "People";
+const PEOPLE_KEYWORDS: Keywords = Keywords { root: PEOPLE_ROOT, marker: "People", subjects: "PeopleSubjects", what: "people" };
+
+fn keywords(d: &mut Doc, tags: &Tags, k: &Keywords, m: &mut Merged) -> Result<()> {
     let want: Vec<String> = match tags {
         Tags::Unknown => return Ok(()),
         Tags::Off => vec![],
@@ -639,17 +657,17 @@ fn keywords(d: &mut Doc, tags: &Tags, m: &mut Merged) -> Result<()> {
             v.iter().map(|t| t.replace(['|', ';'], " ").trim().to_string()).filter(|t| !t.is_empty() && seen.insert(t.clone())).collect()
         }
     };
-    let pre = format!("{KEYWORD_ROOT}|");
+    let pre = format!("{}|", k.root);
     let split = |s: Option<String>| -> Vec<String> {
         s.map(|s| s.split(';').filter(|t| !t.is_empty()).map(String::from).collect()).unwrap_or_default()
     };
     let ours_now: BTreeSet<String> =
         bag(d, NS_LR, "hierarchicalSubject").iter().filter_map(|h| h.strip_prefix(&pre).map(String::from)).collect();
-    let marked: BTreeSet<String> = split(get(d, NS_SIFT, "Tags")).into_iter().collect();
-    let added = split(get(d, NS_SIFT, "Subjects"));
+    let marked: BTreeSet<String> = split(get(d, NS_SIFT, k.marker)).into_iter().collect();
+    let added = split(get(d, NS_SIFT, k.subjects));
     if ours_now != marked {
         if !want.is_empty() || !ours_now.is_empty() {
-            m.kept.push("AI keywords: edited in Lightroom".into());
+            m.kept.push(format!("{}: edited in Lightroom", k.what));
         }
         return Ok(());
     }
@@ -663,17 +681,17 @@ fn keywords(d: &mut Doc, tags: &Tags, m: &mut Merged) -> Result<()> {
     let new_subjects: Vec<String> = want.iter().filter(|t| !subjects_after_drop.contains(t)).cloned().collect();
     edit_bag(d, NS_DC, "subject", &|s| added.iter().any(|a| a == s), &new_subjects)?;
     if want.is_empty() {
-        remove(d, NS_SIFT, "Tags");
-        remove(d, NS_SIFT, "Subjects");
+        remove(d, NS_SIFT, k.marker);
+        remove(d, NS_SIFT, k.subjects);
     } else {
-        set(d, NS_SIFT, "Tags", &want.join(";"))?;
+        set(d, NS_SIFT, k.marker, &want.join(";"))?;
         if new_subjects.is_empty() {
-            remove(d, NS_SIFT, "Subjects");
+            remove(d, NS_SIFT, k.subjects);
         } else {
-            set(d, NS_SIFT, "Subjects", &new_subjects.join(";"))?;
+            set(d, NS_SIFT, k.subjects, &new_subjects.join(";"))?;
         }
     }
-    m.changes.push(if want.is_empty() { "AI keywords removed".into() } else { format!("AI keywords ({})", want.join(", ")) });
+    m.changes.push(if want.is_empty() { format!("{} removed", k.what) } else { format!("{} ({})", k.what, want.join(", ")) });
     Ok(())
 }
 
@@ -815,6 +833,9 @@ pub struct Library {
     edits: HashMap<String, Edit>,
     ai_tags: bool,
     store: Option<crate::ml::Store>,
+    /// People's store, when person names go into keywords (`PeopleSettings::xmp_names`).
+    people: Option<crate::people::Store>,
+    people_on: bool,
 }
 
 static TAGGER: std::sync::OnceLock<Option<crate::ml::Tagger>> = std::sync::OnceLock::new();
@@ -829,7 +850,17 @@ impl Library {
             edits: crate::develop::load_edits(root),
             ai_tags,
             store: if ai_tags { crate::ml::Store::open(root).ok() } else { None },
+            people: None,
+            people_on: false,
         }
+    }
+
+    /// Also write the names of the people in each photo (`People|Name`), or take out the ones
+    /// siftshot wrote when `on` is false.
+    pub fn with_people(mut self, on: bool) -> Library {
+        self.people = if on && crate::people::Store::path(&self.root).exists() { crate::people::Store::open(&self.root).ok() } else { None };
+        self.people_on = on;
+        self
     }
 
     fn rel(&self, photo: &Path) -> Option<String> {
@@ -853,7 +884,13 @@ impl Library {
                 _ => Tags::Unknown,
             }
         };
+        let people = match (&self.people, self.people_on) {
+            (_, false) => Tags::Off,
+            (Some(st), true) => crate::people::names_in(st, photo).map(Tags::Set).unwrap_or(Tags::Unknown),
+            (None, true) => Tags::Unknown,
+        };
         Want {
+            people,
             flag: self.flags.get(&rel).cloned(),
             rating: self.ratings.get(&rel).copied(),
             label: self.labels.get(&rel).cloned(),
@@ -879,15 +916,15 @@ pub fn after_change(photo: &Path, force: Force) {
     if !s.xmp.sidecars {
         return;
     }
-    if let Err(e) = write_through(photo, force, s.xmp.ai_tags) {
+    if let Err(e) = write_through(photo, force, s.xmp.ai_tags, s.people.xmp_names) {
         eprintln!("warning: Lightroom sidecar for {} not updated: {e:#}", photo.display());
     }
 }
 
-fn write_through(photo: &Path, force: Force, ai_tags: bool) -> Result<()> {
+fn write_through(photo: &Path, force: Force, ai_tags: bool, people: bool) -> Result<()> {
     let Target::Sidecar(sidecar, ext) = target(photo) else { return Ok(()) };
     let root = crate::library::root_of(photo).context("not in a siftshot library")?;
-    let want = Library::load(&root, ai_tags).want(photo);
+    let want = Library::load(&root, ai_tags).with_people(people).want(photo);
     let p = plan(photo, &sidecar, &ext, &want, force)?;
     apply(&p)
 }
@@ -906,13 +943,13 @@ pub struct Refresh {
 }
 
 /// Plan sidecars for the photos under `dir` (a library or a folder in one). Reads only.
-pub fn refresh(dir: &Path, ai_tags: bool) -> Result<Refresh> {
+pub fn refresh(dir: &Path, ai_tags: bool, people: bool) -> Result<Refresh> {
     let root = if dir.join(crate::library::STATE_DIR).is_dir() {
         dir.to_path_buf()
     } else {
         crate::library::root_of(&dir.join("x")).with_context(|| format!("{} is not in a siftshot library", dir.display()))?
     };
-    let lib = Library::load(&root, ai_tags);
+    let lib = Library::load(&root, ai_tags).with_people(people);
     let touched = lib.touched();
     let mut out = Refresh::default();
     let mut names: HashMap<PathBuf, Vec<String>> = HashMap::new();
@@ -936,7 +973,7 @@ pub fn refresh(dir: &Path, ai_tags: bool) -> Result<Refresh> {
                 }
             }
             Target::Sidecar(sidecar, ext) => {
-                if !touched.contains(&rel) && !ai_tags && !sidecar.exists() {
+                if !touched.contains(&rel) && !ai_tags && !people && !sidecar.exists() {
                     continue;
                 }
                 match plan(&photo, &sidecar, &ext, &lib.want(&photo), Force::default()) {

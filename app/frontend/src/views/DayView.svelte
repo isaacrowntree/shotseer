@@ -12,6 +12,8 @@
   import Zoom from "../components/Zoom.svelte";
   import Icon from "../components/Icon.svelte";
   import SegmentName from "../components/SegmentName.svelte";
+  import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
+  import { people } from "../lib/people.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   let { stream, day }: { stream: Stream; day: LibDay } = $props();
 
@@ -57,6 +59,7 @@
     if (!shots) return [];
     return shots.filter((s) => {
       const c = cull[s.id];
+      if (!people.matches(s)) return false; // stream PEOPLE: the person filter, on top of the others
       if (filter === "picks" && !isPick(c)) return false;
       if (filter === "rejects" && !isRejected(c)) return false;
       if (filter === "rated" && !c?.rating) return false;
@@ -198,6 +201,7 @@
     </div>
     <button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Show every frame of every burst (${kbd("bursts")})`}>{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>{kbd("bursts")}</kbd></button>
   {/if}
+  {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
   <button class="btn ghost" type="button" onclick={() => commands.openPath(day.path)}>Open folder</button>
 </div>
