@@ -31,6 +31,9 @@ pub const MAX_LOGIN_TRIES: u32 = 3;
 const IDLE: Duration = Duration::from_secs(300);
 /// Import once uploads have paused this long (a RAW and its JPEG arrive back to back).
 const SETTLE: Duration = Duration::from_secs(2);
+/// An upload that receives nothing for this long has failed: a camera that walks out of Wi-Fi range
+/// just goes silent (no reset arrives), and libunftp would otherwise wait 5 minutes on it.
+pub const STALL: Duration = Duration::from_secs(30);
 
 /// Where uploads wait to be imported: on the photo library's drive, so moving them in is a rename.
 pub fn staging_dir(settings: &Settings) -> Option<PathBuf> {
@@ -47,12 +50,73 @@ pub fn ensure_password(t: &mut TetherSettings) -> bool {
     false
 }
 
-/// This computer's address on the local network, for the camera's "Host Name" setting.
+/// This computer's address on the local network, for the camera's "Host Name" setting: the best
+/// of [`local_ips`]. A VPN or other tunnel is never chosen while a real network is up (the camera
+/// can't reach a tunnel's address); without any real network, the route to the internet decides.
 pub fn local_ip() -> Option<IpAddr> {
+    local_ips().first().map(|(_, ip)| *ip).or_else(routed_ip)
+}
+
+/// Every IPv4 address a camera on the local network could reach, best first, with its adapter's
+/// name ("en0", "Wi-Fi", "Ethernet"). Tunnels, VPNs, virtual switches and link-local addresses are
+/// left out.
+pub fn local_ips() -> Vec<(String, IpAddr)> {
+    let all = if_addrs::get_if_addrs().unwrap_or_default().into_iter().map(|i| (i.name, i.addr.ip())).collect::<Vec<_>>();
+    camera_reachable(all)
+}
+
+/// The address the OS would use to reach the internet (only a fallback: with a VPN up, that's the tunnel).
+fn routed_ip() -> Option<IpAddr> {
     // Routing only: nothing is sent.
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("192.0.2.1:9").ok()?;
     s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
+}
+
+/// Tunnels and virtual adapters, by interface name (macOS/Linux) or adapter friendly name (Windows).
+fn virtual_adapter(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    const PREFIXES: [&str; 21] = [
+        "utun",
+        "tun",
+        "tap",
+        "wg",
+        "ipsec",
+        "ppp",
+        "gif",
+        "stf",
+        "awdl",
+        "llw",
+        "anpi",
+        "ap1",
+        "bridge",
+        "docker",
+        "br-",
+        "veth",
+        "vmnet",
+        "vboxnet",
+        "virbr",
+        "zt",
+        "tailscale",
+    ];
+    const WORDS: [&str; 10] = ["vpn", "virtual", "vethernet", "wsl", "hyper-v", "tailscale", "wireguard", "zerotier", "loopback", "tap-"];
+    PREFIXES.iter().any(|p| n.starts_with(p)) || WORDS.iter().any(|w| n.contains(w))
+}
+
+/// Pure part of [`local_ips`]: keep IPv4 addresses a camera can reach, physical adapters first,
+/// private (RFC 1918) ranges before others, then by name for a stable order.
+fn camera_reachable(all: Vec<(String, IpAddr)>) -> Vec<(String, IpAddr)> {
+    let mut v: Vec<(String, IpAddr)> = all
+        .into_iter()
+        .filter(|(name, ip)| match ip {
+            IpAddr::V4(v4) => !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified() && !virtual_adapter(name),
+            IpAddr::V6(_) => false,
+        })
+        .collect();
+    let private = |ip: &IpAddr| matches!(ip, IpAddr::V4(v4) if v4.is_private());
+    v.sort_by(|a, b| private(&b.1).cmp(&private(&a.1)).then_with(|| a.0.cmp(&b.0)).then_with(|| a.1.cmp(&b.1)));
+    v.dedup();
+    v
 }
 
 /// What the app's Settings sheet shows for setting up the camera.
@@ -348,7 +412,7 @@ pub fn serve_listener_on(
     on: Arc<AtomicBool>,
     on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
 ) -> Result<()> {
-    serve_on(SocketAddr::from(([0, 0, 0, 0], t.port)), t, staging, on, on_upload)
+    serve_on(SocketAddr::from(([0, 0, 0, 0], t.port)), t, staging, on, STALL, on_upload)
 }
 
 /// The FTP server itself is [libunftp](https://github.com/bolcom/libunftp) (Apache-2.0) with its
@@ -360,6 +424,30 @@ pub fn serve_on(
     t: &TetherSettings,
     staging: &Path,
     on: Arc<AtomicBool>,
+    stall: Duration,
+    on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
+) -> Result<()> {
+    if t.password.is_empty() {
+        return Err(anyhow!("no FTP password set"));
+    }
+    serve_bound(bind(addr)?, t, staging, on, stall, on_upload)
+}
+
+/// Bind the camera's FTP port now, so a port that's taken is reported straight away with the
+/// OS's reason (and port 0 gets a free port, see [`std::net::TcpListener::local_addr`]).
+pub fn bind(addr: SocketAddr) -> Result<std::net::TcpListener> {
+    std::net::TcpListener::bind(addr).map_err(|e| anyhow!("can't listen on port {}: {e}", addr.port()))
+}
+
+/// [`serve_on`] with a listener that's already bound: siftshot accepts each camera connection and
+/// hands it to libunftp. (The wrong-password lockout lives in [`Auth`], so it holds across a
+/// camera's reconnections.)
+pub fn serve_bound(
+    listener: std::net::TcpListener,
+    t: &TetherSettings,
+    staging: &Path,
+    on: Arc<AtomicBool>,
+    stall: Duration,
     on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
 ) -> Result<()> {
     if t.password.is_empty() {
@@ -368,34 +456,54 @@ pub fn serve_on(
     let incoming = staging.join(INCOMING);
     let _ = std::fs::remove_dir_all(&incoming); // partial uploads from last time
     std::fs::create_dir_all(&incoming)?;
-    let root = incoming.clone();
-    let auth = Arc::new(Auth { user: t.user.clone(), password: t.password.clone(), on });
-    let listener = Arrivals { incoming, staging: staging.to_path_buf(), on_upload: Arc::new(on_upload), moved: Mutex::new(HashMap::new()) };
-    let server = libunftp::ServerBuilder::with_authenticator(
-        Box::new(move || CameraFs(unftp_sbe_fs::Filesystem::new(root.clone()).expect("the incoming folder exists"))),
-        auth,
-    )
-    .greeting("siftshot ready")
-    .idle_session_timeout(IDLE.as_secs())
-    // Passive only: libunftp's active mode would connect wherever a client's PORT says.
-    .active_passive_mode(libunftp::options::ActivePassiveMode::PassiveOnly)
-    .failed_logins_policy(libunftp::options::FailedLoginsPolicy::new(
-        MAX_LOGIN_TRIES,
-        LOCKOUT,
-        libunftp::options::FailedLoginsBlock::UserAndIP,
-    ))
-    .notify_data(listener)
-    .build()
-    .map_err(|e| anyhow!("FTP server: {e}"))?;
+    let auth =
+        Arc::new(Auth { user: t.user.clone(), password: t.password.clone(), on, failures: Mutex::new(HashMap::new()), lockout: LOCKOUT });
+    let arrivals = Arc::new(Arrivals {
+        incoming: incoming.clone(),
+        staging: staging.to_path_buf(),
+        on_upload: Arc::new(on_upload),
+        moved: Mutex::new(HashMap::new()),
+    });
+    // One libunftp server per connection (its `service`), all sharing the authenticator and the arrivals.
+    let server = move || {
+        let root = incoming.clone();
+        libunftp::ServerBuilder::with_authenticator(
+            Box::new(move || CameraFs(unftp_sbe_fs::Filesystem::new(root.clone()).expect("the incoming folder exists"), stall)),
+            auth.clone(),
+        )
+        .greeting("siftshot ready")
+        .idle_session_timeout(IDLE.as_secs())
+        // Passive only: libunftp's active mode would connect wherever a client's PORT says.
+        .active_passive_mode(libunftp::options::ActivePassiveMode::PassiveOnly)
+        .notify_data(ArrivalsRef(arrivals.clone()))
+        .build()
+    };
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
-    rt.block_on(server.listen(addr.to_string())).map_err(|e| anyhow!("can't listen on port {}: {e}", addr.port()))
+    rt.block_on(async move {
+        listener.set_nonblocking(true)?;
+        let listener = tokio::net::TcpListener::from_std(listener)?;
+        loop {
+            match listener.accept().await {
+                Ok((stream, _)) => match server() {
+                    Ok(s) => {
+                        tokio::spawn(async move {
+                            let _ = s.service(stream).await;
+                        });
+                    }
+                    Err(e) => eprintln!("siftshot: FTP server: {e}"),
+                },
+                // A connection that failed before it was accepted: keep serving the others.
+                Err(e) => eprintln!("siftshot: FTP accept: {e}"),
+            }
+        }
+    })
 }
 
 /// The camera's view of `.incoming`: libunftp's filesystem back-end, except that changing into a
 /// folder creates it (cameras CWD into their upload folder without always making it first, and a
 /// camera that can't is a camera that stops sending), and nothing can be downloaded back.
 #[derive(Debug)]
-struct CameraFs(unftp_sbe_fs::Filesystem);
+struct CameraFs(unftp_sbe_fs::Filesystem, Duration);
 
 #[async_trait::async_trait]
 impl unftp_core::storage::StorageBackend<unftp_core::auth::DefaultUser> for CameraFs {
@@ -434,7 +542,7 @@ impl unftp_core::storage::StorageBackend<unftp_core::auth::DefaultUser> for Came
     ) -> unftp_core::storage::Result<u64> {
         // Flat, by file name: shots are filed by date, so the camera's folders don't matter, and
         // libunftp reports a finished upload by the name the camera sent (not its full path).
-        self.0.put(u, input, flat(path.as_ref())?, start).await
+        self.0.put(u, Stall::new(input, self.1), flat(path.as_ref())?, start).await
     }
     async fn del<P: AsRef<Path> + Send + std::fmt::Debug>(
         &self,
@@ -498,9 +606,12 @@ fn flat(path: &Path) -> unftp_core::storage::Result<PathBuf> {
 }
 
 /// Where uploads are written while they arrive (inside staging; hidden, never scanned).
-const INCOMING: &str = ".incoming";
+pub const INCOMING: &str = ".incoming";
 /// How long a user and address stay locked out after too many wrong passwords.
 const LOCKOUT: Duration = Duration::from_secs(300);
+
+/// Wrong passwords so far, and when a lockout ends.
+type Failures = (u32, Option<std::time::Instant>);
 
 /// The camera's login: the one user name and password from Settings, and only while switched on.
 #[derive(Debug)]
@@ -508,6 +619,45 @@ struct Auth {
     user: String,
     password: String,
     on: Arc<AtomicBool>,
+    /// Wrong passwords per (user, address).
+    failures: Mutex<HashMap<(String, std::net::IpAddr), Failures>>,
+    lockout: Duration,
+}
+
+impl Auth {
+    /// The login check, lockout included: after [`MAX_LOGIN_TRIES`] wrong passwords that user is
+    /// refused from that address (even with the right password) until the lockout ends.
+    fn check(
+        &self,
+        username: &str,
+        password: Option<&str>,
+        ip: std::net::IpAddr,
+    ) -> std::result::Result<(), unftp_core::auth::AuthenticationError> {
+        use unftp_core::auth::AuthenticationError as E;
+        if !self.on.load(Ordering::Relaxed) {
+            return Err(E::IpDisallowed);
+        }
+        let key = (username.to_string(), ip);
+        let mut f = self.failures.lock().unwrap_or_else(|p| p.into_inner());
+        let now = std::time::Instant::now();
+        if let Some((_, Some(until))) = f.get(&key) {
+            if now < *until {
+                return Err(E::IpDisallowed);
+            }
+            f.remove(&key);
+        }
+        let ok = same(username, &self.user) && password.is_some_and(|p| same(p, &self.password));
+        if ok {
+            f.remove(&key);
+            return Ok(());
+        }
+        let e = f.entry(key).or_insert((0, None));
+        e.0 += 1;
+        if e.0 >= MAX_LOGIN_TRIES {
+            *e = (0, Some(now + self.lockout));
+        }
+        Err(if same(username, &self.user) { E::BadPassword } else { E::BadUser })
+    }
 }
 
 #[async_trait::async_trait]
@@ -517,17 +667,8 @@ impl unftp_core::auth::Authenticator for Auth {
         username: &str,
         creds: &unftp_core::auth::Credentials,
     ) -> std::result::Result<unftp_core::auth::Principal, unftp_core::auth::AuthenticationError> {
-        use unftp_core::auth::AuthenticationError as E;
-        if !self.on.load(Ordering::Relaxed) {
-            return Err(E::IpDisallowed);
-        }
-        if !same(username, &self.user) {
-            return Err(E::BadUser);
-        }
-        match &creds.password {
-            Some(p) if same(p, &self.password) => Ok(unftp_core::auth::Principal { username: username.to_string() }),
-            _ => Err(E::BadPassword),
-        }
+        self.check(username, creds.password.as_deref(), creds.source_ip)
+            .map(|()| unftp_core::auth::Principal { username: username.to_string() })
     }
 }
 
@@ -544,6 +685,17 @@ struct Arrivals {
 impl std::fmt::Debug for Arrivals {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Arrivals").field("staging", &self.staging).finish()
+    }
+}
+
+/// [`Arrivals`] shared by every connection's server.
+#[derive(Debug)]
+struct ArrivalsRef(Arc<Arrivals>);
+
+#[async_trait::async_trait]
+impl libunftp::notification::DataListener for ArrivalsRef {
+    async fn receive_data_event(&self, e: libunftp::notification::DataEvent, m: libunftp::notification::EventMeta) {
+        self.0.receive_data_event(e, m).await
     }
 }
 
@@ -573,6 +725,47 @@ impl libunftp::notification::DataListener for Arrivals {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// An upload stream that fails with `TimedOut` when no bytes arrive for `limit` (the camera went
+/// silent mid-shot), so the camera is told the shot failed and the partial file is never filed.
+struct Stall<R> {
+    inner: R,
+    limit: Duration,
+    quiet: std::pin::Pin<Box<tokio::time::Sleep>>,
+}
+
+impl<R> Stall<R> {
+    fn new(inner: R, limit: Duration) -> Self {
+        Stall { inner, limit, quiet: Box::pin(tokio::time::sleep(limit)) }
+    }
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Stall<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        use std::task::Poll;
+        let before = buf.filled().len();
+        match std::pin::Pin::new(&mut self.inner).poll_read(cx, buf) {
+            Poll::Ready(r) => {
+                if buf.filled().len() > before {
+                    let next = tokio::time::Instant::now() + self.limit;
+                    self.quiet.as_mut().reset(next);
+                }
+                Poll::Ready(r)
+            }
+            Poll::Pending => match self.quiet.as_mut().poll(cx) {
+                Poll::Ready(()) => Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("the camera sent nothing for {} s", self.limit.as_secs()),
+                ))),
+                Poll::Pending => Poll::Pending,
+            },
         }
     }
 }

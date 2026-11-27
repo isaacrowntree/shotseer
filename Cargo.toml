@@ -51,6 +51,8 @@ uuid = { version = "1.29.3", features = ["v4"] }
 walkdir = "2.5.0"
 ureq = { version = "3.1.4", features = ["json"] }
 mdns-sd = "0.13"
+# Every network address with its adapter name (the tether Host Name must not be a VPN tunnel).
+if-addrs = "0.13"
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
 spake2 = "0.4.0"
 quick-xml = "0.42"

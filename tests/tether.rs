@@ -32,6 +32,9 @@ fn usb_addr() -> Option<IpAddr> {
     TcpListener::bind((ip, 0)).is_ok().then_some(ip) // Linux/Windows: all of 127/8; macOS needs an alias
 }
 
+/// A short stall limit, so a camera that goes silent fails its upload within the test.
+const STALL: Duration = Duration::from_secs(2);
+
 /// One library + receiver, as the app runs it.
 struct Rig {
     _dir: tempfile::TempDir,
@@ -59,7 +62,9 @@ fn rig() -> Rig {
     let staging = tether::staging_dir(&s).unwrap();
     // Listen on every address, as the app does: the camera may come in over any interface.
     // A free port: listen on every address, as the app does (the camera may come in over any interface).
-    let port = TcpListener::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
+    // Bound here, on a port the OS picks: listening before the server thread starts, never shared.
+    let listener = tether::bind(std::net::SocketAddr::from(([0, 0, 0, 0], 0))).unwrap();
+    let port = listener.local_addr().unwrap().port();
     let (tx, batches) = mpsc::channel();
     let importer = Arc::new(tether::Importer::start(staging.clone(), config, move |b| {
         let _ = tx.send(b);
@@ -68,7 +73,7 @@ fn rig() -> Rig {
     let uploads = Arc::new(Mutex::new(vec![]));
     let (u2, t, st) = (uploads.clone(), s.tether.clone(), staging.clone());
     std::thread::spawn(move || {
-        tether::serve_on(std::net::SocketAddr::from(([0, 0, 0, 0], port)), &t, &st, Arc::new(AtomicBool::new(true)), move |p| {
+        tether::serve_bound(listener, &t, &st, Arc::new(AtomicBool::new(true)), STALL, move |p| {
             u2.lock().unwrap().push(p.clone());
             imp2.uploaded(p);
         })
@@ -227,9 +232,12 @@ fn shoot(server: IpAddr) {
     let mut d = cam.pasv();
     cam.send("STOR DSC02004.ARW", "150");
     d.write_all(&dropped[..dropped.len() / 2]).unwrap();
-    // An abrupt drop: reset, not a clean close (a clean close is how FTP marks the end of a file).
-    reset(d);
+    // The camera goes silent mid-shot (out of Wi-Fi range: no reset arrives, the link just stops).
+    // The upload fails after the stall limit and the camera is told so; the connection is then
+    // dropped for good.
     let reply = cam.line();
+    reset(d);
+
     assert!(reply.starts_with('4') || reply.starts_with('5'), "a dropped transfer is reported as failed: {reply:?}");
     drop(cam);
     std::thread::sleep(Duration::from_millis(300));

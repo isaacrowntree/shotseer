@@ -1,6 +1,6 @@
 use super::*;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 
 #[test]
 fn names_stay_in_staging() {
@@ -24,15 +24,8 @@ struct Client {
 
 impl Client {
     fn connect(port: u16) -> Client {
-        // The server starts on its own thread: give it a moment to listen.
-        let s = (0..100)
-            .find_map(|_| {
-                TcpStream::connect(("127.0.0.1", port)).ok().or_else(|| {
-                    std::thread::sleep(Duration::from_millis(50));
-                    None
-                })
-            })
-            .expect("the server never started listening");
+        // The listener was bound before the server thread started: connecting just works.
+        let s = TcpStream::connect(("127.0.0.1", port)).expect("connect to the test server");
         let mut c = Client { r: BufReader::new(s.try_clone().unwrap()), w: s };
         assert!(c.line().starts_with("220"));
         c
@@ -45,6 +38,16 @@ impl Client {
     fn cmd(&mut self, c: &str) -> String {
         self.w.write_all(format!("{c}\r\n").as_bytes()).unwrap();
         self.line()
+    }
+    /// A command whose answer may also be the server hanging up (a locked-out login): the reply
+    /// line, or None if the connection was closed or reset instead.
+    fn try_cmd(&mut self, c: &str) -> Option<String> {
+        self.w.write_all(format!("{c}\r\n").as_bytes()).ok()?;
+        let mut l = String::new();
+        match self.r.read_line(&mut l) {
+            Ok(n) if n > 0 => Some(l),
+            _ => None,
+        }
     }
     fn pasv(&mut self) -> TcpStream {
         let r = self.cmd("EPSV");
@@ -85,18 +88,16 @@ fn arrived(p: &Path) -> Vec<u8> {
     panic!("{} never arrived", p.display())
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-
 fn server_with(staging: &Path, on: Arc<AtomicBool>) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
-    let port = free_port();
+    // Bound here, on a port the OS picks: listening before the server thread even starts, and
+    // never shared with another test or process.
+    let listener = bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let port = listener.local_addr().unwrap().port();
     let got = Arc::new(Mutex::new(vec![]));
     let g2 = got.clone();
     let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into(), ..Default::default() };
     let staging = staging.to_path_buf();
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    std::thread::spawn(move || serve_on(addr, &t, &staging, on, move |p| g2.lock().unwrap().push(p)));
+    std::thread::spawn(move || serve_bound(listener, &t, &staging, on, STALL, move |p| g2.lock().unwrap().push(p)));
     (port, got)
 }
 
@@ -141,14 +142,23 @@ fn wrong_passwords_lock_the_login_for_a_while() {
     let dir = tempfile::tempdir().unwrap();
     let (port, _) = server(&dir.path().join("s"));
     let mut c = Client::connect(port);
-    for _ in 0..MAX_LOGIN_TRIES {
+    for n in 1..=MAX_LOGIN_TRIES {
         c.cmd("USER camera");
-        assert!(c.cmd("PASS nope").starts_with("530"));
+        // The try that triggers the lockout may be answered with 530 or by libunftp hanging up,
+        // depending on timing; both refuse the login.
+        match c.try_cmd("PASS nope") {
+            Some(r) => assert!(r.starts_with("530"), "wrong password {n}: {r:?}"),
+            None => assert_eq!(n, MAX_LOGIN_TRIES, "the server hung up after only {n} wrong passwords"),
+        }
     }
-    // Locked out: even the right password is refused now (from this address, for this user).
+    // Locked out: even the right password is refused now (from this address, for this user),
+    // either with a refusal or by closing the connection; never logged in.
     let mut c = Client::connect(port);
-    c.cmd("USER camera");
-    assert!(!c.cmd("PASS secret123").starts_with("230"), "locked after {MAX_LOGIN_TRIES} wrong passwords");
+    let refused = match c.try_cmd("USER camera") {
+        None => true,
+        Some(_) => c.try_cmd("PASS secret123").is_none_or(|r| !r.starts_with("230")),
+    };
+    assert!(refused, "locked after {MAX_LOGIN_TRIES} wrong passwords");
 }
 
 #[test]
@@ -187,4 +197,60 @@ fn switched_off_turns_cameras_away() {
     let mut c = Client::connect(port);
     c.cmd("USER camera");
     assert!(c.cmd("PASS secret123").starts_with("230"));
+}
+
+#[test]
+fn camera_address_skips_vpns_and_virtual_adapters() {
+    use std::net::{IpAddr, Ipv4Addr};
+    let ip = |a, b, c, d| IpAddr::V4(Ipv4Addr::new(a, b, c, d));
+    // This Mac on 2026-11-27: a VPN (utun4) was the default route, so the old routing trick chose 172.16.0.2.
+    let mac = vec![
+        ("lo0".to_string(), ip(127, 0, 0, 1)),
+        ("utun4".to_string(), ip(172, 16, 0, 2)),
+        ("en0".to_string(), ip(10, 10, 3, 172)),
+        ("bridge100".to_string(), ip(192, 168, 64, 1)),
+        ("en0".to_string(), "fe80::1".parse().unwrap()),
+    ];
+    assert_eq!(super::camera_reachable(mac), vec![("en0".to_string(), ip(10, 10, 3, 172))]);
+    // Windows friendly names: Wi-Fi and Ethernet kept, VPN / Hyper-V / WSL / Tailscale out, link-local out.
+    let win = vec![
+        ("Tailscale".to_string(), ip(100, 101, 2, 3)),
+        ("vEthernet (WSL (Hyper-V firewall))".to_string(), ip(172, 29, 16, 1)),
+        ("NordLynx VPN".to_string(), ip(10, 5, 0, 2)),
+        ("Wi-Fi".to_string(), ip(192, 168, 1, 20)),
+        ("Ethernet".to_string(), ip(169, 254, 7, 7)),
+        ("Ethernet 2".to_string(), ip(192, 168, 50, 4)),
+    ];
+    let names: Vec<String> = super::camera_reachable(win).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names, ["Ethernet 2", "Wi-Fi"]);
+    // A public address on a real adapter still counts, after the private ones.
+    let mixed = vec![("eth0".to_string(), ip(203, 0, 113, 9)), ("wlan0".to_string(), ip(192, 168, 0, 9))];
+    assert_eq!(super::camera_reachable(mixed)[0].1, ip(192, 168, 0, 9));
+}
+
+#[test]
+fn lockout_is_per_user_and_address_and_ends() {
+    use unftp_core::auth::AuthenticationError as E;
+    let auth = Auth {
+        user: "camera".into(),
+        password: "secret123".into(),
+        on: Arc::new(AtomicBool::new(true)),
+        failures: Mutex::new(HashMap::new()),
+        lockout: Duration::from_millis(300),
+    };
+    let (a, b): (std::net::IpAddr, std::net::IpAddr) = ("10.0.0.5".parse().unwrap(), "10.0.0.6".parse().unwrap());
+    for _ in 0..MAX_LOGIN_TRIES {
+        assert!(matches!(auth.check("camera", Some("nope"), a), Err(E::BadPassword)));
+    }
+    // Locked from that address, even with the right password; another address is fine.
+    assert!(matches!(auth.check("camera", Some("secret123"), a), Err(E::IpDisallowed)));
+    assert!(auth.check("camera", Some("secret123"), b).is_ok());
+    // The lockout ends, and a success clears the count.
+    std::thread::sleep(Duration::from_millis(350));
+    assert!(auth.check("camera", Some("secret123"), a).is_ok());
+    assert!(matches!(auth.check("camera", Some("nope"), a), Err(E::BadPassword)));
+    assert!(auth.check("camera", Some("secret123"), a).is_ok());
+    // Switched off: nobody gets in.
+    auth.on.store(false, Ordering::Relaxed);
+    assert!(matches!(auth.check("camera", Some("secret123"), b), Err(E::IpDisallowed)));
 }
