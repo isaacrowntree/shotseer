@@ -114,6 +114,16 @@ impl Default for Options {
     }
 }
 
+/// UI tests only: `SIFTSHOT_TEST_CULL_DELAY_MS` slows every photo's measurement by that much, so a
+/// test can act while a day is still being analysed (R9 in docs/research/ui-review-2026-11-26.md).
+fn test_delay() {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let ms = *MS.get_or_init(|| std::env::var("SIFTSHOT_TEST_CULL_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+    if ms > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
 /// Measure one photo from its preview (no faces).
 pub fn measure(path: &Path) -> Option<Signals> {
     measure_with(path, None)
@@ -121,6 +131,7 @@ pub fn measure(path: &Path) -> Option<Signals> {
 
 /// Measure one photo, and its faces when there's a face engine.
 pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
+    test_delay();
     // Sharpness is judged on the full-size preview: a camera's small preview hides soft focus.
     // Its 1/4-scale decode (1752 px for a Sony) is what faces are looked for in.
     let big = crate::preview::decode_at_least(path, 1024)?;

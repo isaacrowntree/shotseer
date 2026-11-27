@@ -1,6 +1,6 @@
 # 0011. The keyboard map follows Lightroom Classic, with listed departures
 
-Proposed, 2026-11-26 (finalised by Wave 0 of docs/plans/2026-11-ui-fixes.md)
+Accepted, 2026-11-27 (proposed 2026-11-26; implemented by the streams of docs/plans/2026-11-ui-fixes.md: A1, A2, G)
 
 ## Context
 

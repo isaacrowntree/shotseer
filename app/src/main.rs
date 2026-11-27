@@ -4,6 +4,8 @@
 mod ai;
 mod cull;
 mod develop;
+#[cfg(feature = "e2e")]
+mod e2e_bridge;
 mod events;
 mod import;
 mod lens;
@@ -189,6 +191,9 @@ fn main() {
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
             tether::apply_tether(app.handle());
+            // Test builds only (feature `e2e`): the UI test's bridge, when the test asks for it.
+            #[cfg(feature = "e2e")]
+            e2e_bridge::start(app.handle());
             // Only a real install registers itself with the OS (a dev build or a test run must never
             // repoint the user's links, menus or login item at itself).
             let real = update::installed() && std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none();

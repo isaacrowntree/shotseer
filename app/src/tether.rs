@@ -21,6 +21,7 @@ pub(crate) struct Tether {
 pub(crate) fn apply_tether(app: &AppHandle) {
     let state = app.state::<AppState>();
     let mut s = Settings::load();
+    test_tether(&mut s);
     let t = &state.tether;
     t.on.store(s.tether.enabled, Ordering::Relaxed);
     t.usb_on.store(s.tether.enabled && s.tether.usb, Ordering::Relaxed);
@@ -47,10 +48,16 @@ pub(crate) fn apply_tether(app: &AppHandle) {
     *t.importer.lock().unwrap_or_else(|p| p.into_inner()) = Some(importer.clone());
     start_usb(app, &s);
     std::thread::spawn(move || {
-        let r = tether::serve_listener_on(&s.tether, &staging, on, move |p| {
+        let on_upload = move |p: PathBuf| {
             let _ = TetherReceivedEvent(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).emit(&app3);
             importer.uploaded(p);
-        });
+        };
+        // Under test the receiver listens on loopback only (no Local Network prompt, nothing on the LAN).
+        let r = if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() || !crate::sync::local_network("tether FTP receiver") {
+            tether::serve_on(std::net::SocketAddr::from(([127, 0, 0, 1], s.tether.port)), &s.tether, &staging, on, tether::STALL, on_upload)
+        } else {
+            tether::serve_listener_on(&s.tether, &staging, on, on_upload)
+        };
         if let Err(e) = r {
             let state = app4.state::<AppState>();
             *state.tether.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(format!("{e:#}"));
@@ -87,10 +94,44 @@ fn start_usb(app: &AppHandle, s: &Settings) {
     });
 }
 
+/// UI tests only (`SIFTSHOT_TEST_INSTANCE` + `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`): tethering
+/// on, FTP on that loopback port with that login, no USB; the settings file is left alone.
+fn test_tether_on() -> bool {
+    std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() && std::env::var_os("SIFTSHOT_TEST_TETHER").is_some()
+}
+fn test_tether(s: &mut Settings) {
+    if !test_tether_on() {
+        return;
+    }
+    if let Some((port, user, password)) = parse_test_tether(&std::env::var("SIFTSHOT_TEST_TETHER").unwrap_or_default()) {
+        s.tether.enabled = true;
+        s.tether.usb = false;
+        s.tether.port = port;
+        s.tether.user = user;
+        s.tether.password = password;
+    }
+}
+/// `<port>:<user>:<password>` (the password may contain colons).
+fn parse_test_tether(v: &str) -> Option<(u16, String, String)> {
+    let mut it = v.splitn(3, ':');
+    let (port, user, password) = (it.next()?.parse().ok()?, it.next()?, it.next()?);
+    (!user.is_empty() && !password.is_empty()).then(|| (port, user.to_string(), password.to_string()))
+}
+
+#[cfg(test)]
+#[test]
+fn test_tether_config() {
+    assert_eq!(parse_test_tether("2199:camera:pa:ss"), Some((2199, "camera".into(), "pa:ss".into())));
+    assert_eq!(parse_test_tether("x:camera:pw"), None);
+    assert_eq!(parse_test_tether("2199:camera:"), None);
+    assert_eq!(parse_test_tether(""), None);
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn tether_info(state: State<AppState>) -> TetherInfo {
-    let s = Settings::load();
+    let mut s = Settings::load();
+    test_tether(&mut s);
     let t = &state.tether;
     TetherInfo {
         host: tether::local_ip().map(|i| i.to_string()),

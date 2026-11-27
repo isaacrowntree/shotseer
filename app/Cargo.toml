@@ -48,11 +48,13 @@ tauri-build = { version = "2.7.6", features = [] }
 [target."cfg(not(target_os = \"macos\"))".dependencies]
 tauri-plugin-autostart = "2.7.0"
 
-# macOS: login item (SMAppService), Dock menu, Finder service, activation policy.
+# macOS: login item (SMAppService), Dock menu, Finder service, activation policy; NSGeometry for
+# the UI test's bridge (feature `e2e`, src/e2e_bridge.rs), whose block2 is never in a release build.
 [target."cfg(target_os = \"macos\")".dependencies]
 objc2 = "0.6.5"
 libc = "0.2"
-objc2-foundation = { version = "0.3.2", features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSError", "NSString", "NSURL", "NSObject"] }
+objc2-foundation = { version = "0.3.2", features = ["NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSError", "NSString", "NSURL", "NSObject", "NSGeometry"] }
+block2 = { version = "0.6.2", optional = true }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSPasteboard", "NSResponder", "NSRunningApplication"] }
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 
@@ -64,3 +66,6 @@ winreg = "0.56.0"
 # Embed the UI into the binary (what `tauri build` turns on). Plain `cargo build` gets it too.
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# Test-only: the UI test's bridge (src/e2e_bridge.rs; macOS route of `cargo xtask e2e`, ADR 0012).
+# `cargo xtask package` refuses a binary built with it.
+e2e = ["dep:block2"]
