@@ -244,6 +244,25 @@ Apple Vision face engine (M7) compared against the ONNX models, Vision aesthetic
 signals, looking down vs blinking, taste retraining and a learned pick share, an evaluation harness on public
 datasets (Photo Triage, closed-eyes) now and the owner's shoots later. UI needs go to E/A1 as notes.
 
+## Best-in-class additions (2026-11-27)
+
+Source: [best-in-class study](../research/best-in-class-2026-11-27.md) (24 gaps, 22 measurable targets). Targets live in
+`docs/research/perf/budgets.toml` once PERF lands; every speed/memory change reports a PERF before/after.
+
+- **Stream PERF** (now, alongside Wave 0): `examples/{perfcard,ingest,cullbench,searchbench}.rs`, `app/src/perf.rs`,
+  `lib/perf.ts`, `docs/research/perf/`, `cargo xtask perf [--check]` (named hunk in xtask), marks per view (named hunks).
+- **Stream PIPE** (Wave 3, after H and B2): streamed card scan, fixed thumbnail sizes + embedded JPEG straight to the
+  loupe, content-keyed LRU disk cache + in-memory image cache, analysis during import, cull cache in SQLite, decoder
+  comparison, hardware video frames on Windows.
+- **Stream LIB** (Wave 4, after G and A1): free-text search (SigLIP 2 text encoder) and find similar, smart
+  collections, keywords/IPTC to XMP, library-wide near-duplicates, offline-drive browsing, people (after V).
+- Added to existing streams: **B2** true re-read verification + parallel dual-destination copy; **E** face close-ups
+  and culling on the card; **V** DirectML faces on Windows, per-face data for E; **MAC** DiskArbitration card
+  watcher; **H** thumbnail cache size cap if PIPE slips.
+- Other parallel streams started 2026-11-27: **DUST** (dust removal, efficient), **EVAL** (dust evaluation on real
+  photos + auto-horizon review), **LENS** (lens detection and profiles), **OSS** (project conventions; no code of
+  conduct by the owner's choice). Policy on every OS: prefer latest, degrade gracefully (ADR 0001/0003).
+
 ## Deferred (with reasons; added to ROADMAP)
 
 - **Survey view (N)**: compare covers choosing within a burst; survey is a second layout to maintain.
