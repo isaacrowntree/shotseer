@@ -177,8 +177,11 @@ pub struct Progress {
     /// nothing reaches the ledger). Only for quitting when the current file would take too long.
     pub abort: AtomicBool,
     /// Called with each file's library path once it has landed (copied, recorded, backed up).
-    pub landed: Option<Box<dyn Fn(&Path) + Send + Sync>>,
+    pub landed: Option<Landed>,
 }
+
+/// See [`Progress::landed`].
+pub type Landed = Box<dyn Fn(&Path) + Send + Sync>;
 
 impl Progress {
     /// The app is quitting (its Quit, ⌘Q, Dock › Quit, logout, restart, shutdown): stop after the
@@ -690,7 +693,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                         out.backed_up += 1;
                         out.verified += v as usize;
                     }
-                    Err(e) => failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, &gone), b.clone(), e)),
+                    Err(e) => failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, gone), b.clone(), e)),
                 }
             }
         } else {
@@ -721,7 +724,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                                 out.verified += v as usize;
                             }
                             Err(e) => {
-                                failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, &gone), b.clone(), e))
+                                failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, gone), b.clone(), e))
                             }
                         }
                     }
@@ -736,7 +739,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                     out.bytes += c.item.size;
                 }
                 Err(e) => {
-                    let cause = classify(&e, Drive::Card, Drive::Library, &gone);
+                    let cause = classify(&e, Drive::Card, Drive::Library, gone);
                     failed = Some((Stage::NotCopied, cause, c.item.path.clone(), e));
                 }
             }
@@ -1156,7 +1159,7 @@ mod stop_tests {
     }
 
     /// A hook for `Progress::landed` that runs `f` once, when the `n`th file lands.
-    fn on_nth(n: usize, f: impl Fn() + Send + Sync + 'static) -> Option<Box<dyn Fn(&Path) + Send + Sync>> {
+    fn on_nth(n: usize, f: impl Fn() + Send + Sync + 'static) -> Option<Landed> {
         let seen = AtomicUsize::new(0);
         Some(Box::new(move |_| {
             if seen.fetch_add(1, Ordering::SeqCst) + 1 == n {
