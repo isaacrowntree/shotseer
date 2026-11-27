@@ -6,6 +6,7 @@ pub mod cull;
 #[cfg(test)]
 mod docs;
 pub mod dust;
+pub mod find;
 pub mod import;
 pub mod info;
 pub mod sync;

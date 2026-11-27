@@ -2,7 +2,8 @@
 //! photo or clip, served from a bounded worker pool so a big grid doesn't
 //! hammer the card reader with hundreds of parallel reads.
 //!
-//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>
+//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&s=<size>&m=<mtime secs>]
+//! (`s`/`m`: the file as last catalogued, so an unplugged library's thumbnails still come from the cache).
 
 use image::RgbImage;
 use percent_encoding::percent_decode_str;
@@ -64,7 +65,10 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         .and_then(|v| v.parse().ok())
         .unwrap_or(480)
         .clamp(64, 8192);
-    match thumbnail(&path, w) {
+    // stream LIB: an offline library's file is gone; the catalog's size and mtime find its cached thumbnail.
+    let q = |k: &str| uri.query().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix(k))).and_then(|v| v.parse::<u64>().ok());
+    let seen = q("s=").zip(q("m="));
+    match thumbnail_seen(&path, w, seen) {
         Some(bytes) => Response::builder()
             .header("Content-Type", "image/jpeg")
             .header("Cache-Control", "max-age=31536000, immutable")
@@ -112,19 +116,30 @@ fn placeholder_svg(msg: &str) -> String {
 const APP_ORIGINS: &[&str] = &["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost", "http://localhost:1420"];
 
 fn cache_file(path: &Path, w: u32) -> Option<PathBuf> {
-    let md = std::fs::metadata(path).ok()?;
-    let mt = md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    cache_file_seen(path, w, None)
+}
+
+/// The cache file for `path` as it is now, or (when it isn't reachable) as `seen` (size, mtime).
+fn cache_file_seen(path: &Path, w: u32, seen: Option<(u64, u64)>) -> Option<PathBuf> {
+    let (len, mt) = match std::fs::metadata(path) {
+        Ok(md) => (md.len(), md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs()),
+        Err(_) => seen?,
+    };
     // Videos: a real frame once ffmpeg is installed, the card's thumbnail before that.
     let ver = match siftshot::media::classify(path) {
         Some(siftshot::media::Kind::Video | siftshot::media::Kind::Sidecar) if siftshot::video::ffmpeg().is_some() => "v4f",
         _ => "v3",
     };
-    let key = blake3::hash(format!("{ver}|{}|{}|{}|{}", path.display(), md.len(), mt, w).as_bytes()).to_hex();
+    let key = blake3::hash(format!("{ver}|{}|{}|{}|{}", path.display(), len, mt, w).as_bytes()).to_hex();
     Some(dirs::cache_dir()?.join("siftshot").join("thumbs").join(&key[..2]).join(format!("{}.jpg", &key[..32])))
 }
 
 pub fn thumbnail(path: &Path, w: u32) -> Option<Vec<u8>> {
-    let cache = cache_file(path, w);
+    thumbnail_seen(path, w, None)
+}
+
+fn thumbnail_seen(path: &Path, w: u32, seen: Option<(u64, u64)>) -> Option<Vec<u8>> {
+    let cache = cache_file_seen(path, w, seen);
     if let Some(c) = &cache
         && let Ok(b) = std::fs::read(c)
     {

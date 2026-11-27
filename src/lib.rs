@@ -16,6 +16,8 @@ pub mod api;
 pub mod apple;
 pub mod browse;
 pub mod card;
+pub mod catalog;
+pub mod collections;
 pub mod components;
 pub mod config;
 pub mod cull;

@@ -40,6 +40,15 @@
       <a class="chip" href="#siftshot-cull">siftshot cull</a>
       <a class="chip" href="#siftshot-dust">siftshot dust</a>
       <a class="chip" href="#siftshot-picks">siftshot picks</a>
+      <a class="chip" href="#siftshot-search">siftshot search</a>
+      <a class="chip" href="#siftshot-similar">siftshot similar</a>
+      <a class="chip" href="#siftshot-collections">siftshot collections</a>
+      <a class="chip" href="#siftshot-collections-list">siftshot collections list</a>
+      <a class="chip" href="#siftshot-collections-add">siftshot collections add</a>
+      <a class="chip" href="#siftshot-collections-show">siftshot collections show</a>
+      <a class="chip" href="#siftshot-collections-remove">siftshot collections remove</a>
+      <a class="chip" href="#siftshot-catalog">siftshot catalog</a>
+      <a class="chip" href="#siftshot-keywords">siftshot keywords</a>
       <a class="chip" href="#siftshot-index">siftshot index</a>
       <a class="chip" href="#siftshot-exports-reorg">siftshot exports-reorg</a>
       <a class="chip" href="#siftshot-watch">siftshot watch</a>
@@ -77,6 +86,11 @@
       <li><a href="#siftshot-cull"><code>cull</code></a> Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks</li>
       <li><a href="#siftshot-dust"><code>dust</code></a> Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot</li>
       <li><a href="#siftshot-picks"><code>picks</code></a> Trace exports back to their originals (your picks) and report per shoot / per day</li>
+      <li><a href="#siftshot-search"><code>search</code></a> Find shots by any phrase (&quot;kids on the beach at sunset&quot;); without the text encoder, by tag</li>
+      <li><a href="#siftshot-similar"><code>similar</code></a> Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep</li>
+      <li><a href="#siftshot-collections"><code>collections</code></a> Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people</li>
+      <li><a href="#siftshot-catalog"><code>catalog</code></a> Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren't plugged in</li>
+      <li><a href="#siftshot-keywords"><code>keywords</code></a> Keywords (hierarchical: &quot;Places|Sydney&quot;) and IPTC fields of photos, written to their Lightroom sidecars</li>
       <li><a href="#siftshot-index"><code>index</code></a> Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos</li>
       <li><a href="#siftshot-exports-reorg"><code>exports-reorg</code></a> File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync</li>
       <li><a href="#siftshot-watch"><code>watch</code></a> Wait for a camera card in the terminal and offer to import it (what the tray does)</li>
@@ -231,6 +245,197 @@
       <dd></dd>
       <dt><code>--json &lt;JSON&gt;</code></dt>
       <dd>Write the full match list as JSON to this file</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-search">
+    <h2><a href="#siftshot-search">siftshot search</a></h2>
+    <p>Find shots by any phrase (&quot;kids on the beach at sunset&quot;); without the text encoder, by tag</p>
+    <pre class="usage">siftshot search [OPTIONS] &lt;PHRASE&gt;...</pre>
+    <dl>
+      <dt><code>&lt;PHRASE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-n &lt;N&gt;</code></dt>
+      <dd>At most this many <span class="muted">(default: <code>50</code>)</span></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-similar">
+    <h2><a href="#siftshot-similar">siftshot similar</a></h2>
+    <p>Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep</p>
+    <pre class="usage">siftshot similar [OPTIONS] [FILE]</pre>
+    <dl>
+      <dt><code>&lt;FILE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-n &lt;N&gt;</code></dt>
+      <dd> <span class="muted">(default: <code>30</code>)</span></dd>
+      <dt><code>--duplicates</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--window &lt;WINDOW&gt;</code></dt>
+      <dd>Duplicates: compare shots taken at most this many seconds apart <span class="muted">(default: <code>120</code>)</span></dd>
+      <dt><code>--min &lt;MIN&gt;</code></dt>
+      <dd>Duplicates: how alike (cosine, 0–1) <span class="muted">(default: <code>0.95</code>)</span></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-collections">
+    <h2><a href="#siftshot-collections">siftshot collections</a></h2>
+    <p>Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people</p>
+    <pre class="usage">siftshot collections [OPTIONS] &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-collections-list"><code>list</code></a> List saved collections</li>
+      <li><a href="#siftshot-collections-add"><code>add</code></a> Save a collection (replaces one of the same name)</li>
+      <li><a href="#siftshot-collections-show"><code>show</code></a> The shots in a collection (by name or id), or in an unsaved query</li>
+      <li><a href="#siftshot-collections-remove"><code>remove</code></a> Delete a collection (by name or id)</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-collections-list">
+    <h2><a href="#siftshot-collections-list">siftshot collections list</a></h2>
+    <p>List saved collections</p>
+    <pre class="usage">siftshot collections list [OPTIONS]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-collections-add">
+    <h2><a href="#siftshot-collections-add">siftshot collections add</a></h2>
+    <p>Save a collection (replaces one of the same name)</p>
+    <pre class="usage">siftshot collections add [OPTIONS] &lt;NAME&gt;</pre>
+    <dl>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--flag &lt;FLAGS&gt;</code></dt>
+      <dd>pick, reject or none (repeat for any of them)</dd>
+      <dt><code>--stars &lt;STARS&gt;</code></dt>
+      <dd>At least this many stars</dd>
+      <dt><code>--label &lt;LABELS&gt;</code></dt>
+      <dd>Red, Yellow, Green, Blue, Purple or none</dd>
+      <dt><code>--from &lt;FROM&gt;</code></dt>
+      <dd>Shot on or after (YYYY-MM-DD)</dd>
+      <dt><code>--to &lt;TO&gt;</code></dt>
+      <dd>Shot on or before (YYYY-MM-DD)</dd>
+      <dt><code>--camera &lt;CAMERAS&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--lens &lt;LENSES&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--folder &lt;FOLDER&gt;</code></dt>
+      <dd>Part of the folder name</dd>
+      <dt><code>--text &lt;TEXT&gt;</code></dt>
+      <dd>A phrase (&quot;kids on the beach&quot;)</dd>
+      <dt><code>--person &lt;PEOPLE&gt;</code></dt>
+      <dd>A person id (face identities)</dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-collections-show">
+    <h2><a href="#siftshot-collections-show">siftshot collections show</a></h2>
+    <p>The shots in a collection (by name or id), or in an unsaved query</p>
+    <pre class="usage">siftshot collections show [OPTIONS] [NAME]</pre>
+    <dl>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--flag &lt;FLAGS&gt;</code></dt>
+      <dd>pick, reject or none (repeat for any of them)</dd>
+      <dt><code>--stars &lt;STARS&gt;</code></dt>
+      <dd>At least this many stars</dd>
+      <dt><code>--label &lt;LABELS&gt;</code></dt>
+      <dd>Red, Yellow, Green, Blue, Purple or none</dd>
+      <dt><code>--from &lt;FROM&gt;</code></dt>
+      <dd>Shot on or after (YYYY-MM-DD)</dd>
+      <dt><code>--to &lt;TO&gt;</code></dt>
+      <dd>Shot on or before (YYYY-MM-DD)</dd>
+      <dt><code>--camera &lt;CAMERAS&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--lens &lt;LENSES&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--folder &lt;FOLDER&gt;</code></dt>
+      <dd>Part of the folder name</dd>
+      <dt><code>--text &lt;TEXT&gt;</code></dt>
+      <dd>A phrase (&quot;kids on the beach&quot;)</dd>
+      <dt><code>--person &lt;PEOPLE&gt;</code></dt>
+      <dd>A person id (face identities)</dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-collections-remove">
+    <h2><a href="#siftshot-collections-remove">siftshot collections remove</a></h2>
+    <p>Delete a collection (by name or id)</p>
+    <pre class="usage">siftshot collections remove [OPTIONS] &lt;NAME&gt;</pre>
+    <dl>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-catalog">
+    <h2><a href="#siftshot-catalog">siftshot catalog</a></h2>
+    <p>Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren't plugged in</p>
+    <pre class="usage">siftshot catalog [OPTIONS]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--offline</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-keywords">
+    <h2><a href="#siftshot-keywords">siftshot keywords</a></h2>
+    <p>Keywords (hierarchical: &quot;Places|Sydney&quot;) and IPTC fields of photos, written to their Lightroom sidecars</p>
+    <pre class="usage">siftshot keywords [OPTIONS] [FILES]...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--add &lt;ADD&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--remove &lt;REMOVE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--clear</code></dt>
+      <dd>Remove every keyword first</dd>
+      <dt><code>--title &lt;TITLE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--caption &lt;CAPTION&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--headline &lt;HEADLINE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--creator &lt;CREATOR&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--copyright &lt;COPYRIGHT&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--location &lt;LOCATION&gt;</code></dt>
+      <dd>Sublocation (IPTC Location)</dd>
+      <dt><code>--city &lt;CITY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--state &lt;STATE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--country &lt;COUNTRY&gt;</code></dt>
+      <dd></dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -424,6 +629,8 @@
     <dl>
       <dt><code>--install</code></dt>
       <dd></dd>
+      <dt><code>--only &lt;ONLY&gt;</code></dt>
+      <dd>Only this component (e.g. ai-model)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>

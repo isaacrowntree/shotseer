@@ -2,12 +2,15 @@
 //! docs/research/best-in-class-2026-11-27.md).
 //!
 //! ```text
-//! searchbench [--vectors 50000] [--files <day-folder>] [--queries 5] [--json <file>]
+//! searchbench [--vectors 50000] [--files <day-folder>] [--queries 5] [--old] [--json <file>]
 //! ```
 //! Fills a throwaway embedding store (SQLite, like a library's `.siftshot/index.db`) with random unit vectors,
-//! then runs what the app's `search_tag` does per query: open the store, load every vector, score each against
-//! the tag vocabulary, keep the best 600, read those files' metadata (from `--files`, real photos, when given).
-//! Reports p50/p95 per query and how much memory a query adds (the "no 150 MB spike" part of T14).
+//! then runs what the app's `search_tag` does per query: open the store, rank the library for the tag through
+//! the streamed vector index (`ml::search_tag`: top-k heap over `vectors.f16`), keep the best 600, read those
+//! files' metadata (from `--files`, real photos, when given). Phrase search (one text vector) and find-similar
+//! are timed the same way. `--old` runs the route before stream LIB (load every vector, describe each).
+//! Reports p50/p95 per query and how much memory a query adds (the "no 150 MB spike" part of T14); building
+//! the index file once after indexing is reported on its own.
 #[path = "perfkit/mod.rs"]
 mod perfkit;
 
@@ -19,6 +22,7 @@ fn main() {
     let mut a: Vec<String> = std::env::args().skip(1).collect();
     let json_out = perfkit::json_arg(&mut a);
     let n: usize = perfkit::opt(&mut a, "--vectors").and_then(|v| v.parse().ok()).unwrap_or(50_000);
+    let old = perfkit::flag(&mut a, "--old");
     let queries: usize = perfkit::opt(&mut a, "--queries").and_then(|v| v.parse().ok()).unwrap_or(5);
     let files: Vec<PathBuf> = perfkit::opt(&mut a, "--files")
         .map(|d| {
@@ -59,24 +63,63 @@ fn main() {
 
     // Words the app would search for: the first shown tags of the vocabulary.
     let words: Vec<String> = tagger.tags.iter().map(|t| t.tag.clone()).filter(|t| siftshot::ml::shown_tag(t)).take(queries).collect();
+    let store = siftshot::ml::Store::open(&lib).unwrap();
+    let mut build_ms = 0.0;
+    if !old {
+        let t = Instant::now();
+        store.build_index().unwrap();
+        build_ms = t.elapsed().as_secs_f64() * 1e3;
+        println!("index file built in {build_ms:.0} ms (once per change to the store)");
+    }
     let base = perfkit::rss_mb();
     let (mut ms, mut spike) = (vec![], 0f64);
     for w in &words {
         let t = Instant::now();
         let name = siftshot::ml::shown_name_for(&tagger, w).unwrap_or_else(|| w.clone());
-        let store = siftshot::ml::Store::open(&lib).unwrap();
-        let all = store.all();
-        spike = spike.max(perfkit::rss_mb() - base);
-        let mut hits: Vec<(f32, String)> =
-            all.into_iter().filter_map(|(rel, v)| Some((tagger.describe(&v).into_iter().find(|s| s.tag == name)?.p, rel))).collect();
-        hits.sort_by(|a, b| b.0.total_cmp(&a.0));
-        hits.truncate(600);
+        let hits: Vec<(f32, String)> = if old {
+            let store = siftshot::ml::Store::open(&lib).unwrap();
+            let all = store.all();
+            spike = spike.max(perfkit::rss_mb() - base);
+            let mut hits: Vec<(f32, String)> =
+                all.into_iter().filter_map(|(rel, v)| Some((tagger.describe(&v).into_iter().find(|s| s.tag == name)?.p, rel))).collect();
+            hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+            hits.truncate(600);
+            hits
+        } else {
+            let store = siftshot::ml::Store::open(&lib).unwrap();
+            let h = siftshot::ml::search_tag(&store, &tagger, &name, 600).unwrap();
+            spike = spike.max(perfkit::rss_mb() - base);
+            h
+        };
         let shots = files.iter().cycle().take(hits.len()).filter_map(|p| siftshot::media::Item::from_path(p)).count();
         ms.push(t.elapsed().as_secs_f64() * 1e3);
         println!("“{w}”: {} hits, {shots} read, {:.0} ms", hits.len(), ms.last().unwrap());
     }
+    // Phrase search (a text vector: a tag's stands in) and find similar, through the same index.
+    let mut other = vec![];
+    if !old {
+        for w in &words {
+            let v = tagger.vectors_for(&siftshot::ml::shown_name_for(&tagger, w).unwrap_or_else(|| w.clone())).remove(0);
+            let t = Instant::now();
+            let n = siftshot::ml::search_text(&store, &v, 600).unwrap().len();
+            other.push(t.elapsed().as_secs_f64() * 1e3);
+            spike = spike.max(perfkit::rss_mb() - base);
+            println!("phrase “{w}”: {n} hits, {:.0} ms", other.last().unwrap());
+            let t = Instant::now();
+            let n = siftshot::ml::similar(&store, "2026/day-003/DSC00017.JPG", 200).unwrap().len();
+            other.push(t.elapsed().as_secs_f64() * 1e3);
+            println!("similar: {n} hits, {:.0} ms", other.last().unwrap());
+        }
+    }
     let s = perfkit::stats(&ms);
     println!("search over {n}: p50 {:.0} ms, p95 {:.0} ms; memory +{spike:.0} MB during a query", s.p50, s.p95);
+    let o = perfkit::stats(&other);
+    if !other.is_empty() {
+        println!("phrase + similar: p50 {:.0} ms, p95 {:.0} ms", o.p50, o.p95);
+    }
     let _ = std::fs::remove_dir_all(&lib);
-    perfkit::write_json(json_out.as_ref(), json!({ "bench": "searchbench", "vectors": n, "ms": s, "spike_mb": spike, "words": words }));
+    perfkit::write_json(
+        json_out.as_ref(),
+        json!({ "bench": "searchbench", "route": if old { "old" } else { "index" }, "vectors": n, "ms": s, "spike_mb": spike, "build_ms": build_ms, "phrase_similar_ms": o, "words": words }),
+    );
 }

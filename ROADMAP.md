@@ -60,7 +60,7 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 
 ## Bigger items, later
 - [ ] True raw develop for Sony ARW (edits/exports now use the embedded JPEG).
-- [ ] Search by any phrase (SigLIP 2 text encoder; ONNX on Windows, MLX on Mac).
+- [x] Search by any phrase (SigLIP 2 text encoder; ONNX on Windows, MLX on Mac). Stream LIB, with find similar, near-duplicates, smart collections, keywords/IPTC and offline browsing.
 - [ ] HLG/HDR video previews tone-mapped.
 - [ ] Phone/GoPro clip times in DST.
 - [ ] Notarise the Mac app (Developer ID; the signing and notarise path is ready, ADR 0013). Until then Mac users build their own with `./build-mac.sh`.

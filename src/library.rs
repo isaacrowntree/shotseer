@@ -365,8 +365,8 @@ pub fn forget(root: &Path, keys: &HashSet<String>) -> Result<usize> {
 
 /// The per-photo files in `.siftshot`, each a JSON object keyed by library-relative path (forward
 /// slashes): flags ("pick" | "reject"), ratings (1–5 stars; no entry = none) and colour labels
-/// (Lightroom's label names). Folder renames, tidy and sync carry every one of them.
-pub const PER_PHOTO: [&str; 3] = ["flags.json", "ratings.json", "labels.json"];
+/// (Lightroom's label names), keywords (hierarchical, `Places|Sydney`) and IPTC fields ([`Iptc`]). Folder renames, tidy and sync carry every one of them.
+pub const PER_PHOTO: [&str; 5] = ["flags.json", "ratings.json", "labels.json", "keywords.json", "iptc.json"];
 
 /// Lightroom's colour labels (its default label set), as written to `xmp:Label`.
 pub const LABELS: [&str; 5] = ["Red", "Yellow", "Green", "Blue", "Purple"];
@@ -395,6 +395,47 @@ pub fn load_ratings(root: &Path) -> HashMap<String, u8> {
 /// relpath → colour label (one of [`LABELS`])
 pub fn load_labels(root: &Path) -> HashMap<String, String> {
     load_map(root, "labels.json")
+}
+
+/// relpath → keywords (hierarchical, `Places|Sydney`)
+pub fn load_keywords(root: &Path) -> HashMap<String, Vec<String>> {
+    load_map(root, "keywords.json")
+}
+
+/// relpath → IPTC fields
+pub fn load_iptc(root: &Path) -> HashMap<String, Iptc> {
+    load_map(root, "iptc.json")
+}
+
+/// A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(default)]
+pub struct Iptc {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub headline: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub creator: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copyright: Option<String>,
+    /// Sublocation ("Bondi Beach").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+}
+
+impl Iptc {
+    pub fn is_empty(&self) -> bool {
+        *self == Iptc::default()
+    }
 }
 
 /// Set (or with `None` remove) one photo's entry in a per-photo file.
@@ -437,5 +478,33 @@ pub fn set_label(file: &Path, label: Option<&str>) -> Result<()> {
     };
     set_entry(file, "labels.json", label.map(str::to_string))?;
     crate::xmp::after_change(file, crate::xmp::Force { label: true, ..Default::default() });
+    Ok(())
+}
+
+/// Replace a photo's keywords (hierarchical: `Places|Sydney`); an empty list removes them.
+pub fn set_keywords(file: &Path, keywords: &[String]) -> Result<()> {
+    let mut seen = HashSet::new();
+    let k: Vec<String> = keywords.iter().filter_map(|k| crate::xmp::clean_keyword(k)).filter(|k| seen.insert(k.to_lowercase())).collect();
+    set_entry(file, "keywords.json", (!k.is_empty()).then_some(k))?;
+    crate::xmp::after_change(file, crate::xmp::Force { keywords: true, ..Default::default() });
+    Ok(())
+}
+
+/// Add and remove keywords on a photo (removing matches any case).
+pub fn edit_keywords(file: &Path, add: &[String], remove: &[String]) -> Result<Vec<String>> {
+    let root = root_of(file).ok_or_else(|| anyhow::anyhow!("{} is not in a siftshot library", file.display()))?;
+    let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
+    let gone: HashSet<String> = remove.iter().filter_map(|k| crate::xmp::clean_keyword(k)).map(|k| k.to_lowercase()).collect();
+    let mut k: Vec<String> = load_keywords(&root).remove(&rel).unwrap_or_default();
+    k.retain(|x| !gone.contains(&x.to_lowercase()));
+    k.extend(add.iter().cloned());
+    set_keywords(file, &k)?;
+    Ok(load_keywords(&root).remove(&rel).unwrap_or_default())
+}
+
+/// Replace a photo's IPTC fields (all empty removes them).
+pub fn set_iptc(file: &Path, iptc: &Iptc) -> Result<()> {
+    set_entry(file, "iptc.json", (!iptc.is_empty()).then(|| iptc.clone()))?;
+    crate::xmp::after_change(file, crate::xmp::Force { iptc: true, ..Default::default() });
     Ok(())
 }

@@ -38,6 +38,7 @@ clap = { version = "4.6.9", features = ["derive"] }
 dirs = "7.0.0"
 fast_image_resize = { version = "5", features = ["image", "rayon"] }
 fs4 = "1.1.0"
+half = "2.7.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "pnm", "tiff"] }
 jpeg-decoder = "0.3.2"
 jpeg-encoder = { version = "0.6", features = ["simd"] }

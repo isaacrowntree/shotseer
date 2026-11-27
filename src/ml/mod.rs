@@ -11,16 +11,22 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+mod dupes;
 mod embed;
 mod index;
+mod search;
 mod store;
 mod tags;
 mod taste;
+mod text;
+pub use dupes::*;
 pub use embed::*;
 pub use index::*;
+pub use search::*;
 pub use store::*;
 pub use tags::*;
 pub use taste::*;
+pub use text::*;
 
 pub const DIM: usize = 768;
 /// What the stored vectors are: bump when the model or preprocessing changes, and every
@@ -150,6 +156,11 @@ pub(crate) fn init_runtime() -> Result<&'static ort::environment::Environment> {
             .and_then(|b| b.with_name("siftshot").build().map_err(|e| e.to_string()))
     });
     r.as_ref().map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// A CPU ONNX Runtime session for any model file (checks and tools).
+pub fn onnx_session(model: &Path) -> Result<Session> {
+    Session::builder(init_runtime()?).map_err(e)?.commit_from_file(model).map_err(e).with_context(|| format!("loading {}", model.display()))
 }
 
 fn e<T: std::fmt::Display>(x: T) -> anyhow::Error {

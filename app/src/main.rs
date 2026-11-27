@@ -7,6 +7,7 @@ mod develop;
 #[cfg(feature = "e2e")]
 mod e2e_bridge;
 mod events;
+mod find;
 mod import;
 mod lens;
 mod library;
@@ -114,6 +115,18 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             ai_status,
             shot_tags,
             search_tag,
+            find::search_any,
+            find::find_similar,
+            find::near_duplicates,
+            find::collections_list,
+            find::collection_save,
+            find::collection_remove,
+            find::collection_shots,
+            find::photo_info,
+            find::edit_keywords,
+            find::set_iptc,
+            find::offline_libraries,
+            find::offline_day,
             develop_preview,
             get_edit,
             save_edit,

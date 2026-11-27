@@ -11,7 +11,7 @@ Rust workspace, MIT OR Apache-2.0 (ADR 0017), one version (root `Cargo.toml` `[w
 |---|---|
 | `card` | find camera cards (Sony, DJI, GoPro, phones: `find_cards`), scan them |
 | `media` | classify files, shot time (EXIF, Sony XML, MP4 `mvhd`) |
-| `library` | content index (BLAKE3), import ledger `imported.tsv`; per-photo `flags.json`, `ratings.json`, `labels.json` (`PER_PHOTO`: renames, tidy and sync carry them all); `skip_dir` (never walk into Photos libraries) |
+| `library` | content index (BLAKE3), import ledger `imported.tsv`; per-photo `flags.json`, `ratings.json`, `labels.json`, `keywords.json`, `iptc.json` (`PER_PHOTO`: renames, tidy and sync carry them all); `skip_dir` (never walk into Photos libraries) |
 | `plan` | what goes where; `execute` copies + verifies. `video_names` names video day folders |
 | `browse` | what the UI shows without a UI: cards, shots, the import preview, library days (tested) |
 | `api` | the app's other wire types (`specta::Type`, like those in `browse`, `config` etc.): see Generated files below |
@@ -19,6 +19,9 @@ Rust workspace, MIT OR Apache-2.0 (ADR 0017), one version (root `Cargo.toml` `[w
 | `lens` | lens detection (EXIF lens tags, Sony Lens Comp. settings) and correction (ADR 0016): the file's own data (Sony raw params, DNG opcodes), else lensfun (component), else none; never on top of the camera's own correction. One radial model → a 64-entry table applied first in linear light by `develop::render` and `gldevelop.ts` (`glens.ts`); `Edit.lens` auto/off; `siftshot info <file or folder>` |
 | `dust` | sensor dust per camera body and day: stack of smooth areas in sensor coordinates, verified per photo (`siftshot dust`, ADR 0007) |
 | `ml/` (`embed`, `tags`, `taste`, `store`, `index`), `mlx_siglip` | SigLIP 2: ONNX Runtime (Windows/Linux), MLX (macOS) |
+| `ml/` (`text`, `search`, `dupes`) | search by any phrase: SigLIP 2 text encoder (MLX / ONNX) + the model's Gemma tokenizer (own BPE), tag search without it; `search`: `.siftshot/vectors.f16` streamed through a top-k heap, rebuilt when the store's generation (SQLite triggers) moves (T14: 28 ms p95 at 50k, `examples/searchbench.rs`); find similar; library-wide near-duplicates (time window + cosine, keep the best by cull score). Parity across routes: `tests/text_parity.rs` (needs the models; see its header) |
+| `catalog` | per-library record of every file (size, mtime, time, camera, lens) in `<data>/siftshot/libraries/<library-id>.json` (`SIFTSHOT_CATALOGS`), refreshed incrementally after indexing; serves smart collections and browsing an unplugged library (thumbnails from the cache: `thumb://…?s=<size>&m=<mtime>`) |
+| `collections` | smart collections: saved queries per library (`.siftshot/collections.json`) over flags, stars, labels, dates, camera, lens, folder, text, people (`People` trait: the hook for face identities) |
 | `cull` | stacks, blur, misfires, closed eyes / soft faces, suggested picks; per-file cache (`cull-v4.json`) |
 | `faces` | faces for culling (ADR 0006): Apple Vision on macOS (`vision.rs`, built in), else YuNet + MediaPipe Face Mesh/blendshapes on ONNX Runtime; main subjects, eye closure, head pitch (looking down isn't a blink), face sharpness; Vision also gives aesthetics + a feature print (`Scene`). `SIFTSHOT_FACES=vision\|onnx\|off` forces a step of the chain; `cargo run --release --example faceeval` evaluates (CEW, engine agreement, small faces, real bursts, IQA scores, cull speed) |
 | `components` | download ffmpeg / AI runtime / AI model / face models at their latest versions |
@@ -26,7 +29,7 @@ Rust workspace, MIT OR Apache-2.0 (ADR 0017), one version (root `Cargo.toml` `[w
 | `tether` | tethered shooting without camera control: libunftp (ADR 0008; passive only, uploads land flat in `.siftshot/tether/.incoming` and move into staging when complete) receives the camera's FTP transfer into `<library>/.siftshot/tether`, then the normal import runs in move mode when uploads pause (`siftshot tether`, Settings switch); `tests/tether.rs` simulates the camera over Wi-Fi (LAN address) and USB (127.0.0.2: macOS needs `sudo ifconfig lo0 alias 127.0.0.2`) |
 | `tether::usb` | the same receiving over USB from any PTP camera, no driver swaps: `windows.rs` (WPD: cameras opened read-only, `WPD_EVENT_OBJECT_ADDED`, `IPortableDeviceResources` stream) and `macos.rs` (ImageCaptureCore on the main thread: CLIs call `usb::run_main_loop`); the shared part (`.part` + fsync + rename, dedupe per connection, camera status) is tested with a fake camera. `cargo run --example usbcams -- [secs] [dir]` lists cameras and prints their events (Windows: cross-build, copy to `%TEMP%`; Mac: build there). Without a camera nothing more is verifiable: manual plan in `docs/research/tethering.md` |
 | `segments` | optional numbered sub-folders of a day (`01 Ceremony`, `02`, `03 Reception - Town Hall`): found by number, named now or later; `rename_folder` carries flags, edits, AI index, ledger, hashes, thumbs, export record and the Lightroom catalog |
-| `xmp` (`doc`) | Lightroom XMP sidecars: flags → `xmpDM:pick`, stars → `xmp:Rating`, labels → `xmp:Label`, edits → `crs:`, opt-in AI keywords; byte-preserving merge, atomic writes (ADR 0005) |
+| `xmp` (`doc`) | Lightroom XMP sidecars: flags → `xmpDM:pick`, stars → `xmp:Rating`, labels → `xmp:Label`, edits → `crs:`, opt-in AI keywords, keywords (`lr:hierarchicalSubject` path + `dc:subject` leaf) and IPTC (`dc:title`/`description`/`creator`/`rights`, `photoshop:Headline`/`City`/`State`/`Country`, `Iptc4xmpCore:Location`); byte-preserving merge, atomic writes (ADR 0005) |
 | `testkit` | synthetic cards (structural files, or real pictures and clips) for tests and the UI fixture |
 
 ## Rules for changes
@@ -133,7 +136,7 @@ Change the Rust, never these; tests write them, `cargo xtask check` and CI fail 
 |---|---|---|
 | ffmpeg | BtbN LGPL build, newest `nX.Y` (skipped if PATH has one as new) | osxexperts.net arm64 (VideoToolbox; a GPL build) |
 | AI runtime | PyPI: `onnxruntime-gpu` + its `nvidia-*` deps if an NVIDIA driver is present, else `onnxruntime-directml` | none: MLX is compiled in |
-| AI model | `onnx-community/siglip2-base-patch16-512-ONNX` fp16 (versioned by file checksum) | vision tensors of `google/siglip2-base-patch16-512` `model.safetensors`, one HTTP range (374 MB) |
+| AI model | `onnx-community/siglip2-base-patch16-512-ONNX` vision + text fp16 (fp32 on Linux without NVIDIA) + Google's `tokenizer.json` (versioned by file checksums) | `google/siglip2-base-patch16-512` `model.safetensors`, downloaded whole and sha256-checked while streamed, split into vision (as published) and text (f16) tensors, + `tokenizer.json`; `siftshot components --only ai-model` |
 | Lens profiles | lensfun database (CC BY-SA 3.0) `data/db/*.xml` at the newest commit of `lensfun/lensfun`, each file checked against its git blob id; ~5 MB | same |
 | Face models | `opencv/face_detection_yunet` newest float YuNet (MIT) + `fernandotonon/QtMeshEditor-models` `mocap/face/face_landmarks.onnx`, `face_blendshapes.onnx` (MediaPipe, Apache-2.0); ~6 MB, needs the AI runtime | "Face checks (Apple Vision)": built into macOS, nothing to download, on by default |
 

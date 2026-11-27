@@ -33,7 +33,8 @@ measurement (other worktrees share the machine), but anything else busy on the m
 2. **Library benches** (`examples/*.rs`, `--json` output; shared helpers in `examples/perfkit/`):
    - `bench`: per-item p50/p95 (one thread) and throughput on all cores, peak RSS; AI embedding when installed (T13).
    - `cullbench`: classical cull per shot and per 1,000, `analyse`, faces where installed (T10–T12).
-   - `searchbench`: tag search over 50k synthetic vectors as `search_tag` does it, p50/p95 and the memory it adds (T14).
+   - `searchbench`: tag search over 50k synthetic vectors as `search_tag` does it, p50/p95 and the memory it adds (T14);
+     phrase search and find-similar on the same index; `--old` measures the route before stream LIB.
    - `ingest`: uncached raw read of 8 GB of the card (`F_NOCACHE` / `FILE_FLAG_NO_BUFFERING`), then `plan::execute`
      with verify off, on, and with a second destination (T5). Destination on the host disk.
    - `vframe` on a 4K 10-bit 4:2:2 HEVC clip made with ffmpeg (T20).
@@ -98,6 +99,7 @@ quoting them. Raw: [results/2026-11-27-isaacs-macbook-pro-2k.json](results/2026-
 | T12 | faces per shot | no face engine on the Mac | < 10 ms | not measured |
 | T13 | AI index, MLX pipelined | 19.2 /s (inference alone 17–19 /s) | ≥ 40 /s | missed |
 | T14 | tag search over 50k vectors, p95 | 5.1 s (p50 4.5 s), +170 MB per query | < 200 ms, no spike | missed |
+| T14 | **after stream LIB** (streamed `vectors.f16` + top-k heap, same machine) | **28 ms (p50 22 ms), +2 MB**; phrase / similar p95 24 ms; index file built once in 189 ms | < 200 ms, no spike | **met** |
 | T20 | 4K 10-bit 4:2:2 HEVC first frame (AVFoundation) | 194 ms (168–215) | < 150 ms | missed |
 | – | thumbnail 400 px from the 33 MP embedded JPEG | p95 318 ms one thread; 55 /s all cores | (T4 needs ≥ 200 /s) | |
 
@@ -126,3 +128,14 @@ differs).
 | Date | Host | Commit | Size | Met | Missed | Not measured | Missed (value) | Raw |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-27 | isaacs-macbook-pro | 0dddabd | 2k | 1 | 8 | 20 | T5 0.12 ×; T5v 0.12 ×; T5b 0.47 share; T10 24.8 ms; T13 19.2 /s; T14 5105 ms; T14m 170 MB; T20 194 ms | [json](results/2026-11-27-isaacs-macbook-pro-2k.json) |
+
+## Stream LIB: search on a streamed index (2026-11-27, M3 Pro, `searchbench --vectors 50000 --queries 8`)
+
+| Route | Tag search p50 | p95 | Memory added by a query | Notes |
+|---|---|---|---|---|
+| Before (`--old`: load every vector, describe each) | 3,479 ms | 6,418 ms | +170 MB | same run conditions as below; PERF's baseline 4.5 s / 5.1 s |
+| After (`vectors.f16` streamed in 1 MB chunks, top-k heap) | 22 ms | 28 ms | +2 MB | identical hit counts per tag |
+| After, phrase search + find similar | 13 ms | 24 ms | +2 MB | one 768-d query vector each |
+
+The index file (half precision, 75 MB at 50k) is rebuilt only when the store's write generation moves on (189 ms at
+50k); where it can't be written (read-only drive) the same heap runs over the SQLite rows. No quantisation was needed.

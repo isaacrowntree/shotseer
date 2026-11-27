@@ -16,7 +16,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | ffmpeg, ffprobe (macOS) | osxexperts.net (Apple Silicon build) | GPL-3.0-or-later (built with --enable-gpl, libx264, libx265) | Downloaded on request and run as separate programs; never linked or redistributed by Siftshot. |
 | ONNX Runtime (Windows) | PyPI onnxruntime-gpu / onnxruntime-directml | MIT | Downloaded on request; loaded at run time. |
 | NVIDIA CUDA, cuDNN, cuBLAS … (Windows, NVIDIA GPUs only) | PyPI nvidia-* packages | NVIDIA proprietary licence (NVIDIA Software License Agreement and the CUDA EULA) | Downloaded on request from NVIDIA's PyPI packages under NVIDIA's terms; not redistributed by Siftshot. |
-| SigLIP 2 image encoder | google/siglip2-base-patch16-512 (macOS); onnx-community/siglip2-base-patch16-512-ONNX (Windows) | Apache-2.0 | Model weights by Google; downloaded on request. |
+| SigLIP 2 image and text encoders, Gemma tokenizer | google/siglip2-base-patch16-512 model.safetensors + tokenizer.json (macOS; tokenizer everywhere); onnx-community/siglip2-base-patch16-512-ONNX (Windows, Linux) | Apache-2.0 | Model weights by Google; downloaded on request. |
 | YuNet face detector | opencv/opencv_zoo face_detection_yunet | MIT | Downloaded on request (Windows). |
 | MediaPipe Face Mesh V2 and Blendshape V2 | fernandotonon/QtMeshEditor-models (ONNX conversions of Google's MediaPipe models) | Apache-2.0 (Google's model cards) | Downloaded on request (Windows). |
 | SigLIP 2 tag vectors (built in) | models/tags.f32, made from google/siglip2-base-patch16-512's text encoder by models/vocab.py | Apache-2.0 | Derived from Google's SigLIP 2; compiled into the library. |

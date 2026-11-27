@@ -5953,6 +5953,7 @@ dependencies = [
  "dispatch2",
  "fast_image_resize",
  "fs4",
+ "half",
  "if-addrs",
  "image",
  "jpeg-decoder",

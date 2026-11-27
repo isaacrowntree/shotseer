@@ -6,6 +6,10 @@
 //! * Edit → `crs:` develop settings (Exposure2012, Contrast2012, Highlights2012, Shadows2012,
 //!   Vibrance, Saturation, Temperature/Tint, the crop and its angle in Lightroom's own geometry).
 //! * AI tags (opt-in) → `lr:hierarchicalSubject` under `siftshot|…` plus `dc:subject`.
+//! * Keywords → `lr:hierarchicalSubject` (`Places|Sydney`) plus the leaf in `dc:subject` (`Sydney`), as
+//!   Lightroom Classic writes them; IPTC → `dc:title`, `dc:description` (caption), `dc:creator`,
+//!   `dc:rights` (copyright), `photoshop:Headline`, `Iptc4xmpCore:Location`, `photoshop:City`,
+//!   `photoshop:State`, `photoshop:Country`.
 //!
 //! Merge, never clobber: everything else in a sidecar survives byte for byte ([`doc`]), and a
 //! property siftshot owns is only replaced when it is still neutral or still exactly what siftshot
@@ -31,6 +35,7 @@ pub const NS_CRS: &str = "http://ns.adobe.com/camera-raw-settings/1.0/";
 pub const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 pub const NS_LR: &str = "http://ns.adobe.com/lightroom/1.0/";
 pub const NS_PS: &str = "http://ns.adobe.com/photoshop/1.0/";
+pub const NS_IPTC: &str = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
 /// Siftshot's own bookkeeping: what it last wrote, so it can tell its values from Lightroom's.
 pub const NS_SIFT: &str = "http://siftshot.github.io/ns/1.0/";
 
@@ -47,6 +52,7 @@ fn prefix_for(uri: &str) -> &'static str {
         NS_DC => "dc",
         NS_LR => "lr",
         NS_PS => "photoshop",
+        NS_IPTC => "Iptc4xmpCore",
         NS_SIFT => "siftshot",
         _ => "ns",
     }
@@ -75,6 +81,9 @@ pub struct Want {
     pub label: Option<String>,
     pub edit: Edit,
     pub tags: Tags,
+    /// The user's keywords, hierarchical (`Places|Sydney`); None: siftshot has none for this photo.
+    pub keywords: Option<Vec<String>>,
+    pub iptc: crate::library::Iptc,
     /// The photo as siftshot shows it: width / height, and its EXIF orientation. Needed only for
     /// a straightened or cropped edit (Lightroom's crop is in the sensor's orientation).
     pub frame: Option<(f64, u16)>,
@@ -87,6 +96,8 @@ pub struct Force {
     pub rating: bool,
     pub label: bool,
     pub develop: bool,
+    pub keywords: bool,
+    pub iptc: bool,
 }
 
 /// The result of merging what siftshot wants into a sidecar.
@@ -255,6 +266,86 @@ fn edit_bag(d: &mut Doc, uri: &str, local: &str, drop: &dyn Fn(&str) -> bool, ad
     Ok(())
 }
 
+/// How a property is written: a simple value, a language alternative (`rdf:Alt`, the
+/// `x-default` item) or an ordered list (`rdf:Seq`, its first item).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Form {
+    Plain,
+    Alt,
+    Seq,
+}
+
+/// The item of an array property that holds its value: `x-default` (or the first) for an Alt, the first otherwise.
+fn value_item(arr: &Elem) -> Option<usize> {
+    arr.child_elems()
+        .find(|(_, li)| li.attr("xml:lang").is_some_and(|a| a.value() == "x-default"))
+        .or_else(|| arr.child_elems().next())
+        .map(|(i, _)| i)
+}
+
+fn get_form(d: &Doc, uri: &str, local: &str, form: Form) -> Option<String> {
+    if form == Form::Plain {
+        return get(d, uri, local);
+    }
+    match find(d, uri, local)? {
+        Loc::Attr(p, i) => Some(d.elem(&p).attrs[i].value()),
+        Loc::Child(p, i) => {
+            let arr = child(d, &p, i).child_elems().next()?.1;
+            match &arr.children[value_item(arr)?] {
+                Node::Elem(li) => Some(li.text()),
+                _ => None,
+            }
+        }
+    }
+}
+
+/// Set a property in its form, keeping its place (and every other language of an Alt).
+fn set_form(d: &mut Doc, uri: &str, local: &str, form: Form, value: &str) -> Result<bool> {
+    if form == Form::Plain {
+        return set(d, uri, local, value);
+    }
+    if get_form(d, uri, local, form).as_deref() == Some(value) {
+        return Ok(false);
+    }
+    if let Some(Loc::Child(p, i)) = find(d, uri, local) {
+        let indent = d.indent_of(&[p.as_slice(), &[i]].concat());
+        let prop = child_mut(d, &p, i);
+        let ai = prop.child_elems().map(|(j, _)| j).next();
+        if let Some(ai) = ai {
+            let Node::Elem(arr) = &mut prop.children[ai] else { unreachable!() };
+            match value_item(arr) {
+                Some(li) => {
+                    let Node::Elem(li) = &mut arr.children[li] else { unreachable!() };
+                    li.children = vec![Node::Text(doc::escape(value, false))];
+                }
+                None => {
+                    let rdf = arr.name.split_once(':').map(|(p, _)| p.to_string()).unwrap_or_else(|| "rdf".into());
+                    let lang = if form == Form::Alt { " xml:lang=\"x-default\"" } else { "" };
+                    arr.push_child(
+                        doc::fragment(&format!("<{rdf}:li{lang}>{}</{rdf}:li>", doc::escape(value, false)))?,
+                        &format!("{indent} "),
+                    );
+                }
+            }
+            return Ok(true);
+        }
+    }
+    // Missing (or in a form siftshot doesn't edit in place): write it afresh.
+    remove(d, uri, local);
+    let (p, pfx) = home_for(d, uri)?;
+    let rdf = d.descriptions().into_iter().find(|(q, _)| *q == p).and_then(|(_, sc)| sc.prefix_for(RDF).map(String::from));
+    let rdf = rdf.unwrap_or_else(|| "rdf".into());
+    let base = d.indent_of(&p);
+    let ind = format!("{base} ");
+    let (arr, lang) = if form == Form::Alt { ("Alt", " xml:lang=\"x-default\"") } else { ("Seq", "") };
+    let xml = format!(
+        "<{pfx}:{local}>{ind} <{rdf}:{arr}>{ind}  <{rdf}:li{lang}>{}</{rdf}:li>{ind} </{rdf}:{arr}>{ind}</{pfx}:{local}>",
+        doc::escape(value, false)
+    );
+    d.elem_mut(&p).push_child(doc::fragment(&xml)?, &base);
+    Ok(true)
+}
+
 // ---------- Lightroom's numbers from siftshot's ----------
 
 /// Lightroom's crop: corners in the unrotated photo, in the sensor's orientation (0…1), plus the
@@ -399,14 +490,16 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
         Some("reject") => Some("-1"),
         _ => None,
     };
-    let pick = Simple { uri: NS_XMPDM, local: "pick", marker: "Pick", what: "flag", cleared: Some("0"), name: flag_name };
+    let pick =
+        Simple { form: Form::Plain, uri: NS_XMPDM, local: "pick", marker: "Pick", what: "flag", cleared: Some("0"), name: flag_name };
     simple(&mut d, &pick, flag, force.flag, &mut m)?;
     // Stars → xmp:Rating (Lightroom writes 0 for none).
     let stars = want.rating.filter(|r| (1..=5).contains(r)).map(|r| r.to_string());
-    let rating = Simple { uri: NS_XMP, local: "Rating", marker: "Rating", what: "rating", cleared: Some("0"), name: rating_name };
+    let rating =
+        Simple { form: Form::Plain, uri: NS_XMP, local: "Rating", marker: "Rating", what: "rating", cleared: Some("0"), name: rating_name };
     simple(&mut d, &rating, stars.as_deref(), force.rating, &mut m)?;
     // Colour label → xmp:Label (Lightroom removes it for none).
-    let label = Simple { uri: NS_XMP, local: "Label", marker: "Label", what: "label", cleared: None, name: label_name };
+    let label = Simple { form: Form::Plain, uri: NS_XMP, local: "Label", marker: "Label", what: "label", cleared: None, name: label_name };
     simple(&mut d, &label, want.label.as_deref(), force.label, &mut m)?;
 
     // Edit → crs:.
@@ -419,6 +512,9 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
 
     // AI tags → keywords.
     keywords(&mut d, &want.tags, &mut m)?;
+    // The user's keywords and IPTC fields.
+    user_keywords(&mut d, want.keywords.as_deref(), force.keywords, &mut m)?;
+    iptc(&mut d, &want.iptc, force.iptc, &mut m)?;
 
     if m.changes.is_empty() {
         // Bookkeeping alone (a marker dropped) isn't worth a write, nor is a sidecar with nothing in it.
@@ -431,6 +527,7 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
 
 /// A one-value property siftshot owns (flag, rating, label).
 struct Simple {
+    form: Form,
     uri: &'static str,
     local: &'static str,
     /// siftshot's record of the value it last wrote (`siftshot:<marker>`).
@@ -447,13 +544,13 @@ struct Simple {
 /// what siftshot last wrote, unless the user has just changed it in siftshot (`force`). Clearing
 /// touches only a value siftshot wrote.
 fn simple(d: &mut Doc, p: &Simple, wanted: Option<&str>, force: bool, m: &mut Merged) -> Result<()> {
-    let cur = get(d, p.uri, p.local);
+    let cur = get_form(d, p.uri, p.local, p.form);
     let ours = get(d, NS_SIFT, p.marker);
     let cur_neutral = cur.as_deref().map(str::trim).is_none_or(|v| v.is_empty() || Some(v) == p.cleared);
     let owned = cur_neutral || (ours.is_some() && cur.as_deref().map(str::trim) == ours.as_deref().map(str::trim));
     match wanted {
         Some(v) if force || owned => {
-            if set(d, p.uri, p.local, v)? {
+            if set_form(d, p.uri, p.local, p.form, v)? {
                 m.changes.push(format!("{} {}", p.what, (p.name)(Some(v))));
             }
             set(d, NS_SIFT, p.marker, v)?;
@@ -467,7 +564,7 @@ fn simple(d: &mut Doc, p: &Simple, wanted: Option<&str>, force: bool, m: &mut Me
             if !cur_neutral {
                 match p.cleared {
                     Some(c) => {
-                        set(d, p.uri, p.local, c)?;
+                        set_form(d, p.uri, p.local, p.form, c)?;
                     }
                     None => {
                         remove(d, p.uri, p.local);
@@ -625,7 +722,7 @@ fn lens_correction(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Re
         ("LensProfileSetup", "LensSetup", "lens profile setup", on.filter(|&o| o).map(|_| "LensDefaults"), setup),
         ("AutoLateralCA", "LateralCA", "remove chromatic aberration", v, onoff),
     ] {
-        let p = Simple { uri: NS_CRS, local, marker, what, cleared: None, name };
+        let p = Simple { form: Form::Plain, uri: NS_CRS, local, marker, what, cleared: None, name };
         simple(d, &p, wanted, force.develop, m)?;
     }
     Ok(())
@@ -808,6 +905,110 @@ fn keywords(d: &mut Doc, tags: &Tags, m: &mut Merged) -> Result<()> {
     Ok(())
 }
 
+/// A keyword as Lightroom's hierarchy: segments trimmed, empty ones dropped, `|` between them.
+/// `;` (siftshot's marker separator) can't be part of a name.
+pub fn clean_keyword(k: &str) -> Option<String> {
+    let segs: Vec<String> = k.split('|').map(|s| s.replace(';', " ").trim().to_string()).filter(|s| !s.is_empty()).collect();
+    (!segs.is_empty()).then(|| segs.join("|"))
+}
+
+fn leaf(k: &str) -> &str {
+    k.rsplit('|').next().unwrap_or(k)
+}
+
+/// The user's keywords → `lr:hierarchicalSubject` (the whole path) and `dc:subject` (its leaf).
+/// siftshot remembers what it wrote (`siftshot:Keywords`, `siftshot:KeywordSubjects`): it adds
+/// keywords new in siftshot, takes out those removed in siftshot, and leaves every keyword it
+/// didn't write alone. One Lightroom removed stays removed unless the user has just edited
+/// keywords in siftshot (`force`).
+fn user_keywords(d: &mut Doc, want: Option<&[String]>, force: bool, m: &mut Merged) -> Result<()> {
+    let split = |s: Option<String>| -> BTreeSet<String> {
+        s.map(|s| s.split(';').filter(|t| !t.is_empty()).map(String::from).collect()).unwrap_or_default()
+    };
+    let wrote = split(get(d, NS_SIFT, "Keywords"));
+    let wrote_subjects = split(get(d, NS_SIFT, "KeywordSubjects"));
+    let Some(want) = want else {
+        if wrote.is_empty() {
+            return Ok(());
+        }
+        // siftshot has no keywords for the photo any more: as if they were all removed.
+        return user_keywords(d, Some(&[]), force, m);
+    };
+    let want: BTreeSet<String> = want.iter().filter_map(|k| clean_keyword(k)).collect();
+    let ai = format!("{KEYWORD_ROOT}|");
+    let have: BTreeSet<String> = bag(d, NS_LR, "hierarchicalSubject").into_iter().filter(|h| !h.starts_with(&ai)).collect();
+    let add: Vec<String> = want.iter().filter(|k| !have.contains(*k) && (force || !wrote.contains(*k))).cloned().collect();
+    let gone: BTreeSet<String> = wrote.iter().filter(|k| !want.contains(*k) && have.contains(*k)).cloned().collect();
+    for k in want.iter().filter(|k| wrote.contains(*k) && !have.contains(*k) && !force) {
+        m.kept.push(format!("keyword {k}: removed in Lightroom"));
+    }
+    if !add.is_empty() || !gone.is_empty() {
+        edit_bag(d, NS_LR, "hierarchicalSubject", &|h| gone.contains(h), &add)?;
+        // Flat keywords: a removed keyword's leaf goes only if siftshot added it and no remaining path still ends in it.
+        let left: BTreeSet<String> = bag(d, NS_LR, "hierarchicalSubject").iter().map(|h| leaf(h).to_string()).collect();
+        let drop: BTreeSet<String> =
+            gone.iter().map(|k| leaf(k).to_string()).filter(|l| wrote_subjects.contains(l) && !left.contains(l)).collect();
+        let subjects = bag(d, NS_DC, "subject");
+        let mut new_subjects: Vec<String> = vec![];
+        for k in &add {
+            let l = leaf(k).to_string();
+            if !subjects.contains(&l) && !new_subjects.contains(&l) {
+                new_subjects.push(l);
+            }
+        }
+        edit_bag(d, NS_DC, "subject", &|s| drop.contains(s), &new_subjects)?;
+        let mut subj: BTreeSet<String> = wrote_subjects.difference(&drop).cloned().collect();
+        subj.extend(new_subjects);
+        if subj.is_empty() {
+            remove(d, NS_SIFT, "KeywordSubjects");
+        } else {
+            set(d, NS_SIFT, "KeywordSubjects", &subj.iter().cloned().collect::<Vec<_>>().join(";"))?;
+        }
+        let mut parts = vec![];
+        if !add.is_empty() {
+            parts.push(format!("+{}", add.join(", +")));
+        }
+        if !gone.is_empty() {
+            parts.push(format!("-{}", gone.iter().cloned().collect::<Vec<_>>().join(", -")));
+        }
+        m.changes.push(format!("keywords ({})", parts.join(", ")));
+    }
+    // What siftshot now stands behind: wanted keywords in the sidecar that siftshot put there
+    // (a keyword Lightroom had first stays Lightroom's: siftshot never removes it).
+    let now: BTreeSet<String> =
+        bag(d, NS_LR, "hierarchicalSubject").into_iter().filter(|h| want.contains(h) && (wrote.contains(h) || add.contains(h))).collect();
+    if now.is_empty() {
+        remove(d, NS_SIFT, "Keywords");
+    } else {
+        set(d, NS_SIFT, "Keywords", &now.into_iter().collect::<Vec<_>>().join(";"))?;
+    }
+    Ok(())
+}
+
+/// IPTC fields, each owned like a flag (Lightroom's own value wins unless still siftshot's).
+fn iptc(d: &mut Doc, i: &crate::library::Iptc, force: bool, m: &mut Merged) -> Result<()> {
+    let name = |v: Option<&str>| v.map(|s| format!("{s:?}")).unwrap_or_else(|| "empty".into());
+    /// (form, namespace, property, siftshot's marker, what people call it, the value)
+    type Field<'a> = (Form, &'static str, &'static str, &'static str, &'static str, &'a Option<String>);
+    let fields: [Field; 9] = [
+        (Form::Alt, NS_DC, "title", "Title", "title", &i.title),
+        (Form::Alt, NS_DC, "description", "Caption", "caption", &i.caption),
+        (Form::Plain, NS_PS, "Headline", "Headline", "headline", &i.headline),
+        (Form::Seq, NS_DC, "creator", "Creator", "creator", &i.creator),
+        (Form::Alt, NS_DC, "rights", "Copyright", "copyright", &i.copyright),
+        (Form::Plain, NS_IPTC, "Location", "Location", "location", &i.location),
+        (Form::Plain, NS_PS, "City", "City", "city", &i.city),
+        (Form::Plain, NS_PS, "State", "State", "state", &i.state),
+        (Form::Plain, NS_PS, "Country", "Country", "country", &i.country),
+    ];
+    for (form, uri, local, marker, what, v) in fields {
+        let p = Simple { form, uri, local, marker, what, cleared: None, name };
+        let v = v.as_deref().map(str::trim).filter(|v| !v.is_empty());
+        simple(d, &p, v, force, m)?;
+    }
+    Ok(())
+}
+
 // ---------- files ----------
 
 /// Where Lightroom looks for this photo's metadata.
@@ -944,6 +1145,8 @@ pub struct Library {
     ratings: HashMap<String, u8>,
     labels: HashMap<String, String>,
     edits: HashMap<String, Edit>,
+    keywords: HashMap<String, Vec<String>>,
+    iptc: HashMap<String, crate::library::Iptc>,
     ai_tags: bool,
     store: Option<crate::ml::Store>,
 }
@@ -958,6 +1161,8 @@ impl Library {
             ratings: crate::library::load_ratings(root),
             labels: crate::library::load_labels(root),
             edits: crate::develop::load_edits(root),
+            keywords: crate::library::load_keywords(root),
+            iptc: crate::library::load_iptc(root),
             ai_tags,
             store: if ai_tags { crate::ml::Store::open(root).ok() } else { None },
         }
@@ -969,7 +1174,15 @@ impl Library {
 
     /// Photos (relative paths) with a flag, rating, label or edit.
     pub fn touched(&self) -> BTreeSet<String> {
-        self.flags.keys().chain(self.ratings.keys()).chain(self.labels.keys()).chain(self.edits.keys()).cloned().collect()
+        self.flags
+            .keys()
+            .chain(self.ratings.keys())
+            .chain(self.labels.keys())
+            .chain(self.edits.keys())
+            .chain(self.keywords.keys())
+            .chain(self.iptc.keys())
+            .cloned()
+            .collect()
     }
 
     pub fn want(&self, photo: &Path) -> Want {
@@ -990,6 +1203,8 @@ impl Library {
             label: self.labels.get(&rel).cloned(),
             edit,
             tags,
+            keywords: self.keywords.get(&rel).cloned(),
+            iptc: self.iptc.get(&rel).cloned().unwrap_or_default(),
             frame,
         }
     }
