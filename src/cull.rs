@@ -103,9 +103,12 @@ pub struct Options {
     pub w_face: f32,
     /// Extra burst-ranking terms from engines that have them (off where absent, ADR 0001):
     /// Apple's aesthetics score (-1..1) and the main faces' capture quality (0..1). Aesthetics
-    /// tracks human quality scores far better than sharpness on BID, LIVE Challenge and AADB
-    /// (Spearman 0.62–0.69 vs 0.14–0.50, docs/research/faces.md "IQA"), so it weighs as much as
-    /// the later-frame preference; face capture quality showed little (0 until it does).
+    /// tracks human quality scores better than sharpness on BID, LIVE Challenge, AADB and GFIQA-20k
+    /// and as well on KonIQ-10k (Spearman 0.60–0.79 vs 0.14–0.62), and adding it at 0.15 lifts the
+    /// burst score on all five (docs/research/faces.md "IQA"), so it weighs as much as the
+    /// later-frame preference. Face capture quality is the weakest signal even on GFIQA-20k's face
+    /// photos (0.40 vs face sharpness 0.57) and adds under a point there, while Vision misses 29% of
+    /// those faces (a frame whose face is missed would lose the term), so it stays 0.
     pub w_aesthetic: f32,
     pub w_face_quality: f32,
 }
@@ -639,6 +642,10 @@ mod tests {
 
     #[test]
     fn aesthetics_and_face_quality_rank_only_when_weighted_and_present() {
+        // The shipped weights, from the IQA measurements in docs/research/faces.md: change them only
+        // with new evidence there (and ADR 0006's addendum).
+        let d = Options::default();
+        assert_eq!((d.w_aesthetic, d.w_face_quality), (0.15, 0.0));
         // Two equally sharp frames; the earlier one looks better to Vision.
         let mut s = vec![shot(0, 100.0, Some(vec![face(0.2, Some(0.1), None)])), shot(300, 100.0, Some(vec![face(0.2, Some(0.1), None)]))];
         s[0].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(0.6), ..Default::default() });
