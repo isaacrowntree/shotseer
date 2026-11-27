@@ -20,8 +20,9 @@ Goal: all 21 bugs fixed and proven by tests, every improvement and polish item d
 - **Every bug fix has a test that fails before the fix.** Rust tests for logic in Rust; UI test steps for
   interaction bugs, using real WebDriver input (see Wave 0). If something can't be automated (e.g. macOS clicks),
   write the manual check into the report and Wave 5's list.
-- **UI tests run one at a time** (`cargo xtask e2e` takes a lock; Wave 0) and only on the owner's Windows PC (WSL +
-  Windows app). Elsewhere, run everything else (`cargo xtask check` minus e2e) and mark the UI steps "not run".
+- **UI tests run one at a time** (`cargo xtask e2e` takes a lock; Wave 0): on the owner's Mac (`cargo xtask e2e`,
+  macOS route; leave the Mac unlocked and alone), in OrbStack (`cargo xtask e2e --linux`) or on the Windows PC (WSL +
+  Windows app). Mark any route you couldn't run "not run".
 - Copy: each stream applies the vocabulary in ui-decisions.md to the text in its own files; Stream G sweeps the rest.
 - Each stream: its own git worktree from current main → `cargo xtask check` green → its tests green → short report.
   After each wave: merge into main in the stated order, `cargo xtask gen`, `cargo xtask shortcuts`, full check, UI test.
@@ -237,4 +238,4 @@ For the agent executing this plan without the original conversation:
 
 | Wave | Stream | Status | Notes |
 |---|---|---|---|
-| 0 | T | not started | |
+| 0 | T | done (branch wave0-T) | UI test split into named steps on one session, real input; routes: Windows (compiles, not run here), macOS (test bridge + CGEvent keys, passes), Linux in OrbStack (passes). R11 and R13 run as expected failures (`xfail!`) on macOS and Linux; with R11 fixed locally the step passes. Hooks `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_TETHER`, `SIFTSHOT_TEST_NETWORK`. ADR 0012. |
