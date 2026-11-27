@@ -118,6 +118,44 @@ invalid: its keys went to the components sheet), T12, T15–T19, T21, T22 (strea
 disk after other streams' builds; the 10k library benches use the same 3,000-shot day as 2k, so only the app part
 differs).
 
+## Stream H: thumbnail queue and caches (2026-11-27, M3 Pro)
+
+`examples/thumbbench.rs` drives the thumbnail server without the app on a perfcard card (7008×4672 embedded JPEGs,
+35 MB ARWs), in two modes: `baseline` reproduces the server before stream H (one FIFO channel, every size rendered,
+100% zoom re-encoded at 8192, cache keyed by path + size + mtime + width, no memory cache); `new` is
+`siftshot::thumbs` as `app/src/thumbs.rs` runs it (lanes, one worker kept for the loupe, 2 GB cap, 128 MB memory
+budget). Each scenario starts from an empty cache; 8 workers in both. Three runs per mode on 2,000 shots, median
+(min–max). The machine was shared with other worktrees' builds (load average 30–135 during the runs), so absolute
+times are pessimistic; the ratios are the point. Raw: [results/thumbbench-2026-11-27/](results/thumbbench-2026-11-27/).
+
+```sh
+cargo run --release --example perfcard -- <dir>/card --shots 10000
+cargo run --release --example thumbbench -- <dir>/card --mode baseline --shots 2000 --only grid,scroll,loupe_busy,loupe
+cargo run --release --example thumbbench -- <dir>/card --mode new      --shots 2000 --only grid,scroll,loupe_busy,loupe
+cargo run --release --example thumbbench -- <dir>/card --mode new      --shots 10000 --only rss
+```
+
+| Scenario | Before | After | |
+|---|---|---|---|
+| Grid, 2,000 tiles at 400 px, thumbnails/s | 51 (43–54) | 65 (41–81) | same decode; the spread is the machine's load |
+| First tile of that grid | 99 ms (86–204) | 75 ms (52–242) | (T2's server share) |
+| Fast scroll through 960 tiles, stop on the last 60: all 60 on screen | 18.0 s (11.8–23.2) | **1.19 s** (0.99–1.95) | newest first; 576 stale tiles cancelled |
+| … first of those 60 | 16.6 s | **0.16 s** | |
+| Loupe opened while 500 tiles are queued | 8.9 s (7.0–9.7) | **0.19 s** (0.18–0.21) | loupe lane + its own worker |
+| Loupe frame 2560 px, cold, p50 · p95 | 124 · 221 ms | 163 · 274 ms | +content key (128 KB read) and the embedded-JPEG size probe; under load |
+| Loupe next / prev from cache, server p95 | 0.10 / 0.06 ms | 0.03 / 0.02 ms | disk cache was already page-cached: both far under T6's 50 ms |
+| Zoom to 100% (7008 px), p50 · p95 | 341 · 469 ms | **1.8 · 2.2 ms** | the embedded JPEG sent as it is, no decode or re-encode (T7) |
+| 10k-shot day: grid over all + loupe through 500 frames, process footprint now · peak | 166 · 174 MB | 291 · 299 MB | +the 128 MB loupe memory cache (83 MB used: perfcard JPEGs are small) |
+| Disk cache after that (10k × 400 px + 500 × 2560 px) | unbounded, per width and path | 152 MB, capped at 2 GB, LRU | T19 |
+
+Found by the 10k run: the first version kept the encoder's output buffers in the memory cache with their spare
+capacity (about 4× the JPEG), so the footprint reached 880 MB while the budget said 83 MB. The budget now counts
+allocated bytes and buffers are shrunk before they're kept (`the_memory_budget_counts_what_is_allocated_not_just_the_bytes_used`).
+
+Not measured here: the app-level T2–T4/T6 (the WebView's own decode and the 503 retries) need an unlocked screen
+(`cargo xtask perf --only app`); the thumbnail decode itself (`bench` "thumbnail 400", T4b's 200/s) is PIPE's
+(decoder bake-off), unchanged by H.
+
 ## Runs
 
 `met` / `missed` / `not measured` count budgets; `missed` lists value and unit (over budget, whether or not beyond the
