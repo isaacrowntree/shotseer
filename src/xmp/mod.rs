@@ -857,7 +857,9 @@ fn user_keywords(d: &mut Doc, want: Option<&[String]>, force: bool, m: &mut Merg
 /// IPTC fields, each owned like a flag (Lightroom's own value wins unless still siftshot's).
 fn iptc(d: &mut Doc, i: &crate::library::Iptc, force: bool, m: &mut Merged) -> Result<()> {
     let name = |v: Option<&str>| v.map(|s| format!("{s:?}")).unwrap_or_else(|| "empty".into());
-    let fields: [(Form, &str, &str, &str, &str, &Option<String>); 9] = [
+    /// (form, namespace, property, siftshot's marker, what people call it, the value)
+    type Field<'a> = (Form, &'static str, &'static str, &'static str, &'static str, &'a Option<String>);
+    let fields: [Field; 9] = [
         (Form::Alt, NS_DC, "title", "Title", "title", &i.title),
         (Form::Alt, NS_DC, "description", "Caption", "caption", &i.caption),
         (Form::Plain, NS_PS, "Headline", "Headline", "headline", &i.headline),

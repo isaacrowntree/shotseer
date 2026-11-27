@@ -1607,7 +1607,7 @@ fn split_safetensors(r: impl Read, sha256: &str, parts: &[Part], dest: &Path, pr
             progress(k as u64);
             if let Some((w, f16)) = sink.as_mut() {
                 if *f16 {
-                    anyhow::ensure!(k % 4 == 0, "f32 tensor of odd length");
+                    anyhow::ensure!(k.is_multiple_of(4), "f32 tensor of odd length");
                     half_out.clear();
                     for c in buf[..k].as_chunks::<4>().0 {
                         half_out.extend_from_slice(&half::f16::from_f32(f32::from_le_bytes(*c)).to_le_bytes());

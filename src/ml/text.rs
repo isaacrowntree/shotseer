@@ -237,7 +237,7 @@ impl TextEncoder {
         if rows.len() != n * DIM {
             bail!("the text model returned {} values for {n} phrases", rows.len());
         }
-        Ok(unit_rows(&rows, n))
+        Ok(unit_rows(rows, n))
     }
 }
 

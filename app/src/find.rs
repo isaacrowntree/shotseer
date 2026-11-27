@@ -93,7 +93,7 @@ pub(crate) async fn search_any(query: String) -> Res<SearchResult> {
             let files: Vec<Vec<String>> = hits.into_iter().map(|h| vec![h.rel]).collect();
             return Ok(SearchResult { tag: None, shots: shots_for(&lib, &files), by_text: true });
         }
-        Ok(search_tag_now(&lib, &q)?)
+        search_tag_now(&lib, &q)
     })
     .await
     .map_err(err)?
