@@ -35,6 +35,7 @@ Rust workspace, MIT, one version (root `Cargo.toml` `[workspace.package]`). `src
 - **Policy (ADR 0001): always the latest, no backwards compatibility, degrade instead.** Don't add migrations or shims for old formats; version cache keys and rebuild. A missing dependency switches its feature off; the rest works. Library data (photos, ledger, flags, edits) is the exception: never discard it.
 - Every Windows feature should work on macOS (and the reverse), natively: Mac menu bar, ⌘ shortcuts, menu bar template icon, Finder integration. Linux and phones speak the same sync protocol later.
 - Keyboard shortcuts live in one table, `app/frontend/src/lib/keys.ts` (Lightroom Classic's defaults): components `bind({ id: handler })`, App dispatches. Hint bars, the Ctrl/⌘+/ overlay and `site/shortcuts.html` come from it; after changing it run `cargo xtask shortcuts` (`check` fails on a stale page). Never hard-code a key elsewhere.
+- **Flaky tests are fixed, never just logged or retried.** Find the shared state (process-wide env vars, OS locks, ports, the clock, other test threads spawning processes) and make the test own its inputs; prove it with repeated full-suite runs under load.
 - The develop maths exists twice: `src/develop.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (WebGL preview). Change both; the UI e2e checks they match.
 
 ## Build and test

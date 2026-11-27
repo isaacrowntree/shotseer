@@ -68,7 +68,10 @@ fn complete(folder: &Path) -> Option<Installed> {
 
 /// (installed, parked old copy, staging) folders of a component.
 fn folders(id: &str) -> (PathBuf, PathBuf, PathBuf) {
-    (dir(id), root().join(format!("{id}.old")), root().join(format!("{id}.new")))
+    folders_in(&root(), id)
+}
+fn folders_in(root: &Path, id: &str) -> (PathBuf, PathBuf, PathBuf) {
+    (root.join(id), root.join(format!("{id}.old")), root.join(format!("{id}.new")))
 }
 
 /// The version of a finished download of `id` that's waiting for a restart to be swapped in.
@@ -79,8 +82,11 @@ fn pending(id: &str) -> Option<String> {
 /// `<id>.lock`: one installer at a time, shared by the app and the CLI. None while another
 /// holds it (released when the returned file is dropped).
 fn lock(id: &str) -> Result<Option<std::fs::File>> {
-    std::fs::create_dir_all(root())?;
-    let f = std::fs::File::create(root().join(format!("{id}.lock")))?;
+    lock_in(&root(), id)
+}
+fn lock_in(root: &Path, id: &str) -> Result<Option<std::fs::File>> {
+    std::fs::create_dir_all(root)?;
+    let f = std::fs::File::create(root.join(format!("{id}.lock")))?;
     Ok(f.try_lock().is_ok().then_some(f))
 }
 
@@ -88,16 +94,24 @@ fn lock(id: &str) -> Result<Option<std::fs::File>> {
 /// that were waiting for a restart, undoes swaps cut off midway and clears leftovers.
 /// Components being installed right now (their lock is held) are left alone.
 pub fn recover_all() {
-    if !root().is_dir() {
+    recover_all_in(&root(), |id| lock_in(&root(), id).ok().flatten().map(|f| Box::new(f) as Box<dyn std::any::Any>));
+}
+
+/// [`recover_all`] over `root`, taking each component's lock through `lock` (None = someone holds
+/// it: leave that component alone). Separate so tests use their own folder and a fake lock instead
+/// of a process-wide env var and an OS lock (which a child process forked by another test thread
+/// can briefly inherit).
+fn recover_all_in(root: &Path, lock: impl Fn(&str) -> Option<Box<dyn std::any::Any>>) {
+    if !root.is_dir() {
         return;
     }
     for id in [FFMPEG, RUNTIME, MODEL, FACES] {
-        if let Ok(Some(_held)) = lock(id) {
-            recover(id);
+        if let Some(_held) = lock(id) {
+            recover_in(root, id);
         }
     }
     // Stray downloads in the root (older builds downloaded there; downloads now go in `<id>.new`).
-    for e in std::fs::read_dir(root()).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
         let p = e.path();
         let stray = p.extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x, "part" | "whl" | "zip"));
         if stray && p.is_file() {
@@ -108,7 +122,10 @@ pub fn recover_all() {
 
 /// Finish or undo an interrupted install. The caller holds `<id>.lock`.
 fn recover(id: &str) {
-    let (target, old, stage) = folders(id);
+    recover_in(&root(), id)
+}
+fn recover_in(root: &Path, id: &str) {
+    let (target, old, stage) = folders_in(root, id);
     // Cut off mid-swap: the current copy is gone but the parked one is whole.
     if complete(&target).is_none() && complete(&old).is_some() {
         let _ = std::fs::remove_dir_all(&target);
@@ -116,7 +133,7 @@ fn recover(id: &str) {
     }
     if complete(&stage).is_some() {
         // A finished install that couldn't be swapped in last time (its files were in use).
-        if let Err(e) = swap(id) {
+        if let Err(e) = swap_in(root, id) {
             eprintln!("siftshot: {id} is downloaded but can't be swapped in yet: {e}");
         }
     } else {
@@ -130,7 +147,10 @@ fn recover(id: &str) {
 /// Swap `<id>.new` in for `<id>`. On failure what was installed stays installed, and so does the
 /// stage. (On Windows a folder holding a loaded DLL or a running exe can't be renamed.)
 fn swap(id: &str) -> std::io::Result<()> {
-    let (target, old, stage) = folders(id);
+    swap_in(&root(), id)
+}
+fn swap_in(root: &Path, id: &str) -> std::io::Result<()> {
+    let (target, old, stage) = folders_in(root, id);
     let _ = std::fs::remove_dir_all(&old);
     if target.exists() {
         std::fs::rename(&target, &old)?;
@@ -1737,36 +1757,44 @@ mod resolver_tests {
 
     #[test]
     fn recover_swaps_in_a_finished_stage_and_clears_strays() {
-        let tmp = std::env::temp_dir().join(format!("siftshot-recover-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        // SAFETY: no other lib test reads SIFTSHOT_COMPONENTS or the components folder.
-        unsafe { std::env::set_var("SIFTSHOT_COMPONENTS", &tmp) };
+        // Its own folder and a fake lock: no process-wide env var, no OS lock shared with other test threads.
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
         let write = |d: &Path, v: &str| {
             std::fs::create_dir_all(d).unwrap();
             std::fs::write(d.join("a.bin"), v).unwrap();
             let meta = Installed { version: v.into(), detail: String::new(), files: vec!["a.bin".into()] };
             std::fs::write(d.join("component.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
         };
-        let (target, _, stage) = folders(MODEL);
+        let held = std::cell::Cell::new(false);
+        let lock = |id: &str| (id != MODEL || !held.get()).then(|| Box::new(()) as Box<dyn std::any::Any>);
+        let (target, _, stage) = folders_in(root, MODEL);
         write(&target, "1");
         write(&stage, "2");
-        std::fs::write(tmp.join("x.whl.part"), "").unwrap();
-        // installed() is read-only: the stage stays until recovery runs.
-        assert_eq!(installed(MODEL).unwrap().version, "1");
+        std::fs::write(root.join("x.whl.part"), "").unwrap();
+        // Reading what's installed is read-only: the stage stays until recovery runs.
+        assert_eq!(complete(&target).unwrap().version, "1");
         assert!(stage.exists());
         // While someone holds the lock, recovery leaves it alone.
-        let held = lock(MODEL).unwrap().unwrap();
-        recover_all();
-        assert_eq!(installed(MODEL).unwrap().version, "1");
-        drop(held);
-        recover_all();
-        assert_eq!(installed(MODEL).unwrap().version, "2");
-        assert!(!stage.exists() && !tmp.join("x.whl.part").exists());
+        held.set(true);
+        recover_all_in(root, lock);
+        assert_eq!(complete(&target).unwrap().version, "1");
+        held.set(false);
+        recover_all_in(root, lock);
+        assert_eq!(complete(&target).unwrap().version, "2");
+        assert!(!stage.exists() && !root.join("x.whl.part").exists());
         // An unfinished stage (no component.json) is just removed.
         std::fs::create_dir_all(&stage).unwrap();
-        recover_all();
+        recover_all_in(root, lock);
         assert!(!stage.exists());
-        unsafe { std::env::remove_var("SIFTSHOT_COMPONENTS") };
-        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// The real lock: a second taker is refused while the first holds it.
+    #[test]
+    fn lock_is_exclusive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = lock_in(tmp.path(), MODEL).unwrap();
+        assert!(first.is_some());
+        assert!(lock_in(tmp.path(), MODEL).unwrap().is_none());
     }
 }
