@@ -8,9 +8,13 @@
 //! - `GET /screenshot`: a PNG of the web view (WKWebView `takeSnapshot`, no screen-recording permission);
 //! - `GET /window`: the pid, window number and the web view's rectangle in global screen points, so the
 //!   test can post real CGEvent clicks and keys to it;
-//! - `POST /focus`: brings the window to the front (key events go to the key window).
+//! - `POST /focus`: brings the window to the front (key events go to the key window);
+//! - `POST /mouse`: `{"type": "down"|"up"|"move"|"drag", "x", "y", "clicks", "flags"}` (page points): a real
+//!   AppKit mouse event handed to `NSApp.sendEvent`, the path a click takes after the window server, so WebKit
+//!   handles it as a person's (trusted, and focusing or not as WebKit does). Mouse CGEvents posted to a
+//!   process are dropped by AppKit, and posting them system-wide would move the owner's real pointer.
 //!
-//! Input itself never goes through here: the test posts trusted OS events (CGEvent) to the process.
+//! Keys don't go through here: the test posts trusted CGEvent key events to the process.
 //! Starts only under `SIFTSHOT_TEST_INSTANCE` with a `SIFTSHOT_E2E_TOKEN` of at least 32 characters;
 //! every request must carry the token (`x-siftshot-token`) and a 127.0.0.1 Host.
 
@@ -83,6 +87,12 @@ fn handle(mut req: tiny_http::Request, app: &AppHandle, token: &str, port: u16, 
             Ok(v) => reply(req, 200, "application/json", v.to_string().into_bytes()),
             Err(e) => reply(req, 500, "text/plain", e.into_bytes()),
         },
+        (tiny_http::Method::Post, "/mouse") => {
+            match serde_json::from_str::<serde_json::Value>(&body).map_err(|e| e.to_string()).and_then(|m| platform_bridge::mouse(&w, &m)) {
+                Ok(()) => reply(req, 204, "text/plain", vec![]),
+                Err(e) => reply(req, 500, "text/plain", e.into_bytes()),
+            }
+        }
         (tiny_http::Method::Post, "/focus") => {
             let _ = w.unminimize();
             let _ = w.show();
@@ -129,7 +139,7 @@ mod platform_bridge {
     use block2::RcBlock;
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
-    use objc2_foundation::NSRect;
+    use objc2_foundation::{NSPoint, NSRect};
 
     /// Run `f` with the WKWebView on the main thread and wait for what it sends back.
     fn on_webview<T: Send + 'static>(
@@ -174,6 +184,43 @@ mod platform_bridge {
         })
     }
 
+    /// A mouse event at page point (x, y), through `NSApp.sendEvent` like one from the window server.
+    pub(super) fn mouse(w: &tauri::WebviewWindow, m: &serde_json::Value) -> Result<(), String> {
+        let ty: usize = match m["type"].as_str() {
+            Some("down") => 1, // NSEventTypeLeftMouseDown
+            Some("up") => 2,
+            Some("move") => 5,
+            Some("drag") => 6, // NSEventTypeLeftMouseDragged
+            other => return Err(format!("mouse type {other:?}")),
+        };
+        let (x, y) = (m["x"].as_f64().unwrap_or(0.0), m["y"].as_f64().unwrap_or(0.0));
+        let clicks = m["clicks"].as_i64().unwrap_or(1) as isize;
+        let flags = m["flags"].as_u64().unwrap_or(0) as usize; // NSEventModifierFlags = CGEventFlags bits
+        on_webview(w, move |wv, tx| {
+            // SAFETY: AppKit calls on the live web view and its window, on the main thread.
+            unsafe {
+                let win: *mut AnyObject = msg_send![wv, window];
+                let flipped: bool = msg_send![wv, isFlipped];
+                let bounds: NSRect = msg_send![wv, bounds];
+                let p = NSPoint::new(x, if flipped { y } else { bounds.size.height - y });
+                let in_win: NSPoint = msg_send![wv, convertPoint: p, toView: std::ptr::null_mut::<AnyObject>()];
+                let number: isize = msg_send![win, windowNumber];
+                let info: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
+                let now: f64 = msg_send![info, systemUptime];
+                let ev: *mut AnyObject = msg_send![class!(NSEvent), mouseEventWithType: ty, location: in_win, modifierFlags: flags,
+                    timestamp: now, windowNumber: number, context: std::ptr::null_mut::<AnyObject>(), eventNumber: 0isize,
+                    clickCount: clicks, pressure: if ty == 2 || ty == 5 { 0.0f32 } else { 1.0f32 }];
+                if ev.is_null() {
+                    let _ = tx.send(Err("NSEvent refused the mouse event".into()));
+                    return;
+                }
+                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                let _: () = msg_send![app, sendEvent: ev];
+            }
+            let _ = tx.send(Ok(()));
+        })
+    }
+
     /// Where the web view is, in global display coordinates (points, top-left origin: what CGEvent uses).
     pub(super) fn window_info(w: &tauri::WebviewWindow) -> Result<serde_json::Value, String> {
         on_webview(w, |wv, tx| {
@@ -212,5 +259,8 @@ mod platform_bridge {
     }
     pub(super) fn window_info(_: &tauri::WebviewWindow) -> Result<serde_json::Value, String> {
         Ok(serde_json::json!({ "pid": std::process::id() }))
+    }
+    pub(super) fn mouse(_: &tauri::WebviewWindow, _: &serde_json::Value) -> Result<(), String> {
+        Err("mouse input goes through WebDriver on this platform".into())
     }
 }
