@@ -271,6 +271,7 @@ fn main() {
                 r.wait(&((i - 299)..=i).collect::<Vec<_>>());
             }
         }
+        put("rss_after_grid_mb", perfkit::rss_mb().into());
         for (i, p) in shots.iter().take(500).enumerate() {
             r.one(100_000 + i, p, 2560, Class::View);
         }

@@ -2,7 +2,8 @@
 //! photo or clip, served from a bounded worker pool so a big grid doesn't
 //! hammer the card reader with hundreds of parallel reads.
 //!
-//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&p=view|pre|grid]
+//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&p=view|pre|grid][&s=<size>&m=<mtime secs>]
+//! (`s`/`m`: stream LIB's offline catalog, for a file whose drive is unplugged)
 //!
 //! The queue and the caches are `siftshot::thumbs` (stream H): the loupe's frame first, then its
 //! prefetch, then grid tiles newest first; a lane that overflows, or a day that is left
@@ -123,7 +124,10 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     if crate::platform::being_ejected(&path) {
         return Response::builder().status(503).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap();
     }
-    match cache().get(&path, width(req)) {
+    // stream LIB: an offline library's file is gone; the catalog's size and mtime (`s`, `m`) find its thumbnails.
+    let num = |k: &str| param(req, k).and_then(|v| v.parse::<u64>().ok());
+    let seen = num("s").zip(num("m"));
+    match cache().get_seen(&path, width(req), seen) {
         Some((bytes, _)) => Response::builder()
             .header("Content-Type", "image/jpeg")
             .header("Cache-Control", "max-age=31536000, immutable")

@@ -148,8 +148,10 @@ pub enum Rung {
     Full,
 }
 
+/// The rung for a request of `w` px: the smallest that is at least `w` / 1.3 (a 480 or 520 px request is
+/// the 400 rung, not three times the pixels at 1280), or the full size above the last.
 pub fn rung_for(w: u32) -> Rung {
-    RUNGS.iter().copied().find(|&r| w <= r).map_or(Rung::Full, Rung::Px)
+    RUNGS.iter().copied().find(|&r| w <= r * 13 / 10).map_or(Rung::Full, Rung::Px)
 }
 
 // ---------------------------------------------------------------- content keys
@@ -215,6 +217,14 @@ impl Fingerprints {
             }
         }
         map
+    }
+
+    /// The key a file had when it was last seen with this size and mtime (whole seconds, as the offline
+    /// catalog records them): for a library whose drive is unplugged.
+    fn key_seen(&self, path: &Path, (len, secs): (u64, u64)) -> Option<String> {
+        let mut g = lock(&self.map);
+        let map = g.get_or_insert_with(|| self.load());
+        map.get(path).filter(|(l, m, _)| *l == len && (*m / 1_000_000_000) as u64 == secs).map(|e| e.2.clone())
     }
 
     fn key(&self, path: &Path) -> Option<String> {
@@ -415,7 +425,8 @@ impl MemCache {
 
     pub fn insert(&self, key: &str, bytes: Arc<Vec<u8>>) {
         let mut st = lock(&self.st);
-        let len = bytes.len() as u64;
+        // What the allocator holds for it, spare capacity included.
+        let len = bytes.capacity() as u64;
         // One picture never takes more than a quarter of the budget (a 60 MB full-size JPEG would empty it).
         if len > st.budget / 4 {
             return;
@@ -423,13 +434,13 @@ impl MemCache {
         st.tick += 1;
         let t = st.tick;
         if let Some((old, _)) = st.map.insert(key.to_string(), (bytes, t)) {
-            st.total -= old.len() as u64;
+            st.total -= old.capacity() as u64;
         }
         st.total += len;
         while st.total > st.budget {
             let Some(oldest) = st.map.iter().min_by_key(|(_, (_, t))| *t).map(|(k, _)| k.clone()) else { break };
             if let Some((b, _)) = st.map.remove(&oldest) {
-                st.total -= b.len() as u64;
+                st.total -= b.capacity() as u64;
             }
         }
     }
@@ -518,7 +529,10 @@ impl Thumbs {
     }
 
     fn name(&self, path: &Path, rung: Rung) -> Option<String> {
-        let fp = self.fps.key(path)?;
+        Some(Self::name_for(path, &self.fps.key(path)?, rung))
+    }
+
+    fn name_for(path: &Path, fp: &str, rung: Rung) -> String {
         // Videos: a real frame once a frame route exists, the card's thumbnail before that.
         let ver = match classify(path) {
             Some(Kind::Video | Kind::Sidecar) if cfg!(target_os = "macos") || crate::video::ffmpeg().is_some() => "f",
@@ -528,7 +542,23 @@ impl Thumbs {
             Rung::Px(r) => r.to_string(),
             Rung::Full => "full".into(),
         };
-        Some(blake3::hash(format!("t5|{ver}|{fp}|{r}").as_bytes()).to_hex()[..32].to_string())
+        blake3::hash(format!("t5|{ver}|{fp}|{r}").as_bytes()).to_hex()[..32].to_string()
+    }
+
+    /// A file that can't be read now (its drive is unplugged), last seen with `seen` (size, mtime secs):
+    /// whichever rung is on disk, the requested one first, then larger, then smaller. Never rendered.
+    fn offline(&self, path: &Path, w: u32, seen: Option<(u64, u64)>) -> Option<(Arc<Vec<u8>>, Source)> {
+        let fp = self.fps.key_seen(path, seen?)?;
+        let want = match rung_for(w) {
+            Rung::Px(r) => r,
+            Rung::Full => u32::MAX,
+        };
+        let mut order: Vec<u32> = RUNGS.to_vec();
+        order.sort_by_key(|&r| (r < want, if r >= want { r - want } else { want - r }));
+        order.into_iter().find_map(|r| self.disk.get(&Self::name_for(path, &fp, Rung::Px(r)))).map(|b| {
+            self.stats.disk.fetch_add(1, Relaxed);
+            (Arc::new(b), Source::Disk)
+        })
     }
 
     /// Already on disk at the rung serving `w` (the library warm-up skips those).
@@ -539,6 +569,15 @@ impl Thumbs {
     /// The thumbnail for a request of `w` px: JPEG bytes no smaller than the request's rung (when the
     /// picture has that many pixels), upright (pixels turned, or an EXIF orientation the WebView applies).
     pub fn get(&self, path: &Path, w: u32) -> Option<(Arc<Vec<u8>>, Source)> {
+        self.get_seen(path, w, None)
+    }
+
+    /// Like [`Thumbs::get`]; when the file can't be read, `seen` (its size and mtime in seconds, from
+    /// the offline catalog) finds the thumbnails it had.
+    pub fn get_seen(&self, path: &Path, w: u32, seen: Option<(u64, u64)>) -> Option<(Arc<Vec<u8>>, Source)> {
+        if std::fs::metadata(path).is_err() {
+            return self.offline(path, w, seen);
+        }
         let rung = rung_for(w);
         let Some(name) = self.name(path, rung) else {
             // Unreadable for a key (gone, no permission): try the picture itself, cache nothing.
@@ -565,10 +604,11 @@ impl Thumbs {
             }
             return hit(Source::Disk, &self.stats.disk, b);
         }
-        let (bytes, src) = match passthrough(path, px) {
+        let (mut bytes, src) = match passthrough(path, px) {
             Some(b) => (b, Source::Embedded),
             None => (render(path, px.unwrap_or(w.min(8192)))?, Source::Rendered),
         };
+        bytes.shrink_to_fit(); // the encoder reserves ~4× what a JPEG needs; kept in memory, that adds up
         let b = Arc::new(bytes);
         if px.is_some() {
             self.disk.put(&name, &b);
@@ -731,7 +771,9 @@ mod tests {
         assert_eq!(Class::from_request(None, 2560), Class::View);
         assert_eq!(Class::from_request(Some("pre"), 2560), Class::Prefetch);
         assert_eq!(rung_for(240), Rung::Px(400));
-        assert_eq!(rung_for(520), Rung::Px(1280));
+        assert_eq!(rung_for(480), Rung::Px(400), "the offline grid's 480 is the 400 rung");
+        assert_eq!(rung_for(520), Rung::Px(400));
+        assert_eq!(rung_for(600), Rung::Px(1280));
         assert_eq!(rung_for(2560), Rung::Px(2560));
         assert_eq!(rung_for(8192), Rung::Full);
     }
@@ -785,6 +827,31 @@ mod tests {
     }
 
     #[test]
+    fn an_unplugged_file_is_served_from_any_cached_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        let drive = tmp.path().join("drive");
+        std::fs::create_dir(&drive).unwrap();
+        let a = photo(&drive, "a.jpg", 2);
+        let md = std::fs::metadata(&a).unwrap();
+        let seen = (md.len(), md.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
+        let t = Thumbs::open(&tmp.path().join("cache"), 1 << 30, 1 << 20);
+        let grid = t.get(&a, 400).unwrap().0;
+        std::fs::rename(&drive, tmp.path().join("unplugged")).unwrap();
+        // The offline catalog asks at 480 (and the tile at any width): the 400 px thumbnail, never a miss.
+        for w in [480, 160, 2560, 8192] {
+            let (b, s) = t.get_seen(&a, w, Some(seen)).unwrap_or_else(|| panic!("{w}: blank tile"));
+            assert_eq!((s, b.len()), (Source::Disk, grid.len()), "{w}");
+        }
+        // After a restart too (the key comes back from paths.tsv).
+        let t2 = Thumbs::open(&tmp.path().join("cache"), 1 << 30, 1 << 20);
+        assert!(t2.get_seen(&a, 480, Some(seen)).is_some());
+        // A different file seen at that path (size or time differ): nothing, not someone else's picture.
+        assert!(t2.get_seen(&a, 480, Some((seen.0 + 1, seen.1))).is_none());
+        assert!(t2.get_seen(&a, 480, None).is_none());
+        assert_eq!(t2.stats.rendered.load(Relaxed), 0);
+    }
+
+    #[test]
     fn the_disk_cache_stays_under_its_cap_and_evicts_the_least_recently_used() {
         let tmp = tempfile::tempdir().unwrap();
         let shots: Vec<PathBuf> = (0..6).map(|i| photo(tmp.path(), &format!("{i}.jpg"), i as u8 + 1)).collect();
@@ -821,6 +888,18 @@ mod tests {
         assert!(m.get("5").is_some() && m.get("6").is_none(), "least recently used dropped");
         m.insert("huge", Arc::new(vec![0u8; 300]));
         assert!(m.get("huge").is_none(), "over a quarter of the budget: not kept");
+    }
+
+    #[test]
+    fn the_memory_budget_counts_what_is_allocated_not_just_the_bytes_used() {
+        // An encoder's output keeps its spare capacity (a 2560 px frame: 1.6 MB allocated for ~0.4 MB of JPEG).
+        let m = MemCache::new(1000);
+        for i in 0..10 {
+            let mut v = Vec::with_capacity(200);
+            v.extend([0u8; 10]);
+            m.insert(&i.to_string(), Arc::new(v));
+        }
+        assert!(m.len() <= 5, "{} entries of 200 allocated bytes in a 1000-byte budget", m.len());
     }
 
     #[test]
