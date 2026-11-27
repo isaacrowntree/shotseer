@@ -5862,12 +5862,15 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "blake3",
+ "block2",
  "chrono",
  "dirs 7.0.0",
  "image",
  "jpeg-decoder",
  "jxl-oxide",
  "mdns-sd",
+ "objc2",
+ "objc2-foundation",
  "percent-encoding",
  "rayon",
  "serde",
@@ -5897,9 +5900,13 @@ name = "siftshot-e2e"
 version = "0.1.5"
 dependencies = [
  "base64 0.23.1",
+ "core-foundation 0.10.1",
+ "core-graphics 0.25.0",
  "fantoccini",
+ "futures-util",
  "serde_json",
  "tokio",
+ "ureq",
 ]
 
 [[package]]
