@@ -60,10 +60,10 @@ with the bridge.
 
 `cargo xtask e2e --linux` builds the image in `e2e/linux/Dockerfile` (Debian, WebKitGTK 4.1, Xvfb,
 WebKitWebDriver, tauri-driver; once, about 2 GB), then runs `cargo xtask e2e` inside it with the repository at
-`/src`. The container builds into its own target folder (the Docker volume `siftshot-e2e-target`, plus
+`/src`. The container builds into its own target folder (a Docker volume per checkout, `siftshot-e2e-target-<hash of its path>`, plus
 `siftshot-e2e-cargo` for downloads), never the host's `target/`. The frontend comes from the host's `app/dist`
 (`cargo xtask ui` runs first). Screenshots land in `$TMPDIR/siftshot-e2e-linux/run/shots`.
-`docker volume rm siftshot-e2e-target siftshot-e2e-cargo` frees the build space.
+`docker volume ls -q -f name=siftshot-e2e-target- | xargs docker volume rm` (and `siftshot-e2e-cargo`) frees the build space.
 
 ## Windows (from WSL)
 

@@ -70,7 +70,7 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
   needs the **Accessibility permission** for the app you run cargo from (the test names it; System Settings ›
   Privacy & Security › Accessibility); leave the Mac unlocked and alone during a run. Under
   `SIFTSHOT_TEST_INSTANCE` the app never uses the local network (no Local Network prompt; the run checks). Linux: tauri-driver +
-  WebKitWebDriver under Xvfb in the container, building into the Docker volume `siftshot-e2e-target`, never the
+  WebKitWebDriver under Xvfb in the container, building into a Docker volume per checkout (`siftshot-e2e-target-<hash>`: a shared one let cargo reuse another worktree's build), never the
   host's target/. Everything goes to the fixture folder's `run/` (`%TEMP%\siftshot-e2e`, `$TMPDIR/siftshot-e2e`,
   `$TMPDIR/siftshot-e2e-linux`), the app runs with `SIFTSHOT_TEST_INSTANCE=1`, and only the test card is mounted
   (S: by `subst`, a FAT32 image at `/Volumes/SONY_E2E`, a folder). **One run at a time**: `cargo xtask e2e` holds
