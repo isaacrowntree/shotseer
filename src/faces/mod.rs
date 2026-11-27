@@ -156,9 +156,19 @@ pub enum Engine {
     Vision,
 }
 
+/// The engine chain: `force` (SIFTSHOT_FACES) picks one step, else Vision, then ONNX.
+fn chain<E>(force: Option<&str>, vision: impl FnOnce() -> Option<E>, onnx: impl FnOnce() -> Option<E>) -> Option<E> {
+    match force {
+        Some("off") => None,
+        Some("onnx") => onnx(),
+        Some("vision") => vision(),
+        _ => vision().or_else(onnx),
+    }
+}
+
 /// This module's measuring rules: part of every engine id, so a change re-measures (ADR 0001).
-/// f2: head pitch, capture quality, looking down isn't judged.
-const RULES: &str = "f2";
+/// f2: head pitch, capture quality, looking down isn't judged. f3: Vision without the second look.
+const RULES: &str = "f3";
 
 impl Engine {
     /// The face engine for this machine (None: face checks are off, with [`Engine::why_off`]).
@@ -171,12 +181,7 @@ impl Engine {
 
     /// [`Engine::load`] with `SIFTSHOT_FACES`'s value given (tests pass it instead of the environment).
     pub fn load_forced(force: Option<&str>) -> Option<Engine> {
-        match force {
-            Some("off") => None,
-            Some("onnx") => Self::load_onnx(),
-            Some("vision") => Self::load_vision(),
-            _ => Self::load_vision().or_else(Self::load_onnx),
-        }
+        chain(force, Self::load_vision, Self::load_onnx)
     }
 
     /// Why there are no face checks, in a sentence for the UI (None when an engine loads).
@@ -258,6 +263,16 @@ impl Engine {
         }
     }
 
+    /// Whether small main faces are looked at again in a sharper decode (the ONNX engine: its
+    /// mesh needs the pixels; Vision doesn't).
+    fn looks_again(&self) -> bool {
+        match self {
+            Engine::Onnx(_) => true,
+            #[cfg(target_os = "macos")]
+            Engine::Vision => false,
+        }
+    }
+
     /// Faces of the photo at `path`, given its analysis image (`img`, ~1/4 of a Sony's full
     /// size). Small main faces are looked at again in a sharper decode.
     pub fn analyse(&self, path: &Path, img: &RgbImage) -> FaceSet {
@@ -270,7 +285,9 @@ impl Engine {
         let mut hi: Option<Option<RgbImage>> = None;
         for (k, f) in raw.into_iter().enumerate() {
             let iod = dist(f.eye_r, f.eye_l);
-            if big.contains(&k) && iod < LOOK_AGAIN_PX {
+            // Vision finds and places small faces from this decode already (tiles); a full-size
+            // second decode would cost it more than all of its own work (faces.md, speed).
+            if big.contains(&k) && iod < LOOK_AGAIN_PX && self.looks_again() {
                 // Decode the full-size preview once (only for photos that need it) and look again.
                 let hires = hi.get_or_insert_with(|| crate::preview::decode_at_least(path, (iw.max(ih) * 2.0) as u32));
                 if let Some(h) = hires.as_ref().filter(|h| h.width() as f32 > iw * 1.5)
@@ -491,17 +508,21 @@ mod tests {
 
     #[test]
     fn engine_chain_can_be_forced() {
-        // The value of SIFTSHOT_FACES is passed in: tests never touch the process environment.
-        assert!(Engine::load_forced(Some("off")).is_none());
+        // The chain with stand-in engines: no runtime is loaded (loading ONNX Runtime sets PATH for
+        // the whole process), and SIFTSHOT_FACES is passed in, never set.
+        let v = || Some("vision");
+        let o = || Some("onnx");
+        let none = || None::<&str>;
+        assert_eq!(chain(Some("off"), v, o), None);
+        assert_eq!(chain(Some("onnx"), v, o), Some("onnx"));
+        assert_eq!(chain(Some("onnx"), v, none), None, "forcing ONNX never falls back to Vision");
+        assert_eq!(chain(Some("vision"), v, o), Some("vision"));
+        assert_eq!(chain(Some("vision"), none, o), None);
+        assert_eq!(chain(None, v, o), Some("vision"));
+        assert_eq!(chain(None, none, o), Some("onnx"));
+        assert_eq!(chain(None, none, none), None);
+        assert_eq!(chain(Some("anything else"), none, o), Some("onnx"));
         assert!(Engine::why_off_forced(Some("off")).unwrap().contains("switched off"));
-        // Forcing ONNX: the ONNX engine or nothing, never Vision.
-        assert!(Engine::load_forced(Some("onnx")).is_none_or(|e| e.id().starts_with("onnx:")));
-        assert_eq!(Engine::load_forced(Some("vision")).map(|e| e.id().starts_with("vision:")), Engine::load_vision().map(|_| true));
-        // The default chain: Vision where it runs.
-        if cfg!(target_os = "macos") && Engine::load_vision().is_some() {
-            assert!(Engine::load_forced(None).unwrap().id().starts_with("vision:"));
-            assert!(Engine::why_off_forced(None).is_none());
-        }
     }
 
     #[test]

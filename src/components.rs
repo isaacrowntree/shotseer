@@ -1090,7 +1090,7 @@ fn mac_faces() -> Status {
         latest: None,
         size: 0,
         action: if vision { "ok" } else { "error" },
-        note: crate::faces::Engine::why_off(),
+        note: if vision { None } else { crate::faces::Engine::why_off() },
         plan: None,
     }
 }

@@ -115,6 +115,54 @@ pub fn available() -> bool {
 /// can be 2.5% of the short side (`MAIN_MIN_SHARE`).
 const TILE: f32 = 0.4;
 
+/// How many Vision calls run at once. Vision queues work on the Neural Engine / GPU; more callers
+/// than that only contend. `SIFTSHOT_VISION_THREADS` overrides (0: no cap), default
+/// [`default_slots`].
+fn slots() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("SIFTSHOT_VISION_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(default_slots))
+}
+
+/// The performance cores (Apple Silicon), else every core.
+fn default_slots() -> usize {
+    let mut n: i32 = 0;
+    let mut len = std::mem::size_of::<i32>();
+    // SAFETY: a read-only sysctl into an i32.
+    let ok = unsafe {
+        libc::sysctlbyname(c"hw.perflevel0.physicalcpu".as_ptr(), (&mut n as *mut i32).cast(), &mut len, std::ptr::null_mut(), 0) == 0
+    };
+    if ok && n > 0 { n as usize } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) }
+}
+
+/// A turn at Vision (see [`slots`]); released when dropped.
+struct VisionSlot;
+
+static BUSY: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+static FREED: std::sync::Condvar = std::sync::Condvar::new();
+
+impl VisionSlot {
+    fn take() -> VisionSlot {
+        let cap = slots();
+        if cap > 0 {
+            let mut busy = BUSY.lock().unwrap_or_else(|p| p.into_inner());
+            while *busy >= cap {
+                busy = FREED.wait(busy).unwrap_or_else(|p| p.into_inner());
+            }
+            *busy += 1;
+        }
+        VisionSlot
+    }
+}
+
+impl Drop for VisionSlot {
+    fn drop(&mut self) {
+        if slots() > 0 {
+            *BUSY.lock().unwrap_or_else(|p| p.into_inner()) -= 1;
+            FREED.notify_one();
+        }
+    }
+}
+
 /// A face Vision found: box in image px (top-left origin), confidence, roll / yaw / pitch (radians).
 struct Found {
     rect: [f32; 4],
@@ -123,72 +171,89 @@ struct Found {
     revision: usize,
 }
 
-/// Face rectangles (with pose) in one picture.
-fn rects_in(img: &RgbImage) -> anyhow::Result<Vec<Found>> {
-    let (w, h) = (img.width() as f32, img.height() as f32);
-    autoreleasepool(|_| {
-        let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
-        let rects = unsafe { VNDetectFaceRectanglesRequest::new() };
-        let reqs: Retained<NSArray<VNRequest>> = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(rects.clone()))]);
-        handler(&cg).performRequests_error(&reqs).map_err(|e| anyhow::anyhow!("Vision: {}", e.localizedDescription()))?;
-        let revision = unsafe { rects.revision() };
-        Ok(unsafe { rects.results() }
-            .map(|r| r.to_vec())
-            .unwrap_or_default()
-            .iter()
-            .map(|f| {
-                let b = unsafe { f.boundingBox() };
-                let num = |n: Option<Retained<objc2_foundation::NSNumber>>| n.map(|n| n.doubleValue());
-                Found {
-                    rect: [
-                        b.origin.x as f32 * w,
-                        h - (b.origin.y + b.size.height) as f32 * h,
-                        b.size.width as f32 * w,
-                        b.size.height as f32 * h,
-                    ],
-                    score: unsafe { f.confidence() },
-                    pose: [num(unsafe { f.roll() }), num(unsafe { f.yaw() }), num(unsafe { f.pitch() })],
-                    revision,
-                }
-            })
-            .collect())
-    })
+/// Face rectangles (with pose) in `roi` (x, y, w, h in px, top-left origin) of the picture behind
+/// `handler`, which is `w`×`h` px. Vision looks at the region at its own resolution (so small
+/// faces there are found) without a copy of the pixels.
+fn rects_in(handler: &VNImageRequestHandler, (w, h): (f32, f32), rois: &[[f32; 4]]) -> anyhow::Result<Vec<Vec<Found>>> {
+    let reqs: Vec<Retained<VNDetectFaceRectanglesRequest>> = rois
+        .iter()
+        .map(|roi| {
+            let rects = unsafe { VNDetectFaceRectanglesRequest::new() };
+            if *roi != [0.0, 0.0, w, h] {
+                // Normalised, bottom-left origin, and strictly inside [0, 1] (rounding can overshoot).
+                let (x, y) = ((roi[0] / w) as f64, (1.0 - (roi[1] + roi[3]) / h).max(0.0) as f64);
+                let r =
+                    CGRect::new(CGPoint::new(x, y), CGSize::new(((roi[2] / w) as f64).min(1.0 - x), ((roi[3] / h) as f64).min(1.0 - y)));
+                unsafe { rects.setRegionOfInterest(r) };
+            }
+            rects
+        })
+        .collect();
+    // All regions in one perform: Vision prepares the picture once for them.
+    let all: Vec<Retained<VNRequest>> = reqs.iter().map(|r| Retained::into_super(Retained::into_super(r.clone()))).collect();
+    handler
+        .performRequests_error(&NSArray::from_retained_slice(&all))
+        .map_err(|e| anyhow::anyhow!("Vision: {}", e.localizedDescription()))?;
+    // Boxes are normalised to the whole picture even with a region set (checked with
+    // `faceeval sizes`), origin bottom left.
+    Ok(reqs
+        .iter()
+        .map(|rects| {
+            let revision = unsafe { rects.revision() };
+            unsafe { rects.results() }
+                .map(|r| r.to_vec())
+                .unwrap_or_default()
+                .iter()
+                .map(|f| {
+                    let b = unsafe { f.boundingBox() };
+                    let num = |n: Option<Retained<objc2_foundation::NSNumber>>| n.map(|n| n.doubleValue());
+                    Found {
+                        rect: [
+                            b.origin.x as f32 * w,
+                            h - (b.origin.y + b.size.height) as f32 * h,
+                            b.size.width as f32 * w,
+                            b.size.height as f32 * h,
+                        ],
+                        score: unsafe { f.confidence() },
+                        pose: [num(unsafe { f.roll() }), num(unsafe { f.yaw() }), num(unsafe { f.pitch() })],
+                        revision,
+                    }
+                })
+                .collect()
+        })
+        .collect())
 }
 
 /// Every face in `img` with landmarks, pose and capture quality. Faces are found in the whole
 /// picture and in a 3×3 grid of overlapping tiles (for faces too small for one pass); landmarks
-/// and quality are then measured on the whole picture in one go.
+/// and quality are then measured on the whole picture in one go. One CGImage and one request
+/// handler serve every request for the picture.
 pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
-    let (w, h) = (img.width(), img.height());
-    let mut all = rects_in(img)?;
-    // Tiles only find faces under ~10% of the short side. When the whole pass already has a face
-    // so big that those couldn't be main subjects next to it (under 60% of its height), skip them.
-    let largest = all.iter().map(|f| f.rect[3]).fold(0.0, f32::max);
-    let small_could_matter = largest * super::MAIN_VS_LARGEST * 0.8 < w.min(h) as f32 * 0.10;
-    if w.max(h) >= 600 && small_could_matter {
-        let (tw, th) = ((w as f32 * TILE) as u32, (h as f32 * TILE) as u32);
-        let short = w.min(h) as f32;
-        for ty in 0..3 {
-            for tx in 0..3 {
-                let (x0, y0) = ((w - tw) * tx / 2, (h - th) * ty / 2);
-                let crop = image::imageops::crop_imm(img, x0, y0, tw, th).to_image();
-                // Only small faces from tiles: big ones may be cut by the tile's edge, and the whole pass has them.
-                for mut f in rects_in(&crop)?.into_iter().filter(|f| f.rect[3] < short * 0.15) {
-                    f.rect[0] += x0 as f32;
-                    f.rect[1] += y0 as f32;
-                    all.push(f);
-                }
-            }
-        }
-    }
-    let found = nms(all);
-    if found.is_empty() {
-        return Ok(vec![]);
-    }
-    let (w, h) = (w as f32, h as f32);
+    let _turn = VisionSlot::take();
     autoreleasepool(|_| {
         let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
         let handler = handler(&cg);
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        let mut all = rects_in(&handler, (w, h), &[[0.0, 0.0, w, h]])?.remove(0);
+        // Tiles only find faces under ~10% of the short side. When the whole pass already has a face
+        // so big that those couldn't be main subjects next to it (under 60% of its height), skip them.
+        let largest = all.iter().map(|f| f.rect[3]).fold(0.0, f32::max);
+        let short = w.min(h);
+        let small_could_matter = largest * super::MAIN_VS_LARGEST * 0.8 < short * 0.10;
+        if w.max(h) >= 600.0 && small_could_matter {
+            let (tw, th) = ((w * TILE).floor(), (h * TILE).floor());
+            let tiles: Vec<[f32; 4]> =
+                (0..9).map(|k| [((w - tw) * (k % 3) as f32 / 2.0).floor(), ((h - th) * (k / 3) as f32 / 2.0).floor(), tw, th]).collect();
+            // Only small faces from tiles: big ones may be cut by the tile's edge, and the whole pass has them.
+            // Tiles Vision refuses only lose their small faces.
+            for tile in rects_in(&handler, (w, h), &tiles).unwrap_or_default() {
+                all.extend(tile.into_iter().filter(|f| f.rect[3] < short * 0.15));
+            }
+        }
+        let found = nms(all);
+        if found.is_empty() {
+            return Ok(vec![]);
+        }
         let obs: Vec<Retained<VNFaceObservation>> = found
             .iter()
             .map(|f| {
@@ -290,6 +355,7 @@ fn nms(mut v: Vec<Found>) -> Vec<Found> {
 
 /// Whole-picture scores: Apple's aesthetics (macOS 15+) and a feature print for similarity.
 pub fn scene(img: &RgbImage) -> Scene {
+    let _turn = VisionSlot::take();
     autoreleasepool(|_| {
         let Some(cg) = cg_image(img) else { return Scene::default() };
         let handler = handler(&cg);

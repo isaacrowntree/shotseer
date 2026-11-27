@@ -18,6 +18,12 @@
 //!     Timings on this machine: n synthetic 7008×4672 JPEGs (a Sony A7 V's size) written to the
 //!     scratch dir, with faces from `faces dir` (e.g. CEW OpenFace) pasted in; culling's measure
 //!     without faces, with each face engine, and the dust pass over the folder.
+//! cargo run --release --example faceeval -- cull <photo dir> [--engine vision|onnx|none]
+//!     The whole cull of a folder as the app runs it (fresh cache, all cores): seconds per 1,000 shots.
+//! cargo run --release --example faceeval -- signals <list.tsv> <out.tsv> [--engine vision|onnx]
+//!     Every culling signal for the images listed (one path per line, first column): sharpness,
+//!     exposure, detail, Vision aesthetics, and the largest face's capture quality, sharpness and
+//!     closure; for comparing with human quality scores (docs/research/taste/iqa.py).
 //! ```
 //! ONNX on a Mac: `SIFTSHOT_FACES=onnx SIFTSHOT_MODELS=<dir with libonnxruntime.dylib and the
 //! three .onnx files>`.
@@ -46,6 +52,8 @@ fn main() {
         Some("eyes") => eyes(Path::new(&a[1]), &engine(&a), arg(&a, "--tsv")),
         Some("agree") => agree(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(200)),
         Some("bursts") => bursts(Path::new(&a[1]), &a),
+        Some("signals") => signals(Path::new(&a[1]), Path::new(&a[2]), &a),
+        Some("cull") => cull_time(Path::new(&a[1]), &a),
         Some("sizes") => sizes(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(60)),
         Some("speed") => speed(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(30), a.get(3).map(PathBuf::from)),
         _ => eprintln!("usage: faceeval eyes|agree|bursts … (see the file's header)"),
@@ -326,6 +334,84 @@ fn speed(dir: &Path, n: usize, faces: Option<PathBuf>) {
     );
 }
 
+fn signals(list: &Path, out: &Path, a: &[String]) {
+    use rayon::prelude::*;
+    let files: Vec<PathBuf> = std::fs::read_to_string(list)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.split('\t').next())
+        .filter(|l| !l.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let engine = engine(a);
+    let t = Instant::now();
+    let rows: Vec<String> = files
+        .par_iter()
+        .map(|p| {
+            let o = |v: Option<f32>| v.map(|v| format!("{v:.5}")).unwrap_or_default();
+            let Some(s) = cull::measure_with(p, Some(&engine)) else { return format!("{}\t\t\t\t\t\t\t\t\t\t", p.display()) };
+            let faces = s.faces.as_ref().map(|f| f.faces.clone()).unwrap_or_default();
+            let big = faces.iter().max_by(|a, b| a.h.total_cmp(&b.h));
+            let sc = s.scene.clone().unwrap_or_default();
+            format!(
+                "{}\t{:.3}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{}",
+                p.display(),
+                s.sharpness,
+                s.brightness,
+                s.clipped_dark,
+                s.clipped_bright,
+                s.detail,
+                o(sc.aesthetic),
+                sc.utility.map(|u| (u as u8).to_string()).unwrap_or_default(),
+                faces.len(),
+                o(big.and_then(|f| f.quality)),
+                o(big.and_then(|f| f.sharpness)),
+                o(big.and_then(|f| f.closed))
+            )
+        })
+        .collect();
+    let head = "file\tsharpness\tbrightness\tclipped_dark\tclipped_bright\tdetail\taesthetic\tutility\tfaces\tface_quality\tface_sharpness\tclosure\n";
+    std::fs::write(out, head.to_string() + &rows.join("\n") + "\n").unwrap();
+    println!(
+        "{} images, engine {}, {:.1} ms each on all cores",
+        files.len(),
+        engine.id(),
+        1000.0 * t.elapsed().as_secs_f32() / files.len().max(1) as f32
+    );
+}
+
+fn cull_time(dir: &Path, a: &[String]) {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| matches!(siftshot::media::classify(p), Some(siftshot::media::Kind::Raw | siftshot::media::Kind::Jpeg)))
+        .collect();
+    paths.sort();
+    let engine = match arg(a, "--engine").as_deref() {
+        Some("none") => None,
+        _ => Some(engine(a)),
+    };
+    let cache_file = std::env::temp_dir().join(format!("faceeval-cull-{}.json", std::process::id()));
+    let mut cache = cull::Cache::load_from(&cache_file);
+    let t = Instant::now();
+    let sig = cull::measure_all_with(&paths, &mut cache, engine.as_ref());
+    let r = cull::analyse(&sig, &Options::default());
+    let s = t.elapsed().as_secs_f32();
+    let faces: usize = sig.iter().flatten().filter_map(|s| s.faces.as_ref()).map(|f| f.faces.len()).sum();
+    println!(
+        "{} shots, engine {}: {:.1} s ({:.1} s per 1,000 shots), {} faces, {} stacks, {} threads",
+        paths.len(),
+        engine.as_ref().map(|e| e.id()).unwrap_or_else(|| "none".into()),
+        s,
+        1000.0 * s / paths.len().max(1) as f32,
+        faces,
+        r.stacks.len(),
+        rayon::current_num_threads()
+    );
+}
+
 /// Small-face recall: faces from `dir` (tight crops, e.g. CEW OpenFace) pasted into a 1752×1168
 /// picture at heights from 2% to 20% of its short side; how many each engine finds.
 fn sizes(dir: &Path, n: usize) {
@@ -390,7 +476,7 @@ fn variants() -> Vec<(&'static str, Options, bool)> {
     vec![
         ("shipped, no faces", d.clone(), false),
         ("shipped + faces", d.clone(), true),
-        ("+ aesthetics 0.15", Options { w_aesthetic: 0.15, ..d.clone() }, true),
+        ("faces, no aesthetics", Options { w_aesthetic: 0.0, ..d.clone() }, true),
         ("+ aesthetics 0.3", Options { w_aesthetic: 0.3, ..d.clone() }, true),
         ("+ face quality 0.3", Options { w_face_quality: 0.3, ..d.clone() }, true),
         ("+ both 0.15", Options { w_aesthetic: 0.15, w_face_quality: 0.15, ..d.clone() }, true),
