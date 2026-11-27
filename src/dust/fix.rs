@@ -20,6 +20,20 @@ pub fn spots_for(shot: &Shot, specks: &[Speck]) -> Vec<Spot> {
     let half = std::sync::OnceLock::new();
     let mut out: Vec<Spot> = vec![];
     for k in specks {
+        if !k.line.is_empty() {
+            // A hair: measured in this photo, as a chain of dabs, or left alone (no guessing a
+            // line's shape where texture hides it).
+            let pts: Vec<(f32, f32)> = k.line.iter().map(|q| (q[0] * w, q[1] * h)).collect();
+            if let Some(f) = super::line::fit_line(&p, &pts).filter(super::line::confirmed) {
+                for (d, a) in f.dabs.iter().zip(&f.a) {
+                    let depth = 1.0 - (-a).exp();
+                    if depth >= 0.002 {
+                        out.push(Spot { x: d.0 / w, y: d.1 / h, r: f.r / long, hard: 1.0, depth, heal: None, auto: true });
+                    }
+                }
+            }
+            continue;
+        }
         let sure = k.aperture.is_none_or(|m| m.sure_at(n));
         let (pr, pd, ph) = match k.aperture {
             Some(m) => {
@@ -437,6 +451,7 @@ mod tests {
             confidence: 1.0,
             aperture: None,
             seeded: false,
+            line: vec![],
             hits: vec![],
         };
         for seed in 0..6 {

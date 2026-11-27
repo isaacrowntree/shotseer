@@ -13,6 +13,26 @@ pub struct Truth {
     pub hard: f32,
 }
 
+/// A hair: a straight segment (px), half-depth half-width `r`, share of light taken at its axis.
+#[derive(Debug, Clone, Copy)]
+pub struct Hair {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+    pub r: f32,
+    pub depth: f32,
+}
+
+impl Hair {
+    /// Distance from a point to the segment.
+    pub fn dist(&self, x: f32, y: f32) -> f32 {
+        let (dx, dy) = (self.x1 - self.x0, self.y1 - self.y0);
+        let t = (((x - self.x0) * dx + (y - self.y0) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        (x - self.x0 - t * dx).hypot(y - self.y0 - t * dy)
+    }
+}
+
 /// Small deterministic noise.
 pub struct Rng(pub u64);
 impl Rng {
@@ -31,6 +51,11 @@ impl Rng {
 /// texture below, 1 % noise, specks multiplied in linear light, sRGB 8-bit. The same `seed` gives
 /// the same noise whatever the specks, so `scene(.., &[])` is the clean truth of `scene(.., s)`.
 pub fn scene(w: u32, h: u32, seed: u64, specks: &[Truth], sky: f32) -> RgbImage {
+    scene_with(w, h, seed, specks, &[], sky)
+}
+
+/// [`scene`] with hairs too.
+pub fn scene_with(w: u32, h: u32, seed: u64, specks: &[Truth], hairs: &[Hair], sky: f32) -> RgbImage {
     let mut rng = Rng(seed * 7919 + 1);
     RgbImage::from_fn(w, h, |x, y| {
         let (fx, fy) = (x as f32, y as f32);
@@ -41,6 +66,10 @@ pub fn scene(w: u32, h: u32, seed: u64, specks: &[Truth], sky: f32) -> RgbImage 
         for s in specks {
             let rho = (fx + 0.5 - s.x).hypot(fy + 0.5 - s.y) / s.r;
             l *= (-(-(1.0 - s.depth).ln()) * super::profile(rho, s.hard)).exp();
+        }
+        for hr in hairs {
+            let rho = hr.dist(fx + 0.5, fy + 0.5) / hr.r;
+            l *= (-(-(1.0 - hr.depth).ln()) * super::profile(rho, 1.0)).exp();
         }
         // Shot noise: the light that got past the dust is what is counted, so its noise grows
         // (relatively) where a speck darkens (1 % at mid grey, √signal).

@@ -27,6 +27,7 @@ pub mod aperture;
 pub mod body;
 pub mod decode;
 pub mod fix;
+mod line;
 pub mod remove;
 pub mod report;
 pub mod synth;
@@ -270,37 +271,46 @@ pub fn prep(img: &RgbImage) -> Prep {
             *u = p.iter().all(|&c| c < 250) && y > 0.01;
         }
     });
-    // A speck must not hide itself: dark holes up to 17 px across are filled (a closing: max then
-    // min) before texture is judged, so a deep or opaque speck's own hard edge and black core
-    // don't make its surroundings "busy" or "too dark". Many holes (gravel, print) stay busy:
-    // at most a third of the window may be filled holes.
-    let closed = logy.morph(CLOSE_R, true).morph(CLOSE_R, false);
-    let holes =
-        Plane { w, h, d: closed.d.par_iter().zip(&logy.d).map(|(c, l)| if c - l > 0.05 { 1.0 } else { 0.0 }).collect() }.box_blur(16);
-    usable.par_iter_mut().zip(&closed.d).zip(&logy.d).for_each(|((u, c), l)| {
-        // Not clipped (from the pixel itself) and not near black (from its surroundings).
-        if (c - l) > 0.05 && *c > (0.01f32 + 1e-4).ln() {
-            *u = true;
-        }
-    });
     // Fine texture: share of pixels in a 33 px window with a gradient above 2 % per pixel.
-    let s = closed.box_blur(1);
-    let mut busy = Plane::new(w, h);
-    busy.d.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-        if y == 0 || y + 1 >= h {
-            row.fill(1.0);
-            return;
-        }
-        for (x, v) in row.iter_mut().enumerate().take(w - 1).skip(1) {
-            let gx = (s.at(x + 1, y) - s.at(x - 1, y)) / 2.0;
-            let gy = (s.at(x, y + 1) - s.at(x, y - 1)) / 2.0;
-            *v = if gx * gx + gy * gy > 0.02 * 0.02 { 1.0 } else { 0.0 };
-        }
-        row[0] = 1.0;
-        row[w - 1] = 1.0;
-    });
-    let busy = busy.box_blur(16);
-    let smooth = usable.par_iter().zip(&busy.d).zip(&holes.d).map(|((u, b), o)| *u && *b < 0.15 && *o < 0.34).collect();
+    let busy_of = |l: &Plane| {
+        let s = l.box_blur(1);
+        let mut busy = Plane::new(w, h);
+        busy.d.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+            if y == 0 || y + 1 >= h {
+                row.fill(1.0);
+                return;
+            }
+            for (x, v) in row.iter_mut().enumerate().take(w - 1).skip(1) {
+                let gx = (s.at(x + 1, y) - s.at(x - 1, y)) / 2.0;
+                let gy = (s.at(x, y + 1) - s.at(x, y - 1)) / 2.0;
+                *v = if gx * gx + gy * gy > 0.02 * 0.02 { 1.0 } else { 0.0 };
+            }
+            row[0] = 1.0;
+            row[w - 1] = 1.0;
+        });
+        busy.box_blur(16)
+    };
+    let busy = busy_of(&logy);
+    let mut smooth: Vec<bool> = usable.par_iter().zip(&busy.d).map(|(u, b)| *u && *b < 0.15).collect();
+    // A deep speck must not hide itself: its black core and hard edge make its own window look
+    // busy and too dark. Where a compact hole at least 14 % darker than its surroundings sits
+    // (a closing, max then min, fills holes up to 17 px across), smoothness is judged on the
+    // filled image instead, if few of the window's pixels are holes (gravel, print stay busy).
+    let closed = logy.morph(CLOSE_R, true).morph(CLOSE_R, false);
+    let deep: Vec<bool> = closed.d.par_iter().zip(&logy.d).map(|(c, l)| c - l > 0.15).collect();
+    if deep.iter().any(|&d| d) {
+        let near = Plane { w, h, d: deep.iter().map(|&d| if d { 1.0 } else { 0.0 }).collect() }.box_blur(CLOSE_R + 4);
+        let holes =
+            Plane { w, h, d: closed.d.par_iter().zip(&logy.d).map(|(c, l)| if c - l > 0.05 { 1.0 } else { 0.0 }).collect() }.box_blur(16);
+        let busy_c = busy_of(&closed);
+        let px = img.as_raw().as_chunks::<3>().0;
+        smooth.par_iter_mut().enumerate().for_each(|(i, s)| {
+            if !*s && near.d[i] > 0.0 && busy_c.d[i] < 0.15 && holes.d[i] < 0.34 {
+                // Not clipped (the pixel itself), not near black (its surroundings).
+                *s = px[i].iter().all(|&c| c < 250) && closed.d[i] > (0.01f32 + 1e-4).ln();
+            }
+        });
+    }
     Prep { w, h, logy, smooth }
 }
 
@@ -327,7 +337,7 @@ impl Prep {
     /// Log luminance minus its smooth-area background (0 where not smooth).
     fn residual(&self, sigma: f32) -> Vec<f32> {
         let bg = masked_gauss_coarse(&self.logy, &self.smooth, sigma, 4);
-        (0..self.w * self.h).map(|i| if self.smooth[i] { (self.logy.d[i] - bg.d[i]).clamp(-3.0, 0.15) } else { 0.0 }).collect()
+        (0..self.w * self.h).map(|i| if self.smooth[i] { (self.logy.d[i] - bg.d[i]).clamp(-0.4, 0.15) } else { 0.0 }).collect()
     }
 }
 
@@ -770,6 +780,9 @@ pub struct Speck {
     /// Known from other days of this body (`body`), so confirmed on less evidence.
     #[serde(default)]
     pub seeded: bool,
+    /// A hair: its centre line (sensor fractions); empty for a round speck.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line: Vec<[f32; 2]>,
     /// Every photo that shows it.
     pub hits: Vec<Hit>,
 }
@@ -887,10 +900,19 @@ pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F
             }
         }
     }
-    if cands.is_empty() {
+    // Hairs (narrow stack only: wide apertures blur them into faint blobs). Blob candidates on a
+    // hair are its pieces, not specks.
+    let lines: Vec<line::LineCand> = narrow.as_ref().map(|st| st.lines(3)).unwrap_or_default();
+    let mut c = 0;
+    cands.retain(|&(x, y, _)| {
+        c += 1;
+        c <= n_seeds || lines.iter().all(|l| l.dist(x, y) > 6.0)
+    });
+    if cands.is_empty() && lines.is_empty() {
         return (vec![], vec![]);
     }
     // Pass 2: measure every candidate in every photo.
+    let line_fits: std::sync::Mutex<Vec<(usize, Vec<Option<line::LineFit>>)>> = Default::default();
     // The same few photos at a time as pass 1; the fits within a photo run in parallel.
     let fits: Vec<Vec<Option<Fit>>> = idx
         .chunks(par)
@@ -915,6 +937,8 @@ pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F
                                 (x, y, r0.max(1.0))
                             })
                             .collect();
+                        let lf: Vec<Option<line::LineFit>> = lines.iter().map(|l| fit_line_region(&s.img, l)).collect();
+                        line_fits.lock().unwrap_or_else(|e| e.into_inner()).push((i, lf));
                         fit_all(&s.img, &hints)
                     })
                 })
@@ -997,11 +1021,70 @@ pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F
             confidence: hits.len() as f32 / per.len() as f32,
             aperture: model,
             seeded,
+            line: vec![],
             hits,
+        });
+    }
+    // Hairs: the same vote as specks, on the photos where the line could be measured.
+    let line_fits = line_fits.into_inner().unwrap_or_else(|e| e.into_inner());
+    for (li, l) in lines.iter().enumerate() {
+        let per: Vec<(usize, &line::LineFit)> = line_fits.iter().filter_map(|(i, v)| v[li].as_ref().map(|f| (*i, f))).collect();
+        let hits: Vec<&(usize, &line::LineFit)> = per.iter().filter(|(_, f)| line::confirmed(f)).collect();
+        if hits.len() < 3 || hits.len() * 2 < per.len() {
+            continue;
+        }
+        let mut ts: Vec<i64> = hits.iter().filter_map(|(i, _)| taken[*i]).collect();
+        ts.sort();
+        let scenes = if ts.len() == hits.len() { 1 + ts.windows(2).filter(|w| w[1] - w[0] > 5).count() } else { hits.len() };
+        if scenes < 3 && (scenes < 2 || hits.len() < 5) {
+            continue;
+        }
+        let med = |mut v: Vec<f32>| {
+            v.sort_by(f32::total_cmp);
+            v[v.len() / 2]
+        };
+        let (cx, cy) = l.centre();
+        let (x, y) = (cx / w0 as f32, cy / h0 as f32);
+        let r = med(hits.iter().map(|h| h.1.r).collect()) / long;
+        let depth = med(hits.iter().map(|h| h.1.depth()).collect());
+        let model = Aperture::fit(
+            &hits.iter().map(|(i, f)| (meta[*i].as_ref().and_then(|m| m.2).unwrap_or(8.0), f.r / long, f.depth(), 1.0)).collect::<Vec<_>>(),
+        );
+        let hit_list: Vec<Hit> = hits
+            .iter()
+            .map(|(i, f)| {
+                let (name, o, fnum, _, _) = meta[*i].clone().unwrap();
+                let (ux, uy) = to_upright(x, y, o);
+                Hit { photo: name, x: ux, y: uy, r: f.r / long, hard: 1.0, depth: f.depth(), snr: f.snr, fnumber: fnum }
+            })
+            .collect();
+        out.push(Speck {
+            x,
+            y,
+            r,
+            depth,
+            seen: hits.len(),
+            measurable: per.len(),
+            confidence: hits.len() as f32 / per.len() as f32,
+            aperture: model,
+            seeded: false,
+            line: l.pts.iter().map(|p| [p.0 / w0 as f32, p.1 / h0 as f32]).collect(),
+            hits: hit_list,
         });
     }
     out.sort_by(|a, b| b.depth.total_cmp(&a.depth));
     (out, absent)
+}
+
+/// [`line::fit_line`] on the region of the photo the line can reach (as `fit_region`).
+fn fit_line_region(img: &RgbImage, l: &line::LineCand) -> Option<line::LineFit> {
+    let (x0, x1) = l.pts.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+    let (y0, y1) = l.pts.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+    let half = ((x1 - x0).max(y1 - y0) / 2.0) + 5.0 * 4.8 + 1.0 + MARGIN;
+    let (p, ox, oy) = region(img, (x0 + x1) / 2.0, (y0 + y1) / 2.0, half);
+    let pts: Vec<(f32, f32)> = l.pts.iter().map(|q| (q.0 - ox, q.1 - oy)).collect();
+    let f = line::fit_line(&p, &pts)?;
+    Some(line::LineFit { dabs: f.dabs.iter().map(|d| (d.0 + ox, d.1 + oy)).collect(), ..f })
 }
 
 // ---------- files ----------
@@ -1257,6 +1340,51 @@ mod tests {
             assert!(s.is_some_and(|s| s.depth > 0.5 * t.depth), "missed {t:?}: {found:?}");
         }
         assert_eq!(found.len(), specks.len());
+    }
+
+    /// A hair (EVAL day A #16, #17): found as one line, not as pieces, and taken out along its
+    /// whole length without a trace.
+    #[test]
+    fn finds_and_removes_a_hair() {
+        use super::synth::{Hair, residual, scene_with};
+        let hair = Hair { x0: 380.0, y0: 120.0, x1: 430.0, y1: 160.0, r: 1.6, depth: 0.3 };
+        let speck = super::synth::Truth { x: 720.6, y: 90.3, r: 3.0, depth: 0.2, hard: 1.0 };
+        let found = analyse(12, |i| {
+            Some(Shot {
+                name: format!("p{i}"),
+                img: scene_with(W, H, i as u64 + 1300, &[speck], &[hair], 0.55),
+                orientation: 1,
+                fnumber: Some(11.0),
+                taken: Some(i as i64 * 60),
+            })
+        });
+        let lines: Vec<&Speck> = found.iter().filter(|s| !s.line.is_empty()).collect();
+        assert_eq!(lines.len(), 1, "{found:?}");
+        assert_eq!(found.len(), 2, "the hair once, the speck once: {found:?}");
+        // Removal on a new photo: along the hair, no residual left.
+        let dusty = scene_with(W, H, 77, &[speck], &[hair], 0.55);
+        let clean = scene_with(W, H, 77, &[], &[], 0.55);
+        let shot = Shot { name: "n".into(), img: dusty.clone(), orientation: 1, fnumber: Some(11.0), taken: None };
+        let spots = fix::spots_for(&shot, &found);
+        let mut fixed = dusty.clone();
+        remove::apply(&mut fixed, &spots, 1);
+        let band = |img: &RgbImage| {
+            let (mut e, mut n) = (0f32, 0f32);
+            for y in 110..170u32 {
+                for x in 370..440u32 {
+                    if hair.dist(x as f32 + 0.5, y as f32 + 0.5) < 1.5 * hair.r {
+                        e += img.get_pixel(x, y)[1] as f32 - clean.get_pixel(x, y)[1] as f32;
+                        n += 1.0;
+                    }
+                }
+            }
+            e / n
+        };
+        let (b, a) = (band(&dusty), band(&fixed));
+        eprintln!("hair core bias: before {b:.2}, after {a:.2}");
+        assert!(b < -5.0 && a.abs() < 1.0, "{b} → {a}");
+        let t = super::synth::Truth { x: 405.0, y: 140.0, r: 4.0, depth: 0.3, hard: 1.0 };
+        assert!(residual(&clean, &fixed, &t).ring_bias < 1.0);
     }
 
     #[test]

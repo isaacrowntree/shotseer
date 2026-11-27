@@ -76,7 +76,8 @@ pub fn build(days: &[DayDust]) -> Vec<BodyMap> {
                 }
             };
             m.days.push(d.day.clone());
-            for s in &b.specks {
+            // Round specks only: a hair is found again from each day's own stack.
+            for s in b.specks.iter().filter(|s| s.line.is_empty()) {
                 match m.specks.iter_mut().find(|k| same(k.x, k.y, k.r, s.x, s.y, s.r)) {
                     Some(k) => {
                         k.days.push(d.day.clone());
@@ -147,6 +148,7 @@ pub fn seeds(state: &Path, body: &str, except_day: &str) -> Vec<Speck> {
             confidence: 0.0,
             aperture: k.aperture,
             seeded: true,
+            line: vec![],
             hits: vec![],
         })
         .collect()
