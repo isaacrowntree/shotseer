@@ -81,6 +81,43 @@ measurement (other worktrees share the machine), but anything else busy on the m
   first run; run it natively on Windows (from WSL the app's trace isn't reachable). `e2e/tests/perf.rs` (real-input
   cross-check) is still to come, after stream T's e2e restructuring.
 
+## Mac baseline (M3 Pro, 12 cores, 36 GB, macOS 27.2): main at 0a17145 + this harness
+
+Measured 2026-11-27 while seven other worktrees were compiling (load average 60–180 throughout; the driver's 5-minute
+wait for a quiet `rustc` rarely got one), so every number here is pessimistic and noisy; re-run on a quiet machine before
+quoting them. Raw: [results/2026-11-27-isaacs-macbook-pro-2k.json](results/2026-11-27-isaacs-macbook-pro-2k.json).
+
+**Library benches (2k fixture; the 3,000-shot day, 7008×4672 embedded JPEGs):**
+
+| # | Metric | Value | Budget | |
+|---|---|---|---|---|
+| T5 | import / raw read, verify off · on | 0.12 · 0.12 (289 · 286 MB/s vs 2,374 MB/s uncached image read) | ≥ 0.90 · ≥ 0.85 | missed |
+| T5b | second destination costs | 47% (152 MB/s) | ≤ 10% | missed |
+| T10 | classical cull, all cores | 24.8 ms/shot (one photo p50 90 ms, p95 190 ms) | < 10 ms | missed |
+| T11 | cull per 1,000 (no faces on the Mac) | 24.8 s | < 30 s | met (classical only) |
+| T12 | faces per shot | no face engine on the Mac | < 10 ms | not measured |
+| T13 | AI index, MLX pipelined | 19.2 /s (inference alone 17–19 /s) | ≥ 40 /s | missed |
+| T14 | tag search over 50k vectors, p95 | 5.1 s (p50 4.5 s), +170 MB per query | < 200 ms, no spike | missed |
+| T20 | 4K 10-bit 4:2:2 HEVC first frame (AVFoundation) | 194 ms (168–215) | < 150 ms | missed |
+| – | thumbnail 400 px from the 33 MP embedded JPEG | p95 318 ms one thread; 55 /s all cores | (T4 needs ≥ 200 /s) | |
+
+**App scenarios: not in the baseline yet.** The owner's screen was locked for the measured runs; WebKit then draws no
+frames and holds back image loads, so the driver skipped them (`app_skipped`). Run `cargo xtask perf --reuse` with the
+screen unlocked to add them. One earlier trial run (unlocked, 1 run, load ~100, before two driver fixes) is indicative
+only:
+
+- import preview of the 2,000-shot card 2.6 s after it was listed; first thumbnail 3.7 s (T2 ≤ 0.3 s), viewport 4.6 s
+  (T3 ≤ 1 s); paging the grid ran at 1.6 thumbnails/s and didn't finish in 4 minutes (T4);
+- 3,000-shot day: tiles in 4.7 s (T8 ≤ 1 s), viewport not filled after 60 s, its cull took 94 s; scrolling drew a frame
+  every 185 ms (T9);
+- the app process alone peaked at 738 MB on the day (T16 ≤ 500 MB, before adding WebKit's processes, which that run
+  didn't count).
+
+Not measured on this Mac today: T1 (no unlocked run since the card got a real mount), T6–T7 (the loupe trial was
+invalid: its keys went to the components sheet), T12, T15–T19, T21, T22 (stream F). 10k: not run (16 GB left on the
+disk after other streams' builds; the 10k library benches use the same 3,000-shot day as 2k, so only the app part
+differs).
+
 ## Runs
 
 `met` / `missed` / `not measured` count budgets; `missed` lists value and unit (over budget, whether or not beyond the

@@ -164,6 +164,10 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
             modes.insert(m.into(), read_json(&bench_json(&format!("ingest-{m}")))?);
         }
         benches.insert("ingest".into(), Value::Object(modes));
+    } else if o.wants("ingest") && free_gb(&scratch).is_some_and(|gb| gb < 40.0) {
+        // The backup mode writes 2 × 8 GB to the host disk: never squeeze a machine that's nearly full.
+        eprintln!("perf: skipping ingest: under 40 GB free on the scratch disk");
+        benches.insert("ingest".into(), json!({ "skipped": "under 40 GB free on the scratch disk" }));
     } else if o.wants("ingest") {
         let mut modes = Map::new();
         for mode in ["raw", "copy", "verify", "backup"] {
@@ -350,6 +354,12 @@ fn wait_quiet() {
         }
         std::thread::sleep(Duration::from_secs(5));
     }
+}
+
+/// Free space where `p` lives, GB (None where `df` isn't available).
+fn free_gb(p: &Path) -> Option<f64> {
+    let df = output(Command::new("df").arg("-k").arg(p)).ok()?;
+    df.lines().nth(1)?.split_whitespace().nth(3)?.parse::<f64>().ok().map(|kb| kb / 1e6)
 }
 
 fn free_space_check(mnt: &Path, shots: usize) -> Result<()> {
