@@ -1,0 +1,78 @@
+# Performance harness and results
+
+Measures the targets T1–T22 of the [best-in-class study](../best-in-class-2026-11-27.md) (§3) the same way on the Mac
+and on Windows. Budgets: [budgets.toml](budgets.toml). Raw runs: [results/](results/). Every speed or memory change
+(streams H, H2, PIPE, MAC, DUST, V…) reports a before/after from here.
+
+## Running it
+
+```sh
+cargo xtask perf                      # 2k fixture: benches + the app, 3 runs per app scenario
+cargo xtask perf --size 10k           # 10k card and library (adds browsing 3 more days: T17)
+cargo xtask perf --check              # also fail if a budget is missed by more than 15%
+cargo xtask perf --only bench,cull    # parts: bench, cull, search, ingest, video, app
+cargo xtask perf --runs 5 --ai        # more runs; --ai links the installed AI model in (indexing runs during the app runs)
+cargo xtask perf --clean              # detach and delete the disk image and scratch ($SIFTSHOT_PERF_DIR, default <temp>/siftshot-perf)
+```
+
+Not part of `cargo xtask check` or CI (minutes long; shared runners are noisy). Run it before a release on both
+machines, and before/after any change that claims a speed or memory win. It waits for `rustc` to go quiet before each
+measurement (other worktrees share the machine), but anything else busy on the machine still shows up as spread.
+
+## What it does
+
+1. **Fixture** (`examples/perfcard.rs`): a Sony-style card of N RAW+JPEG shots (7008×4672 full-size embedded JPEG,
+   24 MB of sensor-like data, about 35 MB per ARW) and a library with a 3,000-shot day plus ~400-shot days. Pictures
+   come from 24 scenes × 3 sharpness variants; bursts of 2–6 frames with mixed sharpness; every file patched in its
+   first 4 KB with its shot time and a seed, so its BLAKE3 is unique. On the Mac the files are APFS clones on a sparse
+   disk image (`<scratch>/perf.sparseimage`, mounted at `<scratch>/mnt`), so 2 × 50k shots cost a few GB.
+   Windows: a Dev Drive (ReFS block cloning) folder, or `--raw-mb 1`.
+2. **Library benches** (`examples/*.rs`, `--json` output; shared helpers in `examples/perfkit/`):
+   - `bench`: per-item p50/p95 (one thread) and throughput on all cores, peak RSS; AI embedding when installed (T13).
+   - `cullbench`: classical cull per shot and per 1,000, `analyse`, faces where installed (T10–T12).
+   - `searchbench`: tag search over 50k synthetic vectors as `search_tag` does it, p50/p95 and the memory it adds (T14).
+   - `ingest`: uncached raw read of 8 GB of the card (`F_NOCACHE` / `FILE_FLAG_NO_BUFFERING`), then `plan::execute`
+     with verify off, on, and with a second destination (T5). Destination on the host disk.
+   - `vframe` on a 4K 10-bit 4:2:2 HEVC clip made with ffmpeg (T20).
+3. **The app drives itself** (no WebDriver, so WKWebView and WebView2 run the same scenario):
+   - `SIFTSHOT_PERF=<trace.jsonl>`: Rust (`app/src/perf.rs`) and the frontend (`lib/perf.ts`, `performance.now()` on
+     the epoch clock) append named marks. Each view marks when it has rendered (`view:import`, `view:day`, …); every
+     thumbnail load is marked by a captured `load` listener. Unset, nothing runs: no plugin, no IPC, no listener, the
+     scenario code (`lib/perfscript.ts`) is never loaded.
+   - `SIFTSHOT_PERF_SCRIPT=card`: boot, 10 s idle with the library open (T15, T21), then the driver renames the card
+     into the folder `SIFTSHOT_CARD_ROOTS` watches (T1), import preview, first thumbnail (T2), viewport (T3), then pages
+     through the grid as fast as thumbnails arrive (T4).
+   - `SIFTSHOT_PERF_SCRIPT=day`: open the 3,000-shot day (T8), wait for its cull, loupe cold open, next ×100 and prev ×100
+     at up to 10/s, each step timed to the 2560 px frame decoded (T6), zoom to 100% ×5 (T7), held Shift+P across 50
+     frames (main-thread cost per mark, T8), 10 s auto-scroll from `requestAnimationFrame` gaps (T9), then (10k, 50k)
+     three more days and the library home (T17/T18). Memory peak over the day and loupe part is T16.
+   - Each run gets a fresh home folder (empty thumbnail and cull caches, its own WebKit data; ffmpeg linked in) and a
+     freshly re-attached disk image. The window is kept on top and the display awake (`caffeinate`) so frames aren't
+     throttled.
+   - Memory: every 250 ms, the app plus every process it is responsible for (macOS: WebKit WebContent, Networking and
+     GPU helpers via `responsibility_get_pid_responsible_for_pid`; physical footprint, as Activity Monitor) or, on
+     Windows, Siftshot.exe and its descendants (WebView2), private bytes.
+4. **Results**: `results/<date>-<host>-<size>.json` (commit, machine, every metric as median/min/max over the runs,
+   each bench's raw output, per-run metrics), a row below, and a table on stderr.
+
+### Limits worth knowing
+
+- Cold means the image's volume cache is empty. The host still caches the sparse image's blocks, and clones share
+  blocks, so the "reader" MB/s in T5 is the disk-image driver's speed, not a card reader's: T5's *ratio* is the
+  meaningful part. For a real reader number, run `ingest` against a real card (read-only: `--mode raw`).
+- The AI model is not linked in by default: indexing a new library would run through every scenario (CPU, GPU and the
+  model's memory). `--ai` measures that case.
+- `thumbs::warm_library` starts 15 s after launch and fills 400 px thumbnails newest day first (the 3,000-shot day is
+  the oldest), as in normal use.
+- T22 (accessibility) belongs to stream F's axe checks; the budget is listed so the summary shows it.
+- Windows: the app's caches (`%LOCALAPPDATA%\siftshot`) can't be moved per run, so thumbnails may be warm after the
+  first run; run it natively on Windows (from WSL the app's trace isn't reachable). `e2e/tests/perf.rs` (real-input
+  cross-check) is still to come, after stream T's e2e restructuring.
+
+## Runs
+
+`met` / `missed` / `not measured` count budgets; `missed` lists value and unit (over budget, whether or not beyond the
+15% `--check` slack).
+
+| Date | Host | Commit | Size | Met | Missed | Not measured | Missed (value) | Raw |
+|---|---|---|---|---|---|---|---|---|

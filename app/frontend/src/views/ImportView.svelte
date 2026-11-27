@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mark as perfMark } from "../lib/perf";
   import { app } from "../lib/state.svelte";
   import { chipPath, dayName, fmtN, plural, shortPath } from "../lib/format";
   import Tile from "../components/Tile.svelte";
@@ -23,6 +24,7 @@
   const flat = $derived(sections.flatMap((s) => s.shots));
   const flows = $derived((["photos", "videos"] as const).filter((st) => imp.work[st].enabled && imp.work[st].dest));
   const filters = [["all", "All"], ["new", "New"], ["imported", "Already in library"]] as const;
+  $effect(() => { if (p) perfMark("view:import", { shots: p.total_shots }); }); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar">

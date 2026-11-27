@@ -1,0 +1,180 @@
+# Performance budgets: the targets of docs/research/best-in-class-2026-11-27.md §3 (T1–T22).
+# `cargo xtask perf --check` fails when a value is worse than its budget by more than 15%.
+# `max`: lower is better; `min`: higher is better; `max_macos` / `max_windows` (`min_…`) override per OS.
+# `metric` names a key of the results' "metrics" (xtask/src/perf.rs).
+
+[T1]
+what = "Card insert → card listed"
+metric = "T1_card_listed_ms"
+unit = "ms"
+max = 500
+
+[T2]
+what = "First thumbnail after the card is listed"
+metric = "T2_first_thumb_ms"
+unit = "ms"
+max = 300
+
+[T3]
+what = "Visible viewport filled"
+metric = "T3_viewport_ms"
+unit = "ms"
+max = 1000
+
+[T4]
+what = "Grid fully thumbnailed (paged through)"
+metric = "T4_grid_ms"
+unit = "ms"
+max = 10000
+
+[T4b]
+what = "Thumbnails per second while paging"
+metric = "T4_thumbs_per_s"
+unit = "/s"
+min = 200
+
+[T5]
+what = "Import vs raw reader, verify off"
+metric = "T5_copy_ratio"
+unit = "×"
+min = 0.90
+
+[T5v]
+what = "Import vs raw reader, verify on"
+metric = "T5_verify_ratio"
+unit = "×"
+min = 0.85
+
+[T5b]
+what = "Cost of a second destination"
+metric = "T5_backup_cost"
+unit = "share"
+max = 0.10
+
+[T6]
+what = "Loupe next, p95 (≤10/s)"
+metric = "T6_loupe_next_p95_ms"
+unit = "ms"
+max = 50
+
+[T6c]
+what = "Loupe cold first open"
+metric = "T6_loupe_cold_ms"
+unit = "ms"
+max = 150
+
+[T7]
+what = "Zoom to 100%, p95"
+metric = "T7_zoom_p95_ms"
+unit = "ms"
+max = 250
+
+[T8]
+what = "3,000-shot day interactive"
+metric = "T8_day_interactive_ms"
+unit = "ms"
+max = 1000
+
+[T8m]
+what = "Mark cost (held Shift+P), p95"
+metric = "T8_mark_p95_ms"
+unit = "ms"
+max = 16
+
+[T9]
+what = "Scroll: frames over 16.7 ms"
+metric = "T9_scroll_janky_pct"
+unit = "%"
+max = 5
+
+[T10]
+what = "Classical cull per shot, all cores"
+metric = "T10_cull_ms_per_shot"
+unit = "ms"
+max = 10
+
+[T11]
+what = "Full cull per 1,000 shots (faces where available)"
+metric = "T11_cull_s_per_1000"
+unit = "s"
+max = 30
+
+[T12]
+what = "Faces per shot"
+metric = "T12_faces_ms_per_shot"
+unit = "ms"
+max = 15
+max_macos = 10
+
+[T13]
+what = "AI index throughput"
+metric = "T13_ai_per_s"
+unit = "/s"
+min = 80
+min_macos = 40
+
+[T14]
+what = "Tag search over 50k, p95"
+metric = "T14_search_p95_ms"
+unit = "ms"
+max = 200
+
+[T14m]
+what = "Memory added by a search"
+metric = "T14_search_spike_mb"
+unit = "MB"
+max = 50
+
+[T15]
+what = "Memory idle, library open (app + webview)"
+metric = "T15_mem_idle_mb"
+unit = "MB"
+max = 250
+
+[T16]
+what = "Memory peak, 3k day + loupe"
+metric = "T16_mem_day_peak_mb"
+unit = "MB"
+max = 500
+
+[T17]
+what = "Memory peak, 10k library browsed"
+metric = "T17_mem_browse_peak_mb"
+unit = "MB"
+max = 600
+
+[T18]
+what = "Memory peak, 50k library browsed"
+metric = "T18_mem_browse_peak_mb"
+unit = "MB"
+max = 800
+
+[T19]
+what = "Thumbnail cache after the day run"
+metric = "T19_thumb_cache_mb"
+unit = "MB"
+max = 2048
+
+[T19c]
+what = "Cull cache size"
+metric = "T19_cull_cache_mb"
+unit = "MB"
+max = 100
+
+[T20]
+what = "Video first frame, 4K HEVC 4:2:2"
+metric = "T20_video_frame_ms"
+unit = "ms"
+max = 150
+
+[T21]
+what = "App start → interactive"
+metric = "T21_start_ms"
+unit = "ms"
+max = 1000
+
+[T22]
+what = "Accessibility: serious/critical axe violations (stream F)"
+metric = "T22_axe_violations"
+unit = ""
+max = 0

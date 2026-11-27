@@ -10,6 +10,7 @@ mod library;
 mod media;
 mod open;
 mod paths;
+mod perf;
 mod platform;
 mod prelude;
 mod settings;
@@ -112,6 +113,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             save_edit,
             auto_straighten,
             export_photos,
+            perf::perf_marks,
         ])
         .events(events::all())
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.
@@ -121,6 +123,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
 }
 
 fn main() {
+    perf::init(); // SIFTSHOT_PERF trace (no-op when unset)
     // Velopack's install / update / uninstall hooks run (and exit) here, before anything else.
     update::velopack_hooks(unregister_explorer_menu, cli_on_path);
     if std::env::args().any(|a| a == "--update-now") {
@@ -155,6 +158,9 @@ fn main() {
                 None => {}
             });
         }));
+    }
+    if let Some(p) = perf::plugin() {
+        builder = builder.plugin(p);
     }
     builder
         .plugin(tauri_plugin_deep_link::init())
@@ -265,6 +271,7 @@ fn main() {
             if real {
                 register_explorer_menu();
             }
+            perf::mark("setup_done", &[]);
             Ok(())
         })
         .on_window_event(|w, e| {

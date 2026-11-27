@@ -78,6 +78,8 @@ export const commands = {
 	autoStraighten: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("auto_straighten", { path }, options),
 	/**  Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/. */
 	exportPhotos: (paths: string[], quality: number, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("export_photos", { paths, quality }, options),
+	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
+	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 };
 
 /** Events */
@@ -701,6 +703,23 @@ export type Peer_Serialize = {
 	token: string,
 	/**  Last address it was reached at ("192.168.1.20:47821"); refreshed by Bonjour. */
 	addr: string | null,
+};
+
+/**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
+export type PerfMark = PerfMark_Serialize | PerfMark_Deserialize;
+
+/**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
+export type PerfMark_Deserialize = {
+	name: string,
+	t: number,
+	data?: { [key in string]: number } | null,
+};
+
+/**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
+export type PerfMark_Serialize = {
+	name: string,
+	t: number,
+	data: { [key in string]: number } | null,
 };
 
 /**  The player's view of a clip: how to play it and where from. */

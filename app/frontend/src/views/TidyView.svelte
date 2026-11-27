@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mark as perfMark } from "../lib/perf";
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
   import { fmtBytes, fmtN, plural } from "../lib/format";
@@ -26,6 +27,7 @@
       onGo: () => app.tidy.start(),
     };
   }
+  $effect(() => perfMark("view:tidy")); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar"><h1>Old imports</h1><span class="meta">{plural(o.dumps.length, "camera folder")} found</span><span class="spacer"></span></div>

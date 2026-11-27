@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mark as perfMark } from "../lib/perf";
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
   import { plural } from "../lib/format";
@@ -14,6 +15,7 @@
     res = null; error = null;
     commands.searchTag(q).then((r) => { if (q === query) res = r; }).catch((e) => (error = String(e)));
   });
+  $effect(() => { if (res) perfMark("view:search", { shots: res.shots.length }); }); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar">
