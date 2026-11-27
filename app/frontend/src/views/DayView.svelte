@@ -177,7 +177,7 @@
 {:else if !shots}
   <div class="loading"><div class="spinner"></div>Reading folder…</div>
 {:else}
-  {#if loadError}<p class="stale" id="day-error">Showing this day as it was: {loadError}</p>{/if}
+  {#if loadError}<p class="stale" id="day-error">Showing this day as it was last read. {loadError} <button class="btn" type="button" onclick={load}>Try again</button></p>{/if}
   <div class="days" class:tethered={app.tether?.running}>
     {#if !visible.length && filter !== "all"}<p class="none">No {FILTERS.find(([v]) => v === filter)?.[1].toLowerCase()} in this day. <button class="link" type="button" onclick={() => (filter = "all")}>Show all</button></p>{/if}
     {#each sections as sec (sec.seg?.number ?? 0)}
