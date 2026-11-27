@@ -106,25 +106,82 @@ arm64 wheel + the three .onnx files>`).
 
 ### Speed on the M3 Pro (12 cores, 36 GB)
 
-`cargo run --release --example faceeval -- speed <scratch dir> 40 <CEW>/dataset_B_FacialImages_highResolution`
-(writes 40 synthetic 7008×4672 JPEGs with pasted faces, then times). **Other build streams were
-compiling throughout** (load average 70–107); the best run (load ~70) is first, the worst second.
-Upper bounds: rerun on an idle Mac.
+The whole cull as the app runs it, fresh cache, all cores:
+`cargo run --release --example faceeval -- cull <dir> --engine vision|none`, on 1,000 synthetic
+7008×4672 JPEGs (100 written by `faceeval speed <dir> 100 <CEW high-res faces>`, each hard-linked 10×),
+every frame with 1–3 faces of 6–15% of the short side: the worst case, since every frame needs the
+small-face tiles. Before/after run back to back; other streams were building, so load is given.
 
-| Per photo | one thread | all cores |
+| 1,000 shots | before | after |
 |---|---|---|
-| decode + classical measures, no faces | 87 (–357) ms | 12.8 (–50) ms |
-| + faces and scene scores, Vision | 303 (–1,130) ms | 91 (–212) ms |
-| Vision detection alone (whole + tiles, landmarks, quality) | 123 (–370) ms | |
+| with Vision faces + scene scores, load ~11–13 | 43.5 s | **33.2 s** |
+| same, load 40–58 | 59.0 s | 41.2 s |
+| same, load 100–120 | 76.7 s | 38–46 s |
+| without faces (decode + classical measures), load ~57 | | 22.4 s |
+
+What changed (profiled by summing each Vision stage's time over threads):
+1. No full-size second decode for Vision: it finds and places small faces from the analysis
+   decode already (tiles), and the 7008 px decode cost more than all of Vision's own work.
+   (ONNX keeps its second look: its mesh needs the pixels.) Trade-off: on the Mac, faces under ~40 px
+   between the eyes in the 1/4-scale decode (about 160 px at full size) get no face sharpness, so no
+   "soft face" verdict; eyes are still judged.
+2. One CGImage and one request handler per photo for every request; tiles are Vision
+   regions of interest (no pixel copies) and all nine run in one `performRequests`.
+3. Vision calls are capped at the performance cores (`SIFTSHOT_VISION_THREADS` overrides): measured
+   no faster or slower than uncapped (Vision queues on the Neural Engine either way), kept to leave
+   CPU cores for decoding.
+After this, the nine tile passes are ~75% of Vision's time and the scene scores ~0 of the wall time
+(13 ms per photo, overlapped). Small-face recall and CEW are unchanged within a face or two
+(`faceeval sizes`: 4/5/7/10% → 42/87/100/100%, was 45/88/100/100%; CEW identical).
+
+Still short of the 30 s target in this worst case by ~3 s at low load; on frames where the whole
+picture already has a big face, tiles are skipped. Next: run tiles only around people
+(`VNDetectHumanRectanglesRequest` finds bodies at sizes where faces are too small) once real frames
+can check it doesn't lose faces; re-measure on real ARWs (their embedded previews decode differently).
+
+| Older per-photo timings (faceeval speed, heavy load) | one thread | all cores |
+|---|---|---|
 | Vision scene scores (aesthetics + feature print) | 13 ms | |
-| + faces, ONNX (CPU) on the Mac | 495–1,090 ms | 830–1,800 ms (one session set per worker contends: slower than one thread) |
+| + faces, ONNX (CPU) on the Mac | 495–1,090 ms | 830–1,800 ms (one session set per worker contends) |
 | dust (`dust::day`, half-size decode) | | 600–630 ms |
 
-Of Vision's ~400 ms of face work per photo (one thread), detection is ~120 ms; the rest is the full-size
-second look for small main faces (a 7008 px decode of these synthetic JPEGs; a camera's embedded preview
-may decode faster). So 1,000 shots with faces take ~90 s on all cores here, against a target of < 30 s.
-Next, in order: re-measure idle and on real ARWs; skip the second look for Vision when its landmarks
-already judge the face (eyes ≥ 22 px apart), checked with `faceeval eyes`/`agree`; then fewer tiles.
+### Human quality scores (IQA datasets, Nov 2026)
+
+No public best-of-burst set with human choices is reachable (Photo Triage's domain is gone; others
+were never released), so the scoring terms were checked against datasets where people rated each
+photo, from the pyiqa authors' mirror (`huggingface.co/datasets/chaofengc/IQA-PyTorch-Datasets`;
+scratch folder only, never committed; each dataset's own terms apply: BID and LIVE Challenge are
+research databases with citation requests, LIVE's notice permits use with acknowledgement; AADB
+scores from the authors' `AADBinfo.mat`, its 1,000-image test set):
+
+```sh
+uv run --no-project --with scipy --with xlrd python -I docs/research/taste/iqa.py list bid <extracted BID> bid.tsv
+cargo run --release --example faceeval -- signals bid.tsv bid_signals.tsv --engine vision
+uv run --no-project python -I docs/research/taste/iqa.py stats bid.tsv bid_signals.tsv
+```
+
+Spearman correlation with the human score (pairwise: share of image pairs differing by more than
+one standard deviation of the scores that the signal orders like people did):
+
+| Signal | BID (586, real blur) | LIVE Challenge (1,162) | AADB test (1,000, aesthetics) |
+|---|---|---|---|
+| log sharpness | 0.50 (pairs 0.76) | 0.49 (0.77) | 0.14 (0.57) |
+| burst rule's quality score | 0.54 (0.78) | 0.51 (0.79) | 0.16 (0.58) |
+| **Vision aesthetics** | **0.67 (0.87)** | **0.69 (0.88)** | **0.62 (0.85)** |
+| quality + 0.5 × aesthetics (ranks) | 0.72 (0.89) | 0.72 (0.90) | 0.51 (0.78) |
+| face capture quality (photos with a face) | −0.50 (35 photos) | 0.42 (98) | 0.22 (374) |
+| sharpness finds the worst-rated third (AUC) | 0.76 | 0.78 | 0.59 |
+
+- Vision's aesthetics score is the best single predictor of how people rate a photo on all three,
+  including BID, which is about blur: it sees motion and focus blur as well as sharpness does, plus
+  more. Combined with the classical quality it beats either on BID and LIVE. So `w_aesthetic` is now
+  **0.15** (as much as the later-frame preference: only a clear aesthetic gap changes a burst's
+  pick); absent on Windows, where the term is off. Within-burst confirmation still needs real
+  exports (`faceeval bursts`, which prints the rule with and without it).
+- Face capture quality: too few faces in these sets and no consistent sign; `w_face_quality` stays
+  0. GFIQA-20k (face-quality scores) and KonIQ-10k were still downloading in the mirror when this was
+  written; run them with the same three commands (`iqa.py list gfiqa|koniq …`, both engines for
+  GFIQA: `--engine onnx` with `SIFTSHOT_MODELS`).
 
 ## Culling: gaps and plan (Nov 2026)
 

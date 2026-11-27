@@ -40,5 +40,7 @@ are on by default on a Mac. The chain on every OS is: Vision (macOS) → the ONN
 off with a sentence (`Engine::why_off`); `SIFTSHOT_FACES=vision|onnx|off` forces a step. Both engines now
 report head pitch (Vision directly, ONNX from the mesh's depth): a head pitched 20° or more down isn't
 judged for closed eyes. Vision also scores the whole picture (aesthetics, macOS 15+; a feature print), stored
-with the faces; the burst rule has terms for them that are off until evaluated (ADR 0001: absent on Windows =
-term off).
+with the faces. The burst rule weighs aesthetics at 0.15 (it predicts human quality scores better than
+sharpness on BID, LIVE Challenge and AADB; docs/research/faces.md) and face capture quality at 0; both
+terms are off where an engine has no scores (Windows), per ADR 0001. On the Mac, Vision skips the full-size
+second look (speed), so small faces get no face-sharpness verdict there.

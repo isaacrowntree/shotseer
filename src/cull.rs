@@ -100,8 +100,10 @@ pub struct Options {
     pub w_eyes: f32,
     pub w_face: f32,
     /// Extra burst-ranking terms from engines that have them (off where absent, ADR 0001):
-    /// Apple's aesthetics score (-1..1) and the main faces' capture quality (0..1). Off by
-    /// default until the burst evaluation shows they help (docs/research/faces.md).
+    /// Apple's aesthetics score (-1..1) and the main faces' capture quality (0..1). Aesthetics
+    /// tracks human quality scores far better than sharpness on BID, LIVE Challenge and AADB
+    /// (Spearman 0.62–0.69 vs 0.14–0.50, docs/research/faces.md "IQA"), so it weighs as much as
+    /// the later-frame preference; face capture quality showed little (0 until it does).
     pub w_aesthetic: f32,
     pub w_face_quality: f32,
 }
@@ -118,7 +120,7 @@ impl Default for Options {
             face_vs_frame: 0.0,
             w_eyes: 0.3,
             w_face: 0.3,
-            w_aesthetic: 0.0,
+            w_aesthetic: 0.15,
             w_face_quality: 0.0,
         }
     }
@@ -560,8 +562,14 @@ mod tests {
         let mut s = vec![shot(0, 100.0, Some(vec![face(0.2, Some(0.1), None)])), shot(300, 100.0, Some(vec![face(0.2, Some(0.1), None)]))];
         s[0].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(0.6), ..Default::default() });
         s[1].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(-0.2), ..Default::default() });
-        // Shipped weights: the later-frame preference decides, as before.
+        // Shipped weights: a small aesthetic difference doesn't beat the later-frame preference…
         assert_eq!(analyse(&s, &Options::default()).stacks[0].best, 1);
+        // …a large one does; without the term (weight 0) it never would.
+        let mut big = s.clone();
+        big[0].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(0.9), ..Default::default() });
+        big[1].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(-0.9), ..Default::default() });
+        assert_eq!(analyse(&big, &Options::default()).stacks[0].best, 0);
+        assert_eq!(analyse(&big, &Options { w_aesthetic: 0.0, ..Options::default() }).stacks[0].best, 1);
         let o = Options { w_aesthetic: 0.3, ..Options::default() };
         assert_eq!(analyse(&s, &o).stacks[0].best, 0);
         // Without scores (an engine that has none) the term is off: same as the shipped rule.

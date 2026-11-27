@@ -15,7 +15,7 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [ ] Rerun the burst evaluation with faces on vs `--no-faces` against real exports (baseline 45.5%); tune the face weights.
 - [x] Tell "looking down" from blinking: head pitch from Vision (Mac) and the mesh's depth (Windows); pitched ≥ 20° down isn't judged for closed eyes.
 - [ ] Calibrate the mesh pitch's zero against Vision on real photos (`faceeval agree`), and the 20° threshold on real "looking down" frames.
-- [ ] Turn on Vision aesthetics / face capture quality in the burst rule if `faceeval bursts` shows a gain (stored per photo, weight 0 now).
+- [x] Vision aesthetics in the burst rule at 0.15 (best predictor of human quality on BID / LIVE Challenge / AADB); confirm within bursts on real exports (`faceeval bursts`). Face capture quality stays 0 (GFIQA run pending).
 - [ ] Culling gaps (see [faces.md](docs/research/faces.md#culling-gaps-and-plan-nov-2026)): near-duplicates across the whole shoot, per-person coverage, smiles, exposure reasons, panning vs blur.
 
 ## Dust
