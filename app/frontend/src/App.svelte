@@ -144,7 +144,7 @@
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}
     </main>
     {#if app.viewer}<Loupe bind:this={loupe} />{/if}
-    {#if app.tether?.running}<TetherBar />{/if}
+    {#if app.tether?.enabled}<TetherBar />{/if}
   </div>
   {#if v.kind === "import" && app.imp}<Inspector />{/if}
 </div>

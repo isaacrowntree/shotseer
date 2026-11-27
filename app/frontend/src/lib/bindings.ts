@@ -160,6 +160,7 @@ export const events = {
 	syncServer: makeEvent<SyncServerEvent, SyncServerEvent>("sync-server"),
 	tetherBatch: makeEvent<TetherBatchEvent_Serialize, TetherBatchEvent_Deserialize>("tether-batch"),
 	tetherReceived: makeEvent<TetherReceivedEvent, TetherReceivedEvent>("tether-received"),
+	tetherStatus: makeEvent<TetherStatusEvent_Serialize, TetherStatusEvent_Deserialize>("tether-status"),
 	tetherUsb: makeEvent<TetherUsbEvent_Serialize, TetherUsbEvent_Deserialize>("tether-usb"),
 	toast: makeEvent<ToastEvent, ToastEvent>("toast"),
 	updatesAvailable: makeEvent<UpdatesAvailableEvent_Serialize, UpdatesAvailableEvent_Deserialize>("updates-available"),
@@ -301,6 +302,13 @@ export type Batch_Deserialize = {
 	errors: string[],
 	/**  The segment they were filed into (`None`: the day folder itself). */
 	segment?: Segment_Deserialize | null,
+	/**  Where each filed file is now (full paths). */
+	paths: string[],
+	/**
+	 *  Shots (a RAW and its JPEG count once) now in the folder this batch went into: the segment,
+	 *  or the day folder. `None` when nothing was filed.
+	 */
+	in_segment?: number | null,
 };
 
 /**  What the importer did with one batch of uploads. */
@@ -314,6 +322,13 @@ export type Batch_Serialize = {
 	errors: string[],
 	/**  The segment they were filed into (`None`: the day folder itself). */
 	segment: Segment_Serialize | null,
+	/**  Where each filed file is now (full paths). */
+	paths: string[],
+	/**
+	 *  Shots (a RAW and its JPEG count once) now in the folder this batch went into: the segment,
+	 *  or the day folder. `None` when nothing was filed.
+	 */
+	in_segment: number | null,
 };
 
 export type BodyMap = BodyMap_Serialize | BodyMap_Deserialize;
@@ -1763,6 +1778,10 @@ export type TetherInfo_Deserialize = {
 	password: string,
 	/**  Listening and switched on. */
 	running: boolean,
+	/**  Switched on (the tether bar shows, even when receiving failed). */
+	enabled: boolean,
+	/**  What the tether bar says. */
+	status: TetherStatus_Deserialize,
 	/**  Why it isn't (port taken, no library…). */
 	error?: string | null,
 	/**  The segment new shots go into, and its day folder (library-relative). */
@@ -1781,6 +1800,10 @@ export type TetherInfo_Serialize = {
 	password: string,
 	/**  Listening and switched on. */
 	running: boolean,
+	/**  Switched on (the tether bar shows, even when receiving failed). */
+	enabled: boolean,
+	/**  What the tether bar says. */
+	status: TetherStatus_Serialize,
 	/**  Why it isn't (port taken, no library…). */
 	error: string | null,
 	/**  The segment new shots go into, and its day folder (library-relative). */
@@ -1843,6 +1866,60 @@ export type TetherSettings_Serialize = {
 	segment: Segment_Serialize | null,
 	/**  The day folder `segment` belongs to (library-relative): a new day starts numbering afresh. */
 	segment_day: string | null,
+};
+
+/**  Where the status is now (the bar's main words). */
+export type TetherState = 
+/**  Tethering is switched off. */
+{ state: "off" } | 
+/**  Listening; no camera has logged in (and none is on USB). */
+{ state: "waiting" } | 
+/**  Cameras connected now: FTP addresses and USB models (`"10.0.0.5"`, `"ILCE-7M5 on USB"`). */
+{ state: "connected"; via: string[] } | 
+/**  A camera tried a wrong user name or password (and none has logged in since). */
+{ state: "login-refused"; address: string } | 
+/**  Too many wrong passwords from `address`: refused until `until_ms` (milliseconds since 1970). */
+{ state: "locked"; address: string; until_ms: number } | 
+/**  Not receiving, or the last shot failed: the reason in a sentence. */
+{ state: "failed"; reason: string };
+
+/**  The tether bar's whole status. */
+export type TetherStatus = TetherStatus_Serialize | TetherStatus_Deserialize;
+
+/**
+ *  What the tether bar says changed: a camera logged in or out, a login was refused or locked
+ *  out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+ */
+export type TetherStatusEvent = TetherStatusEvent_Serialize | TetherStatusEvent_Deserialize;
+
+/**
+ *  What the tether bar says changed: a camera logged in or out, a login was refused or locked
+ *  out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+ */
+export type TetherStatusEvent_Deserialize = TetherStatus_Deserialize;
+
+/**
+ *  What the tether bar says changed: a camera logged in or out, a login was refused or locked
+ *  out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+ */
+export type TetherStatusEvent_Serialize = TetherStatus_Serialize;
+
+/**  The tether bar's whole status. */
+export type TetherStatus_Deserialize = {
+	state: TetherState,
+	/**  When the last shot arrived (milliseconds since 1970), over FTP or USB. */
+	last_shot_ms?: number | null,
+	/**  Shots in the folder the last batch was filed into (the current segment, or the day). */
+	in_segment?: number | null,
+};
+
+/**  The tether bar's whole status. */
+export type TetherStatus_Serialize = {
+	state: TetherState,
+	/**  When the last shot arrived (milliseconds since 1970), over FTP or USB. */
+	last_shot_ms: number | null,
+	/**  Shots in the folder the last batch was filed into (the current segment, or the day). */
+	in_segment: number | null,
 };
 
 /**  Cameras on USB changed (plugged in or out, a shot received or failed). */

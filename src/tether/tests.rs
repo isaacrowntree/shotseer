@@ -1,6 +1,7 @@
 use super::*;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
+use std::sync::mpsc;
 
 #[test]
 fn names_stay_in_staging() {
@@ -237,6 +238,7 @@ fn lockout_is_per_user_and_address_and_ends() {
         on: Arc::new(AtomicBool::new(true)),
         failures: Mutex::new(HashMap::new()),
         lockout: Duration::from_millis(300),
+        events: Arc::new(|_| {}),
     };
     let (a, b): (std::net::IpAddr, std::net::IpAddr) = ("10.0.0.5".parse().unwrap(), "10.0.0.6".parse().unwrap());
     for _ in 0..MAX_LOGIN_TRIES {
@@ -253,4 +255,122 @@ fn lockout_is_per_user_and_address_and_ends() {
     // Switched off: nobody gets in.
     auth.on.store(false, Ordering::Relaxed);
     assert!(matches!(auth.check("camera", Some("secret123"), b), Err(E::IpDisallowed)));
+}
+
+/// A server like [`server`] that reports its [`FtpEvent`]s, with its own stall limit.
+fn events_server(staging: &Path, stall: Duration) -> (u16, mpsc::Receiver<FtpEvent>) {
+    let listener = bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into(), ..Default::default() };
+    let staging = staging.to_path_buf();
+    let on = Arc::new(AtomicBool::new(true));
+    std::thread::spawn(move || {
+        serve_bound_with(
+            listener,
+            &t,
+            &staging,
+            on,
+            stall,
+            |_| {},
+            move |e| {
+                let _ = tx.lock().unwrap().send(e);
+            },
+        )
+    });
+    (port, rx)
+}
+
+fn next(rx: &mpsc::Receiver<FtpEvent>) -> FtpEvent {
+    rx.recv_timeout(Duration::from_secs(10)).expect("an event from the receiver")
+}
+
+fn login(port: u16) -> Client {
+    let mut c = Client::connect(port);
+    c.cmd("USER camera");
+    assert!(c.cmd("PASS secret123").starts_with("230"));
+    c
+}
+
+#[test]
+fn logins_and_logouts_are_reported_with_the_camera_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, rx) = events_server(&dir.path().join("s"), STALL);
+    let local: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    // QUIT: libunftp's presence events, in and out.
+    let mut c = login(port);
+    assert_eq!(next(&rx), FtpEvent::LoggedIn(local));
+    assert!(c.cmd("QUIT").starts_with("221"));
+    assert_eq!(next(&rx), FtpEvent::LoggedOut(local));
+    // The camera just vanishes (no QUIT): still logged out, once.
+    let c = login(port);
+    assert_eq!(next(&rx), FtpEvent::LoggedIn(local));
+    drop(c);
+    assert_eq!(next(&rx), FtpEvent::LoggedOut(local));
+    // A connection that never logged in reports nothing.
+    let c = Client::connect(port);
+    drop(c);
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "nothing for a connection without a login");
+}
+
+#[test]
+fn refused_logins_and_lockouts_are_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, rx) = events_server(&dir.path().join("s"), STALL);
+    let local: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let mut c = Client::connect(port);
+    for n in 1..=MAX_LOGIN_TRIES {
+        c.cmd("USER camera");
+        let _ = c.try_cmd("PASS nope");
+        let e = next(&rx);
+        if n < MAX_LOGIN_TRIES {
+            assert_eq!(e, FtpEvent::Refused(local), "wrong password {n}");
+        } else {
+            assert_eq!(e, FtpEvent::Locked(local, LOCKOUT), "locked after {n}");
+        }
+    }
+    // Trying again while locked says so again, with the time left.
+    let mut c = Client::connect(port);
+    if c.try_cmd("USER camera").is_some() {
+        let _ = c.try_cmd("PASS secret123");
+        assert!(matches!(next(&rx), FtpEvent::Locked(ip, left) if ip == local && left <= LOCKOUT && left > Duration::ZERO));
+    }
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "never logged in");
+}
+
+#[test]
+fn a_stalled_upload_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let staging = dir.path().join("s");
+    let (port, rx) = events_server(&staging, Duration::from_millis(500));
+    let mut c = login(port);
+    assert!(matches!(next(&rx), FtpEvent::LoggedIn(_)));
+    let mut d = c.pasv();
+    c.w.write_all(b"STOR DSC00700.ARW\r\n").unwrap();
+    assert!(c.line().starts_with("150"));
+    d.write_all(b"half a shot").unwrap();
+    // The camera goes silent with the data connection open: the upload fails and says why.
+    let reply = c.line();
+    assert!(reply.starts_with('4') || reply.starts_with('5'), "{reply}");
+    let FtpEvent::Stalled(ip, why) = next(&rx) else { panic!("a stall is reported") };
+    assert_eq!(ip.to_string(), "127.0.0.1");
+    assert!(why.contains("sent nothing"), "{why}");
+    drop(d);
+    assert!(!staging.join("DSC00700.ARW").exists());
+}
+
+#[test]
+fn a_port_in_use_is_reported_with_the_os_reason() {
+    let taken = bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let e = bind(SocketAddr::from(([127, 0, 0, 1], port))).unwrap_err().to_string();
+    assert!(e.contains(&format!("can't listen on port {port}")), "{e}");
+    // The OS's own words follow ("Address already in use", "Only one usage of each socket address…").
+    assert!(e.len() > format!("can't listen on port {port}: ").len(), "{e}");
+    // What the bar shows for it.
+    let mut t = Tracker::default();
+    t.set_on(true);
+    t.set_failed(Some(e.clone()));
+    assert_eq!(t.status(std::time::SystemTime::now()).state, TetherState::Failed { reason: e });
 }
