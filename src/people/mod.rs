@@ -358,7 +358,7 @@ pub fn names_in(store: &Store, photo: &Path) -> Result<Vec<String>> {
     let mut st = store.conn.prepare(
         "SELECT DISTINCT p.name FROM faces f JOIN persons p ON p.id = f.person WHERE f.rel = ?1 AND p.name IS NOT NULL AND p.hidden = 0 ORDER BY p.name",
     )?;
-    Ok(st.query_map([rel], |r| r.get(0))?.collect::<rusqlite::Result<_>>().context("reading names")?)
+    st.query_map([rel], |r| r.get(0))?.collect::<rusqlite::Result<_>>().context("reading names")
 }
 
 #[cfg(test)]

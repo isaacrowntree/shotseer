@@ -183,7 +183,7 @@ mod tests {
 
     /// Unit vectors around `axis` with a little spread.
     fn near(axis: usize, wobble: f32, k: usize) -> Vec<f32> {
-        let mut v = vec![0f32; 16];
+        let mut v = [0f32; 16];
         v[axis] = 1.0;
         v[(axis + 1 + k % 3) % 16] = wobble;
         let l = v.iter().map(|x| x * x).sum::<f32>().sqrt();

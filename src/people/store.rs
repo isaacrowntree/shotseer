@@ -63,7 +63,7 @@ pub(super) fn blob(v: &[f32]) -> Vec<u8> {
 }
 
 pub(super) fn unblob(b: &[u8]) -> Option<Vec<f32>> {
-    if b.is_empty() || b.len() % 4 != 0 {
+    if b.is_empty() || !b.len().is_multiple_of(4) {
         return None;
     }
     let v: Vec<f32> = b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();

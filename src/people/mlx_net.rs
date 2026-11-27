@@ -121,7 +121,7 @@ impl Net {
             let input = n.inputs.first().cloned().unwrap_or_default();
             match n.op.as_str() {
                 "Conv" => {
-                    let wt = w(n, 0 + 1)?;
+                    let wt = w(n, 1)?;
                     let (co, ci, kh, kw) = match wt.dims[..] {
                         [a, b, c, d] => (a as usize, b as usize, c as usize, d as usize),
                         _ => bail!("Conv weights of shape {:?}", wt.dims),
