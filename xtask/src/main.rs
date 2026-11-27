@@ -5,7 +5,7 @@
 //! ui               build the frontend (app/dist)
 //! app              build the desktop app for this OS (from WSL: for Windows)
 //! package [ver]    installers + update feed: Velopack on Windows (also from WSL), Velopack + DMG on macOS
-//! e2e [card]       drive the real Windows app (synthetic card, or a real card's folder) (Windows/WSL)
+//! e2e [card]       the UI test, real input: Windows (from WSL) or macOS app; --linux: in a container
 //! art              render the installer splash and DMG background (headless Edge/Chrome)
 //! gen              regenerate the frontend bindings and the CLI docs (also done by `check`)
 //! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
@@ -27,7 +27,10 @@ fn main() {
         Some("ui") => ui(),
         Some("app") => app(),
         Some("package") => package(args.get(1).cloned()),
-        Some("e2e") => e2e(args.get(1).map(PathBuf::from)),
+        Some("e2e") => {
+            let card = args.iter().skip(1).find(|a| !a.starts_with("--")).map(PathBuf::from);
+            if args.iter().any(|a| a == "--linux") { e2e_linux(card) } else { e2e(card) }
+        }
         Some("art") => art(),
         Some("gen" | "bindings" | "cli-docs") => generate(),
         Some("shortcuts") => shortcuts(false),
@@ -48,7 +51,10 @@ fn main() {
     // Builds leave a new copy of every changed unit behind and cargo never removes the old ones (tens of
     // GB within days): sweep after anything that builds. SIFTSHOT_KEEP_BUILDS=1 turns it off.
     let built = matches!(args.first().map(String::as_str), Some("check" | "app" | "package" | "e2e" | "gen" | "bindings" | "cli-docs"));
-    if built && std::env::var_os("SIFTSHOT_KEEP_BUILDS").is_none() {
+    // A target folder outside this checkout (CARGO_TARGET_DIR) is shared with other checkouts: their
+    // fresh units aren't ours to prune, so only an explicit `cargo xtask clean` sweeps it.
+    let shared = std::env::var_os("CARGO_TARGET_DIR").is_some_and(|t| Path::new(&t).is_absolute() && !Path::new(&t).starts_with(root()));
+    if built && !shared && std::env::var_os("SIFTSHOT_KEEP_BUILDS").is_none() {
         let _ = sweep(false, false);
     }
 }
@@ -287,7 +293,7 @@ fn generate() -> Result<()> {
 
 fn check() -> Result<()> {
     run(cargo().args(["fmt", "--all", "--check"]))?;
-    // Everything but the app (checked below, per platform) and the UI test (Windows-only driver).
+    // Everything but the app (checked below, per platform).
     let all = ["--workspace", "--exclude", "siftshot-app"];
     run(cargo().args(["clippy", "-q", "--all-targets"]).args(all).args(["--", "-D", "warnings"]))?;
     ui()?;
@@ -307,6 +313,8 @@ fn check() -> Result<()> {
         shortcuts(true)?;
     }
     run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
+    // The UI test's own unit tests (key specs, macOS key codes); the UI test itself is `cargo xtask e2e`.
+    run(cargo().args(["test", "-q", "-p", "siftshot-e2e", "--lib"]))?;
     if !root().join(".git").exists() {
         return Ok(());
     }
@@ -351,6 +359,7 @@ fn package_windows(v: &str) -> Result<()> {
     std::fs::rename(rel.join("siftshot.exe"), pack.join("siftshot-cli.exe"))?;
     run(cargo().args(["build", "-q", "--release", "-p", "siftshot-app"]).args(tgt))?;
     std::fs::copy(rel.join("Siftshot.exe"), pack.join("Siftshot.exe")).context("Siftshot.exe")?;
+    refuse_test_bridge(&pack.join("Siftshot.exe"))?;
     // Only some toolchains emit the loader (others link it in).
     if rel.join("WebView2Loader.dll").is_file() {
         std::fs::copy(rel.join("WebView2Loader.dll"), pack.join("WebView2Loader.dll"))?;
@@ -404,6 +413,7 @@ fn package_mac(v: &str) -> Result<()> {
         r#"{"build":{"beforeBuildCommand":""},"bundle":{"active":true}}"#,
     ]))?;
     let app = root().join("target/release/bundle/macos/Siftshot.app");
+    refuse_test_bridge(&app.join("Contents/MacOS/Siftshot"))?;
     std::fs::copy(&cli, app.join("Contents/MacOS/siftshot-cli"))?;
     // Guard: it must really be the CLI (not a second copy of the app).
     let out = Command::new(app.join("Contents/MacOS/siftshot-cli")).arg("--version").output()?;
@@ -466,13 +476,50 @@ fn package_mac(v: &str) -> Result<()> {
     Ok(())
 }
 
-/// The Windows UI test: fixture card, matching WebDriver, fresh app build, then the test.
-fn e2e(card: Option<PathBuf>) -> Result<()> {
-    if !(cfg!(windows) || wsl()) {
-        bail!("the UI test drives the Windows app: run it on Windows or WSL");
+/// cargo's target folder (honours `CARGO_TARGET_DIR`, as cargo does).
+fn target_dir() -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("target"))
+}
+
+/// What a release build must never contain: the UI test's bridge into the app (feature `e2e`, see
+/// app/src/e2e_bridge.rs). Its marker string is in every binary built with it.
+const TEST_BRIDGE_MARKER: &[u8] = b"siftshot-e2e-bridge/1";
+
+/// Refuse to ship `exe` if it was built with the test bridge.
+fn refuse_test_bridge(exe: &Path) -> Result<()> {
+    let bytes = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
+    if bytes.windows(TEST_BRIDGE_MARKER.len()).any(|w| w == TEST_BRIDGE_MARKER) {
+        bail!("{} contains the UI test's bridge (built with `--features e2e`): rebuild it without", exe.display());
     }
-    let w = windows_temp()?.join("siftshot-e2e");
-    std::fs::create_dir_all(w.join("drivers"))?;
+    Ok(())
+}
+
+/// One UI test at a time per fixture folder: the folder, the card mount (S:, /Volumes/SONY_E2E), the
+/// WebDriver port and the window can't be shared. Held until the returned file is dropped (or the
+/// process ends, however it ends).
+fn e2e_lock(dir: &Path) -> Result<std::fs::File> {
+    use std::io::{Read, Seek, Write};
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(".lock");
+    let mut f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&path)?;
+    match f.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            let mut who = String::new();
+            let _ = f.read_to_string(&mut who);
+            eprintln!("xtask: another UI test is running ({}; {}): waiting for it to finish…", who.trim(), path.display());
+            f.lock()?;
+        }
+        Err(std::fs::TryLockError::Error(e)) => return Err(e).with_context(|| format!("locking {}", path.display())),
+    }
+    f.set_len(0)?;
+    f.rewind()?;
+    write!(f, "pid {} from {}", std::process::id(), root().display())?;
+    Ok(f)
+}
+
+/// The fixture card in `<w>/card`: synthetic (examples/fixture_card.rs), or a sample of a real card's folder.
+fn e2e_card(w: &Path, card: Option<PathBuf>) -> Result<()> {
     let real_marker = w.join("real-card");
     match card {
         None => {
@@ -484,20 +531,186 @@ fn e2e(card: Option<PathBuf>) -> Result<()> {
             std::fs::write(&real_marker, b"")?;
         }
     }
+    Ok(())
+}
+
+/// The UI test for this machine: the Windows app (from Windows or WSL), the macOS app, or (inside the
+/// e2e/linux container, see [`e2e_linux`]) the Linux app. Fixture card, fresh builds, then the test.
+fn e2e(card: Option<PathBuf>) -> Result<()> {
+    if cfg!(windows) || wsl() {
+        e2e_windows(card)
+    } else if cfg!(target_os = "macos") {
+        e2e_mac(card)
+    } else if std::env::var_os("SIFTSHOT_E2E_IN_CONTAINER").is_some() {
+        e2e_linux_inside(card)
+    } else {
+        bail!("on Linux the UI test runs in its container: `cargo xtask e2e --linux` (needs Docker or OrbStack)")
+    }
+}
+
+/// Windows: msedgedriver matching WebView2, tauri-driver, the app, then the test (tauri-driver on :4444).
+fn e2e_windows(card: Option<PathBuf>) -> Result<()> {
+    let w = windows_temp()?.join("siftshot-e2e");
+    let _lock = e2e_lock(&w)?;
+    std::fs::create_dir_all(w.join("drivers"))?;
+    e2e_card(&w, card)?;
     edge_driver(&w.join("drivers"))?;
     if !w.join("drivers/tauri-driver.exe").is_file() {
         run(cargo().args(["install", "-q", "tauri-driver", "--locked", "--target", WIN, "--root"]).arg(w.join("drivers/td")))?;
         std::fs::copy(w.join("drivers/td/bin/tauri-driver.exe"), w.join("drivers/tauri-driver.exe"))?;
     }
     app()?;
-    let rel = if wsl() { root().join("target").join(WIN).join("release") } else { root().join("target/release") };
+    let rel = if wsl() { target_dir().join(WIN).join("release") } else { target_dir().join("release") };
     std::fs::copy(rel.join("Siftshot.exe"), w.join("Siftshot.exe"))?;
     // The CLI for this host (the test reads exported files' metadata with it), named so it can never
     // be confused with Siftshot.exe on a case-insensitive disk.
     run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]))?;
     let exe = if cfg!(windows) { "siftshot.exe" } else { "siftshot" };
-    std::fs::copy(root().join("target/release").join(exe), w.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" }))?;
+    std::fs::copy(target_dir().join("release").join(exe), w.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" }))?;
     run(cargo().args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"]).env("SIFTSHOT_E2E", "1"))
+}
+
+/// macOS: the app built with the test bridge (`--features e2e`), driven with CGEvent input (needs the
+/// Accessibility permission for the terminal app; the test says which). Fixture folder `$TMPDIR/siftshot-e2e`.
+fn e2e_mac(card: Option<PathBuf>) -> Result<()> {
+    let w = std::env::temp_dir().join("siftshot-e2e");
+    let _lock = e2e_lock(&w)?;
+    e2e_card(&w, card)?;
+    ui()?;
+    // The CLI first: target/release/siftshot and the app's target/release/Siftshot are one file on a
+    // case-insensitive disk, so each is copied out right after its own build (from cargo's own record
+    // of what it built, never the shared name).
+    let cli = built_bin(cargo().args(["build", "--release", "--bin", "siftshot"]), "siftshot")?;
+    replace_exe(&cli, &w.join("siftshot-cli"))?;
+    let app = built_bin(
+        cargo().args(["build", "--release", "-p", "siftshot-app", "--features", "e2e"]).env("MACOSX_DEPLOYMENT_TARGET", "14.0"),
+        "Siftshot",
+    )?;
+    replace_exe(&app, &w.join("Siftshot"))?;
+    // The app runs as a small bundle of its own (id io.github.siftshot.e2e, never the real app's), opened
+    // through LaunchServices: macOS lets only such an app become the active one, and keys go to that.
+    let bundle = w.join("Siftshot-e2e.app");
+    let _ = std::fs::remove_dir_all(&bundle);
+    std::fs::create_dir_all(bundle.join("Contents/MacOS"))?;
+    replace_exe(&w.join("Siftshot"), &bundle.join("Contents/MacOS/Siftshot"))?;
+    std::fs::write(
+        bundle.join("Contents/Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Siftshot</string>
+<key>CFBundleIdentifier</key><string>io.github.siftshot.e2e</string>
+<key>CFBundleName</key><string>Siftshot (UI test)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+"#,
+    )?;
+    run(Command::new("codesign").args(["--force", "--sign", "-"]).arg(&bundle))?;
+    // Each copy is whole (another build may replace target/release/* mid-copy when the target folder is
+    // shared) and is what it should be: the app has the bridge, the CLI (no bridge) isn't a second app.
+    for f in ["Siftshot", "siftshot-cli"] {
+        if !Command::new("codesign").args(["--verify"]).arg(w.join(f)).status().is_ok_and(|s| s.success()) {
+            bail!("{} was changed while it was copied (a shared target folder?): run again", w.join(f).display());
+        }
+    }
+    if refuse_test_bridge(&w.join("Siftshot")).is_ok() || refuse_test_bridge(&w.join("siftshot-cli")).is_err() {
+        bail!("the app and CLI copies got mixed up (shared target folder?): run again");
+    }
+    run(cargo()
+        .args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"])
+        .env("SIFTSHOT_E2E", "1")
+        .env("SIFTSHOT_E2E_DIR", &w))
+}
+
+/// Copy an executable to a new file (never over the old one in place: macOS kills a process whose
+/// executable's pages changed under the signature it cached for that file).
+fn replace_exe(from: &Path, to: &Path) -> Result<()> {
+    let _ = std::fs::remove_file(to);
+    std::fs::copy(from, to).with_context(|| format!("{} → {}", from.display(), to.display()))?;
+    Ok(())
+}
+
+/// Build with `cmd` and return where cargo put the binary target `name` (copy it out straight away: on a
+/// case-insensitive disk `target/release/siftshot` and `Siftshot` are one file).
+fn built_bin(cmd: &mut Command, name: &str) -> Result<PathBuf> {
+    cmd.arg("--message-format=json-render-diagnostics");
+    let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    eprintln!("» cargo {}", args.join(" "));
+    let out = cmd.stderr(std::process::Stdio::inherit()).output()?;
+    if !out.status.success() {
+        bail!("cargo {} failed", args.join(" "));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line = stdout
+        .lines()
+        .rfind(|l| {
+            l.contains("\"reason\":\"compiler-artifact\"") && l.contains(&format!("\"name\":\"{name}\"")) && l.contains("\"executable\":\"")
+        })
+        .with_context(|| format!("cargo built no binary {name}"))?;
+    let exe = line.split("\"executable\":\"").nth(1).and_then(|s| s.split('"').next()).context("no executable in cargo's output")?;
+    Ok(PathBuf::from(exe))
+}
+
+/// Linux, from macOS (or any Docker host): build the e2e/linux image (Debian, WebKitGTK, Xvfb,
+/// WebKitWebDriver, tauri-driver), then run `cargo xtask e2e` inside it with the repository mounted at
+/// /src, a container-local target folder (a Docker volume: the host's target/ is never touched) and the
+/// fixture folder `$TMPDIR/siftshot-e2e-linux` mounted at /e2e (screenshots land there).
+fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
+    let docker = which("docker").context("needs docker (OrbStack or Docker Desktop)")?;
+    let w = std::env::temp_dir().join("siftshot-e2e-linux");
+    let _lock = e2e_lock(&w)?;
+    ui()?; // the container has no node: it uses this app/dist
+    // Offline (or the registry unreachable), an image built before is good enough.
+    if let Err(e) = run(Command::new(&docker).args(["build", "-q", "-t", "siftshot-e2e-linux"]).arg(root().join("e2e/linux"))) {
+        if !Command::new(&docker).args(["image", "inspect", "siftshot-e2e-linux"]).output().is_ok_and(|o| o.status.success()) {
+            return Err(e);
+        }
+        eprintln!("xtask: couldn't rebuild the e2e image ({e:#}); using the one built before");
+    }
+    let real = card.is_some();
+    if let Some(src) = card {
+        real_card_fixture(&src, &w.join("card"))?;
+        std::fs::write(w.join("real-card"), b"")?;
+    }
+    let mut c = Command::new(&docker);
+    c.args(["run", "--rm", "--init", "--shm-size=1g"])
+        .arg("-v")
+        .arg(format!("{}:/src", root().display()))
+        .arg("-v")
+        .arg(format!("{}:/e2e", w.display()))
+        .args(["-v", "siftshot-e2e-target:/target", "-v", "siftshot-e2e-cargo:/opt/cargo/registry"])
+        .args(["-e", "SIFTSHOT_E2E_DIR=/e2e"]);
+    if real {
+        c.args(["-e", "SIFTSHOT_E2E_REAL_CARD=1"]);
+    }
+    if let Ok(keep) = std::env::var("SIFTSHOT_KEEP_BUILDS") {
+        c.arg("-e").arg(format!("SIFTSHOT_KEEP_BUILDS={keep}"));
+    }
+    run(c.args(["siftshot-e2e-linux", "cargo", "xtask", "e2e"]))?;
+    println!("screenshots: {}", w.join("run/shots").display());
+    Ok(())
+}
+
+/// Inside the e2e/linux container: fixture card, CLI and app, then the test under Xvfb + a D-Bus session.
+fn e2e_linux_inside(card: Option<PathBuf>) -> Result<()> {
+    let w = std::env::var_os("SIFTSHOT_E2E_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("siftshot-e2e"));
+    if std::env::var_os("SIFTSHOT_E2E_REAL_CARD").is_none() {
+        e2e_card(&w, card)?;
+    }
+    ui()?;
+    let cli = built_bin(cargo().args(["build", "--release", "--bin", "siftshot"]), "siftshot")?;
+    replace_exe(&cli, &w.join("siftshot-cli"))?;
+    let app = built_bin(cargo().args(["build", "--release", "-p", "siftshot-app"]), "Siftshot")?;
+    replace_exe(&app, &w.join("Siftshot"))?;
+    run(Command::new("xvfb-run")
+        .current_dir(root())
+        .args(["-a", "-s", "-screen 0 1600x1000x24", "dbus-run-session", "--"])
+        .arg(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"])
+        .env("SIFTSHOT_E2E", "1")
+        .env("SIFTSHOT_E2E_DIR", &w))
 }
 
 /// 16 RAW+JPEG pairs spread across a real Sony card, plus three clip stubs (XML, thumbnail, first 2 MB).
@@ -733,4 +946,37 @@ fn mac(task: &[String]) -> Result<()> {
         task.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect::<Vec<_>>().join(" ")
     );
     run(Command::new("ssh").args(["-o", "BatchMode=yes", &host, &cmd]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The test bridge is opt-in: never a default feature of the app.
+    #[test]
+    fn e2e_feature_is_not_default() {
+        let toml = std::fs::read_to_string(root().join("app/Cargo.toml")).unwrap();
+        let default = toml.lines().find(|l| l.trim_start().starts_with("default =")).expect("default features");
+        assert!(!default.contains("e2e"), "{default}");
+    }
+
+    /// `package` refuses a binary that carries the bridge's marker, and passes one without.
+    #[test]
+    fn package_refuses_the_test_bridge() {
+        let dir = std::env::temp_dir().join(format!("siftshot-xtask-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (with, without) = (dir.join("with"), dir.join("without"));
+        std::fs::write(&with, [b"\0\x01junk".as_slice(), TEST_BRIDGE_MARKER, b"more"].concat()).unwrap();
+        std::fs::write(&without, b"siftshot-e2e-bridge/ plain binary").unwrap();
+        assert!(refuse_test_bridge(&with).is_err());
+        assert!(refuse_test_bridge(&without).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The marker the guard looks for is the bridge's own.
+    #[test]
+    fn marker_matches_the_bridge() {
+        let src = std::fs::read_to_string(root().join("app/src/e2e_bridge.rs")).unwrap();
+        assert!(src.contains(&format!("MARKER: &str = \"{}\"", std::str::from_utf8(TEST_BRIDGE_MARKER).unwrap())));
+    }
 }
