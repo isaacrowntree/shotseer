@@ -205,8 +205,44 @@ arrow keys, roving tabindex and the UI test's tile lookups working).
 2. Four focused re-reviews (keyboard/focus, tethering, import, visual/a11y) on fresh screenshots that include the
    tether bar, segments, stars/labels, the export sheet, compare and the light theme.
 3. macOS: build and run on the Mac (owner's machine; see CLAUDE.local.md there): ⌘ shortcuts, menus, click-to-select,
-   Finder wording, ⌘Z reaching the app.
+   Finder wording, ⌘Z reaching the app; plus the Mac review's list: ⌘Q mid-import, Edit ▸ Undo by mouse, no in-window
+   menus, `&` in menu labels, card label, the first Removable Volumes prompt, `spctl -a -vv` on the DMG's app.
 4. CLAUDE.md, CHANGELOG, ROADMAP, `site/shortcuts.html` updated.
+
+## Mac review additions (2026-11-27)
+
+Source: [Mac review](../research/mac-review-2026-11-27.md) (M1–M32). The owner wants the Mac at full parity with
+Windows in everything, and better where Apple Silicon allows; UI tests run on the Mac too (Wave 0's macOS route).
+Each item joins the stream that owns its files:
+
+- **B1**: M3 (⌘Q / logout mid-import finishes the file: handle `ExitRequested`), M5 (failed eject: "Eject it in
+  Finder", name the process holding it). **B2**: M10 (card label "Sony card (Untitled)" not a mount path), M15
+  (Photos / Image Capture auto-open tip).
+- **C2**: M17 (USB tethering asks before opening cameras; skip iPhones/iPads).
+- **A2**: M8 keys (⌘Z/⇧⌘Z reach the app's undo), M23 (on the Mac "mod" = ⌘ only; Ctrl-click = context menu, so
+  D1's toggle is ⌘-click on the Mac), M24 (Lightroom Mac keys ⌘S, ⌘R, ⌘D, ⇧⌘R; ADR 0011 records the ⌘[ ⌘] choice).
+- **G**: M2 (no in-window menu bar on the Mac), M4 (`&` in menu labels), M8 menu (Edit ▸ Undo/Redo call the app),
+  M9 (Photo, View, Go menus from the key table), M11 (Mac words: menu bar, Show in Finder), M21 (Help menu),
+  M22 (HIG menu details), M25 (Open With ▸ / Edit in), M30 (window state), M31 (context menus; no WebKit default
+  menu in release builds).
+- **F**: M12 (sidebar vibrancy or remove the setting), M32 (system font on the Mac).
+
+**Stream MAC: Mac parity and Apple Silicon** (Wave 2, parallel; owns `app/src/platform/macos.rs` non-menu parts,
+`app/Info.plist`, `app/tauri.macos.conf.json`, the macOS branch of `xtask package`, new `src/apple/` bindings,
+`src/media.rs`/`src/preview.rs` HEIF route (named hunks), `src/components.rs` macOS branches)
+M1/M27 signing pipeline ready for a Developer ID (hardened runtime, entitlements, notarise + staple in `xtask
+package` when the identity exists; "Apple silicon, macOS 14+" on the DMG and site), M16 privacy strings and
+denial detection, M13/M19 SMAppService login item and an uninstall story, M14 accessory policy while hidden,
+M18 Time Machine exclusion for components and caches, M6 HEIF through ImageIO (and a fix on Windows: WIC or
+degrade with a clear message), M20 Finder Quick Action / Service "Open in Siftshot", M29 Dock menu, M28 a separate
+Settings window (if time). Apple Silicon (each behind a measurement in docs/research and an ADR when it replaces
+a route): native 4:2:2 HEVC playback in WKWebView, VideoToolbox clip thumbnails, MLX tuning. Faces are Stream V.
+
+**Stream V: vision, culling, best shot** (started alongside Wave 0; owns `src/faces/*`, `src/ml/taste.rs`,
+`src/picks.rs`, the face entries of `src/components.rs`, `docs/research/faces.md` and `taste/`)
+Apple Vision face engine (M7) compared against the ONNX models, Vision aesthetics / feature print as best-shot
+signals, looking down vs blinking, taste retraining and a learned pick share, an evaluation harness on public
+datasets (Photo Triage, closed-eyes) now and the owner's shoots later. UI needs go to E/A1 as notes.
 
 ## Deferred (with reasons; added to ROADMAP)
 
