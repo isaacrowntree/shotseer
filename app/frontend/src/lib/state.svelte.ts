@@ -85,7 +85,7 @@ export class AppState {
     events.toast.listen(({ payload: msg }) => this.showToast(msg));
     events.tetherBatch.listen(({ payload: b }) => { this.onTetherBatch(b); this.refreshTether(); });
     events.tetherUsb.listen(() => this.refreshTether());
-    events.syncProgress.listen(({ payload: p }) => { this.sync.progress = p; });
+    events.syncProgress.listen(({ payload: p }) => this.sync.onProgress(p));
     events.syncDone.listen(({ payload: d }) => this.sync.onDone(d));
     events.syncError.listen(({ payload: e }) => this.showToast(e, true));
     events.mainFound.listen(({ payload: name }) => this.showToast(`${name} is on this network.`, false, ["Send new shots", () => { this.sync.show(); this.sync.push(); }]));

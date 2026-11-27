@@ -98,6 +98,12 @@ impl Stream {
             Stream::Videos => s.videos.dest.clone(),
         }
     }
+    fn backup(self, s: &Settings) -> Option<PathBuf> {
+        match self {
+            Stream::Photos => s.photos.backup.clone(),
+            Stream::Videos => s.videos.backup.clone(),
+        }
+    }
     fn name(self) -> &'static str {
         match self {
             Stream::Photos => "photos",
@@ -153,6 +159,9 @@ pub struct FileReply {
     pub rel: String,
     /// It was already there (identical content), nothing written.
     pub existed: bool,
+    /// The main library's backup drive didn't take a copy (why); `None`: backed up, or no backup set.
+    #[serde(default)]
+    pub backup_error: Option<String>,
 }
 
 /// Per-photo records (everything in [`crate::records`]), keyed by main-library paths.
@@ -349,6 +358,11 @@ fn nested_between(root: &Path, dir: &Path) -> bool {
 pub struct Receiver {
     /// Each available library with the storage id it had when opened.
     libs: HashMap<Stream, (Library, String)>,
+    /// This computer's name and its library folders (for errors a travel machine shows).
+    name: String,
+    roots: HashMap<Stream, PathBuf>,
+    /// Each stream's backup folder (imports' backup drive): received files are mirrored there.
+    backups: HashMap<Stream, PathBuf>,
 }
 
 impl Receiver {
@@ -356,8 +370,14 @@ impl Receiver {
     /// folder is never created here: that stream is unavailable until the drive is back.
     pub fn open(s: &Settings) -> Result<Receiver> {
         let mut libs = HashMap::new();
+        let mut roots = HashMap::new();
+        let mut backups = HashMap::new();
         for st in [Stream::Photos, Stream::Videos] {
             let Some(r) = st.root(s) else { continue };
+            roots.insert(st, r.clone());
+            if let Some(b) = st.backup(s) {
+                backups.insert(st, b);
+            }
             if !usable_root(&r) {
                 continue;
             }
@@ -368,17 +388,29 @@ impl Receiver {
             let id = library::library_id(&r)?;
             libs.insert(st, (Library::open(&r, &[])?, id));
         }
+        let name = s.sync.device_name.clone();
         if libs.is_empty() {
-            bail!("none of this computer's library folders are available (drive unplugged?)");
+            let where_: Vec<String> = roots.values().map(|r| r.display().to_string()).collect();
+            bail!(
+                "{name}'s library drive isn't plugged in ({}). Plug it in on {name}, then send again; nothing was sent or deleted",
+                if where_.is_empty() { "no library folder is set there".to_string() } else { where_.join(", ") }
+            );
         }
-        Ok(Receiver { libs })
+        Ok(Receiver { libs, name, roots, backups })
     }
 
     /// The stream's library, if it is still the one that was opened (same folder, same id).
     fn lib(&mut self, st: Stream) -> Result<&mut Library> {
-        let (lib, id) = self.libs.get_mut(&st).ok_or_else(|| anyhow!("this computer's {} library isn't available", st.name()))?;
+        let (name, at) = (&self.name, self.roots.get(&st).map(|r| format!(" ({})", r.display())).unwrap_or_default());
+        let (lib, id) = self.libs.get_mut(&st).ok_or_else(|| {
+            anyhow!(
+                "{name}'s {} drive{at} isn't plugged in, so its {} wait here. Plug it in on {name} and send again",
+                st.name(),
+                st.name()
+            )
+        })?;
         if !lib.root.is_dir() || read_library_id(&lib.root).as_deref() != Some(id.as_str()) {
-            bail!("this computer's {} library isn't there any more (drive unplugged?)", st.name());
+            bail!("{name}'s {} drive{at} was unplugged, so its {} wait here. Plug it in on {name} and send again", st.name(), st.name());
         }
         Ok(lib)
     }
@@ -439,7 +471,7 @@ impl Receiver {
         let root = lib.root.clone();
         if let Some(p) = lib.find_by_hash(hash, size)? {
             let _ = std::fs::remove_file(tmp); // another upload of the same content won the race
-            return Ok(FileReply { rel: rel_of(&root, &p), existed: true });
+            return Ok(FileReply { rel: rel_of(&root, &p), existed: true, backup_error: None });
         }
         let rel_path = safe_rel(rel)?;
         let name = rel_path.file_name().ok_or_else(|| anyhow!("no file name in {rel}"))?.to_string_lossy().into_owned();
@@ -449,6 +481,27 @@ impl Receiver {
             bail!("{rel}: that folder is another siftshot library inside this one");
         }
         std::fs::create_dir_all(&dir)?;
+        // A Lightroom sidecar edited after an earlier send: it belongs to its photo, never a
+        // `DSC1_1.xmp` orphan. The newer one (by `xmp:MetadataDate`, else file time) takes the
+        // photo's sidecar name; the other is kept in `.siftshot/replaced-sidecars/`.
+        if ext_is_xmp(&name) && dir.join(&name).is_file() {
+            let existing = dir.join(&name);
+            let keep_dir = root.join(library::STATE_DIR).join("replaced-sidecars").join(rel_path.parent().unwrap_or(Path::new("")));
+            std::fs::create_dir_all(&keep_dir)?;
+            let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+            let incoming_newer = sidecar_time(tmp, mtime) > sidecar_time(&existing, None);
+            let (stem, _) = split_name(&name);
+            let dest_rel = rel_of(&root, &existing);
+            if incoming_newer {
+                std::fs::rename(&existing, keep_dir.join(format!("{stem}.{stamp}.xmp")))?;
+                std::fs::rename(tmp, &existing)?;
+                lib.remember_hash(&existing, hash)?;
+                lib.save_hash_cache()?;
+            } else {
+                std::fs::rename(tmp, keep_dir.join(format!("{stem}.{stamp}.from-travel.xmp")))?;
+            }
+            return Ok(FileReply { rel: dest_rel, existed: !incoming_newer, backup_error: None });
+        }
         // Free name: DSC0001.ARW, then DSC0001_1.ARW … (different content under the same name).
         let mut dest = dir.join(&name);
         let (stem, ext) = split_name(&name);
@@ -464,7 +517,11 @@ impl Receiver {
         lib.record(&format!("sync|{hash}"), &dest, size)?;
         lib.remember_hash(&dest, hash)?;
         lib.save_hash_cache()?;
-        Ok(FileReply { rel: rel_of(&root, &dest), existed: false })
+        let rel = rel_of(&root, &dest);
+        // The backup drive gets its copy too, as imports do (verified); a missing drive is never
+        // recreated, and a failed backup doesn't undo the received file.
+        let backup_error = self.backups.get(&st).and_then(|b| backup_received(&dest, b, &rel, hash).err()).map(|e| format!("{e:#}"));
+        Ok(FileReply { rel, existed: false, backup_error })
     }
 
     /// Photo records from a travel machine, already keyed by this library's paths: kind by kind,
@@ -517,6 +574,30 @@ impl Receiver {
         }
         Ok(out)
     }
+}
+
+/// Mirror a received file into the backup folder at the same relative path, verified by hash.
+fn backup_received(file: &Path, backup_root: &Path, rel: &str, hash: &str) -> Result<()> {
+    if !usable_root(backup_root) {
+        bail!("the backup drive ({}) isn't plugged in", backup_root.display());
+    }
+    let dest = backup_root.join(safe_rel(rel)?);
+    if dest.exists() {
+        if hash_file(&dest)? == hash {
+            return Ok(());
+        }
+        bail!("{} already exists on the backup drive with other content", dest.display());
+    }
+    std::fs::create_dir_all(dest.parent().unwrap_or(backup_root))?;
+    let tmp = dest.with_file_name(format!(".{}.siftshot-part", dest.file_name().unwrap_or_default().to_string_lossy()));
+    std::fs::copy(file, &tmp)?;
+    std::fs::File::options().write(true).open(&tmp)?.sync_all()?;
+    if hash_file(&tmp)? != hash {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("the backup copy of {rel} didn't verify");
+    }
+    std::fs::rename(&tmp, &dest)?;
+    Ok(())
 }
 
 /// Stream an upload into `dir`, hashing as it arrives, then re-read it from disk: only a file
@@ -612,6 +693,25 @@ pub fn sanitize_rel(rel: &str) -> Result<String> {
     Ok(safe_rel(rel)?.to_string_lossy().replace('\\', "/"))
 }
 
+fn ext_is_xmp(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp"))
+}
+
+/// When a sidecar's metadata last changed: `xmp:MetadataDate` (Lightroom and siftshot set it on
+/// every save), else the file's modification time (or `mtime`, the sender's).
+fn sidecar_time(p: &Path, mtime: Option<i64>) -> i64 {
+    let text = std::fs::read_to_string(p).unwrap_or_default();
+    let date = text.find("MetadataDate").and_then(|i| {
+        let rest = &text[i + "MetadataDate".len()..];
+        let start = rest.find(|c: char| c.is_ascii_digit())?;
+        let end = rest[start..].find(['"', '<', '\'']).map(|e| start + e)?;
+        chrono::DateTime::parse_from_rfc3339(&rest[start..end]).ok().map(|d| d.timestamp())
+    });
+    date.or(mtime)
+        .or_else(|| std::fs::metadata(p).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs() as i64))
+        .unwrap_or(0)
+}
+
 fn split_name(name: &str) -> (String, String) {
     match name.rfind('.') {
         Some(i) if i > 0 => (name[..i].to_string(), name[i..].to_string()),
@@ -664,6 +764,11 @@ impl PairWindow {
         self.pending.clear();
         code
     }
+    /// Seconds the shown code still works, if it does.
+    pub fn left(&self) -> Option<u32> {
+        let (_, at) = self.code.as_ref()?;
+        (self.tries < PAIR_TRIES).then(|| 600u64.checked_sub(at.elapsed().as_secs())).flatten().filter(|s| *s > 0).map(|s| s as u32)
+    }
     /// The shown code, for one pairing attempt. The server can't tell a wrong guess (that's the
     /// point of the PAKE), so every attempt counts: after five, show a new code to retry.
     fn attempt(&mut self) -> Option<String> {
@@ -696,6 +801,7 @@ pub enum ServerEvent {
         from: String,
         rel: String,
         existed: bool,
+        backup_error: Option<String>,
     },
     Failed {
         from: String,
@@ -1078,10 +1184,14 @@ impl Server {
             "/v2/have" => {
                 let h: HaveRequest = serde_json::from_slice(bytes)?;
                 let mut have = vec![];
-                with_recv(&mut |r| {
+                if let Err(e) = with_recv(&mut |r| {
                     have = r.have(h.stream, &h.items)?;
                     Ok(())
-                })?;
+                }) {
+                    // Shown on this computer too: the travel machine tried, and couldn't.
+                    ev(ServerEvent::Failed { from: peer.name.clone(), rel: String::new(), error: format!("{e:#}") });
+                    return Err(e);
+                }
                 reply(&have)
             }
             "/v2/file" => {
@@ -1097,6 +1207,7 @@ impl Server {
                 let size: u64 = q.get("size").and_then(|s| s.parse().ok()).unwrap_or(0);
                 let mtime: Option<i64> = q.get("mtime").and_then(|s| s.parse().ok());
                 ev(ServerEvent::Receiving { from: peer.name.clone(), rel: rel.clone(), size });
+                let _awake = crate::awake::KeepAwake::hold("Siftshot is receiving photos from a travel computer");
                 // Stage outside the lock (the slow part), then file it in under the lock.
                 let mut dir = PathBuf::new();
                 let res = with_recv(&mut |r| {
@@ -1114,7 +1225,12 @@ impl Server {
                 });
                 match res {
                     Ok(f) => {
-                        ev(ServerEvent::Received { from: peer.name.clone(), rel: f.rel.clone(), existed: f.existed });
+                        ev(ServerEvent::Received {
+                            from: peer.name.clone(),
+                            rel: f.rel.clone(),
+                            existed: f.existed,
+                            backup_error: f.backup_error.clone(),
+                        });
                         reply(&f)
                     }
                     Err(e) => {
@@ -1521,6 +1637,7 @@ fn overlapping_library_ids(root: &Path) -> Vec<(PathBuf, String)> {
 /// `cancel` is set, the send stops and says how many files were left (`remaining`). Sending again
 /// picks up where it stopped (files already there are matched by content and not sent again).
 pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &std::sync::atomic::AtomicBool) -> Result<Report> {
+    let _awake = crate::awake::KeepAwake::hold("Siftshot is sending photos to the main library");
     let c = Client::new(addr, peer);
     // Only the paired main library can answer this; and it mustn't be (or overlap) our own storage.
     let theirs = c.prove()?;

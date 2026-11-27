@@ -610,3 +610,72 @@ fn relay_dropping_uploads(to: &str) -> String {
     });
     addr
 }
+
+/// J8-13 / J8-08: received shots get the main library's backup copy (verified), and an unplugged
+/// drive on the main library is named from the travel machine's side.
+#[test]
+fn received_shots_reach_the_backup_and_an_unplugged_main_drive_is_named() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let photos = t.path().join("main/Photos");
+    write(&photos.join(".siftshot/library-id"), b"main-photos");
+    let backup = t.path().join("backup/Photos");
+    write(&backup.join("README"), b"a backup drive");
+    let videos = t.path().join("Volumes/Videos"); // not plugged in
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(photos.clone()), Some(videos.clone()));
+    let mut ms = Settings::load_from(&cfg);
+    ms.photos.backup = Some(backup.clone());
+    ms.save_to(&cfg).unwrap();
+    let trav = t.path().join("travel");
+    write(&trav.join("Photos/2026/2026-11-21/A.JPG"), b"a photo");
+    write(&trav.join("Videos/2026/2026-11-21/C1.MP4"), b"a clip");
+    let mut ts = travel_settings(trav.join("Photos"), Some(trav.join("Videos")));
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert_eq!(fs::read(backup.join("2026/2026-11-21/A.JPG")).unwrap(), b"a photo", "mirrored to the backup drive");
+    assert_eq!(rep.failed.len(), 1);
+    let why = &rep.failed[0].1;
+    assert!(why.contains("Main's videos drive") && why.contains("isn't plugged in"), "{why}");
+    assert!(!why.contains("this computer"), "never 'this computer' on the other machine: {why}");
+    assert!(
+        srv.events.lock().unwrap().iter().any(|e| matches!(e, sync::ServerEvent::Failed { error, .. } if error.contains("videos drive"))),
+        "the main library shows it too"
+    );
+}
+
+/// J8-15: a sidecar edited on the road after an earlier send replaces the main library's (the
+/// newer one wins; the older is kept aside), never a `DSC1_1.xmp` orphan Lightroom ignores.
+#[test]
+fn an_edited_sidecar_follows_its_photo() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let main = t.path().join("main/Photos");
+    write(&main.join(".siftshot/library-id"), b"main-photos");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(main.clone()), None);
+    let trav = t.path().join("travel/Photos");
+    let day = "2026/2026-11-21";
+    let x = |date: &str, rating: u8| {
+        format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:MetadataDate="{date}" xmp:Rating="{rating}"/></rdf:RDF></x:xmpmeta>"#
+        )
+    };
+    write(&trav.join(format!("{day}/DSC1.ARW")), b"raw one");
+    write(&trav.join(format!("{day}/DSC1.xmp")), x("2026-11-21T10:00:00+11:00", 2).as_bytes());
+    let mut ts = travel_settings(trav.clone(), None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+    push(&srv.addr, &peer, &ts).unwrap();
+    // (a different size: the hash cache trusts size + modification second, as for any library file)
+    write(&trav.join(format!("{day}/DSC1.xmp")), format!("{}\n", x("2026-11-22T09:00:00+11:00", 5)).as_bytes());
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert!(rep.failed.is_empty(), "{:?}", rep.failed);
+    let names: Vec<String> = fs::read_dir(main.join(day)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(!names.iter().any(|n| n.contains("_1")), "no orphan sidecar: {names:?}");
+    let now = fs::read_to_string(main.join(format!("{day}/DSC1.xmp"))).unwrap();
+    assert!(now.contains(r#"xmp:Rating="5""#), "the newer sidecar is the photo's: {now} {names:?}");
+    let kept = fs::read_dir(main.join(".siftshot/replaced-sidecars").join(day)).unwrap().count();
+    assert_eq!(kept, 1, "the older one is kept aside");
+}

@@ -40,8 +40,6 @@ pub(crate) struct AppState {
     /// Main library: the pairing code window and the Bonjour advertisement (kept alive while main).
     pub(crate) pair: Arc<Mutex<siftshot::sync::PairWindow>>,
     pub(crate) mdns: Mutex<Option<mdns_sd_handle::Handle>>,
-    /// Travel machine: the last sync's report (what the main library verifiably has).
-    pub(crate) last_sync: Mutex<Option<siftshot::sync::Report>>,
     pub(crate) sync_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// The camera FTP receiver (tethered shooting).
     pub(crate) tether: tether::Tether,
@@ -79,6 +77,8 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             tether::segment_rename,
             set_sync,
             pair_code,
+            pair_code_left,
+            sync_forget,
             pair_with,
             sync_push,
             sync_cancel,

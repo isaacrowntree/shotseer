@@ -53,7 +53,7 @@
     <Panel id="sync-panel" title="Sync">
       <ul id="sync-nav" class="nav-list">
         <li><NavItem icon="sync" current={v.kind === "sync"} onclick={() => app.sync.show()} attrs={{ "data-sync": "1" }}>
-          {app.sync.status?.role === "main" ? "Main library" : app.sync.status?.role === "travel" ? `Send to ${app.sync.status.peers[0]?.[0] ?? "main library"}` : "Main library & travel"}
+          {app.sync.status?.role === "main" ? "Main library" : app.sync.status?.role === "travel" ? `Send to ${app.sync.status.peers[0]?.name ?? "main library"}` : "Main library & travel"}
         </NavItem></li>
       </ul>
     </Panel>

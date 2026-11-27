@@ -214,10 +214,35 @@ pub struct MergeDone {
 pub struct SyncStatus {
     pub role: crate::config::Role,
     pub name: String,
-    pub peers: Vec<(String, Option<String>)>,
+    /// Paired computers: the main library (on a travel machine) or the travel computers (on the main one).
+    pub peers: Vec<SyncPeer>,
     pub found: Vec<crate::sync::Found>,
     pub keep: crate::config::Keep,
     pub keep_days: u32,
+    /// Travel machine: the last send, while its freeing choice is open (kept across restarts).
+    pub last: Option<SyncDone>,
+    /// Travel machine: files and bytes not yet on the main library (by name and size).
+    pub pending_files: usize,
+    pub pending_bytes: u64,
+    /// Main library: this computer's addresses on the local network (to type on a travel machine).
+    pub addresses: Vec<String>,
+    /// Main library: its library folders and whether each is plugged in.
+    pub folders: Vec<SyncFolder>,
+}
+
+#[derive(Serialize, Clone, specta::Type)]
+pub struct SyncPeer {
+    pub id: String,
+    pub name: String,
+    pub addr: Option<String>,
+}
+
+#[derive(Serialize, Clone, specta::Type)]
+pub struct SyncFolder {
+    /// "photos" | "videos"
+    pub stream: String,
+    pub path: String,
+    pub present: bool,
 }
 
 #[derive(Serialize, Clone, specta::Type)]
@@ -232,12 +257,62 @@ pub struct SyncProgress {
 #[derive(Serialize, Clone, specta::Type)]
 pub struct SyncDone {
     pub main: String,
+    /// Files now on the main library (sent, or already there).
     pub files: usize,
+    /// Of those, sent this time.
     pub sent: usize,
     pub bytes_sent: u64,
+    /// Files this computer has in its libraries.
+    pub total: usize,
+    /// Not tried yet because the send stopped (`stopped` says why).
+    pub remaining: usize,
+    pub stopped: Option<String>,
+    /// Everything is on the main library: nothing failed, stopped or left.
+    pub complete: bool,
+    /// What each freeing choice would free: everything sent / keep the last `keep_days` days.
     pub freeable: u64,
+    pub freeable_recent: u64,
     pub failed: Vec<(String, String)>,
+    /// Photo values the main library kept because they were changed there more recently.
+    pub kept_main: usize,
     pub error: Option<String>,
+}
+
+impl SyncDone {
+    pub fn from_report(rep: &crate::sync::Report, keep_days: u32) -> SyncDone {
+        SyncDone {
+            main: rep.main.clone(),
+            files: rep.sent.len(),
+            sent: rep.sent.iter().filter(|x| !x.existed).count(),
+            bytes_sent: rep.bytes_sent,
+            total: rep.total,
+            remaining: rep.remaining,
+            stopped: rep.stopped.clone(),
+            complete: rep.complete(),
+            freeable: rep.freeable(),
+            freeable_recent: rep.freeable_by(crate::config::Keep::Recent, keep_days),
+            failed: rep.failed.clone(),
+            kept_main: rep.kept_main.len(),
+            error: None,
+        }
+    }
+    pub fn error(main: String, e: String) -> SyncDone {
+        SyncDone {
+            main,
+            files: 0,
+            sent: 0,
+            bytes_sent: 0,
+            total: 0,
+            remaining: 0,
+            stopped: None,
+            complete: false,
+            freeable: 0,
+            freeable_recent: 0,
+            failed: vec![],
+            kept_main: 0,
+            error: Some(e),
+        }
+    }
 }
 
 /// The player's view of a clip: how to play it and where from.

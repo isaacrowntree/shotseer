@@ -11,7 +11,7 @@ export const commands = {
 	componentsCheck: (options?: InvokeOptions) => __TAURI_INVOKE<ComponentStatus_Serialize[]>("components_check", undefined, options),
 	videoSource: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PlayerSource_Serialize>("video_source", { path }, options),
 	videoStoryboard: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Storyboard>("video_storyboard", { path }, options),
-	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus>("sync_status", undefined, options),
+	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("sync_status", undefined, options),
 	tetherInfo: (options?: InvokeOptions) => __TAURI_INVOKE<TetherInfo_Serialize>("tether_info", undefined, options),
 	/**  Start the next segment of today's shoot (Space / Ctrl+Shift+T while tethered). */
 	tetherNewSegment: (name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Segment_Serialize | null>("tether_new_segment", { name, place }, options),
@@ -21,16 +21,26 @@ export const commands = {
 	tetherEndSegments: (options?: InvokeOptions) => __TAURI_INVOKE<null>("tether_end_segments", undefined, options),
 	/**  Name (or rename) segment `number` of a library day. Keeps the tethered shoot pointing at it. */
 	segmentRename: (day: string, number: number, name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("segment_rename", { day, number, name, place }, options),
-	setSync: (role: Role, name: string | null, keep: Keep | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sync", { role, name, keep }, options),
+	setSync: (role: Role, name: string | null, keep: Keep | null, keepDays: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sync", { role, name, keep, keepDays }, options),
 	/**  Main library: show a 6-digit code a travel machine types to pair (valid 10 minutes). */
 	pairCode: (options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_code", undefined, options),
+	/**  Main library: seconds the shown code still works (None: expired, used, or tried five times). */
+	pairCodeLeft: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("pair_code_left", undefined, options),
+	/**
+	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
+	 *  computer (its secret is revoked: it can't send again without pairing).
+	 */
+	syncForget: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_forget", { id }, options),
 	/**  Travel machine: pair with a main library found on the network. */
 	pairWith: (addr: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_with", { addr, code }, options),
 	/**  Travel machine: send everything new to the main library (progress events, then sync-done). */
 	syncPush: (options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_push", undefined, options),
 	syncCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("sync_cancel", undefined, options),
-	/**  Travel machine, after a sync: free copies the main library verifiably has, as the user chose. */
-	syncFree: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<[number, number]>("sync_free", { keep }, options),
+	/**
+	 *  Travel machine, after a sync: free copies the main library verifiably has, as the user chose
+	 *  (the choice is saved for next time). The kept report then lists only what's still here.
+	 */
+	syncFree: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<Freed>("sync_free", { keep }, options),
 	updatesCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesDto_Serialize>("updates_check", undefined, options),
 	appUpdateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_install", undefined, options),
 	componentsInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("components_install", undefined, options),
@@ -157,7 +167,7 @@ export const events = {
 	syncDone: makeEvent<SyncDoneEvent_Serialize, SyncDoneEvent_Deserialize>("sync-done"),
 	syncError: makeEvent<SyncErrorEvent, SyncErrorEvent>("sync-error"),
 	syncProgress: makeEvent<SyncProgressEvent, SyncProgressEvent>("sync-progress"),
-	syncServer: makeEvent<SyncServerEvent, SyncServerEvent>("sync-server"),
+	syncServer: makeEvent<SyncServerEvent_Serialize, SyncServerEvent_Deserialize>("sync-server"),
 	tetherBatch: makeEvent<TetherBatchEvent_Serialize, TetherBatchEvent_Deserialize>("tether-batch"),
 	tetherReceived: makeEvent<TetherReceivedEvent, TetherReceivedEvent>("tether-received"),
 	tetherStatus: makeEvent<TetherStatusEvent_Serialize, TetherStatusEvent_Deserialize>("tether-status"),
@@ -660,6 +670,19 @@ export type Found = {
 	id: string,
 	name: string,
 	addr: string,
+};
+
+/**  What freeing did. */
+export type Freed = {
+	files: number,
+	bytes: number,
+	/**
+	 *  Kept here: changed on this computer since it was sent (content or its flags, keywords,
+	 *  edits…), or the main library doesn't hold its record yet. Send again, then free.
+	 */
+	changed_here: number,
+	/**  Kept here: the main library couldn't confirm the file right now. */
+	not_on_main: number,
 };
 
 /**  The healed core: where the source patch is and how it is matched to the target. */
@@ -1452,7 +1475,17 @@ export type Segment_Serialize = {
 };
 
 /**  Events the server reports (to the UI). */
-export type ServerEvent = { kind: "paired"; name: string } | { kind: "receiving"; from: string; rel: string; size: number } | { kind: "received"; from: string; rel: string; existed: boolean } | { kind: "failed"; from: string; rel: string; error: string } | { kind: "meta"; from: string; flags: number; edits: number };
+export type ServerEvent = ServerEvent_Serialize | ServerEvent_Deserialize;
+
+/**  Events the server reports (to the UI). */
+export type ServerEvent_Deserialize = { kind: "paired"; name: string } | { kind: "receiving"; from: string; rel: string; size: number } | { kind: "received"; from: string; rel: string; existed: boolean; backup_error?: string | null } | { kind: "failed"; from: string; rel: string; error: string } | 
+/**  Photo records arrived; `kept`: values this computer kept because its change was newer. */
+{ kind: "meta"; from: string; photos: number; kept: number };
+
+/**  Events the server reports (to the UI). */
+export type ServerEvent_Serialize = { kind: "paired"; name: string } | { kind: "receiving"; from: string; rel: string; size: number } | { kind: "received"; from: string; rel: string; existed: boolean; backup_error: string | null } | { kind: "failed"; from: string; rel: string; error: string } | 
+/**  Photo records arrived; `kept`: values this computer kept because its change was newer. */
+{ kind: "meta"; from: string; photos: number; kept: number };
 
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
@@ -1686,25 +1719,72 @@ export type SyncDoneEvent_Serialize = SyncDone_Serialize;
 
 export type SyncDone_Deserialize = {
 	main: string,
+	/**  Files now on the main library (sent, or already there). */
 	files: number,
+	/**  Of those, sent this time. */
 	sent: number,
 	bytes_sent: number,
+	/**  Files this computer has in its libraries. */
+	total: number,
+	/**  Not tried yet because the send stopped (`stopped` says why). */
+	remaining: number,
+	stopped?: string | null,
+	/**  Everything is on the main library: nothing failed, stopped or left. */
+	complete: boolean,
+	/**  What each freeing choice would free: everything sent / keep the last `keep_days` days. */
 	freeable: number,
+	freeable_recent: number,
 	failed: ([string, string])[],
+	/**  Photo values the main library kept because they were changed there more recently. */
+	kept_main: number,
 	error?: string | null,
 };
 
 export type SyncDone_Serialize = {
 	main: string,
+	/**  Files now on the main library (sent, or already there). */
 	files: number,
+	/**  Of those, sent this time. */
 	sent: number,
 	bytes_sent: number,
+	/**  Files this computer has in its libraries. */
+	total: number,
+	/**  Not tried yet because the send stopped (`stopped` says why). */
+	remaining: number,
+	stopped: string | null,
+	/**  Everything is on the main library: nothing failed, stopped or left. */
+	complete: boolean,
+	/**  What each freeing choice would free: everything sent / keep the last `keep_days` days. */
 	freeable: number,
+	freeable_recent: number,
 	failed: ([string, string])[],
+	/**  Photo values the main library kept because they were changed there more recently. */
+	kept_main: number,
 	error: string | null,
 };
 
 export type SyncErrorEvent = string;
+
+export type SyncFolder = {
+	/**  "photos" | "videos" */
+	stream: string,
+	path: string,
+	present: boolean,
+};
+
+export type SyncPeer = SyncPeer_Serialize | SyncPeer_Deserialize;
+
+export type SyncPeer_Deserialize = {
+	id: string,
+	name: string,
+	addr?: string | null,
+};
+
+export type SyncPeer_Serialize = {
+	id: string,
+	name: string,
+	addr: string | null,
+};
 
 export type SyncProgress = {
 	files_done: number,
@@ -1717,7 +1797,13 @@ export type SyncProgress = {
 export type SyncProgressEvent = SyncProgress;
 
 /**  Main library: what the sync server did. */
-export type SyncServerEvent = ServerEvent;
+export type SyncServerEvent = SyncServerEvent_Serialize | SyncServerEvent_Deserialize;
+
+/**  Main library: what the sync server did. */
+export type SyncServerEvent_Deserialize = ServerEvent_Deserialize;
+
+/**  Main library: what the sync server did. */
+export type SyncServerEvent_Serialize = ServerEvent_Serialize;
 
 export type SyncSettings = SyncSettings_Serialize | SyncSettings_Deserialize;
 
@@ -1741,13 +1827,44 @@ export type SyncSettings_Serialize = {
 	keep_days: number,
 };
 
-export type SyncStatus = {
+export type SyncStatus = SyncStatus_Serialize | SyncStatus_Deserialize;
+
+export type SyncStatus_Deserialize = {
 	role: Role,
 	name: string,
-	peers: ([string, string | null])[],
+	/**  Paired computers: the main library (on a travel machine) or the travel computers (on the main one). */
+	peers: SyncPeer_Deserialize[],
 	found: Found[],
 	keep: Keep,
 	keep_days: number,
+	/**  Travel machine: the last send, while its freeing choice is open (kept across restarts). */
+	last?: SyncDone_Deserialize | null,
+	/**  Travel machine: files and bytes not yet on the main library (by name and size). */
+	pending_files: number,
+	pending_bytes: number,
+	/**  Main library: this computer's addresses on the local network (to type on a travel machine). */
+	addresses: string[],
+	/**  Main library: its library folders and whether each is plugged in. */
+	folders: SyncFolder[],
+};
+
+export type SyncStatus_Serialize = {
+	role: Role,
+	name: string,
+	/**  Paired computers: the main library (on a travel machine) or the travel computers (on the main one). */
+	peers: SyncPeer_Serialize[],
+	found: Found[],
+	keep: Keep,
+	keep_days: number,
+	/**  Travel machine: the last send, while its freeing choice is open (kept across restarts). */
+	last: SyncDone_Serialize | null,
+	/**  Travel machine: files and bytes not yet on the main library (by name and size). */
+	pending_files: number,
+	pending_bytes: number,
+	/**  Main library: this computer's addresses on the local network (to type on a travel machine). */
+	addresses: string[],
+	/**  Main library: its library folders and whether each is plugged in. */
+	folders: SyncFolder[],
 };
 
 export type TagScore = {

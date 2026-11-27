@@ -14,6 +14,7 @@
 pub mod api;
 #[cfg(target_os = "macos")]
 pub mod apple;
+pub mod awake;
 pub mod browse;
 pub mod card;
 pub mod catalog;

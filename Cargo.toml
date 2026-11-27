@@ -88,7 +88,7 @@ objc2-core-media = { version = "0.3.2", features = ["CMTime"] }
 objc2-disk-arbitration = "0.3.2"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_Threading"] }
 # USB tethering (Windows Portable Devices).
 windows = { version = "0.62.2", features = ["Win32_Devices_PortableDevices", "Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
 windows-core = "0.62.2" # #[implement] names it
