@@ -166,8 +166,12 @@ impl Engine {
     /// models if installed (the `face-models` component, as on Windows), then none.
     /// `SIFTSHOT_FACES=vision|onnx|off` forces one step of that chain (for tests and comparisons).
     pub fn load() -> Option<Engine> {
-        let force = std::env::var("SIFTSHOT_FACES").ok();
-        match force.as_deref() {
+        Self::load_forced(std::env::var("SIFTSHOT_FACES").ok().as_deref())
+    }
+
+    /// [`Engine::load`] with `SIFTSHOT_FACES`'s value given (tests pass it instead of the environment).
+    pub fn load_forced(force: Option<&str>) -> Option<Engine> {
+        match force {
             Some("off") => None,
             Some("onnx") => Self::load_onnx(),
             Some("vision") => Self::load_vision(),
@@ -177,10 +181,14 @@ impl Engine {
 
     /// Why there are no face checks, in a sentence for the UI (None when an engine loads).
     pub fn why_off() -> Option<String> {
-        if Self::load().is_some() {
+        Self::why_off_forced(std::env::var("SIFTSHOT_FACES").ok().as_deref())
+    }
+
+    fn why_off_forced(force: Option<&str>) -> Option<String> {
+        if Self::load_forced(force).is_some() {
             return None;
         }
-        Some(if std::env::var("SIFTSHOT_FACES").as_deref() == Ok("off") {
+        Some(if force == Some("off") {
             "Face checks are switched off (SIFTSHOT_FACES=off).".into()
         } else if cfg!(target_os = "macos") {
             "Face checks are off: Apple Vision isn't available and the face models aren't installed.".into()
@@ -483,20 +491,16 @@ mod tests {
 
     #[test]
     fn engine_chain_can_be_forced() {
-        // SAFETY: tests touching SIFTSHOT_FACES run only here.
-        unsafe { std::env::set_var("SIFTSHOT_FACES", "off") };
-        assert!(Engine::load().is_none());
-        assert!(Engine::why_off().unwrap().contains("switched off"));
+        // The value of SIFTSHOT_FACES is passed in: tests never touch the process environment.
+        assert!(Engine::load_forced(Some("off")).is_none());
+        assert!(Engine::why_off_forced(Some("off")).unwrap().contains("switched off"));
         // Forcing ONNX: the ONNX engine or nothing, never Vision.
-        unsafe { std::env::set_var("SIFTSHOT_FACES", "onnx") };
-        assert!(Engine::load().is_none_or(|e| e.id().starts_with("onnx:")));
-        unsafe { std::env::set_var("SIFTSHOT_FACES", "vision") };
-        assert_eq!(Engine::load().map(|e| e.id().starts_with("vision:")), Engine::load_vision().map(|_| true));
-        unsafe { std::env::remove_var("SIFTSHOT_FACES") };
+        assert!(Engine::load_forced(Some("onnx")).is_none_or(|e| e.id().starts_with("onnx:")));
+        assert_eq!(Engine::load_forced(Some("vision")).map(|e| e.id().starts_with("vision:")), Engine::load_vision().map(|_| true));
         // The default chain: Vision where it runs.
         if cfg!(target_os = "macos") && Engine::load_vision().is_some() {
-            assert!(Engine::load().unwrap().id().starts_with("vision:"));
-            assert!(Engine::why_off().is_none());
+            assert!(Engine::load_forced(None).unwrap().id().starts_with("vision:"));
+            assert!(Engine::why_off_forced(None).is_none());
         }
     }
 
