@@ -1,7 +1,10 @@
 [package]
 name = "siftshot-e2e"
 version.workspace = true
-edition = "2024"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 publish = false
 description = "UI end-to-end tests: drive the real Siftshot.exe through tauri-driver (WebDriver)."
 

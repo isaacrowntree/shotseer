@@ -4,3 +4,15 @@ dist/
 /app/gen/
 .claude/worktrees/
 CLAUDE.local.md
+# Editors and OS litter
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+# Local secrets and settings
+.env
+.env.*
+.envrc
+*.local.md
+.claude/settings.local.json

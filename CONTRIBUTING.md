@@ -20,6 +20,8 @@ Contributions are welcome: bug reports, cards and files that siftshot gets wrong
 - **Add a test for behaviour you change.** Anything that touches the import path needs one: siftshot moves and
   copies people's only copies of their photos. `src/testkit.rs` builds synthetic cards (real TIFF/JPEG/EXIF
   structures, RAWs with embedded previews, real clips), so tests need no media, network or GPU.
+- **New or updated dependencies** must be under a licence in `deny.toml`'s allow-list (`cargo deny check`);
+  then run `cargo xtask notices` and commit `THIRD_PARTY_NOTICES.md` and `site/licenses.html` (CI checks both).
 - **Change Rust, not the generated files.** `app/frontend/src/lib/bindings.ts` (commands, events, types;
   tauri-specta), `docs/cli/` and `site/cli.html` (clap) are written by the tests (`cargo xtask gen`); CI fails
   if they drift.
@@ -39,7 +41,8 @@ cargo xtask check          # everything CI runs
 cargo xtask app            # the desktop app for this OS
 ```
 
-You need Rust (stable) and Node 22 with pnpm for the frontend. The app needs the platform webview (WebView2 on
+You need Rust (the latest stable: there's no pinned toolchain or MSRV, matching CI and
+[ADR 0001](docs/adr/0001-always-latest-degrade-not-compat.md)) and Node 22 with pnpm for the frontend. The app needs the platform webview (WebView2 on
 Windows, WKWebView on macOS, WebKitGTK 4.1 on Linux); macOS builds need Xcode with its Metal toolchain (MLX).
 [CLAUDE.md](CLAUDE.md) is the full map of the code, tasks and packaging, for people and coding agents alike.
 

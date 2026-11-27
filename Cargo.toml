@@ -1,15 +1,18 @@
 [package]
 name = "siftshot"
 version.workspace = true
-edition = "2024"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
 description = "Idempotent camera-card importer: photos and videos into shot-date folders, never twice"
-license = "MIT"
-repository = "https://github.com/isaacrowntree/siftshot"
-homepage = "https://isaacrowntree.com/siftshot/"
 readme = "README.md"
-authors = ["Isaac Rowntree"]
 keywords = ["photography", "import", "sony", "raw", "dcim"]
 categories = ["multimedia::images", "command-line-utilities"]
+# Not on crates.io: the library is the app's engine, not a stable API, and it pins pre-release crates
+# (specta). Install the CLI with the app, or `cargo install --git https://github.com/isaacrowntree/siftshot`.
+publish = false
 
 [workspace]
 members = ["app", "e2e", "xtask"]
@@ -19,6 +22,11 @@ default-members = ["."]
 # The one version for the library, CLI and app (installers and the sync handshake report it).
 [workspace.package]
 version = "0.1.5"
+edition = "2024"
+license = "MIT"
+authors = ["Isaac Rowntree"]
+repository = "https://github.com/isaacrowntree/siftshot"
+homepage = "https://isaacrowntree.com/siftshot/"
 
 [dependencies]
 sha2 = "0.10"

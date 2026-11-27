@@ -50,6 +50,7 @@ cargo xtask e2e [card-dir] # the Windows UI test: synthetic card (examples/fixtu
 cargo xtask package [ver]  # installers + update feed (Velopack; DMG on macOS)
 cargo xtask art            # re-render app/installer/*.png from their .html (headless Edge/Chrome)
 cargo xtask gen            # regenerate the frontend bindings and the CLI docs (see Generated files)
+cargo xtask notices        # regenerate THIRD_PARTY_NOTICES.md + site/licenses.html after dependency changes
 cargo xtask mac <task>     # push the source + built frontend to the Mac and run the task there (e.g. `mac package`)
 cargo xtask clean [-n]     # remove stale build outputs (also runs after check/app/package/e2e/gen; SIFTSHOT_KEEP_BUILDS=1 skips)
 cargo test                 # quick: library, import e2e, sync over localhost (tests/sync.rs)
@@ -69,6 +70,7 @@ MLX needs macOS ≥ 14 and the Metal toolchain (`xcodebuild -downloadComponent M
 Change the Rust, never these; tests write them, `cargo xtask check` and CI fail if they differ from what's committed (`cargo xtask gen` regenerates).
 
 - `app/frontend/src/lib/bindings.ts`: every Tauri command (`commands.appInfo()`…), event (`events.importDone.listen(…)`) and the types they carry, by tauri-specta from `specta()` in `app/src/main.rs` (its `bindings` test). A new command: `#[tauri::command] #[specta::specta]`, then add it to `collect_commands!` there. A new event: one line in `app/src/events.rs` (`"name" => NameEvent(Payload)`), sent with `NameEvent(p).emit(&app)`, never `app.emit("name", …)`. Wire types derive `specta::Type`. The frontend imports types from `lib/types.ts` (the `_Serialize` shape where a type has two) and calls `commands`/`events` from `lib/bindings`. From WSL the app's tests run as a Windows binary (xtask copies `WebView2Loader.dll` beside it).
+- `THIRD_PARTY_NOTICES.md` (every licence text the binaries owe; shipped beside the app by `package`) and `site/licenses.html`: from `cargo metadata` (crates reachable from `siftshot` and `siftshot-app` on the shipped targets), the frontend's runtime packages in `node_modules`, and the hand-kept `COMPONENTS` list, by `xtask/src/oss.rs` (`cargo xtask notices`). Rerun after any Cargo.lock or frontend dependency change. The licence policy is `deny.toml` (cargo-deny: `check` runs it when installed, CI always).
 - `docs/cli/man/*.1`, `docs/cli/completions/` (bash, zsh, fish, PowerShell) and `site/cli.html` (the website's CLI reference, styled by `site/style.css`): from the clap definitions in `src/main.rs` by `src/cli/docs.rs` (`cargo test --bin siftshot cli_docs`). Not shipped in the installers yet.
 
 ## Packaging and updates (ADR 0002)
@@ -85,7 +87,7 @@ Change the Rust, never these; tests write them, `cargo xtask check` and CI fail 
 
 | | Windows | macOS |
 |---|---|---|
-| ffmpeg | BtbN LGPL build, newest `nX.Y` (skipped if PATH has one as new) | osxexperts.net arm64 (VideoToolbox) |
+| ffmpeg | BtbN LGPL build, newest `nX.Y` (skipped if PATH has one as new) | osxexperts.net arm64 (VideoToolbox; a GPL build) |
 | AI runtime | PyPI: `onnxruntime-gpu` + its `nvidia-*` deps if an NVIDIA driver is present, else `onnxruntime-directml` | none: MLX is compiled in |
 | AI model | `onnx-community/siglip2-base-patch16-512-ONNX` fp16 (versioned by file checksum) | vision tensors of `google/siglip2-base-patch16-512` `model.safetensors`, one HTTP range (374 MB) |
 | Face models | `opencv/face_detection_yunet` newest float YuNet (MIT) + `fernandotonon/QtMeshEditor-models` `mocap/face/face_landmarks.onnx`, `face_blendshapes.onnx` (MediaPipe, Apache-2.0); ~6 MB, needs the AI runtime | not offered: face checks off until the Vision engine exists |
