@@ -60,6 +60,7 @@ async fn ui() {
     step!(c, deep_link);
     step!(c, video);
     step!(c, ai_search);
+    step!(c, people_opt_in);
     xfail!(c, "R13", click_selects_then_p, recover_r13);
     step!(c, light_theme_and_layout);
     step!(c, accessibility_report);
@@ -558,6 +559,54 @@ async fn ai_search(c: &mut Ctx) {
     assert!(n.as_str().unwrap().contains("tagged portrait"), "search finds portraits: {n}");
     s.wait_js("document.querySelectorAll('#main .tile').length", 10, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.shot("08a-search").await;
+}
+
+/// People (ADR 0018) is off until switched on; switching it on asks whether Siftshot is used
+/// commercially (No by default: ArcFace, with InsightFace's licence line; Yes: SFace) and records the
+/// answer; without an identity model installed the People view says so and offers the components.
+async fn people_opt_in(c: &mut Ctx) {
+    let s = &c.s;
+    s.click("[data-people]").await;
+    s.wait_js("!!document.querySelector('#people-off')", 10, TRUE).await;
+    s.shot("08b-people-off").await;
+    s.click("#people-turn-on").await;
+    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.click("#set-people-on").await;
+    let terms = s.wait_js("document.querySelector('#set-people-terms')?.textContent", 10, Value::is_string).await;
+    assert!(terms.as_str().unwrap().contains("non-commercial research use only"), "{terms}");
+    assert_eq!(s.js("return document.querySelector('#set-people-no').checked").await, json!(true), "No is the default answer");
+    s.click("#set-people-yes").await;
+    s.wait_js("!document.querySelector('#set-people-terms')", 5, TRUE).await;
+    s.click("#set-people-no").await;
+    s.wait_js("!!document.querySelector('#set-people-terms')", 5, TRUE).await;
+    s.shot("08c-people-question").await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')?.open", 5, TRUE).await;
+    let file = s.run().join("settings.json");
+    let saved = || serde_json::from_str::<Value>(&std::fs::read_to_string(&file).unwrap_or_default()).unwrap_or_default();
+    wait_for(10, || saved()["people"]["enabled"] == json!(true)).await;
+    let p = saved()["people"].clone();
+    assert_eq!(p["commercial"], json!(false));
+    assert!(p["arcface_terms"].as_str().is_some_and(|t| t.starts_with("insightface-models-")), "the accepted terms are recorded: {p}");
+    // No identity model in this test's data folder: the view says what's missing and offers the components.
+    let st = s.js("return await window.__TAURI__.core.invoke('people_status')").await;
+    assert_eq!(st["enabled"], json!(true));
+    if st["running"].is_null() {
+        let note = s.wait_js("document.querySelector('#people-note')?.textContent", 15, Value::is_string).await;
+        assert!(note.as_str().unwrap().contains("Install"), "{note}");
+    }
+    s.shot("08d-people-on").await;
+    // Off again: nothing more is looked at, and the day view has no person filter.
+    s.click("#open-settings").await;
+    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.click("#set-people-on").await;
+    s.click("#settings button[value=save]").await;
+    wait_for(10, || saved()["people"]["enabled"] == json!(false)).await;
+    s.click("#libraries li:first-child button").await;
+    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.click(".day-card:last-of-type").await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    assert_eq!(s.js("return !!document.querySelector('[data-people-filter]')").await, json!(false), "no person filter while People is off");
 }
 
 /// R13 (with D1 in docs/plans/ui-decisions.md): a click selects a tile (visibly, as state, not DOM focus)
