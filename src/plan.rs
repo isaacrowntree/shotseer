@@ -723,9 +723,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                                 out.backed_up += 1;
                                 out.verified += v as usize;
                             }
-                            Err(e) => {
-                                failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, gone), b.clone(), e))
-                            }
+                            Err(e) => failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, gone), b.clone(), e)),
                         }
                     }
                     if c.item.kind == Kind::Video
