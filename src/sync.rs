@@ -731,7 +731,17 @@ fn target_dir(lib: &Library, rel: &Path) -> PathBuf {
         key.push(d);
         let existing = lib.day_dir(&key);
         let base = if existing.is_dir() { existing } else { lib.root.join(comps[..=i].iter().collect::<PathBuf>()) };
-        return comps[i + 1..].iter().fold(base, |p, c| p.join(c));
+        // A segment ("01 Ceremony") lands in the day's segment with that number, whatever either
+        // side named it, so two machines never make two "01" folders.
+        let mut rest = comps[i + 1..].iter();
+        let base = match rest.clone().next().and_then(|c| crate::segments::Segment::parse(c)) {
+            Some(seg) => {
+                rest.next();
+                crate::segments::dir_for(&base, &seg)
+            }
+            None => base,
+        };
+        return rest.fold(base, |p, c| p.join(c));
     }
     lib.root.join(parent)
 }

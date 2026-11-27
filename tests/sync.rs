@@ -679,3 +679,26 @@ fn an_edited_sidecar_follows_its_photo() {
     let kept = fs::read_dir(main.join(".siftshot/replaced-sidecars").join(day)).unwrap().count();
     assert_eq!(kept, 1, "the older one is kept aside");
 }
+
+/// J8-14: a segment named differently on each machine lands in the main library's segment with
+/// the same number, never a second "01" folder.
+#[test]
+fn segments_match_by_number() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let main = t.path().join("main/Photos");
+    write(&main.join("2026/2026-11-21 Smith Wedding/01 Getting ready/OLD.JPG"), b"old");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(main.clone()), None);
+    let trav = t.path().join("travel/Photos");
+    write(&trav.join("2026/2026-11-21 Wedding/01 Ceremony/NEW.JPG"), b"new");
+    write(&trav.join("2026/2026-11-21 Wedding/02 Reception/R.JPG"), b"r");
+    let mut ts = travel_settings(trav, None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+    assert!(push(&srv.addr, &peer, &ts).unwrap().complete());
+    let day = main.join("2026/2026-11-21 Smith Wedding");
+    assert_eq!(fs::read(day.join("01 Getting ready/NEW.JPG")).unwrap(), b"new");
+    assert_eq!(fs::read(day.join("02 Reception/R.JPG")).unwrap(), b"r");
+    assert!(!day.join("01 Ceremony").exists());
+}
