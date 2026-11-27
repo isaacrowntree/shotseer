@@ -131,13 +131,13 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
         wait_quiet();
         vol.remount()?;
         run(Command::new(example("bench")).arg(&big_day).arg("300").arg("--json").arg(bench_json("bench")))?;
-        benches.insert("bench".into(), read_json(&bench_json("bench"))?);
+        benches.insert("bench".into(), loaded(read_json(&bench_json("bench"))?));
     }
     if o.wants("cull") {
         wait_quiet();
         vol.remount()?;
         run(Command::new(example("cullbench")).arg(&big_day).arg("--json").arg(bench_json("cull")))?;
-        benches.insert("cull".into(), read_json(&bench_json("cull"))?);
+        benches.insert("cull".into(), loaded(read_json(&bench_json("cull"))?));
     }
     if o.wants("search") {
         wait_quiet();
@@ -146,7 +146,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
             .arg(&big_day)
             .arg("--json")
             .arg(bench_json("search")))?;
-        benches.insert("search".into(), read_json(&bench_json("search"))?);
+        benches.insert("search".into(), loaded(read_json(&bench_json("search"))?));
     }
     if o.wants("ingest") {
         let mut modes = Map::new();
@@ -161,7 +161,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
                 .arg(scratch.join("ingest-dest"))
                 .args(["--mode", mode, "--max-gb", "8", "--json"])
                 .arg(&j))?;
-            modes.insert(mode.into(), read_json(&j)?);
+            modes.insert(mode.into(), loaded(read_json(&j)?));
         }
         card.eject()?;
         benches.insert("ingest".into(), Value::Object(modes));
@@ -245,6 +245,14 @@ fn scratch() -> PathBuf {
 
 fn example(name: &str) -> PathBuf {
     scratch().join("bin").join(if cfg!(windows) { format!("{name}.exe") } else { name.to_string() })
+}
+
+/// A bench's result with the machine's load average when it finished (1 minute: about the bench's own span).
+fn loaded(mut v: Value) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.insert("load_avg_after".into(), json!(load_average()));
+    }
+    v
 }
 
 fn read_json(p: &Path) -> Result<Value> {
@@ -364,11 +372,43 @@ impl CardSlot {
         Ok(self.out.clone())
     }
 
-    fn insert(&self) -> Result<()> {
-        if self.vol.image.is_some() {
-            return self.vol.attach();
+    /// Insert the card; returns when (epoch ms) it appeared: the moment the mount point became another volume
+    /// (watched while `hdiutil attach` runs, which returns a while after the mount), or the rename.
+    fn insert(&self) -> Result<f64> {
+        if self.vol.image.is_none() {
+            std::fs::rename(&self.out, &self.root)?;
+            return Ok(now_ms());
         }
-        Ok(std::fs::rename(&self.out, &self.root)?)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let mount = self.vol.mount.clone();
+            std::fs::create_dir_all(&mount)?;
+            let dev0 = std::fs::metadata(&mount)?.dev();
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let watch = {
+                let stop = stop.clone();
+                std::thread::spawn(move || {
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        if std::fs::metadata(&mount).is_ok_and(|m| m.dev() != dev0) {
+                            return Some(now_ms());
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    None
+                })
+            };
+            let r = self.vol.attach();
+            let done = now_ms();
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            r?;
+            Ok(watch.join().ok().flatten().unwrap_or(done))
+        }
+        #[cfg(not(unix))]
+        {
+            self.vol.attach()?;
+            Ok(now_ms())
+        }
     }
 
     fn eject(&self) -> Result<()> {
@@ -559,6 +599,7 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
         c.env("HOME", &home);
     }
     let locked = screen_locked();
+    let load = load_average();
     let launched = now_ms();
     // Quit exactly this process however the run ends (an error, a timeout, a panic).
     let mut child = Launched(c.spawn().with_context(|| format!("starting {}", exe.display()))?);
@@ -606,12 +647,11 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
                 };
                 if m.name == "idle_end" && script == "card" && !inserted {
                     // "Insert" the card.
-                    if let Err(e) = card.insert() {
-                        eprintln!("perf: couldn't insert the card: {e:#}");
-                        break;
+                    match card.insert() {
+                        Ok(t) => marks.push(Mark { name: "card_inserted".into(), t, data: Map::new() }),
+                        Err(e) => eprintln!("perf: couldn't insert the card: {e:#}"),
                     }
                     inserted = true;
-                    marks.push(Mark { name: "card_inserted".into(), t: now_ms(), data: Map::new() });
                 }
                 done |= m.name == "script_done";
                 marks.push(m);
@@ -637,10 +677,21 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
         marks.iter().map(|m| m.name.as_str()).filter(|n| n.starts_with("timeout:") || n.starts_with("script_error")).collect();
     let _ = std::fs::remove_dir_all(&home);
     Ok(json!({
-        "script": script, "run": i, "completed": done, "screen_locked": locked, "errors": errors, "metrics": metrics,
+        "script": script, "run": i, "completed": done, "screen_locked": locked, "load_avg_at_start": load, "errors": errors, "metrics": metrics,
         "memory": { "samples": samples.len(), "peak_mb": samples.iter().map(|s| s.1).fold(0.0, f64::max) },
         "trace": trace.strip_prefix(root()).unwrap_or(&trace).display().to_string(),
     }))
+}
+
+/// The 1-minute load average (other builds on the machine show up here; kept with each run).
+fn load_average() -> Option<f64> {
+    if cfg!(windows) {
+        return None;
+    }
+    let s = output(Command::new("sysctl").args(["-n", "vm.loadavg"]))
+        .or_else(|_| std::fs::read_to_string("/proc/loadavg").map_err(anyhow::Error::from))
+        .ok()?;
+    s.trim_start_matches('{').split_whitespace().next()?.parse().ok()
 }
 
 /// Is the Mac's screen locked (no frames drawn; timing still works with background throttling off)?
@@ -765,6 +816,7 @@ fn run_metrics(script: &str, launched: f64, marks: &[Mark], samples: &[Sample], 
     put("T21_start_ms", first("booted").map(|b| b.t - launched));
     put("app_mounted_ms", first("app_mounted").map(|b| b.t - launched));
     put("mem_peak_mb", samples.iter().map(|s| s.1).reduce(f64::max));
+    put("mem_app_process_peak_mb", samples.iter().map(|s| s.2).reduce(f64::max));
     if script == "card" {
         // Steady state: the last 7 s of the idle window.
         let idle: Vec<f64> = first("idle_end")
@@ -779,7 +831,8 @@ fn run_metrics(script: &str, launched: f64, marks: &[Mark], samples: &[Sample], 
             put("T3_viewport_ms", first("viewport_filled").map(|v| v.t - l.t));
             put("preview_ms", first("preview_ready").map(|v| v.t - l.t));
             if let Some(g) = first("grid_paged") {
-                put("T4_grid_ms", Some(g.t - l.t));
+                // Only a grid paged to its end is "fully thumbnailed"; the throughput counts either way.
+                put("T4_grid_ms", (g.num("complete") == Some(1.0)).then_some(g.t - l.t));
                 put("T4_grid_complete", g.num("complete"));
                 let n = thumbs.iter().filter(|t| t.t <= g.t).count() as f64;
                 let t0 = thumbs.first().map_or(l.t, |t| t.t);

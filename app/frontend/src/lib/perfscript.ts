@@ -67,13 +67,21 @@ async function loupeReady(ms = 10000) {
 
 const pct = (xs: number[], p: number) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
 
-async function boot() {
-  await waitFor("boot", () => app.info, 60000);
-  // First-run and components sheets are dialogs, and keys are ignored while a dialog is open.
+/** Close the first-run / components / shortcuts sheets: they are dialogs, and keys are ignored under a dialog. */
+async function closeSheets() {
+  if (document.querySelector("dialog[open]")) mark("sheet_closed");
   app.comp.open = false;
   app.settingsOpen = false;
+  app.helpOpen = false;
   await tick();
+}
+
+async function boot() {
+  await waitFor("boot", () => app.info, 60000);
   mark("booted");
+  // Boot opens the components sheet (no AI model in the scratch home) after the libraries load.
+  for (const end = performance.now() + 3000; !app.comp.open && !app.settingsOpen && performance.now() < end;) await sleep(10);
+  await closeSheets();
 }
 
 /** Card: idle with the library open, then the card appears (the driver renames it into place). */
@@ -124,6 +132,7 @@ async function day(a: Args) {
   mark("day_culled");
 
   // Loupe: cold open, then next/prev at up to 10 per second.
+  await closeSheets();
   const first = tiles()[0];
   first.focus();
   let t = now();
@@ -133,9 +142,12 @@ async function day(a: Args) {
   for (const [dir, k] of [["next", "ArrowRight"], ["prev", "ArrowLeft"]] as const) {
     const ms: number[] = [];
     for (let i = 0; i < (a.steps ?? 100); i++) {
+      const from = app.viewer?.index;
       t = now();
       key(k);
-      const ok = await loupeReady();
+      // The key must have moved the loupe (a frame that is already showing would count as instant).
+      const moved = await waitFor("loupe step", () => app.viewer && app.viewer.index !== from, 2000);
+      const ok = !!moved && (await loupeReady());
       const dt = now() - t;
       if (ok) ms.push(dt);
       mark(`loupe_${dir}`, { ms: dt, ok: ok ? 1 : 0 });
@@ -163,6 +175,7 @@ async function day(a: Args) {
   await tick();
 
   // Held Shift+P (pick and advance) across 50 frames: main-thread cost of each mark, and frame gaps.
+  await closeSheets();
   const start = tiles()[0];
   start.focus();
   await raf();
