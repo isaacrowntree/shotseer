@@ -44,6 +44,14 @@ cargo xtask app            # the desktop app for this OS
 You need Rust (the latest stable: there's no pinned toolchain or MSRV, matching CI and
 [ADR 0001](docs/adr/0001-always-latest-degrade-not-compat.md)) and Node 22 with pnpm for the frontend. The app needs the platform webview (WebView2 on
 Windows, WKWebView on macOS, WebKitGTK 4.1 on Linux); macOS builds need Xcode with its Metal toolchain (MLX).
+
+On a Mac, `./build-mac.sh --check` checks (and offers to install) everything the Mac build needs: the Command Line
+Tools, Xcode's Metal toolchain, Rust, the Tauri CLI, Node + pnpm and CMake. `./build-mac.sh --no-install` then builds
+and signs `target/release/bundle/macos/Siftshot.app` without touching /Applications; plain `./build-mac.sh`
+installs it. It signs with your `~/.siftshot-signing` identity (made on the first run as "Siftshot Local Build"),
+so macOS's privacy prompts don't come back after each rebuild. A copy built this way never offers release updates.
+Docker can't build the Mac app (it needs the macOS SDK, the Metal compiler and codesign); it's only for the Linux UI
+test and CLI.
 [CLAUDE.md](CLAUDE.md) is the full map of the code, tasks and packaging, for people and coding agents alike.
 
 ## Design rules worth knowing first

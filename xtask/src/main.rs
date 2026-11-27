@@ -19,6 +19,7 @@ use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod macinstall; // stream MACBUILD: `cargo xtask mac-install` (./build-mac.sh)
 mod oss; // licences: cargo-deny, THIRD_PARTY_NOTICES.md (stream OSS)
 
 const WIN: &str = "x86_64-pc-windows-gnu";
@@ -36,6 +37,7 @@ fn main() {
         Some("shortcuts") => shortcuts(false),
         Some("notices") => oss::notices(args.iter().any(|a| a == "--check")),
         Some("mac") => mac(&args[1..]),
+        Some("mac-install") => macinstall::run_task(&args[1..]), // stream MACBUILD
         Some("clean") => sweep(args.iter().any(|a| a == "--dry-run" || a == "-n"), true),
         _ => {
             println!(
@@ -51,7 +53,10 @@ fn main() {
     }
     // Builds leave a new copy of every changed unit behind and cargo never removes the old ones (tens of
     // GB within days): sweep after anything that builds. SIFTSHOT_KEEP_BUILDS=1 turns it off.
-    let built = matches!(args.first().map(String::as_str), Some("check" | "app" | "package" | "e2e" | "gen" | "bindings" | "cli-docs"));
+    let built = matches!(
+        args.first().map(String::as_str),
+        Some("check" | "app" | "package" | "e2e" | "gen" | "bindings" | "cli-docs" | "mac-install")
+    );
     if built && std::env::var_os("SIFTSHOT_KEEP_BUILDS").is_none() {
         let _ = sweep(false, false);
     }

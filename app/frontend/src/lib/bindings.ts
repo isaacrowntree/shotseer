@@ -193,6 +193,8 @@ export type AppUpdate_Deserialize = {
 	/**  Downloaded and waiting for a restart. */
 	pending?: string | null,
 	error?: string | null,
+	/**  Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead. */
+	self_built: boolean,
 };
 
 export type AppUpdate_Serialize = {
@@ -204,6 +206,8 @@ export type AppUpdate_Serialize = {
 	/**  Downloaded and waiting for a restart. */
 	pending: string | null,
 	error: string | null,
+	/**  Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead. */
+	self_built: boolean,
 };
 
 /**  What the importer did with one batch of uploads. */

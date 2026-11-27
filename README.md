@@ -19,12 +19,47 @@ Import camera cards **once**, into folders by **the day you shot them**, then si
 | Platform | Support |
 |---|---|
 | **Windows 10 and 11, x64** | The app and CLI: a per-user installer (`SiftshotApp-win-Setup.exe`, no admin) |
-| **macOS 14 or later, Apple silicon** | The app and CLI: a drag-to-Applications DMG (`Siftshot-<version>.dmg`) |
+| **macOS 14 or later, Apple silicon** | The app and CLI: built on your Mac with one command, `./build-mac.sh` (a notarised DMG later) |
 | Linux | The CLI and library build and pass CI; no packaged app yet |
 
-Installers will be on [GitHub Releases](https://github.com/isaacrowntree/siftshot/releases) from the first public
-release, with `SHA256SUMS.txt` beside them; installed copies update themselves. Until then, build from source
-(below). Intel Macs and Windows on Arm aren't built.
+The Windows installer will be on [GitHub Releases](https://github.com/isaacrowntree/siftshot/releases) from the
+first public release, with `SHA256SUMS.txt` beside it; installed copies update themselves. On a Mac you build your
+own copy (below) until notarised builds exist. Intel Macs and Windows on Arm aren't built.
+
+### Install on a Mac (build it yourself)
+
+Siftshot for Mac needs **Apple silicon (M1 or later) and macOS 14 or later**. Until it's notarised by Apple, you
+build it on your own Mac with one command. A copy you build yourself isn't quarantined, so macOS opens it without
+any "unidentified developer" steps.
+
+```sh
+git clone https://github.com/isaacrowntree/siftshot && cd siftshot
+./build-mac.sh
+```
+
+The script checks for what the build needs and offers to install anything missing, asking first: the Xcode Command
+Line Tools, Xcode's Metal toolchain (the AI's GPU kernels; it needs Xcode from the App Store), Rust, Node 22+ with
+pnpm, and CMake. Then it builds Siftshot, signs it and puts it in Applications (asking before it replaces or quits a
+copy that's there), and offers to link the `siftshot` command. Re-running it skips what's already done.
+
+| Measured on an M3 Pro (12 cores, 36 GB) | Time |
+|---|---|
+| First build: everything, MLX included (the Mac was also building four other copies of MLX) | 18 min 40 s |
+| Rebuild after a change to the library and the app (a typical `git pull`) | 2 min |
+| Rebuild with nothing changed (re-sign and package only) | 46 s |
+
+- **Updating:** `git pull && ./build-mac.sh`. A copy you built doesn't update itself from the release feed (that
+  would swap in the official build); Settings › Updates & components says so, and still installs and updates
+  ffmpeg and the AI model as usual.
+- **Signing:** the first run makes a certificate of its own, "Siftshot Local Build" (self-signed, valid 10 years, in
+  your login keychain), and records it in `~/.siftshot-signing`; every rebuild signs with it, so macOS keeps the
+  permissions you gave Siftshot. macOS may ask once for your password (to trust it for code signing) and once
+  whether codesign may use the key (choose Always Allow).
+- **Options:** `--check` (prerequisites only), `--no-install` (build into `target/` only), `--cli` (link the
+  command without asking), `--yes` (ask nothing).
+
+When notarised builds exist there'll be a drag-to-Applications DMG that updates itself; building your own stays the
+contributor route.
 
 ## What it does
 
@@ -61,7 +96,7 @@ Tauri 2 with a Svelte 5 + TypeScript frontend. It looks and behaves native on ea
 | Shell | Explorer "Open in Siftshot", Open with | Finder Open With; Install Command Line Tool |
 | AI | ONNX Runtime: CUDA on NVIDIA, DirectML on other GPUs | MLX on the Apple GPU |
 | Video previews | ffmpeg (first frame, true colours) | ffmpeg with VideoToolbox |
-| Install | One-click Setup.exe with splash | Drag-to-Applications DMG |
+| Install | One-click Setup.exe with splash | `./build-mac.sh` (a notarised DMG later) |
 
 - **Import:** any camera card; several cards at once import together. Each day can name its photo folder and its video folder separately. Live preview of what goes where, a space meter, progress you can cancel, then eject.
 - **Library:** years, days (with their event names), shots, a full-size viewer with camera details, culling (bursts, blur, misfires, suggested picks), pick/reject flags, star ratings and colour labels.
@@ -90,11 +125,11 @@ siftshot index <library>                        # local AI: embed, tag, learn yo
 siftshot info DSC00012.ARW                      # what siftshot reads from a file
 ```
 
-On Windows the installer puts it on your PATH as `siftshot-cli`; on macOS use Siftshot › Install Command Line Tool.
+On Windows the installer puts it on your PATH as `siftshot-cli`; on macOS use Siftshot › Install Command Line Tool (or `./build-mac.sh --cli`).
 
 ### First launch on macOS
 
-Siftshot for Mac needs **Apple silicon (M1 or later) and macOS 14 or later**. Siftshot isn't notarised by Apple, so macOS doesn't recognise its developer. Drag it to Applications and open it once; macOS refuses. Then open System Settings › Privacy & Security, scroll to **"Siftshot" was blocked…** and click **Open Anyway** (macOS asks for your password). Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/Siftshot.app`. After that it opens normally and updates itself. Run it from Applications, not from the DMG: a copy run from the disk image can't update itself.
+Open Siftshot from Applications (see *Install on a Mac* above for getting it there).
 
 macOS asks once before Siftshot reads a camera card (*Removable Volumes*) and, if your library is there, a network drive or your Documents/Desktop folder. If you clicked Don't Allow, Siftshot shows **Open Privacy Settings**: turn Siftshot on under Privacy & Security › Files & Folders. Settings › Open at login adds Siftshot to System Settings › General › Login Items, where you can also switch it off. In Finder, right-click photos, clips or a folder › Quick Actions (or Services) › **Open in Siftshot**.
 
@@ -112,7 +147,7 @@ Drag Siftshot from Applications to the Bin; its login item goes with it. If you 
 
 ## Installer, updates, components
 
-Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click per-user installer (no wizard, no admin) on Windows, a DMG on macOS. It checks once a day, offers what's new, and applies small delta updates on restart. Heavy dependencies aren't bundled: on first run (or Settings › Updates & components) it downloads the **latest** of each, skipping anything already on the computer:
+Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click per-user installer (no wizard, no admin) on Windows, a DMG on macOS once notarised builds exist (a copy built with `./build-mac.sh` updates with `git pull && ./build-mac.sh` instead). It checks once a day, offers what's new, and applies small delta updates on restart. Heavy dependencies aren't bundled: on first run (or Settings › Updates & components) it downloads the **latest** of each, skipping anything already on the computer:
 
 | Component | Windows | macOS |
 |---|---|---|
@@ -146,6 +181,7 @@ cargo xtask help
 git clone https://github.com/isaacrowntree/siftshot && cd siftshot
 cargo install --path . --locked      # the CLI (`siftshot`)
 cargo xtask app                      # the desktop app for this OS (target/release)
+./build-mac.sh                       # on a Mac: prerequisites, build, sign and install in /Applications
 ```
 
 Building needs Rust (latest stable), Node 22 with pnpm (frontend), and for the app the platform webview (WebView2 / WKWebView). Cross-building Windows from Linux needs mingw-w64; macOS builds need Xcode with its Metal toolchain (MLX). See [CONTRIBUTING.md](CONTRIBUTING.md) to get started and [CLAUDE.md](CLAUDE.md) for the full map of the code.

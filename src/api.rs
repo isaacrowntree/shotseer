@@ -121,6 +121,8 @@ pub struct AppUpdate {
     /// Downloaded and waiting for a restart.
     pub pending: Option<String>,
     pub error: Option<String>,
+    /// Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead.
+    pub self_built: bool,
 }
 
 #[derive(Serialize, Clone, specta::Type)]

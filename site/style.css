@@ -149,6 +149,14 @@ figure { margin: 0; }
 .card.wide p { font-size: 17px; }
 .card-img { border-radius: 10px; border: 1px solid var(--line); aspect-ratio: 16 / 9; object-fit: cover; object-position: 60% 30%; width: 100%; }
 
+.soon pre.mac-build {
+  display: inline-block; text-align: left; margin: 18px auto 8px; font: 400 15px/1.8 var(--mono); padding: 16px 22px;
+  border-radius: 12px; background: rgba(0,0,0,.45); border: 1px solid var(--line); color: var(--amber);
+  max-width: 100%; overflow-x: auto;
+}
+.soon .mac-note { font-size: .92em; opacity: .85; }
+.soon .mac-note code { font-family: var(--mono); font-size: .92em; }
+
 .xmp pre {
   margin: 0; font: 400 15px/1.8 var(--mono); padding: 26px 28px; border-radius: 14px;
   background: rgba(0,0,0,.45); border: 1px solid var(--line); overflow-x: auto;
