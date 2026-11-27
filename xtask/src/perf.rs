@@ -98,7 +98,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
     let card = CardSlot::new(&scratch, &mnt)?;
     let settings = scratch.join("settings.json");
     // The library (and settings) and the card are made separately: the card has a volume of its own.
-    let stamp = format!("library {lib_shots} raw 24 MB v2\n");
+    let stamp = format!("library {lib_shots} raw 24 MB v3\n");
     if std::fs::read_to_string(mnt.join(".fixture")).ok().as_deref() != Some(stamp.as_str()) || !settings.is_file() {
         let _ = std::fs::remove_file(mnt.join(".fixture"));
         free_space_check(&mnt, card_shots + lib_shots)?;
@@ -112,7 +112,7 @@ pub(crate) fn perf(args: &[String]) -> Result<()> {
         std::fs::write(mnt.join(".fixture"), &stamp)?;
     }
     let card_dir = card.access()?;
-    let stamp = format!("card {card_shots} raw 24 MB v2\n");
+    let stamp = format!("card {card_shots} raw 24 MB v3\n");
     let mark = card_dir.with_extension("fixture");
     if std::fs::read_to_string(&mark).ok().as_deref() != Some(stamp.as_str()) {
         let _ = std::fs::remove_file(&mark);

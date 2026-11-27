@@ -192,7 +192,9 @@ fn main() {
         .map(|i| (Template::new(templates.join(format!("t{i:03}.ARW"))), Template::new(templates.join(format!("t{i:03}.JPG")))))
         .collect();
     let mut rng = Rng(0x5EED);
-    let mut seed = 0u64;
+    // Seeds (and the size padding they pick) differ between invocations writing different folders, so a
+    // card and a library made apart never hold identical files.
+    let mut seed = card.to_string_lossy().bytes().fold(0u64, |h, b| h.wrapping_mul(0x100_0000_01B3).wrapping_add(b as u64)) << 32;
     let mut write = |files: Vec<(PathBuf, NaiveDateTime, usize, usize)>| {
         let base = seed;
         seed += files.len() as u64;
