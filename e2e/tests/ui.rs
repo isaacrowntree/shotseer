@@ -507,7 +507,7 @@ async fn video(c: &mut Ctx) {
         let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
         s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
         s.wait_js("!!document.querySelector('#viewer .player video')", 20, TRUE).await;
-        s.js("const v = document.querySelector('.player video'); v.muted = true; v.play(); return 1").await;
+        s.js("const v = document.querySelector('.player video'); v.muted = true; v.play().catch(() => {}); return 1").await;
         let t = s.wait_js("document.querySelector('.player video').currentTime", 40, |v| v.as_f64().unwrap_or(0.0) > 1.0).await;
         let badge = s.js("return !!document.querySelector('.player .badge')").await;
         println!("video {clip}: playing at {t}, preview stream: {badge}");
