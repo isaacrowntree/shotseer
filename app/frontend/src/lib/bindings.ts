@@ -95,6 +95,22 @@ export const commands = {
 	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
 	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
 	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
+	/**
+	 *  The day's dust specks on one photo for the "Visualize spots" overlay, and its orientation
+	 *  (the preview places the edit's sensor-coordinate spots with it).
+	 */
+	dustPhoto: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PhotoDust>("dust_photo", { path }, options),
+	/**
+	 *  "Remove dust" on one photo: measure the day's specks in it and save them in its edit
+	 *  (spots placed by hand stay). Returns the edit as saved.
+	 */
+	removeDust: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Edit_Serialize>("remove_dust", { path }, options),
+	/**  "Remove dust" on every photo of a day folder; `dust-progress` (done, total) as it goes. */
+	removeDustDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<Removed[]>("remove_dust_day", { day }, options),
+	/**  The day's dust for the Dust filter: photos showing specks (analysed once, then cached). */
+	dustDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<DaySummary>("dust_day", { day }, options),
+	/**  Every camera body's dust across the library's analysed days (appearing / gone specks). */
+	dustBodyMaps: (library: string, options?: InvokeOptions) => __TAURI_INVOKE<BodyMap_Serialize[]>("dust_body_maps", { library }, options),
 };
 
 /** Events */
@@ -108,6 +124,7 @@ export const events = {
 	componentsDone: makeEvent<ComponentsDoneEvent_Serialize, ComponentsDoneEvent_Deserialize>("components-done"),
 	componentsProgress: makeEvent<ComponentsProgressEvent, ComponentsProgressEvent>("components-progress"),
 	cullFaces: makeEvent<CullFacesEvent, CullFacesEvent>("cull-faces"),
+	dustProgress: makeEvent<DustProgressEvent, DustProgressEvent>("dust-progress"),
 	exportProgress: makeEvent<ExportProgressEvent, ExportProgressEvent>("export-progress"),
 	importDone: makeEvent<ImportDoneEvent_Serialize, ImportDoneEvent_Deserialize>("import-done"),
 	importProgress: makeEvent<ImportProgressEvent, ImportProgressEvent>("import-progress"),
@@ -145,6 +162,43 @@ export type AiStatus_Serialize = {
 	indexed: number,
 	models_dir: string,
 	taste: [number, number] | null,
+};
+
+/**  A speck's aperture model (radii as fractions of the long edge). */
+export type Aperture = Aperture_Serialize | Aperture_Deserialize;
+
+/**  A speck's aperture model (radii as fractions of the long edge). */
+export type Aperture_Deserialize = {
+	/**  Size of the dust itself. */
+	a0: number,
+	/**  Blur at f/1 (radius × N). */
+	k: number,
+	/**  `A·r²`: log darkening × radius², the same at every aperture. */
+	mass: number,
+	/**  Hardness seen at narrow apertures (wide ones soften towards a Gaussian). */
+	hard: number,
+	/**
+	 *  The narrowest aperture it was seen at: beyond it the dust's own size decides the shape,
+	 *  which the wider ones can't tell (a guess, so not predicted: `sure_at`).
+	 */
+	n_hi?: number,
+};
+
+/**  A speck's aperture model (radii as fractions of the long edge). */
+export type Aperture_Serialize = {
+	/**  Size of the dust itself. */
+	a0: number,
+	/**  Blur at f/1 (radius × N). */
+	k: number,
+	/**  `A·r²`: log darkening × radius², the same at every aperture. */
+	mass: number,
+	/**  Hardness seen at narrow apertures (wide ones soften towards a Gaussian). */
+	hard: number,
+	/**
+	 *  The narrowest aperture it was seen at: beyond it the dust's own size decides the shape,
+	 *  which the wider ones can't tell (a guess, so not predicted: `sure_at`).
+	 */
+	n_hi: number,
 };
 
 export type AppInfo = AppInfo_Serialize | AppInfo_Deserialize;
@@ -241,6 +295,53 @@ export type Batch_Serialize = {
 	segment: Segment_Serialize | null,
 };
 
+export type BodyMap = BodyMap_Serialize | BodyMap_Deserialize;
+
+export type BodyMap_Deserialize = {
+	body: string,
+	days: string[],
+	specks: BodySpeck_Deserialize[],
+	changes: Change[],
+};
+
+export type BodyMap_Serialize = {
+	body: string,
+	days: string[],
+	specks: BodySpeck_Serialize[],
+	changes: Change[],
+};
+
+/**  One speck of a body, across days. */
+export type BodySpeck = BodySpeck_Serialize | BodySpeck_Deserialize;
+
+/**  One speck of a body, across days. */
+export type BodySpeck_Deserialize = {
+	/**  Sensor fractions; radius of the long edge (at the narrowest apertures seen). */
+	x: number,
+	y: number,
+	r: number,
+	depth: number,
+	aperture?: Aperture_Deserialize | null,
+	/**  Day folder names (sorted) where it was found. */
+	days: string[],
+	/**  Days where it was looked for, measurable, and not there. */
+	absent: string[],
+};
+
+/**  One speck of a body, across days. */
+export type BodySpeck_Serialize = {
+	/**  Sensor fractions; radius of the long edge (at the narrowest apertures seen). */
+	x: number,
+	y: number,
+	r: number,
+	depth: number,
+	aperture: Aperture_Serialize | null,
+	/**  Day folder names (sorted) where it was found. */
+	days: string[],
+	/**  Days where it was looked for, measurable, and not there. */
+	absent: string[],
+};
+
 export type CardInfo = {
 	root: string,
 	label: string,
@@ -269,6 +370,15 @@ export type CardsBlockedEvent_Serialize = string | null;
 
 /**  The cards present now (the card watcher, on every change). */
 export type CardsEvent = CardInfo[];
+
+/**  What changed on a day. */
+export type Change = {
+	day: string,
+	/**  "appeared" or "gone". */
+	kind: string,
+	x: number,
+	y: number,
+};
 
 export type ComponentProgress = {
 	id: string,
@@ -413,6 +523,14 @@ export type DayGroup_Serialize = {
 	video_folder_exists: boolean,
 };
 
+/**  A day's dust for the day view's Dust filter: the photos where a speck shows. */
+export type DaySummary = {
+	/**  Specks found (all bodies). */
+	specks: number,
+	/**  File names of the photos showing at least one, with how many. */
+	photos: ([string, number])[],
+};
+
 export type DumpSummary = {
 	path: string,
 	originals: number,
@@ -421,6 +539,9 @@ export type DumpSummary = {
 	duplicates: number,
 	videos_left: number,
 };
+
+/**  Photos done by "Remove dust" on a day, of how many. */
+export type DustProgressEvent = [number, number];
 
 export type Edit = Edit_Serialize | Edit_Deserialize;
 
@@ -441,6 +562,8 @@ export type Edit_Deserialize = {
 	saturation?: number,
 	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
 	lens?: LensMode,
+	/**  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else. */
+	spots?: Spot_Deserialize[],
 };
 
 export type Edit_Serialize = {
@@ -460,6 +583,8 @@ export type Edit_Serialize = {
 	saturation: number,
 	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
 	lens?: LensMode,
+	/**  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else. */
+	spots?: Spot_Serialize[],
 };
 
 /**  Photos exported so far, of how many. */
@@ -477,6 +602,35 @@ export type Found = {
 	id: string,
 	name: string,
 	addr: string,
+};
+
+/**  The healed core: where the source patch is and how it is matched to the target. */
+export type Heal = Heal_Serialize | Heal_Deserialize;
+
+/**  The healed core: where the source patch is and how it is matched to the target. */
+export type Heal_Deserialize = {
+	/**  Source offset from the centre, fractions of the long edge (sensor axes). */
+	dx?: number,
+	dy?: number,
+	/**  Healed out to `reach` radii, feathered to 1.5 × `reach`. */
+	reach?: number,
+	/**  Per channel (R, G, B) log gain from source to target at the centre… */
+	gain?: [number, number, number],
+	/**  …and its slope per radius along the sensor's x and y (a sky gradient). */
+	grad?: [number, number],
+};
+
+/**  The healed core: where the source patch is and how it is matched to the target. */
+export type Heal_Serialize = {
+	/**  Source offset from the centre, fractions of the long edge (sensor axes). */
+	dx: number,
+	dy: number,
+	/**  Healed out to `reach` radii, feathered to 1.5 × `reach`. */
+	reach: number,
+	/**  Per channel (R, G, B) log gain from source to target at the centre… */
+	gain: [number, number, number],
+	/**  …and its slope per radius along the sensor's x and y (a sky gradient). */
+	grad: [number, number],
 };
 
 export type ImportDone = ImportDone_Serialize | ImportDone_Deserialize;
@@ -894,6 +1048,12 @@ export type PerfMark_Serialize = {
 	data: { [key in string]: number } | null,
 };
 
+export type PhotoDust = {
+	/**  EXIF orientation: what the preview needs to place the edit's (sensor) spots. */
+	orientation: number,
+	specks: ViewSpeck[],
+};
+
 /**  The player's view of a clip: how to play it and where from. */
 export type PlayerSource = PlayerSource_Serialize | PlayerSource_Deserialize;
 
@@ -979,6 +1139,13 @@ export type Progress = {
 	bytes_done: number,
 	bytes_total: number,
 	current: string,
+};
+
+/**  One photo done. */
+export type Removed = {
+	photo: string,
+	spots: number,
+	healed: number,
 };
 
 /**  What this computer is in a main-library + travel-machine setup. */
@@ -1135,6 +1302,43 @@ export type Shot_Serialize = {
 	new_bytes: number,
 	/**  Library view: the segment of its day this shot is in (`None`: the day folder itself). */
 	segment: Segment_Serialize | null,
+};
+
+/**  One dust spot to take out, in sensor coordinates. */
+export type Spot = Spot_Serialize | Spot_Deserialize;
+
+/**  One dust spot to take out, in sensor coordinates. */
+export type Spot_Deserialize = {
+	/**  Centre, fractions of the sensor's width and height (unoriented frame). */
+	x?: number,
+	y?: number,
+	/**  Radius where it takes half its depth, fraction of the long edge. */
+	r?: number,
+	/**  Edge hardness of the profile: 1 Gaussian, higher a flatter disc. */
+	hard?: number,
+	/**  Share of light taken at the centre (0…0.98). */
+	depth?: number,
+	/**  Heal the core from a nearby patch (opaque specks, hairs), or divide only. */
+	heal?: Heal_Deserialize | null,
+	/**  Placed by "Remove dust" (replaced when it runs again), not by hand. */
+	auto?: boolean,
+};
+
+/**  One dust spot to take out, in sensor coordinates. */
+export type Spot_Serialize = {
+	/**  Centre, fractions of the sensor's width and height (unoriented frame). */
+	x: number,
+	y: number,
+	/**  Radius where it takes half its depth, fraction of the long edge. */
+	r: number,
+	/**  Edge hardness of the profile: 1 Gaussian, higher a flatter disc. */
+	hard: number,
+	/**  Share of light taken at the centre (0…0.98). */
+	depth: number,
+	/**  Heal the core from a nearby patch (opaque specks, hairs), or divide only. */
+	heal: Heal_Serialize | null,
+	/**  Placed by "Remove dust" (replaced when it runs again), not by hand. */
+	auto: boolean,
 };
 
 /**  Scrub thumbnails: one sprite of up to 100 frames (10 × 10) spread over the clip. */
@@ -1483,6 +1687,19 @@ export type VideoInfo_Serialize = {
 	mime: string | null,
 	/**  Chroma or codec no browser engine decodes (4:2:2, 4:4:4, ProRes…): play the live preview stream. */
 	needs_preview: boolean,
+};
+
+/**
+ *  A speck as one photo shows it, for the "Visualize spots" overlay: upright fractions, radius of
+ *  the long edge (at this photo's aperture).
+ */
+export type ViewSpeck = {
+	x: number,
+	y: number,
+	r: number,
+	depth: number,
+	/**  Confirmed in this very photo (else predicted from the day's map). */
+	seen: boolean,
 };
 
 /**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */

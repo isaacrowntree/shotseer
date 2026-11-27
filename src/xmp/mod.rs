@@ -585,6 +585,7 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     for (k, v) in &vals {
         changed |= set(d, NS_CRS, k, v)?;
     }
+    changed |= retouch(d, want, force, m)?;
     if !identity {
         if get(d, NS_CRS, "ProcessVersion").is_none() {
             set(d, NS_CRS, "ProcessVersion", PROCESS_VERSION)?;
@@ -628,6 +629,136 @@ fn lens_correction(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Re
         simple(d, &p, wanted, force.develop, m)?;
     }
     Ok(())
+}
+
+// ---------- dust spots → crs:RetouchAreas ----------
+
+/// One Lightroom heal spot: centre, source and radius as Lightroom writes them (fractions of the
+/// image as stored, radius of its long edge; `source_y` is what Lightroom calls `OffsetY`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LrSpot {
+    pub x: f64,
+    pub y: f64,
+    pub size: f64,
+    pub source_x: f64,
+    pub source_y: f64,
+    pub feather: f64,
+}
+
+/// Lightroom's heal spots for siftshot's dust spots (docs/research/dust/lightroom-retouch-areas.md).
+/// Both are in sensor coordinates (unoriented, uncropped), so the centre carries over as is. The
+/// radius is where the speck takes less than 0.5 % of the light (1.2–3.5 half-depth radii), so
+/// Lightroom's disc covers all of it; feather 0.5. The source is siftshot's heal source, or else
+/// 2.5 radii beside the spot towards the frame's centre (Lightroom takes texture from it and
+/// matches the colour to the spot's own surround). `aspect` is the sensor's width / height.
+pub fn lr_spots(spots: &[crate::dust::Spot], aspect: f64) -> Vec<LrSpot> {
+    let (fw, fh) = if aspect >= 1.0 { (1.0, 1.0 / aspect) } else { (aspect, 1.0) }; // as fractions of the long edge
+    spots
+        .iter()
+        .filter_map(crate::dust::Spot::sanitize)
+        .map(|s| {
+            let a = -(1.0 - s.depth as f64).ln();
+            let hard = s.hard as f64;
+            let reach = if a > 0.005 { ((a / 0.005).log2()).powf(1.0 / (2.0 * hard)) } else { 1.0 };
+            let heal_reach = s.heal.map(|h| 1.5 * h.reach as f64).unwrap_or(0.0);
+            let size = s.r as f64 * reach.clamp(1.2, 3.5).max(heal_reach);
+            let (x, y) = (s.x as f64, s.y as f64);
+            let (sx, sy) = match s.heal {
+                Some(h) => (x + h.dx as f64 / fw, y + h.dy as f64 / fh),
+                None => {
+                    let dx = 2.5 * size / fw;
+                    (if x > 0.5 { x - dx } else { x + dx }, y)
+                }
+            };
+            LrSpot { x, y, size, source_x: sx.clamp(0.0, 1.0), source_y: sy.clamp(0.0, 1.0), feather: 0.5 }
+        })
+        .collect()
+}
+
+/// `<crs:RetouchAreas>` for these spots, as Lightroom Classic (ACR 17) writes heal circles.
+/// `ind` is the indent (spaces, no newline) of the property element itself.
+pub fn retouch_xml(spots: &[LrSpot], crs: &str, rdf: &str, ind: &str) -> String {
+    let f = fmt_frac;
+    let mut x = format!("<{crs}:RetouchAreas>\n{ind} <{rdf}:Seq>");
+    for s in spots {
+        x.push_str(&format!(
+            "\n{ind}  <{rdf}:li>\n{ind}   <{rdf}:Description\n{ind}    {crs}:SpotType=\"heal\"\n{ind}    {crs}:SourceState=\"sourceSetExplicitly\"\n{ind}    {crs}:Method=\"gaussian\"\n{ind}    {crs}:HealVersion=\"2\"\n{ind}    {crs}:SourceX=\"{}\"\n{ind}    {crs}:OffsetY=\"{}\"\n{ind}    {crs}:Opacity=\"1\"\n{ind}    {crs}:Feather=\"{}\"\n{ind}    {crs}:Seed=\"2\">\n{ind}   <{crs}:Masks>\n{ind}    <{rdf}:Seq>\n{ind}     <{rdf}:li\n{ind}      {crs}:What=\"Mask/Ellipse\"\n{ind}      {crs}:MaskValue=\"1\"\n{ind}      {crs}:X=\"{}\"\n{ind}      {crs}:Y=\"{}\"\n{ind}      {crs}:SizeX=\"{}\"\n{ind}      {crs}:SizeY=\"{}\"\n{ind}      {crs}:Alpha=\"0\"\n{ind}      {crs}:CenterValue=\"1\"\n{ind}      {crs}:PerimeterValue=\"0\"/>\n{ind}    </{rdf}:Seq>\n{ind}   </{crs}:Masks>\n{ind}   </{rdf}:Description>\n{ind}  </{rdf}:li>",
+            f(s.source_x),
+            f(s.source_y),
+            f(s.feather),
+            f(s.x),
+            f(s.y),
+            f(s.size),
+            f(s.size),
+        ));
+    }
+    x.push_str(&format!("\n{ind} </{rdf}:Seq>\n{ind}</{crs}:RetouchAreas>"));
+    x
+}
+
+fn short_hash(s: &str) -> String {
+    blake3::hash(s.as_bytes()).to_hex()[..16].to_string()
+}
+
+/// Dust spots → `crs:RetouchAreas`. siftshot owns the property only while there is none or it is
+/// still exactly what siftshot wrote (`siftshot:Retouch`, a hash of it): spot removal done in
+/// Lightroom is never replaced, not even by a newer change in siftshot. Returns whether it changed.
+fn retouch(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<bool> {
+    let e = want.edit.sanitize();
+    let marker = get(d, NS_SIFT, "Retouch");
+    let cur = match find(d, NS_CRS, "RetouchAreas") {
+        Some(Loc::Child(p, i)) => Some((p.clone(), i, child(d, &p, i).to_xml())),
+        Some(Loc::Attr(..)) => {
+            if !e.spots.is_empty() {
+                m.kept.push("dust spots not carried: the sidecar's spot removal isn't in a form siftshot can edit".into());
+            }
+            return Ok(false);
+        }
+        None => None,
+    };
+    let owned = match &cur {
+        None => true,
+        Some((_, _, xml)) => marker.as_deref() == Some(short_hash(xml).as_str()),
+    };
+    if e.spots.is_empty() {
+        let Some((p, i, _)) = cur else {
+            remove(d, NS_SIFT, "Retouch");
+            return Ok(false);
+        };
+        if owned && marker.is_some() {
+            d.elem_mut(&p).remove_child(i);
+            remove(d, NS_SIFT, "Retouch");
+            m.changes.push("dust spots removed".into());
+            return Ok(true);
+        }
+        return Ok(false);
+    }
+    if !owned {
+        let _ = force;
+        m.kept.push("dust spots: Lightroom's spot removal (edited in Lightroom)".into());
+        return Ok(false);
+    }
+    let Some((aspect, o)) = want.frame else {
+        m.kept.push("dust spots not carried: couldn't read the photo's size".into());
+        return Ok(false);
+    };
+    let aspect = if (5..=8).contains(&o) { 1.0 / aspect } else { aspect };
+    let (home, crs) = home_for(d, NS_CRS)?;
+    let rdf = d.descriptions().into_iter().find(|(q, _)| *q == home).and_then(|(_, sc)| sc.prefix_for(RDF).map(String::from));
+    let rdf = rdf.unwrap_or_else(|| "rdf".into());
+    let ind = format!("{} ", d.indent_of(&home).trim_start_matches(['\r', '\n']));
+    let xml = retouch_xml(&lr_spots(&e.spots, aspect), &crs, &rdf, &ind);
+    if cur.as_ref().is_some_and(|c| c.2 == xml) {
+        return Ok(false);
+    }
+    if let Some((p, i, _)) = &cur {
+        d.elem_mut(p).remove_child(*i);
+    }
+    let base = d.indent_of(&home);
+    d.elem_mut(&home).push_child(doc::fragment(&xml)?, &base);
+    set(d, NS_SIFT, "Retouch", &short_hash(&xml))?;
+    m.changes.push(format!("dust spots ({})", e.spots.len()));
+    Ok(true)
 }
 
 fn keywords(d: &mut Doc, tags: &Tags, m: &mut Merged) -> Result<()> {
@@ -844,7 +975,7 @@ impl Library {
     pub fn want(&self, photo: &Path) -> Want {
         let rel = self.rel(photo).unwrap_or_default();
         let edit = self.edits.get(&rel).cloned().unwrap_or_default();
-        let frame = if edit.angle != 0.0 || edit.crop.is_some() { frame_of(photo) } else { None };
+        let frame = if edit.angle != 0.0 || edit.crop.is_some() || !edit.spots.is_empty() { frame_of(photo) } else { None };
         let tags = if !self.ai_tags {
             Tags::Off
         } else {

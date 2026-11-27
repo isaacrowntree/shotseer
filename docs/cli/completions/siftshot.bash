@@ -256,13 +256,17 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__dust)
-            opts="-h --json --state --no-save --help"
+            opts="-h --json --state --no-save --remove --sheet --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --state)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --sheet)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

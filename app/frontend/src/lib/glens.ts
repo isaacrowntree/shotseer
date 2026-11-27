@@ -11,14 +11,14 @@ uniform vec4 lensLut[64];   // (m_r, m_g, m_b, gain) at output radius i / 63 (le
 uniform float lensOn;
 uniform vec2 lensC;         // optical centre, fractions of the frame
 vec3 lensSample(vec2 s) {
-  if (lensOn < 0.5) return lin3(texture(src, s / size).rgb);
+  if (lensOn < 0.5) return lin3(srcAt(s));
   vec2 ctr = lensC * size, off = s - ctr;
   float t = clamp(length(off) / length(max(ctr, size - ctr)), 0.0, 1.0) * 63.0;
   int i = min(int(t), 62);
   vec4 m = mix(lensLut[i], lensLut[i + 1], t - float(i));
-  vec3 c = vec3(texture(src, (ctr + off * m.r) / size).r,
-                texture(src, (ctr + off * m.g) / size).g,
-                texture(src, (ctr + off * m.b) / size).b);
+  vec3 c = vec3(srcAt(ctr + off * m.r).r,
+                srcAt(ctr + off * m.g).g,
+                srcAt(ctr + off * m.b).b);
   return clamp(lin3(c) * m.a, 0.0, 1.0);
 }`;
 

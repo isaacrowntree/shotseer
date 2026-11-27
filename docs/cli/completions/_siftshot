@@ -98,8 +98,10 @@ _arguments "${_arguments_options[@]}" : \
 (dust)
 _arguments "${_arguments_options[@]}" : \
 '--state=[Keep the cache in this folder instead of the library'\''s .siftshot]:DIR:_files' \
+'--sheet=[Write an HTML sheet of every speck before and after removal into DIR (saves nothing)]:DIR:_files' \
 '--json[Print the full result (every speck in every photo) as JSON]' \
 '--no-save[Write no cache]' \
+'--remove[Take the dust out\: save each photo'\''s spots in its edit (spots placed by hand stay)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':dir:_files' \

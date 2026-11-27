@@ -30,6 +30,9 @@ pub struct Edit {
     /// Lens correction: automatic (default) or off (`crate::lens`, ADR 0016).
     #[specta(optional)]
     pub lens: crate::lens::LensMode,
+    /// Dust spots taken out (sensor coordinates; `dust::remove`), before everything else.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<crate::dust::Spot>,
 }
 
 impl Edit {
@@ -54,6 +57,7 @@ impl Edit {
             vibrance: r(self.vibrance, 100.0),
             saturation: r(self.saturation, 100.0),
             lens: self.lens,
+            spots: self.spots.iter().filter_map(crate::dust::Spot::sanitize).take(crate::dust::remove::MAX_SPOTS).collect(),
         }
     }
 }
@@ -209,11 +213,23 @@ fn lin_to_srgb(v: f32) -> f32 {
     if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
 }
 
+/// Take the edit's dust spots out of an upright image of a photo with EXIF `orientation`
+/// (self-contained: the maths is `dust::remove`, mirrored in `gldust.ts`).
+pub fn spots(img: &mut RgbImage, e: &Edit, orientation: u16) {
+    crate::dust::remove::apply(img, &e.spots, orientation);
+}
+
 /// Render an edit on a photo at most `max` px on the long edge.
 pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
-    let src = crate::preview::decode(path, max)?;
-    let src = crate::lens::apply(path, e.lens, src); // lens first: straighten and crop act on the corrected frame
-    let mut out = geometry(&src, e);
+    let (src, o) = crate::preview::decode_unoriented(path, max, max)?;
+    let mut src = crate::preview::orient(src, o);
+    // Dust first, on the sensor's own pixels (spots are in sensor coordinates), then the lens, then
+    // straighten and crop act on the corrected frame.
+    spots(&mut src, e, o);
+    let src = crate::lens::apply(path, e.lens, src);
+    // No straighten or crop: the corrected image is the output (no full-size copy).
+    let g = e.sanitize();
+    let mut out = if g.angle == 0.0 && g.crop.is_none() { src } else { geometry(&src, e) };
     tone(&mut out, e);
     Some(out)
 }

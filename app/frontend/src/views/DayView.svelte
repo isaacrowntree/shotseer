@@ -21,6 +21,29 @@
   let expanded = $state<Set<number>>(new Set());
   let allOpen = $state(false);
   let filter = $state<"all" | "picks" | "rated" | "rejects">("all");
+  // ---- Dust filter (stream DUST, named hunk): photos showing sensor dust; found on demand (the
+  // day's analysis is cached after the first time).
+  let dustOnly = $state(false), dustBusy = $state(false);
+  let dust = $state<{ path: string; photos: Map<string, number> } | null>(null);
+  async function toggleDust() {
+    dustOnly = !dustOnly;
+    const path = day.path;
+    if (!dustOnly || dust?.path === path) return;
+    dustBusy = true;
+    try {
+      const d = await commands.dustDay(path);
+      if (day.path === path) dust = { path, photos: new Map(d.photos) };
+    } catch (e) { app.showToast(`Couldn't find dust: ${e}`, true); dustOnly = false; } finally { dustBusy = false; }
+  }
+  async function removeDustDay() {
+    dustBusy = true;
+    try {
+      const r = await commands.removeDustDay(day.path);
+      app.showToast(`Removed dust from ${plural(r.filter((x) => x.spots).length, "photo")}`);
+    } catch (e) { app.showToast(`Couldn't remove dust: ${e}`, true); } finally { dustBusy = false; }
+  }
+  const dustHere = (s: Shot) => !!dust && dust.path === day.path && s.files.some((f) => dust!.photos.has(f.name));
+  // ---- end Dust
 
   $effect(() => {
     const path = day.path;
@@ -60,6 +83,7 @@
       if (filter === "picks" && !isPick(c)) return false;
       if (filter === "rejects" && !isRejected(c)) return false;
       if (filter === "rated" && !c?.rating) return false;
+      if (dustOnly && !dustHere(s)) return false;
       if (c && c.stack != null && c.stack_size > 1 && !c.best && !allOpen && !expanded.has(c.stack) && filter === "all") return false;
       return true;
     });
@@ -196,6 +220,8 @@
     <div class="seg" role="group" aria-label="Show">
       {#each [["all", "All"], ["picks", "Picks"], ["rated", "★"], ["rejects", "Skip"]] as [v, t] (v)}<button type="button" aria-pressed={filter === v} onclick={() => (filter = v as typeof filter)}>{t}</button>{/each}
     </div>
+    <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}>{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</button>
+    {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}
     <button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Show every frame of every burst (${kbd("bursts")})`}>{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>{kbd("bursts")}</kbd></button>
   {/if}
   <Zoom />
