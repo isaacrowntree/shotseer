@@ -81,6 +81,8 @@ arm64 wheel + the three .onnx files>`).
 | Best F1 (threshold) | 0.943 (0.28) | 0.952 (0.31) |
 | Eye aspect ratio, closed / open median | 0.089 / 0.282 | 0.050 / 0.290 |
 
+- Vision's columns here are at the old shared confidence cutoff 0.7; at Vision's own 0.6 it finds
+  1,183 / 1,231 CEW faces with the same false-reject rate ("Detector confidence" below).
 - Vision's eye aspect ratio is mapped to closure piecewise: 0 at 0.28 (open median), 0.5 at 0.12,
   1 at 0.05. 0.12 puts Vision at ONNX's operating point (false rejects ~1%); a 0.17 split gives the
   best F1 (94.7%, recall 94%) but flags 5.3% of open eyes, and false rejects of keepers are what
@@ -182,28 +184,32 @@ best frame (here the dataset's 99th percentile, capped at 1) + `w_aesthetic` × 
 | **burst score, `w_aesthetic` 0.15 (shipped)** | **0.67 (0.86)** | **0.62 (0.86)** | **0.24 (0.62)** | **0.71 (0.91)** | **0.73 (0.90)** |
 | burst score, `w_aesthetic` 0.3 | 0.71 (0.89) | 0.66 (0.88) | 0.30 (0.66) | 0.73 (0.92) | 0.77 (0.92) |
 | burst score, `w_aesthetic` 0.5 | 0.73 (0.90) | 0.69 (0.89) | 0.38 (0.70) | 0.74 (0.92) | 0.79 (0.93) |
-| burst score, aesthetics 0.15 + face quality 0.15 | 0.67 (0.86) | 0.62 (0.85) | 0.24 (0.62) | 0.71 (0.91) | 0.73 (0.90) |
-| face capture quality (photos with a face) | −0.50 (35 photos) | 0.42 (98) | 0.22 (374) | 0.36 (1,619) | 0.39 (14,214) |
-| face sharpness, log (faces measured) | | 0.53 (22) | 0.18 (69) | 0.63 (452) | 0.57 (13,829) |
+| burst score, aesthetics 0.15 + face quality 0.15 | 0.67 (0.86) | 0.62 (0.85) | 0.24 (0.62) | 0.71 (0.91) | 0.74 (0.90) |
+| face capture quality (photos with a face) | −0.50 (35 photos) | 0.42 (98) | 0.22 (374) | 0.36 (1,619) | 0.41 (19,587) |
+| face sharpness, log (faces measured) | | 0.53 (22) | 0.18 (69) | 0.63 (452) | 0.56 (18,325) |
 | sharpness finds the worst-rated third (AUC) | 0.76 | 0.78 | 0.59 | 0.85 | 0.79 |
 | Pearson: aesthetics / quality | 0.70 / 0.47 | 0.75 / 0.48 | 0.57 / 0.16 | 0.73 / 0.47 | 0.77 / 0.52 |
 
+The GFIQA face rows are at Vision's own confidence cutoff, 0.6 (below); the other columns' face rows
+were measured at the old shared 0.7, which only drops faces, mostly close-ups.
+
 GFIQA-20k by face engine (`faceeval signals … --engine vision|onnx`):
 
-| | Vision | ONNX (YuNet + mesh) |
-|---|---|---|
-| faces found | 14,214 (71%) | 19,396 (97%) |
-| face sharpness measured | 13,829 | 14,578 |
-| face sharpness vs MOS, Spearman / Pearson | 0.57 / 0.59 | 0.56 / 0.59 |
-| same, on the 12,030 photos both measured | 0.571 / 0.595 | 0.570 / 0.596 |
-| face capture quality vs MOS | 0.39 / 0.42 (Vision only) | none |
-| frame sharpness on those 12,030 | 0.64 | |
+| | Vision, cutoff 0.7 (old) | Vision, 0.6 (shipped) | ONNX (YuNet + mesh) |
+|---|---|---|---|
+| faces found | 14,214 (71%) | 19,587 (98%) | 19,396 (97%) |
+| face sharpness measured | 13,829 | 18,325 | 14,578 |
+| face sharpness vs MOS, Spearman / Pearson | 0.57 / 0.59 | 0.56 / 0.58 | 0.56 / 0.59 |
+| same, on the 12,030 photos both engines measured at 0.7 | 0.571 / 0.595 | | 0.570 / 0.596 |
+| face capture quality vs MOS | 0.39 / 0.42 | 0.41 / 0.43 | none |
 
 The engines' face sharpness agrees almost exactly (Spearman 0.985 between them on the same faces).
-On the 13,829 GFIQA photos with Vision face quality and face sharpness, adding face quality to the
-shipped burst score moves Spearman 0.727 → 0.738 (0.15) → 0.742 (0.3), pairs 0.896 → 0.903 → 0.906;
-in a rank regression of MOS on quality + aesthetics + face quality its coefficient is 0.06 against
-aesthetics' 0.59 (R 0.811 → 0.813).
+At 0.6, on the 18,325 GFIQA photos with Vision face quality and face sharpness, adding face quality to
+the shipped burst score moves Spearman 0.729 → 0.740 (0.15) → 0.743 (0.3), pairs 0.898 → 0.905 →
+0.907; over all 19,998 photos 0.731 → 0.742 → 0.744 (pairs 0.897 → 0.903 → 0.904). In a rank
+regression of MOS on quality + aesthetics + face quality its coefficient is 0.05 against aesthetics'
+0.61 (R 0.813 → 0.814). (At the old 0.7 cutoff: 0.727 → 0.738 on photos with a face, and nothing over
+the whole set, 0.731 → 0.729, as missed faces lost the term.)
 
 - **`w_aesthetic` stays 0.15.** KonIQ-10k confirms the term: there sharpness and aesthetics rank
   photos about equally well alone (0.62 vs 0.60, the first set where sharpness keeps up), and the
@@ -215,20 +221,66 @@ aesthetics' 0.59 (R 0.811 → 0.813).
   its sign, not how far it may override sharpness within a burst; a heavier weight waits for
   burst agreement on real exports (`faceeval bursts`, which prints 0.15 and 0.3).
 - **`w_face_quality` stays 0.** On a dataset built for face quality, Vision's capture quality is the
-  weakest face signal (Spearman 0.39, vs 0.57 for siftshot's face sharpness and 0.79 for whole-picture
-  aesthetics); added to the shipped score it gains about one point on photos where it exists
-  (0.727 → 0.738), under the ≥ 2-point bar, and nothing over the whole set (0.731 → 0.729 at 0.15,
-  0.704 at 0.3) because a photo whose face Vision doesn't report loses the term, which inside a
-  burst would cost that frame as much as the later-frame preference.
-- **Vision misses close-up faces.** Vision reported no face on 29% of GFIQA's photos (ONNX: 3%), all
-  clear, frontal, large faces. Vision's face-rectangle confidence on them is 0.62–0.69 (p10–p90 of
-  300 sampled; faces it kept: 0.71–0.78), just under the shared `MIN_SCORE` 0.7 (`src/faces/mod.rs`,
-  set for YuNet's scores). Missed faces are a little larger (median 66% of the picture's height vs
-  62%). So on the Mac, tight portraits can go without eye and face checks. Fix next: a Vision-scale
-  threshold, re-checked on CEW (false faces from backs of heads) and the `faceeval sizes` test.
+  weakest face signal (Spearman 0.41, vs 0.56 for siftshot's face sharpness and 0.79 for whole-picture
+  aesthetics); added to the shipped score it gains about one point (0.731 → 0.742 over the set,
+  pairs +0.6), under the ≥ 2-point bar, with a regression weight a twelfth of aesthetics'. A photo
+  whose face isn't found also loses the term, which inside a burst costs that frame as much as the
+  later-frame preference.
 - KonIQ ships the same photos at 512×384 too; the list uses the 1024×768 originals the MOS was given
   on. Time: Vision signals 33 ms per KonIQ photo and 8 ms per GFIQA face (all cores); ONNX 10 ms
   per GFIQA face.
+
+### Detector confidence: a cutoff per engine (Nov 2026)
+
+Detections below a confidence cutoff are dropped before anything else. It was one shared 0.7, set for
+YuNet, which scores a clear face 0.9+. Vision's face rectangles are on another scale: clear faces
+0.6–0.8, and the more a face fills the frame the lower (the fixture portrait cropped ever tighter:
+0.87 with the face at 24% of the height, 0.80 at 58%, 0.65 at 94%); Vision reports nothing under
+~0.58. At 0.7 it dropped 29% of GFIQA-20k's photos, all clear frontal faces (confidence p10–p90
+0.62–0.69 on 300 sampled, against 0.71–0.78 on faces it kept). Now each engine has its own:
+`onnx::MIN_SCORE` 0.7 (unchanged), `vision::MIN_SCORE` **0.6** (in Vision's engine id, so cached
+faces are measured again).
+
+Sweep: `faceeval scores <list> <out.tsv> --engine vision` writes every detection at any confidence;
+GFIQA-20k (every photo one face) gives recall, KonIQ-10k (in-the-wild, most photos without faces)
+false detections.
+
+| Vision cutoff | GFIQA photos with a face | KonIQ detections | KonIQ photos with a face | KonIQ faces with eyes judged | KonIQ "eyes closed" (closure ≥ 0.5) |
+|---|---|---|---|---|---|
+| 0.70 (old) | 14,234 (71.2%) | 3,654 | 1,619 | 1,210 | 55 |
+| 0.65 | 18,343 (91.7%) | 4,280 | 1,789 | 1,297 | 58 |
+| 0.62 | 19,275 (96.4%) | 4,621 | 1,867 | 1,329 | 59 |
+| **0.60** | **19,587 (97.9%)** | 4,864 | 1,930 | 1,354 | 60 |
+| 0.58 | 19,766 (98.8%) | 5,094 | 1,981 | 1,369 | 62 |
+
+By eye (contact sheets of random detections per band, 128 px crops with confidence and closure):
+- GFIQA, 60 detections under 0.62: all real faces, many looking down or turned; their "eyes closed"
+  rate is no higher than confident faces' (3.4% at 0.58–0.62, 2.7% at 0.62–0.64, 2.8% at ≥ 0.70).
+- KonIQ, 0.65–0.70: 1–2 of 40 aren't faces (a watch face, a dark patch); 0.60–0.65: 8–11 of 60
+  (an arm tattoo, a ball, candles, instruments, dark textures); under 0.60: 6–9 of 60. Most of those
+  are small, beside a real face, and get no eye or face-sharpness verdict (eyes are judged only on
+  faces facing the camera with landmarks).
+- The 7 KonIQ detections under 0.70 judged "eyes closed": at 0.60–0.70, 3 real (a trumpeter with eyes
+  shut, a face behind a visor, eyes lowered), 1 looking down, 1 blurred face, 2 false (a smudge,
+  hands over a face); 2 more under 0.60. So 0.60 adds at most ~2 false "eyes closed" in 10,073
+  photos (0.02%), and finds 27% more of GFIQA's faces.
+
+Re-checked at 0.6 (`faceeval eyes <CEW> --engine vision --min-score 0.7|0.6`, `faceeval sizes
+<CEW>/OpenFace 60 --min-score …`):
+
+| | cutoff 0.7 (old) | **0.6** |
+|---|---|---|
+| CEW faces found, closed / open | 1,097 / 1,217 (92% / 99%) | 1,183 / 1,231 (99% / 100%) |
+| CEW eyes judged, closed / open | 1,076 / 1,209 | 1,155 / 1,223 |
+| "Eyes closed" at 0.5: precision / recall | 98.4% / 69.7% | 98.5% / 68.1% |
+| Open eyes flagged closed (false rejects) | 1.0% | 1.0% |
+| Closure ROC AUC | 0.984 | 0.980 |
+| Small faces found at 3 / 4 / 5 / 7% of the short side | 0 / 42 / 87 / 100% | 2 / 63 / 98 / 100% |
+
+The extra CEW faces are the harder ones (recall dips 1.6 points as 79 more closed-eye faces are
+judged), with no rise in false rejects. Noise and gradients still give no faces (unit test). Pinned
+in `faces::tests::each_engine_has_its_own_confidence_cutoff`; `vision_keeps_a_close_up_it_scores_in_the_sixties`
+crops the fixture portrait to the face (Vision: 0.642) and fails at the old cutoff.
 
 ## Culling: gaps and plan (Nov 2026)
 

@@ -114,6 +114,11 @@ pub fn available() -> bool {
 /// overlapping tiles of this share of each side, where they're 2.5× bigger. A main subject's face
 /// can be 2.5% of the short side (`MAIN_MIN_SHARE`).
 const TILE: f32 = 0.4;
+/// Vision face rectangles below this confidence are ignored. Vision's scale isn't YuNet's: clear
+/// faces score 0.6–0.8, close-ups filling the frame 0.6–0.7, and it reports nothing under ~0.58.
+/// Chosen on GFIQA-20k, KonIQ-10k and CEW (docs/research/faces.md, "Detector confidence"): 0.7
+/// dropped 29% of GFIQA's close-up faces; 0.6 keeps 98% without more eye flags.
+pub const MIN_SCORE: f32 = 0.6;
 
 /// How many Vision calls run at once. Vision queues work on the Neural Engine / GPU; more callers
 /// than that only contend. `SIFTSHOT_VISION_THREADS` overrides (0: no cap), default

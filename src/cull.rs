@@ -107,8 +107,8 @@ pub struct Options {
     /// and as well on KonIQ-10k (Spearman 0.60–0.79 vs 0.14–0.62), and adding it at 0.15 lifts the
     /// burst score on all five (docs/research/faces.md "IQA"), so it weighs as much as the
     /// later-frame preference. Face capture quality is the weakest signal even on GFIQA-20k's face
-    /// photos (0.40 vs face sharpness 0.57) and adds under a point there, while Vision misses 29% of
-    /// those faces (a frame whose face is missed would lose the term), so it stays 0.
+    /// photos (0.41 vs face sharpness 0.56) and adds about a point there (under the 2-point bar),
+    /// and a frame whose face isn't found would lose the term, so it stays 0.
     pub w_aesthetic: f32,
     pub w_face_quality: f32,
 }

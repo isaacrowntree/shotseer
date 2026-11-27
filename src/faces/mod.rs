@@ -223,7 +223,7 @@ impl Engine {
         match self {
             Engine::Onnx(_) => format!("onnx:{}:{RULES}", onnx::models_version()),
             #[cfg(target_os = "macos")]
-            Engine::Vision => format!("vision:{}:{RULES}", vision::EAR_HALF),
+            Engine::Vision => format!("vision:{}:{}:{RULES}", vision::EAR_HALF, vision::MIN_SCORE),
         }
     }
 
@@ -276,10 +276,27 @@ impl Engine {
     /// Faces of the photo at `path`, given its analysis image (`img`, ~1/4 of a Sony's full
     /// size). Small main faces are looked at again in a sharper decode.
     pub fn analyse(&self, path: &Path, img: &RgbImage) -> FaceSet {
+        self.analyse_from(path, img, self.min_score())
+    }
+
+    /// Detections below this confidence are ignored. Each detector has its own scale: YuNet
+    /// scores a clear face 0.9+, Vision's face rectangles 0.6–0.8 (docs/research/faces.md,
+    /// "Detector confidence").
+    pub fn min_score(&self) -> f32 {
+        match self {
+            Engine::Onnx(_) => onnx::MIN_SCORE,
+            #[cfg(target_os = "macos")]
+            Engine::Vision => vision::MIN_SCORE,
+        }
+    }
+
+    /// [`Engine::analyse`] keeping detections from `min_score` up: for choosing the cutoff
+    /// (`faceeval scores`); the app always uses [`Engine::min_score`].
+    pub fn analyse_from(&self, path: &Path, img: &RgbImage, min_score: f32) -> FaceSet {
         let (iw, ih) = (img.width() as f32, img.height() as f32);
         // Faces too small to ever be a main subject aren't looked at closely.
         let mut raw = self.detect(img, iw.min(ih) * MAIN_MIN_SHARE * 0.8);
-        raw.retain(|f| f.score >= MIN_SCORE);
+        raw.retain(|f| f.score >= min_score);
         let mut faces: Vec<(RawFace, f32, Option<f32>)> = Vec::new(); // face, scale to img px, sharpness
         let big = main_candidates(&raw, ih.min(iw));
         let mut hi: Option<Option<RgbImage>> = None;
@@ -291,7 +308,7 @@ impl Engine {
                 // Decode the full-size preview once (only for photos that need it) and look again.
                 let hires = hi.get_or_insert_with(|| crate::preview::decode_at_least(path, (iw.max(ih) * 2.0) as u32));
                 if let Some(h) = hires.as_ref().filter(|h| h.width() as f32 > iw * 1.5)
-                    && let Some((g, s)) = self.look_again(h, &f, h.width() as f32 / iw)
+                    && let Some((g, s)) = self.look_again(h, &f, h.width() as f32 / iw, min_score)
                 {
                     faces.push((g, 1.0 / s, None));
                     continue;
@@ -313,7 +330,7 @@ impl Engine {
 
     /// Detect again in a crop of the sharper image around `f` (in `img` px; `scale` = hires/img).
     /// Returns the face in hires px and the scale.
-    fn look_again(&self, hi: &RgbImage, f: &RawFace, scale: f32) -> Option<(RawFace, f32)> {
+    fn look_again(&self, hi: &RgbImage, f: &RawFace, scale: f32, min_score: f32) -> Option<(RawFace, f32)> {
         let [x, y, w, h] = f.rect.map(|v| v * scale);
         let side = w.max(h) * 3.0;
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
@@ -329,7 +346,7 @@ impl Engine {
         let (lx, ly) = (cx - x0 as f32, cy - y0 as f32);
         let mut best = found
             .into_iter()
-            .filter(|g| g.score >= MIN_SCORE * 0.8)
+            .filter(|g| g.score >= min_score * 0.8)
             .min_by(|a, b| centre_dist(a, lx, ly).total_cmp(&centre_dist(b, lx, ly)))
             .filter(|g| centre_dist(g, lx, ly) < w.max(h) * 0.6)?;
         let (ox, oy) = (x0 as f32, y0 as f32);
@@ -342,9 +359,6 @@ impl Engine {
         Some((best, scale))
     }
 }
-
-/// Detections below this confidence are ignored.
-const MIN_SCORE: f32 = 0.7;
 
 fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
@@ -532,6 +546,10 @@ mod tests {
         assert_eq!((f.pitch, f.quality), (None, None));
     }
 
+    /// The share of the fixture portrait's height that the close-up crop keeps (the face then fills it).
+    #[cfg(target_os = "macos")]
+    const CLOSE_UP: f32 = 0.15;
+
     /// Vision on a real portrait (public domain, tests/fixtures/faces): one face, eyes open,
     /// facing the camera, sharp; a picture without a face has none. Skips where Vision can't run.
     #[cfg(target_os = "macos")]
@@ -562,5 +580,41 @@ mod tests {
         let other = engine.scene(&noise);
         let (a, b) = (scene.print.unwrap(), other.print.unwrap());
         assert!(a.similarity(&b) < a.similarity(&a) - 0.1);
+    }
+
+    /// Each detector has its own confidence scale, so its own cutoff (docs/research/faces.md,
+    /// "Detector confidence"): YuNet's stays 0.7; Vision scores close-ups filling the frame in the
+    /// 0.6s, which the shared 0.7 used to drop (29% of GFIQA-20k's faces).
+    #[test]
+    fn each_engine_has_its_own_confidence_cutoff() {
+        assert_eq!(onnx::MIN_SCORE, 0.7);
+        #[cfg(target_os = "macos")]
+        assert_eq!(vision::MIN_SCORE, 0.6);
+    }
+
+    /// A close-up that fills the frame (the fixture portrait cropped to the face): Vision is less
+    /// sure of it than of the whole portrait, but it's a face and must be found and judged.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn vision_keeps_a_close_up_it_scores_in_the_sixties() {
+        let Some(engine) = Engine::load_vision() else {
+            eprintln!("Vision unavailable: skipped");
+            return;
+        };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/faces/armstrong.jpg");
+        let img = image::open(&path).unwrap().to_rgb8();
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        let side = CLOSE_UP * h;
+        let (x, y) = (0.625 * w - side / 2.0, 0.30 * h - side / 2.0);
+        let crop = image::imageops::crop_imm(&img, x as u32, y as u32, side as u32, side as u32).to_image();
+        let close = image::imageops::resize(&crop, 512, 512, image::imageops::FilterType::Lanczos3);
+        let all = engine.analyse_from(&path, &close, 0.0);
+        let f = all.faces.iter().max_by(|a, b| a.h.total_cmp(&b.h)).expect("Vision finds the close-up");
+        // Under the old shared cutoff (0.7), so this face used to be dropped.
+        assert!((0.6..0.7).contains(&f.score), "a close-up Vision scores in the 0.6s: {f:?}");
+        eprintln!("close-up confidence {:.3}", f.score);
+        let set = engine.analyse(&path, &close);
+        assert_eq!(main_faces(&set.faces, 1.0).len(), 1, "{set:?}");
+        assert!(set.faces[0].closed.is_some_and(|c| c < 0.5) && set.faces[0].sharpness.is_some(), "{set:?}");
     }
 }

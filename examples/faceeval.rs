@@ -24,6 +24,11 @@
 //!     Every culling signal for the images listed (one path per line, first column): sharpness,
 //!     exposure, detail, Vision aesthetics, and the largest face's capture quality, sharpness and
 //!     closure; for comparing with human quality scores (docs/research/taste/iqa.py).
+//! cargo run --release --example faceeval -- scores <list.tsv> <out.tsv> [--engine vision|onnx]
+//!     Every detection at any confidence (one row per face: confidence, box, eyes, sharpness),
+//!     for choosing an engine's cutoff (docs/research/faces.md, "Detector confidence").
+//! `eyes` and `sizes` take `--min-score <v>` to try another cutoff for Vision (the shipped one
+//! otherwise; ONNX always keeps its own).
 //! ```
 //! ONNX on a Mac: `SIFTSHOT_FACES=onnx SIFTSHOT_MODELS=<dir with libonnxruntime.dylib and the
 //! three .onnx files>`.
@@ -46,15 +51,22 @@ fn engine(a: &[String]) -> Engine {
     e.unwrap_or_else(|| panic!("{}", Engine::why_off().unwrap_or_else(|| "that engine isn't available here".into())))
 }
 
+/// The cutoff to evaluate `e` at: `--min-score` for Vision, else the engine's own.
+fn min_score(e: &Engine, a: &[String]) -> f32 {
+    let over = arg(a, "--min-score").and_then(|v| v.parse().ok()).filter(|_| e.id().starts_with("vision"));
+    over.unwrap_or_else(|| e.min_score())
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     match a.first().map(String::as_str) {
-        Some("eyes") => eyes(Path::new(&a[1]), &engine(&a), arg(&a, "--tsv")),
+        Some("eyes") => eyes(Path::new(&a[1]), &engine(&a), arg(&a, "--tsv"), &a),
+        Some("scores") => scores(Path::new(&a[1]), Path::new(&a[2]), &engine(&a)),
         Some("agree") => agree(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(200)),
         Some("bursts") => bursts(Path::new(&a[1]), &a),
         Some("signals") => signals(Path::new(&a[1]), Path::new(&a[2]), &a),
         Some("cull") => cull_time(Path::new(&a[1]), &a),
-        Some("sizes") => sizes(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(60)),
+        Some("sizes") => sizes(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(60), &a),
         Some("speed") => speed(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(30), a.get(3).map(PathBuf::from)),
         _ => eprintln!("usage: faceeval eyes|agree|bursts … (see the file's header)"),
     }
@@ -122,7 +134,8 @@ fn median(v: &mut [f32]) -> f32 {
     if v.is_empty() { f32::NAN } else { v[v.len() / 2] }
 }
 
-fn eyes(dir: &Path, engine: &Engine, tsv: Option<String>) {
+fn eyes(dir: &Path, engine: &Engine, tsv: Option<String>, a: &[String]) {
+    let min = min_score(engine, a);
     use rayon::prelude::*;
     let mut rows = Vec::new();
     for (label, sub) in [(true, "ClosedFace"), (false, "OpenFace")] {
@@ -134,7 +147,7 @@ fn eyes(dir: &Path, engine: &Engine, tsv: Option<String>) {
     let res: Vec<(bool, PathBuf, Option<Face>)> = rows
         .par_iter()
         .map(|(label, p)| {
-            let f = as_photo(p).and_then(|img| main_face(&engine.analyse(p, &img).faces).cloned());
+            let f = as_photo(p).and_then(|img| main_face(&engine.analyse_from(p, &img, min).faces).cloned());
             (*label, p.clone(), f)
         })
         .collect();
@@ -160,7 +173,7 @@ fn eyes(dir: &Path, engine: &Engine, tsv: Option<String>) {
     let (pos, neg) = (judged(true), judged(false));
     let found = |closed: bool| res.iter().filter(|r| r.0 == closed && r.2.is_some()).count();
     let n = |closed: bool| res.iter().filter(|r| r.0 == closed).count();
-    println!("engine {}  ({:.1} ms per face on all cores)", engine.id(), 1000.0 * secs / res.len() as f32);
+    println!("engine {} at confidence {min}  ({:.1} ms per face on all cores)", engine.id(), 1000.0 * secs / res.len() as f32);
     println!("faces found: closed {}/{}  open {}/{}", found(true), n(true), found(false), n(false));
     println!("eyes judged: closed {}  open {}", pos.len(), neg.len());
     let shipped = Options::default().eyes_closed;
@@ -334,6 +347,49 @@ fn speed(dir: &Path, n: usize, faces: Option<PathBuf>) {
     );
 }
 
+fn scores(list: &Path, out: &Path, engine: &Engine) {
+    use rayon::prelude::*;
+    let files: Vec<PathBuf> = std::fs::read_to_string(list)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.split('\t').next())
+        .filter(|l| !l.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let t = Instant::now();
+    let rows: Vec<String> = files
+        .par_iter()
+        .flat_map_iter(|p| {
+            let o = |v: Option<f32>| v.map(|v| format!("{v:.4}")).unwrap_or_default();
+            let set = siftshot::preview::decode_at_least(p, 1024).map(|img| engine.analyse_from(p, &img, 0.0)).map(|s| s.faces);
+            let faces = set.unwrap_or_default();
+            let largest = faces.iter().map(|f| f.h).fold(0.0, f32::max);
+            faces
+                .into_iter()
+                .map(|f| {
+                    format!(
+                        "{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}\t{}\t{}\t{}",
+                        p.display(),
+                        f.score,
+                        f.x,
+                        f.y,
+                        f.w,
+                        f.h,
+                        (f.h >= largest) as u8,
+                        o(f.closed),
+                        o(f.sharpness),
+                        o(f.quality),
+                        f.eye_px
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let head = "file\tscore\tx\ty\tw\th\tlargest\tclosure\tsharpness\tquality\teye_px\n";
+    std::fs::write(out, head.to_string() + &rows.join("\n") + "\n").unwrap();
+    println!("{} images, {} faces, engine {}, {:.1} s", files.len(), rows.len(), engine.id(), t.elapsed().as_secs_f32());
+}
+
 fn signals(list: &Path, out: &Path, a: &[String]) {
     use rayon::prelude::*;
     let files: Vec<PathBuf> = std::fs::read_to_string(list)
@@ -414,7 +470,7 @@ fn cull_time(dir: &Path, a: &[String]) {
 
 /// Small-face recall: faces from `dir` (tight crops, e.g. CEW OpenFace) pasted into a 1752×1168
 /// picture at heights from 2% to 20% of its short side; how many each engine finds.
-fn sizes(dir: &Path, n: usize) {
+fn sizes(dir: &Path, n: usize, a: &[String]) {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     files.sort();
     files.truncate(n);
@@ -432,7 +488,7 @@ fn sizes(dir: &Path, n: usize) {
             let (x, y) = (300 + (k as i64 * 97) % 1000, 200 + (k as i64 * 53) % 600);
             image::imageops::overlay(&mut img, &face, x, y);
             for (e, (_, eng)) in engines.iter().enumerate() {
-                let set = eng.analyse(f, &img);
+                let set = eng.analyse_from(f, &img, min_score(eng, a));
                 let cx = (x as f32 + side as f32 / 2.0) / 1752.0;
                 let cy = (y as f32 + side as f32 / 2.0) / 1168.0;
                 found[e] += set.faces.iter().any(|g| (g.x + g.w / 2.0 - cx).abs() < 0.03 && (g.y + g.h / 2.0 - cy).abs() < 0.04) as usize;
