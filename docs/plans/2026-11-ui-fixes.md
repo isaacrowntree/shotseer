@@ -268,6 +268,26 @@ Source: [best-in-class study](../research/best-in-class-2026-11-27.md) (24 gaps,
   photos + auto-horizon review), **LENS** (lens detection and profiles), **OSS** (project conventions; no code of
   conduct by the owner's choice). Policy on every OS: prefer latest, degrade gracefully (ADR 0001/0003).
 
+## Jobs review additions (2026-11-27)
+
+Source: [user jobs review](../research/jobs/README.md): 14 jobs, 243 findings (J1-01…J14-13). The owner's bar: the UI
+stands on its own and satisfies every job. **Data-safety findings come before any polish.** New streams, started now:
+
+- **SAFE-CARD** (B2 folded in; owns B1/B2's files + `src/card.rs` scan): J2-01…J2-19, J11-10: card identity by volume
+  id (not mount path), removal and reinsertion handled, the verdict covers every file on the card (unknown types,
+  proxies, LRF listed) and is graded by copies and verification, shown before and after; drive checks before
+  importing (unplugged library, per-disk space); Import returns after a done import; Eject in the window; import
+  progress in the sidebar; Last import; then B2's list.
+- **SAFE-DATA** (owns `src/sync.rs`, `app/src/sync.rs`, `src/tidy*`/`app/src/tidy.rs`, `src/xmp`, `src/lightroom.rs`,
+  `src/segments.rs` rename, `app/src/library.rs` rename command; UI as named hunks in SyncView/TidyView, which G owns
+  later): J8, J9, J10-01…03, J6, J5-02.
+- **ONBOARD** (owns the first-run mode of `SettingsSheet.svelte`, `ComponentsSheet.svelte`, `src/components.rs`
+  download robustness, `app/src/update*.rs`, logging/crash handling, the default paths): J1, J12, J11-04.
+- **CLI** (after SAFE-DATA): J14.
+- Existing streams take the rest (see the jobs README's mapping): A2 (told: J3-05, J3-08, J11-03, J13 grid/keys),
+  H (told: J4-03), C2 (J7, live-applied credentials first), D (J5, the export crop size bug first), E (J3, J11 handoff),
+  F (J13, empty states), G (J4, J10 entry points, J12 naming/Help), LIB UI and PEOPLE (J4, J10).
+
 ## Deferred (with reasons; added to ROADMAP)
 
 - **Survey view (N)**: compare covers choosing within a burst; survey is a second layout to maintain.
