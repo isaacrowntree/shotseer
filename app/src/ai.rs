@@ -55,16 +55,9 @@ pub(crate) async fn search_tag(query: String) -> Res<SearchResult> {
             return Ok(SearchResult { tag: None, shots: vec![] });
         };
         let store = siftshot::ml::Store::open(&lib).map_err(err)?;
-        let mut hits: Vec<(f32, PathBuf)> = store
-            .all()
-            .into_iter()
-            .filter_map(|(rel, v)| {
-                let p = t.describe(&v).into_iter().find(|s| s.tag == name)?.p;
-                Some((p, lib.join(rel)))
-            })
-            .collect();
-        hits.sort_by(|a, b| b.0.total_cmp(&a.0));
-        hits.truncate(600);
+        // Streamed through the vector index with a top-k heap: no per-query load of every vector.
+        let hits: Vec<(f32, PathBuf)> =
+            siftshot::ml::search_tag(&store, t, &name, 600).map_err(err)?.into_iter().map(|(p, rel)| (p, lib.join(rel))).collect();
         let items: Vec<Item> = hits.iter().filter_map(|(_, p)| Item::from_path(p)).collect();
         let mut shots: Vec<Shot> = items.iter().map(|i| make_shot(&i.group, &[i])).collect();
         // Keep relevance order.

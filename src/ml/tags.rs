@@ -60,6 +60,17 @@ impl Tagger {
         presentable(self.raw(emb, min_p))
     }
 
+    /// The text vectors behind a shown tag: its own, and those of the tags merged into it.
+    pub fn vectors_for(&self, shown: &str) -> Vec<Vec<f32>> {
+        self.tags
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !HIDDEN.contains(&t.tag.as_str()))
+            .filter(|(_, t)| t.tag == shown || MERGED.iter().any(|(f, to)| *f == t.tag && *to == shown))
+            .map(|(i, _)| self.vecs[i * DIM..(i + 1) * DIM].to_vec())
+            .collect()
+    }
+
     /// Every tag's score, including the ones never shown (they still compete in describe()).
     fn raw(&self, emb: &[f32], min_p: f32) -> Vec<TagScore> {
         let mut out: Vec<TagScore> = self
@@ -77,6 +88,15 @@ impl Tagger {
         out.sort_by(|a, b| b.p.total_cmp(&a.p));
         out
     }
+}
+
+/// SigLIP 2's learned (scale, bias) turning an image–text cosine into a match probability.
+pub fn logit_params() -> (f32, f32) {
+    static P: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+    *P.get_or_init(|| {
+        let f: Option<TagFile> = tag_files().ok().and_then(|(j, _)| serde_json::from_slice(&j).ok());
+        f.map(|f| (f.logit_scale, f.logit_bias)).unwrap_or((112.548_14, -16.771_51))
+    })
 }
 
 /// Measured by eye on 4 random photos per tag across the library (Nov 2026): these were wrong on

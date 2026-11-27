@@ -126,8 +126,17 @@ impl Store {
         }
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS embeddings (rel TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, model TEXT, vec BLOB);
-             CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);",
+             CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+             INSERT OR IGNORE INTO meta (k, v) VALUES ('gen', '0');
+             CREATE TRIGGER IF NOT EXISTS gen_insert AFTER INSERT ON embeddings BEGIN
+               UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k = 'gen'; END;
+             CREATE TRIGGER IF NOT EXISTS gen_update AFTER UPDATE ON embeddings BEGIN
+               UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k = 'gen'; END;
+             CREATE TRIGGER IF NOT EXISTS gen_delete AFTER DELETE ON embeddings BEGIN
+               UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k = 'gen'; END;",
         )?;
+        // This database's identity: a replaced database never matches an older search index file.
+        conn.execute("INSERT OR IGNORE INTO meta (k, v) VALUES ('id', ?1)", [uuid::Uuid::new_v4().to_string()])?;
         // DNGs used to be embedded from their raw (camera-colour) data; redo them from the developed image.
         if conn.query_row("SELECT v FROM meta WHERE k = 'dng-developed'", [], |r| r.get::<_, String>(0)).is_err() {
             conn.execute("DELETE FROM embeddings WHERE lower(rel) LIKE '%.dng'", [])?;
@@ -159,6 +168,16 @@ impl Store {
     /// Cached embedding if the file hasn't changed (None for a file that couldn't be decoded).
     pub fn get(&self, p: &Path) -> Option<Vec<f32>> {
         decode(&self.row(p)?)
+    }
+
+    /// The stored vector for a library-relative path, whatever the file's state now (search
+    /// results, offline drives).
+    pub fn vector(&self, rel: &str) -> Option<Vec<f32>> {
+        let b: Vec<u8> = self
+            .conn
+            .query_row("SELECT vec FROM embeddings WHERE rel = ?1 AND model = ?2", rusqlite::params![rel, EMBED_VERSION], |r| r.get(0))
+            .ok()?;
+        decode(&b)
     }
 
     /// Nothing left to do for this file as it is now: embedded, or known not to decode (tried

@@ -13,11 +13,13 @@ use std::sync::OnceLock;
 
 mod embed;
 mod index;
+mod search;
 mod store;
 mod tags;
 mod taste;
 pub use embed::*;
 pub use index::*;
+pub use search::*;
 pub use store::*;
 pub use tags::*;
 pub use taste::*;
