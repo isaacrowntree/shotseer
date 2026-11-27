@@ -225,8 +225,9 @@ fn main() {
         }
         let vis: Vec<usize> = (900..960).collect();
         let got = r.wait(&vis);
-        put("scroll_visible_ms", (got.values().map(|v| v.0).fold(0.0, f64::max) - t).into());
-        put("scroll_first_visible_ms", (got.values().map(|v| v.0).fold(f64::MAX, f64::min) - t).into());
+        let seen: Vec<f64> = vis.iter().map(|i| got[i].0 - t).collect();
+        put("scroll_visible_ms", seen.iter().copied().fold(0.0, f64::max).into());
+        put("scroll_first_visible_ms", seen.iter().copied().fold(f64::MAX, f64::min).into());
         r.wait(&(0..900).filter(|i| !got.contains_key(i)).collect::<Vec<_>>()); // idle before the next scenario
     }
     // loupe_busy: the loupe opens while 500 tiles are queued
