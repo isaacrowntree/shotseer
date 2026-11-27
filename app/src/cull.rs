@@ -102,7 +102,7 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
         // The cache is locked only to look up and to store; photos are measured outside it, so marks,
         // other days and the face pass never wait for this one (R9).
         let cancel = start_run(&path);
-        let measured = siftshot::cull::measure_day(&state.cull_cache, &paths, &cancel, |p| siftshot::cull::measure(p));
+        let measured = siftshot::cull::measure_day(&state.cull_cache, &paths, &cancel, siftshot::cull::measure);
         end_run(&path, &cancel);
         let signals = measured.map_err(|_| "Analysis cancelled.".to_string())?;
         let faces_todo = face_engine()
