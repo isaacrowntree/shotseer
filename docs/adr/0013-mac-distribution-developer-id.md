@@ -33,7 +33,7 @@ Network, the firewall's "accept incoming connections") to it.
   (an Intel build would have no AI and ffmpeg-only video). The DMG is `Siftshot-<ver>-arm64.dmg`, its volume
   "Siftshot (Apple silicon, macOS 14+)", `LSArchitecturePriority = [arm64]`, `LSMinimumSystemVersion` 14.0, and the
   website says "Apple silicon, macOS 14 or later".
-- Local symbols are stripped from the two Mac executables in `package_mac` (app 40 → 31 MB, CLI 26 → 21 MB), not in
+- Local symbols are stripped from the two Mac executables in `package_mac` (on 0.1.5's binaries: app 40 → 31 MB, CLI 26 → 21 MB), not in
   the shared release profile, so Windows builds are unchanged.
 
 ## Consequences

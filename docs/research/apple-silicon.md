@@ -83,17 +83,21 @@ Throughput tuning: batch size makes no difference from 4 up (the GPU is busy eit
 is ~0.65 s once on the first AI run after install, and nothing version-locked to the linked MLX has to be
 downloaded separately (a metallib component would have to match the exact MLX in each app build).
 
-| Bundle (installed) | 0.1.5 | Now (estimated from the parts) |
+Built and signed end to end with `cargo xtask package` (Apple Development certificate, so not notarised):
+
+| | 0.1.5 | This branch (measured) |
 |---|---|---|
 | `Resources/mlx.metallib` | 136 MB | 1.5 MB |
-| `MacOS/Siftshot` | 40 MB | 31 MB (`strip -x`) |
-| `MacOS/siftshot-cli` | 26 MB | 21 MB (`strip -x`) |
+| `MacOS/Siftshot` | 40 MB | 36 MB (`strip -x`; more code, MLX JIT kernel sources inside) |
+| `MacOS/siftshot-cli` | 26 MB | 26 MB |
 | `MacOS/UpdateMac` | 7.7 MB | 7.7 MB |
-| **Total** | **~200 MB** | **~61 MB** |
+| **Installed app** | **200 MB** | **68 MB** |
+| DMG download | | 26 MB (`Siftshot-0.1.5-arm64.dmg`) |
+| Velopack full update package | | 28 MB (Windows: ~31 MB) |
 
 Still bigger than Windows' 31 MB because the CLI is a second executable with MLX linked in (on Windows ONNX Runtime
 is a downloaded DLL both share). Folding the CLI into the app binary (one executable, CLI mode by argv[0]) would
-save ~20 MB more; not done (the app and CLI have separate `main`s and dependency sets).
+save ~25 MB more; not done (the app and CLI have separate `main`s and dependency sets).
 
 ## 5. Card detection: DiskArbitration vs the poll
 

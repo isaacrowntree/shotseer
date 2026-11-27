@@ -429,7 +429,7 @@ fn package_mac(v: &str) -> Result<()> {
     let _ = std::fs::remove_file(&link);
     #[cfg(unix)]
     std::os::unix::fs::symlink("../Resources/mlx.metallib", &link)?;
-    // Local symbols out (app 40 → 31 MB, CLI 26 → 21 MB); exported ones stay for crash reports.
+    // Local symbols out (0.1.5: app 40 → 31 MB, CLI 26 → 21 MB); exported ones stay for crash reports.
     // Here rather than in the shared release profile, so Windows builds are untouched.
     for exe in ["Siftshot", "siftshot-cli"] {
         run(Command::new("strip").arg("-x").arg(app.join("Contents/MacOS").join(exe)))?;

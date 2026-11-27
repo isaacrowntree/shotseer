@@ -95,6 +95,7 @@ Drag Siftshot from Applications to the Bin; its login item goes with it. If you 
 | `~/Library/Application Support/siftshot` | settings, downloaded components (ffmpeg, AI model; kept out of Time Machine) | yes (settings are lost) |
 | `~/Library/Caches/siftshot` | thumbnails, video storyboards, cull cache | yes |
 | `~/Library/WebKit/io.github.siftshot` | the window's web storage | yes |
+| `~/Library/Logs/Siftshot` | the log (`Siftshot.log`, one rotated copy; also in Console.app) | yes |
 | `~/Library/LaunchAgents/Siftshot.plist` | only from versions before 0.2 ("Open at login"); newer ones remove it themselves | yes |
 
 ## Installer, updates, components

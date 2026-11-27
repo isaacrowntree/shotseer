@@ -83,7 +83,8 @@ The Mac app starts with its window hidden (`tauri.macos.conf.json` `visible: fal
 unless started `--hidden` or as a login item, and installs the Finder service (`NSServices` in `Info.plist`) and the
 Dock menu. With no window it uses the Accessory activation policy (no Dock icon, not in ⌘Tab). Components and models
 are excluded from Time Machine (`apple::backup`) after each install. What's left after deleting the app: README
-"Removing Siftshot from a Mac".
+"Removing Siftshot from a Mac". Opened from Finder, the app's stderr goes to `~/Library/Logs/Siftshot/Siftshot.log`
+(4 MB, one rotated copy; `SIFTSHOT_LOG_DIR` overrides).
 
 ## Generated files (ADR 0009)
 

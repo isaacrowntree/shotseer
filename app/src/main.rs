@@ -133,6 +133,9 @@ fn main() {
         // Never pop "There is no disk in the drive" while probing card readers.
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     }
+    // stream MAC: stderr into ~/Library/Logs/Siftshot/Siftshot.log when not run from a terminal.
+    #[cfg(target_os = "macos")]
+    start_log();
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     leave_cards();
     let pool = thumbs::Pool::new();
