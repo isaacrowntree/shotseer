@@ -12,7 +12,10 @@
 //! Plain FTP, passive mode: the password crosses the local network in clear, as with any camera FTP
 //! without TLS. The one login only reaches `.incoming`; nothing already received can be read back.
 
+pub mod status;
 pub mod usb;
+
+pub use status::{FtpEvent, TetherState, TetherStatus, Tracker};
 
 use crate::config::{Settings, TetherSettings};
 use crate::plan::{self, Mode, PlanOptions, Progress, Skip};
@@ -150,6 +153,11 @@ pub struct Batch {
     pub errors: Vec<String>,
     /// The segment they were filed into (`None`: the day folder itself).
     pub segment: Option<crate::segments::Segment>,
+    /// Where each filed file is now (full paths).
+    pub paths: Vec<String>,
+    /// Shots (a RAW and its JPEG count once) now in the folder this batch went into: the segment,
+    /// or the day folder. `None` when nothing was filed.
+    pub in_segment: Option<u32>,
 }
 
 /// Imports whatever is in `staging` whenever uploads pause. Send a path per finished upload.
@@ -317,7 +325,15 @@ const FILED_RAWS: &str = ".filed-raws";
 /// Run the normal import, in move mode, over the staging folder.
 pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
     use crate::media::Kind;
-    let mut b = Batch { imported: 0, days: vec![], skipped: 0, errors: vec![], segment: settings.tether.segment.clone() };
+    let mut b = Batch {
+        imported: 0,
+        days: vec![],
+        skipped: 0,
+        errors: vec![],
+        segment: settings.tether.segment.clone(),
+        paths: vec![],
+        in_segment: None,
+    };
     let filed_path = staging.join(FILED_RAWS);
     let filed: std::collections::HashSet<String> =
         std::fs::read_to_string(&filed_path).unwrap_or_default().lines().map(str::to_string).collect();
@@ -360,6 +376,7 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
         b.imported = out.copied;
         let mut log = String::new();
         for (from, to) in &out.moves {
+            b.paths.push(to.display().to_string());
             if let Some(k) = raw_keys.get(from) {
                 log.push_str(k);
                 log.push('\n');
@@ -382,11 +399,27 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
             b.errors.push(format!("{}: {e}", filed_path.display()));
         }
         b.errors.extend(out.errors.iter().map(|(p, e)| format!("{}: {e}", p.display())));
+        b.in_segment = out.moves.last().and_then(|(_, to)| to.parent()).map(count_shots);
     }
     for p in &left_out {
         set_aside(staging, p);
     }
     b
+}
+
+/// Shots in a folder: photos and clips, a RAW and its JPEG twin once (by file name stem).
+fn count_shots(dir: &Path) -> u32 {
+    use crate::media::Kind;
+    let stems: std::collections::HashSet<String> = std::fs::read_dir(dir)
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && matches!(crate::media::classify(p), Some(Kind::Raw | Kind::Jpeg | Kind::Video)))
+                .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()))
+                .collect()
+        })
+        .unwrap_or_default();
+    stems.len() as u32
 }
 
 /// Move a staged file into `left-out/` (kept, but out of the importer's way).
@@ -450,25 +483,51 @@ pub fn serve_bound(
     stall: Duration,
     on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
 ) -> Result<()> {
+    serve_bound_with(listener, t, staging, on, stall, on_upload, |_| {})
+}
+
+/// What a connection reports for the tether bar's status.
+type Events = Arc<dyn Fn(FtpEvent) + Send + Sync>;
+
+/// [`serve_bound`], reporting what cameras do ([`FtpEvent`]: logins and logouts from libunftp's
+/// presence events, refused logins and lockouts from [`Auth`], stalled uploads) to `on_event`.
+pub fn serve_bound_with(
+    listener: std::net::TcpListener,
+    t: &TetherSettings,
+    staging: &Path,
+    on: Arc<AtomicBool>,
+    stall: Duration,
+    on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
+    on_event: impl Fn(FtpEvent) + Send + Sync + 'static,
+) -> Result<()> {
+    let events: Events = Arc::new(on_event);
     if t.password.is_empty() {
         return Err(anyhow!("no FTP password set"));
     }
     let incoming = staging.join(INCOMING);
     let _ = std::fs::remove_dir_all(&incoming); // partial uploads from last time
     std::fs::create_dir_all(&incoming)?;
-    let auth =
-        Arc::new(Auth { user: t.user.clone(), password: t.password.clone(), on, failures: Mutex::new(HashMap::new()), lockout: LOCKOUT });
+    let auth = Arc::new(Auth {
+        user: t.user.clone(),
+        password: t.password.clone(),
+        on,
+        failures: Mutex::new(HashMap::new()),
+        lockout: LOCKOUT,
+        events: events.clone(),
+    });
     let arrivals = Arc::new(Arrivals {
         incoming: incoming.clone(),
         staging: staging.to_path_buf(),
         on_upload: Arc::new(on_upload),
         moved: Mutex::new(HashMap::new()),
     });
-    // One libunftp server per connection (its `service`), all sharing the authenticator and the arrivals.
-    let server = move || {
+    // One libunftp server per connection (its `service`), all sharing the authenticator and the
+    // arrivals; each knows its camera's address for the status.
+    let server = move |presence: Arc<Presence>| {
         let root = incoming.clone();
+        let p2 = presence.clone();
         libunftp::ServerBuilder::with_authenticator(
-            Box::new(move || CameraFs(unftp_sbe_fs::Filesystem::new(root.clone()).expect("the incoming folder exists"), stall)),
+            Box::new(move || CameraFs(unftp_sbe_fs::Filesystem::new(root.clone()).expect("the incoming folder exists"), stall, p2.clone())),
             auth.clone(),
         )
         .greeting("siftshot ready")
@@ -476,6 +535,7 @@ pub fn serve_bound(
         // Passive only: libunftp's active mode would connect wherever a client's PORT says.
         .active_passive_mode(libunftp::options::ActivePassiveMode::PassiveOnly)
         .notify_data(ArrivalsRef(arrivals.clone()))
+        .notify_presence(PresenceRef(presence))
         .build()
     };
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
@@ -484,14 +544,19 @@ pub fn serve_bound(
         let listener = tokio::net::TcpListener::from_std(listener)?;
         loop {
             match listener.accept().await {
-                Ok((stream, _)) => match server() {
-                    Ok(s) => {
-                        tokio::spawn(async move {
-                            let _ = s.service(stream).await;
-                        });
+                Ok((stream, peer)) => {
+                    let presence = Arc::new(Presence { ip: peer.ip(), logged_in: AtomicBool::new(false), events: events.clone() });
+                    match server(presence.clone()) {
+                        Ok(s) => {
+                            tokio::spawn(async move {
+                                let _ = s.service(stream).await;
+                                // However the connection ended (libunftp reports most as a logout).
+                                presence.left();
+                            });
+                        }
+                        Err(e) => eprintln!("siftshot: FTP server: {e}"),
                     }
-                    Err(e) => eprintln!("siftshot: FTP server: {e}"),
-                },
+                }
                 // A connection that failed before it was accepted: keep serving the others.
                 Err(e) => eprintln!("siftshot: FTP accept: {e}"),
             }
@@ -503,7 +568,7 @@ pub fn serve_bound(
 /// folder creates it (cameras CWD into their upload folder without always making it first, and a
 /// camera that can't is a camera that stops sending), and nothing can be downloaded back.
 #[derive(Debug)]
-struct CameraFs(unftp_sbe_fs::Filesystem, Duration);
+struct CameraFs(unftp_sbe_fs::Filesystem, Duration, Arc<Presence>);
 
 #[async_trait::async_trait]
 impl unftp_core::storage::StorageBackend<unftp_core::auth::DefaultUser> for CameraFs {
@@ -542,7 +607,9 @@ impl unftp_core::storage::StorageBackend<unftp_core::auth::DefaultUser> for Came
     ) -> unftp_core::storage::Result<u64> {
         // Flat, by file name: shots are filed by date, so the camera's folders don't matter, and
         // libunftp reports a finished upload by the name the camera sent (not its full path).
-        self.0.put(u, Stall::new(input, self.1), flat(path.as_ref())?, start).await
+        let p = self.2.clone();
+        let on_stall = move |why: String| (p.events)(FtpEvent::Stalled(p.ip, why));
+        self.0.put(u, Stall::new(input, self.1, on_stall), flat(path.as_ref())?, start).await
     }
     async fn del<P: AsRef<Path> + Send + std::fmt::Debug>(
         &self,
@@ -614,7 +681,6 @@ const LOCKOUT: Duration = Duration::from_secs(300);
 type Failures = (u32, Option<std::time::Instant>);
 
 /// The camera's login: the one user name and password from Settings, and only while switched on.
-#[derive(Debug)]
 struct Auth {
     user: String,
     password: String,
@@ -622,6 +688,14 @@ struct Auth {
     /// Wrong passwords per (user, address).
     failures: Mutex<HashMap<(String, std::net::IpAddr), Failures>>,
     lockout: Duration,
+    /// Refusals and lockouts, for the status.
+    events: Events,
+}
+
+impl std::fmt::Debug for Auth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Auth").field("user", &self.user).finish_non_exhaustive()
+    }
 }
 
 impl Auth {
@@ -642,6 +716,7 @@ impl Auth {
         let now = std::time::Instant::now();
         if let Some((_, Some(until))) = f.get(&key) {
             if now < *until {
+                (self.events)(FtpEvent::Locked(ip, *until - now));
                 return Err(E::IpDisallowed);
             }
             f.remove(&key);
@@ -655,6 +730,9 @@ impl Auth {
         e.0 += 1;
         if e.0 >= MAX_LOGIN_TRIES {
             *e = (0, Some(now + self.lockout));
+            (self.events)(FtpEvent::Locked(ip, self.lockout));
+        } else {
+            (self.events)(FtpEvent::Refused(ip));
         }
         Err(if same(username, &self.user) { E::BadPassword } else { E::BadUser })
     }
@@ -669,6 +747,47 @@ impl unftp_core::auth::Authenticator for Auth {
     ) -> std::result::Result<unftp_core::auth::Principal, unftp_core::auth::AuthenticationError> {
         self.check(username, creds.password.as_deref(), creds.source_ip)
             .map(|()| unftp_core::auth::Principal { username: username.to_string() })
+    }
+}
+
+/// One camera connection, for the status: libunftp's presence events say when it logged in and out
+/// (QUIT, closed, timed out); the connection's end is the backstop.
+struct Presence {
+    ip: std::net::IpAddr,
+    logged_in: AtomicBool,
+    events: Events,
+}
+
+impl Presence {
+    fn left(&self) {
+        if self.logged_in.swap(false, Ordering::SeqCst) {
+            (self.events)(FtpEvent::LoggedOut(self.ip));
+        }
+    }
+}
+
+impl std::fmt::Debug for Presence {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Presence").field("ip", &self.ip).finish_non_exhaustive()
+    }
+}
+
+/// libunftp's [`libunftp::notification::PresenceListener`] for one connection.
+#[derive(Debug)]
+struct PresenceRef(Arc<Presence>);
+
+#[async_trait::async_trait]
+impl libunftp::notification::PresenceListener for PresenceRef {
+    async fn receive_presence_event(&self, e: libunftp::notification::PresenceEvent, _m: libunftp::notification::EventMeta) {
+        use libunftp::notification::PresenceEvent;
+        match e {
+            PresenceEvent::LoggedIn => {
+                if !self.0.logged_in.swap(true, Ordering::SeqCst) {
+                    (self.0.events)(FtpEvent::LoggedIn(self.0.ip));
+                }
+            }
+            PresenceEvent::LoggedOut => self.0.left(),
+        }
     }
 }
 
@@ -735,11 +854,13 @@ struct Stall<R> {
     inner: R,
     limit: Duration,
     quiet: std::pin::Pin<Box<tokio::time::Sleep>>,
+    /// Told why, once, when the upload is failed.
+    on_stall: Option<Box<dyn FnOnce(String) + Send + Sync>>,
 }
 
 impl<R> Stall<R> {
-    fn new(inner: R, limit: Duration) -> Self {
-        Stall { inner, limit, quiet: Box::pin(tokio::time::sleep(limit)) }
+    fn new(inner: R, limit: Duration, on_stall: impl FnOnce(String) + Send + Sync + 'static) -> Self {
+        Stall { inner, limit, quiet: Box::pin(tokio::time::sleep(limit)), on_stall: Some(Box::new(on_stall)) }
     }
 }
 
@@ -760,10 +881,13 @@ impl<R: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Stall<R> {
                 Poll::Ready(r)
             }
             Poll::Pending => match self.quiet.as_mut().poll(cx) {
-                Poll::Ready(()) => Poll::Ready(Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    format!("the camera sent nothing for {} s", self.limit.as_secs()),
-                ))),
+                Poll::Ready(()) => {
+                    let why = format!("the camera sent nothing for {} s", self.limit.as_secs());
+                    if let Some(f) = self.on_stall.take() {
+                        f(why.clone());
+                    }
+                    Poll::Ready(Err(std::io::Error::new(std::io::ErrorKind::TimedOut, why)))
+                }
                 Poll::Pending => Poll::Pending,
             },
         }
