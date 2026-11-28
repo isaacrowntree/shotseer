@@ -219,9 +219,10 @@ async fn tether_live_login(c: &mut Ctx) {
     }
     tether_state(s, "locked").await;
     s.shot("14-tether-locked").await;
+    // The camera hangs up (its connection was still open: "logging in" otherwise).
+    drop(cam);
     s.click("#tether-unlock").await;
     tether_state(s, "waiting").await;
-    drop(cam);
 
     // A camera with Secure Protocol on: connects, asks for TLS, gives up.
     let mut tls = Camera::connect(new_port);

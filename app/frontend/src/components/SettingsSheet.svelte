@@ -14,7 +14,7 @@
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
   // Opened from the tether bar: straight to the camera's values (J7-05).
-  $effect(() => { if (app.settingsOpen === "tether") queueMicrotask(() => { const el = document.querySelector<HTMLElement>("#set-tether-section, #set-tether"); el?.scrollIntoView({ block: "start" }); document.querySelector<HTMLInputElement>("#set-tether-password, #set-tether")?.focus(); }); });
+  $effect(() => { if (app.settingsOpen === "tether") queueMicrotask(() => { const q = (a: string, b: string) => document.querySelector<HTMLElement>(a) ?? document.querySelector<HTMLElement>(b); q("#set-tether-section", "#set-tether")?.scrollIntoView({ block: "start" }); q("#set-tether-password", "#set-tether")?.focus(); }); });
   let tether = $state<TetherInfo | null>(null);
   const usb = $derived(app.tether?.usb ?? tether?.usb ?? null);
   const refreshTether = () => commands.tetherInfo().then((t) => (tether = t)).catch(() => {});

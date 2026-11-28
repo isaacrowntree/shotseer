@@ -12,7 +12,8 @@
 
   // The status as the receiver reports it, live while the sheet is open.
   let live = $state<TetherStatus | null>(null);
-  const st = $derived(live ?? app.tether?.status ?? info?.status ?? null);
+  // `info` is fetched as the sheet opens, so it is newer than the last `tetherInfo` the app holds.
+  const st = $derived(live ?? info?.status ?? app.tether?.status ?? null);
   $effect(() => {
     const off = events.tetherStatus.listen(({ payload }) => (live = payload));
     return () => { off.then((f) => f()); };
