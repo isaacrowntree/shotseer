@@ -512,6 +512,9 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
         lens_correction(&mut d, want, force, &mut m)?;
     }
 
+    // The whole edit in siftshot's own words, so it travels with the photo (ADR 0019).
+    siftshot_edit(&mut d, &want.edit, &mut m)?;
+
     // AI tags → keywords.
     keywords(&mut d, &want.tags, &AI_KEYWORDS, &mut m)?;
     // People's names → keywords under People| (Lightroom's own convention for people).
@@ -703,6 +706,24 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     }
     if changed {
         m.changes.push(if identity { "develop reset".into() } else { "develop".into() });
+    }
+    Ok(())
+}
+
+/// The edit as siftshot keeps it (`siftshot:Edit`, JSON: every field, losslessly), beside the
+/// `crs:` mapping Lightroom reads. siftshot's own namespace, so it never touches a Lightroom field
+/// and is written even when Lightroom's develop settings won: a photo copied elsewhere (or into
+/// another library) brings its siftshot edit back ([`carried`]).
+fn siftshot_edit(d: &mut Doc, edit: &Edit, m: &mut Merged) -> Result<()> {
+    let e = edit.sanitize();
+    if e.is_identity() {
+        if remove(d, NS_SIFT, "Edit") {
+            m.changes.push("siftshot edit cleared".into());
+        }
+        return Ok(());
+    }
+    if set(d, NS_SIFT, "Edit", &serde_json::to_string(&e)?)? {
+        m.changes.push("siftshot edit".into());
     }
     Ok(())
 }
@@ -1484,6 +1505,61 @@ pub fn write_dir(dir: &Path) -> Result<(usize, usize, Failures)> {
     // Anything held for Lightroom in this folder is written now too.
     HELD.lock().unwrap_or_else(|p| p.into_inner()).retain(|h| !h.starts_with(dir));
     Ok((n, brought, errors))
+}
+
+// ---------- what a sidecar brings when its photo arrives (ADR 0019) ----------
+
+/// A photo's marks and edit as its sidecar holds them, whoever wrote them: read when the photo
+/// arrives in a library without siftshot state of its own (import, Tidy, re-attach, sync).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Carried {
+    pub flag: Option<String>,
+    pub rating: Option<u8>,
+    pub label: Option<String>,
+    /// The user's keywords (not the AI's `siftshot|…` nor People's `People|…`).
+    pub keywords: Vec<String>,
+    pub iptc: crate::library::Iptc,
+    /// siftshot's own edit (`siftshot:Edit`); Lightroom's `crs:` settings stay Lightroom's.
+    pub edit: Option<Edit>,
+}
+
+impl Carried {
+    pub fn is_empty(&self) -> bool {
+        *self == Carried::default()
+    }
+}
+
+pub fn carried(xml: &str) -> Carried {
+    let Ok(d) = Doc::parse(xml) else { return Carried::default() };
+    let val = |form: Form, uri: &str, local: &str| get_form(&d, uri, local, form).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let (ai, people) = (format!("{KEYWORD_ROOT}|"), format!("{PEOPLE_ROOT}|"));
+    Carried {
+        flag: val(Form::Plain, NS_XMPDM, "pick").and_then(|v| match v.as_str() {
+            "1" => Some("pick".to_string()),
+            "-1" => Some("reject".to_string()),
+            _ => None,
+        }),
+        rating: val(Form::Plain, NS_XMP, "Rating").and_then(|v| v.parse::<u8>().ok()).filter(|r| (1..=5).contains(r)),
+        label: val(Form::Plain, NS_XMP, "Label")
+            .and_then(|v| crate::library::LABELS.iter().find(|l| l.eq_ignore_ascii_case(&v)).map(|l| l.to_string())),
+        keywords: bag(&d, NS_LR, "hierarchicalSubject")
+            .into_iter()
+            .filter(|k| !k.starts_with(&ai) && !k.starts_with(&people))
+            .filter_map(|k| clean_keyword(&k))
+            .collect(),
+        iptc: crate::library::Iptc {
+            title: val(Form::Alt, NS_DC, "title"),
+            caption: val(Form::Alt, NS_DC, "description"),
+            headline: val(Form::Plain, NS_PS, "Headline"),
+            creator: val(Form::Seq, NS_DC, "creator"),
+            copyright: val(Form::Alt, NS_DC, "rights"),
+            location: val(Form::Plain, NS_IPTC, "Location"),
+            city: val(Form::Plain, NS_PS, "City"),
+            state: val(Form::Plain, NS_PS, "State"),
+            country: val(Form::Plain, NS_PS, "Country"),
+        },
+        edit: get(&d, NS_SIFT, "Edit").and_then(|j| serde_json::from_str::<Edit>(&j).ok()).map(|e| e.sanitize()).filter(|e| !e.is_identity()),
+    }
 }
 
 // ---------- Lightroom's marks read back (J6-01) ----------

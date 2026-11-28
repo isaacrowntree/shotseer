@@ -102,7 +102,9 @@ fn read_map(p: &Path) -> Map<String, Value> {
     std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-/// Write a file so a crash leaves either the old or the new content.
+/// Write a file so a crash, a power cut or a pulled drive leaves either the old or the new content:
+/// a temporary file beside it, synced, renamed over it, and the folder synced (so the rename itself
+/// is on the disk). The one write path of every per-photo store ([`crate::photo_state::save`]).
 pub fn write_atomic(p: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = p.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
     let r = (|| -> Result<()> {
@@ -110,7 +112,14 @@ pub fn write_atomic(p: &Path, bytes: &[u8]) -> Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
+        drop(f);
         std::fs::rename(&tmp, p)?;
+        #[cfg(unix)]
+        if let Some(d) = p.parent()
+            && let Ok(d) = std::fs::File::open(if d.as_os_str().is_empty() { Path::new(".") } else { d })
+        {
+            d.sync_all()?;
+        }
         Ok(())
     })();
     if r.is_err() {

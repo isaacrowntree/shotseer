@@ -253,6 +253,13 @@ pub fn user_keys(lib: &Path) -> BTreeSet<RelPath> {
     registry().iter().filter(|s| s.user_state()).flat_map(|s| s.keys(lib)).collect()
 }
 
+/// The one way a per-photo store writes a file: [`crate::records::write_atomic`] (temp file,
+/// fsync, rename, fsync the folder), so a power cut or a pulled drive never leaves one empty.
+/// Appends (the import ledger, `identity.tsv`) sync their data before returning.
+pub fn save(p: &Path, bytes: &[u8]) -> Result<()> {
+    crate::records::write_atomic(p, bytes)
+}
+
 /// Serde for byte blobs as base64 text (crops, vectors, thumbnails in a [`Bundle`]).
 pub(crate) mod b64 {
     use base64::Engine;
@@ -274,4 +281,51 @@ pub(crate) mod b64 {
         let s = String::deserialize(d)?;
         decode(&s).ok_or_else(|| serde::de::Error::custom("not base64"))
     }
+}
+
+/// Photos that just arrived in this library (imported, tidied in, found by a scan) and have no
+/// siftshot state here: take their marks and edit from their sidecar (`xmp::carried`: what
+/// Lightroom or another library's siftshot wrote there). Photos with any record are left alone.
+/// Returns how many photos gained something.
+pub fn arrive(lib: &Path, photos: &[RelPath]) -> Result<usize> {
+    let recs = crate::records::Records::load(lib);
+    let mut items: BTreeMap<RelPath, Value> = BTreeMap::new();
+    for rel in photos {
+        let photo = rel.to_abs(lib);
+        let Some(key) = RelPath::from_abs(lib, &crate::develop::edit_key(&photo)) else { continue };
+        if items.contains_key(&key) || recs.record(key.as_str()).is_some() {
+            continue;
+        }
+        let crate::xmp::Target::Sidecar(sidecar, _) = crate::xmp::target(&key.to_abs(lib)) else { continue };
+        let Ok(xml) = std::fs::read_to_string(&sidecar) else { continue };
+        let c = crate::xmp::carried(&xml);
+        if c.is_empty() {
+            continue;
+        }
+        let mut r = crate::records::Record::default();
+        let mut put = |k: &str, v: Value| {
+            if !v.is_null() {
+                r.values.insert(k.to_string(), v);
+            }
+        };
+        put("flags.json", c.flag.map(Value::from).unwrap_or(Value::Null));
+        put("ratings.json", c.rating.map(Value::from).unwrap_or(Value::Null));
+        put("labels.json", c.label.map(Value::from).unwrap_or(Value::Null));
+        if !c.keywords.is_empty() {
+            put("keywords.json", serde_json::to_value(&c.keywords)?);
+        }
+        if !c.iptc.is_empty() {
+            put("iptc.json", serde_json::to_value(&c.iptc)?);
+        }
+        if let Some(e) = &c.edit {
+            put(crate::records::EDITS, serde_json::to_value(e)?);
+        }
+        if !r.is_empty() {
+            items.insert(key, serde_json::to_value(r)?);
+        }
+    }
+    if items.is_empty() {
+        return Ok(0);
+    }
+    Records.import(lib, &items)
 }

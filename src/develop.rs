@@ -314,10 +314,7 @@ pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
     } else {
         all.insert(rel.clone(), e.clone());
     }
-    let p = edits_path(&root);
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&all)?)?;
-    std::fs::rename(tmp, p)?;
+    crate::photo_state::save(&edits_path(&root), &serde_json::to_vec_pretty(&all)?)?;
     crate::records::touch(&root, &rel, crate::records::EDITS)?;
     for old in &moved {
         crate::records::touch(&root, old, crate::records::EDITS)?;

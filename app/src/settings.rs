@@ -15,6 +15,22 @@ pub(crate) fn defaults() -> Settings {
     s
 }
 
+/// The photo or video library moved (another drive letter or mount point): point the settings at
+/// it and say so. Only looks when a library folder is gone.
+fn follow_moved_libraries(s: &mut Settings) -> Vec<String> {
+    let gone = [&s.photos.dest, &s.videos.dest].iter().any(|d| d.as_ref().is_some_and(|d| !d.exists()));
+    if !gone {
+        return vec![];
+    }
+    let notes = siftshot::library::follow_moved(s, &siftshot::catalog::default_dir(), &siftshot::library::mounted_volumes());
+    if !notes.is_empty()
+        && let Err(e) = s.save()
+    {
+        eprintln!("siftshot: couldn't save the library's new place: {e:#}");
+    }
+    notes
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
@@ -23,8 +39,12 @@ pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
         let state = app.state::<AppState>();
         let first_run = !Settings::path().exists();
         let cards: Vec<PathBuf> = state.cards.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        // A library folder that's gone: follow the library if it's now elsewhere (same id).
+        let mut settings = if first_run { defaults() } else { Settings::load() };
+        let notes = if first_run { vec![] } else { follow_moved_libraries(&mut settings) };
         AppInfo {
-            settings: if first_run { defaults() } else { Settings::load() },
+            settings,
+            notes,
             first_run,
             defaults: defaults(),
             cards: cards.iter().map(|c| card_info(c)).collect(),

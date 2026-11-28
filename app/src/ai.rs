@@ -81,15 +81,18 @@ pub(crate) static INDEXING: std::sync::atomic::AtomicBool = std::sync::atomic::A
 pub(crate) static INDEX_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn spawn_indexer(app: AppHandle) {
-    crate::people::spawn_people(app.clone()); // stream PEOPLE: faces of new shots too (when switched on)
     if INDEXING.swap(true, Ordering::SeqCst) {
         INDEX_AGAIN.store(true, Ordering::SeqCst);
+        crate::people::spawn_people(app.clone());
         return;
     }
     std::thread::spawn(move || {
         loop {
             INDEX_AGAIN.store(false, Ordering::SeqCst);
             let Some(lib) = photo_library() else { break };
+            // Photos moved outside Siftshot get their state back before anything prunes it (MOVE).
+            reattach(&app, &lib);
+            crate::people::spawn_people(app.clone()); // stream PEOPLE: faces of new shots too (when switched on)
             if !siftshot::ml::available() {
                 break;
             }
@@ -105,6 +108,21 @@ pub(crate) fn spawn_indexer(app: AppHandle) {
         }
         INDEXING.store(false, Ordering::SeqCst);
     });
+}
+
+/// Re-attach photos moved or renamed outside Siftshot; a quiet note when any were.
+pub(crate) fn reattach(app: &AppHandle, lib: &Path) {
+    match siftshot::photo_state::reattach::run(lib, siftshot::photo_state::reattach::Mode::Apply) {
+        Ok(r) => {
+            for e in &r.errors {
+                eprintln!("siftshot: re-attaching: {e}");
+            }
+            if let Some(n) = r.note() {
+                let _ = ReattachedEvent(n).emit(app);
+            }
+        }
+        Err(e) => eprintln!("siftshot: re-attaching: {e:#}"),
+    }
 }
 
 /// The photo library's import ledger changed (e.g. an import from the command line): index it.

@@ -21,6 +21,8 @@ pub struct AppInfo {
     pub version: String,
     /// ffmpeg or the AI runtime/model isn't installed yet: offer the components setup.
     pub needs_components: bool,
+    /// Things to say once, quietly (a library that moved and was followed).
+    pub notes: Vec<String>,
 }
 
 #[derive(Serialize, Clone, specta::Type)]

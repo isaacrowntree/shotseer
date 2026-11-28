@@ -61,6 +61,7 @@ pub fn note(lib: &Path, rels: &[RelPath]) -> Result<usize> {
         std::fs::create_dir_all(&state)?;
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(state.join(IDENTITY))?;
         f.write_all(lines.as_bytes())?;
+        f.sync_data()?;
     }
     Ok(n)
 }
@@ -82,6 +83,8 @@ pub struct Reattached {
     pub ambiguous: Vec<RelPath>,
     /// Orphans whose content identity was never noted (nothing to match on).
     pub unknown: Vec<RelPath>,
+    /// Photos without state here that took their marks and edit from their own sidecar.
+    pub from_sidecars: usize,
     /// Stores that couldn't follow (the rest did).
     pub errors: Vec<String>,
 }
@@ -131,12 +134,27 @@ pub fn run(lib: &Path, mode: Mode) -> Result<Reattached> {
     if !state.is_dir() {
         return Ok(Reattached::default()); // not a library (or its drive is gone): never touch it
     }
-    let lock = std::fs::File::create(state.join(LOCK))?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(state.join(LOCK))?;
     lock.lock().context("waiting for another re-attach")?;
+    // The last run's time: sidecars written since belong to photos that arrived since.
+    let last = lock.metadata().and_then(|m| m.modified()).ok().filter(|_| lock.metadata().is_ok_and(|m| m.len() > 0));
     let mut out = Reattached::default();
     let with_state = user_keys(lib);
     let trash = trashed(lib);
     let orphans: Vec<RelPath> = with_state.iter().filter(|r| !trash.contains(*r) && !r.to_abs(lib).exists()).cloned().collect();
+    // Every media file without state: candidates for an orphan's state, or for their own sidecar's.
+    let mut stateless: Vec<(RelPath, PathBuf, u64)> = vec![];
+    for e in walkdir::WalkDir::new(lib).into_iter().filter_entry(|e| !skip_dir(e)).flatten() {
+        if !e.file_type().is_file() || crate::media::classify(e.path()).is_none() {
+            continue;
+        }
+        let Some(rel) = RelPath::from_abs(lib, e.path()) else { continue };
+        if !with_state.contains(&rel)
+            && let Ok(md) = e.metadata()
+        {
+            stateless.push((rel, e.into_path(), md.len()));
+        }
+    }
     if !orphans.is_empty() {
         let ids = identities(lib);
         let full = blake3s(lib);
@@ -155,20 +173,9 @@ pub fn run(lib: &Path, mode: Mode) -> Result<Reattached> {
         let sizes: BTreeSet<u64> = wanted.iter().map(|w| w.1).collect();
         // Files without state of a size some orphan had.
         let mut by_size: HashMap<u64, Vec<(RelPath, PathBuf)>> = HashMap::new();
-        if !sizes.is_empty() {
-            for e in walkdir::WalkDir::new(lib).into_iter().filter_entry(|e| !skip_dir(e)).flatten() {
-                if !e.file_type().is_file() || crate::media::classify(e.path()).is_none() {
-                    continue;
-                }
-                let Some(rel) = RelPath::from_abs(lib, e.path()) else { continue };
-                if with_state.contains(&rel) {
-                    continue;
-                }
-                if let Ok(md) = e.metadata()
-                    && sizes.contains(&md.len())
-                {
-                    by_size.entry(md.len()).or_default().push((rel, e.into_path()));
-                }
+        for (rel, p, size) in &stateless {
+            if sizes.contains(size) {
+                by_size.entry(*size).or_default().push((rel.clone(), p.clone()));
             }
         }
         let mut quick_of: HashMap<PathBuf, Option<String>> = HashMap::new();
@@ -214,7 +221,23 @@ pub fn run(lib: &Path, mode: Mode) -> Result<Reattached> {
             out.errors = rekey(lib, &Moves::files(out.moved.clone()));
         }
     }
+    // Photos that arrived since the last run with a sidecar of their own (copied in by hand from
+    // another library, or with Lightroom's work): their marks and edit come back from it.
+    let moved_to: BTreeSet<&RelPath> = out.moved.iter().map(|(_, t)| t).collect();
+    let fresh = |p: &Path| -> bool {
+        let crate::xmp::Target::Sidecar(sc, _) = crate::xmp::target(p) else { return false };
+        let Ok(t) = std::fs::metadata(&sc).and_then(|m| m.modified()) else { return false };
+        last.is_none_or(|l| t > l)
+    };
+    let arrivals: Vec<RelPath> =
+        stateless.iter().filter(|(r, p, _)| !moved_to.contains(r) && fresh(p)).map(|(r, _, _)| r.clone()).collect();
     if mode == Mode::Apply {
+        match super::arrive(lib, &arrivals) {
+            Ok(n) => out.from_sidecars = n,
+            Err(e) => out.errors.push(format!("reading sidecars: {e:#}")),
+        }
+        // Stamp this run (the lock file's time and a non-empty body mark it).
+        let _ = lock.set_len(0).and_then(|_| (&lock).write_all(chrono::Local::now().to_rfc3339().as_bytes()));
         let now: Vec<RelPath> = user_keys(lib).into_iter().collect();
         if let Err(e) = note(lib, &now) {
             out.errors.push(format!("noting identities: {e:#}"));

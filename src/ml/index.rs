@@ -48,6 +48,8 @@ pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl Fn
     if lock.try_lock().is_err() {
         bail!("another siftshot is already indexing this library");
     }
+    // Photos moved outside Siftshot keep their vectors (and everything else) before the prune.
+    let _ = crate::photo_state::reattach::run(library, crate::photo_state::reattach::Mode::Apply);
     let store = Store::open(library)?;
     // A failed prune rolls back and costs nothing but stale rows; indexing goes on.
     let _ = store.prune();

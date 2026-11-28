@@ -60,6 +60,8 @@ events! {
     /// What the tether bar says changed: a camera logged in or out, a login was refused or locked
     /// out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
     "tether-status" => TetherStatusEvent(siftshot::tether::TetherStatus);
+    /// Photos moved or renamed outside Siftshot got their edits back (the quiet note to show).
+    "reattached" => ReattachedEvent(String);
     /// A Lightroom sidecar wasn't created because Lightroom's catalog already has the photo (J6-02):
     /// the photo, so the UI can ask once (Settings `xmp.in_catalog`).
     "lightroom-held" => LightroomHeldEvent(String);

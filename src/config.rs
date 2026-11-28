@@ -76,8 +76,8 @@ pub struct PeopleSettings {
     pub arcface_terms: Option<String>,
     /// Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default.
     pub xmp_names: bool,
-    /// Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
-    /// reserved: sync doesn't carry people yet.
+    /// Let sync carry faces (boxes, crops, vectors) and person names between the owner's computers
+    /// (`photo_state::Carry::sync`; both computers must allow it). Off by default.
     pub sync_names: bool,
 }
 

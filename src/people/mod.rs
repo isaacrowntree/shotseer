@@ -141,6 +141,8 @@ pub fn index_with(
     if lock.try_lock().is_err() {
         bail!("another siftshot is already finding people in this library");
     }
+    // Photos moved outside Siftshot keep their faces and names before the prune.
+    let _ = crate::photo_state::reattach::run(library, crate::photo_state::reattach::Mode::Apply);
     let store = Store::open(library)?;
     let _ = store.prune();
     let mut report = IndexReport { model: Some(rec.model), backend: rec.backend.clone(), note, ..Default::default() };

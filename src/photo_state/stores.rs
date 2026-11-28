@@ -50,7 +50,7 @@ fn tsv_rewrite(lib: &Path, name: &str, col: usize, f: impl Fn(&str) -> Option<Op
         out.push_str(&line[body.len()..]);
     }
     if changed {
-        records::write_atomic(&p, out.as_bytes()).with_context(|| format!("writing {}", p.display()))?;
+        super::save(&p, out.as_bytes()).with_context(|| format!("writing {}", p.display()))?;
     }
     Ok(())
 }
@@ -298,10 +298,10 @@ impl PhotoStore for ClipThumbs {
         }
         // Two steps, so swaps work.
         for (i, (f, _)) in renames.iter().enumerate() {
-            let _ = std::fs::rename(dir.join(f), dir.join(format!(".move-{i}")));
+            let _ = std::fs::rename(dir.join(f), dir.join(format!(".move-{i}"))); // a rename: no new bytes
         }
         for (i, (_, t)) in renames.iter().enumerate() {
-            std::fs::rename(dir.join(format!(".move-{i}")), dir.join(t)).with_context(|| format!("thumbnail {t}"))?;
+            std::fs::rename(dir.join(format!(".move-{i}")), dir.join(t)).with_context(|| format!("thumbnail {t}"))?; // a rename: no new bytes
         }
         Ok(())
     }
@@ -330,7 +330,7 @@ impl PhotoStore for ClipThumbs {
                 continue; // only a JPEG, never over the library's own
             }
             std::fs::create_dir_all(&dir)?;
-            records::write_atomic(&p, &b)?;
+            super::save(&p, &b)?;
             n += 1;
         }
         Ok(n)
