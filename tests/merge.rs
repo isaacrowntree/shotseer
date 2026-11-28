@@ -275,8 +275,7 @@ fn originals_on_another_drive_go_only_with_a_verified_backup() {
     siftshot::plan::PRETEND_OTHER_DRIVE.set(true); // this thread's moves cross drives
 
     // No backup drive: copied, checked, originals stay.
-    let mut s = Settings::default();
-    s.verify = false; // the import setting doesn't matter: Tidy always checks
+    let mut s = Settings { verify: false, ..Default::default() }; // the import setting doesn't matter: Tidy always checks
     let o = MergeOptions::new(library.clone(), exports.clone(), &s);
     assert!(!o.removes_copied_originals());
     let out = merge::execute(merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap(), &o, None, &Progress::default()).unwrap();

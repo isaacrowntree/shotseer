@@ -1389,6 +1389,9 @@ pub fn refresh(dir: &Path, ai_tags: bool) -> Result<Refresh> {
 
 // ---------- writing a day's sidecars on demand (J6-04) ----------
 
+/// (file, why) for each failure.
+pub type Failures = Vec<(String, String)>;
+
 /// What writing the sidecars of a folder would do (the preview before "Write sidecars").
 #[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
 pub struct SidecarSummary {
@@ -1428,7 +1431,7 @@ pub fn preview_dir(dir: &Path) -> Result<SidecarSummary> {
 /// Bring Lightroom's marks in (for photos Siftshot has none for), then write a folder's sidecars
 /// (the user asked, after the preview). Returns (sidecars written, photos given Lightroom's marks,
 /// every failure with its reason).
-pub fn write_dir(dir: &Path) -> Result<(usize, usize, Vec<(String, String)>)> {
+pub fn write_dir(dir: &Path) -> Result<(usize, usize, Failures)> {
     let brought = read_back(dir)?;
     let s = crate::config::Settings::load();
     let r = refresh(dir, s.xmp.ai_tags)?;

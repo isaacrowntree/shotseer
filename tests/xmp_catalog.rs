@@ -52,8 +52,7 @@ fn sidecars_for_photos_lightroom_has_wait_for_the_users_choice() {
     let catalog = t.path().join("Lightroom/Catalog.lrcat");
     fs::create_dir_all(catalog.parent().unwrap()).unwrap();
     make_catalog(&catalog, &[&day.join("IN_LR.ARW"), &day.join("HAS_XMP.ARW")]);
-    let mut s = siftshot::config::Settings::default();
-    s.lightroom = Some(catalog.clone());
+    let mut s = siftshot::config::Settings { lightroom: Some(catalog.clone()), ..Default::default() };
     s.save().unwrap();
 
     let told = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
