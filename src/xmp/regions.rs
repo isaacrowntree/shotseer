@@ -302,7 +302,8 @@ mod tests {
 
     #[test]
     fn regions_name_the_face_they_cover() {
-        let r = vec![Face { name: "Juan".into(), rect: [0.4, 0.4, 0.2, 0.2] }, Face { name: "Nobody".into(), rect: [0.0, 0.0, 0.05, 0.05] }];
+        let r =
+            vec![Face { name: "Juan".into(), rect: [0.4, 0.4, 0.2, 0.2] }, Face { name: "Nobody".into(), rect: [0.0, 0.0, 0.05, 0.05] }];
         let faces = vec![(1, [0.41, 0.42, 0.2, 0.19]), (2, [0.7, 0.1, 0.2, 0.2])];
         assert_eq!(match_names(&r, &faces), [(1, "Juan".to_string())]);
     }

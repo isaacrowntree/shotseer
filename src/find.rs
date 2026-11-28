@@ -355,13 +355,7 @@ pub struct Answer {
 
 /// Search a library with what was typed: parse, then evaluate against its catalog, marks,
 /// metadata, people and the cull. `text` is the AI's phrase search (empty without one).
-pub fn search(
-    library: &Path,
-    cat: &Catalog,
-    input: &str,
-    today: NaiveDate,
-    text: &dyn Fn(&str) -> Result<Vec<(String, f32)>>,
-) -> Result<Answer> {
+pub fn search(library: &Path, cat: &Catalog, input: &str, today: NaiveDate, text: &collections::PhraseSearch<'_>) -> Result<Answer> {
     let people = Directory::load(library);
     let parsed = parse(input, &vocab(cat, &people), today);
     let found = run(library, cat, &parsed.query, text, &people)?;
@@ -374,7 +368,7 @@ pub fn run(
     library: &Path,
     cat: &Catalog,
     q: &Query,
-    text: &dyn Fn(&str) -> Result<Vec<(String, f32)>>,
+    text: &collections::PhraseSearch<'_>,
     people: &dyn collections::People,
 ) -> Result<Vec<collections::Found>> {
     let marks = collections::Marks::load(library);

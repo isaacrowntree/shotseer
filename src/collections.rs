@@ -179,13 +179,16 @@ impl Meta {
     }
 }
 
+/// Phrase search over the pictures: (file, cosine), best first.
+pub type PhraseSearch<'a> = dyn Fn(&str) -> Result<Vec<(String, f32)>> + 'a;
+
 /// Everything a query reads besides the catalog.
 pub struct Sources<'a> {
     pub marks: &'a Marks,
     pub meta: &'a Meta,
     /// Phrase search over the pictures: (file, cosine), best first; empty without a text encoder.
     /// Only called when the query has `text`.
-    pub text: &'a dyn Fn(&str) -> Result<Vec<(String, f32)>>,
+    pub text: &'a PhraseSearch<'a>,
     pub people: &'a dyn People,
     /// The files the cull found sharp; only called when the query asks for sharp photos.
     pub sharp: &'a dyn Fn() -> Result<HashSet<String>>,

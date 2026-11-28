@@ -133,8 +133,7 @@ async fn keywords_are_searchable(c: &mut Ctx) {
         s.press(k).await;
     }
     s.press("Enter").await;
-    s.wait_js("document.querySelector('#keywords-have')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("bondi")))
-        .await;
+    s.wait_js("document.querySelector('#keywords-have')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("bondi"))).await;
     let saved = std::fs::read_to_string(s.run().join("Photos").join(".siftshot").join("keywords.json")).unwrap_or_default();
     assert!(saved.contains("\"bondi\""), "saved with the library: {saved}");
     s.shot("24-keywords").await;

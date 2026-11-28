@@ -1266,7 +1266,8 @@ impl Library {
             (_, false) => regions::Faces::Off,
             (Some(st), true) => match st.export_photo(&rel) {
                 Ok(p) => regions::Faces::Set(
-                    p.map(|p| p.faces.into_iter().filter_map(|f| Some(regions::Face { name: f.person?, rect: f.rect })).collect()).unwrap_or_default(),
+                    p.map(|p| p.faces.into_iter().filter_map(|f| Some(regions::Face { name: f.person?, rect: f.rect })).collect())
+                        .unwrap_or_default(),
                     crate::media::read_meta(photo).map(|m| m.orientation).unwrap_or(1),
                 ),
                 Err(_) => regions::Faces::Unknown,
