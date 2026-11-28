@@ -76,6 +76,11 @@ define_class!(
         #[unsafe(method(deviceBrowser:didAddDevice:moreComing:))]
         fn did_add_device(&self, _b: &ICDeviceBrowser, device: &ICDevice, _more: bool) {
             let Some(cam) = device.downcast_ref::<ICCameraDevice>() else { return };
+            // SAFETY: ICDevice getters on a device the browser handed us; no preconditions.
+            let (vendor, kind) = unsafe { (device.usbVendorID(), device.productKind().map(|k| k.to_string())) };
+            if super::not_a_camera(u32::try_from(vendor).ok(), None, kind.as_deref(), &name_of(device)) {
+                return; // an iPhone or iPad: never opened (M17)
+            }
             let cam = cam.retain();
             MAIN.with_borrow_mut(|m| {
                 let Some(m) = m else { return };

@@ -204,6 +204,11 @@ unsafe fn open(id: &str, tx: &mpsc::Sender<UsbEvent>) -> Result<Option<(Open, St
         }
         let (friendly, make, model) =
             (string(&v, &WPD_DEVICE_FRIENDLY_NAME), string(&v, &WPD_DEVICE_MANUFACTURER), string(&v, &WPD_DEVICE_MODEL));
+        // An iPhone or iPad (it reports itself as a camera): let go, never held open (M17).
+        if super::not_a_camera(None, make.as_deref(), None, friendly.as_deref().or(model.as_deref()).unwrap_or_default()) {
+            let _ = dev.Close();
+            return Ok(None);
+        }
         let name = camera_name(friendly, make, model);
         let cb: IPortableDeviceEventCallback = Events { device: id.to_string(), tx: tx.clone() }.into();
         let cookie = match dev.Advise(0, &cb, None) {

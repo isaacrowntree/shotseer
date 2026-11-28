@@ -163,6 +163,24 @@ impl UsbReceiver {
     }
 }
 
+/// Apple's vendor id: iPhones, iPads and iPods present themselves as PTP cameras.
+pub const APPLE_USB_VENDOR: u32 = 0x05AC;
+
+/// Devices siftshot never opens (M17): iPhones, iPads and iPods look like cameras to both camera
+/// stacks, but they belong to Photos / Image Capture / the Photos app, and holding them open blocks
+/// those. Decided from what the platform reports: the USB vendor id, the maker, the product kind
+/// (macOS: "iPhone", "iPad", "iPod", "Camera") or the name.
+pub fn not_a_camera(vendor: Option<u32>, maker: Option<&str>, kind: Option<&str>, name: &str) -> bool {
+    let apple_word = |s: &str| {
+        let s = s.to_ascii_lowercase();
+        ["iphone", "ipad", "ipod"].iter().any(|w| s.contains(w))
+    };
+    vendor == Some(APPLE_USB_VENDOR)
+        || maker.is_some_and(|m| m.trim().to_ascii_lowercase().starts_with("apple"))
+        || kind.is_some_and(apple_word)
+        || apple_word(name)
+}
+
 /// Fetch one object into staging: written under a hidden `.part` name, synced, then renamed to the
 /// camera's file name (`_1` added if a different file of that name is still waiting).
 fn receive(staging: &Path, backend: &dyn Backend, device: &str, object: &str) -> Result<Option<PathBuf>> {

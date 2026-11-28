@@ -16,7 +16,6 @@ use siftshot::tether;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -73,7 +72,7 @@ fn rig() -> Rig {
     let uploads = Arc::new(Mutex::new(vec![]));
     let (u2, t, st) = (uploads.clone(), s.tether.clone(), staging.clone());
     std::thread::spawn(move || {
-        tether::serve_bound(listener, &t, &st, Arc::new(AtomicBool::new(true)), STALL, move |p| {
+        tether::serve_bound(listener, &tether::Control::new(&t.user, &t.password), &st, STALL, move |p| {
             u2.lock().unwrap().push(p.clone());
             imp2.uploaded(p);
         })
