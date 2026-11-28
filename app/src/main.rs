@@ -78,6 +78,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             set_sync,
             pair_code,
             pair_code_left,
+            list_merges,
             sync_forget,
             pair_with,
             sync_push,

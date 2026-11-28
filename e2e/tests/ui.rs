@@ -911,6 +911,8 @@ async fn tidy_up(c: &mut Ctx) {
     s.click("#tidy-foot .btn").await; // Check what would move
     let plan = s.wait_js("document.querySelector('.plan-cards')?.textContent", 60, Value::is_string).await;
     println!("tidy plan: {plan}");
+    // J9-03: the plan says what happens to the originals (one drive here: renamed, nothing deleted).
+    s.wait_js("document.querySelector('#tidy-plan .note')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("Nothing is copied or deleted"))).await;
     s.shot("10-tidy-plan").await;
     s.click("#merge-btn").await;
     s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
@@ -920,9 +922,15 @@ async fn tidy_up(c: &mut Ctx) {
     assert!(merged.as_str().unwrap().starts_with('3'), "2 RAWs + 1 xmp merged: {merged}");
     let moved = c.old.join(format!("OLD_{}", c.arws.last().unwrap().file_name().unwrap().to_string_lossy()));
     assert!(!moved.exists(), "{} moved into the library", moved.display());
-    s.click("#tidy-foot .btn.ghost").await; // Undo
+    // J9-01: the tidy-up is listed (from its log) with Undo, even after leaving the screen.
+    s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("3 files") && t.contains("Undo"))).await;
+    s.click("#tidy-foot .btn.ghost").await; // Undo tidy-up…
+    // J9-11: Undo asks first, and says Lightroom work since is kept.
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
     s.wait_js("document.querySelector('#toast')?.textContent", 30, |v| v.as_str().is_some_and(|s| s.contains("back"))).await;
     assert_eq!(std::fs::read_dir(&c.old).unwrap().flatten().filter(|e| e.path().is_file()).count(), 3, "undo put the dump back");
+    s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Undone"))).await;
 }
 
 /// Pull the card: the sidebar says so and the library still browses.

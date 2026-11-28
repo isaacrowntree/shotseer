@@ -65,12 +65,30 @@ pub struct MergeOptions {
     pub exports: PathBuf,
     pub layout: String,
     pub day_starts_at_hour: u32,
-    pub verify: bool,
+    /// The photo backup folder (imports' backup drive): merged originals get their copy there too.
+    pub backup: Option<PathBuf>,
 }
 
 impl MergeOptions {
     pub fn new(library: PathBuf, exports: PathBuf, s: &Settings) -> Self {
-        MergeOptions { library, exports, layout: s.photos.layout.clone(), day_starts_at_hour: s.day_starts_at_hour, verify: s.verify }
+        MergeOptions {
+            library,
+            exports,
+            layout: s.photos.layout.clone(),
+            day_starts_at_hour: s.day_starts_at_hour,
+            backup: s.photos.backup.clone(),
+        }
+    }
+
+    /// Originals on another drive are removed there only after a verified copy is in the library
+    /// and on the backup drive; with no backup drive set they're copied and stay where they were.
+    pub fn removes_copied_originals(&self) -> bool {
+        self.backup_present().is_some()
+    }
+
+    /// The backup folder if its drive is plugged in (a folder that's there and holds something).
+    pub fn backup_present(&self) -> Option<&Path> {
+        self.backup.as_deref().filter(|b| crate::sync::usable_root(b))
     }
 }
 
@@ -221,7 +239,7 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
     }
 
     let opts = PlanOptions {
-        photos: Some(StreamOptions { dest: o.library.clone(), layout: o.layout.clone(), keep_companions: true, backup: None }),
+        photos: Some(StreamOptions { dest: o.library.clone(), layout: o.layout.clone(), keep_companions: true, backup: o.backup_present().map(Path::to_path_buf) }),
         videos: None,
         day_starts_at_hour: o.day_starts_at_hour,
         mode: Mode::Move,
@@ -229,7 +247,8 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
         day_names,
         video_names: HashMap::new(),
         segment: None,
-        verify: o.verify,
+        // Tidy removes originals: every copy is checked by checksum, whatever the import setting.
+        verify: true,
     };
     let anchor = dumps.first().cloned().unwrap_or_else(|| o.library.clone());
     let mut originals = plan::build_from_items(&anchor, kept_items, &opts)?;
@@ -288,13 +307,14 @@ pub fn move_file(from: &Path, to: &Path, verify: bool) -> Result<()> {
         bail!("{} already exists", to.display());
     }
     std::fs::create_dir_all(to.parent().unwrap())?;
-    if std::fs::rename(from, to).is_ok() {
+    if !crate::plan::PRETEND_OTHER_DRIVE.get() && std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
     let md = std::fs::metadata(from)?;
     let tmp = to.with_file_name(format!(".{}.siftshot-part", to.file_name().unwrap().to_string_lossy()));
     std::fs::copy(from, &tmp).with_context(|| format!("copying {}", from.display()))?;
-    if std::fs::metadata(&tmp)?.len() != md.len() || (verify && hash_file(&tmp)? != hash_file(from)?) {
+    let _ = verify; // a move deletes the source: always checked by checksum
+    if std::fs::metadata(&tmp)?.len() != md.len() || hash_file(&tmp)? != hash_file(from)? {
         let _ = std::fs::remove_file(&tmp);
         bail!("copy of {} did not verify", from.display());
     }
@@ -305,7 +325,16 @@ pub fn move_file(from: &Path, to: &Path, verify: bool) -> Result<()> {
 }
 
 pub struct MergeOutcome {
+    /// Originals now in the library (moved, or copied with the original kept).
     pub moved: usize,
+    /// Originals copied from another drive and left there (no verified backup copy).
+    pub kept_sources: Vec<PathBuf>,
+    /// Originals backed up to the backup drive.
+    pub backed_up: usize,
+    /// Day folders the originals went into, relative to the library.
+    pub days: Vec<String>,
+    /// Stopped before the end (cancelled).
+    pub stopped: bool,
     pub exports_moved: usize,
     pub errors: Vec<(PathBuf, String)>,
     pub log: PathBuf,
@@ -337,17 +366,27 @@ pub fn execute(plan: MergePlan, o: &MergeOptions, catalog: Option<&Path>, progre
     drop(log); // execute appends each move as it lands, so a crash mid-merge can still be undone
     let mut originals = plan.originals;
     originals.move_log = Some(log_path.clone());
+    originals.delete_copied_sources = o.removes_copied_originals();
     let out = plan::execute(originals, progress);
     let mut moves = out.moves.clone();
+    let mut days: Vec<String> = out
+        .moves
+        .iter()
+        .filter_map(|(_, t)| t.parent()?.strip_prefix(&o.library).ok().map(|d| d.to_string_lossy().replace('\\', "/")))
+        .collect();
+    days.sort();
+    days.dedup();
+    let mut stopped = out.cancelled;
     let mut log = std::io::BufWriter::new(std::fs::OpenOptions::new().append(true).open(&log_path)?);
     let mut errors = out.errors;
     let mut exports_moved = 0;
     for (f, t) in &plan.exports {
         if progress.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            stopped = true;
             break;
         }
         *progress.current.lock().unwrap() = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        match move_file(f, t, o.verify) {
+        match move_file(f, t, true) {
             Ok(()) => {
                 exports_moved += 1;
                 writeln!(log, "{}\t{}", f.display(), t.display())?;
@@ -355,6 +394,14 @@ pub fn execute(plan: MergePlan, o: &MergeOptions, catalog: Option<&Path>, progre
             }
             Err(e) => errors.push((f.clone(), format!("{e:#}"))),
         }
+    }
+    // What stayed, and what failed, for the user and for undo (an undo leaves a kept original
+    // alone and removes only the library copy, after checking they're identical).
+    for k in &out.kept_sources {
+        writeln!(log, "# kept\t{}", k.display())?;
+    }
+    for (f, e) in &errors {
+        writeln!(log, "# error\t{}\t{}", f.display(), e.replace(['\t', '\n'], " "))?;
     }
     log.flush()?;
     drop(log);
@@ -372,7 +419,7 @@ pub fn execute(plan: MergePlan, o: &MergeOptions, catalog: Option<&Path>, progre
     for d in &plan.dumps {
         remove_empty_dirs(d);
     }
-    Ok(MergeOutcome { moved: out.copied, exports_moved, errors, log: log_path, relink })
+    Ok(MergeOutcome { moved: out.copied, kept_sources: out.kept_sources, backed_up: out.backed_up, days, stopped, exports_moved, errors, log: log_path, relink })
 }
 
 fn remove_empty_dirs(root: &Path) {
@@ -389,17 +436,23 @@ fn remove_empty_dirs(root: &Path) {
     }
 }
 
-/// Undo a merge from its log: move every file back, take the originals it moved back out of the
-/// library's import ledger (so organising them again works), restore the catalog backup.
+/// Undo a merge from its log: put every file back (a kept original stays and only its library
+/// copy goes, once they're checked identical), take the originals back out of the library's
+/// import ledger (so organising them again works), and point Lightroom's catalog back at them.
+/// The catalog is never replaced by the backup taken before the merge: work done in Lightroom
+/// since stays. If the catalog can't be pointed back, nothing is moved and the error says why.
 pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
     let text = std::fs::read_to_string(log)?;
-    let mut catalog: Option<(PathBuf, PathBuf)> = None;
+    let info = read_log(log, &text);
+    if info.undone.is_some() {
+        bail!("This tidy-up was already undone.");
+    }
+    let mut catalog: Option<PathBuf> = None;
     // (from, to, ledger key: originals only, exports aren't in the ledger)
     let mut moves: Vec<(PathBuf, PathBuf, Option<String>)> = vec![];
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("# catalog\t") {
-            let (c, b) = rest.split_once('\t').context("bad catalog line")?;
-            catalog = Some((c.into(), b.into()));
+            catalog = rest.split('\t').next().map(PathBuf::from);
         } else if !line.starts_with('#') {
             let mut cols = line.split('\t');
             if let (Some(f), Some(t)) = (cols.next(), cols.next()) {
@@ -407,19 +460,35 @@ pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
             }
         }
     }
-    if let Some((c, _)) = &catalog
-        && crate::lightroom::lock_file(c).exists()
-    {
-        bail!("Lightroom has the catalog open. Quit Lightroom, then undo again.");
+    let catalog = catalog.filter(|c| c.is_file());
+    if let Some(c) = &catalog {
+        if crate::lightroom::lock_file(c).exists() {
+            bail!("Lightroom has the catalog open. Quit Lightroom, then undo again.");
+        }
+        // Check it can be opened for writing before anything moves.
+        crate::lightroom::Catalog::open_for_relink(c)
+            .with_context(|| format!("Lightroom's catalog can't be updated, so nothing was moved back ({})", c.display()))?;
     }
     let mut errors = vec![];
     let mut n = 0;
     let mut forget: HashSet<String> = HashSet::new();
+    let mut back: Vec<(PathBuf, PathBuf)> = vec![];
     for (f, t, key) in moves.iter().rev() {
-        match move_file(t, f, true) {
+        // A copied original that stayed: the library copy goes only if it's the same content.
+        let r = if f.exists() {
+            match (hash_file(f), hash_file(t)) {
+                (Ok(a), Ok(b)) if a == b => std::fs::remove_file(t).map_err(anyhow::Error::from),
+                (_, Err(e)) if !t.exists() => Err(e).context("the library copy is gone"),
+                _ => Err(anyhow::anyhow!("{} is there again with different content; both kept", f.display())),
+            }
+        } else {
+            move_file(t, f, true)
+        };
+        match r {
             Ok(()) => {
                 n += 1;
                 forget.extend(key.clone());
+                back.push((t.clone(), f.clone()));
             }
             Err(e) => errors.push((t.clone(), format!("{e:#}"))),
         }
@@ -431,8 +500,74 @@ pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
     {
         errors.push((library.join(STATE_DIR).join("imported.tsv"), format!("taking the moved-back files out of the ledger: {e:#}")));
     }
-    if let Some((c, b)) = catalog {
-        std::fs::copy(&b, &c).with_context(|| format!("restoring catalog from {}", b.display()))?;
+    if let Some(c) = &catalog {
+        let r = (|| -> Result<()> {
+            let mut cat = crate::lightroom::Catalog::open_for_relink(c)?;
+            let roots = cat.roots_for(back.iter().map(|(_, f)| f.as_path()));
+            crate::lightroom::relink(&mut cat, &back, &roots)?;
+            Ok(())
+        })();
+        if let Err(e) = r {
+            errors.push((c.clone(), format!("files are back, but Lightroom wasn't pointed at them: {e:#}. In Lightroom, find the missing folder and use Locate.")));
+        }
     }
+    let mut f = std::fs::OpenOptions::new().append(true).open(log)?;
+    writeln!(f, "# undone\t{}\t{n}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"))?;
     Ok((n, errors))
+}
+
+/// A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct MergeLog {
+    pub log: String,
+    /// "2026-11-27 14:03:22"
+    pub when: String,
+    /// Files moved (or copied) into the library and exports.
+    pub files: usize,
+    /// Copied originals left where they were.
+    pub kept: usize,
+    pub errors: usize,
+    pub catalog: Option<String>,
+    /// When it was undone, if it was.
+    pub undone: Option<String>,
+}
+
+fn read_log(log: &Path, text: &str) -> MergeLog {
+    let stem = log.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let when = chrono::NaiveDateTime::parse_from_str(stem.trim_start_matches("merge-").trim_start_matches("exports-"), "%Y%m%d-%H%M%S")
+        .map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string())
+        .unwrap_or(stem);
+    let mut m = MergeLog { log: log.display().to_string(), when, files: 0, kept: 0, errors: 0, catalog: None, undone: None };
+    for line in text.lines() {
+        if let Some(r) = line.strip_prefix("# catalog\t") {
+            m.catalog = r.split('\t').next().map(str::to_string);
+        } else if line.starts_with("# kept\t") {
+            m.kept += 1;
+        } else if line.starts_with("# error\t") {
+            m.errors += 1;
+        } else if let Some(r) = line.strip_prefix("# undone\t") {
+            m.undone = r.split('\t').next().map(str::to_string);
+        } else if !line.starts_with('#') && line.contains('\t') {
+            m.files += 1;
+        }
+    }
+    m
+}
+
+/// Every tidy-up of a library, newest first (they survive restarts: the logs are the record).
+pub fn list_logs(library: &Path) -> Vec<MergeLog> {
+    let mut v: Vec<MergeLog> = std::fs::read_dir(library.join(STATE_DIR))
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    n.starts_with("merge-") && n.ends_with(".tsv")
+                })
+                .filter_map(|p| std::fs::read_to_string(&p).ok().map(|t| read_log(&p, &t)))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by(|a, b| b.when.cmp(&a.when));
+    v
 }

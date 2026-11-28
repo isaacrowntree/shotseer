@@ -26,6 +26,8 @@ export const commands = {
 	pairCode: (options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_code", undefined, options),
 	/**  Main library: seconds the shown code still works (None: expired, used, or tried five times). */
 	pairCodeLeft: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("pair_code_left", undefined, options),
+	/**  Past tidy-ups of the library, newest first, each with Undo (read from the merge logs). */
+	listMerges: (options?: InvokeOptions) => __TAURI_INVOKE<MergeLog_Serialize[]>("list_merges", undefined, options),
 	/**
 	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
 	 *  computer (its secret is revoked: it can't send again without pairing).
@@ -998,6 +1000,15 @@ export type MergeDoneEvent_Serialize = MergeDone_Serialize;
 
 export type MergeDone_Deserialize = {
 	moved: number,
+	/**  Copied originals left where they were. */
+	kept: number,
+	/**  Originals copied to the backup drive. */
+	backed_up: number,
+	/**  Day folders the photos went into (library-relative), and the backup folder. */
+	days: string[],
+	photo_backup?: string | null,
+	/**  The tidy-up stopped before the end (the user pressed Stop). */
+	stopped: boolean,
 	exports_moved: number,
 	errors: ([string, string])[],
 	log?: string | null,
@@ -1008,12 +1019,54 @@ export type MergeDone_Deserialize = {
 
 export type MergeDone_Serialize = {
 	moved: number,
+	/**  Copied originals left where they were. */
+	kept: number,
+	/**  Originals copied to the backup drive. */
+	backed_up: number,
+	/**  Day folders the photos went into (library-relative), and the backup folder. */
+	days: string[],
+	photo_backup: string | null,
+	/**  The tidy-up stopped before the end (the user pressed Stop). */
+	stopped: boolean,
 	exports_moved: number,
 	errors: ([string, string])[],
 	log: string | null,
 	relinked: number | null,
 	backup: string | null,
 	failed: string | null,
+};
+
+/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+export type MergeLog = MergeLog_Serialize | MergeLog_Deserialize;
+
+/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+export type MergeLog_Deserialize = {
+	log: string,
+	/**  "2026-11-27 14:03:22" */
+	when: string,
+	/**  Files moved (or copied) into the library and exports. */
+	files: number,
+	/**  Copied originals left where they were. */
+	kept: number,
+	errors: number,
+	catalog?: string | null,
+	/**  When it was undone, if it was. */
+	undone?: string | null,
+};
+
+/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+export type MergeLog_Serialize = {
+	log: string,
+	/**  "2026-11-27 14:03:22" */
+	when: string,
+	/**  Files moved (or copied) into the library and exports. */
+	files: number,
+	/**  Copied originals left where they were. */
+	kept: number,
+	errors: number,
+	catalog: string | null,
+	/**  When it was undone, if it was. */
+	undone: string | null,
 };
 
 export type MergeProgressEvent = Progress;
@@ -1033,6 +1086,19 @@ export type MergeSummary_Deserialize = {
 	duplicate_bytes: number,
 	videos_left: number,
 	cross_drive_bytes: number,
+	/**  Originals renamed into the library on the same drive (nothing copied, nothing deleted). */
+	moved_in_place: number,
+	/**  Originals copied from other drives (those drives' folders), checked by checksum. */
+	cross_drive: number,
+	cross_drive_from: string[],
+	/**
+	 *  Those originals are removed from the other drive once the backup copy is checked too;
+	 *  false: they stay where they are (no backup drive set, or it isn't plugged in).
+	 */
+	originals_removed: boolean,
+	/**  The photo backup folder that merged originals are copied to, and whether it's plugged in. */
+	backup?: string | null,
+	backup_present: boolean,
 	library_free?: number | null,
 	lightroom?: string | null,
 	lightroom_total: number,
@@ -1054,6 +1120,19 @@ export type MergeSummary_Serialize = {
 	duplicate_bytes: number,
 	videos_left: number,
 	cross_drive_bytes: number,
+	/**  Originals renamed into the library on the same drive (nothing copied, nothing deleted). */
+	moved_in_place: number,
+	/**  Originals copied from other drives (those drives' folders), checked by checksum. */
+	cross_drive: number,
+	cross_drive_from: string[],
+	/**
+	 *  Those originals are removed from the other drive once the backup copy is checked too;
+	 *  false: they stay where they are (no backup drive set, or it isn't plugged in).
+	 */
+	originals_removed: boolean,
+	/**  The photo backup folder that merged originals are copied to, and whether it's plugged in. */
+	backup: string | null,
+	backup_present: boolean,
 	library_free: number | null,
 	lightroom: string | null,
 	lightroom_total: number,
@@ -1205,6 +1284,8 @@ export type OldImports_Deserialize = {
 	export_folders: string[],
 	catalogs: string[],
 	lightroom?: string | null,
+	/**  Past tidy-ups of the library (newest first), each with its Undo (from the merge logs). */
+	merges: MergeLog_Deserialize[],
 };
 
 export type OldImports_Serialize = {
@@ -1214,6 +1295,8 @@ export type OldImports_Serialize = {
 	export_folders: string[],
 	catalogs: string[],
 	lightroom: string | null,
+	/**  Past tidy-ups of the library (newest first), each with its Undo (from the merge logs). */
+	merges: MergeLog_Serialize[],
 };
 
 /**  A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`. */

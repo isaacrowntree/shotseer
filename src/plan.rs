@@ -161,6 +161,10 @@ pub struct Plan {
     libs: HashMap<Stream, Library>,
     /// Move mode: append "from\tto" here as each file lands (the merge's undo log).
     pub move_log: Option<PathBuf>,
+    /// Move mode, a file copied from another drive: remove the original once the library copy
+    /// (always checksum-verified, whatever `verify` says) and the backup copy (when the plan has
+    /// one) are verified. Off: copied originals stay where they were.
+    pub delete_copied_sources: bool,
 }
 
 /// Live progress, shared with a UI thread.
@@ -589,7 +593,7 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         l.save_hash_cache()?;
     }
     copies.extend(backup_repairs);
-    Ok(Plan { source: source.to_path_buf(), mode: opts.mode, verify: opts.verify, copies, skipped, summary, libs, move_log: None })
+    Ok(Plan { source: source.to_path_buf(), mode: opts.mode, verify: opts.verify, copies, skipped, summary, libs, move_log: None, delete_copied_sources: true })
 }
 
 pub struct Outcome {
@@ -611,6 +615,9 @@ pub struct Outcome {
     pub skipped: Vec<(Item, Skip)>,
     /// Every file that landed: (from, to). Used for Lightroom relinking and undo logs.
     pub moves: Vec<(PathBuf, PathBuf)>,
+    /// Move mode: originals copied from another drive and left where they were (no backup copy
+    /// was verified, or the plan keeps them: [`Plan::delete_copied_sources`]).
+    pub kept_sources: Vec<PathBuf>,
 }
 
 /// Carry out a plan. Files are written to a hidden temp name, size-checked,
@@ -635,6 +642,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         untried: vec![],
         skipped: std::mem::take(&mut plan.skipped),
         moves: vec![],
+        kept_sources: vec![],
     };
     let verify = plan.verify;
     let total = plan.copies.iter().filter(|c| !c.backup_only).count();
@@ -701,6 +709,12 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
             let log = plan.move_log.clone();
             let landed =
                 if vanished(&dest) { Err(missing(&dest)) } else { transfer(&c.item, &c.target, plan.mode, verify, pre, &progress.abort) };
+            // A cross-drive move copied the file: its original goes only after every copy is verified.
+            let mut copied_from_source = false;
+            let landed = landed.map(|(v, copied)| {
+                copied_from_source = copied;
+                v
+            });
             match landed.and_then(|v| {
                 // Moves are logged the moment they land (before anything else can fail), for undo,
                 // with the ledger key, so undo can take the file back out of the ledger too.
@@ -716,14 +730,26 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                 Ok(verified) => {
                     out.verified += verified as usize;
                     out.moves.push((c.item.path.clone(), c.target.clone()));
+                    let mut backed_up = c.backup.is_none();
                     if let Some(b) = &c.backup {
                         *progress.current.lock().unwrap() = format!("{} (backup)", c.item.name);
                         match backup(&c.target, b) {
                             Ok(v) => {
                                 out.backed_up += 1;
                                 out.verified += v as usize;
+                                backed_up = true;
                             }
                             Err(e) => failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, gone), b.clone(), e)),
+                        }
+                    }
+                    if copied_from_source {
+                        if backed_up && plan.delete_copied_sources {
+                            if let Err(e) = std::fs::remove_file(&c.item.path) {
+                                out.kept_sources.push(c.item.path.clone());
+                                out.errors.push((c.item.path.clone(), format!("copied and verified, but the original couldn't be removed: {e}")));
+                            }
+                        } else {
+                            out.kept_sources.push(c.item.path.clone());
                         }
                     }
                     if c.item.kind == Kind::Video
@@ -934,21 +960,29 @@ fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool, abort: &A
 
 use crate::segments::folder_safe;
 
-fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>, abort: &AtomicBool) -> Result<bool> {
+thread_local! {
+    /// Tests: treat every move on this thread as crossing drives (a rename never happens), as a
+    /// second drive would. Thread-local, so a test owns it.
+    pub static PRETEND_OTHER_DRIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Put one file at `target`. Returns (checksum-verified, copied from a source that still exists).
+/// A move on one drive is a rename; across drives it's a copy, always verified, and the caller
+/// removes the original once every copy is safe.
+fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>, abort: &AtomicBool) -> Result<(bool, bool)> {
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
     if target.exists() {
         bail!("{} already exists (refusing to overwrite)", target.display());
     }
-    if mode == Mode::Move && std::fs::rename(&item.path, target).is_ok() {
-        return Ok(false);
+    if mode == Mode::Move && !PRETEND_OTHER_DRIVE.get() && std::fs::rename(&item.path, target).is_ok() {
+        return Ok((false, false));
     }
+    // Deleting an original afterwards needs a checksum, whatever the Verify setting.
+    let verify = verify || mode == Mode::Move;
     let verified = write_verified(&item.path, target, item.size, item.mtime, verify, pre, abort)
         .with_context(|| format!("copying {}", item.path.display()))?;
-    if mode == Mode::Move {
-        std::fs::remove_file(&item.path).context(End::Source)?;
-    }
-    Ok(verified)
+    Ok((verified, mode == Mode::Move))
 }
 
 pub fn human_bytes(b: u64) -> String {

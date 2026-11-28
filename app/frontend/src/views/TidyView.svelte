@@ -13,26 +13,45 @@
     t.summary = null;
     return s;
   }
+  /** What happens to the originals on other drives, in one sentence (plan card and confirm). */
+  function crossLine(s: NonNullable<typeof m>): string {
+    if (!s.cross_drive) return "";
+    const from = s.cross_drive_from.join(", ");
+    return s.originals_removed
+      ? `${fmtN(s.cross_drive)} photos are copied from ${from}, checked, copied to the backup drive (${s.backup}) and checked, then removed from ${from}.`
+      : `${fmtN(s.cross_drive)} photos are copied from ${from} and checked; the originals stay there${s.backup && !s.backup_present ? ` (the backup drive ${s.backup} isn't plugged in)` : " (no backup drive is set in Settings)"}.`;
+  }
   function confirmMerge() {
     const s = m!;
     app.confirm = {
-      title: `Merge ${fmtN(s.originals + s.exports)} files?`,
-      body: "Originals move into the library by shot date and exports move beside it. Duplicates stay where they are. Every move is logged so you can undo it.",
+      title: `Move ${fmtN(s.originals + s.exports)} files into your library?`,
+      body: [
+        s.moved_in_place ? `${fmtN(s.moved_in_place)} photos move within the same drive (renamed into day folders: nothing is copied or deleted).` : "",
+        crossLine(s),
+        s.exports ? `${fmtN(s.exports)} exports move beside the library.` : "",
+        s.duplicates ? `${fmtN(s.duplicates)} exact duplicates stay where they are.` : "",
+        "Every move is logged: Tidy up › Past tidy-ups has Undo, even after a restart.",
+      ].filter(Boolean).join(" "),
       items: [
-        { k: `${fmtN(s.originals)} originals · ${fmtBytes(s.original_bytes)}`, v: [s.library] },
+        { k: `${fmtN(s.originals)} photos · ${fmtBytes(s.original_bytes)}`, v: [s.library] },
+        ...(s.backup && s.backup_present ? [{ k: "Backup copies", v: [s.backup] }] : []),
         { k: `${fmtN(s.exports)} exports`, v: [s.exports_root] },
         ...(s.lightroom ? [{ k: `Lightroom: ${fmtN(s.lightroom_tracked)} photos relinked`, v: [s.lightroom] }] : []),
       ],
-      go: "Merge",
+      go: "Move files",
       onGo: () => app.tidy.start(),
     };
   }
   $effect(() => perfMark("view:tidy")); // perf trace (lib/perf.ts)
 </script>
 
-<div class="toolbar"><h1>Old imports</h1><span class="meta">{plural(o.dumps.length, "camera folder")} found</span><span class="spacer"></span></div>
+<!-- SAFE-DATA hunk: plan wording, Add a folder, Stop, result, Past tidy-ups (G owns the view's polish later). -->
+<div class="toolbar"><h1>Tidy up</h1><span class="meta">{o.dumps.length ? `${plural(o.dumps.length, "camera folder")} found` : "No camera folders found"}</span><span class="spacer"></span>
+  <button class="btn" type="button" id="tidy-add" disabled={busy} onclick={() => app.tidy.addFolder()}>Add a folder…</button></div>
 <div class="tidy">
-  <p class="lede">These folders came straight off a camera card. Siftshot can merge them into your library by shot date, put exports beside it, and leave exact duplicates where they are.{o.lightroom ? " Lightroom keeps finding every photo, with your edits." : ""}</p>
+  {#if !t.done}
+  <p class="lede">{o.dumps.length ? "These folders came straight off a camera card." : "Siftshot looked beside your library and in Pictures for folders straight off a camera card and found none. Add any messy folder: its photos go into your library by shot date, and its name becomes the day's name."} Exports go beside the library; exact duplicates stay where they are.{o.lightroom ? " Lightroom keeps finding every photo, with your edits." : ""}</p>
+  {/if}
   <dl class="kv">
     <dt>Library</dt><dd class="mono">{o.library ?? "Set a photo folder in Settings"}</dd>
     <dt>Exports</dt><dd class="mono">{o.exports ?? ""}</dd>
@@ -42,8 +61,9 @@
           <option value="">Don't update Lightroom</option>
           {#each o.catalogs as c (c)}<option value={c}>{c}</option>{/each}
         </select>
-      {:else}<span class="hint">No Lightroom catalog found</span>{/if}</dd>
+      {:else}<span class="hint">No Lightroom catalog found (choose one in Settings › Lightroom)</span>{/if}</dd>
   </dl>
+  {#if o.dumps.length || o.export_folders.length || t.named.length}
   <div class="list">
     {#each o.dumps as d (d)}
       {@const s = m?.dumps.find((x) => x.path === d)}
@@ -56,7 +76,14 @@
       <label class="tidy-row"><input type="checkbox" checked={t.exportsPicked.has(d)} disabled={busy} onchange={(e) => (t.exportsPicked = flip(t.exportsPicked, d, (e.currentTarget as HTMLInputElement).checked))} />
         <span class="mono p">{d}</span><span class="s">export folders, moved as they are</span></label>
     {/each}
+    {#each t.named as d (d)}
+      {@const s = m?.dumps.find((x) => x.path === d)}
+      <div class="tidy-row"><button class="btn ghost small" type="button" disabled={busy} aria-label={`Remove ${d}`} onclick={() => app.tidy.removeFolder(d)}>×</button>
+        <span class="mono p">{d}</span>
+        <span class="num s">{s ? [`${fmtN(s.originals)} photos · ${fmtBytes(s.original_bytes)}`, s.duplicates ? `${fmtN(s.duplicates)} duplicates` : "", s.videos_left ? `${fmtN(s.videos_left)} clips stay` : ""].filter(Boolean).join(" · ") : "added: days take its name"}</span></div>
+    {/each}
   </div>
+  {/if}
 
   <div id="tidy-plan">
     {#if t.loading}
@@ -65,11 +92,14 @@
       <p class="why">{t.error}</p>
     {:else if m}
       <ul class="plan-cards">
-        <li><b class="num">{fmtN(m.originals)}</b><span>originals → {plural(m.days, "day folder")} in the library</span><small class="num">{fmtBytes(m.original_bytes)}{m.cross_drive_bytes ? ` · ${fmtBytes(m.cross_drive_bytes)} copied from other drives` : " · moved in place"}</small></li>
+        <li><b class="num">{fmtN(m.originals)}</b><span>photos → {plural(m.days, "day folder")} in the library</span><small class="num">{fmtBytes(m.original_bytes)}{m.moved_in_place ? ` · ${fmtN(m.moved_in_place)} moved within the drive` : ""}</small></li>
         <li><b class="num">{fmtN(m.exports)}</b><span>exports → Exports</span><small class="num">{fmtBytes(m.export_bytes)}</small></li>
-        <li><b class="num">{fmtN(m.duplicates)}</b><span>exact duplicates stay where they are</span><small class="num">{fmtBytes(m.duplicate_bytes)} you can delete later</small></li>
-        {#if m.lightroom}<li class:warn={m.lightroom_open}><b class="num">{fmtN(m.lightroom_tracked)}</b><span>Lightroom photos relinked</span><small>{m.lightroom_open ? "Lightroom is open. Quit it before merging." : "Catalog is backed up first. Undo restores it."}</small></li>{/if}
+        <li><b class="num">{fmtN(m.duplicates)}</b><span>exact duplicates stay where they are</span><small class="num">{fmtBytes(m.duplicate_bytes)} · the same picture, byte for byte, kept elsewhere</small></li>
+        {#if m.videos_left}<li><b class="num">{fmtN(m.videos_left)}</b><span>clips stay where they are</span><small>Tidy doesn't move clips yet: import them from the folder.</small></li>{/if}
+        {#if m.lightroom}<li class:warn={m.lightroom_open}><b class="num">{fmtN(m.lightroom_tracked)}</b><span>Lightroom photos relinked</span><small>{m.lightroom_open ? "Lightroom is open. Quit it before moving files." : "Catalog is backed up first. Undo points Lightroom back without losing later work."}</small></li>{/if}
       </ul>
+      {#if m.cross_drive}<p class={m.originals_removed ? "note" : "note keep"} id="tidy-cross">{crossLine(m)}</p>{/if}
+      {#if !m.cross_drive && m.originals}<p class="note">Nothing is copied or deleted: every photo is renamed into its day folder on the same drive.</p>{/if}
       {#if m.library_free != null && m.cross_drive_bytes >= m.library_free}<p class="why">Not enough space: {fmtBytes(m.cross_drive_bytes)} to copy, {fmtBytes(m.library_free)} free.</p>{/if}
       <details class="sample"><summary>Examples of where files go</summary>
         <ul class="mono">{#each m.sample as [a, b] (a)}<li>{a}<br /><span class="to">→ {b}</span></li>{/each}</ul></details>
@@ -79,23 +109,42 @@
   <div id="tidy-foot">
     {#if t.progress}
       {@const pr = t.progress}
-      <div class="progress"><div class="t"><b>Merging</b><span>{fmtN(pr.files_done)} / {fmtN(pr.files_total)} originals</span></div>
-        <div class="bar"><i style:width={`${(pr.files_total ? (pr.files_done / pr.files_total) * 100 : 0).toFixed(1)}%`}></i></div><div class="cur">{pr.current}</div></div>
+      <div class="progress"><div class="t"><b>Moving</b><span>{fmtN(pr.files_done)} / {fmtN(pr.files_total)} photos</span></div>
+        <div class="bar"><i style:width={`${(pr.files_total ? (pr.files_done / pr.files_total) * 100 : 0).toFixed(1)}%`}></i></div><div class="cur">{pr.current}</div>
+        <button class="btn" type="button" id="tidy-stop" onclick={() => app.tidy.stop()}>Stop</button></div>
     {:else if t.done}
       {@const d = t.done}
       {#if d.failed}<p class="why">{d.failed}</p>
       {:else}
-        <div class="summary"><div class="big num">{fmtN(d.moved + d.exports_moved)}<small> files merged</small></div>
-          <div class="hint">{[d.relinked != null ? `${fmtN(d.relinked)} Lightroom photos relinked` : "", d.errors.length ? `${d.errors.length} left in place (see log)` : ""].filter(Boolean).join(" · ")}</div></div>
+        <div class="summary" id="tidy-done"><div class="big num">{fmtN(d.moved)}<small> photos in {plural(d.days.length, "day")}{d.stopped ? " (stopped: Undo puts them back)" : ""}</small></div>
+          <ul class="result">
+            {#if d.days.length}<li>Now in {d.days.slice(0, 4).join(", ")}{d.days.length > 4 ? ` and ${fmtN(d.days.length - 4)} more` : ""}.</li>{/if}
+            {#if d.kept}<li>{fmtN(d.kept)} originals were copied and stay where they were.</li>{/if}
+            {#if d.photo_backup}<li>{fmtN(d.backed_up)} backed up to <span class="mono">{d.photo_backup}</span>.</li>{/if}
+            {#if d.exports_moved}<li>{fmtN(d.exports_moved)} exports moved beside the library.</li>{/if}
+            {#if d.relinked != null}<li>{fmtN(d.relinked)} Lightroom photos relinked.</li>{/if}
+          </ul>
+          {#if d.errors.length}
+            <details class="why"><summary>{fmtN(d.errors.length)} left where they were</summary>
+              <ul class="mono">{#each d.errors.slice(0, 200) as [f, why] (f)}<li>{f}: {why}</li>{/each}</ul></details>
+          {/if}</div>
       {/if}
-      {#if d.log}<div class="btns"><button class="btn" type="button" onclick={() => commands.openPath(o.library!)}>Open library</button><button class="btn ghost" type="button" onclick={() => app.tidy.undo()}>Undo merge</button></div>{/if}
+      {#if d.log}<div class="btns"><button class="btn" type="button" onclick={() => commands.openPath(o.library!)}>Open library folder</button><button class="btn ghost" type="button" onclick={() => app.tidy.confirmUndo({ log: d.log!, files: d.moved + d.exports_moved, when: "just now", catalog: t.lightroom })}>Undo tidy-up</button></div>{/if}
     {:else}
       <div class="btns">
-        <button class={`btn${m && !t.loading ? "" : " primary"}`} type="button" disabled={t.loading || !t.picked.size || !o.library} onclick={() => app.tidy.plan()}>{m ? "Check again" : "Check what would move"}</button>
-        {#if m && !t.loading}<button class="btn primary" type="button" id="merge-btn" disabled={m.lightroom_open} onclick={confirmMerge}>Merge {fmtN(m.originals + m.exports)} files</button>{/if}
+        <button class={`btn${m && !t.loading ? "" : " primary"}`} type="button" disabled={t.loading || !(t.picked.size || t.named.length) || !o.library} onclick={() => app.tidy.plan()}>{m ? "Check again" : "Check what would move"}</button>
+        {#if m && !t.loading}<button class="btn primary" type="button" id="merge-btn" disabled={m.lightroom_open || !(m.originals + m.exports)} onclick={confirmMerge}>Move {fmtN(m.originals + m.exports)} files</button>{/if}
       </div>
     {/if}
   </div>
+
+  {#if app.tidy.past.length}
+    <section class="past" id="tidy-past"><h2>Past tidy-ups</h2>
+      <ul>{#each app.tidy.past as p (p.log)}
+        <li><span class="num">{p.when}</span><span>{fmtN(p.files)} files{p.kept ? ` · ${fmtN(p.kept)} originals kept` : ""}{p.errors ? ` · ${fmtN(p.errors)} left in place` : ""}</span>
+          {#if p.undone}<span class="s">Undone {p.undone}</span>{:else}<button class="btn ghost small" type="button" disabled={busy} onclick={() => app.tidy.confirmUndo(p)}>Undo…</button>{/if}</li>
+      {/each}</ul></section>
+  {/if}
 </div>
 
 <style>
@@ -122,4 +171,11 @@
   .to { color: var(--fg); }
   .btns { display: flex; gap: 10px; flex-wrap: wrap; }
   .wait { display: flex; gap: 12px; align-items: center; color: var(--muted); }
+  .note { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+  .note.keep { border-color: var(--accent); }
+  .result { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+  .why ul { font-size: var(--step--1); max-height: 12rem; overflow: auto; }
+  .past h2 { margin: 0 0 8px; font: 600 var(--step-1) var(--font-display); }
+  .past ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .past li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 10px; border-radius: 6px; background: var(--panel); }
 </style>

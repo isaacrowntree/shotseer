@@ -185,6 +185,16 @@ pub fn hostname() -> String {
 }
 
 /// Likely Lightroom Classic catalogs: `<drive>:\Lightroom\*.lrcat` and `Pictures\Lightroom\*.lrcat`.
+/// The Lightroom Classic catalog to keep in step (renames, tidy-ups, read-back): the one saved in
+/// Settings, else the only one found on this computer. `None`: don't touch Lightroom.
+pub fn lightroom_catalog(s: &Settings) -> Option<PathBuf> {
+    if let Some(c) = &s.lightroom {
+        return c.is_file().then(|| c.clone());
+    }
+    let found = find_lightroom_catalogs();
+    (found.len() == 1).then(|| found[0].clone())
+}
+
 pub fn find_lightroom_catalogs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = vec![];
     if let Some(p) = dirs::picture_dir() {

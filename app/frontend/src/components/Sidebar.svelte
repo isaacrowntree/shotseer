@@ -58,9 +58,9 @@
       </ul>
     </Panel>
 
-    <Panel id="tidy" title="Tidy up" hidden={!app.tidy.old?.dumps.length} attrs={{ id: "tidy-section" }}>
+    <Panel id="tidy" title="Tidy up" hidden={!app.tidy.old?.library} attrs={{ id: "tidy-section" }}>
       <ul id="tidy" class="nav-list">
-        <li><NavItem icon="tidy" current={v.kind === "tidy"} onclick={() => app.tidy.show()} count={fmtN(app.tidy.old?.dumps.length ?? 0)}>Old imports</NavItem></li>
+        <li><NavItem icon="tidy" current={v.kind === "tidy"} onclick={() => app.tidy.show()} count={app.tidy.old?.dumps.length ? fmtN(app.tidy.old.dumps.length) : undefined}>Old imports</NavItem></li>
       </ul>
     </Panel>
   </nav>

@@ -165,6 +165,8 @@ pub struct OldImports {
     pub export_folders: Vec<String>,
     pub catalogs: Vec<String>,
     pub lightroom: Option<String>,
+    /// Past tidy-ups of the library (newest first), each with its Undo (from the merge logs).
+    pub merges: Vec<crate::merge::MergeLog>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -191,6 +193,17 @@ pub struct MergeSummary {
     pub duplicate_bytes: u64,
     pub videos_left: usize,
     pub cross_drive_bytes: u64,
+    /// Originals renamed into the library on the same drive (nothing copied, nothing deleted).
+    pub moved_in_place: usize,
+    /// Originals copied from other drives (those drives' folders), checked by checksum.
+    pub cross_drive: usize,
+    pub cross_drive_from: Vec<String>,
+    /// Those originals are removed from the other drive once the backup copy is checked too;
+    /// false: they stay where they are (no backup drive set, or it isn't plugged in).
+    pub originals_removed: bool,
+    /// The photo backup folder that merged originals are copied to, and whether it's plugged in.
+    pub backup: Option<String>,
+    pub backup_present: bool,
     pub library_free: Option<u64>,
     pub lightroom: Option<String>,
     pub lightroom_total: usize,
@@ -202,6 +215,15 @@ pub struct MergeSummary {
 #[derive(Serialize, Clone, specta::Type)]
 pub struct MergeDone {
     pub moved: usize,
+    /// Copied originals left where they were.
+    pub kept: usize,
+    /// Originals copied to the backup drive.
+    pub backed_up: usize,
+    /// Day folders the photos went into (library-relative), and the backup folder.
+    pub days: Vec<String>,
+    pub photo_backup: Option<String>,
+    /// The tidy-up stopped before the end (the user pressed Stop).
+    pub stopped: bool,
     pub exports_moved: usize,
     pub errors: Vec<(String, String)>,
     pub log: Option<String>,
