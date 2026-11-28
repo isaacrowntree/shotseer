@@ -66,3 +66,29 @@ evolve; and "Open in LightCraft" ships alongside "Open in Lightroom".
   (J3-03); brackets and tool stacks get no best frame and no "softer than the rest" (J3-04), and P/X on a closed
   bracket marks all its frames. Stacks are Siftshot's view: nothing about them is written to XMP (Lightroom's own
   stacks live in its catalog and aren't read or written).
+
+## Addendum (2026-11-29, stream LC): the flag in two places, and the round trip
+
+- **`lc:flag` beside `xmpDM:pick`, one mark.** Siftshot writes the flag to both (`pick`/`reject`/`none` in LightCraft's
+  namespace `http://ns.lightcraft.app/lc/1.0/`, found by URI whatever prefix a sidecar binds it to; Siftshot owns only
+  `lc:flag`, never `lc:settings` or `lc:location`). Each half has its own marker (`siftshot:Pick`, `siftshot:LcFlag`)
+  holding what Siftshot last wrote, as for every mark.
+- **Newest wins, as for every mark.** A half still holding what Siftshot wrote is older than one an editor changed since.
+  Reading (`xmp::sidecar_flag`, used by `carried` and `lightroom_marks`): exactly one half changed by an editor → that
+  half, a cleared flag included; both changed (or no marker at all) → their value if they agree, a flag over "no flag"
+  (LightCraft writes `lc:flag="none"` on every save, which mustn't erase a Lightroom pick), and for a pick against a
+  reject, where nothing tells which is newer, Lightroom's `xmpDM:pick`. Writing (`xmp::flag_pair`): ownership is
+  decided for the pair; while either half is an editor's newer change, an unforced write leaves both halves and reports
+  the editor's flag as kept (Siftshot never pushes an older flag into one half); a flag the user has just set in
+  Siftshot (`Force::flag`) is newer still and goes to both.
+- **The round trip is LightCraft's own code** (`tests/xmp_lightcraft.rs`): `craft-metadata` (its XMP reader, writer
+  and merge) is a dev-dependency at the craft-libs revision LightCraft pins; the thin layer above it (its `OWNED` rules,
+  the packet a save writes, how a read takes marks, the `crs:` basics) lives in LightCraft's editor crates, so it is
+  copied into `tests/lightcraft/` with its revision, and attributed in THIRD_PARTY_NOTICES (tests only).
+- **Lightroom's develop settings read back** (`xmp::lightroom_edit`, `develop::initial_edit`): with no Siftshot edit, the
+  develop panel starts from Lightroom's basic tone, white balance (only when the raw's as-shot white is known:
+  Siftshot's `siftshot:AsShot` note or `crs:AsShotTemperature`; else said as not carried) and crop. Nothing is saved
+  until the user changes something; exports still use Siftshot's saved edit only.
+- **Open in Lightroom Classic / LightCraft** (`editors`): found where their installers put them (macOS bundle paths, then
+  Spotlight by bundle id `com.adobe.LightroomClassicCC7` / `ai.storyteller.lightcraft`; Windows App Paths, then the
+  default install folders; Linux `lightcraft` on PATH), never searched for across the disk.

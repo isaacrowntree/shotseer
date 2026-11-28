@@ -1141,6 +1141,30 @@ _arguments "${_arguments_options[@]}" : \
 ':dir:_files' \
 && ret=0
 ;;
+(edit)
+_arguments "${_arguments_options[@]}" : \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files:_files' \
+&& ret=0
+;;
+(editors)
+_arguments "${_arguments_options[@]}" : \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(open-in)
+_arguments "${_arguments_options[@]}" : \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':editor:_default' \
+'*::files:_files' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_siftshot__subcmd__help_commands" \
@@ -1533,6 +1557,18 @@ esac
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(edit)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(editors)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(open-in)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1581,6 +1617,9 @@ _siftshot_commands() {
 'publish:Publish photos to a website\: Nexxara galleries (sign in, list galleries, upload picks with their metadata)' \
 'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
+'edit:The develop settings a photo starts from\: Siftshot'\''s edit, else Lightroom'\''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot'\''s only once you edit). Reads only' \
+'editors:The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed' \
+'open-in:Open photos in Lightroom Classic or LightCraft ("lightroom" / "lightcraft"), when installed' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot commands' commands "$@"
@@ -1730,6 +1769,16 @@ _siftshot__subcmd__dust_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot dust commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__edit_commands] )) ||
+_siftshot__subcmd__edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot edit commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__editors_commands] )) ||
+_siftshot__subcmd__editors_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot editors commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__exports-reorg_commands] )) ||
 _siftshot__subcmd__exports-reorg_commands() {
     local commands; commands=()
@@ -1770,6 +1819,9 @@ _siftshot__subcmd__help_commands() {
 'publish:Publish photos to a website\: Nexxara galleries (sign in, list galleries, upload picks with their metadata)' \
 'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
+'edit:The develop settings a photo starts from\: Siftshot'\''s edit, else Lightroom'\''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot'\''s only once you edit). Reads only' \
+'editors:The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed' \
+'open-in:Open photos in Lightroom Classic or LightCraft ("lightroom" / "lightcraft"), when installed' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot help commands' commands "$@"
@@ -1857,6 +1909,16 @@ _siftshot__subcmd__help__subcmd__dust_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help dust commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__help__subcmd__edit_commands] )) ||
+_siftshot__subcmd__help__subcmd__edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help edit commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__editors_commands] )) ||
+_siftshot__subcmd__help__subcmd__editors_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help editors commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__help__subcmd__exports-reorg_commands] )) ||
 _siftshot__subcmd__help__subcmd__exports-reorg_commands() {
     local commands; commands=()
@@ -1891,6 +1953,11 @@ _siftshot__subcmd__help__subcmd__keywords_commands() {
 _siftshot__subcmd__help__subcmd__merge_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__open-in_commands] )) ||
+_siftshot__subcmd__help__subcmd__open-in_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help open-in commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__organize_commands] )) ||
 _siftshot__subcmd__help__subcmd__organize_commands() {
@@ -2188,6 +2255,11 @@ _siftshot__subcmd__keywords_commands() {
 _siftshot__subcmd__merge_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__open-in_commands] )) ||
+_siftshot__subcmd__open-in_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot open-in commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__organize_commands] )) ||
 _siftshot__subcmd__organize_commands() {

@@ -80,6 +80,12 @@ const COMPONENTS: &[(&str, &str, &str, &str)] = &[
         "Copyright (c) Velopack Ltd.",
     ),
     (
+        "LightCraft XMP handoff (tests only)",
+        "storytold/lightcraft 4d83814 (sidecar rules, copied into tests/lightcraft/) and storytold/craft-libs b2d2a1e9 (craft-metadata, a dev-dependency)",
+        "MIT OR Apache-2.0",
+        "Copyright (c) 2026 ArtCraft Team and the LightCraft / craft-libs contributors. Used only by Siftshot's round-trip test (ADR 0019); not part of the binaries.",
+    ),
+    (
         "WebView2Loader.dll (Windows, when present)",
         "Microsoft Edge WebView2 SDK",
         "Microsoft WebView2 SDK licence (redistributable)",

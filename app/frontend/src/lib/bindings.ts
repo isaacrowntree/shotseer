@@ -174,6 +174,10 @@ export const commands = {
 	takePendingOpen: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("take_pending_open", undefined, options),
 	/**  The UI opened `path` from an "open-path" event: it's no longer pending. */
 	ackOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ack_open", { path }, options),
+	/**  The editors installed on this computer (the photo menu offers "Open in …" for each). */
+	installedEditors: (options?: InvokeOptions) => __TAURI_INVOKE<Installed[]>("installed_editors", undefined, options),
+	/**  Hand the selection's files to an editor (the RAWs: what Lightroom and LightCraft develop, with their sidecars). */
+	openInEditor: (editor: Editor, paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("open_in_editor", { editor, paths }, options),
 	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
 	/**  Stop analysing a day (the day view was left). */
 	cullCancel: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cull_cancel", { path }, options),
@@ -1215,6 +1219,8 @@ export type Edit_Serialize = {
 	process?: number,
 };
 
+export type Editor = "lightroom" | "lightcraft";
+
 /**  One photo or clip found in two or more places. */
 export type ExactGroup = {
 	size: number,
@@ -1570,6 +1576,13 @@ export type Include_Serialize = {
 	keywords: boolean,
 	/**  The IPTC place (sublocation, city, state, country). Siftshot never writes GPS into exports. */
 	location: boolean,
+};
+
+/**  An installed editor and where it is. */
+export type Installed = {
+	editor: Editor,
+	name: string,
+	path: string,
 };
 
 /**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */

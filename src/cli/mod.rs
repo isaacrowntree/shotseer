@@ -7,6 +7,7 @@ pub mod cull;
 mod docs;
 pub mod dust;
 pub mod find;
+pub mod handoff;
 pub mod import;
 pub mod info;
 pub mod people;

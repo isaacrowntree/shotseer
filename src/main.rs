@@ -359,6 +359,27 @@ pub(crate) enum Cmd {
         #[arg(long, short = 'n')]
         dry_run: bool,
     },
+    /// The develop settings a photo starts from: Siftshot's edit, else Lightroom's basic tone, white
+    /// balance and crop read back from its sidecar (saved as Siftshot's only once you edit). Reads only.
+    Edit {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed.
+    Editors {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Open photos in Lightroom Classic or LightCraft ("lightroom" / "lightcraft"), when installed.
+    OpenIn {
+        editor: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -752,6 +773,9 @@ fn main() {
             .map(|json| println!("{}\n{json}", Settings::path().display())),
         Some(Cmd::Info { files }) => cli::info::info(files),
         Some(Cmd::Xmp { dir, ai_tags, dry_run }) => cli::xmp::run(&dir, ai_tags, dry_run),
+        Some(Cmd::Edit { files, json }) => cli::handoff::edit(&files, json),
+        Some(Cmd::Editors { json }) => cli::handoff::editors(json),
+        Some(Cmd::OpenIn { editor, files, json }) => cli::handoff::open_in(&editor, &files, json),
         Some(Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes }) => {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }

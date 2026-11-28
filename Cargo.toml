@@ -145,3 +145,7 @@ proptest = "1.7"
 socket2 = "0.6.5"
 clap_mangen = "0.3"
 clap_complete = "4.6"
+# LightCraft round trip (ADR 0019, tests/xmp_lightcraft.rs): LightCraft's own XMP reader, writer and merge,
+# at the craft-libs revision LightCraft 4d83814 pins. Tests only; never in the binaries. Bump both together
+# (the rev here and LIGHTCRAFT_REV in tests/lightcraft/mod.rs) when LightCraft moves.
+craft-metadata = { git = "https://github.com/storytold/craft-libs", rev = "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39" }

@@ -1,7 +1,9 @@
 //! Lightroom Classic interop: siftshot's flags, edits and (optionally) AI tags written into the
 //! XMP sidecars Lightroom reads (ADR 0005, research in `docs/research/lightroom-xmp.md`).
 //!
-//! * Flag → `xmpDM:pick` (1 pick, -1 reject), which Lightroom Classic reads and writes since 13.2.
+//! * Flag → `xmpDM:pick` (1 pick, -1 reject), which Lightroom Classic reads and writes since 13.2, and
+//!   the same flag as `lc:flag` (`pick` / `reject` / `none`), where LightCraft keeps it (ADR 0019). The two
+//!   are one mark: see [`flag_pair`] for writing and [`sidecar_flag`] for which wins when they disagree.
 //! * Stars → `xmp:Rating` (0–5), colour label → `xmp:Label` (Lightroom's names: "Red" … "Purple").
 //! * Edit → `crs:` develop settings (Exposure2012, Contrast2012, Highlights2012, Shadows2012,
 //!   Vibrance, Saturation, Temperature/Tint, the crop and its angle in Lightroom's own geometry).
@@ -37,6 +39,9 @@ pub const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 pub const NS_LR: &str = "http://ns.adobe.com/lightroom/1.0/";
 pub const NS_PS: &str = "http://ns.adobe.com/photoshop/1.0/";
 pub const NS_IPTC: &str = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
+/// LightCraft's namespace (`lc:flag`, `lc:settings`, `lc:location`): found by this URI, whatever prefix a
+/// sidecar binds it to. Siftshot owns only `lc:flag`; `lc:settings` stays byte for byte.
+pub const NS_LC: &str = "http://ns.lightcraft.app/lc/1.0/";
 /// Siftshot's own bookkeeping: what it last wrote, so it can tell its values from Lightroom's.
 pub const NS_SIFT: &str = "http://siftshot.github.io/ns/1.0/";
 
@@ -55,6 +60,7 @@ fn prefix_for(uri: &str) -> &'static str {
         NS_PS => "photoshop",
         NS_IPTC => "Iptc4xmpCore",
         NS_SIFT => "siftshot",
+        NS_LC => "lc",
         regions::NS_MWG_RS => "mwg-rs",
         _ => "ns",
     }
@@ -419,6 +425,122 @@ pub fn lr_white_balance(as_shot_k: f64, as_shot_tint: f64, temp: f32, tint: f32)
     (k.round(), (as_shot_tint + tint as f64).round().clamp(-150.0, 150.0))
 }
 
+/// [`to_sensor`] backwards: a point on the sensor-oriented image → where the display shows it.
+fn from_sensor(s: f64, t: f64, orientation: u16) -> (f64, f64) {
+    match orientation {
+        2 => (1.0 - s, t),
+        3 => (1.0 - s, 1.0 - t),
+        4 => (s, 1.0 - t),
+        5 => (t, s),
+        6 => (1.0 - t, s),
+        7 => (1.0 - t, 1.0 - s),
+        8 => (t, 1.0 - s),
+        _ => (s, t),
+    }
+}
+
+/// [`lr_crop`] backwards: Lightroom's crop corners and angle → siftshot's straighten angle and crop (of
+/// the straightened, auto-filled frame, as the display shows it). `None` crop: the whole frame.
+pub fn edit_crop(c: &LrCrop, aspect: f64, orientation: u16) -> (f32, Option<[f32; 4]>) {
+    let swap = (5..=8).contains(&orientation);
+    let mirror = matches!(orientation, 2 | 4 | 5 | 7);
+    let (sw, sh) = if swap { (1.0, aspect) } else { (aspect, 1.0) };
+    let angle = if mirror { c.angle } else { -c.angle };
+    let k = crate::develop::fill_scale(sw as f32, sh as f32, angle as f32) as f64;
+    let (sin, cos) = c.angle.to_radians().sin_cos();
+    let frame = |x: f64, y: f64| {
+        let (qx, qy) = ((x - 0.5) * sw, (y - 0.5) * sh);
+        let (px, py) = (qx * cos + qy * sin, -qx * sin + qy * cos);
+        from_sensor(px * k / sw + 0.5, py * k / sh + 0.5, orientation)
+    };
+    let (a, b) = (frame(c.left, c.top), frame(c.right, c.bottom));
+    let (x0, x1, y0, y1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
+    let whole = x0 < 1e-3 && y0 < 1e-3 && x1 > 1.0 - 1e-3 && y1 > 1.0 - 1e-3;
+    let crop = (!whole).then(|| crate::develop::clamp_crop([x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32])).flatten();
+    (angle as f32, crop)
+}
+
+/// [`lr_white_balance`] backwards: Lightroom's absolute temperature/tint and the raw's as-shot values →
+/// siftshot's relative temp/tint.
+pub fn edit_white_balance(as_shot_k: f64, as_shot_tint: f64, k: f64, tint: f64) -> (f32, f32) {
+    let shift = 1e6 / as_shot_k.clamp(2000.0, 50000.0) - 1e6 / k.clamp(2000.0, 50000.0);
+    let q = (shift * 0.00736).exp();
+    let t = (q - 1.0) / (q + 1.0);
+    ((t / 0.004) as f32, (tint - as_shot_tint) as f32)
+}
+
+/// Lightroom's develop settings read back (ADR 0019): the basics siftshot has (tone, white balance,
+/// crop) as an [`Edit`], for a photo siftshot hasn't edited. Shown as the develop panel's starting point,
+/// never saved until the user changes something.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct LightroomEdit {
+    pub edit: Edit,
+    /// What Lightroom set that couldn't be carried, in words.
+    pub not_carried: Vec<String>,
+}
+
+/// Read Lightroom's `crs:` basics from a sidecar. `frame` is the photo as siftshot shows it (width /
+/// height, EXIF orientation), needed only for a crop. `None`: nothing siftshot can show (no settings,
+/// all neutral, or a packet whose settings are already in the pixels, `crs:AlreadyApplied`).
+pub fn lightroom_edit(xml: &str, frame: Option<(f64, u16)>) -> Option<LightroomEdit> {
+    let d = Doc::parse(xml).ok()?;
+    let crs = |k: &str| get(&d, NS_CRS, k);
+    if crs("AlreadyApplied").is_some_and(|v| v.trim().eq_ignore_ascii_case("true")) {
+        return None;
+    }
+    let n = |k: &str| crs(k).and_then(|v| num(&v)).unwrap_or(0.0) as f32;
+    let mut e = Edit {
+        exposure: n("Exposure2012"),
+        contrast: n("Contrast2012"),
+        highlights: n("Highlights2012"),
+        shadows: n("Shadows2012"),
+        vibrance: n("Vibrance"),
+        saturation: n("Saturation"),
+        ..Edit::default()
+    };
+    let mut not_carried = vec![];
+    let wb = crs("WhiteBalance").map(|v| v.trim().to_string());
+    if wb.as_deref().is_some_and(|v| !v.eq_ignore_ascii_case("As Shot"))
+        && let (Some(k), Some(t)) = (crs("Temperature").and_then(|v| num(&v)), crs("Tint").and_then(|v| num(&v)))
+    {
+        // The raw's as-shot white: Siftshot's own note of it, else the one newer Lightroom writes.
+        let as_shot = get(&d, NS_SIFT, "AsShot")
+            .and_then(|s| s.split_once(';').and_then(|(k, t)| Some((num(k)?, num(t)?))))
+            .or_else(|| Some((crs("AsShotTemperature").and_then(|v| num(&v))?, crs("AsShotTint").and_then(|v| num(&v)).unwrap_or(0.0))));
+        match as_shot {
+            Some((ak, at)) => (e.temp, e.tint) = edit_white_balance(ak, at, k, t),
+            None => not_carried.push(format!("white balance ({k} K, tint {t}): the sidecar doesn't say the photo's as-shot white")),
+        }
+    }
+    if crs("HasCrop").is_some_and(|v| v.trim().eq_ignore_ascii_case("true")) {
+        let f = |k: &str, dflt: f64| crs(k).and_then(|v| num(&v)).unwrap_or(dflt).clamp(0.0, 1.0);
+        let c = LrCrop {
+            top: f("CropTop", 0.0),
+            left: f("CropLeft", 0.0),
+            bottom: f("CropBottom", 1.0),
+            right: f("CropRight", 1.0),
+            angle: crs("CropAngle").and_then(|v| num(&v)).unwrap_or(0.0).clamp(-45.0, 45.0),
+        };
+        match frame {
+            Some((aspect, o)) if c.right > c.left && c.bottom > c.top => (e.angle, e.crop) = edit_crop(&c, aspect, o),
+            Some(_) => not_carried.push("crop: Lightroom's crop is empty".into()),
+            None => not_carried.push("crop: couldn't read the photo's size".into()),
+        }
+    }
+    let edit = e.sanitize();
+    (!edit.is_identity() || !not_carried.is_empty()).then_some(LightroomEdit { edit, not_carried })
+}
+
+/// [`lightroom_edit`] for a photo, from its sidecar (raws and DNGs: the files Lightroom keeps a sidecar
+/// for). Reads only; decodes the photo only when the sidecar has a crop.
+pub fn lightroom_edit_for(photo: &Path) -> Option<LightroomEdit> {
+    let Target::Sidecar(sidecar, _) = target(photo) else { return None };
+    let xml = std::fs::read_to_string(sidecar).ok()?;
+    let cropped = xml.contains("HasCrop")
+        && Doc::parse(&xml).ok().is_some_and(|d| get(&d, NS_CRS, "HasCrop").is_some_and(|v| v.trim().eq_ignore_ascii_case("true")));
+    lightroom_edit(&xml, if cropped { frame_of(photo) } else { None })
+}
+
 fn fmt_int(v: f64) -> String {
     let r = v.round() as i64;
     if r == 0 { "0".into() } else { format!("{r:+}") }
@@ -490,15 +612,8 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
     }
     let mut m = Merged::default();
 
-    // Flag → xmpDM:pick.
-    let flag = match want.flag.as_deref() {
-        Some("pick") => Some("1"),
-        Some("reject") => Some("-1"),
-        _ => None,
-    };
-    let pick =
-        Simple { form: Form::Plain, uri: NS_XMPDM, local: "pick", marker: "Pick", what: "flag", cleared: Some("0"), name: flag_name };
-    simple(&mut d, &pick, flag, force.flag, &mut m)?;
+    // Flag → xmpDM:pick (Lightroom) and lc:flag (LightCraft), as one mark.
+    flag_pair(&mut d, want.flag.as_deref(), force.flag, &mut m)?;
     // Stars → xmp:Rating (Lightroom writes 0 for none).
     let stars = want.rating.filter(|r| (1..=5).contains(r)).map(|r| r.to_string());
     let rating =
@@ -590,6 +705,102 @@ fn simple(d: &mut Doc, p: &Simple, wanted: Option<&str>, force: bool, m: &mut Me
         None => {}
     }
     Ok(())
+}
+
+const PICK: Simple =
+    Simple { form: Form::Plain, uri: NS_XMPDM, local: "pick", marker: "Pick", what: "flag", cleared: Some("0"), name: flag_name };
+const LC_FLAG: Simple =
+    Simple { form: Form::Plain, uri: NS_LC, local: "flag", marker: "LcFlag", what: "flag", cleared: Some("none"), name: lc_flag_name };
+
+/// Is a [`Simple`] property still siftshot's to change: neutral, or exactly what siftshot last wrote?
+fn owned(d: &Doc, p: &Simple) -> bool {
+    let cur = get_form(d, p.uri, p.local, p.form).map(|v| v.trim().to_string());
+    let ours = get(d, NS_SIFT, p.marker).map(|v| v.trim().to_string());
+    let neutral = cur.as_deref().is_none_or(|v| v.is_empty() || Some(v) == p.cleared || (p.uri == NS_LC && v.eq_ignore_ascii_case("none")));
+    neutral || (ours.is_some() && cur.as_deref().map(str::to_ascii_lowercase) == ours.as_deref().map(str::to_ascii_lowercase))
+}
+
+/// The flag, written twice: `xmpDM:pick` for Lightroom and `lc:flag` for LightCraft (ADR 0019). They are
+/// one mark, so ownership is decided for the pair: siftshot writes both while both are neutral or still
+/// what it last wrote, or when the user has just flagged in siftshot (`force`). If either editor changed
+/// its half since, that change is newer than siftshot's unforced value: both halves are left as they are
+/// (siftshot never pushes an older flag into one half), and the editor's flag is reported as kept.
+fn flag_pair(d: &mut Doc, flag: Option<&str>, force: bool, m: &mut Merged) -> Result<()> {
+    let (pick, lc) = match flag {
+        Some("pick") => (Some("1"), Some("pick")),
+        Some("reject") => (Some("-1"), Some("reject")),
+        _ => (None, None),
+    };
+    if !force && !(owned(d, &PICK) && owned(d, &LC_FLAG)) {
+        let theirs = sidecar_flag(d, true);
+        if flag.is_some() && theirs.as_deref() != flag {
+            let who = if owned(d, &PICK) { "LightCraft's" } else { "Lightroom's" };
+            m.kept.push(format!("flag: {who} ({})", theirs.as_deref().unwrap_or("no flag")));
+        }
+        return Ok(());
+    }
+    // One change for people however many halves moved ("flag pick", not twice).
+    let mut each = Merged::default();
+    simple(d, &PICK, pick, true, &mut each)?;
+    simple(d, &LC_FLAG, lc, true, &mut each)?;
+    if let Some(c) = each.changes.into_iter().next() {
+        m.changes.push(c);
+    }
+    Ok(())
+}
+
+/// `lc:flag` as LightCraft reads it (its `Flag::parse`): `Some(None)` is a stated "no flag".
+fn lc_flag_value(v: &str) -> Option<Option<&'static str>> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "pick" | "picked" | "flagged" => Some(Some("pick")),
+        "reject" | "rejected" => Some(Some("reject")),
+        "none" | "unflagged" | "" => Some(None),
+        _ => None,
+    }
+}
+
+/// `xmpDM:pick` as Lightroom writes it: `Some(None)` is a stated "no flag" (0).
+fn pick_value(v: &str) -> Option<Option<&'static str>> {
+    match v.trim() {
+        "1" => Some(Some("pick")),
+        "-1" => Some(Some("reject")),
+        "0" | "" => Some(None),
+        _ => None,
+    }
+}
+
+/// The sidecar's flag, from `xmpDM:pick` and `lc:flag` (ADR 0019 addendum). Newest wins, as for every
+/// mark: a half that still holds what siftshot last wrote (`siftshot:Pick` / `siftshot:LcFlag`) is older
+/// than one an editor changed since, so
+/// 1. exactly one half changed by an editor → that half (a cleared flag included);
+/// 2. both changed (or no siftshot marker at all) → the same value if they agree; a flag over "no flag"
+///    (LightCraft writes `lc:flag="none"` on every save, which mustn't erase a Lightroom pick); if they
+///    are a pick and a reject, nothing tells which is newer and Lightroom's `xmpDM:pick` wins;
+/// 3. neither changed → what siftshot wrote, unless `theirs_only` (Lightroom/LightCraft marks only).
+pub(crate) fn sidecar_flag(d: &Doc, theirs_only: bool) -> Option<String> {
+    let half = |p: &Simple, parse: fn(&str) -> Option<Option<&'static str>>| {
+        let raw = get(d, p.uri, p.local)?;
+        let v = parse(&raw)?;
+        let ours = get(d, NS_SIFT, p.marker).is_some_and(|o| o.trim().eq_ignore_ascii_case(raw.trim()));
+        Some((v, ours))
+    };
+    let (pick, lc) = (half(&PICK, pick_value), half(&LC_FLAG, lc_flag_value));
+    let theirs = |h: Option<(Option<&'static str>, bool)>| h.filter(|(_, ours)| !ours).map(|(v, _)| v);
+    let v = match (theirs(pick), theirs(lc)) {
+        (Some(p), None) => p,
+        (None, Some(l)) => l,
+        (Some(p), Some(l)) => p.or(l),
+        (None, None) if theirs_only => None,
+        (None, None) => pick.and_then(|(v, _)| v).or(lc.and_then(|(v, _)| v)),
+    };
+    v.map(String::from)
+}
+
+fn lc_flag_name(v: Option<&str>) -> String {
+    match v.and_then(lc_flag_value) {
+        Some(Some(f)) => f.into(),
+        _ => "no flag".into(),
+    }
 }
 
 fn flag_name(v: Option<&str>) -> String {
@@ -1572,11 +1783,7 @@ pub fn carried(xml: &str) -> Carried {
     let val = |form: Form, uri: &str, local: &str| get_form(&d, uri, local, form).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let (ai, people) = (format!("{KEYWORD_ROOT}|"), format!("{PEOPLE_ROOT}|"));
     Carried {
-        flag: val(Form::Plain, NS_XMPDM, "pick").and_then(|v| match v.as_str() {
-            "1" => Some("pick".to_string()),
-            "-1" => Some("reject".to_string()),
-            _ => None,
-        }),
+        flag: sidecar_flag(&d, false),
         rating: val(Form::Plain, NS_XMP, "Rating").and_then(|v| v.parse::<u8>().ok()).filter(|r| (1..=5).contains(r)),
         label: val(Form::Plain, NS_XMP, "Label")
             .and_then(|v| crate::library::LABELS.iter().find(|l| l.eq_ignore_ascii_case(&v)).map(|l| l.to_string())),
@@ -1605,7 +1812,7 @@ pub fn carried(xml: &str) -> Carried {
 
 // ---------- Lightroom's marks read back (J6-01) ----------
 
-/// Marks Lightroom set in a sidecar (not values Siftshot wrote there).
+/// Marks Lightroom (or LightCraft, for the flag) set in a sidecar (not values Siftshot wrote there).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LightroomMarks {
     /// "pick" / "reject"
@@ -1624,11 +1831,7 @@ pub fn lightroom_marks(xml: &str) -> LightroomMarks {
         (!v.is_empty() && ours.as_deref() != Some(v.as_str())).then_some(v)
     };
     LightroomMarks {
-        flag: theirs(NS_XMPDM, "pick", "Pick").and_then(|v| match v.as_str() {
-            "1" => Some("pick".to_string()),
-            "-1" => Some("reject".to_string()),
-            _ => None,
-        }),
+        flag: sidecar_flag(&d, true),
         rating: theirs(NS_XMP, "Rating", "Rating").and_then(|v| v.parse::<u8>().ok()).filter(|r| (1..=5).contains(r)),
         label: theirs(NS_XMP, "Label", "Label")
             .and_then(|v| crate::library::LABELS.iter().find(|l| l.eq_ignore_ascii_case(&v)).map(|l| l.to_string())),
