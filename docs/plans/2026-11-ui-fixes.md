@@ -423,6 +423,21 @@ packaging that the components system can install; it stays usable standalone (CL
 reels from picks) and **color-grade-ai** (match one clip to another or fix a clip as a .cube for the editor; view
 LUT for log clips; no photo grading). deflicker-runner when finished.
 
+**clean-backdrop speed (TOOLS follow-on, 2026-11-28; no Rust rewrite for now):**
+1. **Measure first:** where the ~10 s per photo on the Mac goes (segmentation vs the maths vs decode/encode), at
+   24 MP and 61 MP, cold and with the mask cached. Write it up in clean-backdrop's docs.
+2. **Segmentation on the Apple GPU** if it dominates: birefnet-portrait through MLX (Python bindings, inside the tool,
+   so the standalone CLI and web UI gain too), picked automatically on Apple silicon, CPU kept as fallback. Gate:
+   masks within a stated tolerance of the CPU's, and the regression suite's outputs within that tolerance (the CPU
+   route stays bit-identical to the reference).
+3. **Live slider preview in Siftshot:** with the mask cached, shadow lift + frequency separation + blend as a shader in
+   the develop renderer (WGSL, one source per the CORE plan), so dragging a slider updates instantly; the tool still
+   does the full-resolution save. Parity test: shader preview vs the tool's `--preview` output within a stated
+   tolerance on the regression images. The tool declares this in `describe` (a `live_preview` hint naming the shader
+   recipe), so the contract stays the boundary.
+A full Rust port is reconsidered only if clean-backdrop should ship built in with no install, Windows without NVIDIA
+needs it fast (DirectML), or Python packaging causes support trouble; the regression images and settings are its test.
+
 **Stream PUBLISH:** Publish to Nexxara: sign-in with a device token (keychain), choose company/event/edition, upload
 picks or a selection through the presigned-URL and confirm endpoints with resume and per-file results, send capture
 time, keywords, chosen people names, quality and faces so Nexxara skips re-analysis; `siftshot publish nexxara
