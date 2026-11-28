@@ -115,15 +115,15 @@
 
 <style>
   .tether-bar { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 12px;
-    max-width: calc(100% - 32px); padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px;
+    max-width: calc(100% - 32px); padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: var(--r3);
     background: color-mix(in oklch, var(--panel) 88%, transparent); backdrop-filter: blur(14px); box-shadow: 0 16px 40px oklch(0 0 0 / 0.35); }
   .tether-bar.failed { border-color: var(--danger); }
-  .live { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 46ch; }
+  .live { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 46ch; }
   .live i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .live[data-state="connected"] i { animation: pulse 1.6s ease-in-out infinite; }
   .live[data-state="waiting"] { color: var(--muted); }
   .failed .live { color: var(--danger); }
-  .caution .live { color: var(--accent); }
+  .caution .live { color: var(--accent-text); }
   .why { color: var(--muted); font-size: var(--step--1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 52ch; }
   .problem { color: var(--danger); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 36ch; }
   .where.flash b { animation: flash 1.2s ease-out; }

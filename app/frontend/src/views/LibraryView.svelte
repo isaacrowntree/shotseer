@@ -83,21 +83,21 @@
 {/if}
 
 <style>
-  .unreachable { margin: 14px 24px 0; padding: 10px 14px; border-radius: 6px; background: var(--raised); color: var(--fg); display: grid; gap: 8px; }
+  .unreachable { margin: 14px 24px 0; padding: 10px 14px; border-radius: var(--r2); background: var(--raised); color: var(--fg); display: grid; gap: 8px; }
   .unreachable p { margin: 0; }
   .acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; padding: 18px 24px 48px; }
   .year-title { grid-column: 1 / -1; margin: 18px 0 0; font: 600 var(--step-2) var(--font-display); font-variant-numeric: tabular-nums; }
   .year-title:first-child { margin-top: 0; }
   .day-card { display: grid; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: default; }
-  .cover { aspect-ratio: 3 / 2; border-radius: 6px; background: var(--well); overflow: hidden; }
+  .cover { aspect-ratio: 3 / 2; border-radius: var(--r2); background: var(--well); overflow: hidden; }
   .cover img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.25s, transform 0.4s; }
   .cover img:global(.loaded) { opacity: 1; }
   .day-card:hover .cover img { transform: scale(1.03); }
   .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .s { color: var(--muted); font-size: var(--step--1); font-variant-numeric: tabular-nums; }
   .frame { width: 88px; height: 64px; position: relative; margin-bottom: 8px; }
-  .frame i { position: absolute; width: 18px; height: 18px; border: 0 solid var(--accent); }
+  .frame i { position: absolute; width: 18px; height: 18px; border: 0 solid var(--accent-text); }
   .frame i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; }
   .frame i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; }
   .frame i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; }

@@ -10,6 +10,7 @@
 //! A step that reproduces an open bug runs under `xfail!(c, "R13", step, recover)`.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "the UI test: a panic is how a step fails")]
 
+mod a11y;
 mod ai;
 mod card;
 mod cull;
@@ -124,6 +125,7 @@ async fn ui() {
     selection::steps(&mut c).await;
     tether::steps(&mut c).await;
     look::steps(&mut c).await;
+    a11y::steps(&mut c).await; // stream F
     data::steps(&mut c).await;
     find::steps(&mut c).await; // stream G: search, collections, the photo menu
     card::steps(&mut c).await;

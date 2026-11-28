@@ -32,9 +32,9 @@
   {#if shots}<span class="meta num" id="similar-count">{plural(shots.length, "photo")}, most alike first</span>{/if}
   <span class="spacer"></span><Zoom />
 </div>
-{#if error}<div class="empty"><h2>Can't find similar photos yet</h2><p>{error.includes("hasn't been analysed") ? "This photo hasn't been analysed yet. Siftshot analyses new photos in the background; try again in a moment." : error}</p></div>
+{#if error}<div class="empty"><h2>Can't find similar photos yet</h2><p>{error.includes("hasn't been analysed") ? "This photo hasn't been analysed yet. Siftshot analyses new photos in the background; try again in a moment." : error}</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>
 {:else if !shots}<div class="loading"><div class="spinner"></div>Looking for photos like this one…</div>
-{:else if !shots.length}<div class="empty"><h2>Nothing much like it</h2><p>No other photo in the library looks close to this one.</p></div>
+{:else if !shots.length}<div class="empty"><h2>Nothing much like it</h2><p>No other photo in the library looks close to this one.</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>
 {:else}
   <div class="days"><Grid select label={`Photos like ${name}`}>{#each list as s, i (s.id + i)}<Tile shot={s} {sel} marks={marks.of(s)} oncontextmenu={(e) => shotMenu(e, s, list)} />{/each}</Grid></div>
 {/if}

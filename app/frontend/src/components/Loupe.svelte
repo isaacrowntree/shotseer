@@ -24,6 +24,7 @@
   import { grid } from "../lib/selection.svelte";
   import CropOverlay from "./CropOverlay.svelte";
   import { revealLabel } from "../lib/menu.svelte"; // stream G
+  import { announce, shotWords } from "../lib/announce"; // stream F
   // stream G (G-X6): the aesthetic hint for the photo shown.
   let aesthetic = $state<import("../lib/bindings").AestheticHint | null>(null);
   let aestheticFor = $state("");
@@ -427,7 +428,7 @@
     if (!editLoaded) return;
     crop = [0, 0, 1, 1];
     changed({ ...NO_EDIT, spots: edit.spots ?? [], lens: edit.lens ?? "auto" }, true);
-    app.showToast(`Reset light, colour, crop and straighten (${shot.name})`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
+    app.showToast(`Reset light, colour, crop and straighten (${shot.name})`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
   }
   /** History: go back to a saved step (as a new change, so Undo returns). */
   function goToStep(h: Step_Serialize) {
@@ -483,6 +484,11 @@
     return m.length > 1 ? ` · ${kindName(shot)}: frame ${m.findIndex((s) => s.thumb === shot.thumb) + 1} of ${m.length}` : "";
   });
   const chips = $derived(verdictChips(app.dayCull[shot.id]));
+  // Stream F (J13-02): each photo the loupe steps to is said ("DSC09814, 4 of 15, Pick, 3 stars"), once.
+  $effect(() => {
+    const s = shot, i = v.index, n = v.list.length;
+    untrack(() => announce(shotWords(s, { marks, verdicts: chips, position: [i + 1, n] })));
+  });
   /** Back to the grid, keeping a crop being drawn. */
   export function close() { commitCrop(); flushSave(); app.viewer = null; }
   export function toggleFilm() { film = !film; store.set("filmstrip", film); }
@@ -534,7 +540,7 @@
     await reload();
     const what = `Paste ${toolNames(c.tools)} (${targets.length === 1 ? targets[0].name : `${targets.length} photos`})`;
     undo.push(what, async () => { await commands.saveEdits(before); await reload(); }, async () => { await commands.pasteEdit(paths, c.edit, c.tools); await reload(); });
-    app.showToast(`Pasted ${toolNames(c.tools)} onto ${targets.length === 1 ? targets[0].name : `${targets.length} photos`}`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
+    app.showToast(`Pasted ${toolNames(c.tools)} onto ${targets.length === 1 ? targets[0].name : `${targets.length} photos`}`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
   }
   onMount(() => bind({
     zoom: () => { if (developing || shot.kind === "video") return false; zoom(); },
@@ -565,7 +571,7 @@
 
 <svelte:window onresize={measure} />
 
-<section id="viewer" class="viewer" class:dev={((developing && editable) || (toolsOpen && editable && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
+<section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && editable && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">
     <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>{kbd("grid")}</kbd></button>
     <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}{inStack}</span>
@@ -585,7 +591,7 @@
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z and Space zoom by keyboard) -->
     {#if shot.kind === "video"}
       {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} />{/key}
     {:else}
@@ -625,13 +631,13 @@
       oncopy={(t) => { copySettings(t).catch((e) => app.showToast(String(e), true)); }} onpaste={() => { pasteSettings().catch((e) => app.showToast(String(e), true)); }}
       pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} />
   {/if}
-  <div class="filmstrip" id="filmstrip" role="listbox" aria-label="Filmstrip" hidden={!film} bind:this={strip}
+  <div class="filmstrip" id="filmstrip" aria-hidden="true" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>
     {#each v.list as s, i (s.id + i)}
       {@const sid = stackId(s)}
       <button class="film" class:dim={dimmed(i)} class:rej={!s.status && markStore.of(s).flag === "reject"} class:pick={!s.status && markStore.of(s).flag === "pick"}
         class:stacked={!!sid} class:stack-start={!!sid && (i === 0 || stackId(v.list[i - 1]) !== sid)} class:stack-end={!!sid && (i === v.list.length - 1 || stackId(v.list[i + 1]) !== sid)}
-        type="button" role="option" tabindex="-1" title={s.name} aria-selected={i === v.index}
+        type="button" tabindex="-1" title={s.name} aria-current={i === v.index ? "true" : undefined}
         style:--ar={(s.aspect || 1.5).toFixed(3)} onclick={() => go(i)}>
         <img src={thumbUrl(s.thumb, 240)} alt="" loading="lazy" decoding="async" draggable="false" />
         {#if app.dayCull[s.id]?.suggested}<span class="sug" aria-label="Suggested"></span>{/if}
@@ -641,49 +647,50 @@
 </section>
 
 <style>
-  .viewer.dev { grid-template-columns: minmax(0, 1fr) 300px; }
+  .viewer.dev { grid-template-columns: minmax(0, 1fr) 18.75rem; }
   .viewer.dev > :global(.develop) { grid-column: 2; grid-row: 1 / -1; }
   .viewer.dev > :not(:global(.develop)) { grid-column: 1; }
-  .viewer:focus { outline: none; }
-  .viewer { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; background: oklch(0.17 0.002 260); color: oklch(0.94 0 0); }
+  .viewer:focus { outline: none; /* focus moves into it */ }
+  .viewer { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; background: var(--stage); color: var(--stage-fg); }
   .bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .bar .name { font: 600 var(--step-1) var(--font-display); white-space: pre; }
   .spacer { flex: 1; }
-  .bar :global(.btn.ghost) { color: oklch(0.82 0 0); }
-  .bar :global(.btn.ghost:hover) { background: oklch(1 0 0 / 0.07); color: oklch(0.96 0 0); }
-  .bar :global(.btn[aria-pressed="false"]) { opacity: 0.6; }
-  .bar kbd { color: oklch(0.65 0 0); border-color: oklch(1 0 0 / 0.15); }
+  .bar :global(.btn.ghost) { color: var(--stage-muted); }
+  .bar :global(.btn.ghost:hover) { background: var(--stage-raised); color: var(--stage-fg); }
+  /* Stream F: a pressed toggle is raised with an edge; an unpressed one is plain, never faded (J5-13). */
+  .bar :global(.btn[aria-pressed="true"]) { background: var(--stage-raised); color: var(--stage-fg); border-color: var(--stage-line); }
+  .bar kbd { color: var(--stage-muted); border-color: var(--stage-line); }
   .viewer-stage { position: relative; min-height: 0; overflow: hidden; }
   .viewer-stage canvas { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; }
   .viewer-stage .under { visibility: hidden; }
   .viewer-stage img { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; cursor: zoom-in; }
   .viewer-stage.zoomed { overflow: auto; }
   .viewer-stage.zoomed img { position: static; width: auto; height: auto; max-width: none; max-height: none; cursor: zoom-out; }
-  .viewer-stage.loading::after { content: "Loading full size…"; position: absolute; left: 50%; top: 50%; translate: -50% -50%; padding: 6px 12px; border-radius: 6px; background: oklch(0 0 0 / 0.6); color: oklch(0.9 0 0); font-size: var(--step--1); }
-  .nav { position: absolute; top: 45%; translate: 0 -50%; width: 40px; height: 60px; border: 0; border-radius: 8px; font-size: 30px; line-height: 1; background: oklch(1 0 0 / 0.05); color: oklch(0.94 0 0); cursor: default; }
+  .viewer-stage.loading::after { content: "Loading full size…"; position: absolute; left: 50%; top: 50%; translate: -50% -50%; padding: 6px 12px; border-radius: var(--r2); background: oklch(0 0 0 / 0.6); color: oklch(0.9 0 0); font-size: var(--step--1); }
+  .nav { position: absolute; top: 45%; translate: 0 -50%; width: 40px; height: 60px; border: 0; border-radius: var(--r2); font-size: 1.875rem; line-height: 1; background: oklch(1 0 0 / 0.05); color: oklch(0.94 0 0); cursor: default; }
   .nav:hover { background: oklch(1 0 0 / 0.12); }
   .prev { left: 12px; } .next { right: 12px; }
   .info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 16px; border-top: 1px solid oklch(1 0 0 / 0.07); font-variant-numeric: tabular-nums; }
-  .exif { display: flex; gap: 14px; flex-wrap: wrap; color: oklch(0.80 0 0); font-family: var(--font-mono); font-size: var(--step--1); }
+  .exif { display: flex; gap: 14px; flex-wrap: wrap; color: var(--stage-muted); font-family: var(--font-mono); font-size: var(--step--1); }
   .exif b { color: oklch(0.96 0 0); font-weight: 600; }
   .tags { display: flex; gap: 4px; flex-wrap: wrap; }
   .tag { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 0; background: oklch(1 0 0 / 0.09); color: oklch(0.92 0 0); cursor: default; }
   .tag:hover { background: var(--accent); color: var(--accent-ink); }
   .look { font-size: var(--step--1); padding: 2px 8px; border-radius: 99px; border: 1px solid oklch(1 0 0 / 0.18); color: oklch(0.9 0 0); }
-  .info :global(.hint) { color: oklch(0.6 0 0); }
-  .info :global(.hint kbd) { color: oklch(0.7 0 0); border-color: oklch(1 0 0 / 0.15); }
+  .info :global(.hint) { color: var(--stage-muted); }
+  .info :global(.hint kbd) { color: var(--stage-muted); border-color: var(--stage-line); }
   .marks { display: flex; align-items: center; gap: 8px; font-size: var(--step--1); }
-  .marks .flag { font-weight: 600; padding: 2px 8px; border-radius: 4px; }
+  .marks .flag { font-weight: 600; padding: 2px 8px; border-radius: var(--r1); }
   .marks .pick { background: var(--accent); color: var(--accent-ink); }
   .marks .rej { background: oklch(0.55 0.17 28 / 0.9); }
   .marks .stars { color: oklch(0.9 0.14 90); letter-spacing: 0.08em; }
-  .marks .label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--label); vertical-align: -1px; }
-  .before { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: 4px; background: oklch(1 0 0 / 0.14); }
-  .info :global(.btn) { background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); padding: 5px 12px; }
+  .marks .label::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: var(--r1); margin-right: 5px; background: var(--label); vertical-align: -1px; }
+  .before { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: var(--r1); background: oklch(1 0 0 / 0.14); }
+  .info :global(.btn) { background: var(--stage-raised); border-color: var(--stage-line); color: var(--stage-fg); padding: 5px 12px; }
   .filmstrip { display: flex; gap: 4px; align-items: center; height: 92px; padding: 8px 12px; overflow-x: auto; overflow-y: hidden; scroll-behavior: smooth; background: oklch(0.14 0.002 260); border-top: 1px solid oklch(1 0 0 / 0.07); scrollbar-width: thin; }
-  .film { flex: none; height: 72px; aspect-ratio: var(--ar); padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: oklch(0.2 0 0); opacity: 0.62; cursor: default; outline: 2px solid transparent; outline-offset: 1px; transition: opacity 0.12s; }
+  .film { flex: none; height: 72px; aspect-ratio: var(--ar); padding: 0; border: 0; border-radius: var(--r1); overflow: hidden; background: oklch(0.2 0 0); opacity: 0.62; cursor: default; outline: 2px solid transparent; outline-offset: 1px; transition: opacity 0.12s; }
   .film:hover { opacity: 0.9; }
-  .film[aria-selected="true"] { opacity: 1; outline-color: var(--accent); }
+  .film[aria-current="true"] { opacity: 1; outline-color: var(--accent); }
   .film.dim { filter: grayscale(0.6) brightness(0.7); }
   .film img { width: 100%; height: 100%; object-fit: cover; display: block; }
   /* stream E: marks and stacks in the filmstrip (a bracket under each stack's frames, J3-03). */
@@ -694,7 +701,7 @@
   .film.stack-start { margin-left: 8px; }
   .film.stack-end { margin-right: 8px; }
   .film .sug { position: absolute; right: 3px; top: 3px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); box-sizing: border-box; }
-  .why { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: var(--step--1); color: oklch(0.82 0 0); }
+  .why { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: var(--step--1); color: var(--stage-muted); }
   .verdict.bad b { color: oklch(0.85 0.1 60); }
-  .viewer.dev .next { right: 312px; }
+  .viewer.dev .next { right: calc(18.75rem + 12px); }
 </style>

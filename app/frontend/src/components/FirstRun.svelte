@@ -238,9 +238,9 @@
 </dialog>
 
 <style>
-  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
-  .sheet[open] { display: grid; grid-template-rows: auto 1fr auto; }
+  .sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; } /* stream F: one scroller, the body */
   @media (prefers-reduced-motion: no-preference) { .sheet[open] { animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); } }
   @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
   header { padding: 16px 24px 0; }
@@ -254,8 +254,8 @@
   .muted { color: var(--muted); display: block; }
   .points { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
   .choices { display: grid; gap: 8px; }
-  .choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); }
-  .choice.on { border-color: var(--accent); }
+  .choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--well); }
+  .choice.on { border-color: var(--accent-text); }
   .choice input { margin-top: 3px; }
   .sub { display: grid; gap: 6px; padding: 0 12px 4px 34px; }
   .found { color: var(--fg); }
@@ -263,12 +263,11 @@
   .lbl { color: var(--muted); font-size: var(--step--1); }
   .hint { color: var(--muted); font-size: var(--step--1); }
   .err { color: var(--danger, oklch(0.65 0.2 25)); }
-  .ok { color: var(--accent); }
-  .where { padding: 10px 12px; border-radius: 10px; background: var(--raised); }
-  .banner { padding: 10px 12px; border-radius: 10px; background: var(--raised); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent); cursor: default; text-decoration: underline; font: inherit; }
+  .ok { color: var(--accent-text); }
+  .where { padding: 10px 12px; border-radius: var(--r3); background: var(--raised); }
+  .banner { padding: 10px 12px; border-radius: var(--r3); background: var(--raised); }
   .dl { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .dl .check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); }
+  .dl .check { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--well); }
   .dl .check.off { opacity: 0.7; }
   .loading { display: flex; gap: 10px; align-items: center; color: var(--muted); }
   footer { display: flex; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }

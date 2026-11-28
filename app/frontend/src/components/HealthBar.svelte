@@ -34,9 +34,9 @@
 {/if}
 
 <style>
-  .health { display: flex; align-items: center; gap: 4px; margin: 2px 0; border-radius: 6px; background: var(--well); font-size: var(--step--1); }
+  .health { display: flex; align-items: center; gap: 4px; margin: 2px 0; border-radius: var(--r2); background: var(--well); font-size: var(--step--1); }
   .what { flex: 1; display: grid; gap: 3px; padding: 6px 8px; border: 0; background: none; text-align: left; color: var(--fg); cursor: default; min-width: 0; }
-  .what:hover { background: var(--raised); border-radius: 6px; }
+  .what:hover { background: var(--raised); border-radius: var(--r2); }
   .sub { color: var(--muted); }
   .bar { display: block; height: 3px; border-radius: 99px; background: var(--line); overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }

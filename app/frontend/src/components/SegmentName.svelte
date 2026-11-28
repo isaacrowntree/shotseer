@@ -40,8 +40,8 @@
 
 <style>
   .seg-name { display: inline-flex; gap: 6px; min-width: 0; }
-  input { width: 14ch; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
+  input { width: 14ch; min-width: 0; padding: 4px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
   input.place { width: 12ch; }
-  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  input:focus { outline: 2px solid var(--accent-text); outline-offset: -1px; }
   .compact input { padding: 2px 6px; font-size: var(--step--1); }
 </style>

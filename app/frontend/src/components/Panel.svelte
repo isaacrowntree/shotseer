@@ -35,7 +35,7 @@
   .head {
     display: flex; align-items: center; gap: 6px; width: 100%; margin: 8px 0 2px; padding: 4px 8px;
     border: 0; background: none; cursor: default;
-    font: 600 0.6875rem var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint);
+    font: 600 var(--step--2) var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint);
   }
   .head::before { content: "›"; display: inline-block; width: 10px; font-size: 0.85rem; transition: transform 0.15s; }
   .head[aria-expanded="true"]::before { transform: rotate(90deg); }

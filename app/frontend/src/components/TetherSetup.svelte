@@ -109,7 +109,7 @@
 </div>
 
 <style>
-  .tether { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .tether { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r3); }
   .row { display: grid; gap: 5px; }
   .row label { color: var(--muted); font-size: var(--step--1); }
   .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
@@ -120,8 +120,8 @@
   .values input.big { font-size: var(--step-1); letter-spacing: 0.04em; }
   .addrs { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   .addrs .best b { font-size: var(--step-1); }
-  .used { color: var(--accent); font-size: var(--step--1); }
+  .used { color: var(--accent-text); font-size: var(--step--1); }
   .test { display: block; margin-top: 4px; font-weight: 600; color: var(--muted); }
-  .test[data-state="connected"] { color: var(--accent); }
+  .test[data-state="connected"] { color: var(--accent-text); }
   .test[data-state="login-refused"], .test[data-state="locked"], .test[data-state="gave-up"], .test[data-state="failed"] { color: var(--danger); }
 </style>

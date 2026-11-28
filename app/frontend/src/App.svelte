@@ -40,6 +40,7 @@
   import { store } from "./lib/format";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { tick } from "svelte";
+  import { announce } from "./lib/announce"; // stream F
 
   let loupe = $state<ReturnType<typeof Loupe>>();
   let main: HTMLElement;
@@ -50,6 +51,18 @@
     return v.kind === "library" ? `library|${v.stream}|${v.day?.path ?? ""}|${v.month?.key ?? ""}` : v.kind === "import" ? `import|${v.root}` : v.kind === "search" ? `search|${v.query}` : v.kind;
   });
   $effect(() => { void page; main?.scrollTo({ top: 0 }); });
+  // Stream F (J13-02): a new page says what it is ("Sat 8 Nov 2026, 15 photos"), without moving focus.
+  let firstPage = true;
+  $effect(() => {
+    void page;
+    if (firstPage) { firstPage = false; return; }
+    const t = setTimeout(() => {
+      const h = main?.querySelector("h1, h2")?.textContent?.trim();
+      const meta = main?.querySelector(".toolbar .meta")?.textContent?.trim();
+      if (h) announce(meta ? `${h}, ${meta}` : h);
+    }, 400);
+    return () => clearTimeout(t);
+  });
   // stream H: a day left behind cancels its thumbnails still waiting in the server's queue.
   let shownDay = "";
   $effect(() => {
@@ -60,6 +73,8 @@
   $effect(() => { document.documentElement.style.setProperty("--tile", `${app.tile}px`); });
   // WCAG 2.1.4: Settings → "Single-key shortcuts" (on by default; off: they need Alt/⌥).
   $effect(() => { setSingleKeys(app.settings?.single_key_shortcuts ?? true); });
+  // Stream F (J13-04): Settings › Text size scales every rem in the window (100–200%).
+  $effect(() => { document.documentElement.style.setProperty("--text-scale", String(Math.min(200, Math.max(100, app.settings?.text_scale ?? 100)) / 100)); });
   /** F7: the left panel (sidebar). F8 (app.panels): the right one (Edit, the import inspector). */
   // (app.sidebar: stream G's Find shows a hidden sidebar, J4-11.)
 
@@ -160,6 +175,7 @@
     panels: () => { app.panels = !app.panels; },
     fullscreen: () => { toggleFullscreen(); },
     settings: () => { app.settingsOpen = "normal"; },
+    import: () => { app.onMenu("import"); }, // stream F (J13-06)
     back: () => { app.back(); },
     forward: () => { app.forward(); },
     reveal: () => { const s = current(); if (!s) return false; commands.reveal(s.thumb).catch((err) => app.showToast(String(err), true)); },
@@ -281,15 +297,15 @@
 <ContextMenu />
 
 <style>
-  .shell { display: grid; grid-template-columns: 240px minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+  .shell { display: grid; grid-template-columns: min(15rem, 30vw) minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
   .shell > :global(.sidebar), .shell > .center, .shell > :global(.inspector) { grid-row: 2; }
   :global(:root.linux) .shell { grid-template-rows: minmax(0, 1fr); }
   :global(:root.linux) .shell > :global(.sidebar), :global(:root.linux) .shell > .center, :global(:root.linux) .shell > :global(.inspector) { grid-row: 1; }
   .shell > .center { grid-column: 2; }
   .shell.no-left { grid-template-columns: 0 minmax(0, 1fr) auto; }
-  .shell.no-right { grid-template-columns: 240px minmax(0, 1fr) 0; }
+  .shell.no-right { grid-template-columns: min(15rem, 30vw) minmax(0, 1fr) 0; }
   .shell.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
   .shell.no-left > :global(.sidebar), .shell.no-right > :global(.inspector) { display: none; }
   .center { position: relative; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: var(--bg); }
-  .main { overflow: auto; min-width: 0; min-height: 0; outline: none; scroll-padding-top: 64px; }
+  .main { overflow: auto; min-width: 0; min-height: 0; outline: none; scroll-padding-top: var(--day-head-top, 64px); scroll-padding-bottom: 3rem; /* stream F: never under the pinned hint bar (WCAG 2.4.11) */ }
 </style>

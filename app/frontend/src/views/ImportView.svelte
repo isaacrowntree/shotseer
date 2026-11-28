@@ -8,6 +8,9 @@
   import Zoom from "../components/Zoom.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import type { Shot } from "../lib/types";
+  import KeyHints from "../components/KeyHints.svelte"; // stream F (J13-09)
+  import { setContext } from "svelte";
+  import { usualKind } from "../lib/announce";
 
   const imp = $derived(app.imp!);
   const p = $derived(imp.preview);
@@ -15,6 +18,8 @@
   // Stream SAFE-CARD: photos and clips, never "shots" or files (D10).
   const count = (shots: Shot[]) => shotsWords(shots.filter((x) => x.stream === "photos").length, shots.filter((x) => x.stream === "videos").length);
   const all = $derived(p ? p.days.flatMap((d) => d.shots) : []);
+  const usual = $derived(usualKind(all));
+  setContext("usual-kind", () => usual); // stream F: tiles badge only the unusual format
   const fresh = $derived(all.filter((x) => x.status === "new"));
   const gone = $derived(all.filter((x) => x.status === "gone").length);
   const verdict = $derived(imp.done?.verdict ?? p?.verdict ?? null);
@@ -48,9 +53,12 @@
   const flows = $derived((["photos", "videos"] as const).filter((st) => imp.work[st].enabled && imp.work[st].dest));
   const filters = [["all", "All"], ["new", "New"], ["imported", "Already in library"]] as const;
   $effect(() => { if (p) perfMark("view:import", { shots: p.total_shots }); }); // perf trace (lib/perf.ts)
+  // Stream F (J13-04): the day headings stick right under the toolbar, however tall larger text makes it.
+  let toolbarH = $state(63);
+  $effect(() => { document.getElementById("main")?.style.setProperty("--day-head-top", `${toolbarH}px`); });
 </script>
 
-<div class="toolbar">
+<div class="toolbar" bind:offsetHeight={toolbarH}>
   <h1>{p?.card.label ?? imp.card.label}</h1>
   {#if p}<span class="meta num">{count(all)} · {fresh.length ? `${count(fresh)} new` : "nothing new"}</span>{/if}
   {#if verdict && !imp.removed}<span class="chip-verdict {verdict.level}" id="verdict-chip" title={verdict.text}>{verdict.level === "Safe" ? "Safe to format" : verdict.level === "OneCopy" ? "One copy only" : verdict.level === "Empty" ? "Empty card" : "Not safe to format"}</span>{/if}
@@ -80,13 +88,15 @@
 {/if}
 {#if !p}
   {#if imp.error}
-    <div class="empty"><h2>Couldn't read this card</h2><p>{imp.error}</p></div>
+    <div class="empty"><h2>Couldn't read this card</h2><p>{imp.error}</p><button class="btn primary" type="button" onclick={() => app.loadPreview(true)}>Try again</button></div>
   {:else}
     <div class="loading"><div class="spinner"></div>Reading the card…</div>
   {/if}
 {:else if !sections.length}
   <div class="empty"><h2>{!all.length ? "Nothing on this card to import" : imp.filter === "new" ? "Nothing new on this card" : "Nothing to show"}</h2>
-    <p>{!all.length || imp.filter === "new" ? p.verdict.text : "Try another filter."}</p></div>
+    <p>{!all.length || imp.filter === "new" ? p.verdict.text : "Nothing here matches this filter."}</p>
+    {#if all.length && imp.filter !== "all"}<button class="btn primary" type="button" onclick={() => (imp.filter = "all")}>Show everything on the card</button>
+    {:else if !imp.removed}<button class="btn primary" type="button" onclick={() => app.ejectCard(imp.card)}>Eject the card</button>{/if}</div>
 {:else}
   <div class="days">
     {#each sections as sec (sec.day)}
@@ -141,6 +151,8 @@
         </Grid>
       </section>
     {/each}
+    <!-- Stream F (J13-09): how to tick and untick without the mouse, on screen. -->
+    <KeyHints class="import-keys" items={["move", "import-toggle", ["open", 1], "help"]} />
   </div>
 {/if}
 {#if p && p.leftovers.length}
@@ -159,39 +171,40 @@
 {/if}
 
 <style>
-  .banner { margin: 0 24px 8px; padding: 8px 12px; border-radius: 8px; background: var(--well); font-weight: 600; }
+  .days :global(.import-keys) { position: sticky; bottom: 0; z-index: 3; margin: 24px -24px 0; padding: 8px 24px; background: var(--bg); border-top: 1px solid var(--line); }
+  .banner { margin: 0 24px 8px; padding: 8px 12px; border-radius: var(--r2); background: var(--well); font-weight: 600; }
   .banner.tip { font-weight: 400; color: var(--muted); display: flex; gap: 12px; align-items: center; }
   .chip-verdict { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); white-space: nowrap; }
   .chip-verdict.Safe { color: var(--fg); }
-  .chip-verdict.OneCopy { color: var(--warn, oklch(0.78 0.15 75)); }
+  .chip-verdict.OneCopy { color: var(--warn); }
   .chip-verdict.Empty { color: var(--muted); }
   .leftovers { padding: 0 24px 48px; display: grid; gap: 8px; }
   .leftovers h2 { margin-top: 8px; }
   .left-group summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; cursor: default; }
   .left-group ul { margin: 4px 0; padding-left: 18px; font: 400 var(--step--1) var(--font-mono); color: var(--muted); max-height: 30vh; overflow: auto; }
-  .banner-err { margin: 0 24px 8px; padding: 8px 12px; border-radius: 8px; background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); }
+  .banner-err { margin: 0 24px 8px; padding: 8px 12px; border-radius: var(--r2); background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); }
   .days { padding: 4px 24px 48px; }
   .day { content-visibility: auto; contain-intrinsic-size: auto 600px; }
-  .day-head { position: sticky; top: 63px; z-index: 2; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 18px 0 10px; background: linear-gradient(var(--bg) 70%, transparent); }
+  .day-head { position: sticky; top: var(--day-head-top, 63px); z-index: 2; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 18px 0 10px; background: linear-gradient(var(--bg) 70%, transparent); }
   h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
   .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
   .dest-chip { font: 400 var(--step--1) var(--font-mono); color: var(--muted); background: var(--well); padding: 2px 8px; border-radius: 99px; }
-  .dest-chip b { color: var(--accent); font-weight: 600; }
+  .dest-chip b { color: var(--accent-text); font-weight: 600; }
   .dests { display: grid; gap: 6px; flex-basis: 100%; }
   .dest { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
   .dest-kind { width: 4.5rem; color: var(--muted); font-size: var(--step--1); }
   .shoot-name.video { width: 22rem; }
-  .shoot-name.video:placeholder-shown { border-color: var(--accent); }
-  .shoot-name { min-width: 0; width: 15rem; padding: 4px 8px; border-radius: 6px; border: 1px dashed var(--line); background: transparent; color: var(--fg); }
+  .shoot-name.video:placeholder-shown { border-color: var(--accent-text); }
+  .shoot-name { min-width: 0; width: 15rem; padding: 4px 8px; border-radius: var(--r2); border: 1px dashed var(--line); background: transparent; color: var(--fg); }
   .shoot-name:hover { border-color: var(--faint); }
-  .shoot-name:focus { border-style: solid; border-color: var(--accent); outline: none; background: var(--well); }
+  .shoot-name:focus { border-style: solid; border-color: var(--accent-text); background: var(--well); }
   .shoot-name::placeholder { color: var(--faint); }
-  .pick { width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid var(--muted); background: var(--well); display: grid; place-items: center; cursor: default; align-self: center; }
-  .pick[aria-checked="true"], .pick[aria-checked="mixed"] { background: var(--accent); border-color: var(--accent); }
+  .pick { width: 20px; height: 20px; border-radius: var(--r2); border: 1.5px solid var(--muted); background: var(--well); display: grid; place-items: center; cursor: default; align-self: center; }
+  .pick[aria-checked="true"], .pick[aria-checked="mixed"] { background: var(--accent); border-color: var(--accent-text); }
   .pick[aria-checked="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--accent-ink); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
   .pick[aria-checked="mixed"]::after { content: ""; width: 9px; height: 2px; background: var(--accent-ink); }
   .flow { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--muted); font-size: var(--step--1); }
-  .arrow { color: var(--accent); font-weight: 700; }
+  .arrow { color: var(--accent-text); font-weight: 700; }
   .flow-dest { white-space: nowrap; font-family: var(--font-mono); }
   .flow-dest b { font-family: var(--font-ui); color: var(--fg); font-weight: 600; }
   .flow-backup { color: var(--faint); }

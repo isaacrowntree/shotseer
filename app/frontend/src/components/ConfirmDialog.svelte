@@ -22,20 +22,20 @@
       </div>
     {/if}
     <!-- The action is the default button (Mac HIG) when asked (J2-19); Esc still cancels. -->
-    <!-- svelte-ignore a11y_autofocus -->
+    <!-- svelte-ignore a11y_autofocus (a modal dialog puts focus on its safe default) -->
     <footer><button class="btn" value="cancel" type="submit">{c.cancel ?? "Cancel"}</button><button class="btn primary" value="go" type="submit" autofocus={c.focusGo}>{c.go}</button></footer>
   </form>
 </dialog>
 
 <style>
-  .sheet { width: min(470px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(470px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
   header { padding: 20px 24px 6px; }
   h1 { margin: 0 0 4px; font: 600 var(--step-3)/1.2 var(--font-display); }
   p { margin: 0; color: var(--muted); }
   .body { padding: 14px 24px; }
   ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-  li { display: grid; gap: 2px; padding: 10px 12px; background: var(--well); border-radius: 8px; min-width: 0; }
+  li { display: grid; gap: 2px; padding: 10px 12px; background: var(--well); border-radius: var(--r2); min-width: 0; }
   .k { font-weight: 600; }
   .note { margin-top: 12px; color: var(--fg); font-weight: 600; }
   .v { font: 400 var(--step--1) var(--font-mono); color: var(--muted); direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

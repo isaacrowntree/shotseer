@@ -196,7 +196,7 @@
 </aside>
 
 <style>
-  .develop { width: 300px; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; color: oklch(0.92 0 0); }
+  .develop { width: 18.75rem; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; color: oklch(0.92 0 0); }
   section { display: grid; gap: 8px; padding: 14px 16px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
   .head select { flex: 1; }
@@ -204,14 +204,14 @@
   .name { font-weight: 600; }
   .muted { margin: 0; font-size: var(--step--1); color: oklch(0.72 0 0); }
   .ver { font-family: var(--font-mono); color: oklch(0.6 0 0); }
-  .note { margin: 0; font-size: var(--step--1); padding: 6px 8px; border-radius: 6px; background: oklch(0.8 0.12 85 / 0.14); color: oklch(0.9 0.08 85); }
+  .note { margin: 0; font-size: var(--step--1); padding: 6px 8px; border-radius: var(--r2); background: oklch(0.8 0.12 85 / 0.14); color: oklch(0.9 0.08 85); }
   .note.bad { background: oklch(0.55 0.17 28 / 0.2); color: oklch(0.9 0.06 28); }
   .slider { display: grid; grid-template-columns: 88px minmax(0, 1fr) 44px; align-items: center; gap: 8px; font-size: var(--step--1); color: oklch(0.8 0 0); }
   .slider input { width: 100%; min-width: 0; accent-color: var(--accent); }
   output { text-align: right; font-variant-numeric: tabular-nums; color: oklch(0.95 0 0); }
   .switch { display: flex; align-items: center; gap: 8px; font-size: var(--step--1); }
   .choice, .text { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; font-size: var(--step--1); color: oklch(0.8 0 0); }
-  select, input[type="text"] { min-width: 0; max-width: 100%; box-sizing: border-box; background: oklch(1 0 0 / 0.06); color: oklch(0.92 0 0); border: 1px solid oklch(1 0 0 / 0.12); border-radius: 5px; padding: 3px 6px; font: inherit; }
+  select, input[type="text"] { min-width: 0; max-width: 100%; box-sizing: border-box; background: oklch(1 0 0 / 0.06); color: oklch(0.92 0 0); border: 1px solid oklch(1 0 0 / 0.12); border-radius: var(--r2); padding: 3px 6px; font: inherit; }
   .presets { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
   .presets button { color: oklch(0.8 0 0); font-size: var(--step--1); padding: 3px 7px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; }

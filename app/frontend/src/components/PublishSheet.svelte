@@ -187,31 +187,30 @@
 </dialog>
 
 <style>
-  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
-  .sheet[open] { display: grid; grid-template-rows: auto 1fr auto; }
+  .sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; } /* stream F: one scroller, the body */
   header { padding: 20px 24px 6px; }
   h1 { margin: 0 0 4px; font: 600 var(--step-3)/1.2 var(--font-display); }
   header p { margin: 0; color: var(--muted); }
   .body { overflow: auto; padding: 10px 24px 14px; display: grid; gap: 8px; align-content: start; }
   label { display: block; }
   label.inline { margin-top: 6px; }
-  fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 4px 0 0; display: grid; gap: 4px; }
+  fieldset { border: 1px solid var(--line); border-radius: var(--r2); padding: 8px 12px 10px; margin: 4px 0 0; display: grid; gap: 4px; }
   legend { color: var(--muted); font-size: var(--step--1); padding: 0 4px; }
-  select { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; max-width: 100%; }
+  select { padding: 6px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; max-width: 100%; }
   .muted { color: var(--muted); margin: 0; }
   .small { font-size: var(--step--1); }
   .code { font: 600 var(--step-4)/1.2 var(--font-mono); letter-spacing: 0.12em; margin: 4px 0; }
   .row { display: flex; gap: 14px; align-items: center; margin: 0; }
   .who { margin: 0; }
-  .resume { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--well); }
+  .resume { margin: 0; padding: 8px 10px; border-radius: var(--r2); background: var(--well); }
   .problem { margin: 0; color: var(--danger, oklch(0.65 0.2 25)); }
   .progress { display: grid; gap: 6px; }
   .progress p { margin: 0; color: var(--muted); font-size: var(--step--1); }
-  .bar { height: 6px; border-radius: 3px; background: var(--well); overflow: hidden; }
+  .bar { height: 6px; border-radius: var(--r1); background: var(--well); overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
   .result p { margin: 0 0 6px; }
   .failures { margin: 0 0 6px; padding-left: 18px; font-size: var(--step--1); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font: inherit; cursor: default; }
   footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
 </style>

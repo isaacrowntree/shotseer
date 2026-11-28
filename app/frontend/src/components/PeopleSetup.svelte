@@ -66,7 +66,7 @@
 <style>
   .people { display: grid; gap: 10px; }
   h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
-  .q { display: grid; gap: 6px; margin: 0; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .q { display: grid; gap: 6px; margin: 0; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: var(--r2); }
   .q legend { padding: 0 4px; color: var(--fg); }
   .row { display: grid; gap: 5px; justify-items: start; }
 </style>

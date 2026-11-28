@@ -216,14 +216,14 @@
 
 <style>
   .page { padding: 8px 24px 48px; display: grid; gap: 16px; max-width: 760px; }
-  .card { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .card { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); }
   h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
   .name { display: grid; gap: 5px; color: var(--muted); font-size: var(--step--1); max-width: 22rem; }
-  .name input, .found input { padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font-size: var(--step-0); }
+  .name input, .found input { padding: 6px 9px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font-size: var(--step-0); }
   .roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-  .role { display: grid; gap: 4px; text-align: left; padding: 12px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--well); color: var(--fg); cursor: default; }
+  .role { display: grid; gap: 4px; text-align: left; padding: 12px; border-radius: var(--r3); border: 1.5px solid var(--line); background: var(--well); color: var(--fg); cursor: default; }
   .role span { color: var(--muted); font-size: var(--step--1); }
-  .role[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .role[aria-checked="true"] { border-color: var(--accent-text); background: var(--accent-soft); }
   .peers { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
   .peers li { display: flex; gap: 10px; align-items: center; }
   .folders { margin: 0; padding: 0; list-style: none; font-size: var(--step--1); color: var(--muted); }
@@ -232,12 +232,12 @@
   .row { display: flex; align-items: center; gap: 10px; }
   .spacer { flex: 1; }
   .days { width: 4.5rem; padding: 2px 6px; }
-  .checklist { padding: 10px 12px; border-radius: 10px; background: var(--well); }
+  .checklist { padding: 10px 12px; border-radius: var(--r3); background: var(--well); }
   .checklist p { margin: 0 0 6px; }
   .checklist ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: var(--step--1); display: grid; gap: 3px; }
   details.err ul { margin: 6px 0 0; padding-left: 18px; font-size: var(--step--1); max-height: 12rem; overflow: auto; }
-  .code { display: grid; gap: 6px; padding: 14px; border-radius: 10px; background: var(--well); }
-  .code .mono { font: 600 2.2rem/1 var(--font-mono); letter-spacing: 0.08em; color: var(--accent); }
+  .code { display: grid; gap: 6px; padding: 14px; border-radius: var(--r3); background: var(--well); }
+  .code .mono { font: 600 2.2rem/1 var(--font-mono); letter-spacing: 0.08em; color: var(--accent-text); }
   .code p { margin: 0; color: var(--muted); }
   .found { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .found > span { flex: 1 1 14rem; min-width: 0; }
@@ -253,11 +253,11 @@
   fieldset { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
   legend { font-weight: 600; margin-bottom: 4px; }
   .err { color: var(--danger, oklch(0.65 0.2 25)); margin: 0; }
-  .ok { color: var(--accent); }
+  .ok { color: var(--accent-text); }
   details summary { color: var(--muted); cursor: default; }
   .btn { justify-self: start; }
   .btn.danger { background: var(--danger, oklch(0.6 0.2 25)); border-color: transparent; color: white; }
-  .confirm { display: grid; gap: 8px; padding: 12px; border-radius: 10px; background: var(--well); }
+  .confirm { display: grid; gap: 8px; padding: 12px; border-radius: var(--r3); background: var(--well); }
   .confirm p { margin: 0; }
   .confirm span { display: flex; gap: 8px; }
   .empty { display: grid; gap: 8px; justify-items: start; }

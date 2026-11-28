@@ -219,8 +219,13 @@ async fn tether_batch_keeps_scroll_and_marks(c: &mut Ctx) {
 /// R18: the loupe opened from a month can flag a photo.
 async fn mark_from_month_view(c: &mut Ctx) {
     let s = &c.s;
-    let month = format!(".tree summary[data-month=\"{}\"] .ml", &c.day[..7]);
-    s.click(&month).await;
+    // Stream F: the month view's own button (keyboard and screen readers reach it; the label in the
+    // summary is only a mouse shortcut); Enter on the summary opens the month first if it's closed.
+    let summary = format!(".tree summary[data-month=\"{}\"]", &c.day[..7]);
+    if s.js(&format!("return document.querySelector('{summary}').parentElement.open")).await != json!(true) {
+        s.press_on(&summary, "Enter").await;
+    }
+    s.click(&format!(".tree [data-month-all=\"{}\"]", &c.day[..7])).await;
     s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("November"))).await;
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.press_on("#main .tile", "Enter").await;

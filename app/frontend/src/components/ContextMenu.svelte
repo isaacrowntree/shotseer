@@ -32,7 +32,7 @@
 <svelte:window onpointerdowncapture={(e) => { if (menu.items.length && !el?.contains(e.target as Node)) closeMenu(); }} onblur={closeMenu} onresize={closeMenu} />
 
 {#if menu.items.length}
-  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <!-- svelte-ignore a11y_interactive_supports_focus (the menu takes focus itself when it opens; its items are buttons) -->
   <div class="ctx" role="menu" id="context-menu" tabindex="-1" bind:this={el} style:left={`${pos.x}px`} style:top={`${pos.y}px`} onkeydown={key}>
     {#each menu.items as it, k (k)}
       {#if it === "sep"}<hr />{:else}
@@ -43,8 +43,8 @@
 {/if}
 
 <style>
-  .ctx { position: fixed; z-index: 1000; min-width: 220px; padding: 4px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 8px 28px #0006; display: flex; flex-direction: column; }
-  .ctx button { display: flex; justify-content: space-between; gap: 18px; padding: 6px 10px; border: 0; border-radius: 5px; background: none; color: var(--fg); text-align: left; font: inherit; cursor: default; }
+  .ctx { position: fixed; z-index: 1000; min-width: 220px; padding: 4px; border-radius: var(--r2); background: var(--raised); border: 1px solid var(--line); box-shadow: 0 8px 28px #0006; display: flex; flex-direction: column; }
+  .ctx button { display: flex; justify-content: space-between; gap: 18px; padding: 6px 10px; border: 0; border-radius: var(--r2); background: none; color: var(--fg); text-align: left; font: inherit; cursor: default; }
   .ctx button:hover:not(:disabled), .ctx button:focus-visible { background: var(--accent); color: var(--accent-ink); outline: none; }
   .ctx button:disabled { color: var(--faint); }
   .ctx kbd { color: inherit; opacity: 0.7; font: inherit; font-size: var(--step--1); }

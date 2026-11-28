@@ -43,11 +43,16 @@
         {@const mKey = `${stream}:${m.key}`}
         <details class="month" open={open.has(mKey) || m.days.some((d) => d.path === curDay)} ontoggle={(e) => toggle(mKey, e)}>
           <summary aria-current={curMonth === m.key ? "true" : undefined} data-month={m.key}>
-            <span class="ml" role="link" tabindex="-1" title="Show the whole month"
-              onclick={(e) => { e.preventDefault(); app.showMonth(stream, { key: m.key, label: m.label, year: yr.y, days: m.days }); }}
-              onkeydown={() => {}}>{m.label}</span>
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a mouse shortcut for the "Whole month" button below) -->
+            <span class="ml" title="Show the whole month"
+              onclick={(e) => { e.preventDefault(); app.showMonth(stream, { key: m.key, label: m.label, year: yr.y, days: m.days }); }}>{m.label}</span>
             <span class="n">{fmtN(m.total)}</span>
           </summary>
+          <!-- Stream F: the month view by keyboard and screen reader (a link inside the summary would be a
+               control inside a control). -->
+          <button class="day-row month-all" type="button" data-month-all={m.key} onclick={() => app.showMonth(stream, { key: m.key, label: m.label, year: yr.y, days: m.days })}>
+            <span class="label">Whole month</span><span class="n">{fmtN(m.total)}</span>
+          </button>
           {#each m.days as d (d.path)}
             <button class="day" type="button" title={d.name} data-day={d.path} aria-current={curDay === d.path ? "true" : undefined}
               onclick={() => app.showDay(stream, d)}>
@@ -63,7 +68,7 @@
 <style>
   .tree { display: grid; grid-template-columns: minmax(0, 1fr); margin: 2px 0 4px 10px; padding-left: 6px; border-left: 1px solid var(--line); }
   details { min-width: 0; }
-  summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; cursor: default; font-variant-numeric: tabular-nums; }
+  summary { list-style: none; display: flex; align-items: center; min-height: var(--target); gap: 6px; padding: 3px 8px; border-radius: var(--r2); cursor: default; font-variant-numeric: tabular-nums; }
   summary::-webkit-details-marker { display: none; }
   summary::before { content: "›"; display: inline-block; width: 10px; transition: transform 0.15s; color: var(--faint); }
   details[open] > summary::before { transform: rotate(90deg); }
@@ -72,9 +77,10 @@
   .month > summary { padding-left: 18px; color: var(--fg); }
   .ml { flex: 1; }
   .ml:hover { text-decoration: underline; text-underline-offset: 3px; }
-  summary[aria-current="true"], .day[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+  summary[aria-current="true"], .day[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent-text); }
   .n { margin-left: auto; color: var(--muted); font-size: var(--step--1); }
-  .day { display: flex; width: 100%; gap: 8px; padding: 6px 8px 6px 36px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: default; font-size: var(--step--1); }
-  .day:hover { background: var(--raised); }
-  .day .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .day, .day-row { display: flex; align-items: center; width: 100%; min-height: var(--target); gap: 8px; padding: 4px 8px 4px 36px; border: 0; border-radius: var(--r2); background: none; text-align: left; cursor: default; font-size: var(--step--1); }
+  .day:hover, .day-row:hover { background: var(--raised); }
+  .month-all { color: var(--muted); }
+  .day .label, .day-row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

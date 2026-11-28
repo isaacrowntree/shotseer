@@ -81,7 +81,7 @@
 
 <style>
   .titlebar {
-    grid-column: 1 / -1; height: 40px; display: flex; align-items: center; gap: 10px;
+    grid-column: 1 / -1; min-height: 40px; display: flex; align-items: center; gap: 10px;
     padding-left: 14px; border-bottom: 1px solid var(--line); background: var(--panel);
   }
   .titlebar.mac { padding-left: 84px; } /* room for the traffic lights */
@@ -89,17 +89,17 @@
   .menus { display: flex; gap: 2px; }
   .menu { position: relative; }
   .menu > button {
-    border: 0; background: none; padding: 5px 10px; border-radius: 5px; cursor: default; font-size: var(--step--1); color: var(--fg);
+    border: 0; background: none; padding: 5px 10px; border-radius: var(--r2); cursor: default; font-size: var(--step--1); color: var(--fg);
   }
   .menu > button:hover, .menu > button.on { background: var(--raised); }
   .drop {
     position: absolute; top: calc(100% + 4px); left: 0; z-index: 100; min-width: 240px; padding: 4px;
-    background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 32px oklch(0 0 0 / 0.35);
+    background: var(--raised); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: 0 12px 32px oklch(0 0 0 / 0.35);
     display: grid;
   }
   .drop button {
     display: flex; justify-content: space-between; gap: 18px; align-items: center; padding: 6px 10px;
-    border: 0; background: none; border-radius: 5px; text-align: left; cursor: default; font-size: var(--step--1);
+    border: 0; background: none; border-radius: var(--r2); text-align: left; cursor: default; font-size: var(--step--1);
   }
   .drop button:hover:not(:disabled) { background: var(--accent-soft); }
   .drop button:disabled { color: var(--faint); }

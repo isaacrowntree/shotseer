@@ -52,6 +52,20 @@ Last shot N s ago (N in this segment), Login refused, Locked (5 min), Failed: re
 `--accent-text` (light ≈ oklch(0.50 0.13 65)), raise `--faint` (dark ≈ L 0.62, light ≈ L 0.50), `--control-border`
 (≥ 3:1), opaque `--focus`, `--stage`/`--stage-fg`/`--stage-line` for loupe and develop, `--step--2: 0.6875rem` as the
 smallest text, radii 3/6/10px, two surround greys (grid/loupe 0.20, chrome 0.235).
+As built (stream F): the tokens live once, in `app/frontend/scripts/tokens.mjs`, which writes the block at the top
+of `global.css` and checks every pair the UI draws against WCAG 2.2 AA in both themes (`cargo xtask check`); that
+check moved `--faint` to L 0.68 (dark) / 0.48 (light), the light `--danger`/`--ok`/`--accent-text` a little darker,
+and added `--warn` (orange, for "one copy only": amber stays the pick's), `--stage-*` (dark in both themes; inside
+`.on-stage` the chrome's tokens are the stage's) and `--scrim` for chips over photos.
+
+**D11. Accessibility (stream F).** One polite and one assertive live region (`lib/announce.ts`, rendered by
+`Toast.svelte`) carry everything a screen reader hears: marks ("Pick", "3 stars"), loupe steps ("DSC09814, 4 of
+15"), page changes, import/export progress (at most every 10–15 s) and results, analysis done, every toast (errors
+at once). A tile's name carries every state it shows. A toast's action is never lost when the toast goes: it has
+a key (shown on its button: Undo is Ctrl/⌘+Z, Import it is Ctrl/⌘+Shift+I), or the toast stays until used or
+dismissed; toasts wait while the pointer or focus is on them. Settings › Text size (100–200%) scales every rem;
+sizes in components are rem or `--step-*`, never px text. `forced-colors` and `prefers-contrast` keep every state
+an outline, border or text. axe-core runs over the main views in both themes in the UI test (`a11y` area).
 
 **D8. Attention, not notifications**: when an import ends with the window unfocused, `request_user_attention`
 (taskbar flash / Dock bounce) plus the toast. No notification plugin yet.

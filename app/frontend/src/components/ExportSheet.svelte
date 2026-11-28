@@ -9,6 +9,7 @@
   import { commands, events, EXPORT_PRESETS } from "../lib/bindings";
   import type { Clash, Corner, ExportPlan_Serialize as Plan, ExportReport_Serialize as Report, Naming, Options_Serialize as Options, Size } from "../lib/bindings";
   import { plural, platform, store } from "../lib/format";
+  import { announce, announceProgress } from "../lib/announce"; // stream F
 
   const src = app.exportOpen!;
   let dlg: HTMLDialogElement;
@@ -35,6 +36,12 @@
   let running = $state(false);
   let done = $state(0), total = $state(0);
   let report = $state<Report | null>(null);
+  // Stream F: progress is said now and then, the result once (with its own words, errors at once).
+  $effect(() => { if (running && total) announceProgress("export", `Exporting ${done} of ${total}`, done === 0); });
+  $effect(() => {
+    const r = report;
+    if (r) announce(`${r.cancelled ? "Stopped: " : ""}${plural(r.written, "photo")} exported${r.failed ? `, ${r.failed} failed` : ""}.`, r.failed > 0);
+  });
   let problem = $state<string | null>(null);
 
   function applyPreset(id: string) {
@@ -205,14 +212,14 @@
     </fieldset>
 
     {#if running}
-      <div class="progress" id="export-progress" aria-live="polite">
-        <div class="bar"><span style:width={`${total ? Math.round((done / total) * 100) : 0}%`}></span></div>
+      <div class="progress" id="export-progress">
+        <div class="bar" role="progressbar" aria-label="Export" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}><span style:width={`${total ? Math.round((done / total) * 100) : 0}%`}></span></div>
         <p>Exporting {done} of {total}…</p>
         <button class="btn small" type="button" id="export-cancel" onclick={() => commands.exportCancel()}>Cancel</button>
       </div>
     {/if}
     {#if report}
-      <div class="result" id="export-result" role="status">
+      <div class="result" id="export-result">
         <p><b>{report.cancelled ? "Stopped: " : ""}{plural(report.written, "photo")} exported{report.skipped ? `, ${report.skipped} already there (skipped)` : ""}{report.failed ? `, ${report.failed} failed` : ""}.</b></p>
         {#each report.folders as f (f)}<p class="path" data-folder={f}>{f}</p>{/each}
         {#if report.failed}<ul class="failures">{#each report.results.filter((r) => r.error) as r (r.photo)}<li>{name(r.photo)}: {r.error}</li>{/each}</ul>{/if}
@@ -230,23 +237,23 @@
 </dialog>
 
 <style>
-  .sheet { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
-  .sheet[open] { display: grid; grid-template-rows: auto 1fr auto; }
+  .sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; } /* stream F: one scroller, the body */
   header { padding: 20px 24px 6px; }
   h1 { margin: 0 0 4px; font: 600 var(--step-3)/1.2 var(--font-display); }
   header p { margin: 0; color: var(--muted); }
   .body { overflow: auto; padding: 10px 24px 14px; display: grid; gap: 8px; align-content: start; }
   label { display: block; }
-  fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 4px 0 0; display: grid; gap: 6px; }
+  fieldset { border: 1px solid var(--line); border-radius: var(--r2); padding: 8px 12px 10px; margin: 4px 0 0; display: grid; gap: 6px; }
   legend { color: var(--muted); font-size: var(--step--1); padding: 0 4px; }
   .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-  .preset { display: grid; gap: 1px; text-align: left; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; font-size: var(--step--1); cursor: default; }
-  .preset[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .preset { display: grid; gap: 1px; text-align: left; padding: 6px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; font-size: var(--step--1); cursor: default; }
+  .preset[aria-pressed="true"] { border-color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
   .grid2 { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: center; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; }
   .check { display: flex; gap: 6px; align-items: center; }
-  select, input[type="text"] { padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; max-width: 100%; }
+  select, input[type="text"] { padding: 5px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; max-width: 100%; }
   .px { width: 72px; }
   .dest { display: grid; gap: 2px; min-width: 0; }
   .path { font-family: var(--font-mono); font-size: var(--step--1); overflow-wrap: anywhere; margin: 0; }
@@ -255,11 +262,10 @@
   .problem { margin: 0; color: var(--danger, oklch(0.65 0.2 25)); }
   .progress { display: grid; gap: 6px; }
   .progress p { margin: 0; color: var(--muted); font-size: var(--step--1); }
-  .bar { height: 6px; border-radius: 3px; background: var(--well); overflow: hidden; }
+  .bar { height: 6px; border-radius: var(--r1); background: var(--well); overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
   .result { display: grid; gap: 4px; }
   .result p { margin: 0; }
   .failures { margin: 0; padding-left: 18px; font-size: var(--step--1); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font: inherit; cursor: default; }
   footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
 </style>

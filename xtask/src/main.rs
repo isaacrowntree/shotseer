@@ -314,6 +314,13 @@ fn shortcuts(check: bool) -> Result<()> {
     Ok(())
 }
 
+/// Stream F: the colour and size tokens at the top of global.css, from app/frontend/scripts/tokens.mjs.
+fn tokens() -> Result<()> {
+    let fe = root().join("app/frontend");
+    let node = which("node").filter(|_| fe.join("node_modules").is_dir()).context("needs node and app/frontend/node_modules")?;
+    run(Command::new(node).current_dir(&fe).arg("scripts/tokens.mjs"))
+}
+
 /// Regenerate everything in [`GENERATED`], and the shortcuts page and notices when the frontend's
 /// packages are installed: after a merge (generated files merge as "ours", see [`merge_driver`]) this is
 /// the one command to run.
@@ -323,6 +330,7 @@ fn generate() -> Result<()> {
     run(cargo().args(["test", "-q", "--bin", "siftshot", "cli_docs"]))?;
     if root().join("app/frontend/node_modules").is_dir() {
         shortcuts(false)?;
+        tokens()?;
         oss::notices(false)?;
     }
     Ok(())
@@ -453,7 +461,11 @@ fn check() -> Result<()> {
     app_tests()?;
     let fe = root().join("app/frontend");
     if let Some(node) = which("node").filter(|_| fe.join("node_modules").is_dir()) {
-        run(Command::new(node).current_dir(&fe).args(["node_modules/svelte-check/bin/svelte-check", "--fail-on-warnings"]))?;
+        run(Command::new(&node).current_dir(&fe).args(["node_modules/svelte-check/bin/svelte-check", "--fail-on-warnings"]))?;
+        // Stream F: colour tokens meet WCAG 2.2 AA in both themes (and global.css's block is fresh);
+        // styles use the type scale, radii and visible focus.
+        run(Command::new(&node).current_dir(&fe).args(["scripts/tokens.mjs", "--check"]))?;
+        run(Command::new(&node).current_dir(&fe).arg("scripts/a11y-check.mjs"))?;
         shortcuts(true)?;
     }
     run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;

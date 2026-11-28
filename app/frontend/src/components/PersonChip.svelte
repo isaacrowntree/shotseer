@@ -38,13 +38,13 @@
   .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; }
   .chip .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
-  .x { border: 0; background: none; color: var(--muted); padding: 2px 6px; border-radius: 4px; cursor: default; }
+  .x { border: 0; background: none; color: var(--muted); padding: 2px 6px; border-radius: var(--r1); cursor: default; }
   .x:hover { color: var(--fg); background: var(--well); }
   .pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; grid-template-columns: repeat(4, 76px); gap: 6px; padding: 10px;
-    max-height: 360px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); }
-  .who { display: grid; justify-items: center; gap: 4px; padding: 6px 2px; border: 0; border-radius: 6px; background: none; cursor: default; }
+    max-height: 360px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r3); box-shadow: 0 10px 30px rgb(0 0 0 / 0.3); }
+  .who { display: grid; justify-items: center; gap: 4px; padding: 6px 2px; border: 0; border-radius: var(--r2); background: none; cursor: default; }
   .who:hover { background: var(--raised); }
-  .who[aria-pressed="true"] { background: var(--raised); box-shadow: inset 0 0 0 2px var(--accent); }
+  .who[aria-pressed="true"] { background: var(--raised); box-shadow: inset 0 0 0 2px var(--accent-text); }
   .who img, .ph { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; background: var(--well); }
   .n { font-size: var(--step--1); max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
