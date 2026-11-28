@@ -1,10 +1,11 @@
-//! Tethering (stream C1).
+//! Tethering (streams C1 and C2).
 
 use super::*;
 
 /// This area's steps, in order (the run's order across areas is in `ui()`).
 pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, tether_bar);
+    step!(c, tether_live_login);
 }
 
 /// A camera's FTP transfer, as the camera drives it (std sockets: loopback only).
@@ -29,6 +30,15 @@ impl Camera {
     fn cmd(&mut self, cmd: &str) -> String {
         std::io::Write::write_all(&mut self.w, format!("{cmd}\r\n").as_bytes()).unwrap();
         self.line()
+    }
+    /// A command whose answer may be the server hanging up (the try that locks a login out).
+    fn try_cmd(&mut self, cmd: &str) -> Option<String> {
+        std::io::Write::write_all(&mut self.w, format!("{cmd}\r\n").as_bytes()).ok()?;
+        let mut l = String::new();
+        match std::io::BufRead::read_line(&mut self.r, &mut l) {
+            Ok(n) if n > 0 => Some(l),
+            _ => None,
+        }
     }
     fn stor(&mut self, name: &str, body: &[u8]) {
         let r = self.cmd("EPSV");
@@ -96,7 +106,7 @@ async fn tether_bar(c: &mut Ctx) {
     cam.cmd("USER camera");
     assert!(cam.cmd("PASS not-it").starts_with("530"));
     let refused = tether_state(s, "login-refused").await;
-    assert!(refused.contains("Login refused") && refused.contains("127.0.0.1"), "{refused}");
+    assert!(refused.contains("Wrong password") && refused.contains("127.0.0.1"), "{refused}");
     s.wait_js("!!document.querySelector('.tether-bar.failed #tether-settings')", 5, TRUE).await;
     drop(cam);
 
@@ -110,6 +120,8 @@ async fn tether_bar(c: &mut Ctx) {
 
     // R8: type a segment's name, and while the field still has it, a shot arrives and is filed.
     s.click("#new-segment").await;
+    // J7-17: Space / New segment says what it did.
+    s.wait_js("document.querySelector('#toast')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Segment 01 started"))).await;
     let name = ".tether-bar input[aria-label^='Name of segment']";
     s.wait_js(&format!("!!document.querySelector(\"{name}\")"), 10, TRUE).await;
     s.click(name).await;
@@ -132,12 +144,111 @@ async fn tether_bar(c: &mut Ctx) {
     })
     .await;
 
+    // "No segments" says what it does.
+    assert_eq!(s.js("return document.querySelector('#tether-day-folder')?.textContent.trim()").await, json!("Back to day folder"));
+
     // The camera leaves: waiting again, with the last shot still shown.
     assert!(cam.cmd("QUIT").starts_with("221"));
     tether_state(s, "waiting").await;
     s.wait_js("document.querySelector('#tether-last')?.textContent.startsWith('Last shot')", 5, TRUE).await;
 
     // Switched off: no bar.
+    switch_tethering(s).await;
+    s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
+}
+
+/// Type text into whatever has focus, a real key per character.
+async fn type_text(s: &Session, text: &str) {
+    for ch in text.chars() {
+        s.press(&ch.to_string()).await;
+    }
+}
+
+/// Replace a Settings field's text: focus it, select all, type.
+async fn set_field(s: &Session, css: &str, text: &str) {
+    s.press_on(css, "Mod+a").await;
+    type_text(s, text).await;
+    s.wait_js(&format!("document.querySelector('{css}').value"), 5, |v| v == &json!(text)).await;
+}
+
+/// C2 (J7-01, J7-03, J7-08, J7-05, pause): a port and password changed in Settings apply to the
+/// running receiver on Save, without a restart; the old password is refused ("Wrong password"),
+/// three wrong tries lock the camera out and "Let the camera try again" lifts it; "Open Settings"
+/// lands on the camera's values; a camera that connects and gives up before logging in (Secure
+/// Protocol on) is named; Pause turns cameras away until Resume.
+async fn tether_live_login(c: &mut Ctx) {
+    let s = &c.s;
+    switch_tethering(s).await;
+    let waiting = tether_state(s, "waiting").await;
+    let old_port: u16 = waiting.rsplit(':').next().unwrap().trim().parse().unwrap();
+
+    // A port nothing else holds (the OS's pick, released), and a new password.
+    let new_port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    const NEW_PASSWORD: &str = "kmrt-vbza";
+    s.press("Mod+,").await;
+    s.wait_js("document.querySelector('#settings')?.open && !!document.querySelector('#set-tether-password')", 10, TRUE).await;
+    // Every address the camera could use is listed (loopback only under test).
+    s.wait_js("document.querySelector('#set-tether-addresses li[data-ip]')?.dataset.ip", 10, |v| v == &json!("127.0.0.1")).await;
+    set_field(s, "#set-tether-port", &new_port.to_string()).await;
+    set_field(s, "#set-tether-password", NEW_PASSWORD).await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.wait_js("document.querySelector('#tether-status .src')?.textContent", 20, |v| {
+        v.as_str().is_some_and(|t| t.ends_with(&format!(":{new_port}")))
+    })
+    .await;
+    assert!(std::net::TcpStream::connect(("127.0.0.1", old_port)).is_err(), "the old port {old_port} was let go");
+
+    // The old password: refused, and the bar says which part was wrong.
+    let mut cam = Camera::connect(new_port);
+    cam.cmd("USER camera");
+    assert!(cam.cmd(&format!("PASS {TETHER_PASSWORD}")).starts_with("530"), "the old password is refused at once");
+    let refused = tether_state(s, "login-refused").await;
+    assert!(refused.starts_with("Wrong password"), "{refused}");
+    // Open Settings from the bar lands on the camera's values.
+    s.click("#tether-settings").await;
+    s.wait_js("document.activeElement?.id", 10, |v| v == &json!("set-tether-password")).await;
+    s.wait_js("document.querySelector('#tether-test')?.dataset.state", 10, |v| v == &json!("login-refused")).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
+    // Two more wrong tries: locked out; "Let the camera try again" lifts it at once.
+    for _ in 0..2 {
+        if cam.try_cmd("USER camera").is_none() || cam.try_cmd("PASS nope").is_none() {
+            cam = Camera::connect(new_port);
+        }
+    }
+    tether_state(s, "locked").await;
+    s.shot("14-tether-locked").await;
+    s.click("#tether-unlock").await;
+    tether_state(s, "waiting").await;
+    drop(cam);
+
+    // A camera with Secure Protocol on: connects, asks for TLS, gives up.
+    let mut tls = Camera::connect(new_port);
+    assert!(tls.cmd("AUTH TLS").starts_with('5'));
+    drop(tls);
+    let gave_up = tether_state(s, "gave-up").await;
+    assert!(gave_up.contains("gave up") && gave_up.contains("127.0.0.1"), "{gave_up}");
+    s.wait_js("document.querySelector('#tether-why')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("Secure Protocol"))).await;
+
+    // The new password works, no restart.
+    let mut cam = Camera::connect(new_port);
+    cam.cmd("USER camera");
+    assert!(cam.cmd(&format!("PASS {NEW_PASSWORD}")).starts_with("230"), "the new password works without a restart");
+    tether_state(s, "connected").await;
+    assert!(cam.cmd("QUIT").starts_with("221"));
+    tether_state(s, "waiting").await;
+
+    // Pause: cameras turned away until Resume.
+    s.click("#tether-pause").await;
+    tether_state(s, "paused").await;
+    let mut cam = Camera::connect(new_port);
+    cam.cmd("USER camera");
+    assert!(cam.cmd(&format!("PASS {NEW_PASSWORD}")).starts_with("530"), "paused: turned away");
+    drop(cam);
+    s.click("#tether-resume").await;
+    tether_state(s, "waiting").await;
+
     switch_tethering(s).await;
     s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
 }

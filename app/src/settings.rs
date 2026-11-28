@@ -130,7 +130,7 @@ fn autostart_enabled(app: &AppHandle) -> bool {
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<()> {
-    // The UI never edits the camera password; keep the one already made (the camera has it).
+    // An empty camera password keeps the one already made (the camera has it); a typed one replaces it.
     if settings.tether.password.is_empty() {
         settings.tether.password = Settings::load().tether.password;
     }

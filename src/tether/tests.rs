@@ -89,21 +89,20 @@ fn arrived(p: &Path) -> Vec<u8> {
     panic!("{} never arrived", p.display())
 }
 
-fn server_with(staging: &Path, on: Arc<AtomicBool>) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
+fn server_with(staging: &Path, control: Control) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
     // Bound here, on a port the OS picks: listening before the server thread even starts, and
     // never shared with another test or process.
     let listener = bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
     let port = listener.local_addr().unwrap().port();
     let got = Arc::new(Mutex::new(vec![]));
     let g2 = got.clone();
-    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into(), ..Default::default() };
     let staging = staging.to_path_buf();
-    std::thread::spawn(move || serve_bound(listener, &t, &staging, on, STALL, move |p| g2.lock().unwrap().push(p)));
+    std::thread::spawn(move || serve_bound(listener, &control, &staging, STALL, move |p| g2.lock().unwrap().push(p)));
     (port, got)
 }
 
 fn server(staging: &Path) -> (u16, Arc<Mutex<Vec<PathBuf>>>) {
-    server_with(staging, Arc::new(AtomicBool::new(true)))
+    server_with(staging, Control::new("camera", "secret123"))
 }
 
 #[test]
@@ -183,21 +182,50 @@ fn staged_shots_are_filed_like_a_card_import() {
     // The same shot sent again (e.g. the camera re-sends) is recognised, not filed twice.
     std::fs::write(staging.join("DSC01000.ARW"), &raw).unwrap();
     let b = import_staged(&staging, &s);
-    assert_eq!((b.imported, b.skipped), (0, 1), "{b:?}");
+    assert_eq!((b.imported, b.skipped, b.waiting), (0, 1, 0), "{b:?}");
+}
+
+/// J7-09: shots that couldn't be filed are counted as waiting (the bar says so).
+#[test]
+fn shots_that_cannot_be_filed_are_counted_as_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Settings::default();
+    // The library is a file, not a folder: nothing can be filed into it.
+    let lib = dir.path().join("Library");
+    std::fs::write(&lib, b"not a folder").unwrap();
+    s.photos.dest = Some(lib);
+    s.photos.layout = "{year}/{date}".into();
+    let staging = dir.path().join("staging");
+    std::fs::create_dir_all(&staging).unwrap();
+    for n in 0..2 {
+        let raw = crate::testkit::raw_bytes("2026:11:24 14:00:00", None, format!("shot {n}").as_bytes());
+        std::fs::write(staging.join(format!("DSC0100{n}.ARW")), &raw).unwrap();
+    }
+    let b = import_staged(&staging, &s);
+    assert!(!b.errors.is_empty(), "{b:?}");
+    assert_eq!((b.imported, b.waiting), (0, 2), "{b:?}");
 }
 
 #[test]
 fn switched_off_turns_cameras_away() {
     let dir = tempfile::tempdir().unwrap();
-    let on = Arc::new(AtomicBool::new(false));
-    let (port, _) = server_with(dir.path(), on.clone());
+    let control = Control::new("camera", "secret123");
+    control.set_on(false);
+    let (port, _) = server_with(dir.path(), control.clone());
     let mut c = Client::connect(port);
     c.cmd("USER camera");
     assert!(c.cmd("PASS secret123").starts_with("530"), "no login while switched off");
-    on.store(true, Ordering::Relaxed);
+    control.set_on(true);
     let mut c = Client::connect(port);
     c.cmd("USER camera");
     assert!(c.cmd("PASS secret123").starts_with("230"));
+}
+
+fn reachable(all: Vec<(&str, std::net::IpAddr)>) -> Vec<(String, String, AddressKind)> {
+    super::camera_reachable(all.into_iter().map(|(n, ip)| (n.to_string(), ip)).collect())
+        .into_iter()
+        .map(|a| (a.adapter, a.ip, a.kind))
+        .collect()
 }
 
 #[test]
@@ -206,40 +234,76 @@ fn camera_address_skips_vpns_and_virtual_adapters() {
     let ip = |a, b, c, d| IpAddr::V4(Ipv4Addr::new(a, b, c, d));
     // This Mac on 2026-11-27: a VPN (utun4) was the default route, so the old routing trick chose 172.16.0.2.
     let mac = vec![
-        ("lo0".to_string(), ip(127, 0, 0, 1)),
-        ("utun4".to_string(), ip(172, 16, 0, 2)),
-        ("en0".to_string(), ip(10, 10, 3, 172)),
-        ("bridge100".to_string(), ip(192, 168, 64, 1)),
-        ("en0".to_string(), "fe80::1".parse().unwrap()),
+        ("lo0", ip(127, 0, 0, 1)),
+        ("utun4", ip(172, 16, 0, 2)),
+        ("en0", ip(10, 10, 3, 172)),
+        ("en0", "fe80::1".parse().unwrap()),
     ];
-    assert_eq!(super::camera_reachable(mac), vec![("en0".to_string(), ip(10, 10, 3, 172))]);
-    // Windows friendly names: Wi-Fi and Ethernet kept, VPN / Hyper-V / WSL / Tailscale out, link-local out.
+    assert_eq!(reachable(mac), vec![("en0".into(), "10.10.3.172".into(), AddressKind::Network)]);
+    // Windows friendly names: Wi-Fi and Ethernet kept, VPN / Hyper-V / WSL / Tailscale out.
     let win = vec![
-        ("Tailscale".to_string(), ip(100, 101, 2, 3)),
-        ("vEthernet (WSL (Hyper-V firewall))".to_string(), ip(172, 29, 16, 1)),
-        ("NordLynx VPN".to_string(), ip(10, 5, 0, 2)),
-        ("Wi-Fi".to_string(), ip(192, 168, 1, 20)),
-        ("Ethernet".to_string(), ip(169, 254, 7, 7)),
-        ("Ethernet 2".to_string(), ip(192, 168, 50, 4)),
+        ("Tailscale", ip(100, 101, 2, 3)),
+        ("vEthernet (WSL (Hyper-V firewall))", ip(172, 29, 16, 1)),
+        ("NordLynx VPN", ip(10, 5, 0, 2)),
+        ("Wi-Fi", ip(192, 168, 1, 20)),
+        ("Ethernet 2", ip(192, 168, 50, 4)),
+        // Windows Mobile Hotspot: the camera joins the laptop's own Wi-Fi.
+        ("Local Area Connection* 10", ip(192, 168, 137, 1)),
     ];
-    let names: Vec<String> = super::camera_reachable(win).into_iter().map(|(n, _)| n).collect();
-    assert_eq!(names, ["Ethernet 2", "Wi-Fi"]);
+    let names: Vec<String> = reachable(win).into_iter().map(|(n, ..)| n).collect();
+    assert_eq!(names, ["Ethernet 2", "Local Area Connection* 10", "Wi-Fi"]);
     // A public address on a real adapter still counts, after the private ones.
-    let mixed = vec![("eth0".to_string(), ip(203, 0, 113, 9)), ("wlan0".to_string(), ip(192, 168, 0, 9))];
-    assert_eq!(super::camera_reachable(mixed)[0].1, ip(192, 168, 0, 9));
+    let mixed = vec![("eth0", ip(203, 0, 113, 9)), ("wlan0", ip(192, 168, 0, 9))];
+    assert_eq!(reachable(mixed)[0].1, "192.168.0.9");
+}
+
+/// J7-07: setups without a router. macOS Internet Sharing's bridge (a private address) and a
+/// self-assigned link-local address (a camera cabled straight in) are offered, after real networks.
+#[test]
+fn camera_address_offers_internet_sharing_and_direct_cable_last() {
+    use std::net::{IpAddr, Ipv4Addr};
+    let ip = |a, b, c, d| IpAddr::V4(Ipv4Addr::new(a, b, c, d));
+    let all = vec![
+        ("bridge100", ip(192, 168, 2, 1)),
+        ("en5", ip(169, 254, 7, 7)),
+        ("en0", ip(10, 0, 0, 4)),
+        // A bridge without a private address isn't Internet Sharing.
+        ("bridge0", ip(203, 0, 113, 1)),
+    ];
+    assert_eq!(
+        reachable(all),
+        vec![
+            ("en0".into(), "10.0.0.4".into(), AddressKind::Network),
+            ("bridge100".into(), "192.168.2.1".into(), AddressKind::Sharing),
+            ("en5".into(), "169.254.7.7".into(), AddressKind::DirectCable),
+        ]
+    );
+    // With only a direct cable, that's the address to give the camera.
+    assert_eq!(reachable(vec![("Ethernet", ip(169, 254, 9, 1))])[0].2, AddressKind::DirectCable);
+}
+
+/// J7-06: a password typed with a camera's dial: 8 letters in two groups, nothing that reads as a digit.
+#[test]
+fn new_passwords_are_easy_to_type_on_a_camera() {
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..200 {
+        let p = new_password();
+        assert_eq!(p.len(), 9, "{p}");
+        assert_eq!(p.as_bytes()[4], b'-', "{p}");
+        assert!(p.chars().filter(|c| *c != '-').all(|c| PASSWORD_LETTERS.contains(&(c as u8))), "{p}");
+        assert!(!p.contains(['l', 'i', 'o']), "{p}");
+        seen.insert(p);
+    }
+    assert!(seen.len() > 190, "random: {} distinct of 200", seen.len());
+    let mut t = TetherSettings::default();
+    assert!(ensure_password(&mut t) && t.password.len() == 9);
+    assert!(!ensure_password(&mut t), "an existing password is kept");
 }
 
 #[test]
 fn lockout_is_per_user_and_address_and_ends() {
     use unftp_core::auth::AuthenticationError as E;
-    let auth = Auth {
-        user: "camera".into(),
-        password: "secret123".into(),
-        on: Arc::new(AtomicBool::new(true)),
-        failures: Mutex::new(HashMap::new()),
-        lockout: Duration::from_millis(300),
-        events: Arc::new(|_| {}),
-    };
+    let auth = Auth { control: Control::with_lockout("camera", "secret123", Duration::from_millis(300)), events: Arc::new(|_| {}) };
     let (a, b): (std::net::IpAddr, std::net::IpAddr) = ("10.0.0.5".parse().unwrap(), "10.0.0.6".parse().unwrap());
     for _ in 0..MAX_LOGIN_TRIES {
         assert!(matches!(auth.check("camera", Some("nope"), a), Err(E::BadPassword)));
@@ -253,8 +317,73 @@ fn lockout_is_per_user_and_address_and_ends() {
     assert!(matches!(auth.check("camera", Some("nope"), a), Err(E::BadPassword)));
     assert!(auth.check("camera", Some("secret123"), a).is_ok());
     // Switched off: nobody gets in.
-    auth.on.store(false, Ordering::Relaxed);
+    auth.control.set_on(false);
     assert!(matches!(auth.check("camera", Some("secret123"), b), Err(E::IpDisallowed)));
+    // No password set (never made): nobody gets in, even with an empty one.
+    let auth = Auth { control: Control::new("camera", ""), events: Arc::new(|_| {}) };
+    assert!(auth.check("camera", Some(""), a).is_err());
+    assert!(auth.check("camera", None, a).is_err());
+}
+
+/// J7-01: a login changed in Settings reaches the running receiver: the old password is refused
+/// and the new one accepted at once, and lockouts earned with the old login are forgotten.
+#[test]
+fn login_changes_apply_to_the_running_receiver() {
+    let dir = tempfile::tempdir().unwrap();
+    let control = Control::new("camera", "secret123");
+    let (port, _) = server_with(&dir.path().join("s"), control.clone());
+    let mut kept = login(port); // a camera logged in before the change carries on
+    // Lock this address out with the old login.
+    let mut c = Client::connect(port);
+    for _ in 0..MAX_LOGIN_TRIES {
+        if c.try_cmd("USER camera").is_none() || c.try_cmd("PASS nope").is_none() {
+            c = Client::connect(port);
+        }
+    }
+    assert!(control.set_login("studio", "kmrt-vbza"), "changed");
+    assert!(!control.set_login("studio", "kmrt-vbza"), "the same login again is no change");
+    assert_eq!(control.user(), "studio");
+    let mut c = Client::connect(port);
+    c.cmd("USER camera");
+    assert!(c.cmd("PASS secret123").starts_with("530"), "the old login is refused");
+    let mut c = Client::connect(port);
+    c.cmd("USER studio");
+    assert!(c.cmd("PASS kmrt-vbza").starts_with("230"), "the new login works without a restart, lockout forgotten");
+    assert!(kept.cmd("TYPE I").starts_with("200"), "a session from before the change carries on");
+}
+
+/// J7-08: "Let the camera try again" lifts a lockout at once.
+#[test]
+fn unlock_lets_a_locked_camera_try_again() {
+    use unftp_core::auth::AuthenticationError as E;
+    let auth = Auth { control: Control::new("camera", "secret123"), events: Arc::new(|_| {}) };
+    let a: std::net::IpAddr = "10.0.0.5".parse().unwrap();
+    for _ in 0..MAX_LOGIN_TRIES {
+        let _ = auth.check("camera", Some("nope"), a);
+    }
+    assert!(matches!(auth.check("camera", Some("secret123"), a), Err(E::IpDisallowed)), "locked for 5 minutes");
+    auth.control.unlock();
+    assert!(auth.check("camera", Some("secret123"), a).is_ok());
+}
+
+/// A new port: the running receiver stops and frees its port, so the app can listen again.
+#[test]
+fn stopping_frees_the_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let control = Control::new("camera", "secret123");
+    let listener = bind(SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (c2, staging) = (control.clone(), dir.path().join("s"));
+    let done = std::thread::spawn(move || serve_bound(listener, &c2, &staging, STALL, |_| {}));
+    let mut open = login(port);
+    control.stop();
+    done.join().unwrap().unwrap();
+    assert!(open.try_cmd("NOOP").is_none_or(|r| !r.starts_with("200")), "connections end with the receiver");
+    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok(), "port {port} is free again");
+    // Stopping when nothing is serving doesn't stop the next receiver.
+    control.stop();
+    let (port, _) = server_with(&dir.path().join("s2"), control.clone());
+    login(port);
 }
 
 /// A server like [`server`] that reports its [`FtpEvent`]s, with its own stall limit.
@@ -263,15 +392,12 @@ fn events_server(staging: &Path, stall: Duration) -> (u16, mpsc::Receiver<FtpEve
     let port = listener.local_addr().unwrap().port();
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
-    let t = TetherSettings { enabled: true, port, user: "camera".into(), password: "secret123".into(), ..Default::default() };
     let staging = staging.to_path_buf();
-    let on = Arc::new(AtomicBool::new(true));
     std::thread::spawn(move || {
         serve_bound_with(
             listener,
-            &t,
+            &Control::new("camera", "secret123"),
             &staging,
-            on,
             stall,
             |_| {},
             move |e| {
@@ -282,8 +408,14 @@ fn events_server(staging: &Path, stall: Duration) -> (u16, mpsc::Receiver<FtpEve
     (port, rx)
 }
 
+/// The next event that isn't about a connection opening (reported for every connection).
 fn next(rx: &mpsc::Receiver<FtpEvent>) -> FtpEvent {
-    rx.recv_timeout(Duration::from_secs(10)).expect("an event from the receiver")
+    loop {
+        match rx.recv_timeout(Duration::from_secs(10)).expect("an event from the receiver") {
+            FtpEvent::Opened { .. } => {}
+            e => return e,
+        }
+    }
 }
 
 fn login(port: u16) -> Client {
@@ -308,10 +440,21 @@ fn logins_and_logouts_are_reported_with_the_camera_address() {
     assert_eq!(next(&rx), FtpEvent::LoggedIn(local));
     drop(c);
     assert_eq!(next(&rx), FtpEvent::LoggedOut(local));
-    // A connection that never logged in reports nothing.
-    let c = Client::connect(port);
+    // J7-03: a connection that never tries to log in (a camera set to FTPS gives up after AUTH TLS
+    // is refused) is reported opened, with the address it reached, then closed without trying.
+    let mut c = Client::connect(port);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), FtpEvent::Opened { camera: local, host: local });
+    let auth = c.cmd("AUTH TLS");
+    assert!(auth.starts_with('5'), "no FTPS here: {auth}");
     drop(c);
-    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "nothing for a connection without a login");
+    assert_eq!(next(&rx), FtpEvent::Closed { camera: local, tried: false });
+    // A refused login, then closed: tried.
+    let mut c = Client::connect(port);
+    c.cmd("USER ftpuser");
+    let _ = c.try_cmd("PASS secret123");
+    assert_eq!(next(&rx), FtpEvent::Refused(local, Refusal::UnknownUser("ftpuser".into())), "J7-08: the user name was the wrong part");
+    drop(c);
+    assert_eq!(next(&rx), FtpEvent::Closed { camera: local, tried: true });
 }
 
 #[test]
@@ -325,7 +468,7 @@ fn refused_logins_and_lockouts_are_reported() {
         let _ = c.try_cmd("PASS nope");
         let e = next(&rx);
         if n < MAX_LOGIN_TRIES {
-            assert_eq!(e, FtpEvent::Refused(local), "wrong password {n}");
+            assert_eq!(e, FtpEvent::Refused(local, Refusal::WrongPassword), "wrong password {n}");
         } else {
             assert_eq!(e, FtpEvent::Locked(local, LOCKOUT), "locked after {n}");
         }
@@ -336,7 +479,10 @@ fn refused_logins_and_lockouts_are_reported() {
         let _ = c.try_cmd("PASS secret123");
         assert!(matches!(next(&rx), FtpEvent::Locked(ip, left) if ip == local && left <= LOCKOUT && left > Duration::ZERO));
     }
-    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "never logged in");
+    drop(c);
+    while let Ok(e) = rx.recv_timeout(Duration::from_millis(300)) {
+        assert!(matches!(e, FtpEvent::Opened { .. } | FtpEvent::Closed { tried: true, .. }), "never logged in: {e:?}");
+    }
 }
 
 #[test]
