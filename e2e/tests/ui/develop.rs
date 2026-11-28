@@ -13,6 +13,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, gpu_matches_export);
     step!(c, export_sheet_sizes);
     step!(c, zoom_and_back);
+    step!(c, paste_to_selection);
 }
 
 /// D opens the develop panel; exposure re-renders the preview on the GPU (WebGL2).
@@ -281,4 +282,56 @@ async fn zoom_and_back(c: &mut Ctx) {
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
     let refocus = s.js("return [...document.querySelectorAll('.tile')].indexOf(document.activeElement)").await;
     assert_eq!(refocus, json!(2), "closing the viewer returns focus to the shot");
+}
+
+/// J5-10: Copy settings (choosing tools) from one photo, Paste to every selected photo: light,
+/// colour, lens and straighten go, the crop stays each photo's own; one undo takes the paste back.
+async fn paste_to_selection(c: &mut Ctx) {
+    let s = &c.s;
+    let src = tag(s, "document.querySelectorAll('#main .tile')[2]", "paste-src").await;
+    let far = tag(s, "document.querySelectorAll('#main .tile')[4]", "paste-far").await;
+    let keys = s.js("return [...document.querySelectorAll('#main .tile')].slice(2, 5).map(t => t.dataset.key)").await;
+    let others: Vec<Value> = keys.as_array().unwrap()[1..].to_vec();
+    s.click(&far).await;
+    s.click_with("Shift", &src).await;
+    s.wait_js("document.querySelectorAll('#main .tile.selected').length", 5, |v| v.as_u64() == Some(3)).await;
+    s.press("d").await;
+    let path = dev_path(s).await;
+    let from = saved_edit(s, &path).await;
+    assert!(from["angle"].as_f64().unwrap() < -2.9 && !from["crop"].is_null(), "the source photo is the straightened, cropped one: {from}");
+    s.wait_js("!document.querySelector('.develop').inert", 10, TRUE).await;
+    s.click("#develop-copy").await;
+    s.wait_js("!!document.querySelector('#develop-copy-box')", 5, TRUE).await;
+    let ticked =
+        s.js("return [...document.querySelectorAll('#develop-copy-box input')].filter(i => i.checked).map(i => i.dataset.tool)").await;
+    assert_eq!(ticked, json!(["light", "colour", "lens", "straighten"]), "crop and dust start unticked");
+    s.click("#develop-copy-go").await;
+    let label = s
+        .wait_js("document.querySelector('#develop-paste')?.textContent ?? ''", 5, |v| v.as_str().is_some_and(|t| t.contains("Paste to 3")))
+        .await;
+    println!("  {label}");
+    s.click("#develop-paste").await;
+    for k in &others {
+        let e = s
+            .wait_js(&format!("(async () => await window.__TAURI__.core.invoke('get_edit', {{path: {k}}}))()"), 10, |v| {
+                v["angle"].as_f64().is_some_and(|a| (a - from["angle"].as_f64().unwrap()).abs() < 1e-3)
+            })
+            .await;
+        assert!(e["crop"].is_null(), "the crop isn't pasted: {e}");
+        assert!((e["exposure"].as_f64().unwrap() - from["exposure"].as_f64().unwrap()).abs() < 1e-6, "light is pasted: {e}");
+    }
+    s.press("Mod+z").await;
+    for k in &others {
+        s.wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {k}}})).angle)()"), 10, |v| {
+            v.as_f64() == Some(0.0)
+        })
+        .await;
+    }
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    // Back to one selected photo, as the next areas expect.
+    s.click(&src).await;
+    s.wait_js("document.querySelectorAll('#main .tile.selected').length", 5, |v| v.as_u64() == Some(1)).await;
 }

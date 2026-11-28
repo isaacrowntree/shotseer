@@ -132,9 +132,16 @@ fn every_state_file_is_registered() {
 fn every_store_write_is_crash_safe() {
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
     let mut bad = vec![];
-    for f in
-        ["develop.rs", "library.rs", "records.rs", "picks.rs", "photo_state/mod.rs", "photo_state/stores.rs", "photo_state/reattach.rs"]
-    {
+    for f in [
+        "develop/mod.rs",
+        "develop/history.rs",
+        "library.rs",
+        "records.rs",
+        "picks.rs",
+        "photo_state/mod.rs",
+        "photo_state/stores.rs",
+        "photo_state/reattach.rs",
+    ] {
         let text = std::fs::read_to_string(format!("{src}{f}")).unwrap();
         let code = text.split("#[cfg(test)]").next().unwrap_or("");
         let body_of_write_atomic = code.find("pub fn write_atomic").map(|i| &code[i..i + code[i..].find("\n}\n").unwrap_or(0)]);
