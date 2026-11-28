@@ -58,7 +58,8 @@ export class Representatives {
     const k = this.chosen.get(id);
     const kept = k ? members.find((s) => s.thumb === k) : undefined;
     if (kept) return kept;
-    const ranked = members[0]?.stack?.kind === "burst" || members[0]?.stack?.kind === "manual";
+    // Your stack shows the top you chose; a tool's stack its original; a burst the analysis' best if known.
+    const ranked = members[0]?.stack?.kind === "burst";
     const best = ranked ? members.find((s) => cull[s.id]?.best && cull[s.id]?.suggested) ?? members.find((s) => cull[s.id]?.best) : undefined;
     const r = best ?? members.find((s) => s.stack?.top) ?? members[0];
     this.chosen.set(id, r.thumb);
