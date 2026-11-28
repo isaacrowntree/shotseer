@@ -319,8 +319,13 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div class="player" class:hide={!controls} bind:this={box} tabindex="0" role="region" aria-label="Video player"
   onpointermove={pointerMoved} onpointerleave={() => { if (!video?.paused) controls = false; }}>
+  <!-- preload="metadata", not "auto": with "auto" WebKitGTK plays a clip of known length through GStreamer's
+       on-disk download buffer, which can report a near-empty buffer mid-clip after the whole file has
+       arrived; WebKit then pauses "for buffering" and, with playback paused, the level never moves again
+       (the clip sits at "waiting"). Without it the clip plays from an in-memory buffer that fills from the
+       network whatever playback does. The poster stands in for the first frame; play buffers as usual. -->
   <!-- svelte-ignore a11y_media_has_caption -->
-  <video bind:this={video} {poster} preload="auto" playsinline
+  <video bind:this={video} {poster} preload="metadata" playsinline
     onclick={toggle} ondblclick={toggleFull}
     onplay={() => { paused = false; playing = true; poke(); }} onpause={() => { paused = true; playing = false; controls = true; }}
     ontimeupdate={() => { if (!dragging && seekTo === null && video.readyState > 0) time = video.currentTime; }}

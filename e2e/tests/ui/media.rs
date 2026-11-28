@@ -102,9 +102,7 @@ async fn open_and_play(s: &Session, app_path: &str, clip: &str) -> f64 {
     s.wait_js("!!document.querySelector('.player video').currentSrc && !!document.querySelector('.player .big')", 30, TRUE).await;
     s.js("document.querySelector('.player video').muted = true; return 1").await;
     s.click(".player .big").await;
-    let t = played_past(s, clip, 1.0, 40).await;
-    println!("VIDFLAKE-DIAG events {clip}: {}", s.js("return JSON.stringify(window.__vlog)").await); // VIDFLAKE-DIAG
-    t
+    played_past(s, clip, 1.0, 40).await
 }
 
 /// R19 in the player (D4): 0–5 rate a clip even while the player has focus (seeking is J/L, Shift+←/→,
