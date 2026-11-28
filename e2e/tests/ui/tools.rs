@@ -1,8 +1,9 @@
 //! Tools (stream TOOLS, ADR 0021): the panel built from a tool's parameter schema, presets,
 //! before/after in the loupe, a run over the selection with progress and Cancel, outputs next to
-//! their originals with the tool recorded, and the note for a tool that can't run here. The tools
-//! are Siftshot's own fake tool (`siftshot-cli tools fake`, listed by SIFTSHOT_TEST_TOOLS): no
-//! network, no models.
+//! their originals with the tool recorded, the note for a tool that can't run here, and a clip tool
+//! (like focalcut) run over the day's picked clips: one timeline file for all of them, listed with
+//! Show in folder and under "Made from this". The tools are Siftshot's own fake tool (`siftshot-cli
+//! tools fake`, listed by SIFTSHOT_TEST_TOOLS): no network, no models.
 
 use super::*;
 
@@ -13,6 +14,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, tool_run_cancel);
     step!(c, tool_output_next_to_original);
     step!(c, tool_cant_run_here);
+    step!(c, tool_timeline_of_picked_clips);
 }
 
 /// The test's tools file (written before the app starts): the fake tool, slow enough to cancel, and
@@ -24,6 +26,7 @@ pub(super) fn tools_file(route: &siftshot_e2e::Route) -> PathBuf {
     let list = json!([
         { "id": "fake-tool", "command": [cli, "tools", "fake"], "env": { "SIFTSHOT_FAKE_TOOL": "slow=1500" } },
         { "id": "fake-nohw", "command": [cli, "tools", "fake"], "env": { "SIFTSHOT_FAKE_TOOL": "nohw" } },
+        { "id": "fake-timeline", "command": [cli, "tools", "fake"], "env": { "SIFTSHOT_FAKE_TOOL": "timeline,slow=300" } },
     ]);
     std::fs::create_dir_all(&route.run).unwrap();
     std::fs::write(&f, list.to_string()).unwrap();
@@ -188,4 +191,73 @@ async fn tool_cant_run_here(c: &mut Ctx) {
     s.click("#tools-toggle").await;
     s.wait_js("!document.querySelector('#tools-panel')", 5, TRUE).await;
     s.press("Escape").await;
+}
+
+/// A clip tool over picked clips: the clips' day, two clips picked, the player's Tools panel offers
+/// only the clip tool, "Picks (2)", one run makes one timeline file from both (listed with Show in
+/// folder, recorded against both clips, under "Made from this"); the photo tools aren't offered.
+async fn tool_timeline_of_picked_clips(c: &mut Ctx) {
+    let s = &c.s;
+    let clip = walk_files(&s.run().join("Videos"))
+        .into_iter()
+        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
+        .expect("C2039.MP4 imported");
+    let day = clip.parent().unwrap().to_path_buf();
+    let rel: Vec<String> = day.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
+    s.wait_js("document.querySelectorAll('#main .tile .video-mark').length", 20, |v| v.as_u64().unwrap_or(0) >= 2).await;
+    // Pick the first two clips.
+    let tiles = "[...document.querySelectorAll('#main .tile')].filter(t => t.querySelector('.video-mark'))";
+    let first = tag(s, &format!("{tiles}[0]"), "clip-a").await;
+    let second = tag(s, &format!("{tiles}[1]"), "clip-b").await;
+    s.press_on(&first, "p").await;
+    s.wait_js(&format!("document.querySelector('{first}').classList.contains('flag-pick')"), 5, TRUE).await;
+    s.press_on(&second, "p").await;
+    s.wait_js(&format!("document.querySelector('{second}').classList.contains('flag-pick')"), 5, TRUE).await;
+    s.press_on(&first, "Enter").await;
+    s.wait_js("!!document.querySelector('#viewer .player')", 20, TRUE).await;
+    // Tools on a clip: only the clip tool (no choice to make), its scope offers the picks.
+    s.click("#tools-toggle").await;
+    s.wait_js("document.querySelector('#tools-panel #tool-name')?.textContent", 20, |v| v == &json!("Fake timeline")).await;
+    assert_eq!(
+        s.js("return !!document.querySelector('#tool-pick') || !!document.querySelector('#tool-preview')").await,
+        json!(false),
+        "photo tools and previews aren't offered for a clip"
+    );
+    assert_eq!(s.js("return document.querySelector('#tool-run').textContent").await, json!("Run on this clip"));
+    s.wait_js("document.querySelector('#tool-scope-picks')?.textContent", 10, |v| v == &json!("Picks (2)")).await;
+    s.click("#tool-scope-picks").await;
+    s.wait_js("document.querySelector('#tool-run').textContent", 5, |v| v == &json!("Run on 2 picked clips")).await;
+    s.shot("20d-tool-clips").await;
+    s.click("#tool-run").await;
+    let said =
+        s.wait_js("document.querySelector('#tool-result')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.starts_with("Made "))).await;
+    let said = said.as_str().unwrap().to_string();
+    assert!(said.ends_with("_fake.txt from 2 clips."), "{said}");
+    let name = said.trim_start_matches("Made ").trim_end_matches(" from 2 clips.").to_string();
+    // Listed with Show in folder, and under "Made from this" for the clip in view.
+    assert_eq!(s.js("return [...document.querySelectorAll('#tool-made li .file')].map(e => e.textContent)").await, json!([name]));
+    s.wait_js("[...document.querySelectorAll('#tool-made-from li .file')].map(e => e.textContent)", 10, |v| v == &json!([name])).await;
+    s.shot("20e-tool-timeline").await;
+    // The file is beside the clips and names both; the library records it against both.
+    let out = day.join(&name);
+    let body = std::fs::read_to_string(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+    assert_eq!(body.lines().count(), 2, "{body}");
+    let tsv = std::fs::read_to_string(s.run().join("Videos").join(".siftshot").join("tool-outputs.tsv")).unwrap();
+    let line = tsv.lines().find(|l| l.contains(&name)).unwrap_or_else(|| panic!("recorded: {tsv}"));
+    assert!(line.contains("fake-timeline\t0.1.0") && line.split('\t').count() == 7, "{line}");
+    // Leave the day as it was: no picks, no timeline, Tools closed.
+    std::fs::remove_file(&out).unwrap();
+    s.click("#tools-toggle").await;
+    s.wait_js("!document.querySelector('#tools-panel')", 5, TRUE).await;
+    s.press("g").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    // The day reloaded after the run: tag the clips again.
+    let first = tag(s, &format!("{tiles}[0]"), "clip-a2").await;
+    let second = tag(s, &format!("{tiles}[1]"), "clip-b2").await;
+    for t in [&first, &second] {
+        s.press_on(t, "u").await;
+        s.wait_js(&format!("!document.querySelector('{t}').classList.contains('flag-pick')"), 5, TRUE).await;
+    }
 }

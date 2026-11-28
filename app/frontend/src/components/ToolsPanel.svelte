@@ -1,22 +1,36 @@
 <script lang="ts">
   // Tools (ADR 0021): a panel built from each tool's parameter schema (slider, switch, choice, text),
-  // presets, a before/after preview of this photo, and a run over the selection with progress and
-  // Cancel. The tool writes new files next to the photos; Siftshot shows each right after its original.
+  // presets, a before/after preview of this photo, and a run over the selection (or the day's picks)
+  // with progress and Cancel. Photo tools and clip tools (focalcut's timelines and subject clips) alike:
+  // the tool writes new files next to the originals; photos and clips join their original's stack,
+  // other files (a timeline, a .cube) are listed with Show in folder, and "Made from this" lists
+  // everything tools made from the photo or clip in view.
   import { app } from "../lib/state.svelte";
-  import { commands, events, type ToolInfo, type ToolProgress, type ToolParam } from "../lib/bindings";
+  import { commands, events, type ToolInfo, type ToolProgress, type ToolParam, type ToolMade, type ToolOutputInfo } from "../lib/bindings";
   import { fmtBytes, plural, store } from "../lib/format";
   import type { Shot } from "../lib/types";
   import { onMount } from "svelte";
 
-  let { shot, targets, onpreview, before, onbefore, ondone }: {
-    shot: Shot; targets: Shot[]; onpreview: (src: string | null) => void; before: boolean; onbefore: () => void;
-    ondone: (outputs: [string, string][]) => void;
+  let { shot, targets, picks, onpreview, before, onbefore, ondone }: {
+    shot: Shot; targets: Shot[]; picks: Shot[]; onpreview: (src: string | null) => void; before: boolean; onbefore: () => void;
+    ondone: (made: ToolMade[]) => void;
   } = $props();
 
-  let tools = $state<ToolInfo[] | null>(null);
+  /** A shot as the contract's input kinds name it. */
+  const kindOf = (s: Shot) => (s.kind === "video" ? "clip" : "photo");
+  const ext = (p: string) => p.split(".").pop()!.toLowerCase();
+  const fits = (t: ToolInfo, s: Shot) => t.kinds.includes(kindOf(s)) && (!t.formats.length || t.formats.includes(ext(s.view)));
+
+  let all = $state<ToolInfo[] | null>(null);
   let listError = $state<string | null>(null);
+  /** The tools that take what's in view (a photo or a clip). */
+  const tools = $derived(all ? all.filter((t) => t.kinds.includes(kindOf(shot))) : null);
   let toolId = $state<string>(store.get("tool", ""));
   const tool = $derived(tools?.find((t) => t.id === toolId) ?? tools?.[0] ?? null);
+  /** What a run covers: the selection (or this one), or the day's picks. */
+  let scope = $state<"selection" | "picks">("selection");
+  let made = $state<{ path: string; name: string }[]>([]);
+  let madeFrom = $state<ToolOutputInfo[]>([]);
   let values = $state<Record<string, unknown>>({});
   let previewBusy = $state(false), previewErr = $state<string | null>(null), hasPreview = $state(false);
   let progress = $state<ToolProgress | null>(null);
@@ -24,7 +38,7 @@
   let result = $state<string | null>(null);
 
   async function load() {
-    try { tools = await commands.toolsList(); listError = null; } catch (e) { listError = String(e); tools = []; }
+    try { all = await commands.toolsList(); listError = null; } catch (e) { listError = String(e); all = []; }
   }
   onMount(() => {
     load();
@@ -40,8 +54,10 @@
           return;
         }
         if (was !== "run") return;
-        result = d.cancelled ? `Cancelled after ${plural(d.ok, "photo")}.` : d.problem ?? `Made ${plural(d.ok, "photo")}.`;
-        if (d.outputs.length) ondone(d.outputs);
+        made = d.made.flatMap((m) => m.outputs).filter((o) => outKind(o) === "file").map((path) => ({ path, name: baseName(path) }));
+        result = d.cancelled ? `Cancelled after ${plural(d.ok, noun)}.` : d.problem ?? madeWords(d.made);
+        loadMadeFrom();
+        if (d.made.length) ondone(d.made);
       }),
     ];
     return () => offs.forEach((o) => o.then((f) => f()));
@@ -58,9 +74,33 @@
     values = { ...JSON.parse(t.defaults), ...(saved ?? {}) };
     clearPreview();
   });
-  // A new photo: its preview is gone.
+  // A new photo: its preview is gone, and what tools made from it is listed.
   let previewOf = "";
-  $effect(() => { if (shot.view !== previewOf) { previewOf = shot.view; clearPreview(); } });
+  $effect(() => { if (shot.view !== previewOf) { previewOf = shot.view; clearPreview(); made = []; loadMadeFrom(); } });
+  let madeSeq = 0;
+  async function loadMadeFrom() {
+    const seq = ++madeSeq, s = shot;
+    try { const m = await commands.toolMadeFrom(s.view); if (seq === madeSeq) madeFrom = m; } catch { if (seq === madeSeq) madeFrom = []; }
+  }
+
+  const PHOTO = ["jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "hif", "dng", "arw", "cr3", "nef", "raf"];
+  const CLIP = ["mp4", "mov", "m4v", "mkv", "mts", "mxf"];
+  const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+  /** What an output is, from its extension: photos and clips join the library, other files don't. */
+  const outKind = (p: string) => (PHOTO.includes(ext(p)) ? "photo" : CLIP.includes(ext(p)) ? "clip" : "file");
+  /** "Made 1 photo.", "Made 4 clips.", "Made a_selects.xml from 3 clips." */
+  function madeWords(ms: ToolMade[]): string {
+    const outs = ms.flatMap((m) => m.outputs);
+    const n = (k: string) => outs.filter((o) => outKind(o) === k).length;
+    const parts = [n("photo") ? plural(n("photo"), "photo") : "", n("clip") ? plural(n("clip"), "clip") : ""].filter(Boolean);
+    const files = outs.filter((o) => outKind(o) === "file");
+    if (files.length === 1 && !parts.length) {
+      const from = ms.find((m) => m.outputs.includes(files[0]))?.inputs.length ?? 1;
+      return `Made ${baseName(files[0])}${from > 1 ? ` from ${plural(from, noun)}` : ""}.`;
+    }
+    if (files.length) parts.push(plural(files.length, "file"));
+    return parts.length ? `Made ${parts.join(" and ")}.` : "Nothing was made.";
+  }
 
   function clearPreview() { hasPreview = false; previewErr = null; onpreview(null); }
   function set(p: ToolParam, v: unknown) {
@@ -94,9 +134,15 @@
     }
   }
 
-  const ext = (p: string) => p.split(".").pop()!.toLowerCase();
-  /** The photos this tool takes, of the selection (or this photo). */
-  const inputs = $derived(tool ? targets.filter((s) => s.kind !== "video" && (!tool.formats.length || tool.formats.includes(ext(s.view)))) : []);
+  /** The day's picks this tool takes. */
+  const pickInputs = $derived(tool ? picks.filter((s) => fits(tool, s)) : []);
+  /** What a run covers: the selection's items this tool takes (or this one), or the picks. */
+  const inputs = $derived(tool ? (scope === "picks" && pickInputs.length ? pickInputs : targets.filter((s) => fits(tool, s))) : []);
+  /** "photo", "clip", or "item" for a mix. */
+  const noun = $derived(inputs.length && inputs.every((s) => kindOf(s) === "clip") ? "clip" : inputs.some((s) => kindOf(s) === "clip") ? "item" : "photo");
+  const runLabel = $derived(scope === "picks" && pickInputs.length
+    ? `Run on ${plural(inputs.length, `picked ${noun}`)}`
+    : inputs.length > 1 ? `Run on ${inputs.length} ${noun}s` : `Run on this ${noun}`);
   const runnable = $derived(!!tool && !!tool.source && !tool.cant_run_here && !tool.problem);
 
   async function run() {
@@ -119,7 +165,7 @@
   {#if tools === null}
     <section><p class="muted">Looking for tools…</p></section>
   {:else if !tools.length}
-    <section><h3>Tools</h3><p class="muted">{listError ?? "No tools are installed."}</p></section>
+    <section><h3>Tools</h3><p class="muted" id="tool-none">{listError ?? (all?.length ? `No tool here takes ${kindOf(shot) === "clip" ? "clips" : "photos"}.` : "No tools are installed.")}</p></section>
   {:else if tool}
     <section class="head-sec">
       <div class="head">
@@ -170,13 +216,33 @@
         {/each}
       </section>
     {/if}
-    {#if tool.source}
+    {#if tool.source && pickInputs.length}
+      <section>
+        <h3>Run on</h3>
+        <div class="seg scope" id="tool-scope" role="group" aria-label="Run on">
+          <button type="button" aria-pressed={scope === "selection"} onclick={() => (scope = "selection")}>{targets.length > 1 ? `Selection (${targets.filter((s) => fits(tool, s)).length})` : `This ${kindOf(shot)}`}</button>
+          <button type="button" id="tool-scope-picks" aria-pressed={scope === "picks"} onclick={() => (scope = "picks")}>Picks ({pickInputs.length})</button>
+        </div>
+      </section>
+    {/if}
+    {#if tool.source && tool.preview && kindOf(shot) === "photo"}
       <section>
         <div class="row">
           {#if tool.preview}<button class="btn" id="tool-preview" type="button" disabled={!runnable || previewBusy || shot.kind === "video"} onclick={preview}>{previewBusy ? "Previewing…" : hasPreview ? "Refresh preview" : "Preview"}</button>{/if}
           {#if hasPreview}<button class="btn" id="tool-before" type="button" aria-pressed={before} onclick={onbefore}>{before ? "Showing before" : "Showing after"}</button>{/if}
         </div>
         {#if previewErr}<p class="note bad" role="alert">{previewErr}</p>{/if}
+      </section>
+    {/if}
+    {#if madeFrom.length}
+      <section id="tool-made-from">
+        <h3>Made from this</h3>
+        <ul class="made">
+          {#each madeFrom as m (m.path)}
+            <li><span class="file" title={`${m.tool} ${m.version} · ${m.at.replace("T", " ").slice(0, 16)}${m.originals > 1 ? ` · from ${m.originals} originals` : ""}`}>{m.name}</span>
+              {#if m.exists}<button class="btn link" type="button" onclick={() => commands.reveal(m.path)}>Show</button>{:else}<span class="muted">deleted</span>{/if}</li>
+          {/each}
+        </ul>
       </section>
     {/if}
     <footer>
@@ -187,9 +253,10 @@
         </div>
       {/if}
       {#if result}<p class="result" id="tool-result" role="status">{result}</p>{/if}
+      {#if made.length}<ul class="made" id="tool-made">{#each made as m (m.path)}<li><span class="file">{m.name}</span><button class="btn link" type="button" onclick={() => commands.reveal(m.path)}>Show in folder</button></li>{/each}</ul>{/if}
       <div class="row end">
         {#if running}<button class="btn" id="tool-cancel" type="button" onclick={cancel}>Cancel</button>{/if}
-        {#if tool.source}<button class="btn primary" id="tool-run" type="button" disabled={!runnable || !!running || !inputs.length} onclick={run}>{running === "run" ? "Running…" : inputs.length > 1 ? `Run on ${inputs.length} photos` : "Run on this photo"}</button>{/if}
+        {#if tool.source}<button class="btn primary" id="tool-run" type="button" disabled={!runnable || !!running || !inputs.length} onclick={run}>{running === "run" ? "Running…" : runLabel}</button>{/if}
       </div>
     </footer>
   {/if}
@@ -223,4 +290,10 @@
   .progress progress { width: 100%; accent-color: var(--accent); }
   .result { margin: 0; font-size: var(--step--1); color: oklch(0.88 0 0); }
   .params[inert] { opacity: 0.55; }
+  .scope { background: oklch(1 0 0 / 0.05); }
+  .scope button { color: oklch(0.8 0 0); font-size: var(--step--1); padding: 3px 7px; }
+  .made { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--step--1); }
+  .made li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .made .file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: oklch(0.88 0 0); }
+  .btn.link { background: none; border: none; color: var(--accent-text); padding: 2px 4px; text-decoration: underline; }
 </style>

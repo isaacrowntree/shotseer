@@ -56,10 +56,14 @@ Prints one JSON object and exits 0. No network, no model loading, under a second
 - Outputs are **new files**. Never write over an input. Default location: next to the input, named
   `<stem><suffix>.<ext>`; with `--out`, in that folder. An existing output gets ` (2)`, ` (3)`… rather than being
   replaced.
+- Inputs may be photos or clips (`inputs.kinds`); outputs needn't be photos (`outputs.kind`: `clip` for clips,
+  `file` for anything else, such as an editor timeline or a `.cube` LUT, with its extension in `outputs.format`).
 - `--preview` writes a smaller output (long edge `preview.max_edge`) to a temporary location for a before/after
   view; the result names it.
 - Keep metadata: EXIF, XMP and ICC profile copied from the input. Add `xmp:CreatorTool` = `<id> <version>` and the
-  parameters in a `siftshot:Tool` property so the edit can be traced.
+  parameters in a `siftshot:Tool` property so the edit can be traced. A clip keeps its container's metadata and
+  names the tool and parameters in its `comment` tag; a file that has no metadata of its own (a timeline, a .cube)
+  is traced by the front end's record instead.
 
 stdout is **JSON lines**, one event per line, flushed as written. Anything for humans goes to stderr.
 
@@ -72,6 +76,17 @@ stdout is **JSON lines**, one event per line, flushed as written. Anything for h
 ```
 
 - One `result` or `error` per input, in any order. An `error` for one input doesn't stop the rest.
+- **Several inputs, one output** (a timeline of clips, a reel): one `result` whose `inputs` lists every input it
+  was made from, `input` being the first of them. It covers each of them; `end.ok` counts inputs, not results.
+- **One input, several outputs** (per-subject clips): one `result` whose `outputs` lists every file, `output` being
+  the first. A front end that only reads `input` and `output` still sees a valid result.
+- `result.kind` (`photo`, `clip`, `file`, `folder`) says what the output is when a parameter changes it from
+  `describe`'s `outputs.kind` (a tool that makes a timeline or clips by a `make` choice).
+
+```json
+{"event":"result","input":"/a/C0001.MP4","inputs":["/a/C0001.MP4","/a/C0004.MP4"],"output":"/a/C0001_selects.xml","kind":"file","ms":140}
+{"event":"result","input":"/a/C0002.MP4","output":"/a/C0002_subject01.mp4","outputs":["/a/C0002_subject01.mp4","/a/C0002_subject02.mp4"],"kind":"clip","ms":9100}
+```
 - Exit codes: `0` every input succeeded; `1` some failed (see `error` events); `2` bad arguments or params;
   `3` can't run on this machine (missing hardware or model, with an `error` event saying why); `130` cancelled.
 - **Cancel:** SIGINT/SIGTERM on macOS and Linux, Ctrl-Break (CTRL_BREAK_EVENT) on Windows. The tool finishes or drops
@@ -97,17 +112,20 @@ like every other component; the user never sets up Python.
 ## 5. Conformance
 
 `siftshot tools check <tool>` (and the same test in a tool's own CI) runs `describe`, validates it against
-`docs/tools/describe.schema.json`, runs `run --json --preview` on a bundled sample, checks the event stream, the exit
-code, that the input is unchanged and that metadata was copied, then cancels a second run and checks nothing partial
-is left.
+`docs/tools/describe.schema.json`, runs `run --json --preview` on a bundled sample (a JPEG photo, or for a tool that
+takes clips a 2 s MP4 made with ffmpeg), checks the event stream (every input covered once, counting `inputs`), the
+exit code, that the input is unchanged and that metadata was copied (JPEG outputs), then cancels a second run and
+checks nothing partial is left.
 
 Siftshot's side: `src/tools/check.rs` (the steps above, each reported with what it saw), `src/tools/schema.rs`
 (the schema subset it validates), and `siftshot tools fake` (a hidden command: a tool that follows this contract,
 used by `tests/tools.rs` and the UI test; `SIFTSHOT_FAKE_TOOL=slow=<ms>,nohw,leave-partial,no-metadata,bad-describe,
-overwrite` makes it slow or break one rule, and the check must catch each).
+overwrite` makes it slow or break one rule, and the check must catch each; `timeline` and `split` make it a clip
+tool with one output for all its inputs, or several outputs per input).
 
 Optional additions a front end may use and others ignore (§6): `preview.format` (the preview's file type),
-`hardware.selected` (the device a run will use), `result.device`/`result.width`/`result.height`, `start.device`.
+`hardware.selected` (the device a run will use), `result.device`/`result.width`/`result.height`, `start.device`,
+and (2026-11-29) `result.inputs`, `result.outputs` and `result.kind` (§2).
 
 ## 6. Versioning
 

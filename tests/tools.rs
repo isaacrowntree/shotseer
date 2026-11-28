@@ -1,6 +1,8 @@
 //! The tool runner and conformance check against Siftshot's fake tool (`siftshot tools fake`, which
 //! follows the contract and can be told to misbehave via SIFTSHOT_FAKE_TOOL), plus the real
-//! clean-backdrop when installed (ignored: it needs the 973 MB model).
+//! clean-backdrop and focalcut when installed (ignored: they need installing, clean-backdrop its 973 MB
+//! model). The fake tool's clip modes (`timeline`: clips → one file; `split`: a clip → two) stand in for
+//! focalcut's timelines and subject clips.
 
 use siftshot::tools::contract::{Event, Exit};
 use siftshot::tools::runner::{self, Cancel, Limits, RunArgs};
@@ -176,6 +178,125 @@ fn the_fake_tool_conforms_and_broken_ones_are_caught() {
         assert!(!r.ok, "{flags} passed");
         assert!(r.steps.iter().any(|s| !s.ok && s.name.starts_with(step)), "{flags}: no failed {step:?} in {:#?}", r.steps);
     }
+}
+
+/// Stand-in clips (the fake clip tools read only the extension and the bytes).
+fn clips(dir: &Path, n: usize) -> Vec<PathBuf> {
+    std::fs::create_dir_all(dir).expect("dir");
+    (0..n)
+        .map(|i| {
+            let p = dir.join(format!("C{i:04}.MP4"));
+            std::fs::write(&p, format!("clip {i}").repeat(200)).expect("write");
+            p
+        })
+        .collect()
+}
+
+#[test]
+fn a_timeline_is_one_result_for_every_clip_and_recorded_against_them_all() {
+    let t = tempfile::tempdir().expect("tmp");
+    let lib = t.path();
+    std::fs::create_dir_all(lib.join(".siftshot")).expect("state");
+    let mut inputs = clips(&lib.join("2026-11-28"), 3);
+    let junk = lib.join("2026-11-28").join("notes.txt");
+    std::fs::write(&junk, b"x").expect("write");
+    inputs.push(junk);
+    let tool = fake("timeline");
+    let (d, raw) = runner::describe(&tool).expect("describe");
+    assert!(siftshot::tools::schema::validate_describe(&raw).is_empty());
+    assert_eq!((d.inputs.kinds.as_slice(), d.outputs.kind.as_str()), (&["clip".to_string()][..], "file"));
+    let a = RunArgs { inputs: inputs.clone(), params: d.defaults(), preview: false, out: None };
+    let rep = siftshot::tools::run_and_record(&tool, &d, &a, &mut |_| {}, &Cancel::new()).expect("run");
+    assert_eq!(rep.exit(), Exit::SomeFailed, "notes.txt isn't a clip");
+    let made = rep.made();
+    assert_eq!(made.len(), 1, "one output for all the clips");
+    let abs = |p: &Path| std::path::absolute(p).unwrap().display().to_string();
+    assert_eq!(made[0].inputs, inputs[..3].iter().map(|p| abs(p)).collect::<Vec<_>>());
+    assert_eq!(made[0].kind.as_deref(), Some("file"));
+    assert_eq!(rep.covered().len(), 3);
+    assert!(matches!(rep.events.last(), Some(Event::End { ok: 3, failed: 1, .. })));
+    // Recorded against every clip; each clip lists it as made from it; moves carry all of them.
+    let links = outputs::load(lib);
+    let l = links.get("2026-11-28/C0000_fake.txt").expect("recorded");
+    assert_eq!(l.original, "2026-11-28/C0000.MP4");
+    assert_eq!(l.also, ["2026-11-28/C0001.MP4", "2026-11-28/C0002.MP4"]);
+    for c in ["C0000", "C0001", "C0002"] {
+        let m = outputs::made_from(lib, &format!("2026-11-28/{c}.MP4"));
+        assert_eq!(m.iter().map(|l| l.output.as_str()).collect::<Vec<_>>(), ["2026-11-28/C0000_fake.txt"], "{c}");
+    }
+    let from = siftshot::relpath::RelPath::parse("2026-11-28").expect("rel");
+    let to = siftshot::relpath::RelPath::parse("2026-11-28 Wedding").expect("rel");
+    assert!(siftshot::photo_state::rekey(lib, &siftshot::photo_state::Moves::folder(from, to)).is_empty());
+    let l = outputs::load(lib).remove("2026-11-28 Wedding/C0000_fake.txt").expect("moved");
+    assert_eq!(l.original, "2026-11-28 Wedding/C0000.MP4");
+    assert_eq!(l.also, ["2026-11-28 Wedding/C0001.MP4", "2026-11-28 Wedding/C0002.MP4"]);
+    // A photo output's line keeps the six columns it always had.
+    let tsv = std::fs::read_to_string(outputs::path(lib)).expect("tsv");
+    assert!(tsv.lines().any(|l| l.split('\t').count() == 7 && l.ends_with("\"2026-11-28 Wedding/C0002.MP4\"]")), "{tsv}");
+}
+
+#[test]
+fn several_clips_from_one_are_listed_on_its_result_and_each_recorded() {
+    let t = tempfile::tempdir().expect("tmp");
+    let lib = t.path();
+    std::fs::create_dir_all(lib.join(".siftshot")).expect("state");
+    let inputs = clips(&lib.join("2026-11-28"), 2);
+    let tool = fake("split");
+    let (d, _) = runner::describe(&tool).expect("describe");
+    let a = RunArgs { inputs: inputs.clone(), params: d.defaults(), preview: false, out: None };
+    let mut seen = vec![];
+    let rep = siftshot::tools::run_and_record(&tool, &d, &a, &mut |e| seen.push(e.clone()), &Cancel::new()).expect("run");
+    assert_eq!(rep.exit(), Exit::Ok);
+    let made = rep.made();
+    assert_eq!(made.len(), 2);
+    for (m, i) in made.iter().zip(&inputs) {
+        assert_eq!(m.outputs.len(), 2);
+        assert!(m.outputs.iter().all(|o| Path::new(o).is_file() && !runner::same_file(Path::new(o), i)));
+    }
+    // A v1 front end that only reads `input`/`output` still sees one result per input.
+    assert_eq!(rep.results().len(), 2);
+    let links = outputs::load(lib);
+    for name in ["C0000_fake1.MP4", "C0000_fake2.MP4", "C0001_fake1.MP4", "C0001_fake2.MP4"] {
+        let l = links.get(&format!("2026-11-28/{name}")).unwrap_or_else(|| panic!("{name} recorded: {links:?}"));
+        assert_eq!(l.original, format!("2026-11-28/{}.MP4", &name[..5]));
+        assert!(l.also.is_empty());
+    }
+    // New clips beside the originals, nothing else.
+    let mut rows: Vec<String> = names(&lib.join("2026-11-28"));
+    rows.sort();
+    assert_eq!(rows, ["C0000.MP4", "C0000_fake1.MP4", "C0000_fake2.MP4", "C0001.MP4", "C0001_fake1.MP4", "C0001_fake2.MP4"]);
+}
+
+#[test]
+fn clip_tools_conform_and_a_broken_one_is_caught() {
+    let t = tempfile::tempdir().expect("tmp");
+    if siftshot::video::ffmpeg().is_none() {
+        // The check makes its sample clip with ffmpeg; without one it says so instead of passing.
+        let r = check::check(&fake("timeline"), &t.path().join("noff"));
+        assert!(!r.ok && r.steps.iter().any(|s| s.name == "sample" && s.detail.contains("ffmpeg")), "{:#?}", r.steps);
+        return;
+    }
+    for flags in ["timeline,slow=150", "split,slow=150"] {
+        let r = check::check(&fake(flags), &t.path().join(flags.replace([',', '='], "_")));
+        assert!(r.ok, "{flags}: {:#?}", r.steps);
+        assert!(r.steps.iter().any(|s| s.name == "never replaces an existing file"), "{flags}: {:#?}", r.steps);
+    }
+    for (flags, step) in [("timeline,leave-partial,slow=300", "nothing partial left"), ("split,overwrite", "output is a new file")] {
+        let r = check::check(&fake(flags), &t.path().join(flags.replace([',', '='], "_")));
+        assert!(!r.ok, "{flags} passed");
+        assert!(r.steps.iter().any(|s| !s.ok && s.name.starts_with(step)), "{flags}: no failed {step:?} in {:#?}", r.steps);
+    }
+}
+
+/// The real focalcut (`siftshot tools install focalcut`, or on PATH): its timelines conform. Subject
+/// clips need SAM 3 (gated) and aren't part of the check.
+#[test]
+#[ignore = "needs focalcut: siftshot tools install focalcut"]
+fn focalcut_conforms() {
+    let tool = siftshot::tools::find("focalcut").expect("focalcut isn't installed");
+    let t = tempfile::tempdir().expect("tmp");
+    let r = check::check(&tool, t.path());
+    assert!(r.ok, "{:#?}", r.steps);
 }
 
 /// The real clean-backdrop (installed by `siftshot tools install clean-backdrop`, or on PATH).

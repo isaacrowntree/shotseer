@@ -27,6 +27,8 @@ pub struct Known {
     pub id: &'static str,
     pub name: &'static str,
     pub summary: &'static str,
+    /// What it takes (its `describe`'s `inputs.kinds`), so the panel offers it before it's installed.
+    pub kinds: &'static [&'static str],
     /// The console command it installs.
     pub exe: &'static str,
     /// `git+…` source for uv.
@@ -42,19 +44,38 @@ pub struct Known {
 }
 
 /// The tools Siftshot offers to install.
-pub const KNOWN: &[Known] = &[Known {
-    id: "clean-backdrop",
-    name: "Clean backdrop",
-    summary: "Removes shadows, seams and marks from studio backdrops while keeping the subject.",
-    exe: "clean-backdrop",
-    repo: "https://github.com/isaacrowntree/clean-backdrop",
-    // clean-backdrop main: contract v1, Mac route, localhost-only web UI.
-    rev: "b00f9560d1c0ad411bb8e87e128671a5fc4bfd2c",
-    nvidia_extra: Some("cuda"),
-    python: "3.12",
-    size: 250_000_000,
-    model_size: 972_666_916,
-}];
+pub const KNOWN: &[Known] = &[
+    Known {
+        id: "clean-backdrop",
+        name: "Clean backdrop",
+        summary: "Removes shadows, seams and marks from studio backdrops while keeping the subject.",
+        kinds: &["photo"],
+        exe: "clean-backdrop",
+        repo: "https://github.com/isaacrowntree/clean-backdrop",
+        // clean-backdrop main: contract v1, Mac route, localhost-only web UI.
+        rev: "b00f9560d1c0ad411bb8e87e128671a5fc4bfd2c",
+        nvidia_extra: Some("cuda"),
+        python: "3.12",
+        size: 250_000_000,
+        model_size: 972_666_916,
+    },
+    Known {
+        id: "focalcut",
+        name: "focalcut",
+        summary: "Editor timelines (Premiere, Resolve, Final Cut Pro, Media Composer) from picked clips, and per-subject clips from event video.",
+        kinds: &["clip"],
+        exe: "focalcut",
+        repo: "https://github.com/isaacrowntree/focalcut",
+        // focalcut branch siftshot-contract (contract v1), not pushed yet: bump to the pushed commit.
+        rev: "6e65078219aeeaddd2b573af2a086b1112a43d03",
+        // Subject clips (SAM 3) need torch + transformers; timelines need neither.
+        nvidia_extra: Some("sam"),
+        python: "3.12",
+        size: 80_000_000,
+        // SAM 3 (gated, ~3.4 GB) is only for subject clips and only with the sam extra.
+        model_size: 0,
+    },
+];
 
 pub fn known(id: &str) -> Option<&'static Known> {
     KNOWN.iter().find(|k| k.id == id)
@@ -132,8 +153,9 @@ pub fn find(spec: &str) -> Option<Tool> {
     })
 }
 
-/// Run `tool` over photos and record each output against its original (when both are in a library),
-/// with the tool's version and the parameters used.
+/// Run `tool` over photos or clips and record each output against its originals (when they're in a
+/// library), with the tool's version and the parameters used. Outputs that aren't photos (a clip, a
+/// timeline, a .cube) are recorded the same way; an output made from several inputs names them all.
 pub fn run_and_record(
     tool: &Tool,
     d: &contract::Describe,
@@ -143,17 +165,20 @@ pub fn run_and_record(
 ) -> anyhow::Result<runner::Report> {
     let rep = runner::run(tool, a, on_event, cancel, runner::Limits::default())?;
     if !a.preview {
-        for (input, output) in rep.results() {
-            let (i, o) = (PathBuf::from(&input), PathBuf::from(&output));
-            if runner::same_file(&i, &o) {
-                tracing::warn!("{}: wrote over its input {input}", tool.id);
-                continue;
-            }
-            if let Some(lib) = crate::library::root_of(&i)
-                && o.starts_with(&lib)
-                && let Err(e) = outputs::record(&lib, &o, &i, &d.id, &d.version, &a.params)
-            {
-                tracing::warn!("recording {output}: {e:#}");
+        for m in rep.made() {
+            let originals: Vec<PathBuf> = m.inputs.iter().map(PathBuf::from).collect();
+            for output in &m.outputs {
+                let o = PathBuf::from(output);
+                if let Some(i) = originals.iter().find(|i| runner::same_file(i, &o)) {
+                    tracing::warn!("{}: wrote over its input {}", tool.id, i.display());
+                    continue;
+                }
+                if let Some(lib) = crate::library::root_of(&originals[0])
+                    && o.starts_with(&lib)
+                    && let Err(e) = outputs::record_many(&lib, &o, &originals, &d.id, &d.version, &a.params)
+                {
+                    tracing::warn!("recording {output}: {e:#}");
+                }
             }
         }
     }

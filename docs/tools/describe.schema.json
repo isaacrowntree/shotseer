@@ -27,7 +27,7 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "enum": ["photo", "clip", "folder", "file"] },
+        "kind": { "enum": ["photo", "clip", "folder", "file"], "description": "file: anything that isn't a photo, clip or folder (an editor timeline, a .cube LUT); its extension in format" },
         "suffix": { "type": "string" },
         "format": { "type": "string" }
       }

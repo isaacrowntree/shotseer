@@ -450,7 +450,7 @@ impl PhotoStore for Identity {
 // ---------- tool outputs: which photo a tool made from which ----------
 
 /// Outputs of external tools and the photos they came from (`tool-outputs.tsv`,
-/// [`crate::tools::outputs`]): both columns follow moves.
+/// [`crate::tools::outputs`]): the output and every original follow moves.
 pub struct ToolOutputs;
 
 impl PhotoStore for ToolOutputs {
@@ -471,7 +471,8 @@ impl PhotoStore for ToolOutputs {
     }
     fn rekey(&self, lib: &Path, moves: &Moves) -> Result<()> {
         tsv_rekey(lib, crate::tools::outputs::FILE, 0, moves)?;
-        tsv_rekey(lib, crate::tools::outputs::FILE, 1, moves)
+        tsv_rekey(lib, crate::tools::outputs::FILE, 1, moves)?;
+        crate::tools::outputs::rekey_also(lib, |r| moves.map_str(r))
     }
     fn forget(&self, lib: &Path, rels: &[RelPath]) -> Result<()> {
         // An output that left drops its line; an original that left keeps it (history).
