@@ -39,7 +39,7 @@
   <header><h1>Keywords</h1><p>{shots.length === 1 ? shots[0].name : `${shots.length} photos`} · written to Lightroom sidecars with your marks</p></header>
   <div class="body">
     <form onsubmit={(e) => { e.preventDefault(); addTyped(); }}>
-      <!-- svelte-ignore a11y_autofocus -->
+      <!-- svelte-ignore a11y_autofocus (the sheet opens to type a keyword) -->
       <input id="keyword-input" list="keyword-list" bind:value={typed} placeholder="Add: Portfolio, Places > Sydney" aria-label="Add keywords" autofocus />
       <datalist id="keyword-list">{#each sheet?.library ?? [] as k (k.keyword)}<option value={k.keyword.replaceAll("|", " > ")}></option>{/each}</datalist>
       <button class="btn" type="submit">Add</button>
@@ -68,14 +68,14 @@
 </dialog>
 
 <style>
-  .sheet { width: min(520px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(520px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); }
   header { padding: 20px 24px 6px; }
   h1 { margin: 0 0 4px; font: 600 var(--step-3)/1.2 var(--font-display); }
   header p { margin: 0; color: var(--muted); }
   .body { padding: 10px 24px; display: grid; gap: 8px; }
   form { display: flex; gap: 8px; }
-  form input { flex: 1; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); }
+  form input { flex: 1; padding: 6px 9px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); }
   h2 { font: 600 var(--step--1) var(--font-display); color: var(--muted); margin: 8px 0 0; display: flex; gap: 10px; align-items: center; }
   .switch { font-weight: 400; display: inline-flex; gap: 4px; align-items: center; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -83,7 +83,7 @@
   .chip .n { color: var(--muted); }
   .chip button { border: 0; background: none; color: var(--muted); width: 22px; height: 22px; border-radius: 99px; }
   .chip.add { padding: 3px 10px; }
-  .chip.add:hover { border-color: var(--accent); }
+  .chip.add:hover { border-color: var(--accent-text); }
   .none { color: var(--faint); font-size: var(--step--1); }
   .err { color: var(--danger, oklch(0.65 0.2 25)); }
   footer { display: flex; justify-content: flex-end; padding: 12px 24px 18px; }

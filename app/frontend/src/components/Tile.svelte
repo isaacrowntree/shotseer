@@ -5,6 +5,7 @@
   import type { Selection } from "../lib/selection.svelte";
   import type { Cull, Shot } from "../lib/types";
   import { kindName, verdictChips } from "../lib/stacks";
+  import { shotWords } from "../lib/announce"; // stream F
 
   let { shot, onopen = null, sel = null, dim = false, reason = null, pick = null, marks = null, verdict = null, stack = null, instack = false, onexpand = null, oncontextmenu = null }: {
     shot: Shot;
@@ -47,6 +48,12 @@
   const rejected = $derived(marks?.flag === "reject");
   /** Every verdict with its reason (J3-07, E-A4); kept, muted, once you've flagged the photo. */
   const chips = $derived(verdictChips(verdict));
+  /** Stream F (J13-10): the tile's name carries every state it shows (a screen reader hears it on focus). */
+  const words = $derived(shotWords(shot, {
+    marks, verdicts: chips, suggested: !!verdict?.suggested && !marks?.flag && !chips.some((c) => c.bad),
+    ticked: pick ? pick.on : null, reason: reason?.text ?? null,
+    stack: stack ? `${kindName(shot)} of ${stack.size}${stack.open ? ", open" : stack.text.includes("·") ? `, ${stack.text.split(" · ").slice(1).join(", ")}` : ""}` : null,
+  }));
 
   let loaded = $state(false);
   // stream H: the thumbnail server cancels tiles scrolled past; the lazy image asks again when it's back in view.
@@ -64,7 +71,7 @@
 
 <button class="tile" class:instack class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} class:selected class:focus type="button"
   data-id={shot.id} data-key={shot.thumb} role={sel ? "option" : undefined} aria-selected={sel ? selected : undefined}
-  aria-checked={pick ? pick.on : undefined} {tabindex}
+  aria-label={words} {tabindex}
   title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)}
   onpointerdown={() => (pressing = true)} onclick={click} ondblclick={dblclick}
   onfocus={() => { if (!pressing) sel?.focused(shot); }}
@@ -101,7 +108,7 @@
 
 <style>
   .tile {
-    position: relative; padding: 0; border: 0; border-radius: 3px;
+    position: relative; padding: 0; border: 0; border-radius: var(--r1);
     flex: var(--ar) 1 calc(var(--ar) * var(--tile));
     max-width: calc(var(--ar) * var(--tile) * 1.9);
     aspect-ratio: var(--ar);
@@ -118,7 +125,7 @@
   .tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 8px; }
   .badges { position: absolute; left: 5px; bottom: 5px; display: flex; gap: 3px; }
   .badge {
-    font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.04em; padding: 3px 5px; border-radius: 3px;
+    font: 600 var(--step--2)/1 var(--font-ui); letter-spacing: 0.04em; padding: 3px 5px; border-radius: var(--r1);
     background: oklch(0.15 0 0 / 0.72); color: oklch(0.95 0 0); backdrop-filter: blur(6px);
   }
   .badge.stars { color: oklch(0.9 0.14 90); letter-spacing: 0.08em; }
@@ -126,8 +133,8 @@
   .tile.dim img { filter: grayscale(0.6) brightness(0.55); }
   .tile.unpicked img { opacity: 0.38; }
   .name {
-    position: absolute; right: 5px; bottom: 5px; font: 500 0.625rem/1 var(--font-mono); color: oklch(0.95 0 0 / 0.85);
-    background: oklch(0.15 0 0 / 0.6); padding: 3px 4px; border-radius: 3px; opacity: 0; transition: opacity 0.15s;
+    position: absolute; right: 5px; bottom: 5px; font: 500 var(--step--2)/1 var(--font-mono); color: oklch(0.95 0 0 / 0.85);
+    background: oklch(0.15 0 0 / 0.6); padding: 3px 4px; border-radius: var(--r1); opacity: 0; transition: opacity 0.15s;
   }
   .tile:hover .name, .tile:focus-visible .name { opacity: 1; }
   .video-mark { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%; background: oklch(0.15 0 0 / 0.55); display: grid; place-items: center; }
@@ -135,7 +142,7 @@
   .tile.rejected img { opacity: 0.35; filter: grayscale(0.7); }
   .tile.flag-pick { --pick-ring: inset 0 0 0 2px var(--accent); }
   .cull { position: absolute; right: 5px; top: 5px; display: flex; gap: 4px; }
-  .chip { font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); backdrop-filter: blur(6px); }
+  .chip { font: 600 var(--step--2)/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: var(--r1); background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); backdrop-filter: blur(6px); }
   .chip.pick-flag { background: var(--accent); color: var(--accent-ink); }
   .chip.rej { background: oklch(0.55 0.17 28 / 0.9); }
   .chip.exp { background: oklch(0.45 0.09 240 / 0.9); }
@@ -146,10 +153,10 @@
   .chip.sug { width: 12px; height: 12px; padding: 0; border-radius: 50%; background: oklch(0.15 0 0 / 0.5); border: 2px solid var(--accent); box-sizing: border-box; align-self: center; }
   .tile.instack { box-shadow: var(--pick-ring, 0 0 0 0 transparent), var(--sel-ring, 0 0 0 0 transparent), 0 4px 0 -1px var(--accent-soft, oklch(0.7 0.1 80 / 0.5)); }
   .stack.hidden-best::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; border: 1.5px solid var(--accent); vertical-align: 0; }
-  .stack { position: absolute; left: 5px; top: 5px; min-width: 26px; text-align: center; font: 700 0.6875rem/1 var(--font-ui); padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.97 0 0); cursor: default; }
+  .stack { position: absolute; left: 5px; top: 5px; min-width: 26px; text-align: center; font: 700 var(--step--2)/1 var(--font-ui); padding: 4px 6px; border-radius: var(--r1); background: oklch(0.15 0 0 / 0.75); color: oklch(0.97 0 0); cursor: default; }
   .stack:hover { background: var(--accent); color: var(--accent-ink); }
   .pick {
-    position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: 5px;
+    position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: var(--r2);
     background: oklch(0.15 0 0 / 0.55); border: 1.5px solid oklch(1 0 0 / 0.85); display: grid; place-items: center; cursor: default;
   }
   .pick[data-on="true"] { background: var(--accent); border-color: var(--accent); }

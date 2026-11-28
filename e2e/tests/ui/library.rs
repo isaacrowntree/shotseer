@@ -74,7 +74,7 @@ async fn loupe(c: &mut Ctx) {
     let covered = s.js("const a = document.querySelector('#viewer-img').getBoundingClientRect(), b = document.querySelector('#viewer-info').getBoundingClientRect(); return a.bottom > b.top + 1").await;
     assert_eq!(covered, json!(false), "viewer image covers the info bar");
     s.shot("07-viewer").await;
-    let films = s.js("return [document.querySelectorAll('#filmstrip .film').length, document.querySelectorAll('#main .tile').length, [...document.querySelectorAll('#filmstrip .film')].findIndex(f => f.getAttribute('aria-selected') === 'true')]").await;
+    let films = s.js("return [document.querySelectorAll('#filmstrip .film').length, document.querySelectorAll('#main .tile').length, [...document.querySelectorAll('#filmstrip .film')].findIndex(f => f.getAttribute('aria-current') === 'true')]").await;
     assert_eq!(films[0], films[1], "filmstrip holds every shot in the day");
     assert_eq!(films[2], json!(2), "filmstrip highlights the open shot");
     let sidebar = s.js("const r = document.querySelector('.sidebar').getBoundingClientRect(), v = document.querySelector('#viewer').getBoundingClientRect(); return r.width > 100 && v.left >= r.right - 1").await;

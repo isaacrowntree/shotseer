@@ -162,19 +162,19 @@
   .hint { margin: 4px 24px 0; color: var(--muted); font-size: var(--step--1); }
   .note { margin: 8px 24px 0; display: flex; gap: 12px; align-items: center; color: var(--muted); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 14px; padding: 16px 24px 32px; }
-  .card { display: grid; justify-items: center; gap: 6px; padding: 12px 6px; border: 0; border-radius: 10px; background: none; cursor: default; text-align: center; }
+  .card { display: grid; justify-items: center; gap: 6px; padding: 12px 6px; border: 0; border-radius: var(--r3); background: none; cursor: default; text-align: center; }
   .card:hover { background: var(--raised); }
-  .card[aria-pressed="true"] { background: var(--raised); box-shadow: inset 0 0 0 2px var(--accent); }
+  .card[aria-pressed="true"] { background: var(--raised); box-shadow: inset 0 0 0 2px var(--accent-text); }
   .card.hidden { opacity: 0.55; }
   .card img, .ph { width: 104px; height: 104px; border-radius: 50%; object-fit: cover; background: var(--well); }
   .n { font-weight: 600; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .card .n:empty::before { content: "Add a name"; color: var(--faint); }
   .c { color: var(--muted); font-size: var(--step--1); }
-  .name input { font: 600 var(--step-2) var(--font-display); background: none; border: 1px solid transparent; border-radius: 6px; color: var(--fg); padding: 2px 6px; width: 16ch; }
-  .name input:hover, .name input:focus { border-color: var(--control-border, var(--line)); outline: none; }
+  .name input { font: 600 var(--step-2) var(--font-display); background: none; border: 1px solid transparent; border-radius: var(--r2); color: var(--fg); padding: 2px 6px; width: 16ch; }
+  .name input:hover, .name input:focus { border-color: var(--control-border); }
   .facebar { display: flex; align-items: center; gap: 8px; padding: 10px 24px; }
   .faces { display: grid; grid-template-columns: repeat(auto-fill, 96px); gap: 8px; padding: 6px 24px 32px; }
-  .face { padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: none; cursor: default; width: 96px; height: 96px; }
+  .face { padding: 0; border: 0; border-radius: var(--r2); overflow: hidden; background: none; cursor: default; width: 96px; height: 96px; }
   .face img { width: 100%; height: 100%; display: block; }
   .face[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--accent); }
 </style>

@@ -94,7 +94,7 @@
     {#if res.query.words}<span class="words">and “{res.query.words}”</span>{/if}
   </div>
 {/if}
-{#if error}<div class="empty"><h2>Search isn't available</h2><p>{error}</p></div>
+{#if error}<div class="empty"><h2>Search isn't available</h2><p>{error}</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>
 {:else if !res}<div class="loading"><div class="spinner"></div>Searching your library…</div>
 {:else}
   <p class="scope" id="search-scope">
@@ -145,6 +145,4 @@
   .words { color: var(--muted); font-size: var(--step--1); }
   .scope { padding: 0 24px; margin: 4px 0 0; color: var(--muted); font-size: var(--step--1); }
   .scope strong { display: block; font-weight: 500; color: var(--fg); margin-top: 4px; }
-  .link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; text-align: left; }
-  .link:hover { text-decoration: underline; }
 </style>

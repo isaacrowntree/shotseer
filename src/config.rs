@@ -58,6 +58,9 @@ pub struct Settings {
     /// Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
     /// input and stray key presses can't flag or rate by accident).
     pub single_key_shortcuts: bool,
+    /// The window's text size in percent, 100–200 (stream F, WCAG 1.4.4: every size in the UI is relative
+    /// to it; the OS's text size doesn't reach a web view on every platform).
+    pub text_scale: u16,
     /// People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on.
     pub people: PeopleSettings,
     /// Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet.
@@ -317,6 +320,7 @@ impl Default for Settings {
             tether: TetherSettings::default(),
             thumb_cache_mb: crate::thumbs::DEFAULT_CAP_MB,
             single_key_shortcuts: true,
+            text_scale: 100,
             people: PeopleSettings::default(),
             publish: PublishSettings::default(),
         }
@@ -359,6 +363,16 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stream F (J13-04): the text size is 100% unless chosen, and a chosen size is kept.
+    #[test]
+    fn text_scale_defaults_to_100_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        assert_eq!(Settings::default().text_scale, 100);
+        Settings { text_scale: 175, ..Settings::default() }.save_to(&p).unwrap();
+        assert_eq!(Settings::load_from(&p).text_scale, 175);
+    }
 
     /// WCAG 2.1.4: single-key shortcuts are on unless switched off, also for a settings file written
     /// before the switch existed; switched off, they stay off.

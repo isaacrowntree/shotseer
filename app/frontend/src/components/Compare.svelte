@@ -52,7 +52,7 @@
       marks.set(keep, { flag: "pick" }).catch((e) => app.showToast(String(e), true));
       for (const s of rest) marks.set(s, { flag: "reject" }).catch((e) => app.showToast(String(e), true));
     });
-    app.showToast(`Picked ${keep.name}; rejected the other ${plural(rest.length, "frame")}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
+    app.showToast(`Picked ${keep.name}; rejected the other ${plural(rest.length, "frame")}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
   }
   function drop() {
     if (!c.survey || shown.length <= 2) return false;
@@ -94,7 +94,7 @@
   const panesShown = $derived<[string, Shot][]>(single ? [[flip === "select" ? "Select (before)" : "Candidate (after)", single]] : [["Select", sel], ["Candidate", cand]]);
 </script>
 
-<section id="compare" class="compare" aria-label={c.survey ? "Survey" : "Compare"} tabindex="-1">
+<section id="compare" class="compare on-stage" aria-label={c.survey ? "Survey" : "Compare"} tabindex="-1">
   <header class="bar">
     <button class="btn ghost" type="button" id="compare-close" onclick={() => (app.compare = null)}>Done <kbd>Esc</kbd></button>
     <span class="name">{c.survey ? "Survey" : "Compare"} · {title}</span>
@@ -137,7 +137,7 @@
             {#if m.rating}<span class="stars">{stars(m.rating)}</span>{/if}
             {#if v?.suggested}<span class="dot" title="Suggested" aria-label="Suggested"></span>{/if}</figcaption>
           <div class="view" class:zoomed={zoom} bind:this={panes[i]} onscroll={() => scrolled(i)}>
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z zooms by keyboard) -->
             <div class="frame" style:--ar={(s.aspect || 1.5).toFixed(3)}>
               <img src={thumbUrl(s.view, 2560)} alt={s.name} draggable="false" onclick={toggleZoom} />
               {#if faces && !zoom}{#each faces.people.filter((p) => p.shot === s.id) as p (p.number)}
@@ -163,7 +163,7 @@
 
 <style>
   .compare { position: absolute; inset: 0; z-index: 25; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; background: oklch(0.17 0.002 260); color: oklch(0.94 0 0); }
-  .compare:focus { outline: none; }
+  .compare:focus { outline: none; /* focus moves into it */ }
   .bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .bar .name { font: 600 var(--step-1) var(--font-display); }
   .spacer { flex: 1; }
@@ -183,22 +183,22 @@
   .view.zoomed .frame { width: auto; max-width: none; max-height: none; }
   .frame img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
   .view.zoomed img { width: auto; height: auto; cursor: zoom-out; }
-  .box { position: absolute; border: 2px solid var(--accent); border-radius: 4px; pointer-events: none; }
+  .box { position: absolute; border: 2px solid var(--accent); border-radius: var(--r1); pointer-events: none; }
   .why { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: var(--step--1); color: oklch(0.8 0 0); }
   .why li.bad b { color: oklch(0.85 0.1 60); }
-  .flag { font-weight: 600; padding: 1px 6px; border-radius: 4px; }
+  .flag { font-weight: 600; padding: 1px 6px; border-radius: var(--r1); }
   .flag.pick { background: var(--accent); color: var(--accent-ink); }
   .flag.rej { background: oklch(0.55 0.17 28 / 0.9); }
   .stars { color: oklch(0.9 0.14 90); }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); box-sizing: border-box; }
   .survey { display: grid; gap: 8px; padding: 8px; min-height: 0; overflow: auto; grid-template-columns: repeat(auto-fit, minmax(max(160px, calc(100% / var(--n) - 8px)), 1fr)); align-content: start; }
-  .cell { position: relative; padding: 0; border: 0; border-radius: 4px; overflow: hidden; background: oklch(0.2 0 0); outline: 2px solid transparent; outline-offset: 2px; cursor: default; aspect-ratio: var(--ar); }
+  .cell { position: relative; padding: 0; border: 0; border-radius: var(--r1); overflow: hidden; background: oklch(0.2 0 0); outline: 2px solid transparent; outline-offset: 2px; cursor: default; aspect-ratio: var(--ar); }
   .cell.cand { outline-color: var(--accent); }
   .cell.rej img { opacity: 0.4; filter: grayscale(0.7); }
   .cell img { width: 100%; height: 100%; object-fit: contain; display: block; }
-  .cap { position: absolute; left: 6px; bottom: 6px; display: flex; gap: 6px; align-items: center; font-size: var(--step--1); background: oklch(0 0 0 / 0.55); padding: 2px 6px; border-radius: 4px; }
+  .cap { position: absolute; left: 6px; bottom: 6px; display: flex; gap: 6px; align-items: center; font-size: var(--step--1); background: oklch(0 0 0 / 0.55); padding: 2px 6px; border-radius: var(--r1); }
   .strip { display: flex; gap: 4px; height: 72px; padding: 6px 12px; overflow-x: auto; background: oklch(0.14 0.002 260); }
-  .film { position: relative; flex: none; height: 60px; aspect-ratio: var(--ar); padding: 0; border: 0; border-radius: 3px; overflow: hidden; opacity: 0.65; outline: 2px solid transparent; outline-offset: 1px; cursor: default; background: none; }
+  .film { position: relative; flex: none; height: 60px; aspect-ratio: var(--ar); padding: 0; border: 0; border-radius: var(--r1); overflow: hidden; opacity: 0.65; outline: 2px solid transparent; outline-offset: 1px; cursor: default; background: none; }
   .film[aria-selected="true"] { opacity: 1; outline-color: var(--accent); }
   .film[data-select="true"] { opacity: 1; outline-color: oklch(0.9 0 0); }
   .film.rej img { opacity: 0.4; filter: grayscale(0.7); }

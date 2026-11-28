@@ -11,12 +11,7 @@
         "center": true,
         "visible": false,
         "titleBarStyle": "Overlay",
-        "hiddenTitle": true,
-        "windowEffects": {
-          "effects": [
-            "sidebar"
-          ]
-        }
+        "hiddenTitle": true
       }
     ]
   },

@@ -140,22 +140,22 @@
   .nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .nav-list > li { min-width: 0; position: relative; }
   .pill { position: absolute; right: 8px; top: 8px; background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; font-size: var(--step--1); pointer-events: none; }
-  .eject { position: absolute; right: 6px; top: 5px; width: 24px; height: 24px; border: 0; border-radius: 5px; background: var(--raised); color: var(--muted); cursor: default; opacity: 0; }
+  .eject { position: absolute; right: 6px; top: 5px; width: 24px; height: 24px; border: 0; border-radius: var(--r2); background: var(--raised); color: var(--muted); cursor: default; opacity: 0; }
   .nav-list > li:hover .eject, .eject:focus-visible { opacity: 1; }
   .nav-list > li:hover .pill { opacity: 0; }
   .eject:hover { color: var(--fg); }
-  .importing button { display: grid; gap: 4px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--muted); font-size: var(--step--1); text-align: left; cursor: default; border-radius: 6px; }
+  .importing button { display: grid; gap: 4px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--muted); font-size: var(--step--1); text-align: left; cursor: default; border-radius: var(--r2); }
   .importing button:hover { background: var(--raised); color: var(--fg); }
   .importing .bar { height: 3px; border-radius: 99px; background: var(--well); overflow: hidden; }
   .importing .bar i { display: block; height: 100%; background: var(--accent); }
   .importing .bar.stalled i { background: var(--danger, oklch(0.65 0.2 25)); }
   .importing .sub { color: var(--danger, oklch(0.65 0.2 25)); }
   .importing .sub.Safe { color: var(--muted); }
-  .importing .sub.OneCopy { color: var(--warn, oklch(0.78 0.15 75)); }
+  .importing .sub.OneCopy { color: var(--warn); }
   .offline :global(.nav-item) { opacity: 0.7; }
   .nav-empty { padding: 6px 8px; color: var(--faint); font-size: var(--step--1); }
-  .search input { width: 100%; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); margin: 2px 0 6px; }
-  .search input:focus { outline: none; border-color: var(--accent); }
+  .search input { width: 100%; padding: 6px 9px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); margin: 2px 0 6px; }
+  .search input:focus { border-color: var(--accent-text); }
   .ai { display: grid; gap: 4px; padding: 6px 8px; font-size: var(--step--1); color: var(--muted); }
   .ai .bar { height: 3px; border-radius: 99px; background: var(--well); overflow: hidden; }
   .ai .bar i { display: block; height: 100%; background: var(--accent); }

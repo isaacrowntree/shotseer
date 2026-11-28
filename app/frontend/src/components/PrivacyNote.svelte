@@ -16,5 +16,5 @@
   </div>
 {/if}
 <style>
-  .privacy { position: fixed; left: 50%; top: 52px; translate: -50% 0; z-index: 55; display: flex; align-items: center; gap: 12px; max-width: min(720px, 92vw); padding: 10px 12px 10px 16px; border-radius: 10px; background: var(--raised); border: 1px solid var(--danger); box-shadow: 0 12px 40px oklch(0 0 0 / 0.35); }
+  .privacy { position: fixed; left: 50%; top: 52px; translate: -50% 0; z-index: 55; display: flex; align-items: center; gap: 12px; max-width: min(720px, 92vw); padding: 10px 12px 10px 16px; border-radius: var(--r3); background: var(--raised); border: 1px solid var(--danger); box-shadow: 0 12px 40px oklch(0 0 0 / 0.35); }
 </style>

@@ -316,7 +316,7 @@
 <svelte:document onfullscreenchange={() => (full = document.fullscreenElement === box)} />
 
 <!-- A media player has its own keys while focused (the table's "video" scope). -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (the player takes keys while focused: J/K/L, M, arrows) -->
 <div class="player" class:hide={!controls} bind:this={box} tabindex="0" role="region" aria-label="Video player"
   onpointermove={pointerMoved} onpointerleave={() => { if (!video?.paused) controls = false; }}>
   <!-- preload="metadata", not "auto": with "auto" WebKitGTK plays a clip of known length through GStreamer's
@@ -324,7 +324,7 @@
        arrived; WebKit then pauses "for buffering" and, with playback paused, the level never moves again
        (the clip sits at "waiting"). Without it the clip plays from an in-memory buffer that fills from the
        network whatever playback does. The poster stands in for the first frame; play buffers as usual. -->
-  <!-- svelte-ignore a11y_media_has_caption -->
+  <!-- svelte-ignore a11y_media_has_caption (the camera's own clips have no captions to show) -->
   <video bind:this={video} {poster} preload="metadata" playsinline
     onclick={toggle} ondblclick={toggleFull}
     onplay={() => { paused = false; playing = true; poke(); }} onpause={() => { paused = true; playing = false; controls = true; }}
@@ -396,6 +396,8 @@
 
 <style>
   .player { position: relative; width: 100%; height: 100%; background: #000; outline: none; overflow: hidden; display: grid; place-items: center; }
+  /* Stream F: the focused player shows it (inside its edge, which is the stage's). */
+  .player:focus-visible { outline: 2px solid var(--stage-focus); outline-offset: -2px; }
   .player.hide { cursor: none; }
   video { width: 100%; height: 100%; object-fit: contain; display: block; }
   .big { position: absolute; width: 72px; height: 72px; border-radius: 50%; border: 0; background: oklch(0.15 0 0 / 0.6); color: #fff; display: grid; place-items: center; cursor: default; backdrop-filter: blur(6px); }
@@ -403,34 +405,36 @@
   .big:hover { background: var(--accent); color: var(--accent-ink); }
   .spin { position: absolute; width: 44px; height: 44px; border-radius: 50%; border: 3px solid oklch(1 0 0 / 0.25); border-top-color: #fff; animation: spin 0.8s linear infinite; pointer-events: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .err { position: absolute; max-width: 60ch; padding: 12px 16px; border-radius: 10px; background: oklch(0.2 0 0 / 0.9); color: #fff; text-align: center; }
+  .err { position: absolute; max-width: 60ch; padding: 12px 16px; border-radius: var(--r3); background: oklch(0.2 0 0 / 0.9); color: #fff; text-align: center; }
   .controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 8px; background: linear-gradient(transparent, oklch(0 0 0 / 0.7)); transition: opacity 0.25s; color: #fff; }
   .hide .controls { opacity: 0; pointer-events: none; }
+  /* Stream F (J13-16): a control with keyboard focus never fades out. */
+  .hide .controls:focus-within { opacity: 1; pointer-events: auto; }
   .bar { position: relative; height: 18px; display: flex; align-items: center; cursor: default; touch-action: none; }
-  .track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: oklch(1 0 0 / 0.25); transition: height 0.1s; }
+  .track { position: relative; width: 100%; height: 4px; border-radius: var(--r1); background: oklch(1 0 0 / 0.25); transition: height 0.1s; }
   .bar:hover .track { height: 6px; }
-  .buf { position: absolute; top: 0; bottom: 0; background: oklch(1 0 0 / 0.4); border-radius: 2px; }
-  .played { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; }
+  .buf { position: absolute; top: 0; bottom: 0; background: oklch(1 0 0 / 0.4); border-radius: var(--r1); }
+  .played { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: var(--r1); }
   .hoverline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: oklch(1 0 0 / 0.7); }
   .knob { position: absolute; top: 50%; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform 0.1s; pointer-events: none; }
   .bar:hover .knob, .player:focus-visible .knob { transform: scale(1); }
   .peek { position: absolute; bottom: 22px; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; pointer-events: none; }
-  .thumb { border-radius: 6px; border: 2px solid #fff; background-color: #000; box-shadow: 0 6px 20px oklch(0 0 0 / 0.5); }
-  .when { font: 600 12px/1 var(--font-ui); padding: 3px 6px; border-radius: 4px; background: oklch(0 0 0 / 0.75); font-variant-numeric: tabular-nums; }
+  .thumb { border-radius: var(--r2); border: 2px solid #fff; background-color: #000; box-shadow: 0 6px 20px oklch(0 0 0 / 0.5); }
+  .when { font: 600 var(--step--1)/1 var(--font-ui); padding: 3px 6px; border-radius: var(--r1); background: oklch(0 0 0 / 0.75); font-variant-numeric: tabular-nums; }
   .row { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
-  .ctl { width: 36px; height: 36px; border: 0; background: none; color: #fff; display: grid; place-items: center; border-radius: 6px; cursor: default; }
+  .ctl { width: 36px; height: 36px; border: 0; background: none; color: #fff; display: grid; place-items: center; border-radius: var(--r2); cursor: default; }
   .ctl svg { width: 22px; height: 22px; fill: currentColor; }
   .ctl:hover { background: oklch(1 0 0 / 0.12); }
-  .ctl.text { width: auto; padding: 0 10px; font: 600 13px var(--font-ui); }
+  .ctl.text { width: auto; padding: 0 10px; font: 600 var(--step-0) var(--font-ui); }
   .vol { display: flex; align-items: center; }
   .vol input { width: 0; opacity: 0; transition: width 0.2s, opacity 0.2s; accent-color: #fff; }
   .vol:hover input, .vol input:focus-visible { width: 80px; opacity: 1; margin-right: 6px; }
-  .time { font: 13px var(--font-ui); margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .time { font: var(--step-0) var(--font-ui); margin-left: 6px; font-variant-numeric: tabular-nums; }
   .spacer { flex: 1; }
-  .badge { font: 600 11px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; padding: 3px 7px; border-radius: 4px; background: oklch(1 0 0 / 0.14); margin-right: 6px; cursor: help; }
+  .badge { font: 600 var(--step--2) var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; padding: 3px 7px; border-radius: var(--r1); background: oklch(1 0 0 / 0.14); margin-right: 6px; cursor: help; }
   .speed { position: relative; }
-  .menu { position: absolute; bottom: 42px; right: 0; display: grid; min-width: 110px; padding: 6px; border-radius: 10px; background: oklch(0.18 0 0 / 0.95); box-shadow: 0 10px 30px oklch(0 0 0 / 0.5); }
-  .menu button { text-align: left; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: #fff; font: 13px var(--font-ui); cursor: default; }
+  .menu { position: absolute; bottom: 42px; right: 0; display: grid; min-width: 110px; padding: 6px; border-radius: var(--r3); background: oklch(0.18 0 0 / 0.95); box-shadow: 0 10px 30px oklch(0 0 0 / 0.5); }
+  .menu button { text-align: left; padding: 6px 10px; border: 0; border-radius: var(--r2); background: none; color: #fff; font: var(--step-0) var(--font-ui); cursor: default; }
   .menu button:hover { background: oklch(1 0 0 / 0.1); }
   .menu button[aria-checked="true"] { color: var(--accent); font-weight: 600; }
 </style>

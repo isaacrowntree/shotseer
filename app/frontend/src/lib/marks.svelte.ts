@@ -8,6 +8,7 @@ import { commands } from "./bindings";
 import { run, type Handler } from "./keys";
 import { grid } from "./selection.svelte";
 import { undo } from "./undo";
+import { announce } from "./announce"; // stream F
 import { app } from "./state.svelte";
 import type { Shot } from "./types";
 
@@ -107,6 +108,12 @@ export function targetIn(list: () => Shot[]): () => Shot[] {
 }
 
 const VERBS: Record<string, string> = { pick: "Picked", reject: "Rejected" };
+/** Stream F: what a screen reader hears for one photo's mark. */
+function said(m: Partial<Marks>) {
+  if (m.flag !== undefined) return m.flag === "pick" ? "Pick" : m.flag === "reject" ? "Rejected" : "Unflagged";
+  if (m.rating !== undefined) return m.rating ? `${m.rating} star${m.rating === 1 ? "" : "s"}` : "No stars";
+  return m.label ? `${m.label} label` : "No label";
+}
 /** "Rejected 140 photos", "3 stars on 12 photos": what one key did to a selection. */
 function summary(m: Partial<Marks>, n: number) {
   const what = `${n} ${n === 1 ? "photo" : "photos"}`;
@@ -136,8 +143,8 @@ export function markKeys(target: () => Shot[] | Shot | null): Record<string, Han
         }
       });
       if (list.length > 1 && shown) {
-        app.showToast(summary(shown, list.length), false, ["Undo", () => { run("undo", e); }]);
-      }
+        app.showToast(summary(shown, list.length), false, ["Undo", () => { run("undo", e); }, "undo"]);
+      } else if (shown) announce(said(shown)); // stream F (J13-02): "Pick", "3 stars", "Yellow label"
     }
     advance(e, next);
   };

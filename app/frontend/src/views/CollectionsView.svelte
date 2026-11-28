@@ -179,7 +179,7 @@
       </form>
     {/if}
 
-    {#if error}<div class="empty"><h2>Couldn't show that</h2><p>{error}</p></div>
+    {#if error}<div class="empty"><h2>Couldn't show that</h2><p>{error}</p><button class="btn primary" type="button" onclick={() => reload()}>Try again</button></div>
     {:else if busy}<div class="loading"><div class="spinner"></div>Looking through your library…</div>
     {:else if offShots}
       <p class="offline-note">This library isn't plugged in: these are the thumbnails Siftshot kept. Plug the drive in to open or edit them.</p>
@@ -187,9 +187,9 @@
         <figure class="off" title={`${s.files[0]} · ${s.taken.replace("T", " ")}`}><img src={offlineThumb(s)} alt="" loading="lazy" /><figcaption>Offline</figcaption></figure>
       {/each}</Grid></div>
     {:else if shots}
-      {#if !shots.length}<div class="empty"><h2>No photos match</h2><p>Loosen a filter or try other words.</p></div>
+      {#if !shots.length}<div class="empty"><h2>No photos match</h2><p>Loosen a filter or try other words.</p><button class="btn primary" type="button" onclick={() => document.querySelector<HTMLInputElement>("#collection-words")?.focus()}>Change the words</button></div>
       {:else}<div class="days"><Grid select label="Photos in this collection">{#each list as s, i (s.id + i)}<Tile shot={s} {sel} marks={marks.of(s)} oncontextmenu={(e) => shotMenu(e, s, list)} />{/each}</Grid></div>{/if}
-    {:else if !selected}<div class="empty"><h2>Smart collections</h2><p>Pick a collection, or make one from flags, stars, labels, dates, camera, lens and words.</p></div>
+    {:else if !selected}<div class="empty"><h2>Smart collections</h2><p>Pick a collection, or make one from flags, stars, labels, dates, camera, lens and words.</p><button class="btn primary" type="button" onclick={startNew}>New collection…</button></div>
     {/if}
   </section>
 </div>
@@ -197,29 +197,29 @@
 <style>
   .layout { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; min-height: 0; flex: 1; }
   .list { padding: 12px; border-right: 1px solid var(--line, #3333); overflow: auto; display: flex; flex-direction: column; gap: 4px; }
-  .list h2 { font-size: 12px; text-transform: uppercase; opacity: 0.7; margin: 16px 0 4px; }
-  .row { display: flex; align-items: center; border-radius: 6px; }
+  .list h2 { font-size: var(--step--1); text-transform: uppercase; opacity: 0.7; margin: 16px 0 4px; }
+  .row { display: flex; align-items: center; border-radius: var(--r2); }
   .row.on, .day.on { background: var(--sel, #ffffff14); }
-  .name, .day { flex: 1; text-align: left; background: none; border: 0; padding: 6px 8px; color: inherit; cursor: pointer; border-radius: 6px; }
+  .name, .day { flex: 1; text-align: left; background: none; border: 0; padding: 6px 8px; color: inherit; cursor: pointer; border-radius: var(--r2); }
   .x { background: none; border: 0; color: inherit; opacity: 0.5; cursor: pointer; }
   .x:hover { opacity: 1; }
   .new { margin-bottom: 8px; }
-  .hint { font-size: 12px; opacity: 0.7; }
-  .offline-lib { font-size: 12px; margin: 6px 0 2px; word-break: break-all; }
-  .badge { margin-left: 6px; font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #8884; }
+  .hint { font-size: var(--step--1); opacity: 0.7; }
+  .offline-lib { font-size: var(--step--1); margin: 6px 0 2px; word-break: break-all; }
+  .badge { margin-left: 6px; font-size: var(--step--2); padding: 1px 6px; border-radius: var(--r2); background: #8884; }
   .day .num { opacity: 0.6; float: right; }
   .main { min-width: 0; overflow: auto; }
   .editor { display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 12px 24px; align-items: end; border-bottom: 1px solid var(--line, #3333); }
-  .editor label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
-  .editor fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 8px; align-items: center; font-size: 12px; }
+  .editor label { display: flex; flex-direction: column; gap: 3px; font-size: var(--step--1); }
+  .editor fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 8px; align-items: center; font-size: var(--step--1); }
   .editor legend { float: left; margin-right: 4px; opacity: 0.8; }
   .editor .chk { flex-direction: row; align-items: center; gap: 4px; }
   .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   .actions { display: flex; gap: 8px; }
   .days { padding: 14px 24px 24px; }
-  .offline-note { margin: 12px 24px 0; font-size: 13px; opacity: 0.8; }
+  .offline-note { margin: 12px 24px 0; font-size: var(--step-0); opacity: 0.8; }
   .off { margin: 0; position: relative; }
-  .off img { width: 100%; display: block; filter: saturate(0.6); border-radius: 4px; }
-  .off figcaption { position: absolute; left: 6px; top: 6px; font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #000a; color: #fff; }
+  .off img { width: 100%; display: block; filter: saturate(0.6); border-radius: var(--r1); }
+  .off figcaption { position: absolute; left: 6px; top: 6px; font-size: var(--step--2); padding: 1px 6px; border-radius: var(--r2); background: #000a; color: #fff; }
   @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } .list { border-right: 0; } }
 </style>

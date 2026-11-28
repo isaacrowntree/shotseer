@@ -91,7 +91,7 @@
     <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" id="develop-crop" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>{cropping ? "↵" : kbd("crop")}</kbd></button></div>
     <!-- A click on a ratio leaves the focus where it was, so Enter then finishes the crop (crop-done)
          instead of pressing the ratio again; from the keyboard (Tab) the buttons work as usual. -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (mousedown only keeps focus where it was; the buttons are the controls) -->
     <div class="seg aspects" role="group" aria-label="Aspect ratio" onmousedown={(e) => e.preventDefault()}>
       <button type="button" aria-pressed={aspect === "free"} onclick={() => onaspect("free")}>Free</button>
       <button type="button" aria-pressed={aspect === "original"} onclick={() => onaspect("original")}>Original</button>
@@ -140,7 +140,7 @@
 </aside>
 
 <style>
-  .develop { width: 300px; display: flex; flex-direction: column; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; color: oklch(0.92 0 0); }
+  .develop { width: 18.75rem; display: flex; flex-direction: column; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; color: oklch(0.92 0 0); }
   .develop.disabled { opacity: 0.55; }
   section { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .tophead { display: flex; gap: 8px; padding: 10px 16px 0; }
@@ -149,23 +149,23 @@
   /* Full width: label and typed value on one line, the track under them. */
   .slider { display: grid; grid-template-columns: 1fr 64px; grid-template-rows: auto auto; align-items: center; column-gap: 8px; font-size: var(--step--1); color: oklch(0.86 0 0); }
   .slider label { grid-column: 1; }
-  .slider .value { grid-column: 2; width: 100%; box-sizing: border-box; text-align: right; font-variant-numeric: tabular-nums; padding: 1px 4px; border-radius: 4px; border: 1px solid transparent; background: transparent; color: oklch(0.96 0 0); font: inherit; }
+  .slider .value { grid-column: 2; width: 100%; box-sizing: border-box; text-align: right; font-variant-numeric: tabular-nums; padding: 1px 4px; border-radius: var(--r1); border: 1px solid transparent; background: transparent; color: oklch(0.96 0 0); font: inherit; }
   .slider .value:hover, .slider .value:focus { border-color: oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); outline: none; }
   .slider.zero label, .slider.zero .value { color: oklch(0.62 0 0); }
   .track { grid-column: 1 / -1; width: 100%; margin: 4px 0 2px; height: 18px; background: transparent; appearance: none; -webkit-appearance: none; }
   /* Centre-zero: the fill runs from 0 to the value, whichever side. */
-  .track::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), var(--accent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
-  .track::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), var(--accent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
+  .track::-webkit-slider-runnable-track { height: 4px; border-radius: var(--r1); background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), var(--accent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
+  .track::-moz-range-track { height: 4px; border-radius: var(--r1); background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), var(--accent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
   .track::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: oklch(0.95 0 0); border: 0; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.4); }
   .track::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: oklch(0.95 0 0); border: 0; }
   .slider.zero .track::-webkit-slider-thumb { background: oklch(0.7 0 0); }
-  .track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r1); }
   .aspects { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
   .aspects button { color: oklch(0.82 0 0); font-size: var(--step--1); padding: 3px 7px; }
   .aspects button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
   .croprow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .custom { display: inline-flex; gap: 4px; align-items: center; }
-  .custom input { width: 42px; padding: 2px 4px; border-radius: 4px; border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; text-align: center; }
+  .custom input { width: 42px; padding: 2px 4px; border-radius: var(--r1); border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; text-align: center; }
   .note { margin: 0; font-size: var(--step--1); color: oklch(0.75 0 0); }
   .muted { margin: 0; font-size: var(--step--1); color: oklch(0.65 0 0); }
   .btn.small { padding: 4px 10px; font-size: var(--step--1); background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
@@ -176,7 +176,7 @@
   .link { border: 0; background: none; padding: 0; color: oklch(0.88 0 0); font: inherit; text-align: left; cursor: default; }
   .link:hover { color: var(--accent); text-decoration: underline; }
   .link[aria-current="step"] { font-weight: 600; color: oklch(0.97 0 0); }
-  .copybox { display: grid; gap: 4px; padding: 8px 10px; border-radius: 6px; background: oklch(0 0 0 / 0.2); font-size: var(--step--1); }
+  .copybox { display: grid; gap: 4px; padding: 8px 10px; border-radius: var(--r2); background: oklch(0 0 0 / 0.2); font-size: var(--step--1); }
   .copybox .btn { justify-self: end; }
   footer { margin-top: auto; display: grid; gap: 8px; padding: 12px 16px; }
   footer .row { display: flex; gap: 8px; justify-content: flex-end; }

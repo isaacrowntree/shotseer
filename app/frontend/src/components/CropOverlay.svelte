@@ -97,7 +97,7 @@
   .third { position: absolute; background: oklch(1 0 0 / 0.35); pointer-events: none; }
   .v1, .v2 { top: 0; bottom: 0; width: 1px; } .v1 { left: 33.33%; } .v2 { left: 66.66%; }
   .h1, .h2 { left: 0; right: 0; height: 1px; } .h1 { top: 33.33%; } .h2 { top: 66.66%; }
-  .handle { position: absolute; width: 14px; height: 14px; background: oklch(1 0 0); border: 1px solid oklch(0 0 0 / 0.4); border-radius: 2px; translate: -50% -50%; }
+  .handle { position: absolute; width: 14px; height: 14px; background: oklch(1 0 0); border: 1px solid oklch(0 0 0 / 0.4); border-radius: var(--r1); translate: -50% -50%; }
   .nw { left: 0; top: 0; cursor: nwse-resize; } .ne { left: 100%; top: 0; cursor: nesw-resize; }
   .se { left: 100%; top: 100%; cursor: nwse-resize; } .sw { left: 0; top: 100%; cursor: nesw-resize; }
   .n { left: 50%; top: 0; cursor: ns-resize; } .s { left: 50%; top: 100%; cursor: ns-resize; }

@@ -13,9 +13,9 @@
 </button>
 
 <style>
-  .nav-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: default; }
+  .nav-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r2); background: none; text-align: left; cursor: default; }
   .nav-item:hover { background: var(--raised); }
-  .nav-item[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+  .nav-item[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent-text); }
   .ic { display: inline-grid; color: var(--muted); }
   .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .label :global(.sub) { display: block; color: var(--faint); font-size: var(--step--1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

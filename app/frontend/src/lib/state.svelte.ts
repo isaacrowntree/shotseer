@@ -5,6 +5,8 @@ import { SyncFeature } from "./sync.svelte";
 import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
 import { marks } from "./marks.svelte";
+import { announce, announceProgress } from "./announce"; // stream F
+import { MAC, keyOf } from "./keys"; // stream F: a toast action's key chip
 import type {
   AppInfo, AppUpdate, Batch, CardInfo, Cull, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
@@ -82,7 +84,8 @@ export class AppState {
   sync = new SyncFeature(this);
   comp = new UpdatesFeature(this);
   confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void; note?: string; focusGo?: boolean; cancel?: string; onCancel?: () => void }>(null);
-  toast = $state<null | { msg: string; err: boolean; action?: [string, () => void] }>(null);
+  /** stream F: the toast; an action may name its shortcut (keys.ts id), shown as a key chip. */
+  toast = $state<null | { msg: string; err: boolean; action?: [string, () => void, string?] }>(null);
   tile = $state<number>(store.get("tile", 168));
   ai = $state<{ available: boolean; indexed: number; progress: [number, number] | null }>({ available: false, indexed: 0, progress: null });
   /** Each library's last good day list is kept while its folder can't be reached: the reason, else null (R16). */
@@ -219,12 +222,31 @@ export class AppState {
   }
 
   // ---------- toast ----------
-  showToast(msg: string, err = false, action?: [string, () => void]) {
+  // Stream F: an action is never lost when its toast goes (WCAG 2.2.1): a toast whose action has no key
+  // stays until it's used, dismissed, replaced or you go elsewhere; one whose action has a key (Undo:
+  // Ctrl/⌘+Z) shows the key and goes after a while, as plain ones do, never while the pointer or focus
+  // is on it. Screen readers
+  // hear each one (errors at once) through lib/announce.ts, never by the toast itself appearing.
+  showToast(msg: string, err = false, action?: [string, () => void, string?]) {
     this.toast = { msg, err, action };
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = null), action ? 9000 : 3500);
+    const key = action?.[2] ? keyOf(action[2], MAC) : "";
+    announce(action ? `${msg} ${action[0]}${key ? `: ${key}` : ""}.` : msg, err);
+    this.armToast();
   }
-  hideToast() { this.toast = null; }
+  /** While the pointer or keyboard focus is on the toast it stays (resumed on leaving). */
+  toastHeld = false;
+  private armToast(ms?: number) {
+    clearTimeout(this.toastTimer);
+    const t = this.toast;
+    if (!t || (t.action && !t.action[2])) return;
+    this.toastTimer = setTimeout(() => {
+      if (this.toast !== t) return;
+      if (this.toastHeld) this.armToast(1000);
+      else this.toast = null;
+    }, ms ?? (t.action ? 10_000 : t.err ? 12_000 : 5_000));
+  }
+  holdToast(on: boolean) { this.toastHeld = on; if (!on) this.armToast(2000); }
+  hideToast() { this.toast = null; clearTimeout(this.toastTimer); }
 
   // ---------- library ----------
   // Shots from the camera's FTP transfer were filed: refresh the library and the open day.
@@ -459,7 +481,7 @@ export class AppState {
     }
     // Never throw away an import in progress or one being set up: offer the new card instead.
     if (this.importBusy()) {
-      this.showToast(`${c.label} inserted.`, false, ["Import it", () => this.openImport(card)]);
+      this.showToast(`${c.label} inserted.`, false, ["Import it", () => this.openImport(card), "import"]);
       return;
     }
     this.openImport(card);
@@ -648,6 +670,8 @@ export class AppState {
     const rate = t1 > t0 ? ((b1 - b0) * 1000) / (t1 - t0) : 0;
     const stalled = p.files_total > 0 && now - t1 > 20000;
     imp.speed = { rate, left: rate > 0 ? (p.bytes_total - p.bytes_done) / rate : null, stalled };
+    // Stream F: a screen reader hears the copy now and then (every 15 s), never every file.
+    if (p.files_total) announceProgress("import", `Importing: ${fmtN(p.files_done)} of ${fmtN(p.files_total)} files`, p.files_done === 0, 15_000);
   }
   async onImportDone(d: ImportDone) {
     const imp = this.running?.card.root === d.root ? this.running : this.imp?.card.root === d.root ? this.imp : null;
@@ -655,6 +679,8 @@ export class AppState {
     if (imp) { imp.progress = null; imp.done = d; imp.speed = null; imp.stopping = false; this.lastImport = { card: imp.card, done: d }; }
     const trouble = d.stopped ?? (d.failures.length ? `${d.failures.length.toLocaleString()} didn't make it: see the list.` : "");
     const what = shotsWords(d.photos, d.clips);
+    // Stream F (J13-11): the card's verdict is said too, at once when it isn't safe to format.
+    announce(d.verdict.text, !d.verdict.safe);
     this.showToast(
       `Imported ${what}.${trouble ? ` ${trouble}` : ""}`,
       !!trouble,

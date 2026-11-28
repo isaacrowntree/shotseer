@@ -19,6 +19,7 @@
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   import { Representatives, compareSet, membersOf, openCompare, stackId, summary } from "../lib/stacks"; // stream E
   import { undo } from "../lib/undo";
+  import { announce } from "../lib/announce"; // stream F
   import Coverage from "../components/Coverage.svelte"; // stream E: E-A2
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
   // selection reset (R15); a tethered batch into this day reloads it in place (R7).
@@ -92,6 +93,9 @@
         if (gone || seq !== cullSeq) return;
         cull = Object.fromEntries(c.map((x) => [x.id, x]));
         app.cullCache.set(path, cull);
+        // Stream F: the analysis's result is said once it's in (a screen reader can't see "Analysing…" go).
+        const soft = c.filter((x) => x.blurry || x.misfire || x.eyes_closed || x.soft_face).length;
+        announce(`Analysis done${soft ? `: ${soft} suggested reject${soft === 1 ? "" : "s"}` : ""}`);
         coverageTick++;
       })
       .catch(() => {}) // cancelled (a newer pass took over) or unreadable: the grid works without verdicts
@@ -252,7 +256,7 @@
     try {
       const m = await commands.matchSet(ref.thumb, t.filter((s) => s.thumb !== ref.thumb).map((s) => s.thumb));
       undo.push(`matched ${plural(m.length, "photo")} to ${ref.name}`, async () => { for (const x of m) await commands.saveEdit(x.path, x.before); }, async () => { for (const x of m) await commands.saveEdit(x.path, x.after); });
-      app.showToast(`Matched exposure and white balance of ${plural(m.length, "photo")} to ${ref.name}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
+      app.showToast(`Matched exposure and white balance of ${plural(m.length, "photo")} to ${ref.name}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
     } catch (e) { app.showToast(String(e), true); }
   }
   /** J3-05: every suggested reject in this filter, rejected as one undo step. */
@@ -265,7 +269,7 @@
       items: [], go: `Reject ${plural(list.length, "photo")}`,
       onGo: () => {
         undo.group((n) => `Rejected ${plural(n, "photo")}`, () => { for (const s of list) marks.set(s, { flag: "reject" }).catch((e) => app.showToast(String(e), true)); });
-        app.showToast(`Rejected ${plural(list.length, "photo")}`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
+        app.showToast(`Rejected ${plural(list.length, "photo")}`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
       },
     };
   }
@@ -465,15 +469,15 @@
   .days.tethered { padding-bottom: 90px; } /* room for the tether bar */
   .segment-head { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; }
   .segment-head:first-child { margin-top: 4px; }
-  .segment-head .num { font: 600 var(--step-1) var(--font-display); color: var(--accent); min-width: 2ch; }
+  .segment-head .num { font: 600 var(--step-1) var(--font-display); color: var(--accent-text); min-width: 2ch; }
   .sub { color: var(--muted); font-weight: 400; }
   .days :global(.day-keys) { padding-top: 24px; }
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
   .stale, .none { margin: 12px 24px 0; color: var(--muted); }
-  .done { margin: 4px 0 14px; padding: 10px 14px; border-radius: 6px; background: var(--raised); }
+  .done { margin: 4px 0 14px; padding: 10px 14px; border-radius: var(--r2); background: var(--raised); }
   .progress .link { color: inherit; text-decoration: none; }
   .progress .link:hover { text-decoration: underline; }
   .link { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); text-decoration: underline; cursor: default; }
   .day-rename { display: inline-flex; gap: 8px; align-items: center; }
-  .day-rename input[type=text] { width: 24ch; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
+  .day-rename input[type=text] { width: 24ch; padding: 4px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
 </style>

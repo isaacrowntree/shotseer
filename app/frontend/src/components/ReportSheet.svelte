@@ -45,7 +45,7 @@
 </dialog>
 
 <style>
-  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
   .sheet[open] { display: grid; grid-template-rows: auto 1fr auto; }
   header { padding: 20px 24px 6px; }
@@ -53,9 +53,9 @@
   header p { margin: 0; color: var(--muted); max-width: 62ch; }
   .body { overflow: auto; padding: 10px 24px 14px; display: grid; gap: 6px; }
   label { color: var(--muted); font-size: var(--step--1); margin-top: 6px; }
-  textarea { width: 100%; resize: vertical; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
+  textarea { width: 100%; resize: vertical; padding: 8px 10px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
   .mono { font-family: var(--font-mono); font-size: var(--step--1); }
   .meta { margin: 0; color: var(--muted); font-size: var(--step--1); }
-  .link { justify-self: start; border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font: inherit; cursor: default; }
+  .link { justify-self: start; border: 0; background: none; padding: 0; color: var(--accent-text); text-decoration: underline; font: inherit; cursor: default; }
   footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
 </style>

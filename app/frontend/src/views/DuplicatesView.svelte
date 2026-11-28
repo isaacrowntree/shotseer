@@ -31,11 +31,11 @@
 </script>
 
 <div class="toolbar"><h1>Duplicates</h1>{#if res}<span class="meta num" id="dupes-count">{plural(res.exact.length, "photo")} in more than one place{res.near_available ? ` · ${plural(res.near.length, "group")} of look-alikes` : ""}</span>{/if}</div>
-{#if error}<div class="empty"><h2>Couldn't look for duplicates</h2><p>{error}</p></div>
+{#if error}<div class="empty"><h2>Couldn't look for duplicates</h2><p>{error}</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>
 {:else if !res}<div class="loading"><div class="spinner"></div>Comparing photos in your library{app.cards.length ? " and on the card" : ""}…</div>
 {:else}
   <p class="scope">Looked in {res.places.join(", ")}. Siftshot only shows copies; it never deletes one.</p>
-  {#if !res.exact.length && !res.near.length}<div class="empty"><h2>No duplicates</h2><p>Every photo is in one place.</p></div>{/if}
+  {#if !res.exact.length && !res.near.length}<div class="empty"><h2>No duplicates</h2><p>Every photo is in one place.</p><button class="btn primary" type="button" onclick={() => app.back()}>Back</button></div>{/if}
   <div class="groups">
     {#each res.exact as g (g.files[0])}
       <section class="group exact">
@@ -70,9 +70,9 @@
   .group h2 .num { color: var(--muted); font-weight: 400; font-size: var(--step--1); }
   ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
   li { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center; }
-  li img { width: 64px; height: 48px; object-fit: cover; border-radius: 3px; background: var(--well); }
+  li img { width: 64px; height: 48px; object-fit: cover; border-radius: var(--r1); background: var(--well); }
   .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--step--1); }
   .place { display: block; color: var(--faint); }
   .cell { display: contents; }
-  .cell.best :global(.tile) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .cell.best :global(.tile) { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 </style>

@@ -60,13 +60,13 @@
 
 <style>
   .coverage { position: relative; }
-  .num.bad { color: var(--warn, oklch(0.75 0.15 60)); }
-  .pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 340px; padding: 12px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 8px 28px oklch(0 0 0 / 0.3); display: grid; gap: 8px; }
-  textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
+  .num.bad { color: var(--warn); }
+  .pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 340px; padding: 12px; border-radius: var(--r3); background: var(--raised); border: 1px solid var(--line); box-shadow: 0 8px 28px oklch(0 0 0 / 0.3); display: grid; gap: 8px; }
+  textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   li { display: flex; gap: 8px; align-items: baseline; }
   .st { width: 1.2em; text-align: center; font-weight: 700; }
-  li[data-status="covered"] .st { color: var(--accent); }
+  li[data-status="covered"] .st { color: var(--accent-text); }
   .note, .meta { color: var(--muted); font-size: var(--step--1); }
   .link { border: 0; background: none; padding: 0; font: inherit; font-size: var(--step--1); color: var(--fg); text-decoration: underline; text-align: left; cursor: default; }
   .known { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; font-size: var(--step--1); color: var(--muted); }

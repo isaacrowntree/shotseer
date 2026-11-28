@@ -160,8 +160,9 @@ impl Session {
         std::fs::write(self.shots.join(format!("{name}.png")), png).unwrap();
     }
 
-    /// axe-core's accessibility violations inside `selector` (`[{id, impact, nodes}]`), injected from
-    /// `app/frontend/node_modules/axe-core` (works offline).
+    /// axe-core's WCAG 2.2 A/AA violations inside `selector` (`[{id, impact, help, nodes: [{target, why}]}]`),
+    /// injected from `app/frontend/node_modules/axe-core` (works offline). Stream F: the `a11y` area asserts
+    /// there are none on each main view.
     pub async fn axe(&self, selector: &str) -> Value {
         if self.js("return !!window.axe").await != json!(true) {
             let path = std::env::var_os("SIFTSHOT_E2E_AXE")
@@ -172,7 +173,7 @@ impl Session {
             self.js(&format!("{src}\n;window.axe = window.axe || axe; return 1")).await;
         }
         self.js(&format!(
-            "const r = await window.axe.run(document.querySelector({}), {{ resultTypes: ['violations'] }}); return r.violations.map(v => ({{ id: v.id, impact: v.impact, nodes: v.nodes.length }}));",
+            "const r = await window.axe.run(document.querySelector({}), {{ resultTypes: ['violations'], runOnly: {{ type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }} }}); return r.violations.map(v => ({{ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 8).map(n => ({{ target: n.target.join(' '), why: (n.failureSummary || '').slice(0, 240) }})) }}));",
             json!(selector)
         ))
         .await

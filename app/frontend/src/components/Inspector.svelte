@@ -184,14 +184,12 @@
   .summary p { margin: 0; }
   .verdict { margin: 0; font-weight: 600; color: var(--danger, oklch(0.65 0.2 25)); }
   .verdict.Safe { color: var(--fg); }
-  .verdict.OneCopy { color: var(--warn, oklch(0.78 0.15 75)); }
+  .verdict.OneCopy { color: var(--warn); }
   .verdict.Empty { color: var(--muted); }
   .removed { margin: 0; font-weight: 600; }
   .why { color: var(--danger, oklch(0.65 0.2 25)); font-size: var(--step--1); }
   .days-done { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 20vh; overflow: auto; }
   .days-done li { display: flex; justify-content: space-between; gap: 8px; }
-  .link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-align: left; }
-  .link:hover { text-decoration: underline; }
   .leave { margin-left: 6px; font: inherit; font-family: var(--font-ui); }
   .failures .detail { color: var(--muted); font-family: var(--font-ui); }
   .stopped { color: var(--danger, oklch(0.65 0.2 25)); }
@@ -202,4 +200,5 @@
   .failures .reason { margin: 2px 0; color: var(--muted); font-size: var(--step--1); }
   .failures ul { margin: 0; padding-left: 18px; font: 400 var(--step--1) var(--font-mono); }
   .failures .row { display: flex; gap: 8px; margin-top: 6px; }
+  .days-done .link { min-height: var(--target); } /* stream F: 24px targets */
 </style>

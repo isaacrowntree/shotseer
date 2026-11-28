@@ -109,6 +109,10 @@
         {/if}
         <!-- stream A2 (named hunk): WCAG 2.1.4, single-key shortcuts can be switched off. -->
         <label class="check"><input type="checkbox" id="set-single-keys" bind:checked={work.single_key_shortcuts} />Single-key shortcuts (P, X, 0–5, G…; off: hold {platform === "mac" ? "⌥" : "Alt"} with them)</label>
+        <!-- stream F (J13-04): text size for the whole window (every size is relative to it). -->
+        <div class="row"><label for="set-text-size">Text size</label>
+          <select id="set-text-size" bind:value={work.text_scale}>{#each [100, 125, 150, 175, 200] as n (n)}<option value={n}>{n}%</option>{/each}</select>
+          <span class="hint">Every word and control in the window, as Lightroom's interface font size.</span></div>
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
         {#if app.info?.autostart_note}<span class="hint" id="autostart-note">{app.info.autostart_note}</span>{/if}
         <!-- stream E (named hunk, E-A5): the culling profile -->
@@ -147,7 +151,7 @@
 </dialog>
 
 <style>
-  .sheet { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
   .sheet[open] { animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }

@@ -86,6 +86,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "export", scope: "global", label: "Export the selected photos: size, name, metadata, where to (the Export sheet)", hint: "export", combos: [{ key: "e", mod: true, shift: true }] },
   { id: "reveal", scope: "global", label: "Show the selected photo's file (the RAW) in File Explorer / Finder", combos: [{ key: "r", mod: true }] },
   { id: "settings", scope: "global", label: "Settings", combos: [{ key: ",", mod: true }] },
+  // Stream F (J13-06): the card toast's "Import it" and File ▸ Import from Card… (Lightroom's key).
+  { id: "import", scope: "global", label: "Import from the camera card", hint: "import", combos: [{ key: "i", mod: true, shift: true }] },
   { id: "find", scope: "global", label: "Search the library (shows the sidebar if it's hidden)", hint: "search", combos: [{ key: "f", mod: true }] },
   { id: "keywords", scope: "global", label: "Keywords for the selected photos (add, remove, suggestions)", hint: "keywords", combos: [{ key: "k", mod: true }] },
   { id: "copy-image", scope: "global", label: "Copy the selected photo as a picture, with its edit (to paste into another app)", combos: [{ key: "c", mod: true, native: true }] },
