@@ -7,7 +7,7 @@
 //! package [ver]    installers + update feed: Velopack on Windows (also from WSL), Velopack + DMG on macOS
 //! e2e [card]       the UI test, real input: Windows (from WSL) or macOS app; --linux: in a container
 //! art              render the installer splash and DMG background (headless Edge/Chrome)
-//! gen              regenerate the frontend bindings and the CLI docs (also done by `check`)
+//! gen              regenerate every generated file: bindings, CLI docs, shortcuts page, notices (run after a merge)
 //! shortcuts        write site/shortcuts.html from the app's shortcut table (app/frontend/src/lib/keys.ts)
 //! notices          write THIRD_PARTY_NOTICES.md and site/licenses.html (licences of everything shipped)
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
@@ -30,6 +30,7 @@ const WIN: &str = "x86_64-pc-windows-gnu";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    merge_driver();
     let r = match args.first().map(String::as_str) {
         Some("check") => check(),
         Some("ui") => ui(),
@@ -309,11 +310,34 @@ fn shortcuts(check: bool) -> Result<()> {
     Ok(())
 }
 
-/// Regenerate everything in [`GENERATED`].
+/// Regenerate everything in [`GENERATED`], and the shortcuts page and notices when the frontend's
+/// packages are installed: after a merge (generated files merge as "ours", see [`merge_driver`]) this is
+/// the one command to run.
 fn generate() -> Result<()> {
     ui()?; // the app embeds app/dist
     app_tests()?;
-    run(cargo().args(["test", "-q", "--bin", "siftshot", "cli_docs"]))
+    run(cargo().args(["test", "-q", "--bin", "siftshot", "cli_docs"]))?;
+    if root().join("app/frontend/node_modules").is_dir() {
+        shortcuts(false)?;
+        oss::notices(false)?;
+    }
+    Ok(())
+}
+
+/// Generated files never conflict in a merge: `.gitattributes` gives them `merge=siftshot-generated`, a
+/// driver that keeps this branch's copy (`true` leaves the file as it is). `cargo xtask gen` then writes
+/// them from the merged source and `check` fails until they're fresh. The driver lives in git's config,
+/// which isn't versioned, so every xtask run sets it (once per clone; worktrees share it).
+fn merge_driver() {
+    if !root().join(".git").exists() {
+        return;
+    }
+    let git = |args: &[&str]| Command::new("git").current_dir(root()).args(args).output();
+    if git(&["config", "--get", "merge.siftshot-generated.driver"]).is_ok_and(|o| o.status.success()) {
+        return;
+    }
+    let _ = git(&["config", "merge.siftshot-generated.name", "siftshot generated file: keep ours, then `cargo xtask gen`"]);
+    let _ = git(&["config", "merge.siftshot-generated.driver", "true"]);
 }
 
 fn check() -> Result<()> {

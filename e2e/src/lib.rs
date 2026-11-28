@@ -1,4 +1,4 @@
-//! The UI test (tests/ui.rs) drives the real Siftshot app with real input, on three routes that run the
+//! The UI test (tests/ui/main.rs) drives the real Siftshot app with real input, on three routes that run the
 //! same steps (see e2e/README.md and ADR 0012):
 //!
 //! - **Windows** (from WSL or Windows): tauri-driver + msedgedriver (WebDriver).

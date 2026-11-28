@@ -17,6 +17,16 @@ use std::time::Instant;
 use tauri::UriSchemeResponder;
 use tauri::http::{Request, Response};
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! thumbs_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            thumbs::thumbs_leave,
+        ] $($rest)*)
+    };
+}
+pub(crate) use thumbs_commands;
+
 struct Job {
     req: Request<Vec<u8>>,
     resp: UriSchemeResponder,

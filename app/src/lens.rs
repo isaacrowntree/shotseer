@@ -2,6 +2,18 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! lens_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            lens::lens_report,
+            lens::lens_correction,
+            lens::library_lenses,
+        ] $($rest)*)
+    };
+}
+pub(crate) use lens_commands;
+
 /// The photo's lens and what siftshot does about it: the info panel's lens line.
 #[tauri::command]
 #[specta::specta]

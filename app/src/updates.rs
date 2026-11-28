@@ -4,7 +4,25 @@
 //! close), Cancel, Reinstall / Remove per row, "Later" remembered instead of asking at every start.
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! updates_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            updates::components_check,
+            updates::updates_check,
+            updates::updates_pending,
+            updates::app_update_install,
+            updates::components_install,
+            updates::components_cancel,
+            updates::components_remove,
+            updates::components_later,
+            updates::restart_app,
+        ] $($rest)*)
+    };
+}
 use std::sync::atomic::AtomicBool;
+pub(crate) use updates_commands;
 
 // ---------- updates: the app (Velopack) and its components ----------
 

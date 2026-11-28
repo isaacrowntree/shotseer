@@ -1,6 +1,17 @@
 //! Culling a day: stacks (bursts, brackets), sharpness, misfires and suggested picks.
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! cull_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            cull::cull_day,
+            cull::cull_cancel,
+        ] $($rest)*)
+    };
+}
+pub(crate) use cull_commands;
 use std::sync::atomic::AtomicBool;
 
 // ---------- culling ----------

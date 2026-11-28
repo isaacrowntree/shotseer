@@ -2,6 +2,18 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! ai_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            ai::ai_status,
+            ai::shot_tags,
+            ai::search_tag,
+        ] $($rest)*)
+    };
+}
+pub(crate) use ai_commands;
+
 // ---------- local AI: tags, search, taste ----------
 
 pub(crate) fn photo_library() -> Option<PathBuf> {

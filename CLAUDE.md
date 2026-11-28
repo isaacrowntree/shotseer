@@ -71,7 +71,7 @@ cargo xtask clean [-n]     # remove stale build outputs (also runs after check/a
 cargo test                 # quick: library, import e2e, sync over localhost (tests/sync.rs)
 ```
 
-- **UI test** (e2e/README.md, ADR 0012): one suite of named steps (`e2e/tests/ui.rs`) on three routes. Windows:
+- **UI test** (e2e/README.md, ADR 0012): one suite of named steps (`e2e/tests/ui/main.rs` runs the areas in order; each area's steps are in `e2e/tests/ui/<area>.rs`) on three routes. Windows:
   tauri-driver + msedgedriver. macOS: the app built with the test-only feature `e2e` (a 127.0.0.1 bridge with a
   per-run token for page queries, screenshots and clicks through `NSApp.sendEvent`; `package` refuses a binary
   that has it) as its own signed bundle `Siftshot-e2e.app`, with CGEvent keys posted to the app's process, which
@@ -123,9 +123,9 @@ GitHub issue in the browser; Siftshot sends nothing itself.
 
 ## Generated files (ADR 0009)
 
-Change the Rust, never these; tests write them, `cargo xtask check` and CI fail if they differ from what's committed (`cargo xtask gen` regenerates).
+Change the Rust, never these; tests write them, `cargo xtask check` and CI fail if they differ from what's committed (`cargo xtask gen` regenerates all of them, with `site/shortcuts.html` and the notices). They never conflict in a merge: `.gitattributes` marks them `merge=siftshot-generated`, a driver that keeps ours (every `cargo xtask` run configures it in git's config); after a merge run `cargo xtask gen` and commit.
 
-- `app/frontend/src/lib/bindings.ts`: every Tauri command (`commands.appInfo()`…), event (`events.importDone.listen(…)`) and the types they carry, by tauri-specta from `specta()` in `app/src/main.rs` (its `bindings` test). A new command: `#[tauri::command] #[specta::specta]`, then add it to `collect_commands!` there. A new event: one line in `app/src/events.rs` (`"name" => NameEvent(Payload)`), sent with `NameEvent(p).emit(&app)`, never `app.emit("name", …)`. Wire types derive `specta::Type`. The frontend imports types from `lib/types.ts` (the `_Serialize` shape where a type has two) and calls `commands`/`events` from `lib/bindings`. From WSL the app's tests run as a Windows binary (xtask copies `WebView2Loader.dll` beside it).
+- `app/frontend/src/lib/bindings.ts`: every Tauri command (`commands.appInfo()`…), event (`events.importDone.listen(…)`) and the types they carry, by tauri-specta from `specta()` in `app/src/main.rs` (its `bindings` test). A new command: `#[tauri::command] #[specta::specta]`, then add it to its module's `<module>_commands!` list (top of the module; main.rs joins them in `every_command!`, and its `commands_registered` test fails on a command in no list). A new event: one line in `app/src/events.rs` (`"name" => NameEvent(Payload)`), sent with `NameEvent(p).emit(&app)`, never `app.emit("name", …)`. Wire types derive `specta::Type`. The frontend imports types from `lib/types.ts` (the `_Serialize` shape where a type has two) and calls `commands`/`events` from `lib/bindings`. From WSL the app's tests run as a Windows binary (xtask copies `WebView2Loader.dll` beside it).
 - `THIRD_PARTY_NOTICES.md` (every licence text the binaries owe; shipped beside the app by `package`) and `site/licenses.html`: from `cargo metadata` (crates reachable from `siftshot` and `siftshot-app` on the shipped targets), the frontend's runtime packages in `node_modules`, and the hand-kept `COMPONENTS` list, by `xtask/src/oss.rs` (`cargo xtask notices`). Rerun after any Cargo.lock or frontend dependency change. The licence policy is `deny.toml` (cargo-deny: `check` runs it when installed, CI always).
 - `docs/cli/man/*.1`, `docs/cli/completions/` (bash, zsh, fish, PowerShell) and `site/cli.html` (the website's CLI reference, styled by `site/style.css`): from the clap definitions in `src/main.rs` by `src/cli/docs.rs` (`cargo test --bin siftshot cli_docs`). Not shipped in the installers yet.
 

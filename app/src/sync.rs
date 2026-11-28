@@ -2,6 +2,24 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! sync_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            sync::sync_status,
+            sync::set_sync,
+            sync::pair_code,
+            sync::pair_code_left,
+            sync::sync_forget,
+            sync::pair_with,
+            sync::sync_push,
+            sync::sync_cancel,
+            sync::sync_free,
+        ] $($rest)*)
+    };
+}
+pub(crate) use sync_commands;
+
 // ---------- main library ⇄ travel machine ----------
 
 /// May Siftshot use the local network (Bonjour, the sync server, finding peers) for `what`? Always, except

@@ -2,6 +2,28 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! settings_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            settings::app_info,
+            settings::first_close_answer,
+            settings::inspect_library,
+            settings::lightroom_libraries,
+            settings::export_settings,
+            settings::import_settings,
+            settings::save_settings,
+            settings::set_autostart,
+            settings::pick_folder,
+            settings::free_space,
+            settings::reveal,
+            settings::open_path,
+            settings::exif,
+        ] $($rest)*)
+    };
+}
+pub(crate) use settings_commands;
+
 // ---------- commands: app / settings ----------
 
 /// The library's default folder inside Pictures or Videos: a `Siftshot` folder of its own on every OS,

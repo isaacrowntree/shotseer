@@ -10,6 +10,20 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! logging_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            logging::problem_report,
+            logging::open_problem_report,
+            logging::show_logs,
+            logging::show_data_folder,
+            logging::crash_seen,
+        ] $($rest)*)
+    };
+}
+pub(crate) use logging_commands;
+
 /// Biggest the log grows before it's rotated (one old copy kept: `Siftshot.1.log`).
 pub(crate) const LOG_MAX: u64 = 4 << 20;
 /// Crash reports kept (oldest removed first).

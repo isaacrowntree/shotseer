@@ -2,6 +2,27 @@
 //! near-duplicates, smart collections, keywords/IPTC, and browsing an unplugged library.
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! find_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            find::search_any,
+            find::find_similar,
+            find::near_duplicates,
+            find::collections_list,
+            find::collection_save,
+            find::collection_remove,
+            find::collection_shots,
+            find::photo_info,
+            find::edit_keywords,
+            find::set_iptc,
+            find::offline_libraries,
+            find::offline_day,
+        ] $($rest)*)
+    };
+}
+pub(crate) use find_commands;
 use siftshot::{catalog, collections, ml};
 
 type Job = (String, std::sync::mpsc::Sender<anyhow::Result<Vec<f32>>>);

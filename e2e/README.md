@@ -1,6 +1,6 @@
 # UI test
 
-`tests/ui.rs` drives the real Siftshot app through a whole session (first run, import, library, culling keys,
+`tests/ui/main.rs` drives the real Siftshot app through a whole session (first run, import, library, culling keys,
 loupe, develop, export, crop, video, tidy up, card pulled) with **real input**: trusted clicks and key presses
 that go to the focused element as a person's would. One set of named steps runs on three routes (ADR 0012):
 
@@ -73,7 +73,9 @@ msedgedriver that matches the installed WebView2) and `card/`. WSL needs mirrore
 
 ## Writing steps
 
-A step is an `async fn(c: &mut Ctx)` added to the list in `ui()`. Use only `Session`:
+A step is an `async fn(c: &mut Ctx)` in its area's file (`tests/ui/<area>.rs`: onboard, import, library, develop,
+media, marks, ai, selection, tether, look, data, card), added to that file's `steps` list; `ui()` in `tests/ui/main.rs`
+runs the areas in order (a new area is one line there). Use only `Session`:
 
 - input: `click(css)`, `double_click(css)`, `click_with("Shift", css)` (also `"Mod"`), `press("p")`, `press("Mod+z")` (Ctrl, or ⌘ on macOS),
   `press_on(css, "ArrowRight")` (focus, then the key), `drag(css, (0.5, 0.5), (24.0, 0.0))`, `hover(css, (0.5, 0.5))`;

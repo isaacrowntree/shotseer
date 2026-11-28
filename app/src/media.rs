@@ -11,6 +11,17 @@
 //! too); the token is what guards the server.
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! media_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            media::video_source,
+            media::video_storyboard,
+        ] $($rest)*)
+    };
+}
+pub(crate) use media_commands;
 use siftshot::video::{self, Pipeline, VideoInfo};
 use std::collections::HashSet;
 use std::io::Read;
