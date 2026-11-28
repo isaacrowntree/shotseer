@@ -88,6 +88,7 @@ export const marks = new MarksStore();
 /** Shift (or Caps Lock, Lightroom's auto advance): on to the next photo afterwards. */
 function advance(e: KeyboardEvent, always = false) {
   if (!always && !e.getModifierState?.("CapsLock")) return;
+  if (app.compare) { run("compare-next", e); return; }
   if (app.viewer) { run("next", e); return; }
   grid.sel?.move("arrowright", false);
 }
@@ -95,6 +96,8 @@ function advance(e: KeyboardEvent, always = false) {
 /** The shots the keys act on: the loupe's photo, or the grid's selection (D1; shown in `list`, in order). */
 export function targetIn(list: () => Shot[]): () => Shot[] {
   return () => {
+    // stream E: in Compare/Survey the keys act on the Candidate.
+    if (app.compare) { const c = app.compare; const s = c.list[c.candidate]; return s ? [s] : []; }
     if (app.viewer) { const s = app.viewer.list[app.viewer.index]; return s ? [s] : []; }
     const sel = grid.sel;
     if (!sel) return [];

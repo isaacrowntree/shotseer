@@ -92,6 +92,52 @@ pub(crate) enum Cmd {
         #[arg(long)]
         no_faces: bool,
     },
+    /// Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People's names, the
+    /// cull's eyes and focus, your picks). DAY is a library day folder; without --names, its saved list.
+    Coverage {
+        day: PathBuf,
+        /// The names, comma-separated or one per line ("Ann, Ben, Grandma").
+        #[arg(long)]
+        names: Option<String>,
+        /// Keep --names as the day's list.
+        #[arg(long)]
+        save: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in.
+    Stack {
+        #[arg(required = true, num_args = 2..)]
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        top: Option<PathBuf>,
+    },
+    /// Take photos out of their stacks (yours, a burst, a tool's); they stay out of automatic stacks.
+    Unstack {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Camera clocks: line up a second body from one moment both saw, so bursts and culling work
+    /// across cameras. `clocks LIBRARY` lists the offsets.
+    Clocks {
+        #[command(subcommand)]
+        cmd: Option<ClocksCmd>,
+        /// The library (default: the one the first photo is in, else the configured one).
+        #[arg(long, global = true)]
+        library: Option<PathBuf>,
+        #[arg(long, global = true)]
+        json: bool,
+    },
+    /// Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file
+    /// or use one from another computer or a second shooter. One file, no account.
+    Profile {
+        #[command(subcommand)]
+        cmd: Option<ProfileCmd>,
+        #[arg(long, global = true)]
+        library: Option<PathBuf>,
+        #[arg(long, global = true)]
+        json: bool,
+    },
     /// Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only).
     /// DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot.
     Dust {
@@ -284,6 +330,29 @@ pub(crate) enum Cmd {
         #[arg(long, short = 'n')]
         dry_run: bool,
     },
+}
+
+#[derive(Subcommand)]
+pub enum ProfileCmd {
+    /// Forget what it learned: it learns again only from picks made from now on.
+    Reset,
+    /// Save the profile to FILE.
+    Export { file: PathBuf },
+    /// Use the profile in FILE (it stays as it is until learning is switched on).
+    Import { file: PathBuf },
+    /// Learn from this library's picks (on) or keep the profile as it is (off).
+    Learn {
+        #[arg(value_parser = ["on", "off"])]
+        on: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ClocksCmd {
+    /// REFERENCE and OTHER show the same moment from two bodies: OTHER's body clock is moved to match.
+    Match { reference: PathBuf, other: PathBuf },
+    /// Forget every offset.
+    Reset,
 }
 
 #[derive(Subcommand)]
@@ -658,6 +727,11 @@ fn main() {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
         Some(Cmd::Cull { dir, json, no_faces }) => cli::cull::run_cull(&dir, json, !no_faces),
+        Some(Cmd::Coverage { day, names, save, json }) => cli::cull::coverage(&day, names, save, json),
+        Some(Cmd::Stack { files, top }) => cli::cull::stack(&files, top.as_deref()),
+        Some(Cmd::Unstack { files }) => cli::cull::unstack(&files),
+        Some(Cmd::Clocks { cmd, library, json }) => cli::cull::clocks(cmd, library, json),
+        Some(Cmd::Profile { cmd, library, json }) => cli::cull::profile(cmd, library, json),
         Some(Cmd::Dust { dir, json, state, no_save, remove, sheet }) => {
             cli::dust::run_dust(&dir, json, state.as_deref(), no_save, remove, sheet.as_deref())
         }

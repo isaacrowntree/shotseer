@@ -120,6 +120,61 @@ pub fn verdicts(
         .collect()
 }
 
+/// What a frame that just arrived from the camera shows (E-A1): blinks, missed focus, misfires,
+/// while a reshoot is still possible.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct LiveCall {
+    pub name: String,
+    pub path: String,
+    /// "Eyes closed", "Soft", "Focus missed the face", "Misfire" (empty: nothing wrong).
+    pub calls: Vec<String>,
+    /// The reasons behind the calls, with their numbers.
+    pub reasons: Vec<String>,
+}
+
+/// The day folder a library file is in (a segment's day for files in a segment).
+pub fn day_of(file: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dir = file.parent()?;
+    if crate::segments::is_segment_dir(dir) { dir.parent().map(|p| p.to_path_buf()) } else { Some(dir.to_path_buf()) }
+}
+
+/// Score newly arrived files against their day (its stacks: a frame is compared with the rest of its
+/// burst). `signals` measures photos (faces too where the engine is there). One call per new shot.
+pub fn live(new: &[std::path::PathBuf], signals: &dyn Fn(&[std::path::PathBuf]) -> Vec<Option<Signals>>) -> Vec<LiveCall> {
+    use std::path::PathBuf;
+    let mut days: Vec<PathBuf> = new.iter().filter_map(|p| day_of(p)).collect();
+    days.sort();
+    days.dedup();
+    let fresh: HashSet<&std::path::Path> = new.iter().map(PathBuf::as_path).collect();
+    let mut out = vec![];
+    for day in days {
+        let shots: Vec<crate::browse::Shot> = crate::browse::shots_in(&day).into_iter().filter(|s| s.kind != "video").collect();
+        let items = crate::browse::day_items(&day);
+        let groups = crate::browse::shots_from(&items);
+        let primary: std::collections::HashMap<&str, PathBuf> =
+            groups.iter().filter_map(|(id, f)| crate::cull::primary(f).map(|p| (id.as_str(), p))).collect();
+        let picked: Vec<(&crate::browse::Shot, PathBuf)> = shots.iter().filter_map(|s| Some((s, primary.get(s.id.as_str())?.clone()))).collect();
+        let paths: Vec<PathBuf> = picked.iter().map(|(_, p)| p.clone()).collect();
+        let day_shots: Vec<DayShot> =
+            picked.iter().map(|(s, _)| DayShot { id: s.id.clone(), stack: s.stack.clone(), tool_output: s.made_by.is_some() }).collect();
+        let v = verdicts(&day_shots, &signals(&paths), None, &|_, _| None);
+        for ((s, p), c) in picked.iter().zip(v) {
+            if !s.files.iter().any(|f| fresh.contains(std::path::Path::new(&f.path))) {
+                continue;
+            }
+            let mut calls = vec![];
+            for (on, name) in [(c.misfire, "Misfire"), (c.blurry, "Soft"), (c.eyes_closed, "Eyes closed"), (c.soft_face, "Focus missed the face")] {
+                if on {
+                    calls.push(name.to_string());
+                }
+            }
+            let bad = |r: &String| ["soft", "eyes closed", "focus missed", "almost black", "blown out", "no detail"].iter().any(|k| r.starts_with(k));
+            out.push(LiveCall { name: s.name.clone(), path: p.display().to_string(), calls, reasons: c.reasons.into_iter().filter(bad).collect() });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +216,32 @@ mod tests {
         with_output[2].tool_output = true;
         let v = verdicts(&with_output, &sig, None, &|_, _| None);
         assert!(!v[2].blurry, "an edited copy isn't called soft against its burst");
+    }
+
+    #[test]
+    fn a_soft_frame_from_the_camera_is_called_on_arrival() {
+        // E-A1: three sharp frames of a burst are in the day; the fourth arrives out of focus.
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        crate::library::library_id(root).unwrap();
+        let day = root.join("2026/2026-11-08");
+        let frame = |n: &str, ms: u32, blur: f32| {
+            crate::testkit::photo_in(&day, n, &crate::testkit::burst_frame(7, 1200, 800, ms / 50, blur), &crate::testkit::Exif::at("2026:11:08 14:00:00").ms(ms))
+        };
+        frame("DSC1", 0, 0.0);
+        frame("DSC2", 150, 0.0);
+        frame("DSC3", 300, 0.0);
+        frame("DSC4", 450, 6.0);
+        let measure = |ps: &[std::path::PathBuf]| ps.iter().map(|p| crate::cull::measure(p)).collect::<Vec<_>>();
+        let calls = live(&[day.join("DSC4.ARW"), day.join("DSC4.JPG")], &measure);
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0].name, "DSC4");
+        assert_eq!(calls[0].calls, ["Soft"]);
+        assert!(calls[0].reasons[0].starts_with("soft: ") && calls[0].reasons[0].ends_with("as sharp as the sharpest frame of its burst"), "{calls:?}");
+        // A sharp frame arriving: nothing to call.
+        frame("DSC5", 600, 0.0);
+        let calls = live(&[day.join("DSC5.ARW")], &measure);
+        assert_eq!(calls[0].calls, Vec::<String>::new());
     }
 
     #[test]

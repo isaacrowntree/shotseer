@@ -6,6 +6,7 @@
   import Sidebar from "./components/Sidebar.svelte";
   import Inspector from "./components/Inspector.svelte";
   import Loupe from "./components/Loupe.svelte";
+  import Compare from "./components/Compare.svelte"; // stream E
   import SettingsSheet from "./components/SettingsSheet.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
   import ComponentsSheet from "./components/ComponentsSheet.svelte";
@@ -57,11 +58,11 @@
 
   // R10: the loupe takes focus (the grid behind it is inert, so Space/Enter/Tab can't reach hidden
   // tiles); closing it puts focus back on the shot it showed (the selection's focus).
-  const open = $derived(!!app.viewer);
+  const open = $derived(!!app.viewer || !!app.compare);
   $effect(() => {
     if (open) {
       tick().then(() => {
-        const v = document.getElementById("viewer");
+        const v = document.getElementById("compare") ?? document.getElementById("viewer");
         if (v && !v.contains(document.activeElement)) v.focus({ preventScroll: true });
       });
       return () => {
@@ -102,7 +103,8 @@
     if (t.matches?.("input[type=range]") && SLIDER_KEYS.has(e.key)) return;
     if ((e.key === " " || e.key === "Enter") && !e.ctrlKey && !e.metaKey && !e.altKey && t.closest?.(CONTROL) && !t.closest(".player")) return;
     dispatch(e, (s) => s === "video" ? inPlayer() : s === "tethered" ? !!app.tether?.running
-      : s === "grid" ? !app.viewer : s === "loupe" || s === "develop" ? !!app.viewer
+      : s === "compare" ? !!app.compare
+      : s === "grid" ? !app.viewer && !app.compare : s === "loupe" || s === "develop" ? !!app.viewer && !app.compare
       : s === "import" ? app.view.kind === "import" && !!app.imp : true);
   }
   // R11: a slider lets go of focus once dragged, so the next key is a shortcut again.
@@ -227,6 +229,7 @@
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}
     </main>
     {#if app.viewer}<Loupe bind:this={loupe} />{/if}
+    {#if app.compare}<Compare />{/if}
     {#if app.tether?.enabled}<TetherBar />{/if}
   </div>
   {#if v.kind === "import" && app.imp}<Inspector />{/if}

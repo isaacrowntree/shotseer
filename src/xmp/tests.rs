@@ -211,6 +211,8 @@ fn sidecar_names_follow_lightroom() {
     assert!(matches!(target_in(&d.join("DSC1.dng"), &n(&["DSC1.dng", "DSC1.ARW"])), Target::Skip(_)));
     assert!(matches!(target_in(&d.join("DSC1.JPG"), &n(&["DSC1.JPG", "DSC1.ARW"])), Target::Skip(_)));
     assert!(matches!(target_in(&d.join("IMG1.HEIC"), &n(&["IMG1.HEIC"])), Target::Skip(_)));
+    // stream E (J11-01): a clip's marks reach editors through `<clip>.xmp`; Sony's XML is left alone.
+    assert_eq!(target_in(&d.join("C0001.MP4"), &n(&["C0001.MP4", "C0001M01.XML"])), Target::Sidecar(d.join("C0001.xmp"), "MP4".into()));
 }
 
 #[test]

@@ -8,6 +8,19 @@ macro_rules! cull_commands {
         $next!($end [$($done)*
             cull::cull_day,
             cull::cull_cancel,
+            cull::stack_photos,
+            cull::unstack_photos,
+            cull::coverage_day,
+            cull::coverage_set,
+            cull::clocks_match,
+            cull::clocks_reset,
+            cull::cull_live,
+            cull::profile_info,
+            cull::profile_reset,
+            cull::profile_export,
+            cull::profile_import,
+            cull::profile_learning,
+            cull::match_set,
         ] $($rest)*)
     };
 }
@@ -167,6 +180,192 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
         let name = |i: usize, rect: [f32; 4]| -> Option<String> { siftshot::coverage::name_at(people.as_ref()?, &paths[i], rect) };
         let day_shots: Vec<siftshot::cullday::DayShot> = shots.into_iter().map(|(d, _)| d).collect();
         Ok(siftshot::cullday::verdicts(&day_shots, &signals, taste.as_ref().map(|(s, k)| (s.as_slice(), *k)), &name))
+    })
+    .await
+    .map_err(err)?
+}
+
+// ---------- stacks (ADR 0019), coverage (E-A2), camera clocks (E-A7) ----------
+
+fn lib_of(p: &str) -> Res<PathBuf> {
+    siftshot::library::root_of(Path::new(p)).ok_or_else(|| format!("{p} isn't in a library"))
+}
+
+/// Stack these photos by hand (`top` stands for them; default the first). Returns the stack id.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn stack_photos(paths: Vec<String>, top: Option<String>) -> Res<String> {
+    let first = paths.first().ok_or("Select two photos or more to stack.")?;
+    let lib = lib_of(first)?;
+    let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    siftshot::stacks::stack(&lib, &files, top.as_deref().map(Path::new)).map_err(err)
+}
+
+/// Take these photos out of their stacks.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn unstack_photos(paths: Vec<String>) -> Res<()> {
+    let Some(first) = paths.first() else { return Ok(()) };
+    let lib = lib_of(first)?;
+    let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    siftshot::stacks::unstack(&lib, &files).map_err(err)
+}
+
+/// A day's coverage list and who has a keeper, from the measurements the cull already has (a photo
+/// not analysed yet counts as not seen sharp).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coverage_day(app: AppHandle, day: String) -> Res<siftshot::coverage::DayCoverage> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = PathBuf::from(&day);
+        let lib = lib_of(&dir.join("x").to_string_lossy())?;
+        let names = siftshot::coverage::list(&lib, &dir);
+        let state = app.state::<AppState>();
+        let cached = |paths: &[PathBuf]| {
+            // The cull analyses the RAW of a RAW+JPEG shot, which is the shot's `thumb` too.
+            let keys: Vec<String> = paths.iter().map(|p| siftshot::cull::key_of(p)).collect();
+            state.cull_cache.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(siftshot::cull::Cache::load).lookup(&keys)
+        };
+        let people = if names.is_empty() { vec![] } else { siftshot::coverage::check_day(&dir, Some(names.clone()), &cached).map_err(err)? };
+        Ok(siftshot::coverage::DayCoverage { names, known: siftshot::coverage::known_names(&lib), people })
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Keep a day's coverage list (a typed or pasted list of names).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn coverage_set(day: String, names: String) -> Res<Vec<String>> {
+    let dir = PathBuf::from(&day);
+    let lib = lib_of(&dir.join("x").to_string_lossy())?;
+    let list = siftshot::coverage::parse_names(&names);
+    siftshot::coverage::set_list(&lib, &dir, &list).map_err(err)?;
+    Ok(list)
+}
+
+/// `reference` and `other` show the same moment from two cameras: line `other`'s clock up.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn clocks_match(reference: String, other: String) -> Res<siftshot::timeline::LinedUp> {
+    let lib = lib_of(&reference)?;
+    siftshot::timeline::line_up(&lib, Path::new(&reference), Path::new(&other)).map_err(err)
+}
+
+/// Every camera's clock as the camera wrote it again.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn clocks_reset(day: String) -> Res<()> {
+    let lib = lib_of(&Path::new(&day).join("x").to_string_lossy())?;
+    siftshot::timeline::reset(&lib).map_err(err)
+}
+
+/// E-A1: score frames that just arrived from the camera (a tether batch), faces included, against
+/// the rest of their day's burst: what the tether bar shows while a reshoot is still possible.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn cull_live(app: AppHandle, paths: Vec<String>) -> Res<Vec<siftshot::cullday::LiveCall>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let engine = face_engine();
+        let signals = |ps: &[PathBuf]| -> Vec<Option<siftshot::cull::Signals>> {
+            let keys: Vec<String> = ps.iter().map(|p| siftshot::cull::key_of(p)).collect();
+            let mut have = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(siftshot::cull::Cache::load).lookup(&keys);
+            // Measured outside the cache's lock: new frames, and frames whose faces aren't in yet.
+            let id = engine.map(|e| e.id());
+            let todo: Vec<usize> = (0..ps.len())
+                .filter(|&i| have[i].as_ref().is_none_or(|s| id.as_ref().is_some_and(|id| s.faces.as_ref().is_none_or(|f| &f.engine != id))))
+                .collect();
+            use rayon::prelude::*;
+            let fresh: Vec<(usize, Option<siftshot::cull::Signals>)> = todo.par_iter().map(|&i| (i, siftshot::cull::measure_with(&ps[i], engine))).collect();
+            let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
+            let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
+            for (i, s) in fresh {
+                if let Some(s) = s {
+                    cache.store(&keys[i], s.clone());
+                    have[i] = Some(s);
+                }
+            }
+            cache.save();
+            have
+        };
+        let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        Ok(siftshot::cullday::live(&files, &signals))
+    })
+    .await
+    .map_err(err)?
+}
+
+// ---------- the culling profile (E-A5): a file you can see, reset, move and share ----------
+
+fn photo_library() -> Res<PathBuf> {
+    Settings::load().photos.dest.filter(|d| d.join(siftshot::library::STATE_DIR).is_dir()).ok_or_else(|| "Choose a photo library first.".to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn profile_info() -> Res<siftshot::ml::profile::ProfileInfo> {
+    Ok(siftshot::ml::profile::info(&photo_library()?))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn profile_reset() -> Res<siftshot::ml::profile::ProfileInfo> {
+    let lib = photo_library()?;
+    siftshot::ml::profile::reset(&lib).map_err(err)?;
+    Ok(siftshot::ml::profile::info(&lib))
+}
+
+/// Save the profile to a file (a save dialog asks where). None: cancelled.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn profile_export(app: AppHandle) -> Res<Option<String>> {
+    let lib = photo_library()?;
+    let Some(p) = app
+        .dialog()
+        .file()
+        .set_title("Save your culling profile")
+        .set_file_name("culling.siftshot-profile")
+        .add_filter("Culling profile", &["siftshot-profile", "json"])
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let p = p.into_path().map_err(err)?;
+    siftshot::ml::profile::export(&lib, &p).map_err(|e| format!("{e:#}"))?;
+    Ok(Some(p.display().to_string()))
+}
+
+/// Use a profile from a file (another machine, a second shooter). None: cancelled.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn profile_import(app: AppHandle) -> Res<Option<siftshot::ml::profile::ProfileInfo>> {
+    let lib = photo_library()?;
+    let Some(p) =
+        app.dialog().file().set_title("Use a culling profile").add_filter("Culling profile", &["siftshot-profile", "json"]).blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let p = p.into_path().map_err(err)?;
+    siftshot::ml::profile::import(&lib, &p).map(Some).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn profile_learning(on: bool) -> Res<siftshot::ml::profile::ProfileInfo> {
+    let lib = photo_library()?;
+    siftshot::ml::profile::set_learning(&lib, on).map_err(err)?;
+    Ok(siftshot::ml::profile::info(&lib))
+}
+
+/// E-A6: give `others` the exposure, temperature and tint that make them look like `reference`
+/// (their contrast, colour and crop stay). Returns each photo's edit before and after, for Undo.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn match_set(reference: String, others: Vec<String>) -> Res<Vec<siftshot::matchset::Matched>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let files: Vec<PathBuf> = others.iter().map(PathBuf::from).collect();
+        siftshot::matchset::apply(Path::new(&reference), &files).map_err(|e| format!("{e:#}"))
     })
     .await
     .map_err(err)?

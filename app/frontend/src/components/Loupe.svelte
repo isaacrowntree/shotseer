@@ -23,6 +23,7 @@
   import { grid } from "../lib/selection.svelte";
   import CropOverlay from "./CropOverlay.svelte";
   import { GlDevelop } from "../lib/gldevelop";
+  import { compareSet, kindName, openCompare, stackId, verdictChips } from "../lib/stacks"; // stream E
 
   const v = $derived(app.viewer!);
   const shot = $derived(v.list[v.index]);
@@ -314,7 +315,7 @@
     // the loupe's newest requests, so the frame you stop on comes first. Same URL as the frame, so the
     // WebView reuses the bytes.
     if (!held) for (const n of [1, -1]) {
-      const o = v.list[(v.index + n + v.list.length) % v.list.length];
+      const o = v.list[v.index + n];
       if (o) new Image().src = thumbUrl(o.kind === "video" ? o.thumb : o.view, 2560);
     }
     tags = [];
@@ -330,7 +331,26 @@
 
   let held = false; // stream H: the step came from a repeating key
   export function step(d: number, repeat = false) { held = repeat; go(v.index + d); }
-  function go(i: number) { commitCrop(); flushSave(); v.index = (i + v.list.length) % v.list.length; }
+  /** stream E (J3-10): the ends stop (never wrap): the last photo says how the day stands. */
+  function go(i: number) {
+    commitCrop(); flushSave();
+    if (i >= v.list.length || i < 0) {
+      if (i >= v.list.length && v.list.length) {
+        const left = v.list.filter((s) => !s.status && !markStore.of(s).flag).length;
+        app.showToast(left ? `Last photo. ${fmtN(left)} still without a flag.` : "Last photo: every one has a flag. Day done.");
+      }
+      return;
+    }
+    v.index = i;
+  }
+  /** stream E: where the photo sits in its stack ("frame 2 of 7 · Burst"), J3-03. */
+  const inStack = $derived.by(() => {
+    const id = stackId(shot);
+    if (!id) return "";
+    const m = v.list.filter((s) => stackId(s) === id);
+    return m.length > 1 ? ` · ${kindName(shot)}: frame ${m.findIndex((s) => s.thumb === shot.thumb) + 1} of ${m.length}` : "";
+  });
+  const chips = $derived(verdictChips(app.dayCull[shot.id]));
   /** Back to the grid, keeping a crop being drawn. */
   export function close() { commitCrop(); flushSave(); app.viewer = null; }
   export function toggleFilm() { film = !film; store.set("filmstrip", film); }
@@ -377,6 +397,9 @@
     export: () => { if (!editable) { app.showToast("Clips can't be exported here: only photos."); return; } if (exporting) return false; exportThis(); },
     // A pending edit is saved first, so Ctrl/⌘+Z takes back the latest change (App does the undo).
     undo: () => { commitCrop(); flushSave(); return false; },
+    // stream E: C / N from the loupe: this photo's stack (or the grid's selection) in Compare / Survey.
+    compare: () => { if (app.compare) return false; return openCompare(compareSet(shot, grid.sel?.targets() ?? [], v.list), shot); },
+    survey: () => { if (app.compare) return false; return openCompare(compareSet(shot, grid.sel?.targets() ?? [], v.list), shot, true); },
     redo: () => { commitCrop(); flushSave(); return false; },
   }));
   const exif = $derived(meta ? [
@@ -393,7 +416,7 @@
 <section id="viewer" class="viewer" class:dev={((developing && editable) || (toolsOpen && editable && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">
     <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>{kbd("grid")}</kbd></button>
-    <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}</span>
+    <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}{inStack}</span>
     {#if marks}<span class="marks" id="viewer-marks">
       {#if marks.flag === "pick"}<span class="flag pick">Pick</span>{:else if marks.flag === "reject"}<span class="flag rej">Rejected</span>{/if}
       {#if marks.rating}<span class="stars" title={`${marks.rating} of 5 stars`}>{stars(marks.rating)}</span>{/if}
@@ -424,10 +447,11 @@
     <span class="exif num"><span>{shot.taken.replace("T", " ")}</span><span>{shot.files.map((f) => f.name.split(".").pop()!.toUpperCase()).join(" + ")}</span><span>{fmtBytes(shot.files.reduce((a, f) => a + f.size, 0))}</span></span>
     <span class="exif" id="viewer-exif">{#each exif as [pre, val] (pre + val)}<span>{pre}<b>{val}</b></span>{/each}</span>
     {#if lensRep}<span class="exif" id="viewer-lens" title={lensRep.note}>Lens <b>{lensRep.lens ?? "unknown"}</b> · {lensRep.note}</span>{/if}
+    {#if chips.length}<span class="why" id="viewer-why">{#each chips as ch (ch.text)}<span class="verdict" class:bad={ch.bad}><b>{ch.text}</b>{ch.why ? ` · ${ch.why}` : ""}</span>{/each}</span>{/if}
     {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
-    {#if shot.kind !== "video"}<KeyHints class="hint" items={["prev", "next", developing ? "before" : "zoom", ...(markable ? ["pick", "reject", "unflag", "rate", "label"] : []), "grid", "help"]} />{/if}
+    {#if shot.kind !== "video"}<KeyHints class="hint" items={["prev", "next", developing ? "before" : "zoom", ...(markable ? ["pick", "reject", "unflag", "rate", "label"] : []), ...(inStack ? ["compare"] : []), "grid", "help"]} />{/if}
     {#if shot.kind === "video"}<KeyHints class="hint" items={["video-play", "video-back", "video-forward", "video-skip-forward", ...(markable ? ["rate", "pick", "reject"] : []), "help"]} />{/if}
     <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>Show in folder</button>
   </footer>
@@ -442,9 +466,13 @@
   <div class="filmstrip" id="filmstrip" role="listbox" aria-label="Filmstrip" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>
     {#each v.list as s, i (s.id + i)}
-      <button class="film" class:dim={dimmed(i)} type="button" role="option" tabindex="-1" title={s.name} aria-selected={i === v.index}
+      {@const sid = stackId(s)}
+      <button class="film" class:dim={dimmed(i)} class:rej={!s.status && markStore.of(s).flag === "reject"} class:pick={!s.status && markStore.of(s).flag === "pick"}
+        class:stacked={!!sid} class:stack-start={!!sid && (i === 0 || stackId(v.list[i - 1]) !== sid)} class:stack-end={!!sid && (i === v.list.length - 1 || stackId(v.list[i + 1]) !== sid)}
+        type="button" role="option" tabindex="-1" title={s.name} aria-selected={i === v.index}
         style:--ar={(s.aspect || 1.5).toFixed(3)} onclick={() => go(i)}>
         <img src={thumbUrl(s.thumb, 240)} alt="" loading="lazy" decoding="async" draggable="false" />
+        {#if app.dayCull[s.id]?.suggested}<span class="sug" aria-label="Suggested"></span>{/if}
       </button>
     {/each}
   </div>
@@ -496,5 +524,15 @@
   .film[aria-selected="true"] { opacity: 1; outline-color: var(--accent); }
   .film.dim { filter: grayscale(0.6) brightness(0.7); }
   .film img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* stream E: marks and stacks in the filmstrip (a bracket under each stack's frames, J3-03). */
+  .film { position: relative; }
+  .film.rej img { opacity: 0.4; filter: grayscale(0.7); }
+  .film.pick { box-shadow: inset 0 0 0 2px var(--accent); }
+  .film.stacked { box-shadow: 0 5px 0 -2px oklch(0.75 0.12 80 / 0.7); }
+  .film.stack-start { margin-left: 8px; }
+  .film.stack-end { margin-right: 8px; }
+  .film .sug { position: absolute; right: 3px; top: 3px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); box-sizing: border-box; }
+  .why { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: var(--step--1); color: oklch(0.82 0 0); }
+  .verdict.bad b { color: oklch(0.85 0.1 60); }
   .viewer.dev .next { right: 312px; }
 </style>

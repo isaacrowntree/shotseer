@@ -12,6 +12,7 @@
 
 mod ai;
 mod card;
+mod cull;
 mod data;
 mod develop;
 mod import;
@@ -126,6 +127,7 @@ async fn ui() {
     card::steps(&mut c).await;
     tools::steps(&mut c).await;
     publish::steps(&mut c).await;
+    cull::steps(&mut c).await; // stream E
     onboard::recovery(&mut c).await;
     c.s.finish().await;
 }

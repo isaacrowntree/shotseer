@@ -19,6 +19,7 @@ mod store;
 mod tags;
 mod taste;
 mod text;
+pub mod profile;
 pub use dupes::*;
 pub use embed::*;
 pub use index::*;

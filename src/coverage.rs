@@ -92,6 +92,28 @@ pub struct Covered {
     pub note: String,
 }
 
+/// A day's coverage as the day view shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct DayCoverage {
+    /// The day's list.
+    pub names: Vec<String>,
+    /// Names People knows (for suggestions).
+    pub known: Vec<String>,
+    pub people: Vec<Covered>,
+}
+
+/// Names People knows in a library (visible persons with a name), most photographed first.
+pub fn known_names(lib: &Path) -> Vec<String> {
+    if !crate::people::Store::path(lib).exists() {
+        return vec![];
+    }
+    crate::people::Store::open(lib)
+        .ok()
+        .and_then(|s| crate::people::persons(&s).ok())
+        .map(|ps| ps.into_iter().filter(|p| !p.hidden).filter_map(|p| p.name).collect())
+        .unwrap_or_default()
+}
+
 /// What [`check`] knows of each photo.
 #[derive(Debug, Clone)]
 pub struct Photo {
@@ -193,11 +215,7 @@ pub fn check_day(day: &Path, names: Option<Vec<String>>, signals: &dyn Fn(&[Path
     let paths: Vec<PathBuf> = shots.iter().map(|s| PathBuf::from(&s.thumb)).collect();
     let sig = signals(&paths);
     let store = if crate::people::Store::path(&lib).exists() { crate::people::Store::open(&lib).ok() } else { None };
-    let known: Vec<String> = store
-        .as_ref()
-        .and_then(|s| s.persons().ok())
-        .map(|ps| ps.into_iter().filter(|p| !p.hidden).filter_map(|p| p.name).collect())
-        .unwrap_or_default();
+    let known = known_names(&lib);
     let photos: Vec<Photo> = shots
         .iter()
         .zip(sig)

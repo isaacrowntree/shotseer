@@ -5,6 +5,7 @@ use super::*;
 /// This area's steps, in order (the run's order across areas is in `ui()`).
 pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, tether_bar);
+    step!(c, tether_calls_a_soft_frame); // stream E: E-A1
     step!(c, tether_live_login);
 }
 
@@ -153,6 +154,41 @@ async fn tether_bar(c: &mut Ctx) {
     s.wait_js("document.querySelector('#tether-last')?.textContent.startsWith('Last shot')", 5, TRUE).await;
 
     // Switched off: no bar.
+    switch_tethering(s).await;
+    s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
+}
+
+/// stream E (E-A1): frames are scored as they arrive. A sharp frame says so on the tether bar; the
+/// next frame of the same burst, out of focus, is called soft (against its burst) while the camera
+/// is still in hand.
+async fn tether_calls_a_soft_frame(c: &mut Ctx) {
+    let s = &c.s;
+    switch_tethering(s).await;
+    let waiting = tether_state(s, "waiting").await;
+    let port: u16 = waiting.rsplit(':').next().unwrap().trim().parse().unwrap();
+    let now = chrono::Local::now().format("%Y:%m:%d %H:%M:%S").to_string();
+    let dir = s.run().join("e2e-burst");
+    let frame = |name: &str, ms: u32, blur: f32| {
+        let img = siftshot::testkit::burst_frame(11, 1200, 800, ms / 50, blur);
+        siftshot::testkit::photo_in(&dir, name, &img, &siftshot::testkit::Exif::at(&now).ms(ms));
+        std::fs::read(dir.join(format!("{name}.ARW"))).unwrap()
+    };
+    let (sharp, soft) = (frame("E2E00101", 0, 0.0), frame("E2E00102", 200, 6.0));
+    let mut cam = Camera::connect(port);
+    cam.cmd("USER camera");
+    assert!(cam.cmd(&format!("PASS {TETHER_PASSWORD}")).starts_with("230"));
+    assert!(cam.cmd("TYPE I").starts_with("200"));
+    cam.stor("E2E00101.ARW", &sharp);
+    s.wait_js("document.querySelector('#tether-calls')?.textContent.trim()", 60, |v| v == &json!("E2E00101 looks good")).await;
+    cam.stor("E2E00102.ARW", &soft);
+    let call = s
+        .wait_js("document.querySelector('#tether-calls')?.textContent.trim()", 60, |v| v.as_str().is_some_and(|t| t.contains("E2E00102")))
+        .await;
+    assert_eq!(call, json!("E2E00102 soft"), "the soft frame is called against its burst");
+    let why = s.js("return document.querySelector('#tether-calls').title").await;
+    assert!(why.as_str().unwrap().contains("as sharp as the sharpest frame of its burst"), "{why}");
+    s.shot("13b-tether-calls").await;
+    assert!(cam.cmd("QUIT").starts_with("221"));
     switch_tethering(s).await;
     s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
 }

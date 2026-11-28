@@ -17,6 +17,20 @@ pub struct Taste {
     /// What the model was trained from ([`inputs_fingerprint`]): another value retrains it.
     #[serde(default)]
     pub inputs: String,
+    /// stream E (E-A5, `profile`): learn from this library's picks (off: an imported or shared
+    /// profile stays as it is).
+    #[serde(default = "learn_on")]
+    pub learn: bool,
+    /// Learn only from flags set since this time (unix ms): a reset forgets what came before.
+    #[serde(default)]
+    pub since_ms: Option<i64>,
+    /// Where the profile came from when it wasn't learned here ("imported from anna.siftshot-profile").
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
+fn learn_on() -> bool {
+    true
 }
 
 impl Taste {
@@ -45,7 +59,7 @@ impl Taste {
             }
             b -= lr * gb / n;
         }
-        Taste { w, b, trained_on: x.len(), picks: y.iter().filter(|v| **v).count(), keep_share: None, inputs: String::new() }
+        Taste { w, b, trained_on: x.len(), picks: y.iter().filter(|v| **v).count(), keep_share: None, inputs: String::new(), learn: true, since_ms: None, from: None }
     }
 
     pub fn score(&self, emb: &[f32]) -> f32 {
@@ -56,7 +70,15 @@ impl Taste {
         library.join(crate::library::STATE_DIR).join("taste.json")
     }
     pub fn load(library: &Path) -> Option<Taste> {
+        Self::load_profile(library).filter(Taste::usable)
+    }
+    /// The profile as it is on disk, also when it has nothing learned yet (just reset).
+    pub fn load_profile(library: &Path) -> Option<Taste> {
         serde_json::from_slice(&std::fs::read(Self::path(library)).ok()?).ok()
+    }
+    /// Has it learned anything (a reset profile has no weights until enough new picks)?
+    pub fn usable(&self) -> bool {
+        self.w.len() == DIM
     }
     pub fn save(&self, library: &Path) -> Result<()> {
         Ok(std::fs::write(Self::path(library), serde_json::to_vec(self)?)?)
@@ -137,16 +159,23 @@ pub fn day_counts(shots: &[PathBuf], picks: &std::collections::HashSet<PathBuf>)
 /// (after an import, an index run, flagging). Returns the new model, or None when nothing
 /// changed or there isn't enough to learn from yet (the old model, if any, stays).
 pub fn retrain_if_stale(library: &Path) -> Result<Option<Taste>> {
-    let inputs = inputs_fingerprint(library);
-    if Taste::load(library).is_some_and(|t| t.inputs == inputs) {
+    let old = Taste::load_profile(library);
+    // stream E (E-A5): learning switched off (an imported profile) or reset (only newer flags count).
+    if old.as_ref().is_some_and(|t| !t.learn) {
         return Ok(None);
     }
-    let picks = library_picks(library);
+    let since = old.as_ref().and_then(|t| t.since_ms);
+    let inputs = format!("{}{}", inputs_fingerprint(library), since.map(|s| format!("@{s}")).unwrap_or_default());
+    if old.as_ref().is_some_and(|t| t.inputs == inputs) {
+        return Ok(None);
+    }
+    let picks = super::profile::picks_since(library, since);
     let share = keep_share(&day_counts(&library_shots(library), &picks));
-    match train_taste(library, &picks) {
+    match super::profile::train_since(library, &picks, since) {
         Ok((mut t, _, _)) => {
             t.keep_share = share;
             t.inputs = inputs;
+            t.since_ms = since;
             t.save(library)?;
             Ok(Some(t))
         }
@@ -195,7 +224,7 @@ mod tests {
         let days = [(100, 5), (200, 10), (40, 0), (60, 60), (80, 8), (300, 24)];
         let s = keep_share(&days).unwrap();
         assert!((s - 0.065).abs() < 1e-4, "{s}"); // shares 0.05, 0.05, 0.10, 0.08 → median 0.065
-        let t = Taste { w: vec![], b: 0.0, trained_on: 0, picks: 0, keep_share: Some(s), inputs: String::new() };
+        let t = Taste { w: vec![], b: 0.0, trained_on: 0, picks: 0, keep_share: Some(s), inputs: String::new(), learn: true, since_ms: None, from: None };
         assert_eq!(keep_count(200, Some(&t)), 13);
         assert_eq!(keep_count(3, Some(&t)), 1);
         // Extremes are kept sensible.

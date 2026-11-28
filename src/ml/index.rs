@@ -94,8 +94,12 @@ pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl Fn
 /// Train the taste model from your picks: exported originals and P flags are positives,
 /// X flags and unpicked shots from the same days are negatives. Returns (model, held-out top-k precision, random).
 pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) -> Result<(Taste, f32, f32)> {
+    train_taste_with(library, picked, crate::library::load_flags(library))
+}
+
+/// [`train_taste`] with the flags to learn from (stream E: a reset profile counts only newer ones).
+pub fn train_taste_with(library: &Path, picked: &std::collections::HashSet<PathBuf>, flags: std::collections::HashMap<String, String>) -> Result<(Taste, f32, f32)> {
     let store = Store::open(library)?;
-    let flags = crate::library::load_flags(library);
     let flag_of = |p: &Path| flags.get(&p.strip_prefix(library).ok()?.to_string_lossy().replace('\\', "/")).cloned();
     let shots = library_shots(library);
     let mut by_day: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, bool)>> = Default::default();

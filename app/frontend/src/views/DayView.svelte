@@ -16,6 +16,9 @@
   import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
   import { people } from "../lib/people.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
+  import { Representatives, compareSet, membersOf, openCompare, stackId, summary } from "../lib/stacks"; // stream E
+  import { undo } from "../lib/undo";
+  import Coverage from "../components/Coverage.svelte"; // stream E: E-A2
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
   // selection reset (R15); a tethered batch into this day reloads it in place (R7).
   let { stream, day }: { stream: Stream; day: LibDay } = $props();
@@ -24,10 +27,14 @@
   let shots = $state<Shot[] | null>(app.dayCache.get(path) ?? null);
   let loadError = $state<string | null>(null);
   /** Automatic verdicts by shot id: replaced as a whole by each analysis reply, never touched by marks. */
-  let cull = $state<Record<string, Cull>>({});
+  let cull = $state<Record<string, Cull>>(app.cullCache.get(path) ?? {});
   let analysing = $state(false);
-  let expanded = $state<Set<number>>(new Set());
+  /** stream E: stacks you opened (by id), or all of them (Shift+S). */
+  let expanded = $state<Set<string>>(new Set());
   let allOpen = $state(false);
+  const reps = new Representatives();
+  /** stream E: coverage list (E-A2) is re-checked after each analysis. */
+  let coverageTick = $state(0);
   type Filter = "all" | "picks" | "rejects" | "unflagged" | "rated" | "suggested";
   let filter = $state<Filter>("all");
   const FILTERS: [Filter, string][] = [["all", "All"], ["picks", "Picks"], ["rejects", "Rejects"], ["unflagged", "Unflagged"], ["rated", "Rated"], ["suggested", "Suggested rejects"]];
@@ -80,7 +87,12 @@
     const seq = ++cullSeq;
     analysing = true;
     commands.cullDay(path)
-      .then((c) => { if (!gone && seq === cullSeq) cull = Object.fromEntries(c.map((x) => [x.id, x])); })
+      .then((c) => {
+        if (gone || seq !== cullSeq) return;
+        cull = Object.fromEntries(c.map((x) => [x.id, x]));
+        app.cullCache.set(path, cull);
+        coverageTick++;
+      })
       .catch(() => {}) // cancelled (a newer pass took over) or unreadable: the grid works without verdicts
       .finally(() => { if (!gone && seq === cullSeq) analysing = false; });
   }
@@ -89,7 +101,7 @@
     analyse();
     // Faces are measured after the first pass: analyse again once they're in for this day.
     const off = events.cullFaces.listen(({ payload: p }) => { if (p === path) analyse(); });
-    return () => { gone = true; off.then((f) => f()); commands.cullCancel(path).catch(() => {}); };
+    return () => { gone = true; off.then((f) => f()); commands.cullCancel(path).catch(() => {}); app.dayCull = {}; };
   });
   // A tethered batch landed in this day: new shots join, verdicts follow, the scroll position stays
   // (at the bottom, the view follows the new shots).
@@ -108,15 +120,12 @@
 
   // Automatic verdicts are suggestions: never a reject, never a pick (D3).
   const suggestedReject = (c?: Cull) => !!c && (c.blurry || c.misfire || c.eyes_closed || c.soft_face);
-  // Bursts collapse to their best frame unless expanded; filters apply on top.
+  // Filters on every frame; then (stream E) each stack shows one frame unless opened, in every filter
+  // (J3-03: the same grouping rule everywhere). Stacks come with the shots (Rust groups them from shot
+  // times): an analysis replying never regroups the grid (J3-01).
   const unfiltered = $derived.by(() => {
     if (!shots) return [];
-    if (filter === "all") {
-      return shots.filter((s) => {
-        const c = cull[s.id];
-        return !(c && c.stack != null && c.stack_size > 1 && !c.best && !allOpen && !expanded.has(c.stack));
-      });
-    }
+    if (filter === "all") return shots;
     return shots.filter((s) => {
       const m = marks.of(s);
       if (filter === "picks") return m.flag === "pick";
@@ -126,9 +135,26 @@
       return !m.flag && suggestedReject(cull[s.id]);
     });
   });
+  $effect(() => { app.dayCull = cull; });
   // Dust chip (stream DUST) narrows whatever filter is on to the photos showing dust.
   // The person filter (stream PEOPLE) narrows it too: "Picks with Maria".
-  const visible = $derived((dustOnly ? unfiltered.filter(dustHere) : unfiltered).filter((s) => people.matches(s)));
+  /** Every frame the filters let through: what the loupe steps through (J3-03). */
+  const frames = $derived((dustOnly ? unfiltered.filter(dustHere) : unfiltered).filter((s) => people.matches(s)));
+  /** stream E: the frames of each stack (whole day, any filter). */
+  const stacks = $derived(membersOf(shots ?? []));
+  const isOpen = (id: string) => allOpen || expanded.has(id);
+  /** The shot shown for a closed stack: its representative if the filter lets it through, else its first frame that does. */
+  const visible = $derived.by(() => {
+    const shownFor = new Map<string, string>();
+    for (const [id, m] of stacks) {
+      if (isOpen(id)) continue;
+      const r = reps.of(id, m, cull);
+      const inFilter = frames.filter((s) => stackId(s) === id);
+      const pick = inFilter.find((s) => s.thumb === r.thumb) ?? inFilter[0];
+      if (pick) shownFor.set(id, pick.thumb);
+    }
+    return frames.filter((s) => { const id = stackId(s); return !id || isOpen(id) || shownFor.get(id) === s.thumb; });
+  });
   // Segments (numbered sub-folders of the day): one section each, the day folder's own shots first.
   const sections = $derived.by(() => {
     const by = new Map<number, { seg: Segment | null; shots: Shot[] }>();
@@ -140,7 +166,7 @@
     return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
   });
   const ordered = $derived(sections.flatMap((x) => x.shots));
-  const sel = useSelection(() => ordered);
+  const sel = useSelection(() => ordered, () => frames);
   async function renameSegment(seg: Segment, name: string | null, place: string | null) {
     try {
       await commands.segmentRename(path, seg.number, name, place);
@@ -159,19 +185,100 @@
       else if (m.flag === "reject") rejects++;
       else if (suggestedReject(cull[s.id])) suggested++;
     }
-    return { stacks: new Set(cs.filter((c) => c.stack != null && c.stack_size > 1).map((c) => c.stack)).size, picks, rejects, suggested };
+    void cs;
+    const photos = all.filter((s) => s.kind !== "video").length;
+    return { stacks: stacks.size, picks, rejects, suggested, left: all.length - picks - rejects, photos };
   });
-  function toggleStack(k: number | null) {
-    if (k == null) return;
-    const s = new Set(expanded); s.has(k) ? s.delete(k) : s.add(k); expanded = s;
+  /** S: open or close the focused shot's stack; closing puts the selection on the frame that stands for it (J3-01). */
+  function toggleStack(id: string | null) {
+    if (!id) return false;
+    const s = new Set(expanded);
+    if (allOpen) { allOpen = false; for (const k of stacks.keys()) if (k !== id) s.delete(k); s.delete(id); }
+    else if (s.has(id)) s.delete(id); else s.add(id);
+    expanded = s;
+    if (!isOpen(id)) {
+      const m = stacks.get(id);
+      const f = sel.focusShot();
+      if (m && f && stackId(f) === id) { const r = reps.of(id, m, cull); tick().then(() => { if (ordered.some((x) => x.thumb === r.thumb)) { sel.only(r); sel.syncDom(true); } }); }
+    }
+  }
+  /** stream E: a closed bracket's tile marks all its frames (J3-04); other stacks mark the frame shown. */
+  function withBrackets(list: Shot[]): Shot[] {
+    const out: Shot[] = [];
+    for (const s of list) {
+      const id = stackId(s);
+      if (id && s.stack?.kind === "bracket" && !isOpen(id)) out.push(...(stacks.get(id) ?? [s]));
+      else out.push(s);
+    }
+    return [...new Map(out.map((x) => [x.thumb, x])).values()];
+  }
+  /** The shots a stack command acts on: the selection, a closed stack's tile standing for all its frames. */
+  function stackTargets(): Shot[] {
+    const out: Shot[] = [];
+    for (const s of sel.targets()) {
+      const id = stackId(s);
+      out.push(...(id && !isOpen(id) ? stacks.get(id) ?? [s] : [s]));
+    }
+    return [...new Map(out.map((x) => [x.thumb, x])).values()];
+  }
+  async function stackSelected() {
+    const t = stackTargets().filter((s) => s.kind !== "video");
+    if (t.length < 2) { app.showToast("Select two photos or more to stack them."); return; }
+    const top = sel.focusShot() ?? t[0];
+    try {
+      const id = await commands.stackPhotos(t.map((s) => s.thumb), top.thumb);
+      await load();
+      analyse();
+      app.showToast(`Stacked ${plural(t.length, "photo")}.`, false, ["Undo", () => { unstackShots(t, false); }]);
+      void id;
+    } catch (e) { app.showToast(String(e), true); }
+  }
+  async function unstackShots(t: Shot[], say = true) {
+    if (!t.length) return;
+    try {
+      await commands.unstackPhotos(t.map((s) => s.thumb));
+      await load();
+      analyse();
+      if (say) app.showToast(`${plural(t.length, "photo")} on ${t.length === 1 ? "its" : "their"} own now.`);
+    } catch (e) { app.showToast(String(e), true); }
+  }
+  /** E-A6: the selection's exposure and white balance matched to the focused photo (style stays). */
+  async function matchLook() {
+    const t = stackTargets().filter((s) => s.kind !== "video");
+    const ref = sel.focusShot();
+    if (!ref || t.length < 2) { app.showToast("Select the photos to match, with the one to match them to focused."); return; }
+    try {
+      const m = await commands.matchSet(ref.thumb, t.filter((s) => s.thumb !== ref.thumb).map((s) => s.thumb));
+      undo.push(`matched ${plural(m.length, "photo")} to ${ref.name}`, async () => { for (const x of m) await commands.saveEdit(x.path, x.before); }, async () => { for (const x of m) await commands.saveEdit(x.path, x.after); });
+      app.showToast(`Matched exposure and white balance of ${plural(m.length, "photo")} to ${ref.name}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
+    } catch (e) { app.showToast(String(e), true); }
+  }
+  /** J3-05: every suggested reject in this filter, rejected as one undo step. */
+  function rejectSuggested() {
+    const list = frames.filter((s) => !marks.of(s).flag && suggestedReject(cull[s.id]));
+    if (!list.length) return;
+    app.confirm = {
+      title: `Reject ${plural(list.length, "suggested reject")}?`,
+      body: "Each has a reason on it (soft, a misfire, eyes closed, focus missed the face). They're flagged as rejects, nothing is deleted, and Undo takes them all back in one step.",
+      items: [], go: `Reject ${plural(list.length, "photo")}`,
+      onGo: () => {
+        undo.group((n) => `Rejected ${plural(n, "photo")}`, () => { for (const s of list) marks.set(s, { flag: "reject" }).catch((e) => app.showToast(String(e), true)); });
+        app.showToast(`Rejected ${plural(list.length, "photo")}`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
+      },
+    };
   }
   // ---- your flags, stars and colour labels: lib/marks.svelte.ts (they need no analysis, R9) ----
   const inGrid = targetIn(() => ordered);
   /** A folder outside the library has nowhere to keep marks. */
-  const target = () => day.outside ? [] : inGrid();
+  const target = () => day.outside ? [] : app.viewer || app.compare ? inGrid() : withBrackets(inGrid());
   onMount(() => bind({
     ...markKeys(target),
-    bursts: () => { allOpen = !allOpen; expanded = new Set(); },
+    bursts: () => { const f = sel.focusShot(); return toggleStack(f ? stackId(f) : null); },
+    "bursts-all": () => { allOpen = !allOpen; expanded = new Set(); },
+    stack: () => { if (day.outside || app.viewer) return false; stackSelected(); },
+    unstack: () => { if (day.outside || app.viewer) return false; unstackShots(stackTargets().filter((s) => stackId(s))); },
+    compare: () => { if (app.viewer || app.compare) return false; const f = sel.focusShot(); return openCompare(compareSet(f, stackTargets(), shots ?? []), f); },
+    survey: () => { if (app.viewer || app.compare) return false; const f = sel.focusShot(); return openCompare(compareSet(f, stackTargets(), shots ?? []), f, true); },
     export: () => {
       if (app.viewer) return false;
       const s = target()[0];
@@ -286,7 +393,7 @@
   {#if !day.outside && dn.iso}<button class="btn ghost small" type="button" id="day-rename-btn" onclick={startRename} title="Rename this day: everything you did to its photos follows">Rename…</button>{/if}
   {/if}
   <span class="meta num">{day.outside ? `${plural(shots?.length ?? 0, stream === "videos" ? "clip" : "photo")} · not in your library` : plural(day.shots, stream === "videos" ? "clip" : "photo")}</span>
-  {#if shots?.length}<span class="meta num" id="day-counts">{counts.stacks ? `${plural(counts.stacks, "burst")} · ` : ""}{plural(counts.picks, "pick")} · {plural(counts.rejects, "reject")}</span>{/if}
+  {#if shots?.length}<span class="meta num progress" id="day-counts">{#if counts.stacks}{plural(counts.stacks, "stack")} · {/if}<button type="button" class="link" id="count-left" onclick={() => (filter = "unflagged")} title="Photos without a flag yet (every frame of every stack)">{fmtN(counts.left)} left</button> · <button type="button" class="link" onclick={() => (filter = "picks")}>{plural(counts.picks, "pick")}</button> · <button type="button" class="link" onclick={() => (filter = "rejects")}>{plural(counts.rejects, "reject")}</button></span>{/if}
   {#if analysing}<span class="meta">Analysing…</span>{/if}
   <span class="spacer"></span>
   {#if shots?.length}
@@ -296,7 +403,11 @@
     {#if filter === "rejects" && counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {platform === "mac" ? "Trash" : "Recycle Bin"}…</button>{/if}
     <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}>{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</button>
     {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}
-    {#if counts.stacks}<button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Show every frame of every burst (${kbd("bursts")})`}>{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>{kbd("bursts")}</kbd></button>{/if}
+    {#if counts.stacks}<button class="btn ghost" type="button" id="stacks-all" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Open every stack (${kbd("bursts-all")}); ${kbd("bursts")} opens the selected one`}>{allOpen ? "Close stacks" : "Open stacks"} <kbd>{kbd("bursts-all")}</kbd></button>{/if}
+    {#if filter === "suggested" && counts.suggested && !day.outside}<button class="btn ghost" id="reject-suggested" type="button" onclick={rejectSuggested}>Reject these {fmtN(counts.suggested)}…</button>{/if}
+    {#if !day.outside && stream === "photos"}<button class="btn ghost" id="compare-btn" type="button" onclick={() => { const f = sel.focusShot(); openCompare(compareSet(f, stackTargets(), shots ?? []), f); }} title="Compare the selected stack or photos side by side">Compare <kbd>{kbd("compare")}</kbd></button>
+      <Coverage day={day.path} tick={coverageTick} />
+      {#if sel.targets().length > 1}<button class="btn ghost" id="match-look" type="button" onclick={matchLook} title="Give the selected photos the exposure and white balance of the focused one (their contrast, colour and crop stay)">Match exposure & WB</button>{/if}{/if}
   {/if}
   {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
@@ -312,6 +423,10 @@
 {:else}
   {#if loadError}<p class="stale" id="day-error">Showing this day as it was last read. {loadError} <button class="btn" type="button" onclick={load}>Try again</button></p>{/if}
   <div class="days" class:tethered={app.tether?.running}>
+    {#if shots.length && counts.photos && !counts.left && filter === "all"}
+      <p class="done" id="day-done" role="status"><b>Day done.</b> All {plural(shots.length, stream === "videos" ? "clip" : "photo")} reviewed · {plural(counts.picks, "pick")} · {plural(counts.rejects, "reject")}. {#if !day.outside && stream === "photos"}Picks go into the Lightroom sidecars beside each RAW (JPEG-only photos keep theirs in Siftshot). Already in Lightroom? Select them there and choose Metadata › Read Metadata from Files.{/if}
+        <button class="link" type="button" onclick={() => (filter = "picks")}>Show picks</button></p>
+    {/if}
     {#if !visible.length && filter !== "all"}<p class="none">No {FILTERS.find(([v]) => v === filter)?.[1].toLowerCase()} in this day. <button class="link" type="button" onclick={() => (filter = "all")}>Show all</button></p>{/if}
     {#each sections as sec (sec.seg?.number ?? 0)}
       {#if sec.seg}
@@ -326,12 +441,15 @@
       <Grid select label={sec.seg ? `Segment ${sec.seg.number}` : dn.event || dn.date}>
         {#each sec.shots as s (s.id)}
           {@const c = cull[s.id]}
+          {@const id = stackId(s)}
+          {@const m = id ? stacks.get(id) ?? [] : []}
           <Tile shot={s} {sel} marks={day.outside ? null : marks.of(s)}
-            verdict={c ?? null} collapsed={!allOpen && !expanded.has(c?.stack ?? -1)} onexpand={() => toggleStack(c?.stack ?? null)} />
+            verdict={c ?? null} stack={id && (!isOpen(id) || m[0]?.thumb === s.thumb) ? { open: isOpen(id), text: summary(m), size: m.length, hidden: !isOpen(id) && m.some((x) => x.thumb !== s.thumb && cull[x.id]?.best && cull[x.id]?.suggested) } : null}
+            instack={!!id && isOpen(id)} onexpand={() => toggleStack(id)} />
         {/each}
       </Grid>
     {/each}
-    <KeyHints class="day-keys" items={["move", ...(app.tether?.running ? ["new-segment", ["open", 1]] : [["open", 0]]) as (string | [string, number])[], "pick", "reject", "unflag", "rate", "label", "bursts", "undo", "help"]} />
+    <KeyHints class="day-keys" items={["move", ...(app.tether?.running ? ["new-segment", ["open", 1]] : [["open", 0]]) as (string | [string, number])[], "pick", "reject", "unflag", "rate", "label", "bursts", "compare", "undo", "help"]} />
   </div>
 {/if}
 
@@ -345,6 +463,9 @@
   .days :global(.day-keys) { padding-top: 24px; }
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
   .stale, .none { margin: 12px 24px 0; color: var(--muted); }
+  .done { margin: 4px 0 14px; padding: 10px 14px; border-radius: 6px; background: var(--raised); }
+  .progress .link { color: inherit; text-decoration: none; }
+  .progress .link:hover { text-decoration: underline; }
   .link { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); text-decoration: underline; cursor: default; }
   .day-rename { display: inline-flex; gap: 8px; align-items: center; }
   .day-rename input[type=text] { width: 24ch; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }

@@ -4,7 +4,7 @@ use crate::*;
 use siftshot::{catalog, collections, ml};
 
 /// The library to work on: the one given, else the photo library in Settings.
-fn library_or_default(library: Option<PathBuf>) -> Result<PathBuf> {
+pub(crate) fn library_or_default(library: Option<PathBuf>) -> Result<PathBuf> {
     let l =
         library.or(Settings::load().photos.dest).ok_or_else(|| anyhow::anyhow!("no library: pass --library or set the photo library"))?;
     anyhow::ensure!(l.join(siftshot::library::STATE_DIR).is_dir(), "{} isn't a siftshot library (or isn't plugged in)", l.display());

@@ -136,9 +136,19 @@ async fn tool_output_next_to_original(c: &mut Ctx) {
     s.wait_js("document.querySelector('#tool-run')?.textContent", 10, |v| v == &json!("Run on this photo")).await;
     s.click("#tool-run").await;
     s.wait_js("document.querySelector('#tool-result')?.textContent", 60, |v| v == &json!("Made 1 photo.")).await;
-    // The day reloaded: the output is the next shot, with the tool's chip in the grid.
+    // The day reloaded: the output is stacked with its original (stream E, ADR 0019): one tile
+    // saying so; S opens the stack and the output is the next shot, with the tool's chip.
     s.press("Escape").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let tile = format!("[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent === {})", json!(original));
+    s.wait_js(&format!("{tile}?.querySelector('.stack')?.textContent"), 20, |v| v == &json!("Edits ×2")).await;
+    assert_eq!(
+        s.js(&format!("return [...document.querySelectorAll('#main .tile .name')].some(e => e.textContent === {})", json!(format!("{original}_fake")))).await,
+        json!(false),
+        "the output is inside the closed stack"
+    );
+    let t = tag(s, &tile, "tool-original").await;
+    s.press_on(&t, "s").await;
     let next = s
         .wait_js(
             &format!(

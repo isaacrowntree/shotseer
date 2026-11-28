@@ -37,6 +37,7 @@ pub mod lens;
 pub mod library;
 pub mod lightroom;
 pub mod ljpeg;
+pub mod matchset;
 pub mod media;
 pub mod merge;
 pub mod ml;

@@ -50,3 +50,19 @@ evolve; and "Open in LightCraft" ships alongside "Open in Lightroom".
 
 - Plan items outside "Build" go to ROADMAP as "left to the editor", with this ADR as the reason.
 - Borrowed LightCraft code is pinned by git revision and attributed in THIRD_PARTY_NOTICES by hand.
+
+## Addendum (2026-11-28, stream E): how stacks work
+
+- **One rule, three kinds** (`src/stacks.rs`): bursts and brackets from shot times alone (frames of one body ≤ 1 s
+  apart; a bracket when the exposure compensation steps; bodies lined up by `timeline` share bursts), your own
+  stacks, and a tool's outputs with the photo they were made from (`tools::outputs`, ADR 0021). Grouping by time alone
+  means the grid is grouped at first paint and an analysis replying never regroups it (J3-01); the analysis only
+  ranks inside the stacks it is given (`cull::analyse_groups`).
+- **Your stacks win:** `stacks.tsv` (a registered per-photo store, ADR 0020: it follows renames, Tidy, moves in
+  Finder/Explorer, sync and copies into another library) holds your stacks and the photos you took out of automatic
+  ones (`-`). Unstacking a burst keeps it apart until you stack it again.
+- **What a stack does:** a closed stack shows one tile (your pick in it, else the frame chosen when it was first
+  shown, kept for the session; J3-02) with a summary ("×5 · 1 pick · 3 rejects"); the loupe steps through every frame
+  (J3-03); brackets and tool stacks get no best frame and no "softer than the rest" (J3-04), and P/X on a closed
+  bracket marks all its frames. Stacks are Siftshot's view: nothing about them is written to XMP (Lightroom's own
+  stacks live in its catalog and aren't read or written).
