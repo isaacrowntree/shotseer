@@ -75,6 +75,8 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
   (S: by `subst`, a FAT32 image at `/Volumes/SONY_E2E`, a folder). **One run at a time**: `cargo xtask e2e` holds
   `<fixture folder>/.lock` and a second run waits. Steps use real input only (`click`, `press("Mod+z")`, `press_on`,
   `drag`); known bugs run as `xfail!(…, "R13", …)` and a passing one fails the run until its mark is removed.
+  `SIFTSHOT_E2E_STEPS=a,b,c` runs only those steps (loop one flaky step cheaply). Linux route: `WEBKIT_GST_DISABLE_GL_SINK=1`
+  (GStreamer 1.26 + software GL intermittently fails to map a decoded frame, WebKit bug 309438).
   Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`, `SIFTSHOT_TEST_NETWORK=1`.
 - `target/` is swept after every build task: cargo keeps a new copy of each changed unit forever (target/ reached 71 GB in a week). Our packages keep the last day's units and the newest 24; dependencies an old variant for 30 days; incremental caches 3 days. Anything removed that was still needed is just rebuilt. A `CARGO_TARGET_DIR` outside the checkout (shared by several worktrees) is never swept automatically, only by an explicit `cargo xtask clean`.
 - The app crate builds for Windows and macOS on the host (no webkit dev packages in WSL; `cargo xtask check` checks it for Windows there) and for Linux inside the e2e/linux container.

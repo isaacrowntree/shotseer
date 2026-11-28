@@ -17,6 +17,9 @@
   let error = $state<string | null>(null);
   let preview = $state(false); // playing the live preview stream
   let paused = $state(true);
+  // Whether playback should be running (play pressed, not paused since): kept across a switch to the
+  // preview stream, which reloads the element (and a reload pauses it).
+  let playing = false;
   let time = $state(0);
   let duration = $state(0);
   let volume = $state(1);
@@ -53,13 +56,16 @@
     return false;
   }
 
-  function startPreview() {
+  /** Switch to the preview stream, from `at` seconds, playing if `play`. */
+  function startPreview(at = 0, play = false) {
     if (!src || destroyed) return;
     preview = true;
     if (msUrl) URL.revokeObjectURL(msUrl);
     const m = (ms = new MediaSource());
     msUrl = URL.createObjectURL(m);
-    video.src = msUrl;
+    video.src = msUrl; // reloads the element: paused, at 0
+    if (at > 0) video.currentTime = at; // where playback starts once the stream has data
+    if (play) video.play().catch(() => {});
     m.addEventListener("sourceopen", () => {
       if (msUrl) { URL.revokeObjectURL(msUrl); msUrl = null; } // attached: the URL isn't needed any more
       if (destroyed || ms !== m || !src) return;
@@ -182,10 +188,11 @@
     clearTimeout(hideTimer);
   });
 
-  // If the webview turns out not to decode the clip after all, fall back to the preview stream.
+  // If the webview turns out not to decode the clip after all (it may fail on the first frame or
+  // mid-clip), fall back to the preview stream where it was, still playing if it was.
   function onError() {
     if (destroyed) return;
-    if (!preview && src) { error = null; startPreview(); }
+    if (!preview && src) { error = null; startPreview(time, playing); }
     else if (!error) error = "This clip can't be played.";
   }
 
@@ -297,8 +304,8 @@
   <!-- svelte-ignore a11y_media_has_caption -->
   <video bind:this={video} {poster} preload="auto" playsinline
     onclick={toggle} ondblclick={toggleFull}
-    onplay={() => { paused = false; poke(); }} onpause={() => { paused = true; controls = true; }}
-    ontimeupdate={() => { if (!dragging && seekTo === null) time = video.currentTime; }}
+    onplay={() => { paused = false; playing = true; poke(); }} onpause={() => { paused = true; playing = false; controls = true; }}
+    ontimeupdate={() => { if (!dragging && seekTo === null && video.readyState > 0) time = video.currentTime; }}
     ondurationchange={() => { if (isFinite(video.duration) && video.duration > 0) duration = video.duration; }}
     onprogress={refreshBuffered} onwaiting={() => { waiting = true; if (!video.seeking) want(video.currentTime); }} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
     onseeking={() => want(video.currentTime)}

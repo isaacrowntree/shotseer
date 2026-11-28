@@ -91,6 +91,7 @@ fn allowed(p: &str) -> Option<PathBuf> {
 fn handle(req: tiny_http::Request) {
     let Some(m) = MEDIA.get() else { return };
     let url = req.url().to_string();
+    eprintln!("VIDFLAKE-DIAG recv peer {:?} {} {:?} at {:?}", req.remote_addr().map(|a| a.port()), url.split('?').next().unwrap_or(""), std::thread::current().id(), std::time::SystemTime::now()); // VIDFLAKE-DIAG
     let q = query(&url);
     if q.get("t") != Some(&m.token) {
         return status(req, 403);
@@ -168,7 +169,11 @@ fn serve_file(req: tiny_http::Request, path: &Path) {
     if code == 206 {
         headers.push(header("Content-Range", &format!("bytes {start}-{end}/{len}")));
     }
-    respond(req, tiny_http::Response::new(code.into(), headers, f.take(n), Some(n as usize), None));
+    let peer = req.remote_addr().map(|a| a.port()).unwrap_or(0); // VIDFLAKE-DIAG
+    let t0 = std::time::Instant::now(); // VIDFLAKE-DIAG
+    eprintln!("VIDFLAKE-DIAG req peer {peer} range {asked:?} -> {code} {start}-{end}/{len} at {:?}", std::time::SystemTime::now()); // VIDFLAKE-DIAG
+    let r = req.respond(tiny_http::Response::new(code.into(), headers, f.take(n), Some(n as usize), None).with_header(header("Access-Control-Allow-Origin", "*"))); // VIDFLAKE-DIAG
+    eprintln!("VIDFLAKE-DIAG done peer {peer} {code} {start}- after {:?}: {r:?}", t0.elapsed()); // VIDFLAKE-DIAG
 }
 
 /// ffmpeg's stdout, stopping ffmpeg when the player hangs up (the reader is dropped).
