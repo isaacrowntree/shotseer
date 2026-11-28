@@ -163,11 +163,8 @@ pub fn assign(
     across_bodies: bool,
 ) -> (Vec<usize>, Vec<Option<StackRef>>) {
     let n = moments.len();
-    let by_rel: HashMap<&str, usize> = moments
-        .iter()
-        .enumerate()
-        .flat_map(|(i, m)| m.rel.iter().chain(m.others.iter()).map(move |r| (r.as_str(), i)))
-        .collect();
+    let by_rel: HashMap<&str, usize> =
+        moments.iter().enumerate().flat_map(|(i, m)| m.rel.iter().chain(m.others.iter()).map(move |r| (r.as_str(), i))).collect();
     let line = |i: usize| moments[i].rel.as_ref().and_then(|r| manual.get(r));
     // group key per shot, its kind, and its top
     let mut group: Vec<Option<String>> = vec![None; n];

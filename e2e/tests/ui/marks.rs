@@ -183,7 +183,10 @@ async fn tether_batch_keeps_scroll_and_marks(c: &mut Ctx) {
     let add = |name: &str, minute: u32| {
         let last = walk_files(&dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "ARW")).max().unwrap();
         for ext in ["ARW", "JPG"] {
-            let b = with_shot_time(&std::fs::read(last.with_extension(ext)).unwrap(), &format!("{}:{}:{} 23:{minute:02}:00", &c.day[..4], &c.day[5..7], &c.day[8..10]));
+            let b = with_shot_time(
+                &std::fs::read(last.with_extension(ext)).unwrap(),
+                &format!("{}:{}:{} 23:{minute:02}:00", &c.day[..4], &c.day[5..7], &c.day[8..10]),
+            );
             std::fs::write(dir.join(format!("{name}.{ext}")), b).unwrap();
         }
     };
