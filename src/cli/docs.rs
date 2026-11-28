@@ -156,7 +156,7 @@ const TEMPLATE: &str = r##"<!doctype html>
   <section class="cli-head">
     <p class="kicker">Command line · siftshot {version}</p>
     <h1>The <span class="grad">siftshot</span> command</h1>
-    <p class="lede">Everything the app does with cards and folders, from a terminal. Installed with the app: on Windows the installer puts it on your PATH as <code>siftshot-cli</code>; on a Mac, Siftshot ▸ Install Command Line Tool… adds <code>siftshot</code>. Man pages and shell completions are in the source, under <code>docs/cli</code>.</p>
+    <p class="lede">Everything the app does with cards and folders, from a terminal. Installed with the app as <code>siftshot</code>: on Windows the installer puts its own folder (<code>SiftshotApp\current\bin</code>) on your PATH; on a Mac, Siftshot ▸ Install Command Line Tool… adds it. Every command takes <code>--json</code> for scripts and agents, with documented exit codes (<a href="https://github.com/isaacrowntree/siftshot/blob/main/docs/cli/json.md">the JSON contract</a>). Man pages and shell completions are in the source, under <code>docs/cli</code>.</p>
     <nav class="chips">
 {toc}
     </nav>

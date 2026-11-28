@@ -98,8 +98,9 @@ pub(crate) fn unregister_explorer_menu() {
     }
 }
 
-/// Put (or take) the install folder on the user's PATH, so `siftshot-cli` works in any new terminal.
-/// The folder (`%LOCALAPPDATA%\SiftshotApp\current`) stays the same across updates.
+/// Put (or take) the CLI's folder on the user's PATH, so `siftshot` works in any new terminal:
+/// `%LOCALAPPDATA%\SiftshotApp\current\bin\siftshot.exe` (the folder stays the same across updates).
+/// The install folder itself never goes on PATH: `siftshot` would start `Siftshot.exe` (J14-01).
 pub(crate) fn cli_on_path(add: bool) {
     use winreg::{
         RegKey,
@@ -114,11 +115,7 @@ pub(crate) fn cli_on_path(add: bool) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(_) => return,
     };
-    let mut parts: Vec<&str> = cur.split(';').filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case(&dir)).collect();
-    if add {
-        parts.push(&dir);
-    }
-    let new = parts.join(";");
+    let new = super::path_with_cli(&cur, &dir, add);
     if new != cur {
         // REG_EXPAND_SZ, like Windows writes it, so %VARIABLES% in other entries keep working.
         let _ = env.set_raw_value(
