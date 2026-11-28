@@ -330,6 +330,27 @@ _arguments "${_arguments_options[@]}" : \
 '*::files -- The photos (in a Siftshot library):_files' \
 && ret=0
 ;;
+(mark)
+_arguments "${_arguments_options[@]}" : \
+'--flag=[pick, reject or none (clears it)]:FLAG:(pick reject none)' \
+'--stars=[0 (clears) to 5 stars]:STARS:_default' \
+'--label=[Red, Yellow, Green, Blue, Purple or none (clears it)]:LABEL:(red yellow green blue purple none)' \
+'-n[Show what would change; change nothing]' \
+'--dry-run[Show what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files -- The photos (in a Siftshot library):_files' \
+&& ret=0
+;;
+(completions)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':shell:(bash elvish fish powershell zsh)' \
+&& ret=0
+;;
 (index)
 _arguments "${_arguments_options[@]}" : \
 '--exports=[Exports folder\: your exported photos are your picks]:EXPORTS:_files' \
@@ -1180,6 +1201,14 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(mark)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(completions)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (index)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1458,6 +1487,8 @@ _siftshot_commands() {
 'catalog:Refresh the library'\''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren'\''t plugged in' \
 'reattach:Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and \`catalog\` do this by themselves' \
 'keywords:Keywords (hierarchical\: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars' \
+'mark:Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app)\: a flag, stars, a colour label. The cull'\''s suggestions are never marks; this is how a script acts on them' \
+'completions:Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g. \`siftshot completions zsh > ~/.zfunc/_siftshot\`' \
 'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
 'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
 'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
@@ -1548,6 +1579,11 @@ _siftshot__subcmd__collections__subcmd__show_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot collections show commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__completions_commands] )) ||
+_siftshot__subcmd__completions_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot completions commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__components_commands] )) ||
 _siftshot__subcmd__components_commands() {
     local commands; commands=()
@@ -1595,6 +1631,8 @@ _siftshot__subcmd__help_commands() {
 'catalog:Refresh the library'\''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren'\''t plugged in' \
 'reattach:Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and \`catalog\` do this by themselves' \
 'keywords:Keywords (hierarchical\: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars' \
+'mark:Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app)\: a flag, stars, a colour label. The cull'\''s suggestions are never marks; this is how a script acts on them' \
+'completions:Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g. \`siftshot completions zsh > ~/.zfunc/_siftshot\`' \
 'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
 'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
 'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
@@ -1647,6 +1685,11 @@ _siftshot__subcmd__help__subcmd__collections__subcmd__remove_commands() {
 _siftshot__subcmd__help__subcmd__collections__subcmd__show_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help collections show commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__completions_commands] )) ||
+_siftshot__subcmd__help__subcmd__completions_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help completions commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__components_commands] )) ||
 _siftshot__subcmd__help__subcmd__components_commands() {
@@ -1714,6 +1757,11 @@ _siftshot__subcmd__help__subcmd__lightroom_commands() {
 _siftshot__subcmd__help__subcmd__lightroom__subcmd__import_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help lightroom import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mark_commands] )) ||
+_siftshot__subcmd__help__subcmd__mark_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mark commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__merge_commands] )) ||
 _siftshot__subcmd__help__subcmd__merge_commands() {
@@ -2002,6 +2050,11 @@ _siftshot__subcmd__lightroom__subcmd__help__subcmd__import_commands() {
 _siftshot__subcmd__lightroom__subcmd__import_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot lightroom import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mark_commands] )) ||
+_siftshot__subcmd__mark_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mark commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__merge_commands] )) ||
 _siftshot__subcmd__merge_commands() {

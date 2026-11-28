@@ -22,6 +22,9 @@ _siftshot() {
             siftshot,collections)
                 cmd="siftshot__subcmd__collections"
                 ;;
+            siftshot,completions)
+                cmd="siftshot__subcmd__completions"
+                ;;
             siftshot,components)
                 cmd="siftshot__subcmd__components"
                 ;;
@@ -57,6 +60,9 @@ _siftshot() {
                 ;;
             siftshot,lightroom)
                 cmd="siftshot__subcmd__lightroom"
+                ;;
+            siftshot,mark)
+                cmd="siftshot__subcmd__mark"
                 ;;
             siftshot,merge)
                 cmd="siftshot__subcmd__merge"
@@ -139,6 +145,9 @@ _siftshot() {
             siftshot__subcmd__help,collections)
                 cmd="siftshot__subcmd__help__subcmd__collections"
                 ;;
+            siftshot__subcmd__help,completions)
+                cmd="siftshot__subcmd__help__subcmd__completions"
+                ;;
             siftshot__subcmd__help,components)
                 cmd="siftshot__subcmd__help__subcmd__components"
                 ;;
@@ -174,6 +183,9 @@ _siftshot() {
                 ;;
             siftshot__subcmd__help,lightroom)
                 cmd="siftshot__subcmd__help__subcmd__lightroom"
+                ;;
+            siftshot__subcmd__help,mark)
+                cmd="siftshot__subcmd__help__subcmd__mark"
                 ;;
             siftshot__subcmd__help,merge)
                 cmd="siftshot__subcmd__help__subcmd__merge"
@@ -542,7 +554,7 @@ _siftshot() {
 
     case "${cmd}" in
         siftshot)
-            opts="-h -V --help --version import organize merge cull dust picks search similar collections duplicates stats catalog reattach keywords index exports-reorg watch tether segment config sync components info tools publish people xmp lightroom help"
+            opts="-h -V --help --version import organize merge cull dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether segment config sync components info tools publish people xmp lightroom help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -843,6 +855,20 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__completions)
+            opts="-h --json --help bash elvish fish powershell zsh"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__components)
             opts="-h --install --only --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -956,7 +982,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help)
-            opts="import organize merge cull dust picks search similar collections duplicates stats catalog reattach keywords index exports-reorg watch tether segment config sync components info tools publish people xmp lightroom help"
+            opts="import organize merge cull dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether segment config sync components info tools publish people xmp lightroom help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1042,6 +1068,20 @@ _siftshot() {
         siftshot__subcmd__help__subcmd__collections__subcmd__show)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__completions)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -1224,6 +1264,20 @@ _siftshot() {
         siftshot__subcmd__help__subcmd__lightroom__subcmd__import)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__mark)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -1998,6 +2052,32 @@ _siftshot() {
             case "${prev}" in
                 --into)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__mark)
+            opts="-n -h --flag --stars --label --dry-run --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --flag)
+                    COMPREPLY=($(compgen -W "pick reject none" -- "${cur}"))
+                    return 0
+                    ;;
+                --stars)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --label)
+                    COMPREPLY=($(compgen -W "red yellow green blue purple none" -- "${cur}"))
                     return 0
                     ;;
                 *)

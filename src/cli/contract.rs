@@ -114,6 +114,8 @@ contract! {
     "catalog" => find::CatalogOut, Document, Writes::Exempt("refreshes the catalog kept off the drive and re-attaches photos moved outside Siftshot, as the app does by itself; `reattach --dry-run` previews that part");
     "reattach" => find::ReattachOut, Document, Writes::DryRun;
     "keywords" => find::KeywordsOut, Document, Writes::DryRun;
+    "mark" => find::MarkOut, Document, Writes::DryRun;
+    "completions" => find::CompletionsOut, Document, Writes::No;
     "index" => ai::IndexOut, Document, DERIVED;
     "exports-reorg" => tidy::ReorgOut, Document, Writes::DryRun;
     "watch" => import::WatchEvent, Lines, Writes::Exempt("imports each card as `import` does: run `import --dry-run` on the card to preview");

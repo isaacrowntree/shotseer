@@ -270,6 +270,31 @@ pub(crate) enum Cmd {
         #[arg(long, short = 'n')]
         dry_run: bool,
     },
+    /// Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app): a flag, stars,
+    /// a colour label. The cull's suggestions are never marks; this is how a script acts on them.
+    Mark {
+        /// The photos (in a Siftshot library).
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// pick, reject or none (clears it).
+        #[arg(long, value_enum)]
+        flag: Option<cli::find::FlagArg>,
+        /// 0 (clears) to 5 stars.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=5))]
+        stars: Option<u8>,
+        /// Red, Yellow, Green, Blue, Purple or none (clears it).
+        #[arg(long, value_enum)]
+        label: Option<cli::find::LabelArg>,
+        /// Show what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g.
+    /// `siftshot completions zsh > ~/.zfunc/_siftshot`.
+    Completions {
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
     /// Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos.
     Index {
         /// The photo library.
@@ -928,6 +953,8 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Duplicates { places, library, near, .. } => cli::find::duplicates(places, library, near),
         Cmd::Reattach { library, dry_run, .. } => cli::find::reattach(library, dry_run),
         Cmd::Keywords { files, add, remove, clear, iptc, dry_run, .. } => cli::find::keywords(files, add, remove, clear, iptc, dry_run),
+        Cmd::Mark { files, flag, stars, label, dry_run } => cli::find::mark(files, flag, stars, label, dry_run),
+        Cmd::Completions { shell } => cli::find::completions(shell),
         Cmd::Index { library, exports, limit, tag, .. } => cli::ai::index(library, exports, limit, tag),
         Cmd::Picks { library, exports, out, dry_run, .. } => cli::ai::picks(library, exports, out, dry_run),
         Cmd::Import { source, o, dry_run, yes, .. } => cli::import::run_import(source, o, dry_run, yes, Mode::Copy, true).map(|_| ()),

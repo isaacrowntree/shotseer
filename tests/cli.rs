@@ -236,3 +236,103 @@ fn secrets_are_never_printed() {
         assert!(!seen.contains("hunter2"), "json={json}: {seen}");
     }
 }
+
+/// J14-06: `cull --json` speaks the app's words (`suggested`, never `pick`) and lists your own marks.
+#[test]
+fn cull_json_says_suggested_and_carries_your_marks() {
+    let sc = Scratch::new();
+    let root = sc.path("Photos");
+    let day = root.join("DCIM/100MSDCF");
+    siftshot::testkit::Card::new(&root)
+        .photo("DSC1", "2026:11:21 10:00:00", 1, (320, 240), 0)
+        .photo("DSC2", "2026:11:21 10:00:01", 2, (320, 240), 0)
+        .photo("DSC3", "2026:11:21 12:00:00", 3, (320, 240), 0);
+    fs::create_dir_all(root.join(".siftshot")).unwrap();
+    fs::write(root.join(".siftshot/flags.json"), r#"{"DCIM/100MSDCF/DSC2.ARW": "pick"}"#).unwrap();
+    fs::write(root.join(".siftshot/ratings.json"), r#"{"DCIM/100MSDCF/DSC2.ARW": 4}"#).unwrap();
+    let o = sc.run(&["cull", "--no-faces", "--json", s(&day)]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v = stdout_json(&o);
+    let shots = v["shots"].as_array().unwrap();
+    assert_eq!(shots.len(), 3, "{v}");
+    for sh in shots {
+        assert!(sh["verdict"]["suggested"].is_boolean() && sh["verdict"].get("pick").is_none(), "{sh}");
+    }
+    let dsc2 = shots.iter().find(|x| x["name"] == "DSC2").unwrap();
+    assert_eq!((dsc2["marks"]["flag"].as_str(), dsc2["marks"]["stars"].as_u64()), (Some("pick"), Some(4)));
+    assert!(shots.iter().find(|x| x["name"] == "DSC1").unwrap()["marks"]["flag"].is_null());
+    assert!(v["stacks"].as_array().unwrap().iter().all(|st| st["best"].is_string()), "stacks name their shots: {}", v["stacks"]);
+}
+
+/// J14-07: commands that change things preview with --dry-run (keywords, segment rename,
+/// collections), and J14-10: a person People doesn't know is an error, not "matches nothing".
+#[test]
+fn dry_runs_change_nothing_and_unknown_people_are_refused() {
+    let sc = Scratch::new();
+    let lib = sc.path("Photos");
+    let day = lib.join("2026/2026-11-21");
+    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    fs::create_dir_all(day.join("02")).unwrap();
+    fs::write(day.join("DSC1.ARW"), b"raw").unwrap();
+    sc.settings(r#"{"xmp": {"sidecars": false}}"#);
+    let snap = || {
+        let mut v: Vec<(String, Vec<u8>)> = walkdir::WalkDir::new(&lib)
+            .into_iter()
+            .flatten()
+            .map(|e| (e.path().display().to_string(), if e.file_type().is_file() { fs::read(e.path()).unwrap() } else { vec![] }))
+            .collect();
+        v.sort();
+        v
+    };
+    let before = snap();
+    let photo = day.join("DSC1.ARW");
+    let o = sc.run(&["keywords", "--add", "Places|Sydney", "--caption", "Bondi", "--dry-run", "--json", s(&photo)]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let v = stdout_json(&o);
+    assert_eq!(v["photos"][0]["keywords"], serde_json::json!(["Places|Sydney"]));
+    assert_eq!(v["photos"][0]["iptc"]["caption"], "Bondi");
+    let o = sc.run(&["segment", "rename", s(&day), "2", "--name", "Portraits", "--dry-run", "--json"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(stdout_json(&o)["to"].as_str().unwrap().ends_with("02 Portraits"));
+    let o = sc.run(&["collections", "add", "Picks", "--flag", "pick", "--dry-run", "--json", "--library", s(&lib)]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(snap(), before, "the dry runs changed nothing");
+    // The real keyword run does what the dry run said.
+    let o = sc.run(&["keywords", "--add", "Places|Sydney", "--caption", "Bondi", "--json", s(&photo)]);
+    assert!(o.status.success());
+    assert_eq!(stdout_json(&o)["photos"][0]["keywords"], serde_json::json!(["Places|Sydney"]));
+
+    let o = sc.run(&["collections", "add", "Anna", "--person", "Anna", "--json", "--library", s(&lib)]);
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(stderr_error(&o)["code"], "not_found");
+    let o = sc.run(&["collections", "add", "X", "--label", "Pink", "--library", s(&lib)]);
+    assert_eq!(o.status.code(), Some(2), "labels are checked by the parser");
+}
+
+/// J14-06: a script can act on the cull: set flags, stars and labels from the command line.
+#[test]
+fn marks_can_be_set_from_a_script() {
+    let sc = Scratch::new();
+    let lib = sc.path("Photos");
+    let day = lib.join("2026/2026-11-21");
+    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    fs::create_dir_all(&day).unwrap();
+    fs::write(day.join("DSC1.ARW"), b"raw").unwrap();
+    fs::write(day.join("DSC2.ARW"), b"raw").unwrap();
+    sc.settings(r#"{"xmp": {"sidecars": false}}"#);
+    let (a, b) = (day.join("DSC1.ARW"), day.join("DSC2.ARW"));
+    let o = sc.run(&["mark", "--flag", "reject", "--stars", "2", "--dry-run", "--json", s(&a), s(&b)]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(stdout_json(&o)["photos"][1]["flag"], "reject");
+    assert!(siftshot::library::load_flags(&lib).is_empty(), "dry run");
+    let o = sc.run(&["mark", "--flag", "reject", "--stars", "2", "--label", "red", "--json", s(&a), s(&b)]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(siftshot::library::load_flags(&lib).len(), 2);
+    assert_eq!(siftshot::library::load_labels(&lib).get("2026/2026-11-21/DSC1.ARW").map(String::as_str), Some("Red"));
+    let o = sc.run(&["mark", "--flag", "none", "--stars", "0", s(&a)]);
+    assert!(o.status.success());
+    assert_eq!(siftshot::library::load_flags(&lib).len(), 1);
+    assert!(!siftshot::library::load_ratings(&lib).contains_key("2026/2026-11-21/DSC1.ARW"));
+    assert_eq!(sc.run(&["mark", s(&a)]).status.code(), Some(2), "nothing to set is a usage error");
+    assert_eq!(sc.run(&["mark", "--stars", "6", s(&a)]).status.code(), Some(2));
+}

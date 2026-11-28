@@ -794,4 +794,34 @@ mod tests {
         assert!(remove(d.path(), &c.id).unwrap());
         assert!(load(d.path()).is_empty());
     }
+
+    /// A hand-picked list (Lightroom's static collections): only its photos match, and the list
+    /// follows renames and drops photos that leave, through the registry (ADR 0020).
+    #[test]
+    fn hand_picked_lists_match_their_photos_and_follow_moves() {
+        use crate::photo_state::PhotoStore;
+        let t = tempfile::tempdir().unwrap();
+        let lib = t.path();
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        set_list(lib, "best", &["2026/2026-11-20/C.JPG".into(), "2026/2026-11-08 Fiesta/A.JPG".into(), "2026/2026-11-20/C.JPG".into()]).unwrap();
+        assert_eq!(load_lists(lib)["best"].len(), 2, "no photo twice");
+        let meta = Meta::load(lib);
+        let q = Query { list: Some("best".into()), ..Default::default() };
+        let src = Sources { marks: &Marks::default(), meta: &meta, text: &no_text, people: &NoPeople, sharp: &no_sharp };
+        assert_eq!(ids(&evaluate(&cat(), &src, &q).unwrap()), ["A.ARW", "C.JPG"], "a shot matches by any of its files");
+        let none = Query { list: Some("other".into()), ..Default::default() };
+        assert!(evaluate(&cat(), &src, &none).unwrap().is_empty(), "an unknown list matches nothing");
+        let moves = crate::photo_state::Moves::folder(
+            crate::relpath::RelPath::parse("2026/2026-11-20").unwrap(),
+            crate::relpath::RelPath::parse("2026/2026-11-20 Beach").unwrap(),
+        );
+        ListStore.rekey(lib, &moves).unwrap();
+        assert_eq!(load_lists(lib)["best"][0], "2026/2026-11-20 Beach/C.JPG");
+        ListStore.forget(lib, &[crate::relpath::RelPath::parse("2026/2026-11-20 Beach/C.JPG").unwrap()]).unwrap();
+        assert_eq!(load_lists(lib)["best"], ["2026/2026-11-08 Fiesta/A.JPG"]);
+        // Removing the collection drops its list.
+        let c = put(lib, Collection { id: "best".into(), name: "Best".into(), query: q }).unwrap();
+        remove(lib, &c.id).unwrap();
+        assert!(!load_lists(lib).contains_key("best"));
+    }
 }

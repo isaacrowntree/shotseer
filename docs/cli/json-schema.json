@@ -348,6 +348,23 @@
     "title": "ShowOut",
     "type": "object"
   },
+  "completions": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "script": {
+        "type": "string"
+      },
+      "shell": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "shell",
+      "script"
+    ],
+    "title": "CompletionsOut",
+    "type": "object"
+  },
   "components": {
     "$defs": {
       "InstallOut": {
@@ -1533,6 +1550,61 @@
       "notes"
     ],
     "title": "ImportOut",
+    "type": "object"
+  },
+  "mark": {
+    "$defs": {
+      "MarkedOut": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "flag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stars": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "photos": {
+        "description": "Each photo's marks after (or, on a dry run, as they would be).",
+        "items": {
+          "$ref": "#/$defs/MarkedOut"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "dry_run",
+      "photos"
+    ],
+    "title": "MarkOut",
     "type": "object"
   },
   "merge": {

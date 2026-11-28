@@ -2733,6 +2733,11 @@ export type Query_Deserialize = {
 	people?: string[],
 	/**  Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis. */
 	sharp?: boolean,
+	/**
+	 *  Only the photos put in this hand-picked list (a collection made of chosen photos, as
+	 *  Lightroom's collections are): its id in `collection-photos.json` ([`set_list`]).
+	 */
+	list?: string | null,
 };
 
 export type Query_Serialize = {
@@ -2772,6 +2777,11 @@ export type Query_Serialize = {
 	people: string[],
 	/**  Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis. */
 	sharp: boolean,
+	/**
+	 *  Only the photos put in this hand-picked list (a collection made of chosen photos, as
+	 *  Lightroom's collections are): its id in `collection-photos.json` ([`set_list`]).
+	 */
+	list: string | null,
 };
 
 /**  Photos moved or renamed outside Siftshot got their edits back (the quiet note to show). */

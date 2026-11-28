@@ -203,7 +203,7 @@ pub enum CollectionsCmd {
     },
 }
 
-#[derive(Clone, Copy, clap::ValueEnum)]
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
 pub enum FlagArg {
     Pick,
     Reject,
@@ -731,5 +731,99 @@ pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clea
     if out::json() {
         out::emit("keywords", &o)?;
     }
+    Ok(())
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct MarkOut {
+    pub dry_run: bool,
+    /// Each photo's marks after (or, on a dry run, as they would be).
+    pub photos: Vec<MarkedOut>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct MarkedOut {
+    pub file: PathBuf,
+    pub flag: Option<String>,
+    pub stars: Option<u8>,
+    pub label: Option<String>,
+}
+
+/// `siftshot mark`: set flags, stars and labels as the app does (records, change times, sidecars).
+pub fn mark(files: Vec<PathBuf>, flag: Option<FlagArg>, stars: Option<u8>, label: Option<LabelArg>, dry_run: bool) -> Result<()> {
+    if flag.is_none() && stars.is_none() && label.is_none() {
+        return Err(fail(Code::Usage, "say what to set: --flag, --stars or --label"));
+    }
+    let flag = flag.map(|f| match f {
+        FlagArg::Pick => Some("pick"),
+        FlagArg::Reject => Some("reject"),
+        FlagArg::None => None,
+    });
+    let label = label.map(|l| match l {
+        LabelArg::None => None,
+        l => Some(format!("{l:?}")),
+    });
+    let mut o = MarkOut { dry_run, photos: vec![] };
+    for f in files {
+        let f = std::fs::canonicalize(&f).map_err(|_| fail(Code::NotFound, format!("{} isn't there", f.display())))?;
+        let root =
+            siftshot::library::root_of(&f).ok_or_else(|| fail(Code::NotALibrary, format!("{} is not in a siftshot library", f.display())))?;
+        let rel = f.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
+        if !dry_run {
+            if let Some(fl) = flag {
+                siftshot::library::set_flag(&f, fl)?;
+            }
+            if let Some(n) = stars {
+                siftshot::library::set_rating(&f, n)?;
+            }
+            if let Some(l) = &label {
+                siftshot::library::set_label(&f, l.as_deref())?;
+            }
+        }
+        let now = |m: Option<String>, given: Option<Option<&str>>| match given {
+            Some(g) => g.map(str::to_string),
+            None => m,
+        };
+        let m = MarkedOut {
+            flag: now(siftshot::library::load_flags(&root).remove(&rel), flag),
+            stars: match stars {
+                Some(0) => None,
+                Some(n) => Some(n),
+                None => siftshot::library::load_ratings(&root).remove(&rel),
+            },
+            label: now(siftshot::library::load_labels(&root).remove(&rel), label.as_ref().map(|l| l.as_deref())),
+            file: f,
+        };
+        say!(
+            "{}{}: {} {} {}",
+            if dry_run { "would be " } else { "" },
+            m.file.display(),
+            m.flag.as_deref().unwrap_or("unflagged"),
+            m.stars.map(|n| "★".repeat(n as usize)).unwrap_or_else(|| "no stars".into()),
+            m.label.as_deref().unwrap_or("no label")
+        );
+        o.photos.push(m);
+    }
+    if out::json() {
+        out::emit("mark", &o)?;
+    }
+    Ok(())
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct CompletionsOut {
+    pub shell: String,
+    pub script: String,
+}
+
+/// `siftshot completions <shell>`: the script on stdout (under --json, inside an object).
+pub fn completions(shell: clap_complete::Shell) -> Result<()> {
+    let mut buf = vec![];
+    clap_complete::generate(shell, &mut crate::command(), "siftshot", &mut buf);
+    if out::json() {
+        return out::emit("completions", &CompletionsOut { shell: shell.to_string(), script: String::from_utf8_lossy(&buf).into_owned() });
+    }
+    use std::io::Write as _;
+    std::io::stdout().write_all(&buf)?;
     Ok(())
 }

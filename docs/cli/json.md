@@ -88,6 +88,8 @@ The error object, `error`:
 | [`siftshot catalog`](#catalog) | one object | yes, no dry run: refreshes the catalog kept off the drive and re-attaches photos moved outside Siftshot, as the app does by itself; `reattach --dry-run` previews that part |
 | [`siftshot reattach`](#reattach) | one object | yes, `--dry-run` |
 | [`siftshot keywords`](#keywords) | one object | yes, `--dry-run` |
+| [`siftshot mark`](#mark) | one object | yes, `--dry-run` |
+| [`siftshot completions`](#completions) | one object | no |
 | [`siftshot index`](#index) | one object | yes, no dry run: rebuilds derived data only (the AI index and taste model, faces found): safe to run again any time |
 | [`siftshot exports-reorg`](#exports-reorg) | one object | yes, `--dry-run` |
 | [`siftshot watch`](#watch) | JSON lines | yes, no dry run: imports each card as `import` does: run `import --dry-run` on the card to preview |
@@ -376,6 +378,30 @@ Besides `schema` and `command`:
 |---|---|---|
 | `dry_run` | boolean |  |
 | `photos` | array of PhotoMeta |  |
+
+
+### mark
+
+`siftshot mark --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `photos` | array of MarkedOut | Each photo's marks after (or, on a dry run, as they would be). |
+
+
+### completions
+
+`siftshot completions --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `script` | string |  |
+| `shell` | string |  |
 
 
 ### index

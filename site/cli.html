@@ -31,7 +31,7 @@
   <section class="cli-head">
     <p class="kicker">Command line · siftshot 0.1.5</p>
     <h1>The <span class="grad">siftshot</span> command</h1>
-    <p class="lede">Everything the app does with cards and folders, from a terminal. Installed with the app: on Windows the installer puts it on your PATH as <code>siftshot-cli</code>; on a Mac, Siftshot ▸ Install Command Line Tool… adds <code>siftshot</code>. Man pages and shell completions are in the source, under <code>docs/cli</code>.</p>
+    <p class="lede">Everything the app does with cards and folders, from a terminal. Installed with the app as <code>siftshot</code>: on Windows the installer puts its own folder (<code>SiftshotApp\current\bin</code>) on your PATH; on a Mac, Siftshot ▸ Install Command Line Tool… adds it. Every command takes <code>--json</code> for scripts and agents, with documented exit codes (<a href="https://github.com/isaacrowntree/siftshot/blob/main/docs/cli/json.md">the JSON contract</a>). Man pages and shell completions are in the source, under <code>docs/cli</code>.</p>
     <nav class="chips">
       <a class="chip" href="#siftshot">siftshot</a>
       <a class="chip" href="#siftshot-import">siftshot import</a>
@@ -52,6 +52,8 @@
       <a class="chip" href="#siftshot-catalog">siftshot catalog</a>
       <a class="chip" href="#siftshot-reattach">siftshot reattach</a>
       <a class="chip" href="#siftshot-keywords">siftshot keywords</a>
+      <a class="chip" href="#siftshot-mark">siftshot mark</a>
+      <a class="chip" href="#siftshot-completions">siftshot completions</a>
       <a class="chip" href="#siftshot-index">siftshot index</a>
       <a class="chip" href="#siftshot-exports-reorg">siftshot exports-reorg</a>
       <a class="chip" href="#siftshot-watch">siftshot watch</a>
@@ -120,6 +122,8 @@
       <li><a href="#siftshot-catalog"><code>catalog</code></a> Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren't plugged in</li>
       <li><a href="#siftshot-reattach"><code>reattach</code></a> Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves</li>
       <li><a href="#siftshot-keywords"><code>keywords</code></a> Keywords (hierarchical: &quot;Places|Sydney&quot;) and IPTC fields of photos, written to their Lightroom sidecars</li>
+      <li><a href="#siftshot-mark"><code>mark</code></a> Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app): a flag, stars, a colour label. The cull's suggestions are never marks; this is how a script acts on them</li>
+      <li><a href="#siftshot-completions"><code>completions</code></a> Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g. `siftshot completions zsh &gt; ~/.zfunc/_siftshot`</li>
       <li><a href="#siftshot-index"><code>index</code></a> Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos</li>
       <li><a href="#siftshot-exports-reorg"><code>exports-reorg</code></a> File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync</li>
       <li><a href="#siftshot-watch"><code>watch</code></a> Wait for a camera card in the terminal and offer to import it (what the tray does)</li>
@@ -564,6 +568,40 @@
       <dd>Country (&quot;&quot; clears it)</dd>
       <dt><code>-n, --dry-run</code></dt>
       <dd>Show what each photo would have; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-mark">
+    <h2><a href="#siftshot-mark">siftshot mark</a></h2>
+    <p>Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app): a flag, stars, a colour label. The cull's suggestions are never marks; this is how a script acts on them</p>
+    <pre class="usage">siftshot mark [OPTIONS] &lt;FILES&gt;...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd>The photos (in a Siftshot library)</dd>
+      <dt><code>--flag &lt;FLAG&gt;</code></dt>
+      <dd>pick, reject or none (clears it) <span class="muted">(one of <code>pick</code>, <code>reject</code>, <code>none</code>)</span></dd>
+      <dt><code>--stars &lt;STARS&gt;</code></dt>
+      <dd>0 (clears) to 5 stars</dd>
+      <dt><code>--label &lt;LABEL&gt;</code></dt>
+      <dd>Red, Yellow, Green, Blue, Purple or none (clears it) <span class="muted">(one of <code>red</code>, <code>yellow</code>, <code>green</code>, <code>blue</code>, <code>purple</code>, <code>none</code>)</span></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would change; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-completions">
+    <h2><a href="#siftshot-completions">siftshot completions</a></h2>
+    <p>Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g. `siftshot completions zsh &gt; ~/.zfunc/_siftshot`</p>
+    <pre class="usage">siftshot completions [OPTIONS] &lt;SHELL&gt;</pre>
+    <dl>
+      <dt><code>&lt;SHELL&gt;</code></dt>
+      <dd> <span class="muted">(one of <code>bash</code>, <code>elvish</code>, <code>fish</code>, <code>powershell</code>, <code>zsh</code>)</span></dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
