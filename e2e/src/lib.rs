@@ -274,6 +274,16 @@ impl Session {
         String::from_utf8_lossy(&o.stdout).into_owned()
     }
 
+    /// Quit the app and start it again with the same environment, running `between` while it's not
+    /// running (to reset files it reads at start). WebDriver routes (Linux, Windows): closing the session
+    /// ends the app, a new session starts it.
+    pub async fn relaunch(&mut self, between: impl FnOnce()) {
+        let Driver::WebDriver(d) = &self.driver else { panic!("relaunch: WebDriver routes only") };
+        d.close().await;
+        between();
+        self.driver = Driver::WebDriver(webdriver::WebDriver::connect(&self.route.app_exe()).await);
+    }
+
     // ---------- steps ----------
 
     /// Whether the step `name` runs: all of them, unless `SIFTSHOT_E2E_STEPS` lists some

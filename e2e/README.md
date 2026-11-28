@@ -12,7 +12,8 @@ cargo xtask e2e <card-dir>   # a real card's folder instead of the synthetic one
 
 `SIFTSHOT_E2E_STEPS=first_run,import_preview,import_run,video cargo xtask e2e --linux` runs only the listed steps (a
 step needs the earlier ones it builds on): a cheap loop for one step, e.g. when chasing a flaky one.
-`SIFTSHOT_E2E_REPEAT=<step>:<n>[,…]` runs those steps `n` times in a row in the same session.
+`SIFTSHOT_E2E_REPEAT=<step>:<n>[,…]` runs those steps `n` times in a row in the same session (`first_run`
+starts the app afresh, with no settings, before each repeat: Linux and Windows routes).
 `GST_DEBUG` is passed into the Linux container (GStreamer's log, on the test's output).
 
 `cargo xtask e2e` builds the fixture card (`examples/fixture_card.rs`), the CLI and the app, then runs the test.
