@@ -20,7 +20,7 @@ pub mod model;
 mod tests;
 
 use image::RgbImage;
-use model::{Correction, Radial};
+use model::{Correction, Parts, Radial};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -150,7 +150,7 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
     }
     // What the picture still needs.
     let pic = picture(path, f, long);
-    let (need_d, need_v, need_c) = match pic {
+    let need = match pic {
         Picture::Edited => {
             rep.note = "An edited or exported file: lens corrections belong to the editor that made it".into();
             return (rep, None);
@@ -159,13 +159,13 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
             rep.note = "Already corrected: the DNG's preview was rendered with its lens data".into();
             return (rep, None);
         }
-        Picture::RawDevelop => (true, true, true),
+        Picture::RawDevelop => Parts::ALL,
         Picture::Camera => {
             let c = f.in_camera;
-            (c.distortion == Some(false), c.vignetting == Some(false), c.ca == Some(false))
+            Parts { distortion: c.distortion == Some(false), vignetting: c.vignetting == Some(false), ca: c.ca == Some(false) }
         }
     };
-    if !(need_d || need_v || need_c) {
+    if !need.any() {
         let c = f.in_camera;
         rep.note = if [c.distortion, c.vignetting, c.ca].iter().all(Option::is_some) {
             "Already corrected in camera (Lens Comp. on)".into()
@@ -188,30 +188,34 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
         out
     };
     // (a) The file's own data.
-    let mut have = (false, false, false);
+    let mut have = Parts::NONE;
     let mut file: Option<Radial> = None;
     if pic == Picture::Camera
         && let Some(s) = &f.sony
     {
         // Sony's parameters describe the raw; the picture the camera rendered has them applied
         // where Lens Comp. was on, so only the parts it had off are applied here.
-        have = (need_d, need_v && !s.vignetting.is_empty(), need_c && !s.ca_r.is_empty());
-        file = Some(s.radial(have.0, have.2, have.1));
+        have = Parts {
+            distortion: need.distortion,
+            vignetting: need.vignetting && !s.vignetting.is_empty(),
+            ca: need.ca && !s.ca_r.is_empty(),
+        };
+        file = Some(s.radial(have));
     } else if pic == Picture::RawDevelop
         && let Some(d) = &f.dng
     {
-        have = (d.has_warp(), d.vignette.is_some(), d.warp.len() >= 3);
-        file = Some(d.radial(true, true, true));
+        have = Parts { distortion: d.has_warp(), vignetting: d.vignette.is_some(), ca: d.warp.len() >= 3 };
+        file = Some(d.radial(Parts::ALL));
     }
     let file = file.filter(|r| !r.is_identity());
     if file.is_none() {
-        have = (false, false, false);
+        have = Parts::NONE;
     }
     // (b) lensfun for what the file doesn't cover.
-    let rest = (need_d && !have.0, need_v && !have.1, need_c && !have.2);
+    let rest = need.without(have);
     let mut lf: Option<Radial> = None;
     let mut lf_note = None;
-    if rest.0 || rest.1 || rest.2 {
+    if rest.any() {
         match db {
             None => lf_note = Some("lens profiles not installed (Settings → Updates & components)".to_string()),
             Some(db) => {
@@ -225,8 +229,7 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
                 match db.find(maker, f.lens_model.as_deref().unwrap_or(""), crop.unwrap_or(1.0)) {
                     None => lf_note = Some("no profile for this lens in the lens database".to_string()),
                     Some(l) => {
-                        let parts = lensfun::Parts { distortion: rest.0, vignetting: rest.1, ca: rest.2 };
-                        lf = l.radial(f.focal.unwrap_or(0.0), f.aperture, crop.unwrap_or(l.crop), parts);
+                        lf = l.radial(f.focal.unwrap_or(0.0), f.aperture, crop.unwrap_or(l.crop), rest);
                         if lf.is_none() {
                             lf_note = Some("the lens database has no calibration for this focal length".to_string());
                         }
@@ -238,8 +241,8 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
     // Combine: file data first, lensfun filling in the parts the file lacks.
     let (fdist, fvig) = file.as_ref().map(|r| (r.dist.is_some(), r.vig.is_some())).unwrap_or_default();
     let (ldist, lvig) = lf.as_ref().map(|r| (r.dist.is_some(), r.vig.is_some())).unwrap_or_default();
-    let d = (fdist && have.0) || (!fdist && ldist && rest.0);
-    let ca = (fdist && have.2) || (!fdist && ldist && rest.2);
+    let d = (fdist && have.distortion) || (!fdist && ldist && rest.distortion);
+    let ca = (fdist && have.ca) || (!fdist && ldist && rest.ca);
     let v = fvig || lvig;
     let from_file = fdist || fvig;
     let from_lf = (!fdist && ldist) || (!fvig && lvig);
