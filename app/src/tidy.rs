@@ -381,3 +381,40 @@ pub(crate) async fn lightroom_held_choice(write: bool) -> Res<(usize, Vec<(Strin
     .await
     .map_err(err)?
 }
+
+// ---------- Move rejects to the Trash (J9-05) ----------
+
+/// What "Move rejects to Trash" would send for a day: (shots, files, bytes). Reads only.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rejects_to_trash_preview(day: String) -> Res<(usize, usize, u64)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let day = local_path(&day).ok_or("Not a local folder.")?;
+        let (n, files, bytes) = siftshot::trash::rejects_in(&day);
+        Ok((n, files.len(), bytes))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Send a day's rejects (whole shots: RAW, JPEG, sidecar) to the OS Trash / Recycle Bin. Their
+/// flags and edits are kept, so Put Back brings them back as they were.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rejects_to_trash(day: String) -> Res<siftshot::trash::Trashed> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let day = local_path(&day).ok_or("Not a local folder.")?;
+        let library = siftshot::library::root_of(&day.join("x")).ok_or("That folder isn't in a Siftshot library.")?;
+        let (n, files, _) = siftshot::trash::rejects_in(&day);
+        siftshot::trash::send_all(&library, &files, n).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Put a batch back from the Trash (its log from `rejects_to_trash`).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn put_back(log: String) -> Res<(usize, Vec<(String, String)>)> {
+    tauri::async_runtime::spawn_blocking(move || siftshot::trash::put_back(Path::new(&log)).map_err(err)).await.map_err(err)?
+}

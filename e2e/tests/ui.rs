@@ -78,6 +78,7 @@ async fn ui() {
     step!(c, light_theme_and_layout);
     step!(c, accessibility_report);
     step!(c, rename_day);
+    step!(c, rejects_to_trash_and_back);
     step!(c, tidy_up);
     step!(c, pull_card);
     c.s.finish().await;
@@ -925,6 +926,31 @@ async fn rename_day(c: &mut Ctx) {
         .flat_map(|y| std::fs::read_dir(y.path()).unwrap().flatten())
         .any(|d| d.file_name().to_string_lossy().ends_with(" beach"));
     assert!(renamed, "the day folder is called \"<date> beach\" on disk");
+}
+
+/// J9-05: rejects leave only through an explicit button and a confirm, to the OS Trash / Recycle
+/// Bin, and Put back brings them back (with their flag).
+async fn rejects_to_trash_and_back(c: &mut Ctx) {
+    let s = &c.s;
+    let files = |s: &Session| -> usize {
+        let p = s.run().join("Photos");
+        walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".siftshot")).count()
+    };
+    let before = files(s);
+    s.press_on(".tile", "x").await;
+    s.wait_js("document.querySelector('.tile').classList.contains('rejected')", 5, TRUE).await;
+    s.click("[data-filter=rejects]").await;
+    s.click("#trash-rejects").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Put back"))).await;
+    let gone = files(s);
+    assert!(gone < before, "the reject's files went to the Trash ({before} → {gone})");
+    s.click("#toast button").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.starts_with("Put back"))).await;
+    assert_eq!(files(s), before, "Put back restored every file");
+    s.wait_js("document.querySelectorAll('.tile.rejected').length", 10, |v| v.as_u64().unwrap_or(0) >= 1).await;
+    s.click("[data-filter=all]").await;
 }
 
 /// Tidy up: the old dump is found, checked, merged into the library, then undone.

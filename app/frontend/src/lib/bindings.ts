@@ -37,6 +37,15 @@ export const commands = {
 	 *  now and from then on; otherwise only photos Lightroom doesn't have get one. Saved in Settings.
 	 */
 	lightroomHeldChoice: (write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("lightroom_held_choice", { write }, options),
+	/**  What "Move rejects to Trash" would send for a day: (shots, files, bytes). Reads only. */
+	rejectsToTrashPreview: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, number, number]>("rejects_to_trash_preview", { day }, options),
+	/**
+	 *  Send a day's rejects (whole shots: RAW, JPEG, sidecar) to the OS Trash / Recycle Bin. Their
+	 *  flags and edits are kept, so Put Back brings them back as they were.
+	 */
+	rejectsToTrash: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<Trashed_Serialize>("rejects_to_trash", { day }, options),
+	/**  Put a batch back from the Trash (its log from `rejects_to_trash`). */
+	putBack: (log: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("put_back", { log }, options),
 	/**
 	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
 	 *  computer (its secret is revoked: it can't send again without pairing).
@@ -2169,6 +2178,29 @@ export type TetherUsbEvent_Serialize = UsbStatus_Serialize;
 
 /**  A message to show briefly (Mac menu actions). */
 export type ToastEvent = string;
+
+/**  What a batch sent to the Trash. */
+export type Trashed = Trashed_Serialize | Trashed_Deserialize;
+
+/**  What a batch sent to the Trash. */
+export type Trashed_Deserialize = {
+	shots: number,
+	files: number,
+	bytes: number,
+	errors: ([string, string])[],
+	/**  The batch's log, for Put Back (`None` when nothing went). */
+	log?: string | null,
+};
+
+/**  What a batch sent to the Trash. */
+export type Trashed_Serialize = {
+	shots: number,
+	files: number,
+	bytes: number,
+	errors: ([string, string])[],
+	/**  The batch's log, for Put Back (`None` when nothing went). */
+	log: string | null,
+};
 
 export type UpdatesAvailable = UpdatesAvailable_Serialize | UpdatesAvailable_Deserialize;
 

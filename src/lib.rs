@@ -45,6 +45,7 @@ pub mod segments;
 pub mod sync;
 pub mod testkit;
 pub mod tether;
+pub mod trash;
 pub mod video;
 pub mod xmp;
 

@@ -6,7 +6,7 @@
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import KeyHints from "../components/KeyHints.svelte";
   import { commands, events } from "../lib/bindings";
-  import { dayName, fmtN, kbd, plural } from "../lib/format";
+  import { dayName, fmtBytes, fmtN, kbd, platform, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
@@ -195,6 +195,35 @@
       app.showDay(stream, d);
     } catch (e) { app.showToast(String(e), true); } finally { renameBusy = false; }
   }
+  // ---- Move rejects to the Trash (stream SAFE-DATA, named hunk, J9-05): a button and a confirm,
+  // never a key (D4); the OS Trash / Recycle Bin, with Put back.
+  async function trashRejects() {
+    try {
+      const [n, files, bytes] = await commands.rejectsToTrashPreview(path);
+      if (!n) return;
+      app.confirm = {
+        title: `Move ${plural(n, "reject")} to the ${platform === "mac" ? "Trash" : "Recycle Bin"}?`,
+        body: `${fmtN(files)} files (${fmtBytes(bytes)}): each shot's RAW, JPEG and sidecar. Nothing is deleted for good: Put back (here, or in the ${platform === "mac" ? "Trash" : "Recycle Bin"}) brings them back with their flags and edits. If Lightroom has them, it will show them as missing.`,
+        items: [{ k: "From", v: [path] }],
+        go: `Move to ${platform === "mac" ? "Trash" : "Recycle Bin"}`,
+        onGo: async () => {
+          try {
+            const r = await commands.rejectsToTrash(path);
+            await load();
+            const log = r.log;
+            app.showToast(r.errors.length ? `Moved ${fmtN(r.files)} files; ${r.errors.length} stayed: ${r.errors[0][1]}` : `Moved ${plural(r.shots, "reject")} (${fmtBytes(r.bytes)}) to the ${platform === "mac" ? "Trash" : "Recycle Bin"}.`, !!r.errors.length,
+              log ? ["Put back", async () => {
+                try {
+                  const [back, errs] = await commands.putBack(log);
+                  await load();
+                  app.showToast(errs.length ? `Put back ${fmtN(back)} files; ${errs.length} couldn't be: ${errs[0][1]}` : `Put back ${fmtN(back)} files.`, !!errs.length);
+                } catch (e) { app.showToast(String(e), true); }
+              }] : undefined);
+          } catch (e) { app.showToast(String(e), true); }
+        },
+      };
+    } catch (e) { app.showToast(String(e), true); }
+  }
   function renameKey(e: KeyboardEvent) {
     if (e.key === "Enter") { e.preventDefault(); saveRename(); }
     else if (e.key === "Escape") { e.preventDefault(); renaming = false; }
@@ -221,6 +250,7 @@
     <div class="seg" role="group" aria-label="Show">
       {#each FILTERS.filter(([v]) => v !== "suggested" || counts.suggested || filter === v) as [v, t] (v)}<button type="button" data-filter={v} aria-pressed={filter === v} onclick={() => (filter = v)}>{t}{#if v === "suggested"}{" "}<span class="num">{fmtN(counts.suggested)}</span>{/if}</button>{/each}
     </div>
+    {#if filter === "rejects" && counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {platform === "mac" ? "Trash" : "Recycle Bin"}…</button>{/if}
     <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}>{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</button>
     {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}
     {#if counts.stacks}<button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Show every frame of every burst (${kbd("bursts")})`}>{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>{kbd("bursts")}</kbd></button>{/if}
