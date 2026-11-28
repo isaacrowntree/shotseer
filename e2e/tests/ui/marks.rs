@@ -235,14 +235,14 @@ async fn export_right_after_a_drag(c: &mut Ctx) {
     let s = &c.s;
     s.press("d").await;
     s.wait_js(
-        "!!document.querySelector('#viewer-canvas') && [...document.querySelectorAll('.develop .slider input')].every(i => !i.disabled)",
+        "!!document.querySelector('#viewer-canvas') && !document.querySelector('.develop').inert",
         20,
         TRUE,
     )
     .await;
     let exposure = tag(
         s,
-        "[...document.querySelectorAll('.develop .slider input')].find(i => i.closest('label').textContent.includes('Exposure'))",
+        "document.querySelector('#slider-exposure')",
         "exposure-r5",
     )
     .await;
@@ -252,8 +252,15 @@ async fn export_right_after_a_drag(c: &mut Ctx) {
     let jpgs = || walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect::<Vec<_>>();
     let had = jpgs();
     s.drag(&exposure, (0.5, 0.5), (60.0, 0.0)).await;
-    s.click(".develop footer .btn.primary").await;
-    s.wait_js("document.querySelector('#toast')?.textContent", 60, |v| v.as_str().is_some_and(|t| t.starts_with("Exported"))).await;
+    // Stream D: Export opens the Export sheet (the drag is saved before it opens).
+    s.click("#develop-export").await;
+    s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
+    s.click("#export-what-current").await;
+    s.click("#export-preset-full").await;
+    s.click("#export-go").await;
+    s.wait_js("(() => { const r = document.querySelector('#export-result'); return !!r && r.textContent.includes('1 photo exported'); })()", 60, TRUE).await;
+    s.click("#export-close").await;
+    s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
     let out = jpgs().into_iter().filter(|p| !had.contains(p)).max_by_key(|p| std::fs::metadata(p).unwrap().modified().unwrap());
     let out = out.unwrap_or_else(|| jpgs().into_iter().max_by_key(|p| std::fs::metadata(p).unwrap().modified().unwrap()).unwrap());
     let rel: Vec<String> = out.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();

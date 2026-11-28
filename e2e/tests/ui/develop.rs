@@ -6,9 +6,12 @@ use super::*;
 pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, develop_open);
     step!(c, slider_focus_keeps_shortcuts);
+    step!(c, drag_is_one_undo_step);
     step!(c, develop_export);
     step!(c, crop_and_straighten);
+    step!(c, crop_esc_cancels_enter_keeps);
     step!(c, gpu_matches_export);
+    step!(c, export_sheet_sizes);
     step!(c, zoom_and_back);
 }
 
@@ -17,7 +20,7 @@ async fn develop_open(c: &mut Ctx) {
     let s = &c.s;
     s.press("d").await;
     s.wait_js("!!document.querySelector('.develop')", 10, TRUE).await;
-    s.js("const r = [...document.querySelectorAll('.develop .slider input')].find(i => i.closest('label').textContent.includes('Exposure')); r.value = '0.7'; r.dispatchEvent(new Event('input', {bubbles: true})); return 1").await;
+    s.js("const r = document.querySelector('#slider-exposure'); r.value = '0.7'; r.dispatchEvent(new Event('input', {bubbles: true})); return 1").await;
     s.wait_js(
         "(() => { const v = document.querySelector('#viewer-canvas'); return !!v && !v.classList.contains('under') && v.width > 0; })()",
         20,
@@ -33,7 +36,7 @@ async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     let s = &c.s;
     let exposure = tag(
         s,
-        "[...document.querySelectorAll('.develop .slider input')].find(i => i.closest('label').textContent.includes('Exposure'))",
+        "document.querySelector('#slider-exposure')",
         "exposure",
     )
     .await;
@@ -61,18 +64,68 @@ async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
 }
 
-/// Export writes a JPEG with the camera's metadata.
+/// The photo the Edit panel is on (its `view`, as the app passes it to commands).
+async fn dev_path(s: &Session) -> Value {
+    s.wait_js("document.querySelector('#viewer-canvas')?.dataset.path ?? null", 10, |v| v.is_string()).await
+}
+
+/// The saved edit of `path` (`get_edit`).
+async fn saved_edit(s: &Session, path: &Value) -> Value {
+    s.js(&format!("return await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})")).await
+}
+
+/// Stream D: a slow drag (the hand stops longer than the save debounce between moves) is still one
+/// undo step; Ctrl/⌘+Z goes back to where the drag began, redo to where it ended.
+async fn drag_is_one_undo_step(c: &mut Ctx) {
+    let s = &c.s;
+    let path = dev_path(s).await;
+    let exposure = tag(s, "document.querySelector('#slider-exposure')", "exposure-undo").await;
+    let start = saved_edit(s, &path).await["exposure"].as_f64().unwrap();
+    s.drag_paced(&exposure, (0.5, 0.5), (64.0, 0.0), Duration::from_millis(600)).await;
+    let end = s
+        .wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).exposure)()"), 10, |v| {
+            v.as_f64().is_some_and(|e| (e - start).abs() > 0.2)
+        })
+        .await
+        .as_f64()
+        .unwrap();
+    println!("  drag: exposure {start} → {end}");
+    s.press("Mod+z").await;
+    let back = s
+        .wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).exposure)()"), 10, |v| {
+            v.as_f64().is_some_and(|e| (e - end).abs() > 1e-6)
+        })
+        .await;
+    assert!((back.as_f64().unwrap() - start).abs() < 1e-6, "one undo takes the whole drag back: {start} → {end}, undo gave {back}");
+    let shown = s.js("return +document.querySelector('#slider-exposure').value").await;
+    assert!((shown.as_f64().unwrap() - start).abs() < 1e-6, "the slider shows it too: {shown}");
+    s.press("Mod+Shift+z").await;
+    s.wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).exposure)()"), 10, |v| {
+        v.as_f64().is_some_and(|e| (e - end).abs() < 1e-6)
+    })
+    .await;
+    let toast = s.js("return document.querySelector('#toast')?.textContent ?? ''").await;
+    println!("  redo toast: {toast}");
+}
+
+/// Export from the Edit panel opens the Export sheet; Full size writes a JPEG with the camera's metadata.
 async fn develop_export(c: &mut Ctx) {
     let s = &c.s;
-    s.click(".develop footer .btn.primary").await;
-    let exported =
-        s.wait_js("document.querySelector('#toast')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Exported"))).await;
-    println!("develop: {exported}");
+    s.click("#develop-export").await;
+    s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
+    s.shot("07e-export-sheet").await;
+    s.click("#export-preset-full").await;
+    s.click("#export-go").await;
+    let r = s.wait_js("document.querySelector('#export-result')?.textContent ?? null", 60, |v| v.is_string()).await;
+    println!("develop: {r}");
+    assert!(r.as_str().unwrap().contains("1 photo exported"), "{r}");
     let ex_dir = s.run().join("Exports");
     let jpgs: Vec<PathBuf> = walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect();
     assert!(!jpgs.is_empty(), "an export was written under {}", ex_dir.display());
     let meta = s.siftshot_info(&jpgs[0]);
     assert!(meta.contains("taken: Some("), "export carries the shot time: {meta}");
+    s.click("#export-close").await;
+    s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
 }
 
 /// R opens the crop frame; 1:1, the straighten tool, then R again gives a square, straightened preview.
@@ -90,9 +143,9 @@ async fn crop_and_straighten(c: &mut Ctx) {
     s.js("const o = document.querySelector('.overlay'), r = o.getBoundingClientRect(); const x0 = r.left + 40, y0 = r.top + r.height / 2, x1 = x0 + 300, y1 = y0 + 300 * Math.tan(3 * Math.PI / 180); const ev = (t, x, y) => o.dispatchEvent(new PointerEvent(t, {clientX: x, clientY: y, ctrlKey: true, bubbles: true, pointerId: 1})); ev('pointerdown', x0, y0); ev('pointermove', x1, y1); ev('pointerup', x1, y1); return 1").await;
     let ang = s
         .wait_js(
-            "[...document.querySelectorAll('.develop .slider')].find(l => l.textContent.includes('Angle')).querySelector('output').textContent",
+            "document.querySelector('[data-slider=angle] .value').value",
             5,
-            |v| v.as_str() == Some("-3.0°"),
+            |v| v.as_str() == Some("-3.0"),
         )
         .await;
     println!("straighten tool: {ang}");
@@ -126,6 +179,89 @@ async fn gpu_matches_export(c: &mut Ctx) {
         "GPU preview matches the export renderer: {parity}"
     );
     s.press("e").await; // E: the plain loupe (D never toggles, D4)
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+}
+
+/// J5-12: Esc cancels a crop (back to the frame from before crop mode), Enter keeps it; X turns the
+/// frame between landscape and portrait; the whole crop is one undo step.
+async fn crop_esc_cancels_enter_keeps(c: &mut Ctx) {
+    let s = &c.s;
+    let path = dev_path(s).await;
+    let before = saved_edit(s, &path).await["crop"].clone();
+    s.press("r").await;
+    s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
+    s.click(".develop .aspects button[data-ratio='1.7778']").await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('.overlay') && !!document.querySelector('.develop')", 5, TRUE).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(saved_edit(s, &path).await["crop"], before, "Esc left the crop as it was");
+    // Again, turned to portrait with X, kept with Enter.
+    s.press("r").await;
+    s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
+    s.click(".develop .aspects button[data-ratio='1.7778']").await;
+    s.press("x").await;
+    s.wait_js("(() => { const r = document.querySelector('.overlay .frame').getBoundingClientRect(); return r.height > r.width * 1.5; })()", 5, TRUE).await;
+    s.press("Enter").await;
+    s.wait_js("!document.querySelector('.overlay')", 5, TRUE).await;
+    let kept = s
+        .wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).crop)()"), 10, |v| v != &before)
+        .await;
+    let c = kept.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+    assert!(c[3] * 2000.0 > c[2] * 3000.0 * 1.5, "Enter kept a portrait 9:16 crop: {kept}");
+    // One undo: the square crop from before.
+    s.press("Mod+z").await;
+    s.wait_js(&format!("(async () => JSON.stringify((await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).crop))()"), 10, |v| {
+        v.as_str() == Some(&before.to_string())
+    })
+    .await;
+}
+
+/// J5-01: every export preset gives the right pixel size for a cropped and straightened photo: the
+/// size applies to the crop (a square, −3°, of a 3000 × 2000 photo), never to the photo before it.
+async fn export_sheet_sizes(c: &mut Ctx) {
+    let s = &c.s;
+    s.press("d").await;
+    let path = dev_path(s).await;
+    let edit = saved_edit(s, &path).await;
+    assert!(edit["angle"].as_f64().unwrap() < -2.9, "the photo is straightened: {edit}");
+    let crop: Vec<f64> = edit["crop"].as_array().expect("the photo is cropped").iter().map(|v| v.as_f64().unwrap()).collect();
+    let local = s.route.local(path.as_str().unwrap());
+    let (w0, h0) = siftshot::preview::jpeg_size(&std::fs::read(&local).unwrap_or_else(|e| panic!("{}: {e}", local.display()))).unwrap();
+    let (cw, ch) = ((w0 as f64 * crop[2]).round(), (h0 as f64 * crop[3]).round());
+    println!("  photo {w0}×{h0}, crop {cw}×{ch}");
+    s.click("#develop-export").await;
+    s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
+    s.click("#export-what-current").await;
+    let ex_dir = s.run().join("Exports");
+    let jpgs = || walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect::<Vec<_>>();
+    for (id, fit) in [("sharing", (2048.0, 2048.0)), ("instagram", (1080.0, 1350.0)), ("web", (2560.0, 2560.0)), ("full", (f64::MAX, f64::MAX)), ("print", (f64::MAX, f64::MAX))]
+    {
+        let k = (fit.0 / cw).min(fit.1 / ch).min(1.0);
+        let want = ((cw * k).round() as i64, (ch * k).round() as i64);
+        let had = jpgs();
+        s.click(&format!("#export-preset-{id}")).await;
+        // The sheet says the size before exporting (±1 px: it measures the photo, not the render).
+        let line = s
+            .wait_js(
+                &format!(
+                    "(() => {{ const m = /^(\\d+) × (\\d+) px/.exec(document.querySelector('#export-size-line')?.textContent ?? ''); return !!m && Math.abs(+m[1] - {}) <= 1 && Math.abs(+m[2] - {}) <= 1 ? m[0] : null; }})()",
+                    want.0, want.1
+                ),
+                10,
+                |v| v.is_string(),
+            )
+            .await;
+        s.click("#export-go").await;
+        s.wait_js("(() => { const r = document.querySelector('#export-result'); return !!r && !document.querySelector('#export-progress') && r.textContent.includes('exported'); })()", 60, TRUE).await;
+        let new = jpgs().into_iter().find(|p| !had.contains(p)).unwrap_or_else(|| panic!("{id}: a new file"));
+        let got = siftshot::preview::jpeg_size(&std::fs::read(&new).unwrap()).unwrap();
+        println!("  {id}: {got:?} (want {want:?}; sheet said {line})");
+        assert!((got.0 as i64 - want.0).abs() <= 1 && (got.1 as i64 - want.1).abs() <= 1, "{id}: {got:?}, want {want:?}");
+    }
+    s.shot("07f-export-done").await;
+    s.click("#export-close").await;
+    s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
+    s.press("e").await;
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
 }
 

@@ -208,10 +208,15 @@ impl Session {
 
     /// Press at `from` (fractions of the element's box; `(0.5, 0.5)` is its centre), move by `by` px, release.
     pub async fn drag(&self, css: &str, from: (f64, f64), by: (f64, f64)) {
+        self.drag_paced(css, from, by, Duration::from_millis(20)).await;
+    }
+
+    /// A drag in eight moves `pause` apart (a slow hand: longer than the app's save debounce).
+    pub async fn drag_paced(&self, css: &str, from: (f64, f64), by: (f64, f64), pause: Duration) {
         match &self.driver {
-            Driver::WebDriver(d) => d.drag(css, from, by).await,
+            Driver::WebDriver(d) => d.drag(css, from, by, pause).await,
             #[cfg(target_os = "macos")]
-            Driver::Mac(m) => m.drag(css, from, by).await,
+            Driver::Mac(m) => m.drag(css, from, by, pause).await,
         }
     }
 
