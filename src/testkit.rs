@@ -575,11 +575,16 @@ pub mod downloads {
     }
 }
 
+/// A tiny GeoNames dump for tests (cities, `admin1CodesASCII.txt`, `countryInfo.txt`): Sydney with
+/// Bondi Beach (a part of it), Lisbon with its Baixa (and a smaller Lisbon in Maine), São Paulo,
+/// Reykjavík and a town beside the dateline.
 pub fn geonames() -> (String, String, String) {
     // (id, name, ASCII name, latitude, longitude, country, admin1, population) as GeoNames' 19 columns.
     type Row<'a> = (u32, &'a str, &'a str, f64, f64, &'a str, &'a str, u32);
+    // Bondi Beach and Baixa are parts of towns (GeoNames' PPLX), the rest towns.
     let row = |(id, name, ascii, lat, lon, cc, admin1, pop): Row| {
-        format!("{id}\t{name}\t{ascii}\t\t{lat}\t{lon}\tP\tPPL\t{cc}\t\t{admin1}\t\t\t\t{pop}\t\t10\tAustralia/Sydney\t2026-01-01")
+        let code = if matches!(name, "Bondi Beach" | "Baixa") { "PPLX" } else { "PPL" };
+        format!("{id}\t{name}\t{ascii}\t\t{lat}\t{lon}\tP\t{code}\t{cc}\t\t{admin1}\t\t\t\t{pop}\t\t10\tAustralia/Sydney\t2026-01-01")
     };
     let cities = [
         row((1, "Sydney", "Sydney", -33.86785, 151.20732, "AU", "02", 4_627_345)),
@@ -589,6 +594,7 @@ pub fn geonames() -> (String, String, String) {
         row((5, "Reykjavík", "Reykjavik", 64.13548, -21.89541, "IS", "39", 118_918)),
         row((6, "Dateline Town", "Dateline Town", -16.5, 179.95, "FJ", "01", 2_000)),
         row((7, "Lisbon", "Lisbon", 44.0, -70.1, "US", "ME", 9_000)),
+        row((8, "Baixa", "Baixa", 38.71139, -9.13722, "PT", "14", 3_000)),
         "broken\trow".to_string(),
     ]
     .join("\n");

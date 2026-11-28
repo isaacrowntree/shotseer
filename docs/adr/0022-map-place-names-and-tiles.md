@@ -35,7 +35,9 @@ acknowledgements and in THIRD_PARTY_NOTICES.
 
 **3. Tagging writes Lightroom's own fields, never over a place.** `places::tag_many` fills IPTC City, State,
 Country and Country Code (`photoshop:City`/`State`/`Country`, `Iptc4xmpCore:CountryCode` in the sidecar) from the
-nearest place within 30 km. A photo that already has any place (Sublocation, City, State or Country) is left
+nearest town within 30 km, and Sublocation (`Iptc4xmpCore:Location`) when the photo is in a part of that town
+GeoNames names (`PPLX`, within 3 km and nearer than the town's centre: "Baixa", Lisbon; "Bondi Beach", Sydney),
+as Lightroom's own address lookup does. A photo that already has any place (Sublocation, City, State or Country) is left
 alone, whoever set it: the user in Siftshot, Lightroom or another app in the sidecar, or the file's own XMP
 (JPEG). Nothing further than 30 km from a town is named. The app's Map view tags the selection (or what the grid
 shows) with "Tag places"; the CLI is `siftshot places tag <photos or folders> [--dry-run] [--json]`.
@@ -71,6 +73,6 @@ Without the component these stay words, which still find IPTC places.
 - One new component row, `place-names`; one new view (Map, in the sidebar); one Settings switch; `siftshot places
   status|lookup|find|list|tag` (all `--json`).
 - The catalog version moved to 3 (rebuilt once, ADR 0001).
-- Left for later: countries as search places ("in Portugal": today words that match IPTC Country), reverse
-  geocoding to sublocations (GeoNames' cities only name towns), writing GPS into exports (stream D's choice stays:
+- Left for later: countries as search places ("in Portugal": today words that match IPTC Country), streets and
+  landmarks as sublocations (GeoNames' cities name towns and their parts only), writing GPS into exports (stream D's choice stays:
   never), placing photos without GPS by dragging them onto the map, and a GPX track log to place a day's photos.

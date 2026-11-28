@@ -9,7 +9,8 @@
 //! Layout (little-endian): `SIFTPLC1`, countries (`u32` n; per country 2-byte ISO code, `u16`
 //! length, name), first-level divisions (`u32` n; per division `u16` country, `u16` length, name),
 //! places (`u32` n; then `i32` latitudes and longitudes in 1e-5 degrees, `u32` populations, `u16`
-//! countries, `u16` divisions (`u16::MAX`: none), `u32` name offsets (n + 1) and the names, each
+//! countries, `u16` divisions (`u16::MAX`: none), `u8` 1 for a section of a town (GeoNames `PPLX`:
+//! Baixa in Lisbon, Bondi Beach in Sydney) else 0, `u32` name offsets (n + 1) and the names, each
 //! "name" or "name\u{1f}ascii name"), then `u32` cell starts (64 801: places are sorted by cell).
 
 use anyhow::{Context, Result, bail, ensure};
@@ -25,8 +26,11 @@ pub const FILE: &str = "places.idx";
 /// One place of the index, found near a point or by name.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct Place {
-    /// "Lisbon", "Bondi Beach".
+    /// The town: "Lisbon", "Sydney".
     pub name: String,
+    /// The part of town, when the point is in one GeoNames names ("Baixa", "Bondi Beach"): IPTC
+    /// Sublocation.
+    pub sublocation: Option<String>,
     /// The first-level division ("New South Wales"), when GeoNames names one.
     pub state: Option<String>,
     pub country: String,
@@ -40,9 +44,12 @@ pub struct Place {
 }
 
 impl Place {
-    /// "Bondi Beach, New South Wales, Australia" (a part equal to the one before it is left out).
+    /// "Bondi Beach, Sydney, New South Wales, Australia" (a part equal to the one before it is left out).
     pub fn label(&self) -> String {
-        let mut parts: Vec<&str> = vec![&self.name];
+        let mut parts: Vec<&str> = self.sublocation.as_deref().into_iter().collect();
+        if parts.last().is_none_or(|l| !l.eq_ignore_ascii_case(&self.name)) {
+            parts.push(&self.name);
+        }
         for p in [self.state.as_deref(), Some(self.country.as_str())].into_iter().flatten() {
             if !p.is_empty() && parts.last().is_none_or(|l| !l.eq_ignore_ascii_case(p)) {
                 parts.push(p);
@@ -62,6 +69,7 @@ pub struct Gazetteer {
     pop: Vec<u32>,
     country: Vec<u16>,
     admin: Vec<u16>,
+    section: Vec<u8>,
     name_off: Vec<u32>,
     names: String,
     cells: Vec<u32>,
@@ -135,6 +143,7 @@ impl Gazetteer {
         let state = (self.admin[i] != NO_ADMIN).then(|| self.admins.get(self.admin[i] as usize).map(|a| a.1.clone())).flatten();
         Place {
             name: self.names_of(i).0.to_string(),
+            sublocation: None,
             state,
             country,
             country_code,
@@ -145,8 +154,29 @@ impl Gazetteer {
         }
     }
 
-    /// The place nearest to `at` ([latitude, longitude]) within `max_km`.
+    /// The place nearest to `at` ([latitude, longitude]) within `max_km`, towns and parts of towns alike.
     pub fn nearest(&self, at: [f64; 2], max_km: f64) -> Option<Place> {
+        self.nearest_where(at, max_km, &|_| true).map(|(d, i)| self.place(i, d))
+    }
+
+    /// Where `at` is, as Lightroom names it: the nearest town within `max_km` (a part of a town only
+    /// when no town is that close), and the part of town it is in when one is nearer than the town
+    /// and within 3 km (Baixa, Lisbon).
+    pub fn locate(&self, at: [f64; 2], max_km: f64) -> Option<Place> {
+        let town = self.nearest_where(at, max_km, &|i| self.section[i] == 0);
+        let part = self.nearest_where(at, max_km.min(3.0), &|i| self.section[i] == 1);
+        match (town, part) {
+            (Some((d, i)), Some((pd, p))) if pd < d => {
+                let mut pl = self.place(i, d);
+                pl.sublocation = Some(self.names_of(p).0.to_string());
+                Some(pl)
+            }
+            (Some((d, i)), _) => Some(self.place(i, d)),
+            (None, _) => self.nearest(at, max_km),
+        }
+    }
+
+    fn nearest_where(&self, at: [f64; 2], max_km: f64, keep: &dyn Fn(usize) -> bool) -> Option<(f64, usize)> {
         if self.cells.len() != CELLS + 1 || !at[0].is_finite() || !at[1].is_finite() {
             return None;
         }
@@ -165,6 +195,9 @@ impl Gazetteer {
                 }
                 let cell = r as usize * 360 + (c0 + dc).rem_euclid(360) as usize;
                 for i in self.cells[cell] as usize..self.cells[cell + 1] as usize {
+                    if !keep(i) {
+                        continue;
+                    }
                     let d = distance_km(at, [self.lat[i] as f64 / 1e5, self.lon[i] as f64 / 1e5]);
                     if d <= max_km && best.is_none_or(|(b, _)| d < b) {
                         best = Some((d, i));
@@ -172,7 +205,7 @@ impl Gazetteer {
                 }
             }
         }
-        best.map(|(d, i)| self.place(i, d))
+        best
     }
 
     /// The most populous place called `name` (any case, with or without accents), or the most
@@ -225,6 +258,7 @@ impl Gazetteer {
         g.pop = (0..n).map(|_| r.u32()).collect::<Result<_>>()?;
         g.country = (0..n).map(|_| r.u16()).collect::<Result<_>>()?;
         g.admin = (0..n).map(|_| r.u16()).collect::<Result<_>>()?;
+        g.section = r.take(n)?.to_vec();
         g.name_off = (0..=n).map(|_| r.u32()).collect::<Result<_>>()?;
         let len = *g.name_off.last().unwrap_or(&0) as usize;
         g.names = String::from_utf8(r.take(len)?.to_vec())?;
@@ -265,6 +299,7 @@ impl Gazetteer {
         self.pop.iter().for_each(|v| b.extend(v.to_le_bytes()));
         self.country.iter().for_each(|v| b.extend(v.to_le_bytes()));
         self.admin.iter().for_each(|v| b.extend(v.to_le_bytes()));
+        b.extend(&self.section);
         self.name_off.iter().for_each(|v| b.extend(v.to_le_bytes()));
         b.extend(self.names.as_bytes());
         self.cells.iter().for_each(|v| b.extend(v.to_le_bytes()));
@@ -308,6 +343,7 @@ impl Gazetteer {
             pop: u32,
             country: u16,
             admin: u16,
+            section: bool,
             names: String,
         }
         let mut rows: Vec<Row> = Vec::new();
@@ -329,6 +365,7 @@ impl Gazetteer {
                 pop: f[14].parse().unwrap_or(0),
                 country,
                 admin,
+                section: f[7].starts_with("PPLX"),
                 names,
             });
         }
@@ -353,6 +390,7 @@ impl Gazetteer {
             g.pop.push(r.pop);
             g.country.push(r.country);
             g.admin.push(r.admin);
+            g.section.push(u8::from(r.section));
             g.names.push_str(&r.names);
             g.name_off.push(g.names.len() as u32);
         }

@@ -16,18 +16,23 @@ pub(crate) fn gazetteer() -> Gazetteer {
 #[test]
 fn the_nearest_place_comes_with_its_state_and_country() {
     let g = gazetteer();
-    assert_eq!(g.len(), 7, "the broken row is skipped");
-    // On Bondi's sand: Bondi Beach, not the bigger Sydney 7 km away.
-    let p = g.nearest([-33.8915, 151.2767], TAG_KM).unwrap();
-    assert_eq!(p.name, "Bondi Beach");
+    assert_eq!(g.len(), 8, "the broken row is skipped");
+    // On Bondi's sand: the nearest place is Bondi Beach, a part of Sydney 7 km from its centre.
+    let near = g.nearest([-33.8915, 151.2767], TAG_KM).unwrap();
+    assert_eq!(near.name, "Bondi Beach");
+    assert!(near.km < 0.5, "{}", near.km);
+    // As Lightroom names it: the town Sydney, Bondi Beach its sublocation.
+    let p = g.locate([-33.8915, 151.2767], TAG_KM).unwrap();
+    assert_eq!((p.name.as_str(), p.sublocation.as_deref()), ("Sydney", Some("Bondi Beach")));
     assert_eq!(p.state.as_deref(), Some("New South Wales"));
     assert_eq!((p.country.as_str(), p.country_code.as_str()), ("Australia", "AU"));
-    assert!(p.km < 0.5, "{}", p.km);
-    assert_eq!(p.label(), "Bondi Beach, New South Wales, Australia");
-    // Lisbon's division is Lisbon: said once.
-    assert_eq!(g.nearest([38.72, -9.14], TAG_KM).unwrap().label(), "Lisbon, Portugal");
-    // The Circular Quay: Sydney.
-    assert_eq!(g.nearest([-33.861, 151.211], TAG_KM).unwrap().name, "Sydney");
+    assert_eq!(p.label(), "Bondi Beach, Sydney, New South Wales, Australia");
+    // Lisbon's division is Lisbon: said once. Nearer Lisbon's centre than the Baixa: no sublocation.
+    assert_eq!(g.locate([38.72, -9.14], TAG_KM).unwrap().label(), "Lisbon, Portugal");
+    assert_eq!(g.locate([38.711, -9.1375], TAG_KM).unwrap().label(), "Baixa, Lisbon, Portugal");
+    // The Circular Quay: Sydney, and Bondi Beach is too far (over 3 km) to be its part of town.
+    let quay = g.locate([-33.861, 151.211], TAG_KM).unwrap();
+    assert_eq!((quay.name.as_str(), quay.sublocation), ("Sydney", None));
 }
 
 #[test]
@@ -244,8 +249,8 @@ fn tagging_names_the_place_and_never_replaces_one() {
     let iptc = crate::library::load_iptc(root);
     let a = &iptc["2026/2026-11-08/A.ARW"];
     assert_eq!(
-        (a.city.as_deref(), a.state.as_deref(), a.country.as_deref(), a.country_code.as_deref()),
-        (Some("Bondi Beach"), Some("New South Wales"), Some("Australia"), Some("AU"))
+        (a.location.as_deref(), a.city.as_deref(), a.state.as_deref(), a.country.as_deref(), a.country_code.as_deref()),
+        (Some("Bondi Beach"), Some("Sydney"), Some("New South Wales"), Some("Australia"), Some("AU"))
     );
     assert!(!iptc.contains_key("2026/2026-11-08/D.ARW"), "Lightroom's place stays Lightroom's");
     assert_eq!(std::fs::read_to_string(&sidecar).unwrap(), lr, "its sidecar is untouched");

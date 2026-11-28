@@ -7,8 +7,9 @@
 //! - **Names:** [`index::Gazetteer`], built from GeoNames (CC BY 4.0) when the "Place names"
 //!   component is installed. Lookups never touch the network; without the component there are no
 //!   names and everything else (the map, GPS search by coordinates) still works.
-//! - **Tagging:** [`tag_many`] fills IPTC City / State / Country / Country Code (`photoshop:City`,
-//!   `photoshop:State`, `photoshop:Country`, `Iptc4xmpCore:CountryCode` in the sidecar, through the
+//! - **Tagging:** [`tag_many`] fills IPTC Sublocation / City / State / Country / Country Code
+//!   (`Iptc4xmpCore:Location`, `photoshop:City`, `photoshop:State`, `photoshop:Country`,
+//!   `Iptc4xmpCore:CountryCode` in the sidecar, through the
 //!   library's `iptc.json` store) for photos that have GPS and no place yet. A place set by another
 //!   app (a sidecar, a JPEG's own XMP) or by the user is never replaced.
 
@@ -289,7 +290,7 @@ pub fn tag_many(photos: &[PathBuf], gaz: &Gazetteer, dry_run: bool) -> Result<Ve
         let mut t =
             Tagging { path: photo.display().to_string(), outcome: Outcome::NoGps, place: None, existing: None, existing_from: None };
         let existing = has_place(&mine).map(|p| (p, "Siftshot")).or_else(|| others_place(photo));
-        let place = gps_of(photo).map(|g| gaz.nearest(g, TAG_KM));
+        let place = gps_of(photo).map(|g| gaz.locate(g, TAG_KM));
         t.outcome = match (&existing, &place) {
             (Some(_), _) => Outcome::HasPlace,
             (None, None) => Outcome::NoGps,
@@ -297,6 +298,7 @@ pub fn tag_many(photos: &[PathBuf], gaz: &Gazetteer, dry_run: bool) -> Result<Ve
             (None, Some(Some(_))) if dry_run || root.is_none() => Outcome::WouldTag,
             (None, Some(Some(p))) => {
                 let mut i = mine.clone();
+                i.location = p.sublocation.clone();
                 i.city = Some(p.name.clone());
                 i.state = p.state.clone();
                 i.country = Some(p.country.clone()).filter(|c| !c.is_empty());

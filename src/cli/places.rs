@@ -47,7 +47,7 @@ pub fn status(json: bool) -> Result<()> {
 
 pub fn lookup(lat: f64, lon: f64, km: f64, json: bool) -> Result<()> {
     anyhow::ensure!(places::valid([lat, lon]).is_some(), "latitude is -90 to 90 and longitude -180 to 180");
-    let p = need_index()?.nearest([lat, lon], km);
+    let p = need_index()?.locate([lat, lon], km);
     if json {
         println!("{}", serde_json::to_string_pretty(&p)?);
     } else {
@@ -107,7 +107,7 @@ pub fn list(library: Option<PathBuf>, json: bool) -> Result<()> {
                 taken: r.taken.clone(),
                 lat,
                 lon,
-                place: g.as_ref().and_then(|g| g.nearest([lat, lon], places::TAG_KM)),
+                place: g.as_ref().and_then(|g| g.locate([lat, lon], places::TAG_KM)),
             })
         })
         .collect();

@@ -50,6 +50,13 @@ impl WebDriver {
     pub async fn click(&self, css: &str) {
         let el = self.find(css).await;
         if let Err(e) = el.clone().click().await {
+            // WebKitWebDriver scrolls only the page into view, not a scrolling panel inside it (the
+            // sidebar): an element below that panel's fold is "not interactable" until it's scrolled to.
+            let arg = serde_json::to_value(&el).unwrap_or_default();
+            let _ = self.c.execute("arguments[0].scrollIntoView({ block: 'nearest' })", vec![arg]).await;
+            if el.clone().click().await.is_ok() {
+                return;
+            }
             eprintln!("  element click on {css} refused ({e:?}); clicking with pointer actions");
             let m = MouseActions::new("mouse".into())
                 .then(PointerAction::MoveToElement { element: el, duration: None, x: 0.0, y: 0.0 })

@@ -2685,8 +2685,13 @@ export type Place = Place_Serialize | Place_Deserialize;
 
 /**  One place of the index, found near a point or by name. */
 export type Place_Deserialize = {
-	/**  "Lisbon", "Bondi Beach". */
+	/**  The town: "Lisbon", "Sydney". */
 	name: string,
+	/**
+	 *  The part of town, when the point is in one GeoNames names ("Baixa", "Bondi Beach"): IPTC
+	 *  Sublocation.
+	 */
+	sublocation?: string | null,
 	/**  The first-level division ("New South Wales"), when GeoNames names one. */
 	state?: string | null,
 	country: string,
@@ -2701,8 +2706,13 @@ export type Place_Deserialize = {
 
 /**  One place of the index, found near a point or by name. */
 export type Place_Serialize = {
-	/**  "Lisbon", "Bondi Beach". */
+	/**  The town: "Lisbon", "Sydney". */
 	name: string,
+	/**
+	 *  The part of town, when the point is in one GeoNames names ("Baixa", "Bondi Beach"): IPTC
+	 *  Sublocation.
+	 */
+	sublocation: string | null,
 	/**  The first-level division ("New South Wales"), when GeoNames names one. */
 	state: string | null,
 	country: string,

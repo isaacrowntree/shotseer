@@ -71,7 +71,7 @@ pub(crate) async fn map_points() -> Res<MapPoints> {
                     lat,
                     lon,
                     taken: r.taken.clone(),
-                    place: g.as_ref().and_then(|g| g.nearest([lat, lon], places::TAG_KM)).map(|p| p.label()),
+                    place: g.as_ref().and_then(|g| g.locate([lat, lon], places::TAG_KM)).map(|p| p.label()),
                 })
             })
             .collect();
