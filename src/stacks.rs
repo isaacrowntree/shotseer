@@ -134,15 +134,20 @@ pub struct Moment {
     pub ms: i64,
     pub ev: Option<f64>,
     pub body: Option<String>,
+    /// The shot's other files (a RAW's JPEG twin): a tool run on the JPEG names it as the original.
+    pub others: Vec<String>,
 }
 
 impl Moment {
-    pub fn of(lib: Option<&Path>, item: &crate::media::Item, o: &crate::timeline::Offsets) -> Moment {
+    /// `item`: the shot's main file; `files`: all of them.
+    pub fn of(lib: Option<&Path>, item: &crate::media::Item, files: &[&crate::media::Item], o: &crate::timeline::Offsets) -> Moment {
+        let rel = |p: &Path| lib.and_then(|l| RelPath::from_abs(l, p)).map(String::from);
         Moment {
-            rel: lib.and_then(|l| RelPath::from_abs(l, &item.path)).map(String::from),
+            rel: rel(&item.path),
             ms: crate::timeline::corrected(item, o),
             ev: item.exposure_bias,
             body: item.body.clone(),
+            others: files.iter().filter(|f| f.path != item.path).filter_map(|f| rel(&f.path)).collect(),
         }
     }
 }
@@ -158,7 +163,11 @@ pub fn assign(
     across_bodies: bool,
 ) -> (Vec<usize>, Vec<Option<StackRef>>) {
     let n = moments.len();
-    let by_rel: HashMap<&str, usize> = moments.iter().enumerate().filter_map(|(i, m)| Some((m.rel.as_deref()?, i))).collect();
+    let by_rel: HashMap<&str, usize> = moments
+        .iter()
+        .enumerate()
+        .flat_map(|(i, m)| m.rel.iter().chain(m.others.iter()).map(move |r| (r.as_str(), i)))
+        .collect();
     let line = |i: usize| moments[i].rel.as_ref().and_then(|r| manual.get(r));
     // group key per shot, its kind, and its top
     let mut group: Vec<Option<String>> = vec![None; n];
@@ -285,7 +294,7 @@ mod tests {
     use super::*;
 
     fn m(rel: &str, ms: i64) -> Moment {
-        Moment { rel: Some(rel.into()), ms, ev: None, body: Some("A".into()) }
+        Moment { rel: Some(rel.into()), ms, ev: None, body: Some("A".into()), others: vec![] }
     }
 
     fn kinds(refs: &[Option<StackRef>]) -> Vec<Option<(Kind, u32)>> {
@@ -347,6 +356,11 @@ mod tests {
             [Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Tool, 2)), Some((Kind::Tool, 2)), None]
         );
         assert!(refs[3].as_ref().unwrap().top, "the original stands for its tool stack");
+        // A tool run on a RAW+JPEG shot names the JPEG as the original.
+        let mut twin = ms.to_vec();
+        twin[3].others = vec!["z.jpg".into()];
+        let made_jpg: HashMap<String, String> = [("o2".to_string(), "z.jpg".to_string())].into_iter().collect();
+        assert_eq!(kinds(&assign(&twin, &BTreeMap::new(), &made_jpg, false).1)[4], Some((Kind::Tool, 2)));
         // Unstacked output: on its own.
         let mut manual = BTreeMap::new();
         manual.insert("o2".to_string(), (NONE.to_string(), false));

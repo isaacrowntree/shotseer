@@ -754,7 +754,7 @@ pub fn shots_in(dir: &Path) -> Vec<Shot> {
                 .and_then(|p| p.file_name())
                 .and_then(|n| crate::segments::Segment::parse(&n.to_string_lossy()));
             let main = files.iter().find(|f| f.path.display().to_string() == shot.thumb).copied().unwrap_or(files[0]);
-            moments.push(crate::stacks::Moment::of(root.as_deref(), main, &offsets));
+            moments.push(crate::stacks::Moment::of(root.as_deref(), main, files, &offsets));
             shot
         })
         .collect();
