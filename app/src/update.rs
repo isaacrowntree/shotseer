@@ -143,9 +143,8 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
     let um = manager().ok_or("This copy of Siftshot wasn't installed by its installer, so it can't update itself.")?;
     let failed =
         |e: velopack::Error| format!("The update didn't download. Siftshot is unchanged: check your connection, then Try again.\n\n{e}");
-    let info = match um.check_for_updates().map_err(failed)? {
-        UpdateCheck::UpdateAvailable(i) => i,
-        _ => return Err("Siftshot is already up to date.".into()),
+    let UpdateCheck::UpdateAvailable(info) = um.check_for_updates().map_err(failed)? else {
+        return Err("Siftshot is already up to date.".into());
     };
     let (tx, rx) = std::sync::mpsc::channel::<i16>();
     let app2 = app.clone();

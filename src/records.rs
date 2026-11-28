@@ -145,7 +145,9 @@ fn touch_at(root: &Path, rel: &str, kind: &str, ms: i64) -> Result<()> {
     if !e.is_object() {
         *e = Value::Object(Map::new());
     }
-    e.as_object_mut().expect("an object").insert(kind.to_string(), Value::from(ms));
+    if let Value::Object(o) = e {
+        o.insert(kind.to_string(), Value::from(ms));
+    }
     write_atomic(&p, &serde_json::to_vec_pretty(&m)?)
 }
 
@@ -230,7 +232,7 @@ impl Records {
             let o = decide(&mine, mine_t, &v, theirs_t);
             match o {
                 Outcome::Applied => {
-                    let m = self.maps.get_mut(kind).expect("every kind is loaded");
+                    let m = self.maps.entry(kind).or_default();
                     if v.is_null() {
                         m.remove(rel);
                     } else {
@@ -251,7 +253,9 @@ impl Records {
         if !e.is_object() {
             *e = Value::Object(Map::new());
         }
-        e.as_object_mut().expect("an object").insert(kind.to_string(), Value::from(ms));
+        if let Value::Object(o) = e {
+            o.insert(kind.to_string(), Value::from(ms));
+        }
     }
 
     /// Write every record file back (atomically, each).

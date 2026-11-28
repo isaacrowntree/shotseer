@@ -227,6 +227,7 @@ pub(crate) fn login_item_enabled(_app: &AppHandle) -> bool {
 
 /// Words for the login item's state when it isn't simply on or off.
 pub(crate) fn login_item_status_note(_app: &AppHandle) -> Option<String> {
+    // SAFETY: SMAppService status of our own main app service; no preconditions.
     login_item_note(unsafe { main_service().status() })
 }
 
@@ -256,6 +257,7 @@ pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> 
     {
         return Err(format!("macOS didn't add Siftshot to Login Items: {}", e.localizedDescription()));
     }
+    // SAFETY: SMAppService status of our own main app service; no preconditions.
     if on && unsafe { s.status() } == SMAppServiceStatus::RequiresApproval {
         // SAFETY: opens System Settings › Login Items.
         unsafe { SMAppService::openSystemSettingsLoginItems() };
@@ -353,6 +355,7 @@ define_class!(
     #[name = "SiftshotMacHooks"]
     struct MacHooks;
 
+    // SAFETY: MacHooks is a plain NSObject subclass with no ivars: NSObjectProtocol holds for it.
     unsafe impl NSObjectProtocol for MacHooks {}
 
     impl MacHooks {
@@ -390,6 +393,7 @@ thread_local! {
 }
 
 fn hooks(mtm: MainThreadMarker) -> Retained<MacHooks> {
+    // SAFETY: `init` on a freshly allocated MacHooks (NSObject's initialiser), on the main thread (`mtm`).
     HOOKS.with(|h| h.get_or_init(|| unsafe { msg_send![MacHooks::alloc(mtm), init] }).clone())
 }
 

@@ -154,13 +154,8 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
             && let (Some(taste), Ok(store)) = (siftshot::ml::Taste::load(root), siftshot::ml::Store::open(root))
         {
             let scores: Vec<Option<f32>> = paths.iter().map(|p| store.get(p).map(|e| taste.score(&e))).collect();
-            let mut cand: Vec<(usize, f32)> = report
-                .verdicts
-                .iter()
-                .enumerate()
-                .filter(|(i, v)| v.pick && scores[*i].is_some())
-                .map(|(i, _)| (i, scores[i].unwrap()))
-                .collect();
+            let mut cand: Vec<(usize, f32)> =
+                report.verdicts.iter().enumerate().filter_map(|(i, v)| scores[i].filter(|_| v.pick).map(|s| (i, s))).collect();
             if !cand.is_empty() {
                 cand.sort_by(|a, b| b.1.total_cmp(&a.1));
                 let keep = siftshot::ml::keep_count(paths.len(), Some(&taste)); // [stream V: learned share]

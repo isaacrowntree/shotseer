@@ -63,6 +63,7 @@ pub(crate) fn register_explorer_menu() {
     }
     set(r"Software\RegisteredApplications", "Siftshot", caps);
     // Tell Explorer the associations changed.
+    // SAFETY: SHChangeNotify with SHCNE_ASSOCCHANGED takes no item pointers (both null, as documented).
     unsafe {
         use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
         SHChangeNotify(SHCNE_ASSOCCHANGED as i32, SHCNF_IDLIST, std::ptr::null(), std::ptr::null());
@@ -128,6 +129,7 @@ pub(crate) fn cli_on_path(add: bool) {
             },
         );
         // Tell Explorer (and terminals it starts) that the environment changed.
+        // SAFETY: `s` is a NUL-terminated UTF-16 string alive for the call; the result pointer may be null.
         unsafe {
             use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
             let s: Vec<u16> = "Environment\0".encode_utf16().collect();

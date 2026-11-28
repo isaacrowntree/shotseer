@@ -115,10 +115,7 @@ impl Db {
         let mut text = String::new();
         let mut lang_tagged = false;
         loop {
-            let ev = match r.read_event() {
-                Ok(e) => e,
-                Err(_) => return,
-            };
+            let Ok(ev) = r.read_event() else { return };
             match ev {
                 Event::Eof => break,
                 Event::Start(ref e) | Event::Empty(ref e) => {

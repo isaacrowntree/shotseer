@@ -61,7 +61,8 @@ fn reals<R: Read + Seek>(t: &Tiff, r: &mut R, e: &Entry) -> Vec<f64> {
             }
             11 => f32::from_bits(u32_(c)) as f64,
             12 => {
-                let v = if t.le { u64::from_le_bytes(c.try_into().unwrap()) } else { u64::from_be_bytes(c.try_into().unwrap()) };
+                let a: [u8; 8] = c.get(..8).and_then(|s| s.try_into().ok()).unwrap_or_default();
+                let v = if t.le { u64::from_le_bytes(a) } else { u64::from_be_bytes(a) };
                 f64::from_bits(v)
             }
             _ => 0.0,

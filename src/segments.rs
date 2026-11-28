@@ -196,7 +196,7 @@ pub fn rename_folder(library: &Path, from: &Path, to: &Path, catalog: Option<&Pa
     }
 
     std::fs::rename(from, to).with_context(|| format!("renaming {} to {}", from.display(), to.display()))?;
-    let moves: Vec<(PathBuf, PathBuf)> = files.iter().map(|f| (f.clone(), to.join(f.strip_prefix(from).unwrap()))).collect();
+    let moves: Vec<(PathBuf, PathBuf)> = files.iter().map(|f| (f.clone(), to.join(crate::util::rel(f, from)))).collect();
 
     // siftshot's own state, keyed by path inside the library, through the one registry
     // (`photo_state`). The folder has already moved, so each store is carried as far as it goes;

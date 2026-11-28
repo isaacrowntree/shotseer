@@ -1203,7 +1203,8 @@ impl Server {
                 *guard = None;
                 *guard = Some(Cached { recv: Receiver::open(settings)?, roots: roots.clone(), opened: Instant::now() });
             }
-            f(&mut guard.as_mut().expect("opened above").recv)
+            let Some(cached) = guard.as_mut() else { bail!("the library receiver didn't open") };
+            f(&mut cached.recv)
         };
         let ev = &self.on_event;
         Ok(match path {
@@ -1256,7 +1257,7 @@ impl Server {
                         reply = Some(r.commit(st, &rel, &hash, size, mtime, &tmp)?);
                         Ok(())
                     })
-                    .map(|_| reply.expect("set above"))
+                    .and_then(|_| reply.ok_or_else(|| anyhow!("the library filed nothing")))
                 });
                 match res {
                     Ok(f) => {

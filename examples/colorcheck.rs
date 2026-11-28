@@ -1,4 +1,5 @@
 //! Write thumbnails the way the app does: `colorcheck <out_dir> <size> <files…>`.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let out = std::path::Path::new(&a[1]);

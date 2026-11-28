@@ -8,6 +8,7 @@
 //! `press`, `press_on`, `drag`, `hover`), page queries (`js`, `wait_js`), screenshots (`shot`) and
 //! paths as the app sees them (`s.app(&["Photos"])`), so they run unchanged on every platform.
 //! A step that reproduces an open bug runs under `xfail!(c, "R13", step, recover)`.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "the UI test: a panic is how a step fails")]
 
 mod ai;
 mod card;

@@ -182,6 +182,7 @@ pub fn available() -> bool {
     let img = RgbImage::from_pixel(64, 64, image::Rgb([128, 128, 128]));
     autoreleasepool(|_| {
         let Some(cg) = cg_image(&img) else { return false };
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         let r = unsafe { VNDetectFaceRectanglesRequest::new() };
         perform(&handler(&cg), &[req!(r)]).is_ok()
     })
@@ -261,12 +262,14 @@ fn rects_in(handler: &VNImageRequestHandler, (w, h): (f32, f32), rois: &[[f32; 4
     let reqs: Vec<Retained<VNDetectFaceRectanglesRequest>> = rois
         .iter()
         .map(|roi| {
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let rects = unsafe { VNDetectFaceRectanglesRequest::new() };
             if *roi != [0.0, 0.0, w, h] {
                 // Normalised, bottom-left origin, and strictly inside [0, 1] (rounding can overshoot).
                 let (x, y) = ((roi[0] / w) as f64, (1.0 - (roi[1] + roi[3]) / h).max(0.0) as f64);
                 let r =
                     CGRect::new(CGPoint::new(x, y), CGSize::new(((roi[2] / w) as f64).min(1.0 - x), ((roi[3] / h) as f64).min(1.0 - y)));
+                // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                 unsafe { rects.setRegionOfInterest(r) };
             }
             rects
@@ -280,12 +283,15 @@ fn rects_in(handler: &VNImageRequestHandler, (w, h): (f32, f32), rois: &[[f32; 4
     Ok(reqs
         .iter()
         .map(|rects| {
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let revision = unsafe { rects.revision() };
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             unsafe { rects.results() }
                 .map(|r| r.to_vec())
                 .unwrap_or_default()
                 .iter()
                 .map(|f| {
+                    // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                     let b = unsafe { f.boundingBox() };
                     let num = |n: Option<Retained<objc2_foundation::NSNumber>>| n.map(|n| n.doubleValue());
                     Found {
@@ -295,7 +301,9 @@ fn rects_in(handler: &VNImageRequestHandler, (w, h): (f32, f32), rois: &[[f32; 4
                             b.size.width as f32 * w,
                             b.size.height as f32 * h,
                         ],
+                        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                         score: unsafe { f.confidence() },
+                        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                         pose: [num(unsafe { f.roll() }), num(unsafe { f.yaw() }), num(unsafe { f.pitch() })],
                         revision,
                     }
@@ -344,6 +352,7 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                 );
                 let n = |v: Option<f64>| v.map(objc2_foundation::NSNumber::new_f64);
                 let [roll, yaw, pitch] = f.pose.map(n);
+                // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                 unsafe {
                     VNFaceObservation::faceObservationWithRequestRevision_boundingBox_roll_yaw_pitch(
                         f.revision,
@@ -355,21 +364,27 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                 }
             })
             .collect();
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         let lm = unsafe { VNDetectFaceLandmarksRequest::new() };
         let input = NSArray::from_retained_slice(&obs);
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         unsafe { ProtocolObject::<dyn VNFaceObservationAccepting>::from_ref(&*lm).setInputFaceObservations(Some(&input)) };
         perform(&handler, &[req!(lm)])?;
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         let faces = unsafe { lm.results() }.map(|r| r.to_vec()).unwrap_or_default();
         if faces.len() != found.len() {
             anyhow::bail!("Vision returned landmarks for {} of {} faces", faces.len(), found.len());
         }
         // Capture quality for the same faces.
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         let q = unsafe { VNDetectFaceCaptureQualityRequest::new() };
         let input = NSArray::from_retained_slice(&faces);
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         unsafe { ProtocolObject::<dyn VNFaceObservationAccepting>::from_ref(&*q).setInputFaceObservations(Some(&input)) };
         perform(&handler, &[req!(q)])?;
         // Results needn't come back in the order the faces went in: each is matched to its face by box.
         let bbox = |o: &VNFaceObservation| {
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let b = unsafe { o.boundingBox() };
             [b.origin.x as f32 * w, h - (b.origin.y + b.size.height) as f32 * h, b.size.width as f32 * w, b.size.height as f32 * h]
         };
@@ -381,10 +396,12 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(k, _)| k)
         };
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         let r = unsafe { q.results() }.map(|r| r.to_vec()).unwrap_or_default();
         let boxes: Vec<[f32; 4]> = r.iter().map(|o| bbox(o)).collect();
         let quality: Vec<Option<f32>> = faces
             .iter()
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             .map(|f| nearest(bbox(f), &boxes).and_then(|k| unsafe { r[k].faceCaptureQuality() }).map(|n| n.floatValue()))
             .collect();
         let found_boxes: Vec<[f32; 4]> = found.iter().map(|d| d.rect).collect();
@@ -392,10 +409,12 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
         // Vision's origin is the bottom left.
         let region = |r: Option<Retained<VNFaceLandmarkRegion2D>>| -> Option<Vec<[f32; 2]>> {
             let r = r?;
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let n = unsafe { r.pointCount() };
             if n == 0 {
                 return None;
             }
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let p = unsafe { r.pointsInImageOfSize(size) };
             // SAFETY: Vision returns `pointCount` points, valid while `r` lives.
             let s = unsafe { std::slice::from_raw_parts(p.as_ptr(), n) };
@@ -405,21 +424,28 @@ pub fn detect(img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
         for (f, quality) in faces.iter().zip(quality) {
             let Some(d) = nearest(bbox(f), &found_boxes).map(|k| &found[k]) else { continue };
             let rect = d.rect;
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let Some(lm) = (unsafe { f.landmarks() }) else { continue };
             // Vision's left/right are the image's (as drawn), not the subject's: sort by x below.
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let (Some(e1), Some(e2)) = (region(unsafe { lm.leftEye() }), region(unsafe { lm.rightEye() })) else { continue };
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let nose = region(unsafe { lm.nose() }).map(|p| centroid(&p)).unwrap_or([rect[0] + rect[2] / 2.0, rect[1] + rect[3] * 0.6]);
             let (mut a, mut b) = (e1, e2);
             if centroid(&a)[0] > centroid(&b)[0] {
                 std::mem::swap(&mut a, &mut b);
             }
             let ear = contour_ear(&a).zip(contour_ear(&b)).map(|(x, y)| [x, y]);
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let all = region(unsafe { lm.allPoints() });
             let pts5 = all.as_deref().and_then(super::calibrated_five).or_else(|| {
                 five_points(
                     [centroid(&a), centroid(&b)],
+                    // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                     [region(unsafe { lm.leftPupil() }), region(unsafe { lm.rightPupil() })],
+                    // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                     region(unsafe { lm.nose() }),
+                    // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                     region(unsafe { lm.outerLips() }),
                 )
             });
@@ -491,21 +517,29 @@ pub fn scene(img: &RgbImage) -> anyhow::Result<Scene> {
         let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
         let handler = handler(&cg);
         let mut s = Scene::default();
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         let fp = unsafe { VNGenerateImageFeaturePrintRequest::new() };
         perform(&handler, &[req!(fp)])?;
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
         if let Some(o) = unsafe { fp.results() }.and_then(|r| r.firstObject())
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             && unsafe { o.elementType() } == VNElementType::Float
         {
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let d = unsafe { o.data() };
             let v: Vec<f32> = d.to_vec().as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
             s.print = Print::from_f32(&v);
         }
         // Aesthetics exist from macOS 15: an older system just leaves the term off.
         if objc2::runtime::AnyClass::get(c"VNCalculateImageAestheticsScoresRequest").is_some() {
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let a = unsafe { VNCalculateImageAestheticsScoresRequest::new() };
             perform(&handler, &[req!(a)])?;
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             if let Some(o) = unsafe { a.results() }.and_then(|r| r.firstObject()) {
+                // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                 s.aesthetic = Some(unsafe { o.overallScore() });
+                // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
                 s.utility = Some(unsafe { o.isUtility() });
             }
         }
@@ -587,13 +621,16 @@ mod tests {
         let img = image::open(&path).unwrap().to_rgb8();
         autoreleasepool(|_| {
             let cg = cg_image(&img).unwrap();
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let r = unsafe { VNDetectFaceRectanglesRequest::new() };
             #[allow(deprecated)]
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             unsafe {
                 r.setUsesCPUOnly(true)
             };
             let all: Vec<Retained<VNRequest>> = vec![req!(r)];
             handler(&cg).performRequests_error(&NSArray::from_retained_slice(&all)).unwrap();
+            // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
             let n = unsafe { r.results() }.map(|r| r.len()).unwrap_or(0);
             assert_eq!(n, 1);
         });

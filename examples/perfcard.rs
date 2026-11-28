@@ -16,6 +16,7 @@
 //!   the rest ~400 a day. `--settings` writes a settings file (`SIFTSHOT_CONFIG`) with that library.
 //!
 //! Folders it writes are marked `.perfcard`; it refuses to replace a folder without that mark.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use chrono::{Duration, NaiveDate, NaiveDateTime};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
@@ -74,6 +75,7 @@ fn clone(from: &Path, to: &Path) {
     use std::os::unix::ffi::OsStrExt;
     let (a, b) = (std::ffi::CString::new(from.as_os_str().as_bytes()).unwrap(), std::ffi::CString::new(to.as_os_str().as_bytes()).unwrap());
     let _ = std::fs::remove_file(to);
+    // SAFETY: `a` and `b` are NUL-terminated paths alive for the call.
     if unsafe { libc::clonefile(a.as_ptr(), b.as_ptr(), 0) } != 0 {
         static WARN: std::sync::Once = std::sync::Once::new();
         WARN.call_once(|| eprintln!("perfcard: clonefile failed ({}): copying instead", std::io::Error::last_os_error()));

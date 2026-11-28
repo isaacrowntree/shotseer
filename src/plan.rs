@@ -69,8 +69,8 @@ pub struct PlanOptions {
 impl PlanOptions {
     pub fn from_settings(s: &Settings) -> Self {
         let conv = |p: &Preset| {
-            (p.enabled && p.dest.is_some()).then(|| StreamOptions {
-                dest: p.dest.clone().unwrap(),
+            p.dest.clone().filter(|_| p.enabled).map(|dest| StreamOptions {
+                dest,
                 layout: p.layout.clone(),
                 keep_companions: p.keep_companions,
                 backup: p.backup.clone(),
@@ -473,7 +473,7 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         }
     }
     for i in &items {
-        summary.get_mut(&Stream::of(i.kind)).unwrap().found += 1;
+        summary.entry(Stream::of(i.kind)).or_default().found += 1;
     }
     let stream_present = |s: Stream| items.iter().any(|i| Stream::of(i.kind) == s);
     for s in [Stream::Photos, Stream::Videos] {
@@ -515,7 +515,7 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             skipped.push((item, Skip::CompanionOff));
             continue;
         }
-        let lib = libs.get_mut(&stream).unwrap();
+        let Some(lib) = libs.get_mut(&stream) else { continue };
         // Already in the library: but if a backup is set and its copy is missing or isn't this file
         // (that backup failed or clashed), plan the backup again, so a failed mirror never stays failed.
         let mut repair_backup = |lib: &mut Library, primary: Option<PathBuf>, item: &Item| {
@@ -574,7 +574,7 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
     let mut day_dirs: HashMap<(Stream, PathBuf), PathBuf> = HashMap::new();
     let mut copies = Vec::new();
     for ((stream, _, _), group) in by_group {
-        let so = opts.stream(stream).unwrap();
+        let Some(so) = opts.stream(stream) else { continue };
         let lib = &libs[&stream];
         let day = group[0].taken - Duration::hours(opts.day_starts_at_hour as i64);
         let rel = render_layout(&so.layout, day);
@@ -606,7 +606,7 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
                 item.name.clone()
             } else {
                 let p = Path::new(&item.name);
-                let stem = p.file_stem().unwrap().to_string_lossy();
+                let stem = p.file_stem().unwrap_or_default().to_string_lossy();
                 let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
                 format!("{stem}_{n}{ext}")
             }
@@ -629,23 +629,24 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
     copies.sort_by(|a, b| a.item.taken.cmp(&b.item.taken).then(a.item.name.cmp(&b.item.name)));
 
     for c in &backup_repairs {
-        summary.get_mut(&c.stream).unwrap().backup_bytes += c.item.size;
+        summary.entry(c.stream).or_default().backup_bytes += c.item.size;
     }
     for c in copies.iter().filter(|c| !c.backup_only) {
-        let sum = summary.get_mut(&c.stream).unwrap();
+        let sum = summary.entry(c.stream).or_default();
         if c.backup.is_some() {
             sum.backup_bytes += c.item.size;
         }
         sum.new_files += 1;
         sum.new_bytes += c.item.size;
-        let rel = c.target.parent().unwrap().strip_prefix(&libs[&c.stream].root).unwrap_or(c.target.parent().unwrap());
+        let dir = c.target.parent().unwrap_or(Path::new(""));
+        let rel = dir.strip_prefix(&libs[&c.stream].root).unwrap_or(dir);
         let r = rel.to_string_lossy().replace('\\', "/");
         if !sum.days.contains(&r) {
             sum.days.push(r);
         }
     }
     for (i, _) in &skipped {
-        summary.get_mut(&Stream::of(i.kind)).unwrap().skipped += 1;
+        summary.entry(Stream::of(i.kind)).or_default().skipped += 1;
     }
     for l in libs.values_mut() {
         l.save_hash_cache()?;
@@ -748,7 +749,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         }
         next += 1;
         let pre = rx.recv().ok().flatten();
-        *progress.current.lock().unwrap() = c.item.name.clone();
+        *crate::util::lock(&progress.current) = c.item.name.clone();
         let (dest, backup_root) = roots.get(&c.stream).cloned().unwrap_or_default();
         let gone = |d: Drive| match d {
             Drive::Card => c.item.path.parent().is_none_or(|p| !p.is_dir()),
@@ -773,6 +774,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                 }
             }
         } else {
+            #[expect(clippy::unwrap_used, reason = "every copy's stream has a library: the plan made both")]
             let lib = plan.libs.get_mut(&c.stream).unwrap();
             let log = plan.move_log.clone();
             let landed =
@@ -800,7 +802,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                     out.moves.push((c.item.path.clone(), c.target.clone()));
                     let mut backed_up = c.backup.is_none();
                     if let Some(b) = &c.backup {
-                        *progress.current.lock().unwrap() = format!("{} (backup)", c.item.name);
+                        *crate::util::lock(&progress.current) = format!("{} (backup)", c.item.name);
                         match backup(&c.target, b) {
                             Ok(v) => {
                                 out.backed_up += 1;
@@ -825,7 +827,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                         && let Some(th) = crate::preview::sony_clip_thumbnail(&c.item.path)
                     {
                         let dst = Library::thumb_path(&lib.root, &c.target);
-                        let _ = std::fs::create_dir_all(dst.parent().unwrap());
+                        let _ = crate::util::parent(&dst).map(std::fs::create_dir_all);
                         let _ = std::fs::copy(th, dst);
                     }
                     out.copied += 1;
@@ -1007,9 +1009,9 @@ fn write_verified(
     pre: Option<Prefetched>,
     abort: &AtomicBool,
 ) -> Result<bool> {
-    let dir = target.parent().unwrap();
+    let dir = crate::util::parent(target)?;
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.siftshot-part", target.file_name().unwrap().to_string_lossy()));
+    let tmp = dir.join(format!(".{}.siftshot-part", crate::util::name(target)));
     // Whatever goes wrong below (a read error, a full or unplugged drive, a mismatch), the hidden
     // part file goes with it; only the final rename disarms this.
     struct PartFile<'a>(Option<&'a Path>);
@@ -1089,7 +1091,7 @@ thread_local! {
 /// A move on one drive is a rename; across drives it's a copy, always verified, and the caller
 /// removes the original once every copy is safe.
 fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>, abort: &AtomicBool) -> Result<(bool, bool)> {
-    let dir = target.parent().unwrap();
+    let dir = crate::util::parent(target)?;
     std::fs::create_dir_all(dir)?;
     if target.exists() {
         bail!("{} already exists (refusing to overwrite)", target.display());

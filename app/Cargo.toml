@@ -12,6 +12,9 @@ description = "siftshot desktop app: tray, import view and library browser"
 name = "Siftshot"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow = "1.0.104"
 base64 = "0.23.1"

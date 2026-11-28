@@ -168,7 +168,9 @@ fn sweep(dry_run: bool, verbose: bool) -> Result<()> {
 // ---------- helpers ----------
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+    // xtask/ is always one level down: the workspace root is its parent.
+    let xtask = Path::new(env!("CARGO_MANIFEST_DIR"));
+    xtask.parent().unwrap_or(xtask).to_path_buf()
 }
 
 fn run(cmd: &mut Command) -> Result<()> {
@@ -297,7 +299,7 @@ fn app_tests() -> Result<()> {
 fn shortcuts(check: bool) -> Result<()> {
     let fe = root().join("app/frontend");
     let node = which("node").filter(|_| fe.join("node_modules").is_dir()).context("needs node and app/frontend/node_modules")?;
-    let mut c = Command::new(node);
+    let mut c = Command::new(&node);
     c.current_dir(&fe).arg("scripts/shortcuts-page.mjs");
     if check {
         c.arg("--check");
@@ -305,7 +307,7 @@ fn shortcuts(check: bool) -> Result<()> {
     run(&mut c)?;
     // Stream A2 (named hunk): the key table's matching (layouts, the Mac's ⌘, single-key switch).
     if check {
-        run(Command::new(which("node").unwrap()).current_dir(&fe).arg("scripts/keys-test.mjs"))?;
+        run(Command::new(&node).current_dir(&fe).arg("scripts/keys-test.mjs"))?;
     }
     Ok(())
 }
@@ -322,6 +324,65 @@ fn generate() -> Result<()> {
         oss::notices(false)?;
     }
     Ok(())
+}
+
+/// Every `unsafe` block and `unsafe impl` has a `// SAFETY:` comment on the lines just above it (or on
+/// its line). Clippy's `undocumented_unsafe_blocks` checks the same, but only in code built for this OS:
+/// this covers the Windows, Linux and macOS files wherever `check` runs.
+fn safety_comments() -> Result<()> {
+    fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if !matches!(p.file_name().and_then(|n| n.to_str()), Some("target" | "node_modules" | "corpus" | "artifacts")) {
+                    rust_files(&p, out);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let mut files = vec![];
+    for d in ["src", "app/src", "xtask/src", "e2e", "examples", "tests", "fuzz"] {
+        rust_files(&root().join(d), &mut files);
+    }
+    let mut missing = vec![];
+    for f in files {
+        let text = std::fs::read_to_string(&f)?;
+        missing.extend(unsafe_without_safety(&text).into_iter().map(|n| format!("{}:{n}", f.strip_prefix(root()).unwrap_or(&f).display())));
+    }
+    if !missing.is_empty() {
+        bail!("`unsafe` without a `// SAFETY:` comment saying why it's sound:\n  {}", missing.join("\n  "));
+    }
+    Ok(())
+}
+
+/// The 1-based lines of `text` with an `unsafe { … }` or `unsafe impl` and no `SAFETY:` comment on that line
+/// or in the comments and attributes right above it.
+fn unsafe_without_safety(text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    let is_unsafe = |l: &str| {
+        let code = l.split("//").next().unwrap_or("");
+        code.match_indices("unsafe").any(|(i, _)| {
+            let before = code[..i].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            let after = code[i + 6..].trim_start();
+            before && (after.starts_with('{') || after.starts_with("impl ") || after.starts_with("impl<"))
+        })
+    };
+    let mut out = vec![];
+    for (i, l) in lines.iter().enumerate() {
+        if !is_unsafe(l) || l.contains("SAFETY:") {
+            continue;
+        }
+        let above = lines[..i].iter().rev().take_while(|l| {
+            let t = l.trim_start();
+            t.starts_with("//") || t.starts_with("#[")
+        });
+        if !above.into_iter().any(|l| l.contains("SAFETY:")) {
+            out.push(i + 1);
+        }
+    }
+    out
 }
 
 /// Generated files never conflict in a merge: `.gitattributes` gives them `merge=siftshot-generated`, a
@@ -342,6 +403,7 @@ fn merge_driver() {
 
 fn check() -> Result<()> {
     run(cargo().args(["fmt", "--all", "--check"]))?;
+    safety_comments()?;
     // Everything but the app (checked below, per platform).
     let all = ["--workspace", "--exclude", "siftshot-app"];
     run(cargo().args(["clippy", "-q", "--all-targets"]).args(all).args(["--", "-D", "warnings"]))?;
@@ -453,6 +515,7 @@ fn package_mac(v: &str) -> Result<()> {
     let tools = format!("{0}/.local/bin:{0}/.cargo/bin:{0}/.dotnet/tools:{1}", home().display(), std::env::var("PATH").unwrap_or_default());
     // SAFETY: single-threaded task runner, before spawning anything.
     unsafe { std::env::set_var("PATH", &tools) };
+    // SAFETY: single-threaded task runner, before spawning anything.
     unsafe { std::env::set_var("MACOSX_DEPLOYMENT_TARGET", "14.0") };
     let sign = MacSigning::find();
     sign.report();
@@ -1003,7 +1066,7 @@ fn real_card_fixture(src: &Path, dst: &Path) -> Result<()> {
         for ext in ["ARW", "JPG"] {
             let f = raw.with_extension(ext);
             if f.is_file() {
-                std::fs::copy(&f, dcim.join(f.file_name().unwrap()))?;
+                std::fs::copy(&f, dcim.join(f.file_name().unwrap_or_default()))?;
             }
         }
     }
@@ -1014,7 +1077,7 @@ fn real_card_fixture(src: &Path, dst: &Path) -> Result<()> {
         .collect();
     clips.sort();
     for c in clips.iter().take(3) {
-        let stem = c.file_stem().unwrap().to_string_lossy().to_string();
+        let stem = c.file_stem().unwrap_or_default().to_string_lossy().to_string();
         std::fs::copy(src.join(format!("M4ROOT/CLIP/{stem}M01.XML")), dst.join(format!("M4ROOT/CLIP/{stem}M01.XML")))?;
         std::fs::copy(src.join(format!("M4ROOT/THMBNL/{stem}T01.JPG")), dst.join(format!("M4ROOT/THMBNL/{stem}T01.JPG")))?;
         let mut head = vec![0u8; 2_000_000];
@@ -1286,6 +1349,12 @@ mod mac_signing_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unsafe_needs_a_safety_comment() {
+        let src = "fn a() {\n    // SAFETY: fine.\n    unsafe { x() };\n    unsafe { y() };\n    // SAFETY: an attribute may sit between.\n    #[allow(deprecated)]\n    let v = unsafe { z() };\n    let w = foo(unsafe { q() }); // SAFETY: same line\n}\nunsafe impl Send for T {}\nunsafe fn f() {}\nlet not_unsafe_block = 1;\n";
+        assert_eq!(super::unsafe_without_safety(src), vec![4, 10]);
+    }
+
     #[test]
     fn each_checkout_has_its_own_linux_target_volume() {
         let a = super::e2e_target_volume(std::path::Path::new("/Users/x/src/siftshot"));

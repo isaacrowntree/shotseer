@@ -1,5 +1,6 @@
 //! Lens correction speed on the export path: a 33 MP frame (Sony A7 IV preview size) through a
 //! synthetic lens with distortion, CA and vignetting. `cargo run --release --example lensbench`
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use siftshot::lens::model::{Correction, Curve, Radial};
 use std::time::Instant;
 

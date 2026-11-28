@@ -113,6 +113,7 @@ fn main() {
         update::update_now_and_exit();
     }
     #[cfg(windows)]
+    // SAFETY: SetErrorMode only changes this process's error-dialog flags; no pointers.
     unsafe {
         use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetErrorMode};
         // Never pop "There is no disk in the drive" while probing card readers.
@@ -154,6 +155,8 @@ fn main() {
     if let Some(p) = perf::plugin() {
         builder = builder.plugin(p);
     }
+    // Siftshot can't run without its window: a failure here panics into the crash report (logging.rs).
+    #[expect(clippy::expect_used, reason = "nothing to fall back to: the crash handler reports it")]
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_decorum::init())
@@ -213,7 +216,7 @@ fn main() {
             let menu = tray_menu(app.handle(), &[])?;
             // macOS: a monochrome "template" icon the menu bar tints for light/dark; elsewhere the app icon.
             // With a dot while an update waits (stream ONBOARD, J12-02).
-            let tray_icon = tray_icon_now(app.handle()).expect("icon");
+            let tray_icon = tray_icon_now(app.handle()).ok_or("the tray icon didn't decode")?;
             TrayIconBuilder::with_id("main")
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))

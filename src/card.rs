@@ -77,12 +77,14 @@ pub fn candidate_roots() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+        // SAFETY: GetLogicalDrives takes no arguments.
         let mask = unsafe { GetLogicalDrives() };
         (2..26u32) // skip A:/B:
             .filter(|i| mask & (1 << i) != 0)
             .filter_map(|i| {
                 let letter = (b'A' + i as u8) as char;
                 let root: Vec<u16> = format!("{letter}:\\\0").encode_utf16().collect();
+                // SAFETY: `root` is a NUL-terminated UTF-16 path alive for the call.
                 let ty = unsafe { GetDriveTypeW(root.as_ptr()) };
                 // 2 = removable, 3 = fixed (many USB readers report fixed). Skip network/cd/ram.
                 (ty == 2 || ty == 3).then(|| PathBuf::from(format!("{letter}:\\")))
@@ -130,12 +132,14 @@ fn mac_volumes() -> Vec<PathBuf> {
     if n <= 0 || buf.is_null() {
         return vec![];
     }
+    // SAFETY: getmntinfo returned `n` statfs records at `buf` (checked non-null), valid until the next call on this thread.
     let mounts = unsafe { std::slice::from_raw_parts(buf, n as usize) };
     let mut out = Vec::new();
     for m in mounts {
         if m.f_flags & libc::MNT_LOCAL as u32 == 0 {
             continue; // network share
         }
+        // SAFETY: f_mntonname is a NUL-terminated C string inside the record.
         let on = unsafe { CStr::from_ptr(m.f_mntonname.as_ptr()) }.to_bytes();
         let p = PathBuf::from(std::ffi::OsStr::from_bytes(on));
         // Not the startup disk ("/"), only direct children of /Volumes, no hidden mounts.

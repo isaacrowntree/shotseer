@@ -1221,9 +1221,8 @@ fn ffmpeg_row() -> Status {
             let want = vparse(&ver);
             let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
             if s.installed.is_none()
-                && sys.as_ref().is_some_and(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want[..2.min(want.len())]).is_ge())
+                && let Some((p, v)) = sys.filter(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want[..2.min(want.len())]).is_ge())
             {
-                let (p, v) = sys.unwrap();
                 s.action = "system";
                 s.latest = Some(ver);
                 s.note = Some(format!("Using ffmpeg {}.{} already on {here} ({})", v.0, v.1, p.display()));

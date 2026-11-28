@@ -1,6 +1,7 @@
 //! Auto straighten on a list of photos: `path<TAB>edit angle (empty = no answer)<TAB>confidence<TAB>source<TAB>ms`,
 //! in siftshot's Edit convention (+ = clockwise). Scored by `docs/research/horizon/score.py`.
 //! `cargo run --release --example horizon_eval -- <list.txt>` (one path per line; extra TSV columns ignored)
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use rayon::prelude::*;
 fn main() {
     let list = std::env::args().nth(1).expect("list of photos");

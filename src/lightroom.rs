@@ -249,7 +249,7 @@ pub fn relink(cat: &mut Catalog, moves: &[(PathBuf, PathBuf)], roots: &[PathBuf]
         };
         let rel = &to_dir[root_abs.len()..];
         let folder = ensure_folder(&tx, *root_id, rel, &mut report, &mut alloc)?;
-        let name = to.file_name().unwrap().to_string_lossy().into_owned();
+        let name = crate::util::name(to).into_owned();
         let (base, ext) = match name.rsplit_once('.') {
             Some((b, e)) => (b.to_string(), e.to_string()),
             None => (name.clone(), String::new()),

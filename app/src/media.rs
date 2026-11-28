@@ -76,6 +76,7 @@ fn query(url: &str) -> HashMap<String, String> {
         .collect()
 }
 
+#[expect(clippy::expect_used, reason = "every header here is an ASCII name and value (constants, numbers, a mime type)")]
 fn header(k: &str, v: &str) -> tiny_http::Header {
     tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).expect("valid header")
 }

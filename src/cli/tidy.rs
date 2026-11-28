@@ -133,7 +133,8 @@ pub fn run_merge(
         );
         std::io::stdout().flush().ok();
     }
-    let out = worker.join().unwrap()?;
+    let Ok(out) = worker.join() else { bail!("tidying stopped with an internal error (see above)") };
+    let out = out?;
     println!("\nMoved {} originals and {} exports.", out.moved, out.exports_moved);
     if let Some(r) = &out.relink {
         println!(
@@ -190,7 +191,7 @@ pub fn run_exports_reorg(
     if name_days {
         println!("Library days named after their shoot: {}", plan.day_renames.len());
         for (f, t) in plan.day_renames.iter().take(if verbose { usize::MAX } else { 15 }) {
-            println!("  {} → {}", f.file_name().unwrap().to_string_lossy(), t.file_name().unwrap().to_string_lossy());
+            println!("  {} → {}", siftshot::util::name(f), siftshot::util::name(t));
         }
     }
     if name_days && !plan.ambiguous_days.is_empty() {
@@ -247,7 +248,7 @@ pub fn run_exports_reorg(
             walkdir::WalkDir::new(from).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
         std::fs::rename(from, to)?;
         for f in files {
-            let t = to.join(f.strip_prefix(from).unwrap());
+            let t = to.join(siftshot::util::rel(&f, from));
             writeln!(log, "{}\t{}", f.display(), t.display())?;
             moves.push((f, t));
         }
@@ -272,10 +273,10 @@ pub fn run_exports_reorg(
             let _ = std::fs::remove_dir(d);
         }
     }
-    if let Some(c) = lightroom {
+    if let (Some(c), Some(backup)) = (lightroom, &backup) {
         let mut cat = siftshot::lightroom::Catalog::open_for_relink(c)?;
         let r = siftshot::lightroom::relink(&mut cat, &moves, &[library.to_path_buf(), exports.to_path_buf()])?;
-        println!("Lightroom: relinked {} photos. Backup: {}", r.relinked, backup.unwrap().display());
+        println!("Lightroom: relinked {} photos. Backup: {}", r.relinked, backup.display());
     }
     println!("Moved {} files; {} failed. Undo log: {}", moves.len(), errors, log_path.display());
     Ok(())

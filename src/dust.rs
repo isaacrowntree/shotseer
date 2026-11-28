@@ -1099,10 +1099,10 @@ pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F
         );
         let hits: Vec<Hit> = hits
             .iter()
-            .map(|(i, f)| {
-                let (name, o, fnum, _, _) = meta[*i].clone().unwrap();
+            .filter_map(|(i, f)| {
+                let (name, o, fnum, _, _) = meta[*i].clone()?;
                 let (ux, uy) = to_upright(f.x / w0 as f32, f.y / h0 as f32, o);
-                Hit { photo: name, x: ux, y: uy, r: f.r / long, hard: f.hard, depth: f.depth, snr: f.snr, fnumber: fnum }
+                Some(Hit { photo: name, x: ux, y: uy, r: f.r / long, hard: f.hard, depth: f.depth, snr: f.snr, fnumber: fnum })
             })
             .collect();
         out.push(Speck {
@@ -1146,10 +1146,10 @@ pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F
         );
         let hit_list: Vec<Hit> = hits
             .iter()
-            .map(|(i, f)| {
-                let (name, o, fnum, _, _) = meta[*i].clone().unwrap();
+            .filter_map(|(i, f)| {
+                let (name, o, fnum, _, _) = meta[*i].clone()?;
                 let (ux, uy) = to_upright(x, y, o);
-                Hit { photo: name, x: ux, y: uy, r: f.r / long, hard: 1.0, depth: f.depth(), snr: f.snr, fnumber: fnum }
+                Some(Hit { photo: name, x: ux, y: uy, r: f.r / long, hard: 1.0, depth: f.depth(), snr: f.snr, fnumber: fnum })
             })
             .collect();
         out.push(Speck {
@@ -1304,7 +1304,7 @@ pub fn day(dir: &Path, state: Option<&Path>, save: bool) -> anyhow::Result<DayDu
         .collect();
     let d = DayDust { version: VERSION, day: day_name, key, bodies };
     if save && let Some(c) = cache {
-        std::fs::create_dir_all(c.parent().unwrap())?;
+        std::fs::create_dir_all(crate::util::parent(&c)?)?;
         let tmp = c.with_extension("tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(&d)?)?;
         std::fs::rename(tmp, c)?;

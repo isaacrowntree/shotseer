@@ -164,7 +164,7 @@ fn segments(g: &Gray) -> Vec<Seg> {
     let thr = 2.0 / 255.0 / (22.5f32).to_radians().sin();
     // Seeds strongest first (bucket sort on magnitude).
     const NB: usize = 1024;
-    let top = mag.iter().cloned().fold(0f32, f32::max).max(1e-6);
+    let top = mag.iter().copied().fold(0f32, f32::max).max(1e-6);
     let mut buckets: Vec<Vec<u32>> = vec![vec![]; NB];
     for (i, &m) in mag.iter().enumerate() {
         if m > thr {

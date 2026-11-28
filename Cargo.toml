@@ -28,6 +28,33 @@ authors = ["Isaac Rowntree"]
 repository = "https://github.com/isaacrowntree/siftshot"
 homepage = "https://isaacrowntree.com/siftshot/"
 
+# One lint policy for every crate (each has `[lints] workspace = true`). `cargo xtask check` runs clippy
+# with `-D warnings`, so "warn" fails it too; tests may unwrap (clippy.toml).
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+# A panic in the library or the app loses the user's work: return an error, or say at the site why it can't
+# happen (`#[expect(clippy::unwrap_used, reason = "…")]`).
+unwrap_used = "deny"
+expect_used = "deny"
+# Every `unsafe` block says why it's sound (`// SAFETY: …`); `cargo xtask check` also scans the code clippy
+# doesn't build on this OS.
+undocumented_unsafe_blocks = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+# A few pedantic lints worth their noise: clearer FFI casts, no hidden clones, let-else over match.
+cloned_instead_of_copied = "warn"
+implicit_clone = "warn"
+inefficient_to_string = "warn"
+manual_let_else = "warn"
+needless_continue = "warn"
+ptr_as_ptr = "warn"
+
+[lints]
+workspace = true
+
 [dependencies]
 sha2 = "0.10"
 sha1 = "0.11"

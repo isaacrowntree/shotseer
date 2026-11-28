@@ -9,8 +9,10 @@ pub fn run_cull(dir: &std::path::Path, json: bool, faces: bool) -> Result<()> {
     for i in items.iter().filter(|i| !i.kind.is_video()) {
         groups.entry(i.group.clone()).or_default().push(i);
     }
-    let mut shots: Vec<(String, PathBuf)> =
-        groups.values().filter_map(|f| cull::primary(f).map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), p))).collect();
+    let mut shots: Vec<(String, PathBuf)> = groups
+        .values()
+        .filter_map(|f| cull::primary(f).map(|p| (p.file_stem().unwrap_or_default().to_string_lossy().into_owned(), p)))
+        .collect();
     shots.sort_by_key(|(_, p)| siftshot::media::Item::from_path(p).map(|i| i.taken));
     let started = std::time::Instant::now();
     let mut cache = cull::Cache::load();

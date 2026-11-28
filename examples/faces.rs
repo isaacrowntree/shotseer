@@ -1,6 +1,7 @@
 //! Face analysis cost per photo: `cargo run --release --example faces -- <folder> [n]`.
 //! Times the 1/4-scale decode alone, then the face engine on it (single-threaded and on all
 //! cores), and prints what the faces look like. Reads the folder only.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use rayon::prelude::*;
 use std::time::Instant;
 

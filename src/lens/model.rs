@@ -298,8 +298,8 @@ impl DngOpcodes {
 
 /// Parse a DNG OpcodeList (always big-endian) for the two lens opcodes. Others are ignored.
 pub fn parse_opcodes(b: &[u8], into: &mut DngOpcodes) {
-    let u32_at = |o: usize| b.get(o..o + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap()));
-    let f64_at = |o: usize| b.get(o..o + 8).map(|s| f64::from_be_bytes(s.try_into().unwrap())).filter(|v| v.is_finite());
+    let u32_at = |o: usize| b.get(o..o + 4).and_then(|s| s.try_into().ok()).map(u32::from_be_bytes);
+    let f64_at = |o: usize| b.get(o..o + 8).and_then(|s| s.try_into().ok()).map(f64::from_be_bytes).filter(|v| v.is_finite());
     let Some(count) = u32_at(0) else { return };
     let mut at = 4usize;
     for _ in 0..count.min(256) {

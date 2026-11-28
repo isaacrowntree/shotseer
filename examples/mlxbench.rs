@@ -2,6 +2,7 @@
 //! First inference (MLX loads or JIT-compiles its Metal kernels then), the next one, and images/s
 //! per batch size. Writes the embedding of a fixed input to `out.f32` so two builds (precompiled
 //! metallib vs JIT kernels) can be compared. Needs the AI model component.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 #[cfg(target_os = "macos")]
 fn main() {
     use std::time::Instant;

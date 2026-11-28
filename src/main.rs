@@ -441,10 +441,9 @@ fn main() {
         Some(Cmd::Components { install, only }) => cli::components::components(install, only),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
         Some(Cmd::People { cmd }) => cli::people::run(cmd),
-        Some(Cmd::Config) => {
-            println!("{}\n{}", Settings::path().display(), serde_json::to_string_pretty(&Settings::load()).unwrap());
-            Ok(())
-        }
+        Some(Cmd::Config) => serde_json::to_string_pretty(&Settings::load())
+            .map_err(Into::into)
+            .map(|json| println!("{}\n{json}", Settings::path().display())),
         Some(Cmd::Info { files }) => cli::info::info(files),
         Some(Cmd::Xmp { dir, ai_tags, dry_run }) => cli::xmp::run(&dir, ai_tags, dry_run),
         Some(Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes }) => {

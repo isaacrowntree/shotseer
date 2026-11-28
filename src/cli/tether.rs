@@ -78,7 +78,7 @@ pub fn run(port: Option<u16>, no_usb: bool) -> Result<()> {
             eprintln!("FTP: not receiving ({e:#}); USB still is");
         }
     });
-    let staging = tether::staging_dir(&s).expect("checked above");
+    let Some(staging) = tether::staging_dir(&s) else { bail!("set a photo library first") };
     let usb = tether::usb::UsbReceiver::start(staging, std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), move |p| {
         println!("  received {} over USB", p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
         importer.uploaded(p);

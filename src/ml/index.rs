@@ -103,7 +103,8 @@ pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) 
     for p in shots {
         let f = flag_of(&p);
         let is_pick = f.as_deref() == Some("pick") || (f.as_deref() != Some("reject") && picked.contains(&p));
-        by_day.entry(p.parent().unwrap().to_path_buf()).or_default().push((p, is_pick));
+        let Some(day) = p.parent() else { continue };
+        by_day.entry(day.to_path_buf()).or_default().push((p, is_pick));
     }
     // Only days you actually culled teach anything.
     let days: Vec<_> = by_day.into_iter().filter(|(_, v)| v.iter().any(|x| x.1) && !v.iter().all(|x| x.1)).collect();

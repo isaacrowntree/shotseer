@@ -307,6 +307,7 @@ pub fn subjects(s: &Signals, o: &Options) -> Option<Subjects> {
 }
 
 /// Group, flag and rank. `signals` is in shot (time) order.
+#[expect(clippy::unwrap_used, reason = "every index in `order` and its stacks is a frame with signals (filtered where `order` is made)")]
 pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
     let n = signals.len();
     let mut verdicts = vec![Verdict::default(); n];
@@ -521,7 +522,7 @@ impl Cache {
             return;
         }
         let p = self.file.clone().unwrap_or_else(Self::path);
-        let _ = std::fs::create_dir_all(p.parent().unwrap());
+        let _ = crate::util::parent(&p).map(std::fs::create_dir_all);
         if let Ok(b) = serde_json::to_vec(self) {
             let tmp = p.with_extension("tmp");
             if std::fs::write(&tmp, b).is_ok() {

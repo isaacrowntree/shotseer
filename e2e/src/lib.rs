@@ -9,6 +9,7 @@
 //! Off by default; `cargo xtask e2e` builds everything and runs it (one run at a time: it takes a lock).
 //! Everything a run writes goes to `<fixture dir>/run/` (settings, libraries, screenshots); the app runs
 //! with `SIFTSHOT_TEST_INSTANCE=1` so the user's own Siftshot, settings, library and cards are never touched.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "the UI test harness: a panic is how a step fails")]
 
 pub mod keys;
 #[cfg(target_os = "macos")]

@@ -200,7 +200,7 @@ impl Importer {
                         // Wait for a pause, then import everything that's there.
                         loop {
                             match rx.recv_timeout(SETTLE) {
-                                Ok(Msg::Uploaded) => continue,
+                                Ok(Msg::Uploaded) => {}
                                 Ok(m) => {
                                     next = Some(m); // a segment change: handled right after this import
                                     break;
@@ -502,6 +502,10 @@ type Events = Arc<dyn Fn(FtpEvent) + Send + Sync>;
 
 /// [`serve_bound`], reporting what cameras do ([`FtpEvent`]: logins and logouts from libunftp's
 /// presence events, refused logins and lockouts from [`Auth`], stalled uploads) to `on_event`.
+#[expect(
+    clippy::expect_used,
+    reason = "libunftp builds a filesystem per connection without a Result; the incoming folder is created above, so `new` (which only stores the path) can't fail"
+)]
 pub fn serve_bound_with(
     listener: std::net::TcpListener,
     t: &TetherSettings,
@@ -924,7 +928,14 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
         return p;
     }
     let (stem, ext) = name.rsplit_once('.').map(|(s, e)| (s.to_string(), format!(".{e}"))).unwrap_or((name.to_string(), String::new()));
-    (1..).map(|i| dir.join(format!("{stem}_{i}{ext}"))).find(|p| !p.exists()).unwrap()
+    let mut i = 1u64;
+    loop {
+        let p = dir.join(format!("{stem}_{i}{ext}"));
+        if !p.exists() {
+            return p;
+        }
+        i += 1;
+    }
 }
 
 #[cfg(test)]

@@ -87,6 +87,7 @@ mod imageio {
     impl Drop for Cf {
         fn drop(&mut self) {
             if !self.0.is_null() {
+                // SAFETY: `self.0` is a CF object we own (a Create/Copy result), released once here.
                 unsafe { CFRelease(self.0) }
             }
         }
@@ -136,8 +137,8 @@ mod imageio {
                 return None;
             }
             let (factor, size) = (2i32, max as i32);
-            let n_factor = Cf(CFNumberCreate(std::ptr::null(), 3 /* kCFNumberSInt32Type */, &factor as *const i32 as *const c_void));
-            let n_size = Cf(CFNumberCreate(std::ptr::null(), 3, &size as *const i32 as *const c_void));
+            let n_factor = Cf(CFNumberCreate(std::ptr::null(), 3 /* kCFNumberSInt32Type */, (&factor as *const i32).cast::<c_void>()));
+            let n_size = Cf(CFNumberCreate(std::ptr::null(), 3, (&size as *const i32).cast::<c_void>()));
             let keys = [
                 kCGImageSourceCreateThumbnailFromImageAlways,
                 kCGImageSourceThumbnailMaxPixelSize,
@@ -168,7 +169,7 @@ mod imageio {
                 return None;
             }
             let mut buf = vec![0u8; w * h * 4];
-            let ctx = Cf(CGBitmapContextCreate(buf.as_mut_ptr() as *mut c_void, w, h, 8, w * 4, cs, 5 /* noneSkipLast */));
+            let ctx = Cf(CGBitmapContextCreate(buf.as_mut_ptr().cast::<c_void>(), w, h, 8, w * 4, cs, 5 /* noneSkipLast */));
             if ctx.0.is_null() {
                 return None;
             }

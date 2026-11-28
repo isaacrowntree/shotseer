@@ -52,6 +52,7 @@ pub mod testkit;
 pub mod tether;
 pub mod thumbs;
 pub mod trash;
+pub mod util;
 pub mod video;
 pub mod xmp;
 

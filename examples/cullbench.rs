@@ -9,6 +9,7 @@
 //! - faces too when the face models and runtime are installed (`faces::Engine::load`): per shot and per 1,000.
 //!
 //! A fresh cache file each time (cold), never the app's own `cull-v4.json`.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 #[path = "perfkit/mod.rs"]
 mod perfkit;
 
