@@ -54,6 +54,13 @@ export const commands = {
 	 */
 	sidecarsWrite: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, number, ([string, string])[]]>("sidecars_write", { dir }, options),
 	/**
+	 *  What takes space: the photo and video libraries and the exports folder (by kind, with each
+	 *  drive's free space), then Siftshot's caches and downloads. Walks the folders (reads only).
+	 */
+	storageReport: (options?: InvokeOptions) => __TAURI_INVOKE<[LibraryUse_Serialize[], CacheUse[]]>("storage_report", undefined, options),
+	/**  Clear one of Siftshot's caches (rebuilt as needed). Returns the bytes freed. */
+	clearCache: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_cache", { id }, options),
+	/**
 	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
 	 *  computer (its secret is revoked: it can't send again without pairing).
 	 */
@@ -422,6 +429,15 @@ export type BodySpeck_Serialize = {
 	days: string[],
 	/**  Days where it was looked for, measurable, and not there. */
 	absent: string[],
+};
+
+export type CacheUse = {
+	id: string,
+	name: string,
+	path: string,
+	bytes: number,
+	/**  Rebuilt on demand, so [`clear`] may remove it. */
+	clearable: boolean,
 };
 
 export type CardInfo = {
@@ -1025,6 +1041,36 @@ export type LibDay_Serialize = {
 	year: string,
 	shots: number,
 	cover: string | null,
+};
+
+export type LibraryUse = LibraryUse_Serialize | LibraryUse_Deserialize;
+
+export type LibraryUse_Deserialize = {
+	path: string,
+	photos: number,
+	clips: number,
+	/**  Everything else in the folder (exports kept inside it, documents…). */
+	other: number,
+	/**  Siftshot's records inside it (`.siftshot`: flags, edits, the AI index); never cleared here. */
+	records: number,
+	/**  Free space on the library's drive. */
+	free?: number | null,
+	/**  The folder isn't there (drive unplugged). */
+	missing: boolean,
+};
+
+export type LibraryUse_Serialize = {
+	path: string,
+	photos: number,
+	clips: number,
+	/**  Everything else in the folder (exports kept inside it, documents…). */
+	other: number,
+	/**  Siftshot's records inside it (`.siftshot`: flags, edits, the AI index); never cleared here. */
+	records: number,
+	/**  Free space on the library's drive. */
+	free: number | null,
+	/**  The folder isn't there (drive unplugged). */
+	missing: boolean,
 };
 
 /**  A Lightroom sidecar that followed a mark or edit couldn't be written (J6-03): (photo, why). */

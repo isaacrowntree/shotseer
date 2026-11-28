@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from "../lib/state.svelte";
-  import { clone, platform } from "../lib/format";
+  import { clone, fmtBytes, platform } from "../lib/format";
   import StreamPreset from "./StreamPreset.svelte";
   import type { Settings, TetherInfo } from "../lib/types";
   import { commands } from "../lib/bindings";
@@ -15,6 +15,12 @@
   const refreshTether = () => commands.tetherInfo().then((t) => (tether = t)).catch(() => {});
   $effect(() => { refreshTether(); });
   let lrCatalogs = $state<string[]>([]);
+  let storage = $state<Awaited<ReturnType<typeof commands.storageReport>> | null>(null);
+  let storageBusy = $state(false);
+  async function checkStorage() { storageBusy = true; try { storage = await commands.storageReport(); } finally { storageBusy = false; } }
+  async function clearCache(id: string) {
+    try { const n = await commands.clearCache(id); app.showToast(`Cleared ${fmtBytes(n)}.`); storage = await commands.storageReport(); } catch (e) { app.showToast(String(e), true); }
+  }
   $effect(() => { commands.lightroomCatalogs().then((c) => (lrCatalogs = c)).catch(() => {}); });
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -92,6 +98,18 @@
         {/if}
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
         {#if app.info?.autostart_note}<span class="hint" id="autostart-note">{app.info.autostart_note}</span>{/if}
+        <!-- Storage (stream SAFE-DATA, named hunk: J9-13) -->
+        <h2 id="set-storage">Storage</h2>
+        {#if storage}
+          <ul class="storage" id="storage-list">
+            {#each storage[0] as l (l.path)}<li><span class="mono">{l.path}</span><span class="hint">{l.missing ? "Not plugged in" : `Photos ${fmtBytes(l.photos)} · clips ${fmtBytes(l.clips)} · other ${fmtBytes(l.other)} · Siftshot's records ${fmtBytes(l.records)}${l.free != null ? ` · ${fmtBytes(l.free)} free on the drive` : ""}`}</span></li>{/each}
+            {#each storage[1] as c (c.id)}<li><span>{c.name} <b class="num">{fmtBytes(c.bytes)}</b></span>
+              {#if c.clearable}<button class="btn small" type="button" disabled={!c.bytes} onclick={() => clearCache(c.id)}>Clear</button><span class="hint">Rebuilt as it's needed.</span>{:else}<span class="hint">Remove or reinstall them in Updates & components.</span>{/if}</li>{/each}
+          </ul>
+        {:else}
+          <div class="row"><button class="btn" type="button" id="storage-check" disabled={storageBusy} onclick={checkStorage}>{storageBusy ? "Adding up…" : "Show what takes space"}</button>
+            <span class="hint">Your libraries by photos and clips, with each drive's free space, and Siftshot's own caches.</span></div>
+        {/if}
         <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.comp.show()}>Updates & components…</button>
           <span class="hint">Siftshot, ffmpeg and the AI runtime, kept at their latest versions.</span></div>
         <span class="hint mono">{app.info?.settings_path}</span>
@@ -124,4 +142,6 @@
   .row label { color: var(--muted); font-size: var(--step--1); }
   footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
   @media (max-width: 720px) { .cols { grid-template-columns: 1fr; } }
+  .storage { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .storage li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 </style>

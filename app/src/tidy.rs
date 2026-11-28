@@ -450,3 +450,34 @@ pub(crate) async fn sidecars_write(dir: String) -> Res<(usize, usize, Vec<(Strin
     .await
     .map_err(err)?
 }
+
+// ---------- Settings › Storage (J9-13) ----------
+
+/// What takes space: the photo and video libraries and the exports folder (by kind, with each
+/// drive's free space), then Siftshot's caches and downloads. Walks the folders (reads only).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn storage_report() -> (Vec<siftshot::storage::LibraryUse>, Vec<siftshot::storage::CacheUse>) {
+    tauri::async_runtime::spawn_blocking(|| {
+        let s = Settings::load();
+        let (lib, exports) = library_and_exports(&s);
+        let mut dirs: Vec<PathBuf> = vec![];
+        for d in [lib, s.videos.dest.clone(), exports].into_iter().flatten() {
+            if !dirs.iter().any(|x| d.starts_with(x)) {
+                dirs.push(d);
+            }
+        }
+        (dirs.iter().map(|d| siftshot::storage::library_use(d)).collect(), siftshot::storage::caches())
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Clear one of Siftshot's caches (rebuilt as needed). Returns the bytes freed.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn clear_cache(id: String) -> Res<u64> {
+    tauri::async_runtime::spawn_blocking(move || siftshot::storage::clear_in(&siftshot::storage::caches(), &id).map_err(err))
+        .await
+        .map_err(err)?
+}

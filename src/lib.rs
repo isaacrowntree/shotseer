@@ -42,6 +42,7 @@ pub mod plan;
 pub mod preview;
 pub mod records;
 pub mod segments;
+pub mod storage;
 pub mod sync;
 pub mod testkit;
 pub mod tether;

@@ -87,6 +87,8 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             put_back,
             sidecars_preview,
             sidecars_write,
+            storage_report,
+            clear_cache,
             sync_forget,
             pair_with,
             sync_push,
