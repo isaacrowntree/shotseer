@@ -48,11 +48,12 @@ pub fn record(lib: &Path, rel: &str, was: &Edit, now: &Edit, at: i64) -> Result<
     if steps.is_empty() && !was.is_identity() {
         steps.push(Step { at, what: "Before".into(), edit: was.clone() });
     }
+    // Saved again as it was (the end of a drag already saved on the way): the same step, its words.
+    if let Some(last) = steps.last().filter(|s| s.edit == *now) {
+        return Ok(last.what.clone());
+    }
     let prev = steps.last().map(|s| s.edit.clone()).unwrap_or_else(|| was.clone());
     let what = describe(&prev, now);
-    if steps.last().is_some_and(|s| s.edit == *now) {
-        return Ok(what);
-    }
     steps.push(Step { at, what: what.clone(), edit: now.clone() });
     let over = steps.len().saturating_sub(MAX_STEPS);
     steps.drain(..over);
@@ -261,7 +262,7 @@ mod tests {
         let b = Edit { exposure: 0.5, crop: Some([0.0, 0.0, 0.5, 0.5]), ..z.clone() };
         assert_eq!(record(lib, "d/1.ARW", &z, &a, 1).unwrap(), "Exposure +0.50 EV");
         record(lib, "d/1.ARW", &a, &b, 2).unwrap();
-        record(lib, "d/1.ARW", &b, &b, 3).unwrap(); // same again: no step
+        assert_eq!(record(lib, "d/1.ARW", &b, &b, 3).unwrap(), "Crop", "same again: no step, the same words");
         let s = steps(lib, "d/1.ARW");
         assert_eq!(s.iter().map(|s| s.what.as_str()).collect::<Vec<_>>(), ["Exposure +0.50 EV", "Crop"]);
         for i in 0..60 {

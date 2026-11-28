@@ -102,6 +102,7 @@ async fn drag_is_one_undo_step(c: &mut Ctx) {
     .await;
     let toast = s.js("return document.querySelector('#toast')?.textContent ?? ''").await;
     println!("  redo toast: {toast}");
+    assert!(toast.as_str().is_some_and(|t| t.contains("Exposure")), "undo names the change: {toast}");
 }
 
 /// Export from the Edit panel opens the Export sheet; Full size writes a JPEG with the camera's metadata.
@@ -177,7 +178,10 @@ async fn gpu_matches_export(c: &mut Ctx) {
 async fn crop_esc_cancels_enter_keeps(c: &mut Ctx) {
     let s = &c.s;
     let path = dev_path(s).await;
-    let before = saved_edit(s, &path).await["crop"].clone();
+    // The square crop from the step before (saved a moment after R).
+    let before = s
+        .wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).crop)()"), 10, |v| !v.is_null())
+        .await;
     s.press("r").await;
     s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
     s.click(".develop .aspects button[data-ratio='1.7778']").await;
