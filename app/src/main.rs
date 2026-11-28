@@ -28,12 +28,15 @@ mod updates;
 
 use prelude::*;
 
+/// One card's scan: its photos and clips, and everything else on it.
+pub(crate) type CardScan = (Vec<Item>, Vec<card::Leftover>);
+
 #[derive(Default)]
 pub(crate) struct AppState {
     pub(crate) cards: Mutex<Vec<PathBuf>>,
     /// Each card's photos and clips, and everything else on it (stream SAFE-CARD), by mount path:
     /// dropped when that card leaves or another card takes its place.
-    pub(crate) scans: Mutex<HashMap<PathBuf, (Vec<Item>, Vec<card::Leftover>)>>,
+    pub(crate) scans: Mutex<HashMap<PathBuf, CardScan>>,
     pub(crate) progress: Mutex<Option<Arc<Progress>>>,
     pub(crate) merge_plan: Mutex<Option<(siftshot::merge::MergePlan, siftshot::merge::MergeOptions, Option<PathBuf>)>>,
     /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
