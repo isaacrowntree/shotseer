@@ -55,14 +55,15 @@ pub(crate) fn start() {
     if MEDIA.set(Media { port, token }).is_err() {
         return;
     }
-    let server = Arc::new(server);
-    for _ in 0..6 {
-        let server = server.clone();
-        std::thread::spawn(move || {
-            while let Ok(req) = server.recv() {
-                handle(req);
-            }
-        });
+    std::thread::spawn(move || serve(&server, handle));
+}
+
+/// Answer each request on its own thread: a response lasts as long as the player reads it (a paused
+/// clip's connection stays open, a live stream runs for the whole clip), so a fixed pool of workers
+/// would run out and every later request (a seek, the next clip) would wait.
+fn serve(server: &tiny_http::Server, handle: fn(tiny_http::Request)) {
+    while let Ok(req) = server.recv() {
+        std::thread::spawn(move || handle(req));
     }
 }
 
@@ -103,7 +104,6 @@ fn allowed(p: &str) -> Option<PathBuf> {
 fn handle(req: tiny_http::Request) {
     let Some(m) = MEDIA.get() else { return };
     let url = req.url().to_string();
-    eprintln!("VIDFLAKE-DIAG recv peer {:?} {} {:?} at {:?}", req.remote_addr().map(|a| a.port()), url.split('?').next().unwrap_or(""), std::thread::current().id(), std::time::SystemTime::now()); // VIDFLAKE-DIAG
     let q = query(&url);
     if q.get("t") != Some(&m.token) {
         return status(req, 403);
@@ -114,7 +114,10 @@ fn handle(req: tiny_http::Request) {
         "/file" => serve_file(req, &path),
         "/live" => serve_live(req, &path, q.get("s").and_then(|s| s.parse().ok()).unwrap_or(0.0)),
         "/story" => match storyboard_for(&path).ok().and_then(|sb| std::fs::File::open(&sb.image).ok()) {
-            Some(f) => respond(req, tiny_http::Response::from_file(f).with_header(header("Content-Type", "image/jpeg"))),
+            Some(f) => {
+                let n = f.metadata().map(|m| m.len()).unwrap_or(0);
+                respond(req, sized(200, vec![header("Content-Type", "image/jpeg")], f, n));
+            }
             None => status(req, 404),
         },
         _ => status(req, 404),
@@ -123,7 +126,7 @@ fn handle(req: tiny_http::Request) {
 
 /// What a `Range` header asks of a `len`-byte file: `Ok(None)` the whole file, `Ok(Some((a, b)))`
 /// bytes a..=b, `Err(())` unsatisfiable (416). Ends past the file are trimmed; `bytes=-N` is the
-/// last N bytes. Anything unparseable (or several ranges) gets the whole file, as servers do.
+/// last N bytes. Anything unparseable (or several ranges) gets the whole file, as RFC 9110 allows.
 fn parse_range(v: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()> {
     let Some(spec) = v.and_then(|v| v.trim().strip_prefix("bytes=")) else { return Ok(None) };
     if spec.contains(',') {
@@ -154,7 +157,13 @@ fn parse_range(v: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()> {
     Ok(Some((start, end)))
 }
 
-/// The clip with byte ranges, so the player can seek anywhere without reading the whole file.
+/// The clip as a media server serves it (RFC 9110), which is what every webview's `<video>` expects:
+/// `Accept-Ranges: bytes` and a `Content-Length` on every answer, `206 Partial Content` with
+/// `Content-Range` for a range, `416` with `Content-Range: bytes */len` for one past the end, the
+/// headers alone for `HEAD`, and the body streamed from the file (never read into memory).
+///
+/// The length is never left out: tiny_http would otherwise send anything from 32 KB up chunked, and
+/// a clip of unknown length is a live stream to WebKitGTK (no seeking, stream-mode buffering).
 fn serve_file(req: tiny_http::Request, path: &Path) {
     let Ok(mut f) = std::fs::File::open(path) else { return status(req, 404) };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
@@ -168,24 +177,26 @@ fn serve_file(req: tiny_http::Request, path: &Path) {
         Ok(Some((s, e))) => (206, s, e),
         Ok(None) => (200, 0, len.saturating_sub(1)),
         Err(()) => {
-            let r = tiny_http::Response::empty(416).with_header(header("Content-Range", &format!("bytes */{len}")));
-            return respond(req, r);
+            let headers = vec![header("Accept-Ranges", "bytes"), header("Content-Range", &format!("bytes */{len}"))];
+            return respond(req, sized(416, headers, std::io::empty(), 0));
         }
     };
     use std::io::Seek;
     if f.seek(std::io::SeekFrom::Start(start)).is_err() {
-        return status(req, 416);
+        return status(req, 500);
     }
     let n = if len == 0 { 0 } else { end - start + 1 };
     let mut headers = vec![header("Content-Type", mime), header("Accept-Ranges", "bytes")];
     if code == 206 {
         headers.push(header("Content-Range", &format!("bytes {start}-{end}/{len}")));
     }
-    let peer = req.remote_addr().map(|a| a.port()).unwrap_or(0); // VIDFLAKE-DIAG
-    let t0 = std::time::Instant::now(); // VIDFLAKE-DIAG
-    eprintln!("VIDFLAKE-DIAG req peer {peer} range {asked:?} -> {code} {start}-{end}/{len} at {:?}", std::time::SystemTime::now()); // VIDFLAKE-DIAG
-    let r = req.respond(tiny_http::Response::new(code.into(), headers, f.take(n), Some(n as usize), None).with_header(header("Access-Control-Allow-Origin", "*"))); // VIDFLAKE-DIAG
-    eprintln!("VIDFLAKE-DIAG done peer {peer} {code} {start}- after {:?}: {r:?}", t0.elapsed()); // VIDFLAKE-DIAG
+    respond(req, sized(code, headers, f.take(n), n));
+}
+
+/// A response of exactly `n` bytes, sent with `Content-Length: n` whatever its size.
+fn sized<R: Read>(code: u16, headers: Vec<tiny_http::Header>, body: R, n: u64) -> tiny_http::Response<R> {
+    let n = usize::try_from(n).unwrap_or(usize::MAX);
+    tiny_http::Response::new(code.into(), headers, body, Some(n), None).with_chunked_threshold(usize::MAX)
 }
 
 /// ffmpeg's stdout, stopping ffmpeg when the player hangs up (the reader is dropped).
@@ -386,6 +397,8 @@ pub(crate) fn unprobed_info(p: &Path) -> video::VideoInfo {
 #[cfg(test)]
 mod tests {
     use super::parse_range;
+    use std::io::{Read, Write};
+    use std::path::{Path, PathBuf};
 
     /// J11-04: without ffprobe a clip is still handed to the webview to try natively.
     #[test]
@@ -409,5 +422,181 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=0-"), 0), Err(()));
         assert_eq!(parse_range(Some("bytes=20-10"), 100), Ok(None));
         assert_eq!(parse_range(Some("bytes=0-1,5-6"), 100), Ok(None));
+        assert_eq!(parse_range(Some("items=0-1"), 100), Ok(None));
+    }
+
+    /// One HTTP/1.1 answer: status, headers (lower-case names), body.
+    struct Answer {
+        code: u16,
+        headers: Vec<(String, String)>,
+        body: Vec<u8>,
+    }
+
+    impl Answer {
+        fn get(&self, name: &str) -> Option<&str> {
+            self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        }
+    }
+
+    /// Serve `path` with [`super::serve_file`] on a port of its own (the media server's token and path
+    /// checks come before it and aren't what's tested here).
+    fn server(path: &Path) -> u16 {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = server.server_addr().to_ip().unwrap().port();
+        let path = path.to_path_buf();
+        std::thread::spawn(move || {
+            while let Ok(req) = server.recv() {
+                let path = path.clone();
+                std::thread::spawn(move || super::serve_file(req, &path));
+            }
+        });
+        port
+    }
+
+    /// Send `method` with `extra` header lines and read the whole answer; `read_body: false` stops
+    /// after the headers (a client that only looks at them).
+    fn ask(port: u16, method: &str, extra: &[&str], read_body: bool) -> Answer {
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        c.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+        let mut head = format!("{method} /file HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
+        for h in extra {
+            head.push_str(h);
+            head.push_str("\r\n");
+        }
+        head.push_str("\r\n");
+        c.write_all(head.as_bytes()).unwrap();
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 64 * 1024];
+        let split = loop {
+            let n = c.read(&mut buf).unwrap();
+            assert!(n > 0, "connection closed before the headers ended");
+            raw.extend_from_slice(&buf[..n]);
+            if let Some(i) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                break i;
+            }
+        };
+        let text = String::from_utf8(raw[..split].to_vec()).unwrap();
+        let mut lines = text.split("\r\n");
+        let code = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+        let headers = lines
+            .filter_map(|l| l.split_once(':'))
+            .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+            .collect();
+        let mut body = raw[split + 4..].to_vec();
+        if read_body {
+            c.read_to_end(&mut body).unwrap();
+        }
+        Answer { code, headers, body }
+    }
+
+    /// A clip whose byte i is i % 251 (so any slice shows where it came from).
+    fn clip(dir: &Path, len: usize) -> PathBuf {
+        let p = dir.join("C0001.MP4");
+        std::fs::write(&p, (0..len).map(|i| (i % 251) as u8).collect::<Vec<u8>>()).unwrap();
+        p
+    }
+
+    fn slice(a: usize, b: usize) -> Vec<u8> {
+        (a..=b).map(|i| (i % 251) as u8).collect()
+    }
+
+    #[test]
+    fn whole_file_has_its_length_and_offers_ranges() {
+        let dir = tempfile::tempdir().unwrap();
+        let len = 300_000; // over tiny_http's 32 KB chunking threshold
+        let port = server(&clip(dir.path(), len));
+        let a = ask(port, "GET", &[], true);
+        assert_eq!(a.code, 200);
+        assert_eq!(a.get("content-length"), Some("300000"));
+        assert_eq!(a.get("transfer-encoding"), None, "never chunked: a clip of unknown length is a live stream to WebKit");
+        assert_eq!(a.get("accept-ranges"), Some("bytes"));
+        assert_eq!(a.get("content-type"), Some("video/mp4"));
+        assert_eq!(a.get("content-range"), None);
+        assert_eq!(a.body, slice(0, len - 1));
+    }
+
+    #[test]
+    fn every_range_form() {
+        let dir = tempfile::tempdir().unwrap();
+        let len = 100_000;
+        let port = server(&clip(dir.path(), len));
+        // bytes=a-b, bytes=a- (open), bytes=-n (suffix), an end past the file (trimmed).
+        for (range, a, b) in [
+            ("bytes=1000-1999", 1000, 1999),
+            ("bytes=0-", 0, len - 1),
+            ("bytes=99000-", 99_000, len - 1),
+            ("bytes=-500", len - 500, len - 1),
+            ("bytes=-200000", 0, len - 1),
+            ("bytes=90000-200000", 90_000, len - 1),
+            ("bytes=5-5", 5, 5),
+        ] {
+            let r = ask(port, "GET", &[&format!("Range: {range}")], true);
+            assert_eq!(r.code, 206, "{range}");
+            assert_eq!(r.get("content-range"), Some(format!("bytes {a}-{b}/{len}").as_str()), "{range}");
+            assert_eq!(r.get("content-length"), Some((b - a + 1).to_string().as_str()), "{range}");
+            assert_eq!(r.get("transfer-encoding"), None, "{range}");
+            assert_eq!(r.get("accept-ranges"), Some("bytes"), "{range}");
+            assert_eq!(r.body, slice(a, b), "{range}");
+        }
+        // Several ranges or a malformed one: the whole file, as a 200.
+        for range in ["bytes=0-1,5-6", "bytes=x-", "bytes=50-10"] {
+            let r = ask(port, "GET", &[&format!("Range: {range}")], true);
+            assert_eq!((r.code, r.body.len()), (200, len), "{range}");
+        }
+    }
+
+    #[test]
+    fn unsatisfiable_range_is_416() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = server(&clip(dir.path(), 1000));
+        for range in ["bytes=1000-", "bytes=5000-6000", "bytes=-0"] {
+            let r = ask(port, "GET", &[&format!("Range: {range}")], true);
+            assert_eq!(r.code, 416, "{range}");
+            assert_eq!(r.get("content-range"), Some("bytes */1000"), "{range}");
+            assert_eq!(r.get("content-length"), Some("0"), "{range}");
+            assert!(r.body.is_empty(), "{range}");
+        }
+    }
+
+    #[test]
+    fn head_is_the_headers_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = server(&clip(dir.path(), 300_000));
+        let r = ask(port, "HEAD", &[], true);
+        assert_eq!(r.code, 200);
+        assert_eq!(r.get("content-length"), Some("300000"));
+        assert_eq!(r.get("accept-ranges"), Some("bytes"));
+        assert!(r.body.is_empty());
+        let r = ask(port, "HEAD", &["Range: bytes=-10"], true);
+        assert_eq!((r.code, r.get("content-range"), r.get("content-length")), (206, Some("bytes 299990-299999/300000"), Some("10")));
+        assert!(r.body.is_empty());
+    }
+
+    /// A clip far larger than memory (sparse, so it takes no disk): its length goes out whole (past
+    /// 4 GiB), a range anywhere comes straight from the file, and a client that reads only the start
+    /// of the whole file gets it at once, without the server reading the rest first.
+    #[test]
+    fn large_clip_is_streamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("C0002.MP4");
+        let len: u64 = 6 << 30;
+        let f = std::fs::File::create(&p).unwrap();
+        f.set_len(len).unwrap();
+        drop(f);
+        let mut f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
+        use std::io::Seek;
+        f.seek(std::io::SeekFrom::Start(len - 4)).unwrap();
+        f.write_all(b"tail").unwrap();
+        drop(f);
+        let port = server(&p);
+        let t = std::time::Instant::now();
+        let r = ask(port, "GET", &["Range: bytes=-4"], true);
+        assert_eq!((r.code, r.body.as_slice()), (206, &b"tail"[..]));
+        assert_eq!(r.get("content-range"), Some(format!("bytes {}-{}/{len}", len - 4, len - 1).as_str()));
+        let r = ask(port, "GET", &[], false);
+        assert_eq!(r.code, 200);
+        assert_eq!(r.get("content-length"), Some(len.to_string().as_str()));
+        assert_eq!(r.get("transfer-encoding"), None);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "headers came after {:?}: the file was read first", t.elapsed());
     }
 }

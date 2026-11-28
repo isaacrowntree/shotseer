@@ -292,6 +292,20 @@
     hideTimer = setTimeout(() => { if (!video?.paused && !speedOpen && !dragging) controls = false; }, 2500);
   }
 
+  // Hidden controls don't take the pointer (so a click on the picture plays/pauses rather than hitting an
+  // invisible button), which means the move that brings them back lands on the video even when it's over
+  // the bar. That move is a hover of the bar too: the time and thumbnail show at once, as on YouTube,
+  // rather than on the next move. Off the bar, a hover the bar never saw leave is cleared here.
+  function pointerMoved(e: PointerEvent) {
+    const wasHidden = !controls;
+    poke();
+    if (!bar || dragging) return;
+    const r = bar.getBoundingClientRect();
+    const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (over && wasHidden) hover = at(e);
+    else if (!over) hover = null;
+  }
+
   const clock = (s: number) => {
     if (!isFinite(s)) s = 0;
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
@@ -304,7 +318,7 @@
 <!-- A media player has its own keys while focused (the table's "video" scope). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div class="player" class:hide={!controls} bind:this={box} tabindex="0" role="region" aria-label="Video player"
-  onpointermove={poke} onpointerleave={() => { if (!video?.paused) controls = false; }}>
+  onpointermove={pointerMoved} onpointerleave={() => { if (!video?.paused) controls = false; }}>
   <!-- svelte-ignore a11y_media_has_caption -->
   <video bind:this={video} {poster} preload="auto" playsinline
     onclick={toggle} ondblclick={toggleFull}
