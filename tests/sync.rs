@@ -25,6 +25,7 @@ fn serial() -> MutexGuard<'static, ()> {
     let guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     CONFIG.get_or_init(|| {
         let d = tempfile::tempdir().unwrap();
+        // SAFETY: set once, under LOCK, before any test in this binary reads the environment.
         unsafe { std::env::set_var("SIFTSHOT_CONFIG", d.path().join("this-process.json")) };
         d
     });
@@ -426,7 +427,7 @@ fn a_stalled_client_doesnt_block_the_server() {
         let closed = loop {
             match s.read(&mut buf) {
                 Ok(0) => break true,
-                Ok(_) => continue, // an error answer, then the close
+                Ok(_) => {} // an error answer, then the close
                 Err(e) => break e.kind() == std::io::ErrorKind::ConnectionReset,
             }
         };

@@ -1,0 +1,48 @@
+[package]
+name = "siftshot-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Fuzz targets for siftshot's parsers of untrusted bytes: `cargo xtask fuzz <target> [secs]`."
+
+# Not a workspace member (cargo-fuzz builds it on its own, instrumented); `cargo xtask check` doesn't build it.
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+siftshot = { path = ".." }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "xmp"
+path = "fuzz_targets/xmp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onnx"
+path = "fuzz_targets/onnx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "media"
+path = "fuzz_targets/media.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sync_request"
+path = "fuzz_targets/sync_request.rs"
+test = false
+doc = false
+bench = false

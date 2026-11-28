@@ -8,6 +8,9 @@ repository.workspace = true
 publish = false
 description = "UI end-to-end tests: drive the real Siftshot app with real input (Windows: tauri-driver; macOS: test bridge + CGEvent; Linux: tauri-driver in a container)."
 
+[lints]
+workspace = true
+
 [dependencies]
 base64 = "0.23.1"
 fantoccini = { version = "0.22.2", default-features = false, features = ["rustls-tls"] }

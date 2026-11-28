@@ -2,6 +2,17 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! open_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            open::take_pending_open,
+            open::ack_open,
+        ] $($rest)*)
+    };
+}
+pub(crate) use open_commands;
+
 // ---------- open from Explorer / siftshot:// links ----------
 
 /// `D:\x\DSC1.ARW`, `"D:\x"`, or `siftshot://open?path=D%3A%5Cx%5CDSC1.ARW` → a path that exists.

@@ -9,6 +9,16 @@
 //! With the variables unset everything here is a no-op: one `OnceLock` check per call, no plugin, and the
 //! frontend sees no `window.__SIFTSHOT_PERF__`, so it never calls `perf_marks` or loads the script.
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! perf_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            perf::perf_marks,
+        ] $($rest)*)
+    };
+}
+pub(crate) use perf_commands;
 use std::io::Write;
 use std::sync::OnceLock;
 

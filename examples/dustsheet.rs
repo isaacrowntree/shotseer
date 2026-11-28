@@ -3,6 +3,7 @@
 //! dusty | removed | truth (no dust) | error ×8 (grey = none) | the "Visualize spots" view of the
 //! dusty and removed crops (ratio to the surroundings, ×8 contrast), each crop enlarged 4×, with
 //! the residual numbers (8-bit levels) beside them.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use image::{Rgb, RgbImage};
 use siftshot::dust::remove::{HEAL_FROM, apply, find_heal};
 use siftshot::dust::report::{row, viz};

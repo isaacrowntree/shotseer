@@ -28,6 +28,8 @@ pub mod dng;
 pub mod dust;
 pub mod exports;
 pub mod faces;
+#[cfg(any(fuzzing, test))]
+pub mod fuzz;
 pub mod horizon;
 pub mod lens;
 pub mod library;
@@ -52,6 +54,7 @@ pub mod testkit;
 pub mod tether;
 pub mod thumbs;
 pub mod trash;
+pub mod util;
 pub mod video;
 pub mod xmp;
 

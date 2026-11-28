@@ -54,8 +54,11 @@ pub(crate) fn start(app: &AppHandle) {
 }
 
 fn reply(req: tiny_http::Request, code: u16, ctype: &str, body: Vec<u8>) {
-    let h = |k: &str, v: &str| tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).expect("header");
-    let _ = req.respond(tiny_http::Response::from_data(body).with_status_code(code).with_header(h("Content-Type", ctype)));
+    let mut resp = tiny_http::Response::from_data(body).with_status_code(code);
+    if let Ok(h) = tiny_http::Header::from_bytes(&b"Content-Type"[..], ctype.as_bytes()) {
+        resp = resp.with_header(h);
+    }
+    let _ = req.respond(resp);
 }
 
 fn handle(mut req: tiny_http::Request, app: &AppHandle, token: &str, port: u16, id: u64) {

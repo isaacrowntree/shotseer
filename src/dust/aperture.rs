@@ -55,7 +55,7 @@ impl Aperture {
         let sxx: f32 = xs.iter().map(|x| (x - mx).powi(2)).sum();
         let sxy: f32 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
         // Apertures spread enough (f/2.8 and f/8 differ by 8× in x) to tell dust size from blur?
-        let spread = xs.iter().cloned().fold(0f32, f32::max) / xs.iter().cloned().fold(f32::MAX, f32::min);
+        let spread = xs.iter().copied().fold(0f32, f32::max) / xs.iter().copied().fold(f32::MAX, f32::min);
         let (a0sq, ksq) = if spread > 2.0 && sxx > 0.0 {
             let k2 = (sxy / sxx).max(0.0);
             let a2 = my - k2 * mx;

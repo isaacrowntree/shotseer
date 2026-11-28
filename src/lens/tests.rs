@@ -193,7 +193,7 @@ fn reads_lens_identity_and_sony_settings() {
 #[test]
 fn sony_params_decode_as_darktable() {
     let s = SonyParams::from_tags(&[2, -1638, 0], &[4, 2097, 0, -2097, 0], &[2, 8192, 0]).unwrap();
-    let r = s.radial(true, true, true);
+    let r = s.radial(Parts::ALL);
     let d = r.dist.unwrap();
     // knot 0 at radius 0.5 (= (0 + 0.5) / (2 − 1)), distortion −1638 · 2⁻¹⁴ ≈ −0.1, CA ±2097 · 2⁻²¹ ≈ ±0.001.
     let m = d.at(0.5);
@@ -303,7 +303,7 @@ fn dng_opcodes_are_read_and_used_only_for_raw_develops() {
     parse_opcodes(&dng_ops(), &mut ops);
     assert_eq!(ops.warp, vec![[1.0, -0.05, 0.01, 0.0]]);
     assert_eq!(ops.vignette, Some([0.4, 0.1, 0.0, 0.0, 0.0]));
-    let r = ops.radial(true, true, true);
+    let r = ops.radial(Parts::ALL);
     assert!((r.dist.as_ref().unwrap().at(1.0)[1] - 0.96).abs() < 1e-3);
     assert!((r.vig.as_ref().unwrap().at(1.0)[0] - 1.5).abs() < 1e-3);
     // Damaged lists never panic.

@@ -1,6 +1,17 @@
 //! Culling a day: stacks (bursts, brackets), sharpness, misfires and suggested picks.
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! cull_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            cull::cull_day,
+            cull::cull_cancel,
+        ] $($rest)*)
+    };
+}
+pub(crate) use cull_commands;
 use std::sync::atomic::AtomicBool;
 
 // ---------- culling ----------
@@ -65,7 +76,7 @@ fn retrain_taste_later(root: PathBuf) {
     }
     std::thread::spawn(move || {
         if let Err(e) = siftshot::ml::retrain_if_stale(&root) {
-            eprintln!("siftshot: retraining the taste model failed: {e:#}");
+            tracing::warn!("siftshot: retraining the taste model failed: {e:#}");
         }
         RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
     });
@@ -143,13 +154,8 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
             && let (Some(taste), Ok(store)) = (siftshot::ml::Taste::load(root), siftshot::ml::Store::open(root))
         {
             let scores: Vec<Option<f32>> = paths.iter().map(|p| store.get(p).map(|e| taste.score(&e))).collect();
-            let mut cand: Vec<(usize, f32)> = report
-                .verdicts
-                .iter()
-                .enumerate()
-                .filter(|(i, v)| v.pick && scores[*i].is_some())
-                .map(|(i, _)| (i, scores[i].unwrap()))
-                .collect();
+            let mut cand: Vec<(usize, f32)> =
+                report.verdicts.iter().enumerate().filter_map(|(i, v)| scores[i].filter(|_| v.pick).map(|s| (i, s))).collect();
             if !cand.is_empty() {
                 cand.sort_by(|a, b| b.1.total_cmp(&a.1));
                 let keep = siftshot::ml::keep_count(paths.len(), Some(&taste)); // [stream V: learned share]

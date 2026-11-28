@@ -92,7 +92,7 @@ pub fn record_path(library: &Path) -> PathBuf {
 pub fn save_record(library: &Path, picks: &[Pick]) -> anyhow::Result<()> {
     use std::io::Write;
     let p = record_path(library);
-    std::fs::create_dir_all(p.parent().unwrap())?;
+    std::fs::create_dir_all(crate::util::parent(&p)?)?;
     let mut f: Vec<u8> = vec![];
     writeln!(f, "# export\toriginal (relative to the library)\tshoot\tshot time")?;
     for k in picks {
@@ -157,7 +157,7 @@ pub fn append_record(library: &Path, export: &Path, original: &Path, shoot: &str
     use std::io::Write;
     let p = record_path(library);
     let new = !p.exists();
-    std::fs::create_dir_all(p.parent().unwrap())?;
+    std::fs::create_dir_all(crate::util::parent(&p)?)?;
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p)?;
     if new {
         writeln!(f, "# export\toriginal (relative to the library)\tshoot\tshot time")?;

@@ -41,6 +41,7 @@ fn on_network(p: &Path) -> bool {
                 use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
                 let root: Vec<u16> = format!("{}:\\\0", d as char).encode_utf16().collect();
                 // 4 = DRIVE_REMOTE (a mapped network drive).
+                // SAFETY: `root` is a NUL-terminated UTF-16 path alive for the call.
                 unsafe { GetDriveTypeW(root.as_ptr()) == 4 }
             }
             _ => false,
@@ -53,7 +54,9 @@ fn on_network(p: &Path) -> bool {
 fn on_network(p: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
     let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return false };
+    // SAFETY: statfs is plain integers and arrays: all-zero is a valid value.
     let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c` is a NUL-terminated path and `st` a writable statfs, both alive for the call.
     if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
         return false;
     }
@@ -225,10 +228,7 @@ impl Store {
 
     /// Every cached embedding: (relpath, vector). Failure markers and damaged rows are skipped.
     pub fn all(&self) -> Vec<(String, Vec<f32>)> {
-        let mut st = match self.conn.prepare("SELECT rel, vec FROM embeddings WHERE model = ?1 AND length(vec) > 0") {
-            Ok(s) => s,
-            Err(_) => return vec![],
-        };
+        let Ok(mut st) = self.conn.prepare("SELECT rel, vec FROM embeddings WHERE model = ?1 AND length(vec) > 0") else { return vec![] };
         st.query_map([EMBED_VERSION], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))
             .map(|rows| rows.flatten().filter_map(|(rel, b)| Some((rel, decode(&b)?))).collect())
             .unwrap_or_default()

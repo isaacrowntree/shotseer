@@ -105,7 +105,7 @@ pub fn embedded(path: &Path, want: u32) -> Option<Preview> {
     let long = |c: &Cand| c.w.max(c.h);
     let pick = if want > 0 { cands.iter().filter(|c| long(c) >= want).min_by_key(|c| long(c)).or(cands.first()) } else { cands.first() };
     let mut ordered: Vec<&Cand> = pick.into_iter().collect();
-    ordered.extend(cands.iter().filter(|c| !std::ptr::eq(*c, pick.unwrap())));
+    ordered.extend(cands.iter().filter(|c| !pick.is_some_and(|p| std::ptr::eq(*c, p))));
     for c in ordered {
         let mut buf = vec![0u8; c.len as usize];
         if r.seek(SeekFrom::Start(t.base + c.off)).is_err() || r.read_exact(&mut buf).is_err() {

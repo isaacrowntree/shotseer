@@ -26,7 +26,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | Velopack updater (Update.exe / UpdateMac, built in) | velopack/velopack, added to the installers by vpk | MIT | Copyright (c) Velopack Ltd. |
 | WebView2Loader.dll (Windows, when present) | Microsoft Edge WebView2 SDK | Microsoft WebView2 SDK licence (redistributable) | Distributed unmodified as a redistributable file. |
 
-## Rust crates (554)
+## Rust crates (557)
 
 | Package | Version | Licence |
 |---|---|---|
@@ -422,6 +422,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | [sha1](https://crates.io/crates/sha1/0.11.0) | 0.11.0 | MIT OR Apache-2.0 |
 | [sha2](https://crates.io/crates/sha2/0.10.9) | 0.10.9 | MIT OR Apache-2.0 |
 | [sha2](https://crates.io/crates/sha2/0.11.1) | 0.11.1 | MIT OR Apache-2.0 |
+| [sharded-slab](https://crates.io/crates/sharded-slab/0.1.7) | 0.1.7 | MIT |
 | [signal-hook-registry](https://crates.io/crates/signal-hook-registry/1.4.8) | 1.4.8 | MIT OR Apache-2.0 |
 | [simd-adler32](https://crates.io/crates/simd-adler32/0.3.10) | 0.3.10 | MIT |
 | [simd_helpers](https://crates.io/crates/simd_helpers/0.1.0) | 0.1.0 | MIT |
@@ -474,6 +475,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | [tendril](https://crates.io/crates/tendril/0.5.1) | 0.5.1 | MIT OR Apache-2.0 |
 | [thiserror](https://crates.io/crates/thiserror/2.0.21) | 2.0.21 | MIT OR Apache-2.0 |
 | [thiserror-impl](https://crates.io/crates/thiserror-impl/2.0.21) | 2.0.21 | MIT OR Apache-2.0 |
+| [thread_local](https://crates.io/crates/thread_local/1.1.10) | 1.1.10 | MIT OR Apache-2.0 |
 | [tiff](https://crates.io/crates/tiff/0.11.3) | 0.11.3 | MIT |
 | [time](https://crates.io/crates/time/0.3.55) | 0.3.55 | MIT OR Apache-2.0 |
 | [time-core](https://crates.io/crates/time-core/0.1.9) | 0.1.9 | MIT OR Apache-2.0 |
@@ -494,6 +496,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | [tracing](https://crates.io/crates/tracing/0.1.44) | 0.1.44 | MIT |
 | [tracing-attributes](https://crates.io/crates/tracing-attributes/0.1.31) | 0.1.31 | MIT |
 | [tracing-core](https://crates.io/crates/tracing-core/0.1.36) | 0.1.36 | MIT |
+| [tracing-subscriber](https://crates.io/crates/tracing-subscriber/0.3.23) | 0.3.23 | MIT |
 | [trash](https://crates.io/crates/trash/5.4.0) | 5.4.0 | MIT |
 | [tray-icon](https://crates.io/crates/tray-icon/0.25.1) | 0.25.1 | MIT OR Apache-2.0 |
 | [typed-path](https://crates.io/crates/typed-path/0.12.4) | 0.12.4 | MIT OR Apache-2.0 |
@@ -7381,7 +7384,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12
+### lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12, thread_local 1.1.10
 
 LICENSE-MIT:
 
@@ -10646,6 +10649,32 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
+### sharded-slab 0.1.7
+
+LICENSE:
+
+````text
+Copyright (c) 2019 Eliza Weisman
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+````
+
 ### signal-hook-registry 1.4.8
 
 LICENSE-MIT:
@@ -11470,7 +11499,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### tracing 0.1.44, tracing-attributes 0.1.31, tracing-core 0.1.36
+### tracing 0.1.44, tracing-attributes 0.1.31, tracing-core 0.1.36, tracing-subscriber 0.3.23
 
 LICENSE:
 

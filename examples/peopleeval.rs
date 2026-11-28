@@ -19,6 +19,7 @@
 //! ```
 //! A Mac with both routes: `SIFTSHOT_MODELS=<dir with libonnxruntime.dylib, the face models and
 //! the identity .onnx files>`.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
 use rayon::prelude::*;
 use siftshot::people::{self, Model, Recognizer, cluster};
@@ -38,7 +39,9 @@ fn model(a: &[String]) -> Model {
 }
 
 fn peak_mb() -> f64 {
+    // SAFETY: rusage is plain integers: all-zero is a valid value.
     let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: `ru` is a valid, writable rusage for the call.
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
     // macOS reports bytes, Linux kilobytes.
     if cfg!(target_os = "macos") { ru.ru_maxrss as f64 / 1048576.0 } else { ru.ru_maxrss as f64 / 1024.0 }
@@ -155,7 +158,7 @@ fn verify(cache: &Path, pairs: &Path) {
     let sd = (accs.iter().map(|a| (a - mean).powi(2)).sum::<f64>() / folds as f64).sqrt();
     let missing = rows.iter().filter(|r| r.2.is_none()).count();
     // The same protocol on pairs whose faces were both found (how good the vectors are).
-    let found: Vec<(usize, bool, Option<f32>)> = rows.iter().filter(|r| r.2.is_some()).cloned().collect();
+    let found: Vec<(usize, bool, Option<f32>)> = rows.iter().filter(|r| r.2.is_some()).copied().collect();
     let mut fa = vec![];
     for f in 0..folds {
         let train: Vec<&_> = found.iter().filter(|r| r.0 != f).collect();
@@ -170,8 +173,8 @@ fn verify(cache: &Path, pairs: &Path) {
         c.backend,
         100.0 * mean,
         100.0 * sd,
-        ts.iter().cloned().fold(f32::MAX, f32::min),
-        ts.iter().cloned().fold(f32::MIN, f32::max)
+        ts.iter().copied().fold(f32::MAX, f32::min),
+        ts.iter().copied().fold(f32::MIN, f32::max)
     );
 }
 
@@ -259,7 +262,7 @@ fn parity(root: &Path, n: usize, a: &[String]) {
     let c: Vec<f32> = mlx.iter().zip(&ort).map(|(x, y)| cos(x, y)).collect();
     println!(
         "  MLX vs ONNX Runtime: cosine min {:.5}, mean {:.6}",
-        c.iter().cloned().fold(f32::MAX, f32::min),
+        c.iter().copied().fold(f32::MAX, f32::min),
         c.iter().sum::<f32>() / c.len().max(1) as f32
     );
 }

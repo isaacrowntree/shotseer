@@ -69,7 +69,7 @@ pub fn run_import(source: Option<PathBuf>, o: Overrides, dry_run: bool, yes: boo
         );
         std::io::stdout().flush().ok();
     }
-    let out = worker.join().unwrap();
+    let Ok(out) = worker.join() else { bail!("the import stopped with an internal error (see above)") };
     println!("\nDone: {} files, {}.", out.copied, human_bytes(out.bytes));
     for (p, e) in &out.errors {
         eprintln!("  FAILED {}: {e}", p.display());

@@ -1,4 +1,5 @@
 //! vframe <out_dir> <clips…>: save each clip's preview (as the app makes it) and time it.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 fn main() {
     let mut a = std::env::args().skip(1);
     let out = std::path::PathBuf::from(a.next().expect("out dir"));

@@ -1287,20 +1287,21 @@ pub fn after_change(photo: &Path, force: Force) {
     if held_for_lightroom(photo, &s) {
         return;
     }
-    if let Err(e) = write_through(photo, force, s.xmp.ai_tags, s.people.xmp_names) {
-        eprintln!("warning: Lightroom sidecar for {} not updated: {e:#}", photo.display());
+    if let Err(e) = write_through(photo, force, Extras::from_settings(&s)) {
+        tracing::warn!("warning: Lightroom sidecar for {} not updated: {e:#}", photo.display());
         if let Some(f) = ON_FAILED.get() {
             f(photo, &format!("{e:#}"));
         }
     }
 }
 
-type FailedHook = Box<dyn Fn(&Path, &str) + Send + Sync>;
-static ON_FAILED: std::sync::OnceLock<FailedHook> = std::sync::OnceLock::new();
+/// The photo and why its sidecar wasn't written.
+type FailedFn = dyn Fn(&Path, &str) + Send + Sync;
+static ON_FAILED: crate::util::Hook<FailedFn> = crate::util::Hook::new();
 
 /// Called when a sidecar write that followed a mark or edit failed (J6-03): the photo and why.
 pub fn on_failed(f: impl Fn(&Path, &str) + Send + Sync + 'static) {
-    let _ = ON_FAILED.set(Box::new(f));
+    ON_FAILED.set(Box::new(f));
 }
 
 // ---------- photos Lightroom already has (J6-02) ----------
@@ -1311,15 +1312,14 @@ pub fn on_failed(f: impl Fn(&Path, &str) + Send + Sync + 'static) {
 // is remembered, and the app is told once so it can ask. An existing sidecar (Lightroom wrote it)
 // is merged as always.
 
-type HeldHook = Box<dyn Fn(&Path) + Send + Sync>;
-static ON_HELD: std::sync::OnceLock<HeldHook> = std::sync::OnceLock::new();
+static ON_HELD: crate::util::Hook<dyn Fn(&Path) + Send + Sync> = crate::util::Hook::new();
 static HELD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 /// The catalog last read, with its modification time (re-read when Lightroom changes it).
 static CATALOG: std::sync::Mutex<Option<(PathBuf, Option<std::time::SystemTime>, crate::lightroom::Catalog)>> = std::sync::Mutex::new(None);
 
 /// Called (on the writing thread) for each sidecar write held for Lightroom, while the setting is Ask.
 pub fn on_held(f: impl Fn(&Path) + Send + Sync + 'static) {
-    let _ = ON_HELD.set(Box::new(f));
+    ON_HELD.set(Box::new(f));
 }
 
 /// The photos whose new sidecar is waiting for the user's choice.
@@ -1337,7 +1337,7 @@ pub fn release_held(write: bool) -> (usize, Vec<(PathBuf, String)>) {
     let s = crate::config::Settings::load();
     let (mut n, mut errors) = (0, vec![]);
     for p in photos {
-        match write_through(&p, Force::default(), s.xmp.ai_tags, s.people.xmp_names) {
+        match write_through(&p, Force::default(), Extras::from_settings(&s)) {
             Ok(()) => n += 1,
             Err(e) => errors.push((p, format!("{e:#}"))),
         }
@@ -1380,10 +1380,25 @@ fn held_for_lightroom(photo: &Path, s: &crate::config::Settings) -> bool {
     true
 }
 
-fn write_through(photo: &Path, force: Force, ai_tags: bool, people: bool) -> Result<()> {
+/// What a sidecar carries beyond marks, edits, keywords and IPTC (both opt-in, from Settings).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Extras {
+    /// AI tags as keywords (Settings `xmp.ai_tags`).
+    pub ai_tags: bool,
+    /// People's names as keywords (Settings `people.xmp_names`).
+    pub people: bool,
+}
+
+impl Extras {
+    pub fn from_settings(s: &crate::config::Settings) -> Extras {
+        Extras { ai_tags: s.xmp.ai_tags, people: s.people.xmp_names }
+    }
+}
+
+fn write_through(photo: &Path, force: Force, extras: Extras) -> Result<()> {
     let Target::Sidecar(sidecar, ext) = target(photo) else { return Ok(()) };
     let root = crate::library::root_of(photo).context("not in a siftshot library")?;
-    let want = Library::load(&root, ai_tags).with_people(people).want(photo);
+    let want = Library::load(&root, extras.ai_tags).with_people(extras.people).want(photo);
     let p = plan(photo, &sidecar, &ext, &want, force)?;
     apply(&p)
 }
@@ -1402,13 +1417,13 @@ pub struct Refresh {
 }
 
 /// Plan sidecars for the photos under `dir` (a library or a folder in one). Reads only.
-pub fn refresh(dir: &Path, ai_tags: bool, people: bool) -> Result<Refresh> {
+pub fn refresh(dir: &Path, extras: Extras) -> Result<Refresh> {
     let root = if dir.join(crate::library::STATE_DIR).is_dir() {
         dir.to_path_buf()
     } else {
         crate::library::root_of(&dir.join("x")).with_context(|| format!("{} is not in a siftshot library", dir.display()))?
     };
-    let lib = Library::load(&root, ai_tags).with_people(people);
+    let lib = Library::load(&root, extras.ai_tags).with_people(extras.people);
     let touched = lib.touched();
     let mut out = Refresh::default();
     let mut names: HashMap<PathBuf, Vec<String>> = HashMap::new();
@@ -1432,7 +1447,7 @@ pub fn refresh(dir: &Path, ai_tags: bool, people: bool) -> Result<Refresh> {
                 }
             }
             Target::Sidecar(sidecar, ext) => {
-                if !touched.contains(&rel) && !ai_tags && !people && !sidecar.exists() {
+                if !touched.contains(&rel) && extras == Extras::default() && !sidecar.exists() {
                     continue;
                 }
                 match plan(&photo, &sidecar, &ext, &lib.want(&photo), Force::default()) {
@@ -1470,7 +1485,7 @@ pub struct SidecarSummary {
 /// Plan a folder's sidecars and count what would happen. Reads only.
 pub fn preview_dir(dir: &Path) -> Result<SidecarSummary> {
     let s = crate::config::Settings::load();
-    let r = refresh(dir, s.xmp.ai_tags, s.people.xmp_names)?;
+    let r = refresh(dir, Extras::from_settings(&s))?;
     let mut out = SidecarSummary { skipped: r.skipped.len(), from_lightroom: read_back_plan(dir)?.len(), ..Default::default() };
     for p in &r.plans {
         if p.creates() {
@@ -1493,7 +1508,7 @@ pub fn preview_dir(dir: &Path) -> Result<SidecarSummary> {
 pub fn write_dir(dir: &Path) -> Result<(usize, usize, Failures)> {
     let brought = read_back(dir)?;
     let s = crate::config::Settings::load();
-    let r = refresh(dir, s.xmp.ai_tags, s.people.xmp_names)?;
+    let r = refresh(dir, Extras::from_settings(&s))?;
     let mut n = 0;
     let mut errors: Vec<(String, String)> = r.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect();
     for p in r.plans.iter().filter(|p| p.changes()) {

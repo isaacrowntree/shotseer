@@ -2,6 +2,21 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! library_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            library::library_days,
+            library::library_day,
+            library::day_rename,
+            library::set_flag,
+            library::set_rating,
+            library::set_label,
+        ] $($rest)*)
+    };
+}
+pub(crate) use library_commands;
+
 // ---------- commands: library ----------
 
 #[tauri::command]

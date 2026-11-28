@@ -1,4 +1,5 @@
 //! `cargo run --release --example develop -- <photo> <out.jpg> [angle exposure contrast]`; prints auto-straighten.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let p = std::path::Path::new(&a[1]);

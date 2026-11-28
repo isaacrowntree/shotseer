@@ -1,5 +1,6 @@
 //! Time the hot paths on real photos: `cargo run --release --example bench -- <folder> [n] [store] [--json <file>]`.
 //! Per item: p50/p95 of single-threaded calls (first 32 files), and throughput on all cores; peak RSS at the end.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 #[path = "perfkit/mod.rs"]
 mod perfkit;
 
@@ -111,7 +112,7 @@ fn main() {
             if !cs.is_empty() {
                 println!(
                     "  vs stored embeddings: min cosine {:.5}, mean {:.5} over {}",
-                    cs.iter().cloned().fold(1.0, f32::min),
+                    cs.iter().copied().fold(1.0, f32::min),
                     cs.iter().sum::<f32>() / cs.len() as f32,
                     cs.len()
                 );

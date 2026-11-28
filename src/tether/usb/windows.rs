@@ -42,6 +42,7 @@ pub(super) fn start(tx: mpsc::Sender<UsbEvent>) -> Result<Box<dyn Backend>> {
     let (req, reqs) = mpsc::channel();
     let (ready, started) = mpsc::channel();
     std::thread::spawn(move || {
+        // SAFETY: Worker::new initialises COM on this new thread before anything else runs on it.
         let w = unsafe { Worker::new(tx) };
         match w {
             Ok(mut w) => {
@@ -74,6 +75,7 @@ struct Worker {
 
 impl Worker {
     unsafe fn new(tx: mpsc::Sender<UsbEvent>) -> windows::core::Result<Worker> {
+        // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
             let mgr: IPortableDeviceManager = CoCreateInstance(&PortableDeviceManager, None, CLSCTX_INPROC_SERVER)?;
@@ -85,12 +87,14 @@ impl Worker {
         let mut next = Instant::now();
         loop {
             if Instant::now() >= next {
+                // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
                 unsafe { self.scan() };
                 next = Instant::now() + POLL;
             }
             match reqs.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Ok(Req::Download { device, object, to, done }) => {
                     let r = match self.open.get(&device) {
+                        // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
                         Some(o) => unsafe { download(&o.dev, &object, &to) },
                         None => Err(anyhow!("the camera was disconnected")),
                     };
@@ -104,10 +108,12 @@ impl Worker {
 
     /// Open cameras that appeared, let go of the ones that went.
     unsafe fn scan(&mut self) {
+        // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
         let ids = unsafe { device_ids(&self.mgr) }.unwrap_or_default();
         let gone: Vec<String> = self.open.keys().filter(|k| !ids.contains(k)).cloned().collect();
         for id in gone {
             if let Some(o) = self.open.remove(&id) {
+                // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
                 unsafe { close(o) };
             }
             let _ = self.tx.send(UsbEvent::Disconnected { device: id });
@@ -118,6 +124,7 @@ impl Worker {
             if self.open.contains_key(&id) || self.other.contains(&id) {
                 continue;
             }
+            // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
             match unsafe { open(&id, &self.tx) } {
                 Ok(Some((o, name))) => {
                     self.failed.remove(&id);
@@ -140,12 +147,14 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         for (_, o) in self.open.drain() {
+            // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
             unsafe { close(o) };
         }
     }
 }
 
 unsafe fn close(o: Open) {
+    // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
     unsafe {
         let _ = o.dev.Unadvise(PCWSTR(o.cookie.0));
         CoTaskMemFree(Some(o.cookie.0 as _));
@@ -155,6 +164,7 @@ unsafe fn close(o: Open) {
 
 /// Every portable device's PnP id.
 unsafe fn device_ids(mgr: &IPortableDeviceManager) -> windows::core::Result<Vec<String>> {
+    // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
     unsafe {
         mgr.RefreshDeviceList()?;
         let mut n = 0u32;
@@ -177,6 +187,7 @@ unsafe fn device_ids(mgr: &IPortableDeviceManager) -> windows::core::Result<Vec<
 
 /// Open `id` read-only; if it's a camera, subscribe to its events and return it with its name.
 unsafe fn open(id: &str, tx: &mpsc::Sender<UsbEvent>) -> Result<Option<(Open, String)>> {
+    // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
     unsafe {
         let client: IPortableDeviceValues = CoCreateInstance(&PortableDeviceValues, None, CLSCTX_INPROC_SERVER)?;
         client.SetStringValue(&WPD_CLIENT_NAME, &HSTRING::from("siftshot"))?;
@@ -220,6 +231,7 @@ fn camera_name(friendly: Option<String>, make: Option<String>, model: Option<Str
 }
 
 unsafe fn key_collection(keys: &[PROPERTYKEY]) -> windows::core::Result<IPortableDeviceKeyCollection> {
+    // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
     unsafe {
         let c: IPortableDeviceKeyCollection = CoCreateInstance(&PortableDeviceKeyCollection, None, CLSCTX_INPROC_SERVER)?;
         for k in keys {
@@ -230,6 +242,7 @@ unsafe fn key_collection(keys: &[PROPERTYKEY]) -> windows::core::Result<IPortabl
 }
 
 unsafe fn string(v: &IPortableDeviceValues, key: &PROPERTYKEY) -> Option<String> {
+    // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
     unsafe {
         let p = v.GetStringValue(key).ok()?;
         let s = p.to_string().ok();
@@ -240,6 +253,7 @@ unsafe fn string(v: &IPortableDeviceValues, key: &PROPERTYKEY) -> Option<String>
 
 /// Read one object to `to`. `None` for folders and other objects without file data.
 unsafe fn download(dev: &IPortableDevice, object: &str, to: &Path) -> Result<Option<String>> {
+    // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
     unsafe {
         let content = dev.Content()?;
         let obj = HSTRING::from(object);
@@ -281,6 +295,7 @@ struct Events {
 impl IPortableDeviceEventCallback_Impl for Events_Impl {
     fn OnEvent(&self, params: windows::core::Ref<IPortableDeviceValues>) -> windows::core::Result<()> {
         let Ok(p) = params.ok() else { return Ok(()) };
+        // SAFETY: WPD COM calls on this worker thread, which initialised COM (`Worker::new`) and owns every interface it uses.
         unsafe {
             let ev = p.GetGuidValue(&WPD_EVENT_PARAMETER_EVENT_ID)?;
             if ev == WPD_EVENT_OBJECT_ADDED {

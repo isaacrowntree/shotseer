@@ -5,6 +5,7 @@
 //! then `cargo run --release --example dustbench -- run <dir>` runs `dust::day` on them (no cache) and
 //! prints the time and what it found against the truth. Peak memory: run it under `/usr/bin/time -l`
 //! (macOS) or `/usr/bin/time -v` (Linux). Real photos: `siftshot dust <day> --no-save` the same way.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use image::RgbImage;
 use rayon::prelude::*;
 use std::path::Path;

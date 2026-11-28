@@ -193,7 +193,7 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
             if ours(e.path()) || e.file_name().to_string_lossy().starts_with('.') {
                 continue;
             }
-            let rel = e.path().strip_prefix(folder).unwrap();
+            let rel = crate::util::rel(e.path(), folder);
             let to = free_name(&base.join(rel), &mut taken_targets);
             exports.push((e.path().to_path_buf(), to));
         }
@@ -311,12 +311,12 @@ pub fn move_file(from: &Path, to: &Path, verify: bool) -> Result<()> {
     if to.exists() {
         bail!("{} already exists", to.display());
     }
-    std::fs::create_dir_all(to.parent().unwrap())?;
+    std::fs::create_dir_all(crate::util::parent(to)?)?;
     if !crate::plan::PRETEND_OTHER_DRIVE.get() && std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
     let md = std::fs::metadata(from)?;
-    let tmp = to.with_file_name(format!(".{}.siftshot-part", to.file_name().unwrap().to_string_lossy()));
+    let tmp = to.with_file_name(format!(".{}.siftshot-part", crate::util::name(to)));
     std::fs::copy(from, &tmp).with_context(|| format!("copying {}", from.display()))?;
     let _ = verify; // a move deletes the source: always checked by checksum
     if std::fs::metadata(&tmp)?.len() != md.len() || hash_file(&tmp)? != hash_file(from)? {
@@ -390,7 +390,7 @@ pub fn execute(plan: MergePlan, o: &MergeOptions, catalog: Option<&Path>, progre
             stopped = true;
             break;
         }
-        *progress.current.lock().unwrap() = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        *crate::util::lock(&progress.current) = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
         match move_file(f, t, true) {
             Ok(()) => {
                 exports_moved += 1;
