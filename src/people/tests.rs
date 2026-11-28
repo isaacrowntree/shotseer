@@ -195,3 +195,27 @@ fn sync_never_sends_faces() {
     assert_eq!(sent, vec![p]);
     assert!(!crate::library::PER_PHOTO.contains(&store::DB));
 }
+
+/// The people lock survives a process started by another thread at the wrong moment: that child
+/// holds a copy of the open lock file from fork until exec (made here with `try_clone`, which shares
+/// the open file the same way), so a run right after the last one waits those milliseconds instead
+/// of saying another siftshot is busy. A lock held for real still refuses.
+#[test]
+fn the_people_lock_waits_out_a_momentary_copy() {
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("people.lock");
+    let first = std::fs::File::create(&path).unwrap();
+    first.try_lock().unwrap();
+    let copy = first.try_clone().unwrap(); // what a forked child holds until it execs
+    drop(first);
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(copy);
+    });
+    let next = std::fs::File::create(&path).unwrap();
+    assert!(next.try_lock().is_err(), "the copy still holds it");
+    assert!(lock_soon(&next), "taken once the copy is gone");
+    releaser.join().unwrap();
+    let other = std::fs::File::create(&path).unwrap();
+    assert!(!lock_soon(&other), "held for real: refused");
+}

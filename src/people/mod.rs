@@ -127,6 +127,23 @@ pub fn index_library(
     index_with(library, &mut rec, note, engine, limit, progress)
 }
 
+/// Take the library's people lock, waiting up to two seconds. A lock (flock) belongs to the open
+/// file, and a process started at that moment by another thread (ffmpeg, a tool) holds a copy of
+/// every open file from fork until exec: a run that just finished can stay "locked" for those few
+/// milliseconds. Another siftshot really indexing holds it for far longer than two seconds.
+fn lock_soon(f: &std::fs::File) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        if f.try_lock().is_ok() {
+            return true;
+        }
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// [`index_library`] with the recognizer and the face engine given (tests bring their own).
 pub fn index_with(
     library: &Path,
@@ -138,7 +155,7 @@ pub fn index_with(
 ) -> Result<IndexReport> {
     std::fs::create_dir_all(library.join(crate::library::STATE_DIR))?;
     let lock = std::fs::File::create(library.join(crate::library::STATE_DIR).join("people.lock"))?;
-    if lock.try_lock().is_err() {
+    if !lock_soon(&lock) {
         bail!("another siftshot is already finding people in this library");
     }
     // Photos moved outside Siftshot keep their faces and names before the prune.
