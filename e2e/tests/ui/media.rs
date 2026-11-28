@@ -93,13 +93,15 @@ async fn video(c: &mut Ctx) {
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
 }
 
-/// Open a clip in the viewer and play it with the big play button once the player has its source (the
-/// file or the preview stream), as a person would; returns the time once it played past 1 s.
+/// Open a clip in the viewer and play it with the big play button once the player has loaded the clip's
+/// header (the file's, or the preview stream's first segment), as a person would; returns the time once it
+/// played past 1 s. Not on the source alone: the preview stream sets it before its stream starts, and the
+/// button makes way for the spinner while that first segment loads.
 async fn open_and_play(s: &Session, app_path: &str, clip: &str) -> f64 {
     s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(app_path))).await;
     s.wait_js("!!document.querySelector('#viewer .player video')", 20, TRUE).await;
     s.js(PLAYER_LOG).await;
-    s.wait_js("!!document.querySelector('.player video').currentSrc && !!document.querySelector('.player .big')", 30, TRUE).await;
+    s.wait_js("document.querySelector('.player video').readyState >= 1 && !!document.querySelector('.player .big')", 30, TRUE).await;
     s.js("document.querySelector('.player video').muted = true; return 1").await;
     s.click(".player .big").await;
     played_past(s, clip, 1.0, 40).await
