@@ -42,7 +42,7 @@ impl WebDriver {
     }
 
     async fn find(&self, css: &str) -> fantoccini::elements::Element {
-        self.c.find(Locator::Css(css)).await.unwrap_or_else(|e| panic!("find {css}: {e}"))
+        self.c.find(Locator::Css(css)).await.unwrap_or_else(|e| panic!("find {css}: {e} ({e:?})"))
     }
 
     /// WebDriver's Element Click; where the driver refuses one (WebKitWebDriver and a control nested in a

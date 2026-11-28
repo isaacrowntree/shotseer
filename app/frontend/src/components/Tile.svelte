@@ -32,7 +32,10 @@
   const selected = $derived(!!sel?.has(shot));
   const focus = $derived(!!sel?.isFocus(shot));
   const tabindex = $derived(sel ? (sel.tabStop(shot) ? 0 : -1) : 0);
-  // A click's mousedown focuses the tile (Windows, Linux): the click decides, not the focus.
+  // A click's mousedown focuses the tile (Windows, Linux): the click decides, not the focus. Marked on
+  // `mousedown`, the event that moves focus: `pointerdown` doesn't fire while another button counts as
+  // held (chorded buttons; WebKitGTK still holds the secondary one after a context menu), and the focus
+  // would then select the tile alone before a Ctrl/⌘-click adds it (toggling it straight back out).
   let pressing = false;
   function click(e: MouseEvent) {
     pressing = false;
@@ -66,7 +69,7 @@
   data-id={shot.id} data-key={shot.thumb} role={sel ? "option" : undefined} aria-selected={sel ? selected : undefined}
   aria-checked={pick ? pick.on : undefined} {tabindex}
   title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)}
-  onpointerdown={() => (pressing = true)} onclick={click} ondblclick={dblclick}
+  onmousedown={() => (pressing = true)} onclick={click} ondblclick={dblclick}
   onfocus={() => { if (!pressing) sel?.focused(shot); }}
   oncontextmenu={(e) => { pressing = false; sel?.context(shot); oncontextmenu?.(e); }}>
   <img src={thumbUrl(shot.thumb, 400, undefined, retry)} alt="" loading="lazy" decoding="async" draggable="false"

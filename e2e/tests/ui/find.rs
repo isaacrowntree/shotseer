@@ -12,6 +12,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, save_search_as_collection);
     step!(c, duplicates_across_card_and_library);
     step!(c, tile_menu);
+    step!(c, ctrl_click_after_the_menu);
     step!(c, keywords_are_searchable);
     step!(c, copy_the_picture);
 }
@@ -118,6 +119,21 @@ async fn tile_menu(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#context-menu')", 5, TRUE).await;
     s.click("[data-menu=show-day]").await;
     s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("beach"))).await;
+}
+
+/// D1 after M31: once a right-click has opened the menu, Ctrl/⌘-click still adds a photo to the
+/// selection. (WebKitGTK still counts the secondary button as held after its menu, so the next press
+/// fires no `pointerdown`: a tile must tell a click's focus from Tab's by `mousedown`.)
+async fn ctrl_click_after_the_menu(c: &mut Ctx) {
+    let s = &c.s;
+    let a = tag(s, "document.querySelectorAll('#main .tile')[0]", "menu-a").await;
+    let b = tag(s, "document.querySelectorAll('#main .tile')[1]", "menu-b").await;
+    s.click(&a).await;
+    s.click_with("Mod", &b).await;
+    let sel = "[...document.querySelectorAll('#main .tile')].map((t, i) => t.getAttribute('aria-selected') === 'true' ? i : -1).filter(i => i >= 0)";
+    s.wait_js(sel, 5, |v| v == &json!([0, 1])).await;
+    s.click(&a).await;
+    s.wait_js(sel, 5, |v| v == &json!([0])).await;
 }
 
 /// J10-15, J10-04: a keyword added in the keyword sheet is saved with the library and found by the
