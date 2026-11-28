@@ -11,9 +11,11 @@ mod find;
 mod import;
 mod lens;
 mod library;
+mod logging;
 mod media;
 mod open;
 mod paths;
+mod people;
 mod perf;
 mod platform;
 mod prelude;
@@ -28,10 +30,15 @@ mod updates;
 
 use prelude::*;
 
+/// One card's scan: its photos and clips, and everything else on it.
+pub(crate) type CardScan = (Vec<Item>, Vec<card::Leftover>);
+
 #[derive(Default)]
 pub(crate) struct AppState {
     pub(crate) cards: Mutex<Vec<PathBuf>>,
-    pub(crate) scans: Mutex<HashMap<PathBuf, Vec<Item>>>,
+    /// Each card's photos and clips, and everything else on it (stream SAFE-CARD), by mount path:
+    /// dropped when that card leaves or another card takes its place.
+    pub(crate) scans: Mutex<HashMap<PathBuf, CardScan>>,
     pub(crate) progress: Mutex<Option<Arc<Progress>>>,
     pub(crate) merge_plan: Mutex<Option<(siftshot::merge::MergePlan, siftshot::merge::MergeOptions, Option<PathBuf>)>>,
     /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
@@ -40,8 +47,6 @@ pub(crate) struct AppState {
     /// Main library: the pairing code window and the Bonjour advertisement (kept alive while main).
     pub(crate) pair: Arc<Mutex<siftshot::sync::PairWindow>>,
     pub(crate) mdns: Mutex<Option<mdns_sd_handle::Handle>>,
-    /// Travel machine: the last sync's report (what the main library verifiably has).
-    pub(crate) last_sync: Mutex<Option<siftshot::sync::Report>>,
     pub(crate) sync_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// The camera FTP receiver (tethered shooting).
     pub(crate) tether: tether::Tether,
@@ -79,14 +84,41 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             tether::segment_rename,
             set_sync,
             pair_code,
+            pair_code_left,
+            list_merges,
+            lightroom_catalogs,
+            pick_catalog,
+            lightroom_held_choice,
+            rejects_to_trash_preview,
+            rejects_to_trash,
+            put_back,
+            sidecars_preview,
+            sidecars_write,
+            storage_report,
+            clear_cache,
+            sync_forget,
             pair_with,
             sync_push,
             sync_cancel,
             sync_free,
             updates_check,
+            updates::updates_pending,
             app_update_install,
             components_install,
+            updates::components_cancel,
+            updates::components_remove,
+            updates::components_later,
             restart_app,
+            settings::first_close_answer,
+            settings::inspect_library,
+            settings::lightroom_libraries,
+            settings::export_settings,
+            settings::import_settings,
+            logging::problem_report,
+            logging::open_problem_report,
+            logging::show_logs,
+            logging::show_data_folder,
+            logging::crash_seen,
             save_settings,
             set_autostart,
             open_privacy_settings,
@@ -99,6 +131,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             start_import,
             cancel_import,
             save_import_log,
+            eject_card,
             library_days,
             library_day,
             find_old_imports,
@@ -109,6 +142,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             ack_open,
             cull_day,
             cull_cancel,
+            day_rename,
             set_flag,
             set_rating,
             set_label,
@@ -142,6 +176,20 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             develop::dust_day,
             develop::dust_body_maps,
             thumbs::thumbs_leave,
+            people::people_status,
+            people::people_setup,
+            people::people_list,
+            people::person_faces,
+            people::people_photos,
+            people::people_shots,
+            people::person_rename,
+            people::person_hide,
+            people::person_cover,
+            people::people_merge,
+            people::people_split,
+            people::person_not,
+            people::person_forget,
+            people::people_forget_all,
         ])
         .events(events::all())
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.
@@ -163,9 +211,10 @@ fn main() {
         // Never pop "There is no disk in the drive" while probing card readers.
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     }
-    // stream MAC: stderr into ~/Library/Logs/Siftshot/Siftshot.log when not run from a terminal.
-    #[cfg(target_os = "macos")]
-    start_log();
+    // stream ONBOARD: stderr into the log file on every OS when nothing else takes it (Windows had
+    // none), and a crash report for any panic.
+    logging::start_log();
+    logging::install_crash_handler();
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     leave_cards();
     let pool = thumbs::Pool::new();
@@ -218,6 +267,7 @@ fn main() {
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
             tether::apply_tether(app.handle());
+            tidy::watch_lightroom_held(app.handle());
             // Test builds only (feature `e2e`): the UI test's bridge, when the test asks for it.
             #[cfg(feature = "e2e")]
             e2e_bridge::start(app.handle());
@@ -255,14 +305,16 @@ fn main() {
             // card watcher's first pass, a moment later, fills them in.
             let menu = tray_menu(app.handle(), &[])?;
             // macOS: a monochrome "template" icon the menu bar tints for light/dark; elsewhere the app icon.
-            #[cfg(target_os = "macos")]
-            let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
-            #[cfg(not(target_os = "macos"))]
-            let tray_icon = app.default_window_icon().cloned().expect("icon");
+            // With a dot while an update waits (stream ONBOARD, J12-02).
+            let tray_icon = tray_icon_now(app.handle()).expect("icon");
             TrayIconBuilder::with_id("main")
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))
-                .tooltip("Siftshot: waiting for a camera card")
+                .tooltip(if update::pending() == Default::default() {
+                    "Siftshot: waiting for a camera card"
+                } else {
+                    "Siftshot: updates available"
+                })
                 .menu(&menu)
                 // macOS: a menu bar extra opens its menu on click. Windows: click opens the window, right-click the menu.
                 .show_menu_on_left_click(cfg!(target_os = "macos"))
@@ -323,6 +375,10 @@ fn main() {
             // Closing the window keeps siftshot in the tray, watching for cards.
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
+                // The first time, the window stays and says so (stream ONBOARD, J1-07).
+                if settings::first_close(w.app_handle()) {
+                    return;
+                }
                 let _ = w.hide();
                 window_hidden(w.app_handle()); // macOS: out of the Dock and ⌘Tab until shown again
             }

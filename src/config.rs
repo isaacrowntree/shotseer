@@ -43,8 +43,10 @@ pub struct Settings {
     pub eject: bool,
     /// Where exports live (beside the library). Default: <library>/../Exports.
     pub exports: Option<PathBuf>,
-    /// Lightroom Classic catalog to keep in sync when siftshot moves files.
+    /// Lightroom Classic catalog to keep in sync when siftshot moves files (Settings › Lightroom).
     pub lightroom: Option<PathBuf>,
+    /// The user chose "None": never touch a Lightroom catalog, even one found on this computer.
+    pub lightroom_none: bool,
     /// Main library / travel machine (see `sync`).
     pub sync: SyncSettings,
     /// Lightroom Classic: write flags and edits into XMP sidecars (see `xmp`).
@@ -56,6 +58,27 @@ pub struct Settings {
     /// Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
     /// input and stray key presses can't flag or rate by accident).
     pub single_key_shortcuts: bool,
+    /// People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on.
+    pub people: PeopleSettings,
+}
+
+/// People (ADR 0018): everything stays on this computer.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type, PartialEq)]
+#[serde(default)]
+pub struct PeopleSettings {
+    /// Recognise faces and group them into people. Off by default.
+    pub enabled: bool,
+    /// The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+    /// No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
+    pub commercial: Option<bool>,
+    /// The InsightFace licence summary the user saw and accepted with their answer (its version),
+    /// recorded with when: "insightface-models-2024 @ 2026-11-27T10:00:00Z".
+    pub arcface_terms: Option<String>,
+    /// Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default.
+    pub xmp_names: bool,
+    /// Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
+    /// reserved: sync doesn't carry people yet.
+    pub sync_names: bool,
 }
 
 /// Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
@@ -93,11 +116,27 @@ pub struct XmpSettings {
     pub sidecars: bool,
     /// Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions).
     pub ai_tags: bool,
+    /// A new sidecar for a photo the Lightroom catalog already has (J6-02): Lightroom's Read
+    /// Metadata from Files would then replace work that lives only in its catalog.
+    pub in_catalog: InCatalog,
+}
+
+/// What to do the first time a sidecar would be created for a photo Lightroom already has.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum InCatalog {
+    /// Hold the write and ask (the default): the marks stay in Siftshot until the user chooses.
+    #[default]
+    Ask,
+    /// Write anyway (the user has saved Lightroom's metadata to files, or doesn't mind).
+    Write,
+    /// Only photos Lightroom doesn't have yet get a new sidecar.
+    New,
 }
 
 impl Default for XmpSettings {
     fn default() -> Self {
-        Self { sidecars: true, ai_tags: false }
+        Self { sidecars: true, ai_tags: false, in_catalog: InCatalog::Ask }
     }
 }
 
@@ -189,6 +228,23 @@ pub fn hostname() -> String {
         .unwrap_or_else(|| "This computer".into())
 }
 
+/// The Lightroom Classic catalog to keep in step (renames, tidy-ups, read-back): the one saved in
+/// Settings, else the only one found on this computer. `None`: don't touch Lightroom.
+pub fn lightroom_catalog(s: &Settings) -> Option<PathBuf> {
+    if s.lightroom_none {
+        return None;
+    }
+    if let Some(c) = &s.lightroom {
+        return c.is_file().then(|| c.clone());
+    }
+    // A test instance never goes looking for (and so never touches) a real catalog.
+    if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() || std::env::var_os("SIFTSHOT_DUMP_ROOTS").is_some() {
+        return None;
+    }
+    let found = find_lightroom_catalogs();
+    (found.len() == 1).then(|| found[0].clone())
+}
+
 /// Likely Lightroom Classic catalogs: `<drive>:\Lightroom\*.lrcat` and `Pictures\Lightroom\*.lrcat`.
 pub fn find_lightroom_catalogs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = vec![];
@@ -226,11 +282,13 @@ impl Default for Settings {
             eject: false,
             exports: None,
             lightroom: None,
+            lightroom_none: false,
             sync: SyncSettings::default(),
             xmp: XmpSettings::default(),
             tether: TetherSettings::default(),
             thumb_cache_mb: crate::thumbs::DEFAULT_CAP_MB,
             single_key_shortcuts: true,
+            people: PeopleSettings::default(),
         }
     }
 }

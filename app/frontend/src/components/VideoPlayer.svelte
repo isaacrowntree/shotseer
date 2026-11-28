@@ -7,6 +7,7 @@
   // clip and ←/→ go to the previous/next shot, as everywhere; F is the app's full screen.
   import { onDestroy, onMount } from "svelte";
   import { commands } from "../lib/bindings";
+  import { app } from "../lib/state.svelte"; // stream ONBOARD: the install offer
   import { bind } from "../lib/keys";
   import { kbd } from "../lib/format";
   import type { PlayerSource, Storyboard } from "../lib/types";
@@ -167,7 +168,8 @@
       src = s;
     } catch (e) { if (!destroyed) error = String(e); return; }
     duration = src.info.duration;
-    const native = !src.info.needs_preview && !!src.info.mime && video.canPlayType(src.info.mime) !== "";
+    // Unprobed (no ffprobe): the webview tries the file itself and reports the duration (J11-04).
+    const native = !src.info.needs_preview && !!src.info.mime && (src.unprobed || video.canPlayType(src.info.mime) !== "");
     if (native) video.src = src.file_url;
     else startPreview();
     try { const st = await commands.videoStoryboard(path); if (!destroyed) story = st; } catch { /* scrubbing works without thumbnails */ }
@@ -188,9 +190,12 @@
   // If the webview turns out not to decode the clip after all, fall back to the preview stream.
   function onError() {
     if (destroyed) return;
-    if (!preview && src) { error = null; startPreview(); }
+    // stream ONBOARD (J11-04): without ffmpeg there's no preview stream to fall back on: say why, offer it.
+    if (!preview && src && !src.ffmpeg) { needsVideo = true; error = "This system can't play this clip by itself. Playing it needs video support (ffmpeg, about 80 MB)."; }
+    else if (!preview && src) { error = null; startPreview(); }
     else if (!error) error = "This clip can't be played.";
   }
+  let needsVideo = $state(false);
 
   function refreshBuffered() {
     const b = video?.buffered;
@@ -304,7 +309,7 @@
     onerror={onError}></video>
 
   {#if waiting && !error}<div class="spin" aria-hidden="true"></div>{/if}
-  {#if error}<div class="err" role="alert">{error}</div>{/if}
+  {#if error}<div class="err" role="alert">{error}{#if needsVideo}<button class="btn" type="button" id="install-video" onclick={() => app.comp.show()}>Install video support…</button>{/if}</div>{/if}
   {#if paused && !error && !waiting}
     <button class="big" type="button" aria-label="Play" onclick={toggle}><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>
   {/if}

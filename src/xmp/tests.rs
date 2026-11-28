@@ -164,6 +164,28 @@ fn ai_keywords_live_under_siftshot_and_come_out_again() {
 }
 
 #[test]
+fn people_names_live_under_people_beside_ai_keywords() {
+    let w = Want { tags: Tags::Set(vec!["dance".into()]), people: Tags::Set(vec!["Maria".into(), "Juan".into()]), ..Default::default() };
+    let out = run(Some(LR), &w, Force::default()).xml.unwrap();
+    let d = Doc::parse(&out).unwrap();
+    assert_eq!(bag(&d, NS_LR, "hierarchicalSubject"), ["Places|Sydney", "siftshot|dance", "People|Maria", "People|Juan"]);
+    assert!(bag(&d, NS_DC, "subject").contains(&"Maria".to_string()));
+    // Names off: only the people keywords siftshot wrote come out; AI keywords stay.
+    let off = run(Some(&out), &Want { tags: Tags::Set(vec!["dance".into()]), ..Default::default() }, Force::default()).xml.unwrap();
+    let d = Doc::parse(&off).unwrap();
+    assert_eq!(bag(&d, NS_LR, "hierarchicalSubject"), ["Places|Sydney", "siftshot|dance"]);
+    assert!(!bag(&d, NS_DC, "subject").contains(&"Maria".to_string()));
+    // A name the user edited in Lightroom is left alone.
+    let edited = out.replace("People|Juan", "People|Juan Carlos");
+    let m = run(
+        Some(&edited),
+        &Want { people: Tags::Set(vec!["Maria".into()]), tags: Tags::Set(vec!["dance".into()]), ..Default::default() },
+        Force::default(),
+    );
+    assert!(m.kept.iter().any(|k| k.starts_with("people: edited in Lightroom")), "{:?}", m.kept);
+}
+
+#[test]
 fn new_sidecars_only_when_there_is_something_to_say() {
     assert!(run(None, &Want::default(), Force::default()).xml.is_none());
     let x = run(None, &want_flag("pick"), Force::default()).xml.unwrap();

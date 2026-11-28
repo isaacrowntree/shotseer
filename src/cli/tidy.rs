@@ -240,10 +240,8 @@ pub fn run_exports_reorg(
     // Day renames: move the folder, record each file for Lightroom and undo, keep siftshot's indexes.
     let store = siftshot::ml::Store::open(library).ok();
     // Per-photo records keyed by library path: flags, ratings, labels, edits.
-    let mut records: Vec<(PathBuf, serde_json::Map<String, serde_json::Value>)> = siftshot::library::PER_PHOTO
-        .iter()
+    let mut records: Vec<(PathBuf, serde_json::Map<String, serde_json::Value>)> = siftshot::records::files()
         .map(|n| state.join(n))
-        .chain([siftshot::develop::edits_path(library)])
         .filter_map(|p| Some((p.clone(), serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?)))
         .collect();
     for (from, to) in &plan.day_renames {

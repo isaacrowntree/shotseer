@@ -305,7 +305,14 @@ fn name_current(config: &Path, name: Option<String>, place: Option<String>) -> R
     if let (Some(dest), Some(rel)) = (s.photos.dest.clone(), s.tether.segment_day.clone()) {
         let day = dest.join(rel);
         if crate::segments::find(&day, seg.number).is_some() {
-            crate::segments::rename(&dest, &day, seg.number, seg.name.clone(), seg.place.clone(), s.lightroom.as_deref())?;
+            crate::segments::rename(
+                &dest,
+                &day,
+                seg.number,
+                seg.name.clone(),
+                seg.place.clone(),
+                crate::config::lightroom_catalog(&s).as_deref(),
+            )?;
         }
     }
     s.tether.segment = Some(seg.clone());

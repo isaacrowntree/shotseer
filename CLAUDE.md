@@ -9,7 +9,7 @@ Rust workspace, MIT OR Apache-2.0 (ADR 0017), one version (root `Cargo.toml` `[w
 
 | Library module | Job |
 |---|---|
-| `card` | find camera cards (Sony, DJI, GoPro, phones: `find_cards`), scan them |
+| `card` | find camera cards (Sony, DJI, GoPro, phones: `find_cards`), scan them; a card's identity is its volume id (`volume_id`: DiskArbitration UUID / volume serial / fs UUID + root inode), never its mount path; `leftovers`: everything else on the card (proxies, WAV, MXF, unreadable) for the format verdict |
 | `media` | classify files, shot time (EXIF, Sony XML, MP4 `mvhd`) |
 | `library` | content index (BLAKE3), import ledger `imported.tsv`; per-photo `flags.json`, `ratings.json`, `labels.json`, `keywords.json`, `iptc.json` (`PER_PHOTO`: renames, tidy and sync carry them all); `skip_dir` (never walk into Photos libraries) |
 | `plan` | what goes where; `execute` copies + verifies. `video_names` names video day folders |
@@ -25,12 +25,15 @@ Rust workspace, MIT OR Apache-2.0 (ADR 0017), one version (root `Cargo.toml` `[w
 | `collections` | smart collections: saved queries per library (`.siftshot/collections.json`) over flags, stars, labels, dates, camera, lens, folder, text, people (`People` trait: the hook for face identities) |
 | `cull` | stacks, blur, misfires, closed eyes / soft faces, suggested picks; per-file cache (`cull-v4.json`) |
 | `faces` | faces for culling (ADR 0006): Apple Vision on macOS (`vision.rs`, built in), else YuNet + MediaPipe Face Mesh/blendshapes on ONNX Runtime; main subjects, eye closure, head pitch (looking down isn't a blink), face sharpness; Vision also gives aesthetics + a feature print (`Scene`). `SIFTSHOT_FACES=vision\|onnx\|off` forces a step of the chain; `cargo run --release --example faceeval` evaluates (CEW, engine agreement, small faces, real bursts, IQA scores, cull speed) |
-| `components` | download ffmpeg / AI runtime / AI model / face models at their latest versions |
+| `people` | People (ADR 0018, opt-in): faces → five points (`faces::Engine::identity_faces`; Vision's 76 landmarks mapped by `faces::calibrated_five`) → `align` (112×112 similarity crop) → identity vector (`model`: ArcFace by default, SFace for commercial users and as fallback; MLX via `mlx_net` + `onnxpb` on macOS, ONNX Runtime elsewhere) → `cluster` (incremental, centroid, never across "not this person") in `<library>/.siftshot/people.db` (`store`: faces, JPEG crops, vectors, persons, corrections; `forget_all`). Model switches re-embed the stored crops and carry names. `SIFTSHOT_PEOPLE_MODEL=arcface\|sface\|off` forces a step; `siftshot people setup\|index\|list\|name\|merge\|forget`; `cargo run --release --example peopleeval` (LFW verification, clustering F1, speed, MLX/ONNX parity: docs/research/people.md) |
+| `components` | download ffmpeg / AI runtime / AI model / face models / People's identity models at their latest versions |
 | `sync` | main library ⇄ travel machine over HTTP + Bonjour |
 | `tether` | tethered shooting without camera control: libunftp (ADR 0008; passive only, uploads land flat in `.siftshot/tether/.incoming` and move into staging when complete) receives the camera's FTP transfer into `<library>/.siftshot/tether`, then the normal import runs in move mode when uploads pause (`siftshot tether`, Settings switch); the tether bar's status (D6) comes from `tether::status::Tracker` fed by real signals (libunftp presence events per connection, `Auth::check` refusals/lockouts, `bind` errors, stalled uploads, USB status) as the `tether-status` event; `tests/tether.rs` simulates the camera over Wi-Fi (LAN address) and USB (127.0.0.2: macOS needs `sudo ifconfig lo0 alias 127.0.0.2`) |
 | `tether::usb` | the same receiving over USB from any PTP camera, no driver swaps: `windows.rs` (WPD: cameras opened read-only, `WPD_EVENT_OBJECT_ADDED`, `IPortableDeviceResources` stream) and `macos.rs` (ImageCaptureCore on the main thread: CLIs call `usb::run_main_loop`); the shared part (`.part` + fsync + rename, dedupe per connection, camera status) is tested with a fake camera. `cargo run --example usbcams -- [secs] [dir]` lists cameras and prints their events (Windows: cross-build, copy to `%TEMP%`; Mac: build there). Without a camera nothing more is verifiable: manual plan in `docs/research/tethering.md` |
 | `segments` | optional numbered sub-folders of a day (`01 Ceremony`, `02`, `03 Reception - Town Hall`): found by number, named now or later; `rename_folder` carries flags, edits, AI index, ledger, hashes, thumbs, export record and the Lightroom catalog |
 | `xmp` (`doc`) | Lightroom XMP sidecars: flags → `xmpDM:pick`, stars → `xmp:Rating`, labels → `xmp:Label`, edits → `crs:`, opt-in AI keywords, keywords (`lr:hierarchicalSubject` path + `dc:subject` leaf) and IPTC (`dc:title`/`description`/`creator`/`rights`, `photoshop:Headline`/`City`/`State`/`Country`, `Iptc4xmpCore:Location`); byte-preserving merge, atomic writes (ADR 0005) |
+| `trash` | the only delete of a photo: to the OS Trash / Recycle Bin from an explicit button (never a key), each batch logged in `.siftshot/trash-*.tsv` for Put back (macOS: NSFileManager's resulting URL; Windows/Linux: the `trash` crate's restore); records are kept. `cargo test --lib trash -- --ignored` round-trips the real Trash |
+| `storage` | Settings › Storage: library bytes by kind with free space, Siftshot's caches (clearable) and downloads |
 | `testkit` | synthetic cards (structural files, or real pictures and clips) for tests and the UI fixture |
 
 ## Rules for changes
@@ -79,7 +82,7 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
   (S: by `subst`, a FAT32 image at `/Volumes/SONY_E2E`, a folder). **One run at a time**: `cargo xtask e2e` holds
   `<fixture folder>/.lock` and a second run waits. Steps use real input only (`click`, `press("Mod+z")`, `press_on`,
   `drag`); known bugs run as `xfail!(…, "R13", …)` and a passing one fails the run until its mark is removed.
-  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`, `SIFTSHOT_TEST_NETWORK=1`.
+  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_IMPORT_PAUSE=<file>` (each landed file waits the ms written in it, while it exists), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`, `SIFTSHOT_TEST_NETWORK=1`, `SIFTSHOT_TEST_COMPONENTS=<feed.json>` (the components list from a local fake site, `testkit::downloads`: fast, slow, stalling, offline rows; never the network), `SIFTSHOT_COMPONENTS=<dir>`, `SIFTSHOT_TEST_STALL_SECS`, `SIFTSHOT_TEST_FAIL_BOOT=<file>` (while it exists, starting fails: the couldn't-start screen); the login item and the first-close answer are scratch files beside the test settings.
 - `target/` is swept after every build task: cargo keeps a new copy of each changed unit forever (target/ reached 71 GB in a week). Our packages keep the last day's units and the newest 24; dependencies an old variant for 30 days; incremental caches 3 days. Anything removed that was still needed is just rebuilt. A `CARGO_TARGET_DIR` outside the checkout (shared by several worktrees) is never swept automatically, only by an explicit `cargo xtask clean`.
 - The app crate builds for Windows and macOS on the host (no webkit dev packages in WSL; `cargo xtask check` checks it for Windows there) and for Linux inside the e2e/linux container.
 - Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).
@@ -110,8 +113,11 @@ The Mac app starts with its window hidden (`tauri.macos.conf.json` `visible: fal
 unless started `--hidden` or as a login item, and installs the Finder service (`NSServices` in `Info.plist`) and the
 Dock menu. With no window it uses the Accessory activation policy (no Dock icon, not in ⌘Tab). Components and models
 are excluded from Time Machine (`apple::backup`) after each install. What's left after deleting the app: README
-"Removing Siftshot from a Mac". Opened from Finder, the app's stderr goes to `~/Library/Logs/Siftshot/Siftshot.log`
-(4 MB, one rotated copy; `SIFTSHOT_LOG_DIR` overrides).
+"Removing Siftshot from a Mac". Unless run from a terminal, the app's stderr goes to a log on every OS (`app/src/logging.rs`):
+`~/Library/Logs/Siftshot/Siftshot.log`, `%LOCALAPPDATA%\siftshot\logs`, Linux's state dir (4 MB, one rotated copy;
+`SIFTSHOT_LOG_DIR` overrides), and a panic writes `crash-<time>.txt` beside it, offered once in the sidebar. Help ›
+Report a Problem… shows the prefilled report (version, OS, components, log tail with home as `~`) and opens it as a
+GitHub issue in the browser; Siftshot sends nothing itself.
 
 ## Generated files (ADR 0009)
 
@@ -139,7 +145,11 @@ Change the Rust, never these; tests write them, `cargo xtask check` and CI fail 
 | AI runtime | PyPI: `onnxruntime-gpu` + its `nvidia-*` deps if an NVIDIA driver is present, else `onnxruntime-directml` | none: MLX is compiled in |
 | AI model | `onnx-community/siglip2-base-patch16-512-ONNX` vision + text fp16 (fp32 on Linux without NVIDIA) + Google's `tokenizer.json` (versioned by file checksums) | `google/siglip2-base-patch16-512` `model.safetensors`, downloaded whole and sha256-checked while streamed, split into vision (as published) and text (f16) tensors, + `tokenizer.json`; `siftshot components --only ai-model` |
 | Lens profiles | lensfun database (CC BY-SA 3.0) `data/db/*.xml` at the newest commit of `lensfun/lensfun`, each file checked against its git blob id; ~5 MB | same |
+| People: SFace | `opencv/face_recognition_sface` newest float `face_recognition_sface_<yyyymon>.onnx` (Apache-2.0, LFS sha256), only while People is on | same, run on MLX |
+| People: ArcFace | `deepinsight/insightface` newest release with `buffalo_l.zip` → `w600k_r50.onnx` (non-commercial research licence: only after the user answers "not commercial" and accepts; GitHub digest, else the sha256 recorded in `INSIGHTFACE_KNOWN`; never hosted by us) | same, run on MLX |
 | Face models | `opencv/face_detection_yunet` newest float YuNet (MIT) + `fernandotonon/QtMeshEditor-models` `mocap/face/face_landmarks.onnx`, `face_blendshapes.onnx` (MediaPipe, Apache-2.0); ~6 MB, needs the AI runtime | "Face checks (Apple Vision)": built into macOS, nothing to download, on by default |
+
+Every row follows one contract (stream ONBOARD): purpose, size, "Without it: …", `needs` (faces and People need the runtime off macOS), Install / Reinstall / Remove / Show in folder, and a failed check or install as a `Problem` (D10: sentence, what to do, raw detail behind Details; offline is one banner). Downloads give up after 60 s without a byte (stall timeout), can be cancelled (`Ctl.cancel`), check free space first, and run in the background (the sheet closes; the sidebar's HealthBar shows progress and Cancel). Sources are checked in parallel. "Later" is remembered (`<data>/components-later`): the startup offer is made once, then only where a feature needs a component. Found updates persist (`update::pending`: sidebar row, tray dot) until installed.
 
 Every download is checked against its published SHA-256 (PyPI digests, GitHub asset digests, Hugging Face LFS oids, the osxexperts page; on macOS ffmpeg and ffprobe are two zips). Installs build in `<id>.new` under a per-component OS lock and swap in; a runtime in use (Windows keeps loaded DLLs) stays staged and is swapped in at the next start (`components::recover_all`). The PyPI resolver honours every specifier and environment marker (small PEP 440/508 evaluator, with tests). Tag vectors are built into the binary (`models/tags.*`; `SIFTSHOT_TAGS=<dir>` overrides).
 
@@ -154,4 +164,5 @@ A locally exported fused fp16 model in `<data>/models/` wins on Windows (227/s o
 - Sony A7 V clips are HEVC 10-bit 4:2:2 (Rext): Chromium/WebView2 refuses them (`canPlayType` "no"); DJI 10-bit 4:2:0 plays natively. Sony's card THMBNL JPEGs are darker with clipped highlights, so video previews come from the clip's first frame via ffmpeg.
 - DNGs from Adobe DNG Converter 16 carry only raw camera colour plus a 256 px preview; `dng.rs` develops them (Adobe Standard from the file).
 - Sony XML times are camera-local; MP4 `mvhd` is UTC.
+- Lightroom catalog: `config::lightroom_catalog` (Settings › Lightroom Classic: the saved one, `lightroom_none`, else the only one found; never auto-found under `SIFTSHOT_TEST_INSTANCE`) is what renames, Tidy and the sidecar checks use. A sidecar is never *created* for a photo that catalog has until the user chooses (`xmp.in_catalog`: ask/write/new; held writes surface as the `lightroom-held` event). Tidy's Undo relinks the catalog back instead of restoring the pre-merge backup; cross-drive Tidy originals are removed only after a checksum-verified library copy and backup copy (no backup drive: they stay). Edits of a RAW+JPEG shot are keyed on the RAW (`develop::edit_key`).
 - Lightroom Classic ≥ 13.2 reads/writes flags as `xmpDM:pick` (1/0/-1); it reads `<stem>.xmp` sidecars only for raws (and DNGs when newer), embedded XMP for JPEG/HEIC. Its crop corners are in sensor orientation, `source = R(CropAngle)·frame`. `siftshot xmp <dir> --dry-run` previews sidecar writes (docs/research/lightroom-xmp.md).

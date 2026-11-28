@@ -89,13 +89,24 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 &cancel,
             )?;
             let new = rep.sent.iter().filter(|x| !x.existed).count();
-            println!(
-                "\n{} now has all {} files ({new} sent, {}); {} failed.",
-                rep.main,
-                rep.sent.len(),
-                human_bytes(rep.bytes_sent),
-                rep.failed.len()
-            );
+            let _ = sync::save_last(&rep);
+            if rep.complete() {
+                println!("\n{} now has all {} files ({new} sent, {}).", rep.main, rep.sent.len(), human_bytes(rep.bytes_sent));
+            } else {
+                println!(
+                    "\n{}: {} of {} files are on {} ({new} sent, {}); {} failed, {} not tried yet.",
+                    rep.stopped.as_deref().unwrap_or("Not everything went"),
+                    rep.sent.len(),
+                    rep.total,
+                    rep.main,
+                    human_bytes(rep.bytes_sent),
+                    rep.failed.len(),
+                    rep.remaining
+                );
+            }
+            if !rep.kept_main.is_empty() {
+                println!("  {} values were changed more recently on {}: kept its.", rep.kept_main.len(), rep.main);
+            }
             for (f, e) in &rep.failed {
                 eprintln!("  FAILED {f}: {e}");
             }
@@ -118,8 +129,23 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 }
             };
             if let Some(k) = keep {
-                let (n, b) = sync::free(&addr, &peer, &rep, k, s.sync.keep_days)?;
-                println!("Freed {} ({n} files).", human_bytes(b));
+                let f = sync::free(&addr, &peer, &rep, k, s.sync.keep_days)?;
+                println!("Freed {} ({} files).", human_bytes(f.bytes), f.files);
+                if f.changed_here + f.not_on_main > 0 {
+                    println!(
+                        "  Kept {} files: {} changed here since sending (send again first), {} not confirmed by {}.",
+                        f.changed_here + f.not_on_main,
+                        f.changed_here,
+                        f.not_on_main,
+                        rep.main
+                    );
+                }
+                let left = sync::after_free(&rep);
+                if left.sent.is_empty() {
+                    sync::clear_last()
+                } else {
+                    let _ = sync::save_last(&left);
+                }
             }
         }
     }

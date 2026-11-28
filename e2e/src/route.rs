@@ -45,6 +45,10 @@ pub struct Route {
     mounted: bool,
     /// macOS: the disk image device this run attached (only that one is ever detached).
     mac_device: Option<String>,
+    /// Stream SAFE-CARD: the fixture folder of the card in the slot now, and each card taken out
+    /// (Linux: where it waits), so putting one back is the same card (same volume id).
+    inserted: Option<PathBuf>,
+    pulled: Vec<(PathBuf, PathBuf)>,
     pub child: Option<Child>,
     /// macOS: the app this run opened (through `open`, so not a child process).
     pub mac_pid: Option<i32>,
@@ -75,6 +79,8 @@ impl Route {
             card_root: String::new(),
             mounted: false,
             mac_device: None,
+            inserted: None,
+            pulled: vec![],
             child: None,
             mac_pid: None,
         }
@@ -95,23 +101,40 @@ impl Route {
         self.dir.join("card")
     }
 
-    /// What the app calls the card: `Sony card S:` / `Sony card /Volumes/SONY_E2E`.
+    /// What the app calls the card (D10, M10): `Sony card (S:)` / `Sony card (SONY_E2E)` / `Sony card (SONY)`.
     pub fn card_label(&self) -> String {
-        format!("Sony card {}", self.card_root.trim_end_matches(['\\', '/']))
+        let root = self.card_root.trim_end_matches(['\\', '/']);
+        let name = if self.platform == Platform::Windows { root } else { root.rsplit('/').next().unwrap_or(root) };
+        format!("Sony card ({name})")
     }
 
     /// "Insert" the fixture card.
     pub fn mount_card(&mut self) {
+        self.insert_card(&self.card_src());
+    }
+
+    /// Stream SAFE-CARD: "insert" the card made from the fixture folder `src` into the test card's
+    /// slot (the same drive letter / volume name / folder). A card taken out before goes back as
+    /// itself (the same volume id); any other folder is a different card.
+    pub fn insert_card(&mut self, src: &Path) {
+        assert!(!self.mounted, "take the card out first");
+        let src = src.to_path_buf();
         match self.platform {
             Platform::Windows => {
-                let l = ["S", "T", "U", "V", "W", "Q", "R", "P"]
-                    .iter()
-                    .map(|l| format!("{l}:"))
-                    .find(|l| {
-                        String::from_utf8_lossy(&cmd(&[&format!(r"if exist {l}\ (echo used) else (echo free)")]).stdout).contains("free")
-                    })
-                    .expect("a free drive letter for the test card");
-                let src = format!(r"{}\card", self.dir_app);
+                let same_slot = (!self.card_root.is_empty()).then(|| self.card_root.trim_end_matches('\\').to_string());
+                let l = same_slot.unwrap_or_else(|| {
+                    ["S", "T", "U", "V", "W", "Q", "R", "P"]
+                        .iter()
+                        .map(|l| format!("{l}:"))
+                        .find(|l| {
+                            String::from_utf8_lossy(&cmd(&[&format!(r"if exist {l}\ (echo used) else (echo free)")]).stdout)
+                                .contains("free")
+                        })
+                        .expect("a free drive letter for the test card")
+                });
+                let rel =
+                    src.strip_prefix(&self.dir).expect("card folders live in the fixture folder").to_string_lossy().replace('/', "\\");
+                let src = format!(r"{}\{rel}", self.dir_app);
                 let o = cmd(&["subst", &l, &src]);
                 assert!(o.status.success(), "subst {l} {src}: {}", String::from_utf8_lossy(&o.stdout));
                 self.card_root = format!(r"{l}\");
@@ -119,16 +142,19 @@ impl Route {
             Platform::Mac => {
                 let vol = Path::new("/Volumes").join(MAC_VOLUME);
                 assert!(!vol.exists(), "{} is already mounted: detach it (it isn't this run's) and try again", vol.display());
-                let img = self.dir.join("card.dmg");
-                let _ = std::fs::remove_file(&img);
-                // A FAT32 image like a camera's card, filled from the fixture folder.
-                let o = Command::new("hdiutil")
-                    .args(["create", "-quiet", "-fs", "MS-DOS FAT32", "-volname", MAC_VOLUME, "-format", "UDRW", "-srcfolder"])
-                    .arg(self.card_src())
-                    .arg(&img)
-                    .output()
-                    .expect("hdiutil create");
-                assert!(o.status.success(), "hdiutil create: {}", String::from_utf8_lossy(&o.stderr));
+                // One image per card (made once a run): attached again, it's the same card (same volume UUID).
+                let img = self.dir.join(format!("{}.dmg", src.file_name().unwrap().to_string_lossy()));
+                if !self.pulled.iter().any(|(s, _)| *s == src) {
+                    let _ = std::fs::remove_file(&img);
+                    // A FAT32 image like a camera's card, filled from the fixture folder.
+                    let o = Command::new("hdiutil")
+                        .args(["create", "-quiet", "-fs", "MS-DOS FAT32", "-volname", MAC_VOLUME, "-format", "UDRW", "-srcfolder"])
+                        .arg(&src)
+                        .arg(&img)
+                        .output()
+                        .expect("hdiutil create");
+                    assert!(o.status.success(), "hdiutil create: {}", String::from_utf8_lossy(&o.stderr));
+                }
                 let o = Command::new("hdiutil").args(["attach", "-nobrowse", "-plist"]).arg(&img).output().expect("hdiutil attach");
                 assert!(o.status.success(), "hdiutil attach: {}", String::from_utf8_lossy(&o.stderr));
                 let plist = String::from_utf8_lossy(&o.stdout);
@@ -146,11 +172,21 @@ impl Route {
             }
             Platform::Linux => {
                 let media = self.run.join("media").join("SONY");
-                let _ = std::fs::remove_dir_all(&media);
-                copy_dir(&self.card_src(), &media);
+                match self.pulled.iter().position(|(s, _)| *s == src) {
+                    // The same card back: the same folder (its inode is part of the card's id).
+                    Some(i) => std::fs::rename(self.pulled.remove(i).1, &media).expect("put the card back"),
+                    None => {
+                        let _ = std::fs::remove_dir_all(&media);
+                        copy_dir(&src, &media);
+                    }
+                }
                 self.card_root = media.display().to_string();
             }
         }
+        if self.platform != Platform::Linux {
+            self.pulled.retain(|(s, _)| *s != src);
+        }
+        self.inserted = Some(src);
         self.mounted = true;
     }
 
@@ -173,8 +209,17 @@ impl Route {
             }
             Platform::Linux => {
                 let p = PathBuf::from(&self.card_root);
-                let _ = std::fs::rename(&p, p.with_extension("pulled"));
+                let away = p.with_extension(format!("pulled{}", self.pulled.len()));
+                let _ = std::fs::remove_dir_all(&away);
+                let _ = std::fs::rename(&p, &away);
+                if let Some(src) = self.inserted.take() {
+                    self.pulled.push((src, away));
+                }
+                return;
             }
+        }
+        if let Some(src) = self.inserted.take() {
+            self.pulled.push((src, PathBuf::new()));
         }
     }
 

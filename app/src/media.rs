@@ -313,7 +313,12 @@ pub(crate) async fn video_source(path: String) -> Res<PlayerSource> {
     tauri::async_runtime::spawn_blocking(move || {
         let m = MEDIA.get().ok_or("The media server isn't running.")?;
         let p = allowed(&path).ok_or("Not a local video file.")?;
-        let info = info_for(&p).map_err(err)?;
+        // No ffprobe (video support not installed): let the webview try the file anyway (J11-04).
+        let (info, unprobed) = match info_for(&p) {
+            Ok(i) => (i, false),
+            Err(_) if video::ffprobe().is_none() => (unprobed_info(&p), true),
+            Err(e) => return Err(err(e)),
+        };
         let enc = percent_encoding::utf8_percent_encode(&path, percent_encoding::NON_ALPHANUMERIC).to_string();
         let base = format!("http://127.0.0.1:{}", m.port);
         Ok(PlayerSource {
@@ -321,6 +326,8 @@ pub(crate) async fn video_source(path: String) -> Res<PlayerSource> {
             file_url: format!("{base}/file?t={}&p={enc}", m.token),
             live_url: format!("{base}/live?t={}&p={enc}", m.token),
             story_url: format!("{base}/story?t={}&p={enc}", m.token),
+            unprobed,
+            ffmpeg: video::ffmpeg().is_some(),
         })
     })
     .await
@@ -335,9 +342,41 @@ pub(crate) async fn video_storyboard(path: String) -> Res<video::Storyboard> {
         .map_err(err)?
 }
 
+/// A clip's info guessed from its name alone (no ffprobe): the webview decides whether it plays,
+/// and the duration comes from the element.
+pub(crate) fn unprobed_info(p: &Path) -> video::VideoInfo {
+    let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let mime = match ext.as_str() {
+        "mp4" | "m4v" => Some("video/mp4"),
+        "mov" => Some("video/quicktime"),
+        "webm" => Some("video/webm"),
+        _ => None,
+    };
+    video::VideoInfo {
+        duration: 0.0,
+        width: 0,
+        height: 0,
+        rotated: false,
+        fps: 0.0,
+        codec: String::new(),
+        pix_fmt: String::new(),
+        has_audio: true,
+        mime: mime.map(str::to_string),
+        needs_preview: false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_range;
+
+    /// J11-04: without ffprobe a clip is still handed to the webview to try natively.
+    #[test]
+    fn unprobed_clips_are_tried_natively() {
+        let i = super::unprobed_info(std::path::Path::new("/x/C0001.MP4"));
+        assert_eq!((i.mime.as_deref(), i.needs_preview), (Some("video/mp4"), false));
+        assert_eq!(super::unprobed_info(std::path::Path::new("/x/a.MTS")).mime, None);
+    }
 
     #[test]
     fn ranges() {

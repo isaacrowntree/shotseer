@@ -278,6 +278,12 @@ stands on its own and satisfies every job. **Data-safety findings come before an
   proxies, LRF listed) and is graded by copies and verification, shown before and after; drive checks before
   importing (unplugged library, per-disk space); Import returns after a done import; Eject in the window; import
   progress in the sidebar; Last import; then B2's list.
+  Done on stream-SAFECARD: J2-01…J2-10, J2-12…J2-16, J2-18, J2-19, J11-10 (listed in the verdict); B2's counts,
+  label, ticked-selection space check, cancel confirmation, speed/time left/stall, reason chips, confirm sheet days,
+  Show in library, D8 attention, backup hint, M15 tip. Left: a real "Last import" view across days (J2-11 has
+  per-day links and the sidebar row; needs LIB collections), new-count pills on every card row (J2-07), reasons
+  linking to filters (J2-05), proxies as an import option (J11-10), segments at import / renaming ADR (J2-17 has
+  the hint), G7 true re-read verification, G8 parallel backup.
 - **SAFE-DATA** (owns `src/sync.rs`, `app/src/sync.rs`, `src/tidy*`/`app/src/tidy.rs`, `src/xmp`, `src/lightroom.rs`,
   `src/segments.rs` rename, `app/src/library.rs` rename command; UI as named hunks in SyncView/TidyView, which G owns
   later): J8, J9, J10-01…03, J6, J5-02.
@@ -287,6 +293,77 @@ stands on its own and satisfies every job. **Data-safety findings come before an
 - Existing streams take the rest (see the jobs README's mapping): A2 (told: J3-05, J3-08, J11-03, J13 grid/keys),
   H (told: J4-03), C2 (J7, live-applied credentials first), D (J5, the export crop size bug first), E (J3, J11 handoff),
   F (J13, empty states), G (J4, J10 entry points, J12 naming/Help), LIB UI and PEOPLE (J4, J10).
+
+## Rust quality: codegen, macros and maturity (2026-11-28, stream RUSTQ; next free slot)
+
+Every merge today conflicted in the same hand-kept lists. Order of preference (what experienced Rust
+projects do): functions → generics/traits → derives from well-known crates → our own `macro_rules!` for
+real repetition → own proc macros only as a last resort (compile time, IDE and debugging cost). No
+link-time registration (`inventory`/`linkme`): fragile and not portable. Generated, checked files only
+where another language needs the output.
+
+| Item | Today | Change |
+|---|---|---|
+| App commands | one long `collect_commands!` list in `app/src/main.rs` every stream edits | per-module `macro_rules!` command lists joined in one line; a test that every `#[tauri::command]` is registered |
+| UI test steps | `step!`/`xfail!` lines appended at one spot in `e2e/tests/ui.rs` | per-area step lists in separate files, joined explicitly in order |
+| Settings | field + default + form + bindings type in four places | serde `#[serde(default)]` + `specta::Type` derives; form metadata from one table |
+| Per-photo stores | listed by hand in each mover | a `PhotoStore` trait every store implements (stream MOVE), test that none is unregistered |
+| Hooks, JSON maps | repeated `OnceLock` hook/setter pairs (`xmp::on_failed`, `on_held`…), per-store `load_map`/`save_map` | generic `Hook<F>` and `JsonStore<T>`; then remove the globals in favour of a passed context |
+| Generated files | `bindings.ts`, completions, notices conflict on every merge | `.gitattributes` merge driver + `cargo xtask gen` after merge, verified by `check` |
+| CLAUDE.md tables | module table and test hooks by hand | generated from module docs / a hooks list, checked by `check` |
+
+Maturity items (audit, then fix the highest-value ones):
+1. **Types hold the rules**: `RelPath` newtype for library-relative paths (MOVE starts it); enums/option
+   structs instead of `bool` parameters (`xmp::write_through(photo, force, ai_tags, people)`); parse, don't validate.
+2. **Errors**: `thiserror` types in the library, `anyhow` + context at the app/CLI edge; clippy `unwrap_used`/`expect_used` outside tests.
+3. **No hidden global state**: statics with mutable state replaced by a context passed in (testability).
+4. **`unsafe`**: every block with `// SAFETY:`; `unsafe_op_in_unsafe_fn`; Miri where it can run.
+5. **Tests beyond examples**: proptest round trips (edits ↔ XMP, rel paths); `cargo-fuzz` targets for XMP, the ONNX protobuf reader, EXIF and sync request bodies (untrusted bytes); `insta` snapshots for structured output.
+6. **`tracing`** instead of `eprintln!` logs: spans and levels, feeding the Windows log and Report a Problem (ONBOARD).
+7. **`[workspace.lints]`**: one lint policy (selected pedantic, `missing_docs` on public items).
+8. **Compile time**: `cargo build --timings`; split the `siftshot` crate along its module seams (media/ml/xmp/sync/people…), heavy deps behind features. Target dirs reached 15–40 GB per worktree.
+9. **Supply chain**: `cargo audit` beside `cargo deny`.
+10. **Release profile and benches**: LTO/codegen-units/panic strategy measured; `divan` or `criterion` benches guarding the perf numbers.
+
+**UI-swappable core (from docs/research/egui-readiness-2026-11-28.md; Rust is the single source of truth, TypeScript is
+generated).** Not switching to egui now; these five moves keep it cheap later and pay off in the Tauri app today. They
+run as stream CORE after the open UI waves merge (they touch `keys.ts`, `state.svelte.ts`, `DayView.svelte`):
+1. Data tables in Rust (keymap, filters, verdict reasons, labels, settings form) → TS constants by `cargo xtask gen`,
+   diffed by `check`; the same table drives Mac/Windows menus (today hand-typed in `platform/macos.rs`, ADR 0011's
+   `keymap.json` was never built) and the shortcuts page.
+2. `app-core` crate: a context instead of ~25 globals in `app/src`, one background-job type (6 hand-written copies), a
+   per-file write queue, an event trait; `app/src` becomes thin command wrappers. Same work as items 3 and 8 above.
+3. Domain logic out of TS and Tauri glue into Rust commands: import totals and "can't import" sentence, suggested-reject
+   rule, a day's shot list (filters, bursts, sections), opened-path resolution, export folders, pick trimming.
+4. One shader source: WGSL in the library → GLSL by naga at gen time; CPU renderer kept for export; `glparity` in `check`.
+5. Behaviour tests against `app-core` (about half the UI steps); per-keystroke logic (selection, undo, mark rules, key
+   matching) written in Rust first with generated vectors checking the TS copy in `check`; WASM only when an egui shell starts.
+
+## LightCraft study additions (2026-11-28; docs/research/artcraft-lightcraft-2026-11-28.md)
+
+ArtCraft's LightCraft/PhotoCraft/craft-libs are MIT OR Apache-2.0 like siftshot (three crates Apache-2.0 only): code
+can be reused with attribution added to THIRD_PARTY_NOTICES by hand (git dependencies don't appear in `notices`
+automatically if vendored). Decision: **no fork** (alpha ~62%, 390k lines, egui, no tether/sync/culling, no Lightroom
+write-back); borrow crates pinned by git revision where they lead, and adopt their practices.
+- **Now (MOVE):** every per-photo store write goes through `records::write_atomic` (edits.json, PER_PHOTO maps and
+  hashes.tsv rename without fsync today: a power cut or pulled drive can empty them).
+- **Develop process version** in `Edit`; the maths frozen per version in `develop.rs` and `gldevelop.ts`, so a retune
+  never silently changes saved edits/exports (ADR 0001). Stream D or CORE.
+- **Read Lightroom develop settings back** (basic tone, WB, crop) when siftshot has no edit; spec from `craft-crs` and
+  their `docs/xmp-interop.md`. SAFE-DATA follow-up.
+- **Sliders defined once in Rust** (id, range, default) → TS by `gen`; parity test with a pixel tolerance. CORE item 1.
+- **UI:** Compare and Survey with before/after for choosing in a burst (E); slider behaviour (wheel inert until focused,
+  double-click resets), histogram, one shared progress list for long jobs, typed errors the UI can branch on (F/G).
+- **Hardening:** cargo-fuzz targets + crash corpus for sidecars, TIFF/ARW/DNG, MP4 and sync bodies; a lint forbidding
+  `unwrap`/`panic`/`unsafe` outside allowed places; proptest for crop/WB/merge maths; tests that state why they skip;
+  pinned-checksum sample raws. RUSTQ.
+- **Large libraries:** read only a raw's preview byte ranges (their figure: 5.9 MB vs 59 MB over a share); in-memory
+  indexes rebuilt at load; a bench history failing on a 20% regression. PERF.
+- **Scope (ADR 0019, owner's choices):** build copy/paste + sync settings, step-back history (no named snapshots),
+  manual stacks, map/GPS (GeoNames component), export extras, `siftshot lightroom import` (CLI/agent driven, JSON,
+  dry-run), a complete JSON CLI instead of an MCP server, `lc:flag` handoff + "Open in Lightroom/LightCraft". Leave to
+  the editor: HSL, colour grading, profiles, curves, masks, heal/clone beyond dust, NR/sharpen tools, virtual copies,
+  snapshots, print/book, plugins, docking. Later: true raw develop via `craft-raw` once its camera colour is measured.
 
 ## Deferred (with reasons; added to ROADMAP)
 
@@ -323,3 +400,5 @@ For the agent executing this plan without the original conversation:
 | 1b | A2 | done (branch wave1-A2) | Selection as state (`lib/selection.svelte.ts`, keyed by `Shot.thumb`), grid = listbox of options with roving tabindex, marks on the whole selection as one undo step (toast + Undo), redo, P/X set (U clears; repeat ignored), video keys in the table (digits rate clips; no digit seeking), single-key switch (WCAG 2.1.4), key matching per layout (`scripts/keys-test.mjs` in `check`). Proved (UI, Linux route; each fails on 6065635 or, for J3-08, on the pre-fix frontend): R10 `loupe_space_and_enter`, R11 `slider_focus_keeps_shortcuts` (+Esc; mark removed), R12 `tab_leaves_the_grid`, R13 `click_selects_then_p` (mark removed), R14 `filtered_flagging_keeps_selection`, D1 `shift_click_range_then_p` (Mod-click, one undo, redo M8), `select_all_and_none` (M24 Mod+D), D4 `lightroom_view_keys` (Home/End, Backspace, E/D/G, F7), `esc_order_and_single_key_switch`, R19 player `video_digits_rate_the_clip`, J3-05/J3-08 `pick_sets_never_toggles`; Rust `config::tests::single_key_shortcuts_default_on_and_round_trip`. macOS and Windows routes not run (Mac locked): ⌘-click toggle, Control-click = context menu, ⌘Z/⇧⌘Z reaching the page before the menu, ⌥P with single keys off, click without DOM focus (R13 by design) need the macOS route. A held key (auto-repeat) can't be produced by WebDriver: manual check. |
 | 4 | LIB | backend done (branch stream-LIB); UI wiring left to G/A1 | Phrase search: SigLIP 2 text encoder on MLX and ONNX + own Gemma BPE tokenizer, cosine vs PyTorch 0.999998 (MLX) / 0.999999 (ONNX), MLX↔ONNX image 0.999999 (`tests/text_parity.rs`, needs models). T14: streamed `vectors.f16` + top-k heap, 50k tag search p95 6.4 s → 28 ms, +170 MB → +2 MB (`searchbench`, both routes). Find similar, near-duplicates (`ml::dupes`), catalog + offline browsing (`catalog`), smart collections (`collections`, `People` hook for PEOPLE), keywords/IPTC to XMP (`xmp::tests` against the Lightroom fixture). CLI: search, similar [--duplicates], collections, catalog [--offline], keywords, components --only. `CollectionsView.svelte` (not yet reachable: Sidebar/state hunks for G/A1). Linux UI: all pass but R11/R13 xfails. |
 | 1a | C1 | done (branch wave1-C1) | R8: UI step `tether_bar` (name typed in the bar survives a batch; failed before the fix with the field wiped). R17/D6: `tether::status::Tracker` (unit tests), FTP events `logins_and_logouts_are_reported_with_the_camera_address`, `refused_logins_and_lockouts_are_reported`, `a_stalled_upload_is_reported`, `a_port_in_use_is_reported_with_the_os_reason` (src/tether/tests.rs), USB `usb_status_drives_the_tether_bar` (fake camera), Batch paths + count in `segments_split_a_tethered_day`; UI step: Waiting (with address) → Login refused (red, Open Settings) → Connected → Last shot (1 in this segment) → Waiting → off. `SIFTSHOT_TEST_TETHER` now applies while the Settings switch is on (port 0 = OS's pick). Linux route passes; macOS and Windows not run. |
+| jobs | SAFE-DATA | data-loss findings done (branch stream-SAFEDATA); UI polish of the named hunks left to G | J8-01/J10-03 `every_photo_record_travels_and_freeing_never_drops_unconfirmed_metadata`, J8-02/J8-06 `a_stopped_send_reports_honestly_and_the_rest_follows`, J8-07 `newest_change_wins_and_removals_travel`, J8-13/J8-08 `received_shots_reach_the_backup_and_an_unplugged_main_drive_is_named`, J8-14 `segments_match_by_number`, J8-15 `an_edited_sidecar_follows_its_photo` (tests/sync.rs). J9-01/J9-02 `merges_dumps_relinks_lightroom_and_undoes` (Past tidy-ups from the logs; Undo relinks, Lightroom's later work kept), J9-03/J9-04 `originals_on_another_drive_go_only_with_a_verified_backup`, J9-12 `a_stopped_tidy_up_says_so_and_undo_has_its_record` (tests/merge.rs); UI `tidy_up` (plan wording, Past tidy-ups, Undo confirm). J9-05 `trash::tests::*` (+ `--ignored` real-Trash round trip), UI `rejects_to_trash_and_back`. J9-13 `storage::tests::counts_by_kind_and_clears_only_caches`. J10-01 `segments::tests::rename_day_keeps_the_date_and_carries_records`, UI `rename_day`. J10-02/J6-07 Settings › Lightroom Classic (`config::lightroom_catalog`, Tidy saves its choice). J6-02/J6-03/J6-04/J6-01 `tests/xmp_catalog.rs`. J5-02 `write_through_and_the_cli_refresh` (tests/xmp.rs). |
+| jobs | ONBOARD | done (branch stream-ONBOARD, main merged at 0f13e2b); Windows and macOS UI routes not run | J1-01 default library `Pictures\Siftshot` on every OS (`the_default_library_is_its_own_folder`). J1-02/J1-03/J1-05/J1-08/J1-11/J1-14 guided first run Welcome → Library (new folder with free space, a folder you already have scanned by `adopt::scan` with its layout kept, Lightroom's top folder) → Backup → Stay ready → Optional downloads per row with sizes and "Without it" (UI `first_run`, shots 01a–01d after the sheet's animation; `adopt::tests`). J1-04/J12-01 background installs, stall timeout, Cancel from the sidebar (UI `components_health`; `components::tests` stall/cancel on `testkit::downloads`). J1-06/J12-07 Later remembered (`later_is_remembered`). J1-07 first close explains and asks Hide/Quit, File › Quit (`the_first_close_is_explained_once`). J1-09 empty-library copy + Open a folder / Tidy. J1-10 macOS card reading waits for setup. J12-02 persisted pending updates, sidebar row, tray dot (`update::tests`). J12-03/J12-11 D10 problems, offline banner, Try again, free-space check (UI `components_health` stalled/offline; `components::tests`). J12-04/J12-05 logs on every OS, crash reports, Report a Problem (prefilled, opened in the browser), couldn't-start screen (UI `cant_start_screen`; `logging::tests`). J12-06/J12-09/J12-10 unreachable library: Try again, Choose the folder…, privacy wording + Open Privacy Settings, volume roots, auto-refresh (UI `library_comes_back`; `unreachable_libraries_and_days_are_errors`). J12-08 search box never disabled (offers the AI), clip without ffmpeg offers it. J12-12/J12-13 check-failed status, Restart now. J12-14 Reinstall/Remove/Show in folder (UI `components_health`). J12-15 settings export/import without sync identity (`onboard_tests`). J12-17 one name. J12-18 Show data folder, README Windows removal. J12-19 recover_all over ALL. J12-20 parallel checks. J12-21 People rows on the same contract. J11-04 unprobed clips play natively. Left: J12-16 (SAFE-DATA's sync checklist already names Local Network; no Open Privacy Settings button), J1-12 (H/LIB), J1-13 (G). |

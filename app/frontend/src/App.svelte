@@ -11,6 +11,10 @@
   import ComponentsSheet from "./components/ComponentsSheet.svelte";
   import Toast from "./components/Toast.svelte";
   import PrivacyNote from "./components/PrivacyNote.svelte"; // stream MAC
+  import FirstRun from "./components/FirstRun.svelte"; // stream ONBOARD
+  import BootError from "./components/BootError.svelte"; // stream ONBOARD
+  import ReportSheet from "./components/ReportSheet.svelte"; // stream ONBOARD
+  import StillRunning from "./components/StillRunning.svelte"; // stream ONBOARD
   import LibraryView from "./views/LibraryView.svelte";
   import TetherBar from "./components/TetherBar.svelte";
   import DayView from "./views/DayView.svelte";
@@ -19,6 +23,7 @@
   import TidyView from "./views/TidyView.svelte";
   import SyncView from "./views/SyncView.svelte";
   import SearchView from "./views/SearchView.svelte";
+  import PeopleView from "./views/PeopleView.svelte"; // stream PEOPLE
   import ShortcutsSheet from "./components/ShortcutsSheet.svelte";
   import { bind, dispatch, run, setSingleKeys } from "./lib/keys";
   import { undo } from "./lib/undo";
@@ -215,6 +220,7 @@
       {:else if v.kind === "tidy" && app.tidy.job && app.tidy.old}<TidyView />
       {:else if v.kind === "sync"}<SyncView />
       {:else if v.kind === "search"}<SearchView query={v.query} />
+      {:else if v.kind === "people"}<PeopleView person={v.person ?? null} />
       {:else if v.kind === "library" && v.day}{#key v.day.path}<DayView stream={v.stream} day={v.day} />{/key}
       {:else if v.kind === "library" && v.month}<MonthView stream={v.stream} month={v.month} />
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}
@@ -225,10 +231,13 @@
   {#if v.kind === "import" && app.imp}<Inspector />{/if}
 </div>
 
-{#if app.settingsOpen}<SettingsSheet />{/if}
+{#if app.settingsOpen === "first"}<FirstRun />{:else if app.settingsOpen}<SettingsSheet />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}
 {#if app.comp.open}<ComponentsSheet />{/if}
 {#if app.helpOpen}<ShortcutsSheet />{/if}
+{#if app.bootError}<BootError />{/if}
+{#if app.reportOpen}<ReportSheet />{/if}
+{#if app.stillRunning}<StillRunning />{/if}
 <Toast />
 <PrivacyNote />
 

@@ -249,7 +249,7 @@ pub(crate) async fn segment_rename(app: AppHandle, day: String, number: u32, nam
             imp.name_segment(name.clone(), place.clone()).map_err(err)?;
             return Ok(siftshot::segments::find(&day, number).unwrap_or_default().display().to_string());
         }
-        siftshot::segments::rename(&library, &day, number, name, place, s.lightroom.as_deref())
+        siftshot::segments::rename(&library, &day, number, name, place, siftshot::config::lightroom_catalog(&s).as_deref())
             .map(|p| p.display().to_string())
             .map_err(err)
     })

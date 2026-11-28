@@ -21,6 +21,17 @@ pub struct AppInfo {
     pub version: String,
     /// ffmpeg or the AI runtime/model isn't installed yet: offer the components setup.
     pub needs_components: bool,
+    /// stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later").
+    pub offer_components: bool,
+    /// Siftshot can open at login from where it runs (installed; not a test instance).
+    pub autostart_possible: bool,
+    /// Where the tray / menu bar icon is, in words for this OS.
+    pub tray_hint: String,
+    /// The log file (Show Logs), and a crash report from the last run not yet looked at.
+    pub log_path: Option<String>,
+    pub last_crash: Option<String>,
+    /// "Windows 11 (26100)", "macOS 15.3": for the problem report.
+    pub os: String,
 }
 
 #[derive(Serialize, Clone, specta::Type)]
@@ -52,7 +63,25 @@ pub struct DoneDto {
     pub failures: Vec<FailedFile>,
     /// Safe to format the card now, or what's still only on it.
     pub verdict: crate::browse::Verdict,
-    pub folders: Vec<String>,
+    /// Every day folder that received files (photos first, then clips): "Show in library" opens them all.
+    pub days: Vec<ImportedDay>,
+    /// Shots copied, in the user's units (D10): photos (a RAW with its JPEG twin is one) and clips.
+    pub photos: usize,
+    pub clips: usize,
+}
+
+/// A day folder an import put files into.
+#[derive(Serialize, Clone, specta::Type)]
+pub struct ImportedDay {
+    #[specta(type = crate::sync::Stream)]
+    pub stream: &'static str,
+    /// The folder (absolute) and its name ("2026-11-08 Fiesta del Sol").
+    pub path: String,
+    pub name: String,
+    /// Its path relative to the library (as the library's day list has it).
+    pub rel: String,
+    /// Shots that landed in it.
+    pub shots: usize,
 }
 
 #[derive(Serialize, Clone, specta::Type)]
@@ -73,7 +102,7 @@ impl From<&crate::plan::Failure> for FailedFile {
             path: f.item.path.display().to_string(),
             name: f.item.name.clone(),
             stage: f.stage,
-            reason: f.cause.sentence().into(),
+            reason: f.cause.sentence(&f.drive),
             detail: f.detail.clone(),
         }
     }
@@ -94,9 +123,20 @@ pub struct ComponentProgress {
 }
 
 #[derive(Serialize, Clone, specta::Type)]
+pub struct ComponentProblem {
+    pub id: String,
+    pub title: String,
+    pub problem: crate::components::Problem,
+}
+
+#[derive(Serialize, Clone, specta::Type)]
 pub struct ComponentsDone {
     pub installed: Vec<String>,
     pub error: Option<String>,
+    /// Each component that failed, in words (D10).
+    pub problems: Vec<ComponentProblem>,
+    /// Stopped by Cancel.
+    pub cancelled: bool,
     /// The AI runtime changed after it was already loaded: a restart picks it up.
     pub restart: bool,
 }
@@ -148,9 +188,14 @@ pub struct AppUpdate {
     pub error: Option<String>,
     /// Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead.
     pub self_built: bool,
+    /// What the row says: "self-built" | "pending" | "available" | "up-to-date" | "check-failed" |
+    /// "not-installed" | "dev" (stream ONBOARD: a failed check never reads "Up to date").
+    pub status: String,
+    /// The sentence under it (what to do), when there's something to say.
+    pub note: Option<String>,
 }
 
-#[derive(Serialize, Clone, specta::Type)]
+#[derive(Serialize, serde::Deserialize, Clone, Default, Debug, PartialEq, specta::Type)]
 #[serde(rename = "UpdatesAvailable")]
 pub struct Available {
     pub app: Option<String>,
@@ -165,6 +210,8 @@ pub struct OldImports {
     pub export_folders: Vec<String>,
     pub catalogs: Vec<String>,
     pub lightroom: Option<String>,
+    /// Past tidy-ups of the library (newest first), each with its Undo (from the merge logs).
+    pub merges: Vec<crate::merge::MergeLog>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -191,6 +238,17 @@ pub struct MergeSummary {
     pub duplicate_bytes: u64,
     pub videos_left: usize,
     pub cross_drive_bytes: u64,
+    /// Originals renamed into the library on the same drive (nothing copied, nothing deleted).
+    pub moved_in_place: usize,
+    /// Originals copied from other drives (those drives' folders), checked by checksum.
+    pub cross_drive: usize,
+    pub cross_drive_from: Vec<String>,
+    /// Those originals are removed from the other drive once the backup copy is checked too;
+    /// false: they stay where they are (no backup drive set, or it isn't plugged in).
+    pub originals_removed: bool,
+    /// The photo backup folder that merged originals are copied to, and whether it's plugged in.
+    pub backup: Option<String>,
+    pub backup_present: bool,
     pub library_free: Option<u64>,
     pub lightroom: Option<String>,
     pub lightroom_total: usize,
@@ -202,6 +260,15 @@ pub struct MergeSummary {
 #[derive(Serialize, Clone, specta::Type)]
 pub struct MergeDone {
     pub moved: usize,
+    /// Copied originals left where they were.
+    pub kept: usize,
+    /// Originals copied to the backup drive.
+    pub backed_up: usize,
+    /// Day folders the photos went into (library-relative), and the backup folder.
+    pub days: Vec<String>,
+    pub photo_backup: Option<String>,
+    /// The tidy-up stopped before the end (the user pressed Stop).
+    pub stopped: bool,
     pub exports_moved: usize,
     pub errors: Vec<(String, String)>,
     pub log: Option<String>,
@@ -214,10 +281,35 @@ pub struct MergeDone {
 pub struct SyncStatus {
     pub role: crate::config::Role,
     pub name: String,
-    pub peers: Vec<(String, Option<String>)>,
+    /// Paired computers: the main library (on a travel machine) or the travel computers (on the main one).
+    pub peers: Vec<SyncPeer>,
     pub found: Vec<crate::sync::Found>,
     pub keep: crate::config::Keep,
     pub keep_days: u32,
+    /// Travel machine: the last send, while its freeing choice is open (kept across restarts).
+    pub last: Option<SyncDone>,
+    /// Travel machine: files and bytes not yet on the main library (by name and size).
+    pub pending_files: usize,
+    pub pending_bytes: u64,
+    /// Main library: this computer's addresses on the local network (to type on a travel machine).
+    pub addresses: Vec<String>,
+    /// Main library: its library folders and whether each is plugged in.
+    pub folders: Vec<SyncFolder>,
+}
+
+#[derive(Serialize, Clone, specta::Type)]
+pub struct SyncPeer {
+    pub id: String,
+    pub name: String,
+    pub addr: Option<String>,
+}
+
+#[derive(Serialize, Clone, specta::Type)]
+pub struct SyncFolder {
+    /// "photos" | "videos"
+    pub stream: String,
+    pub path: String,
+    pub present: bool,
 }
 
 #[derive(Serialize, Clone, specta::Type)]
@@ -232,12 +324,62 @@ pub struct SyncProgress {
 #[derive(Serialize, Clone, specta::Type)]
 pub struct SyncDone {
     pub main: String,
+    /// Files now on the main library (sent, or already there).
     pub files: usize,
+    /// Of those, sent this time.
     pub sent: usize,
     pub bytes_sent: u64,
+    /// Files this computer has in its libraries.
+    pub total: usize,
+    /// Not tried yet because the send stopped (`stopped` says why).
+    pub remaining: usize,
+    pub stopped: Option<String>,
+    /// Everything is on the main library: nothing failed, stopped or left.
+    pub complete: bool,
+    /// What each freeing choice would free: everything sent / keep the last `keep_days` days.
     pub freeable: u64,
+    pub freeable_recent: u64,
     pub failed: Vec<(String, String)>,
+    /// Photo values the main library kept because they were changed there more recently.
+    pub kept_main: usize,
     pub error: Option<String>,
+}
+
+impl SyncDone {
+    pub fn from_report(rep: &crate::sync::Report, keep_days: u32) -> SyncDone {
+        SyncDone {
+            main: rep.main.clone(),
+            files: rep.sent.len(),
+            sent: rep.sent.iter().filter(|x| !x.existed).count(),
+            bytes_sent: rep.bytes_sent,
+            total: rep.total,
+            remaining: rep.remaining,
+            stopped: rep.stopped.clone(),
+            complete: rep.complete(),
+            freeable: rep.freeable(),
+            freeable_recent: rep.freeable_by(crate::config::Keep::Recent, keep_days),
+            failed: rep.failed.clone(),
+            kept_main: rep.kept_main.len(),
+            error: None,
+        }
+    }
+    pub fn error(main: String, e: String) -> SyncDone {
+        SyncDone {
+            main,
+            files: 0,
+            sent: 0,
+            bytes_sent: 0,
+            total: 0,
+            remaining: 0,
+            stopped: None,
+            complete: false,
+            freeable: 0,
+            freeable_recent: 0,
+            failed: vec![],
+            kept_main: 0,
+            error: Some(e),
+        }
+    }
 }
 
 /// The player's view of a clip: how to play it and where from.
@@ -250,4 +392,9 @@ pub struct PlayerSource {
     pub live_url: String,
     /// Scrub storyboard sprite (made on first request).
     pub story_url: String,
+    /// stream ONBOARD (J11-04): ffprobe/ffmpeg aren't installed, so `info` is only a guess from the
+    /// file name: the webview tries the file itself, and a clip it can't play offers video support.
+    pub unprobed: bool,
+    /// ffmpeg is there (the live preview stream for clips the webview can't play).
+    pub ffmpeg: bool,
 }

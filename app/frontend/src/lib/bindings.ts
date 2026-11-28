@@ -11,7 +11,7 @@ export const commands = {
 	componentsCheck: (options?: InvokeOptions) => __TAURI_INVOKE<ComponentStatus_Serialize[]>("components_check", undefined, options),
 	videoSource: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PlayerSource_Serialize>("video_source", { path }, options),
 	videoStoryboard: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Storyboard>("video_storyboard", { path }, options),
-	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus>("sync_status", undefined, options),
+	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("sync_status", undefined, options),
 	tetherInfo: (options?: InvokeOptions) => __TAURI_INVOKE<TetherInfo_Serialize>("tether_info", undefined, options),
 	/**  Start the next segment of today's shoot (Space / Ctrl+Shift+T while tethered). */
 	tetherNewSegment: (name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Segment_Serialize | null>("tether_new_segment", { name, place }, options),
@@ -21,20 +21,105 @@ export const commands = {
 	tetherEndSegments: (options?: InvokeOptions) => __TAURI_INVOKE<null>("tether_end_segments", undefined, options),
 	/**  Name (or rename) segment `number` of a library day. Keeps the tethered shoot pointing at it. */
 	segmentRename: (day: string, number: number, name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("segment_rename", { day, number, name, place }, options),
-	setSync: (role: Role, name: string | null, keep: Keep | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sync", { role, name, keep }, options),
+	setSync: (role: Role, name: string | null, keep: Keep | null, keepDays: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sync", { role, name, keep, keepDays }, options),
 	/**  Main library: show a 6-digit code a travel machine types to pair (valid 10 minutes). */
 	pairCode: (options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_code", undefined, options),
+	/**  Main library: seconds the shown code still works (None: expired, used, or tried five times). */
+	pairCodeLeft: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("pair_code_left", undefined, options),
+	/**  Past tidy-ups of the library, newest first, each with Undo (read from the merge logs). */
+	listMerges: (options?: InvokeOptions) => __TAURI_INVOKE<MergeLog_Serialize[]>("list_merges", undefined, options),
+	/**  Lightroom Classic catalogs found on this computer (for the Settings picker), the saved one first. */
+	lightroomCatalogs: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("lightroom_catalogs", undefined, options),
+	/**  Choose a Lightroom Classic catalog file (.lrcat) anywhere. */
+	pickCatalog: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_catalog", undefined, options),
+	/**
+	 *  The user's answer to "Lightroom already has these photos": `write` writes the held sidecars
+	 *  now and from then on; otherwise only photos Lightroom doesn't have get one. Saved in Settings.
+	 */
+	lightroomHeldChoice: (write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("lightroom_held_choice", { write }, options),
+	/**  What "Move rejects to Trash" would send for a day: (shots, files, bytes). Reads only. */
+	rejectsToTrashPreview: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, number, number]>("rejects_to_trash_preview", { day }, options),
+	/**
+	 *  Send a day's rejects (whole shots: RAW, JPEG, sidecar) to the OS Trash / Recycle Bin. Their
+	 *  flags and edits are kept, so Put Back brings them back as they were.
+	 */
+	rejectsToTrash: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<Trashed_Serialize>("rejects_to_trash", { day }, options),
+	/**  Put a batch back from the Trash (its log from `rejects_to_trash`). */
+	putBack: (log: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("put_back", { log }, options),
+	/**  What "Write Lightroom sidecars" would do for a folder. Reads only. */
+	sidecarsPreview: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<SidecarSummary>("sidecars_preview", { dir }, options),
+	/**
+	 *  Bring Lightroom's marks in, then write a folder's sidecars. Returns (sidecars written, photos
+	 *  given Lightroom's marks, each failure with its reason).
+	 */
+	sidecarsWrite: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, number, ([string, string])[]]>("sidecars_write", { dir }, options),
+	/**
+	 *  What takes space: the photo and video libraries and the exports folder (by kind, with each
+	 *  drive's free space), then Siftshot's caches and downloads. Walks the folders (reads only).
+	 */
+	storageReport: (options?: InvokeOptions) => __TAURI_INVOKE<[LibraryUse_Serialize[], CacheUse[]]>("storage_report", undefined, options),
+	/**  Clear one of Siftshot's caches (rebuilt as needed). Returns the bytes freed. */
+	clearCache: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_cache", { id }, options),
+	/**
+	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
+	 *  computer (its secret is revoked: it can't send again without pairing).
+	 */
+	syncForget: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_forget", { id }, options),
 	/**  Travel machine: pair with a main library found on the network. */
 	pairWith: (addr: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_with", { addr, code }, options),
 	/**  Travel machine: send everything new to the main library (progress events, then sync-done). */
 	syncPush: (options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_push", undefined, options),
 	syncCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("sync_cancel", undefined, options),
-	/**  Travel machine, after a sync: free copies the main library verifiably has, as the user chose. */
-	syncFree: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<[number, number]>("sync_free", { keep }, options),
+	/**
+	 *  Travel machine, after a sync: free copies the main library verifiably has, as the user chose
+	 *  (the choice is saved for next time). The kept report then lists only what's still here.
+	 */
+	syncFree: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<Freed>("sync_free", { keep }, options),
 	updatesCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesDto_Serialize>("updates_check", undefined, options),
+	/**  What the last check found waiting (kept between checks: the sidebar and tray badge, J12-02). */
+	updatesPending: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesAvailable_Serialize>("updates_pending", undefined, options),
 	appUpdateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_install", undefined, options),
-	componentsInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("components_install", undefined, options),
+	/**
+	 *  Install the components `ids` names (None: everything missing or out of date), in the background:
+	 *  progress arrives as `components-progress`, the end as `components-done`. A picked row that's up to
+	 *  date is downloaded again (Reinstall).
+	 */
+	componentsInstall: (ids: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("components_install", { ids }, options),
+	/**  Stop the install in progress: the download stops within a moment; what was installed stays. */
+	componentsCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_cancel", undefined, options),
+	/**  Remove a downloaded component (it's offered again; the features that need it switch off). */
+	componentsRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("components_remove", { id }, options),
+	/**
+	 *  The user put the optional downloads off: they're offered again only where a feature needs one
+	 *  (the search box, a clip that won't play) or from Settings › Updates & components.
+	 */
+	componentsLater: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_later", undefined, options),
 	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restart_app", undefined, options),
+	/**  The answer to the first close: hide the window (Siftshot keeps running) or quit. Not asked again. */
+	firstCloseAnswer: (quit: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("first_close_answer", { quit }, options),
+	/**  What's in a folder someone picked as their library (photos, clips, years, layout, camera folders). */
+	inspectLibrary: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryFound_Serialize>("inspect_library", { path }, options),
+	/**  Lightroom Classic catalogs on this computer and the photo folders they point at. */
+	lightroomLibraries: (options?: InvokeOptions) => __TAURI_INVOKE<LightroomLibrary[]>("lightroom_libraries", undefined, options),
+	/**  Save this computer's settings to a file (a save dialog asks where). */
+	exportSettings: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export_settings", undefined, options),
+	/**
+	 *  Use settings saved on another computer (an open dialog asks for the file). Returns them for the
+	 *  first-run steps to show; they're saved when the user finishes there.
+	 */
+	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize | null>("import_settings", undefined, options),
+	problemReport: (options?: InvokeOptions) => __TAURI_INVOKE<ProblemReport_Serialize>("problem_report", undefined, options),
+	/**  Open the prefilled issue in the user's browser (they submit it there, or not). */
+	openProblemReport: (what: string, logs: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_problem_report", { what, logs }, options),
+	/**  Show the log file in Finder / File Explorer (Help › Show Logs). */
+	showLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_logs", undefined, options),
+	/**
+	 *  Settings › Show data folder (J12-18): Siftshot's own data on this computer (downloaded
+	 *  components, caches, logs), never the photos. The README lists what each folder holds.
+	 */
+	showDataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_data_folder", undefined, options),
+	/**  The user has seen (reported or dismissed) the newest crash report. */
+	crashSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("crash_seen", undefined, options),
 	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
 	setAutostart: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_autostart", { on }, options),
 	/**  System Settings › Privacy & Security › Files & Folders. */
@@ -49,11 +134,18 @@ export const commands = {
 	 */
 	openPath: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_path", { path }, options),
 	exif: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Meta_Serialize | null>("exif", { path }, options),
-	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan }, options),
-	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames }, options),
+	/**  `accepted`: the groups of other files on the card you said you don't need ("proxy", "ext:WAV"…). */
+	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan, accepted }, options),
+	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, cardId: string | null, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames, cardId, accepted }, options),
 	cancelImport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_import", undefined, options),
 	/**  Save an import's list of failed files where the user picks. */
 	saveImportLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_import_log", { text }, options),
+	/**
+	 *  Eject a card from the window (J2-10): every card of `root`, the way Finder / Explorer's Eject
+	 *  does. Ok: what to tell the user. Err: why not, naming the app holding the card when the system
+	 *  says (B1/M5), and what to do.
+	 */
+	ejectCard: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("eject_card", { root }, options),
 	libraryDays: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LibDay_Serialize[]>("library_days", { root }, options),
 	libraryDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("library_day", { path }, options),
 	findOldImports: (options?: InvokeOptions) => __TAURI_INVOKE<OldImports_Serialize>("find_old_imports", undefined, options),
@@ -66,6 +158,13 @@ export const commands = {
 	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
 	/**  Stop analysing a day (the day view was left). */
 	cullCancel: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cull_cancel", { path }, options),
+	/**
+	 *  Rename a library day to `<its date> <name>` (J10-01). Flags, stars, labels, keywords, captions,
+	 *  edits, the AI index, thumbnails and the Lightroom catalog (Settings › Lightroom) follow. With
+	 *  `videos`, the video library's day for the same date is renamed too (when there's exactly one).
+	 *  Runs on the writer thread, so no mark write lands half-way through. Returns the new folders.
+	 */
+	dayRename: (day: string, name: string | null, videos: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("day_rename", { day, name, videos }, options),
 	/**  Runs on the writer thread (see [`serial_writes`]). */
 	setFlag: (path: string, flag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_flag", { path, flag }, options),
 	/**  0–5 stars (0 removes them). Runs on the writer thread. */
@@ -134,6 +233,36 @@ export const commands = {
 	dustBodyMaps: (library: string, options?: InvokeOptions) => __TAURI_INVOKE<BodyMap_Serialize[]>("dust_body_maps", { library }, options),
 	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
 	thumbsLeave: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("thumbs_leave", { dir }, options),
+	peopleStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_status", undefined, options),
+	/**
+	 *  Switch People on or off, with the answer to "Do you use siftshot for paid or commercial
+	 *  work?" (No also records that the InsightFace terms summary was shown and accepted).
+	 */
+	peopleSetup: (enabled: boolean, commercial: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_setup", { enabled, commercial }, options),
+	/**  Every person with faces (hidden ones too, flagged), most photographed first. */
+	peopleList: (options?: InvokeOptions) => __TAURI_INVOKE<PersonCard_Serialize[]>("people_list", undefined, options),
+	/**  A person's faces, best first (for picking a cover and correcting). */
+	personFaces: (person: number, options?: InvokeOptions) => __TAURI_INVOKE<FaceCard[]>("person_faces", { person }, options),
+	/**  Photos (absolute paths) with all of these persons in them: the person filter. */
+	peoplePhotos: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<string[]>("people_photos", { persons }, options),
+	/**  The shots of these persons (all of them in each), newest first, for the People view. */
+	peopleShots: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("people_shots", { persons }, options),
+	personRename: (person: number, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_rename", { person, name }, options),
+	personHide: (person: number, hidden: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_hide", { person, hidden }, options),
+	personCover: (person: number, face: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_cover", { person, face }, options),
+	/**  Merge persons into the first. */
+	peopleMerge: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("people_merge", { persons }, options),
+	/**  Move faces to a new person of their own; returns its id. */
+	peopleSplit: (faces: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("people_split", { faces }, options),
+	/**  "Not this person". */
+	personNot: (person: number, faces: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("person_not", { person, faces }, options),
+	/**  Forget one person: name, grouping and their faces. */
+	personForget: (person: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_forget", { person }, options),
+	/**
+	 *  "Forget all faces": every face, vector, crop, person and name of the library is deleted, and
+	 *  People is switched off. Photos are untouched.
+	 */
+	peopleForgetAll: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_forget_all", undefined, options),
 };
 
 /** Events */
@@ -149,17 +278,22 @@ export const events = {
 	cullFaces: makeEvent<CullFacesEvent, CullFacesEvent>("cull-faces"),
 	dustProgress: makeEvent<DustProgressEvent, DustProgressEvent>("dust-progress"),
 	exportProgress: makeEvent<ExportProgressEvent, ExportProgressEvent>("export-progress"),
+	firstClose: makeEvent<FirstCloseEvent, FirstCloseEvent>("first-close"),
 	importDone: makeEvent<ImportDoneEvent_Serialize, ImportDoneEvent_Deserialize>("import-done"),
 	importProgress: makeEvent<ImportProgressEvent, ImportProgressEvent>("import-progress"),
+	lightroomFailed: makeEvent<LightroomFailedEvent, LightroomFailedEvent>("lightroom-failed"),
+	lightroomHeld: makeEvent<LightroomHeldEvent, LightroomHeldEvent>("lightroom-held"),
 	mainFound: makeEvent<MainFoundEvent, MainFoundEvent>("main-found"),
 	menu: makeEvent<MenuEvent, MenuEvent>("menu"),
 	mergeDone: makeEvent<MergeDoneEvent_Serialize, MergeDoneEvent_Deserialize>("merge-done"),
 	mergeProgress: makeEvent<MergeProgressEvent, MergeProgressEvent>("merge-progress"),
 	openPath: makeEvent<OpenPathEvent, OpenPathEvent>("open-path"),
+	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
+	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
 	syncDone: makeEvent<SyncDoneEvent_Serialize, SyncDoneEvent_Deserialize>("sync-done"),
 	syncError: makeEvent<SyncErrorEvent, SyncErrorEvent>("sync-error"),
 	syncProgress: makeEvent<SyncProgressEvent, SyncProgressEvent>("sync-progress"),
-	syncServer: makeEvent<SyncServerEvent, SyncServerEvent>("sync-server"),
+	syncServer: makeEvent<SyncServerEvent_Serialize, SyncServerEvent_Deserialize>("sync-server"),
 	tetherBatch: makeEvent<TetherBatchEvent_Serialize, TetherBatchEvent_Deserialize>("tether-batch"),
 	tetherReceived: makeEvent<TetherReceivedEvent, TetherReceivedEvent>("tether-received"),
 	tetherStatus: makeEvent<TetherStatusEvent_Serialize, TetherStatusEvent_Deserialize>("tether-status"),
@@ -240,6 +374,17 @@ export type AppInfo_Deserialize = {
 	version: string,
 	/**  ffmpeg or the AI runtime/model isn't installed yet: offer the components setup. */
 	needs_components: boolean,
+	/**  stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later"). */
+	offer_components: boolean,
+	/**  Siftshot can open at login from where it runs (installed; not a test instance). */
+	autostart_possible: boolean,
+	/**  Where the tray / menu bar icon is, in words for this OS. */
+	tray_hint: string,
+	/**  The log file (Show Logs), and a crash report from the last run not yet looked at. */
+	log_path?: string | null,
+	last_crash?: string | null,
+	/**  "Windows 11 (26100)", "macOS 15.3": for the problem report. */
+	os: string,
 };
 
 export type AppInfo_Serialize = {
@@ -255,6 +400,17 @@ export type AppInfo_Serialize = {
 	version: string,
 	/**  ffmpeg or the AI runtime/model isn't installed yet: offer the components setup. */
 	needs_components: boolean,
+	/**  stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later"). */
+	offer_components: boolean,
+	/**  Siftshot can open at login from where it runs (installed; not a test instance). */
+	autostart_possible: boolean,
+	/**  Where the tray / menu bar icon is, in words for this OS. */
+	tray_hint: string,
+	/**  The log file (Show Logs), and a crash report from the last run not yet looked at. */
+	log_path: string | null,
+	last_crash: string | null,
+	/**  "Windows 11 (26100)", "macOS 15.3": for the problem report. */
+	os: string,
 };
 
 export type AppUpdate = AppUpdate_Serialize | AppUpdate_Deserialize;
@@ -275,6 +431,13 @@ export type AppUpdate_Deserialize = {
 	error?: string | null,
 	/**  Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead. */
 	self_built: boolean,
+	/**
+	 *  What the row says: "self-built" | "pending" | "available" | "up-to-date" | "check-failed" |
+	 *  "not-installed" | "dev" (stream ONBOARD: a failed check never reads "Up to date").
+	 */
+	status: string,
+	/**  The sentence under it (what to do), when there's something to say. */
+	note?: string | null,
 };
 
 export type AppUpdate_Serialize = {
@@ -288,6 +451,13 @@ export type AppUpdate_Serialize = {
 	error: string | null,
 	/**  Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead. */
 	self_built: boolean,
+	/**
+	 *  What the row says: "self-built" | "pending" | "available" | "up-to-date" | "check-failed" |
+	 *  "not-installed" | "dev" (stream ONBOARD: a failed check never reads "Up to date").
+	 */
+	status: string,
+	/**  The sentence under it (what to do), when there's something to say. */
+	note: string | null,
 };
 
 /**  What the importer did with one batch of uploads. */
@@ -380,9 +550,23 @@ export type BodySpeck_Serialize = {
 	absent: string[],
 };
 
+export type CacheUse = {
+	id: string,
+	name: string,
+	path: string,
+	bytes: number,
+	/**  Rebuilt on demand, so [`clear`] may remove it. */
+	clearable: boolean,
+};
+
 export type CardInfo = {
 	root: string,
 	label: string,
+	/**
+	 *  Which card this is, whatever path it's mounted at ([`card::volume_id`]); several cards:
+	 *  theirs joined with '|'. Empty when the volume can't be identified (it isn't there).
+	 */
+	id: string,
 };
 
 /**  A card was just inserted (or picked in the tray menu). */
@@ -432,6 +616,12 @@ export type Collection_Serialize = {
 	query: Query_Serialize,
 };
 
+export type ComponentProblem = {
+	id: string,
+	title: string,
+	problem: Problem,
+};
+
 export type ComponentProgress = {
 	id: string,
 	got: number,
@@ -447,6 +637,12 @@ export type ComponentStatus_Deserialize = {
 	id: string,
 	title: string,
 	purpose: string,
+	/**  What still works without it, in a sentence (the first-run offer and the row say so). */
+	without: string,
+	/**  Another component this one can't work without (face models need the AI runtime). */
+	needs?: string | null,
+	/**  Part of macOS or of Siftshot itself: nothing to download, reinstall or remove. */
+	built_in: boolean,
 	installed?: string | null,
 	latest?: string | null,
 	/**  Download size of the latest version, bytes. */
@@ -454,6 +650,10 @@ export type ComponentStatus_Deserialize = {
 	/**  "ok" (up to date) | "install" | "update" | "system" (a good copy is already on this PC) | "error" */
 	action: string,
 	note?: string | null,
+	/**  Why the check failed, in words, with the raw detail (D10). */
+	problem?: Problem | null,
+	/**  The folder it's installed in (Show in Finder / File Explorer), when it is. */
+	folder?: string | null,
 };
 
 /**  One row of the components list. */
@@ -461,6 +661,12 @@ export type ComponentStatus_Serialize = {
 	id: string,
 	title: string,
 	purpose: string,
+	/**  What still works without it, in a sentence (the first-run offer and the row say so). */
+	without: string,
+	/**  Another component this one can't work without (face models need the AI runtime). */
+	needs: string | null,
+	/**  Part of macOS or of Siftshot itself: nothing to download, reinstall or remove. */
+	built_in: boolean,
 	installed: string | null,
 	latest: string | null,
 	/**  Download size of the latest version, bytes. */
@@ -468,6 +674,10 @@ export type ComponentStatus_Serialize = {
 	/**  "ok" (up to date) | "install" | "update" | "system" (a good copy is already on this PC) | "error" */
 	action: string,
 	note: string | null,
+	/**  Why the check failed, in words, with the raw detail (D10). */
+	problem: Problem | null,
+	/**  The folder it's installed in (Show in Finder / File Explorer), when it is. */
+	folder: string | null,
 };
 
 export type ComponentsDone = ComponentsDone_Serialize | ComponentsDone_Deserialize;
@@ -481,6 +691,10 @@ export type ComponentsDoneEvent_Serialize = ComponentsDone_Serialize;
 export type ComponentsDone_Deserialize = {
 	installed: string[],
 	error?: string | null,
+	/**  Each component that failed, in words (D10). */
+	problems: ComponentProblem[],
+	/**  Stopped by Cancel. */
+	cancelled: boolean,
 	/**  The AI runtime changed after it was already loaded: a restart picks it up. */
 	restart: boolean,
 };
@@ -488,6 +702,10 @@ export type ComponentsDone_Deserialize = {
 export type ComponentsDone_Serialize = {
 	installed: string[],
 	error: string | null,
+	/**  Each component that failed, in words (D10). */
+	problems: ComponentProblem[],
+	/**  Stopped by Cancel. */
+	cancelled: boolean,
 	/**  The AI runtime changed after it was already loaded: a restart picks it up. */
 	restart: boolean,
 };
@@ -639,6 +857,14 @@ export type Edit_Serialize = {
 /**  Photos exported so far, of how many. */
 export type ExportProgressEvent = [number, number];
 
+/**  One face of a person (for corrections). */
+export type FaceCard = {
+	id: number,
+	/**  The photo it's in (absolute path). */
+	photo: string,
+	image: string,
+};
+
 export type FailedFile = {
 	/**  The file on the card. */
 	path: string,
@@ -657,11 +883,30 @@ export type FileDto = {
 	size: number,
 };
 
+/**
+ *  stream ONBOARD (J1-07): the window's first close: say that Siftshot keeps running (the text
+ *  says where its icon is) and ask whether to hide or quit.
+ */
+export type FirstCloseEvent = string;
+
 /**  A main library seen on the network. */
 export type Found = {
 	id: string,
 	name: string,
 	addr: string,
+};
+
+/**  What freeing did. */
+export type Freed = {
+	files: number,
+	bytes: number,
+	/**
+	 *  Kept here: changed on this computer since it was sent (content or its flags, keywords,
+	 *  edits…), or the main library doesn't hold its record yet. Send again, then free.
+	 */
+	changed_here: number,
+	/**  Kept here: the main library couldn't confirm the file right now. */
+	not_on_main: number,
 };
 
 /**  The healed core: where the source patch is and how it is matched to the target. */
@@ -720,7 +965,11 @@ export type ImportDone_Deserialize = {
 	failures: FailedFile[],
 	/**  Safe to format the card now, or what's still only on it. */
 	verdict: Verdict,
-	folders: string[],
+	/**  Every day folder that received files (photos first, then clips): "Show in library" opens them all. */
+	days: ImportedDay[],
+	/**  Shots copied, in the user's units (D10): photos (a RAW with its JPEG twin is one) and clips. */
+	photos: number,
+	clips: number,
 };
 
 export type ImportDone_Serialize = {
@@ -742,7 +991,11 @@ export type ImportDone_Serialize = {
 	failures: FailedFile[],
 	/**  Safe to format the card now, or what's still only on it. */
 	verdict: Verdict,
-	folders: string[],
+	/**  Every day folder that received files (photos first, then clips): "Show in library" opens them all. */
+	days: ImportedDay[],
+	/**  Shots copied, in the user's units (D10): photos (a RAW with its JPEG twin is one) and clips. */
+	photos: number,
+	clips: number,
 };
 
 export type ImportPreview = ImportPreview_Serialize | ImportPreview_Deserialize;
@@ -756,6 +1009,10 @@ export type ImportPreview_Deserialize = {
 	videos: StreamSum_Deserialize,
 	new_shots: number,
 	total_shots: number,
+	/**  Everything else on the card: listed under "On the card but not imported". */
+	leftovers: LeftoverGroup[],
+	/**  Why importing can't start, in a sentence: a drive isn't connected, a disk is too full. */
+	problems?: string | null,
 };
 
 export type ImportPreview_Serialize = {
@@ -767,9 +1024,34 @@ export type ImportPreview_Serialize = {
 	videos: StreamSum_Serialize,
 	new_shots: number,
 	total_shots: number,
+	/**  Everything else on the card: listed under "On the card but not imported". */
+	leftovers: LeftoverGroup[],
+	/**  Why importing can't start, in a sentence: a drive isn't connected, a disk is too full. */
+	problems: string | null,
 };
 
 export type ImportProgressEvent = Progress;
+
+/**  A day folder an import put files into. */
+export type ImportedDay = {
+	stream: Stream,
+	/**  The folder (absolute) and its name ("2026-11-08 Fiesta del Sol"). */
+	path: string,
+	name: string,
+	/**  Its path relative to the library (as the library's day list has it). */
+	rel: string,
+	/**  Shots that landed in it. */
+	shots: number,
+};
+
+/**  What to do the first time a sidecar would be created for a photo Lightroom already has. */
+export type InCatalog = 
+/**  Hold the write and ask (the default): the marks stay in Siftshot until the user chooses. */
+"ask" | 
+/**  Write anyway (the user has saved Lightroom's metadata to files, or doesn't mind). */
+"write" | 
+/**  Only photos Lightroom doesn't have yet get a new sidecar. */
+"new";
 
 /**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
 export type Iptc = Iptc_Serialize | Iptc_Deserialize;
@@ -810,6 +1092,23 @@ export type Keep =
 "recent" | 
 /**  Keep everything (copy only). */
 "all";
+
+/**
+ *  Files on the card an import leaves behind, one group per kind (J2-04, J11-10), as the UI lists
+ *  them under "On the card but not imported".
+ */
+export type LeftoverGroup = {
+	/**  "proxy", "audio", "unreadable", "ext:MXF": what "I don't need these" is remembered by. */
+	key: string,
+	/**  "Proxy clips (the camera's low-res copies)", "Audio files (WAV)", "MXF files", "Couldn't be read". */
+	label: string,
+	files: number,
+	bytes: number,
+	/**  The files (or unreadable folders), the first 200. */
+	paths: string[],
+	/**  You said you don't need these: they don't hold the card back from "safe". */
+	accepted: boolean,
+};
 
 /**  A profile laid out on a particular frame shape: what the renderers apply. */
 export type LensCorrection = {
@@ -961,6 +1260,97 @@ export type LibDay_Serialize = {
 	cover: string | null,
 };
 
+/**  What's in a folder someone wants to use as their library. */
+export type LibraryFound = LibraryFound_Serialize | LibraryFound_Deserialize;
+
+/**  What's in a folder someone wants to use as their library. */
+export type LibraryFound_Deserialize = {
+	/**  Photos (a RAW and its JPEG count once) and clips. */
+	photos: number,
+	clips: number,
+	/**  Folders that directly hold photos or clips. */
+	folders: number,
+	/**  The years seen in dated folder names, oldest and newest. */
+	first_year?: string | null,
+	last_year?: string | null,
+	/**  The layout new imports should follow (`{year}/{date}`), when most folders agree on one. */
+	layout?: string | null,
+	/**  That layout in words ("Year / Date", "Year / Month / Day"). */
+	layout_words?: string | null,
+	/**  Camera folders (`100MSDCF`, `DCIM`) Tidy up › Old imports can file by day later. */
+	camera_folders: number,
+	/**  Already a Siftshot library (it has `.siftshot`): flags, edits and the AI index come with it. */
+	siftshot: boolean,
+};
+
+/**  What's in a folder someone wants to use as their library. */
+export type LibraryFound_Serialize = {
+	/**  Photos (a RAW and its JPEG count once) and clips. */
+	photos: number,
+	clips: number,
+	/**  Folders that directly hold photos or clips. */
+	folders: number,
+	/**  The years seen in dated folder names, oldest and newest. */
+	first_year: string | null,
+	last_year: string | null,
+	/**  The layout new imports should follow (`{year}/{date}`), when most folders agree on one. */
+	layout: string | null,
+	/**  That layout in words ("Year / Date", "Year / Month / Day"). */
+	layout_words: string | null,
+	/**  Camera folders (`100MSDCF`, `DCIM`) Tidy up › Old imports can file by day later. */
+	camera_folders: number,
+	/**  Already a Siftshot library (it has `.siftshot`): flags, edits and the AI index come with it. */
+	siftshot: boolean,
+};
+
+export type LibraryUse = LibraryUse_Serialize | LibraryUse_Deserialize;
+
+export type LibraryUse_Deserialize = {
+	path: string,
+	photos: number,
+	clips: number,
+	/**  Everything else in the folder (exports kept inside it, documents…). */
+	other: number,
+	/**  Siftshot's records inside it (`.siftshot`: flags, edits, the AI index); never cleared here. */
+	records: number,
+	/**  Free space on the library's drive. */
+	free?: number | null,
+	/**  The folder isn't there (drive unplugged). */
+	missing: boolean,
+};
+
+export type LibraryUse_Serialize = {
+	path: string,
+	photos: number,
+	clips: number,
+	/**  Everything else in the folder (exports kept inside it, documents…). */
+	other: number,
+	/**  Siftshot's records inside it (`.siftshot`: flags, edits, the AI index); never cleared here. */
+	records: number,
+	/**  Free space on the library's drive. */
+	free: number | null,
+	/**  The folder isn't there (drive unplugged). */
+	missing: boolean,
+};
+
+/**  A Lightroom sidecar that followed a mark or edit couldn't be written (J6-03): (photo, why). */
+export type LightroomFailedEvent = [string, string];
+
+/**
+ *  A Lightroom sidecar wasn't created because Lightroom's catalog already has the photo (J6-02):
+ *  the photo, so the UI can ask once (Settings `xmp.in_catalog`).
+ */
+export type LightroomHeldEvent = string;
+
+/**  A Lightroom Classic catalog and the top folders of the photos it holds. */
+export type LightroomLibrary = {
+	catalog: string,
+	/**  The catalog's name ("Lightroom Catalog"). */
+	name: string,
+	/**  Its photo folders (Lightroom's root folders), most photos first: (folder, photos). */
+	folders: ([string, number])[],
+};
+
 /**  Travel machine: its main library appeared on the network (its name). */
 export type MainFoundEvent = string;
 
@@ -977,6 +1367,15 @@ export type MergeDoneEvent_Serialize = MergeDone_Serialize;
 
 export type MergeDone_Deserialize = {
 	moved: number,
+	/**  Copied originals left where they were. */
+	kept: number,
+	/**  Originals copied to the backup drive. */
+	backed_up: number,
+	/**  Day folders the photos went into (library-relative), and the backup folder. */
+	days: string[],
+	photo_backup?: string | null,
+	/**  The tidy-up stopped before the end (the user pressed Stop). */
+	stopped: boolean,
 	exports_moved: number,
 	errors: ([string, string])[],
 	log?: string | null,
@@ -987,12 +1386,54 @@ export type MergeDone_Deserialize = {
 
 export type MergeDone_Serialize = {
 	moved: number,
+	/**  Copied originals left where they were. */
+	kept: number,
+	/**  Originals copied to the backup drive. */
+	backed_up: number,
+	/**  Day folders the photos went into (library-relative), and the backup folder. */
+	days: string[],
+	photo_backup: string | null,
+	/**  The tidy-up stopped before the end (the user pressed Stop). */
+	stopped: boolean,
 	exports_moved: number,
 	errors: ([string, string])[],
 	log: string | null,
 	relinked: number | null,
 	backup: string | null,
 	failed: string | null,
+};
+
+/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+export type MergeLog = MergeLog_Serialize | MergeLog_Deserialize;
+
+/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+export type MergeLog_Deserialize = {
+	log: string,
+	/**  "2026-11-27 14:03:22" */
+	when: string,
+	/**  Files moved (or copied) into the library and exports. */
+	files: number,
+	/**  Copied originals left where they were. */
+	kept: number,
+	errors: number,
+	catalog?: string | null,
+	/**  When it was undone, if it was. */
+	undone?: string | null,
+};
+
+/**  A past tidy-up, from its log in `<library>/.siftshot/merge-*.tsv`. */
+export type MergeLog_Serialize = {
+	log: string,
+	/**  "2026-11-27 14:03:22" */
+	when: string,
+	/**  Files moved (or copied) into the library and exports. */
+	files: number,
+	/**  Copied originals left where they were. */
+	kept: number,
+	errors: number,
+	catalog: string | null,
+	/**  When it was undone, if it was. */
+	undone: string | null,
 };
 
 export type MergeProgressEvent = Progress;
@@ -1012,6 +1453,19 @@ export type MergeSummary_Deserialize = {
 	duplicate_bytes: number,
 	videos_left: number,
 	cross_drive_bytes: number,
+	/**  Originals renamed into the library on the same drive (nothing copied, nothing deleted). */
+	moved_in_place: number,
+	/**  Originals copied from other drives (those drives' folders), checked by checksum. */
+	cross_drive: number,
+	cross_drive_from: string[],
+	/**
+	 *  Those originals are removed from the other drive once the backup copy is checked too;
+	 *  false: they stay where they are (no backup drive set, or it isn't plugged in).
+	 */
+	originals_removed: boolean,
+	/**  The photo backup folder that merged originals are copied to, and whether it's plugged in. */
+	backup?: string | null,
+	backup_present: boolean,
 	library_free?: number | null,
 	lightroom?: string | null,
 	lightroom_total: number,
@@ -1033,6 +1487,19 @@ export type MergeSummary_Serialize = {
 	duplicate_bytes: number,
 	videos_left: number,
 	cross_drive_bytes: number,
+	/**  Originals renamed into the library on the same drive (nothing copied, nothing deleted). */
+	moved_in_place: number,
+	/**  Originals copied from other drives (those drives' folders), checked by checksum. */
+	cross_drive: number,
+	cross_drive_from: string[],
+	/**
+	 *  Those originals are removed from the other drive once the backup copy is checked too;
+	 *  false: they stay where they are (no backup drive set, or it isn't plugged in).
+	 */
+	originals_removed: boolean,
+	/**  The photo backup folder that merged originals are copied to, and whether it's plugged in. */
+	backup: string | null,
+	backup_present: boolean,
 	library_free: number | null,
 	lightroom: string | null,
 	lightroom_total: number,
@@ -1089,6 +1556,8 @@ export type Meta_Serialize = {
 	/**  Sub-second part of the shot time, in milliseconds (bursts are many per second). */
 	subsec_ms: number | null,
 };
+
+export type Model = "arcface" | "sface";
 
 /**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
 export type OfflineDay = OfflineDay_Serialize | OfflineDay_Deserialize;
@@ -1184,6 +1653,8 @@ export type OldImports_Deserialize = {
 	export_folders: string[],
 	catalogs: string[],
 	lightroom?: string | null,
+	/**  Past tidy-ups of the library (newest first), each with its Undo (from the merge logs). */
+	merges: MergeLog_Deserialize[],
 };
 
 export type OldImports_Serialize = {
@@ -1193,6 +1664,8 @@ export type OldImports_Serialize = {
 	export_folders: string[],
 	catalogs: string[],
 	lightroom: string | null,
+	/**  Past tidy-ups of the library (newest first), each with its Undo (from the merge logs). */
+	merges: MergeLog_Serialize[],
 };
 
 /**  A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`. */
@@ -1227,6 +1700,100 @@ export type Peer_Serialize = {
 	addr: string | null,
 };
 
+/**  People: persons, names or faces changed (a run finished, a correction). */
+export type PeopleChangedEvent = null;
+
+/**  People: photos looked at so far, of how many; (0, 0) when the run stops. */
+export type PeopleProgressEvent = [number, number];
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings = PeopleSettings_Serialize | PeopleSettings_Deserialize;
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings_Deserialize = {
+	/**  Recognise faces and group them into people. Off by default. */
+	enabled?: boolean,
+	/**
+	 *  The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+	 *  No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
+	 */
+	commercial?: boolean | null,
+	/**
+	 *  The InsightFace licence summary the user saw and accepted with their answer (its version),
+	 *  recorded with when: "insightface-models-2024 @ 2026-11-27T10:00:00Z".
+	 */
+	arcface_terms?: string | null,
+	/**  Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default. */
+	xmp_names?: boolean,
+	/**
+	 *  Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
+	 *  reserved: sync doesn't carry people yet.
+	 */
+	sync_names?: boolean,
+};
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings_Serialize = {
+	/**  Recognise faces and group them into people. Off by default. */
+	enabled: boolean,
+	/**
+	 *  The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+	 *  No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
+	 */
+	commercial: boolean | null,
+	/**
+	 *  The InsightFace licence summary the user saw and accepted with their answer (its version),
+	 *  recorded with when: "insightface-models-2024 @ 2026-11-27T10:00:00Z".
+	 */
+	arcface_terms: string | null,
+	/**  Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default. */
+	xmp_names: boolean,
+	/**
+	 *  Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
+	 *  reserved: sync doesn't carry people yet.
+	 */
+	sync_names: boolean,
+};
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus = PeopleStatus_Serialize | PeopleStatus_Deserialize;
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus_Deserialize = {
+	/**  Switched on in Settings. */
+	enabled: boolean,
+	/**  The commercial-use question was answered (None: not asked yet). */
+	commercial?: boolean | null,
+	/**  The model the answer asks for, and the one that actually runs (None: People can't run). */
+	wanted: Model,
+	running?: Model | null,
+	/**  Why People isn't running, or why it runs another model than asked for: a plain sentence. */
+	note?: string | null,
+	/**  The InsightFace licence summary shown before the user answers No, and its version. */
+	terms: string,
+	terms_version: string,
+	persons: number,
+	faces: number,
+};
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus_Serialize = {
+	/**  Switched on in Settings. */
+	enabled: boolean,
+	/**  The commercial-use question was answered (None: not asked yet). */
+	commercial: boolean | null,
+	/**  The model the answer asks for, and the one that actually runs (None: People can't run). */
+	wanted: Model,
+	running: Model | null,
+	/**  Why People isn't running, or why it runs another model than asked for: a plain sentence. */
+	note: string | null,
+	/**  The InsightFace licence summary shown before the user answers No, and its version. */
+	terms: string,
+	terms_version: string,
+	persons: number,
+	faces: number,
+};
+
 /**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
 export type PerfMark = PerfMark_Serialize | PerfMark_Deserialize;
 
@@ -1242,6 +1809,46 @@ export type PerfMark_Serialize = {
 	name: string,
 	t: number,
 	data: { [key in string]: number } | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person = Person_Serialize | Person_Deserialize;
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard = PersonCard_Serialize | PersonCard_Deserialize;
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard_Deserialize = {
+	person: Person_Deserialize,
+	image?: string | null,
+};
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard_Serialize = {
+	person: Person_Serialize,
+	image: string | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person_Deserialize = {
+	id: number,
+	name?: string | null,
+	hidden: boolean,
+	/**  Photos they're in. */
+	photos: number,
+	/**  The face shown for them: the user's choice, else their best face. */
+	cover?: number | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person_Serialize = {
+	id: number,
+	name: string | null,
+	hidden: boolean,
+	/**  Photos they're in. */
+	photos: number,
+	/**  The face shown for them: the user's choice, else their best face. */
+	cover: number | null,
 };
 
 export type PhotoDust = {
@@ -1277,6 +1884,13 @@ export type PlayerSource_Deserialize = {
 	live_url: string,
 	/**  Scrub storyboard sprite (made on first request). */
 	story_url: string,
+	/**
+	 *  stream ONBOARD (J11-04): ffprobe/ffmpeg aren't installed, so `info` is only a guess from the
+	 *  file name: the webview tries the file itself, and a clip it can't play offers video support.
+	 */
+	unprobed: boolean,
+	/**  ffmpeg is there (the live preview stream for clips the webview can't play). */
+	ffmpeg: boolean,
 };
 
 /**  The player's view of a clip: how to play it and where from. */
@@ -1288,6 +1902,13 @@ export type PlayerSource_Serialize = {
 	live_url: string,
 	/**  Scrub storyboard sprite (made on first request). */
 	story_url: string,
+	/**
+	 *  stream ONBOARD (J11-04): ffprobe/ffmpeg aren't installed, so `info` is only a guess from the
+	 *  file name: the webview tries the file itself, and a clip it can't play offers video support.
+	 */
+	unprobed: boolean,
+	/**  ffmpeg is there (the live preview stream for clips the webview can't play). */
+	ffmpeg: boolean,
 };
 
 /**
@@ -1342,6 +1963,43 @@ export type Preset_Serialize = {
 	keep_companions: boolean,
 	/**  Optional second copy: a mirror of the same day folders on another drive. */
 	backup: string | null,
+};
+
+/**  A failed check or install as the user reads it. */
+export type Problem = {
+	/**  "offline" | "stalled" | "cancelled" | "space" | "denied" | "damaged" | "other" */
+	kind: string,
+	/**  What happened, in a plain sentence. */
+	sentence: string,
+	/**  What to do about it. */
+	todo: string,
+	/**  The raw error chain (behind "Details"). */
+	detail: string,
+};
+
+/**  What *Report a Problem…* shows the user before anything leaves their computer. */
+export type ProblemReport = ProblemReport_Serialize | ProblemReport_Deserialize;
+
+/**  What *Report a Problem…* shows the user before anything leaves their computer. */
+export type ProblemReport_Deserialize = {
+	version: string,
+	os: string,
+	/**  The components installed (versions only: nothing is checked online). */
+	components: string,
+	/**  The end of the log (and the newest crash report, if unseen), home folder taken out. */
+	logs: string,
+	log_path?: string | null,
+};
+
+/**  What *Report a Problem…* shows the user before anything leaves their computer. */
+export type ProblemReport_Serialize = {
+	version: string,
+	os: string,
+	/**  The components installed (versions only: nothing is checked online). */
+	components: string,
+	/**  The end of the log (and the newest crash report, if unseen), home folder taken out. */
+	logs: string,
+	log_path: string | null,
 };
 
 export type Progress = {
@@ -1454,7 +2112,17 @@ export type Segment_Serialize = {
 };
 
 /**  Events the server reports (to the UI). */
-export type ServerEvent = { kind: "paired"; name: string } | { kind: "receiving"; from: string; rel: string; size: number } | { kind: "received"; from: string; rel: string; existed: boolean } | { kind: "failed"; from: string; rel: string; error: string } | { kind: "meta"; from: string; flags: number; edits: number };
+export type ServerEvent = ServerEvent_Serialize | ServerEvent_Deserialize;
+
+/**  Events the server reports (to the UI). */
+export type ServerEvent_Deserialize = { kind: "paired"; name: string } | { kind: "receiving"; from: string; rel: string; size: number } | { kind: "received"; from: string; rel: string; existed: boolean; backup_error?: string | null } | { kind: "failed"; from: string; rel: string; error: string } | 
+/**  Photo records arrived; `kept`: values this computer kept because its change was newer. */
+{ kind: "meta"; from: string; photos: number; kept: number };
+
+/**  Events the server reports (to the UI). */
+export type ServerEvent_Serialize = { kind: "paired"; name: string } | { kind: "receiving"; from: string; rel: string; size: number } | { kind: "received"; from: string; rel: string; existed: boolean; backup_error: string | null } | { kind: "failed"; from: string; rel: string; error: string } | 
+/**  Photo records arrived; `kept`: values this computer kept because its change was newer. */
+{ kind: "meta"; from: string; photos: number; kept: number };
 
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
@@ -1474,8 +2142,10 @@ export type Settings_Deserialize = {
 	eject?: boolean,
 	/**  Where exports live (beside the library). Default: <library>/../Exports. */
 	exports?: string | null,
-	/**  Lightroom Classic catalog to keep in sync when siftshot moves files. */
+	/**  Lightroom Classic catalog to keep in sync when siftshot moves files (Settings › Lightroom). */
 	lightroom?: string | null,
+	/**  The user chose "None": never touch a Lightroom catalog, even one found on this computer. */
+	lightroom_none?: boolean,
 	/**  Main library / travel machine (see `sync`). */
 	sync?: SyncSettings_Deserialize,
 	/**  Lightroom Classic: write flags and edits into XMP sidecars (see `xmp`). */
@@ -1489,6 +2159,8 @@ export type Settings_Deserialize = {
 	 *  input and stray key presses can't flag or rate by accident).
 	 */
 	single_key_shortcuts?: boolean,
+	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
+	people?: PeopleSettings_Deserialize,
 };
 
 export type Settings_Serialize = {
@@ -1507,8 +2179,10 @@ export type Settings_Serialize = {
 	eject: boolean,
 	/**  Where exports live (beside the library). Default: <library>/../Exports. */
 	exports: string | null,
-	/**  Lightroom Classic catalog to keep in sync when siftshot moves files. */
+	/**  Lightroom Classic catalog to keep in sync when siftshot moves files (Settings › Lightroom). */
 	lightroom: string | null,
+	/**  The user chose "None": never touch a Lightroom catalog, even one found on this computer. */
+	lightroom_none: boolean,
 	/**  Main library / travel machine (see `sync`). */
 	sync: SyncSettings_Serialize,
 	/**  Lightroom Classic: write flags and edits into XMP sidecars (see `xmp`). */
@@ -1522,6 +2196,8 @@ export type Settings_Serialize = {
 	 *  input and stray key presses can't flag or rate by accident).
 	 */
 	single_key_shortcuts: boolean,
+	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
+	people: PeopleSettings_Serialize,
 };
 
 export type Shot = Shot_Serialize | Shot_Deserialize;
@@ -1544,7 +2220,10 @@ export type Shot_Deserialize = {
 	size: number,
 	/**  Display aspect ratio guess (refined by the UI once the preview loads). */
 	aspect: number,
-	/**  Import view: "new" | "imported" | "duplicate" | "off" */
+	/**
+	 *  Import view: "new" | "imported" | "duplicate" | "gone" (imported before, deleted from the
+	 *  library since) | "off"
+	 */
 	status: string,
 	/**  Import view: where it will land, relative to its library. */
 	target?: string | null,
@@ -1582,7 +2261,10 @@ export type Shot_Serialize = {
 	size: number,
 	/**  Display aspect ratio guess (refined by the UI once the preview loads). */
 	aspect: number,
-	/**  Import view: "new" | "imported" | "duplicate" | "off" */
+	/**
+	 *  Import view: "new" | "imported" | "duplicate" | "gone" (imported before, deleted from the
+	 *  library since) | "off"
+	 */
 	status: string,
 	/**  Import view: where it will land, relative to its library. */
 	target: string | null,
@@ -1603,6 +2285,21 @@ export type Shot_Serialize = {
 	label: string | null,
 	/**  Library view: you have exported this shot before. */
 	exported: boolean,
+};
+
+/**  What writing the sidecars of a folder would do (the preview before "Write sidecars"). */
+export type SidecarSummary = {
+	create: number,
+	update: number,
+	/**  New sidecars for photos the Lightroom catalog already has (J6-02: save Lightroom's metadata first). */
+	create_in_catalog: number,
+	/**  Values Lightroom set in a sidecar that Siftshot leaves as Lightroom's. */
+	kept_lightroom: number,
+	/**  Photos Lightroom can't take a sidecar for (JPEG, HEIC): their marks stay in Siftshot. */
+	skipped: number,
+	/**  Photos whose pick, stars or label Lightroom set and Siftshot has none of: brought in first. */
+	from_lightroom: number,
+	errors: ([string, string])[],
 };
 
 /**  One dust spot to take out, in sensor coordinates. */
@@ -1677,6 +2374,14 @@ export type StreamSum_Deserialize = {
 	backup_free_bytes?: number | null,
 	fits: boolean,
 	days: string[],
+	/**  Which disk the destination / backup is on: the UI sums what the ticked shots need per disk. */
+	dest_volume?: string | null,
+	backup_volume?: string | null,
+	/**  The destination / backup drive in words ("photos drive (T7)"). */
+	dest_drive: string,
+	backup_drive: string,
+	/**  Bytes the backup needs beyond mirroring new files: repairs of missing backup copies. */
+	backup_repair_bytes: number,
 };
 
 export type StreamSum_Serialize = {
@@ -1690,6 +2395,14 @@ export type StreamSum_Serialize = {
 	backup_free_bytes: number | null,
 	fits: boolean,
 	days: string[],
+	/**  Which disk the destination / backup is on: the UI sums what the ticked shots need per disk. */
+	dest_volume: string | null,
+	backup_volume: string | null,
+	/**  The destination / backup drive in words ("photos drive (T7)"). */
+	dest_drive: string,
+	backup_drive: string,
+	/**  Bytes the backup needs beyond mirroring new files: repairs of missing backup copies. */
+	backup_repair_bytes: number,
 };
 
 export type SyncDone = SyncDone_Serialize | SyncDone_Deserialize;
@@ -1702,25 +2415,72 @@ export type SyncDoneEvent_Serialize = SyncDone_Serialize;
 
 export type SyncDone_Deserialize = {
 	main: string,
+	/**  Files now on the main library (sent, or already there). */
 	files: number,
+	/**  Of those, sent this time. */
 	sent: number,
 	bytes_sent: number,
+	/**  Files this computer has in its libraries. */
+	total: number,
+	/**  Not tried yet because the send stopped (`stopped` says why). */
+	remaining: number,
+	stopped?: string | null,
+	/**  Everything is on the main library: nothing failed, stopped or left. */
+	complete: boolean,
+	/**  What each freeing choice would free: everything sent / keep the last `keep_days` days. */
 	freeable: number,
+	freeable_recent: number,
 	failed: ([string, string])[],
+	/**  Photo values the main library kept because they were changed there more recently. */
+	kept_main: number,
 	error?: string | null,
 };
 
 export type SyncDone_Serialize = {
 	main: string,
+	/**  Files now on the main library (sent, or already there). */
 	files: number,
+	/**  Of those, sent this time. */
 	sent: number,
 	bytes_sent: number,
+	/**  Files this computer has in its libraries. */
+	total: number,
+	/**  Not tried yet because the send stopped (`stopped` says why). */
+	remaining: number,
+	stopped: string | null,
+	/**  Everything is on the main library: nothing failed, stopped or left. */
+	complete: boolean,
+	/**  What each freeing choice would free: everything sent / keep the last `keep_days` days. */
 	freeable: number,
+	freeable_recent: number,
 	failed: ([string, string])[],
+	/**  Photo values the main library kept because they were changed there more recently. */
+	kept_main: number,
 	error: string | null,
 };
 
 export type SyncErrorEvent = string;
+
+export type SyncFolder = {
+	/**  "photos" | "videos" */
+	stream: string,
+	path: string,
+	present: boolean,
+};
+
+export type SyncPeer = SyncPeer_Serialize | SyncPeer_Deserialize;
+
+export type SyncPeer_Deserialize = {
+	id: string,
+	name: string,
+	addr?: string | null,
+};
+
+export type SyncPeer_Serialize = {
+	id: string,
+	name: string,
+	addr: string | null,
+};
 
 export type SyncProgress = {
 	files_done: number,
@@ -1733,7 +2493,13 @@ export type SyncProgress = {
 export type SyncProgressEvent = SyncProgress;
 
 /**  Main library: what the sync server did. */
-export type SyncServerEvent = ServerEvent;
+export type SyncServerEvent = SyncServerEvent_Serialize | SyncServerEvent_Deserialize;
+
+/**  Main library: what the sync server did. */
+export type SyncServerEvent_Deserialize = ServerEvent_Deserialize;
+
+/**  Main library: what the sync server did. */
+export type SyncServerEvent_Serialize = ServerEvent_Serialize;
 
 export type SyncSettings = SyncSettings_Serialize | SyncSettings_Deserialize;
 
@@ -1757,13 +2523,44 @@ export type SyncSettings_Serialize = {
 	keep_days: number,
 };
 
-export type SyncStatus = {
+export type SyncStatus = SyncStatus_Serialize | SyncStatus_Deserialize;
+
+export type SyncStatus_Deserialize = {
 	role: Role,
 	name: string,
-	peers: ([string, string | null])[],
+	/**  Paired computers: the main library (on a travel machine) or the travel computers (on the main one). */
+	peers: SyncPeer_Deserialize[],
 	found: Found[],
 	keep: Keep,
 	keep_days: number,
+	/**  Travel machine: the last send, while its freeing choice is open (kept across restarts). */
+	last?: SyncDone_Deserialize | null,
+	/**  Travel machine: files and bytes not yet on the main library (by name and size). */
+	pending_files: number,
+	pending_bytes: number,
+	/**  Main library: this computer's addresses on the local network (to type on a travel machine). */
+	addresses: string[],
+	/**  Main library: its library folders and whether each is plugged in. */
+	folders: SyncFolder[],
+};
+
+export type SyncStatus_Serialize = {
+	role: Role,
+	name: string,
+	/**  Paired computers: the main library (on a travel machine) or the travel computers (on the main one). */
+	peers: SyncPeer_Serialize[],
+	found: Found[],
+	keep: Keep,
+	keep_days: number,
+	/**  Travel machine: the last send, while its freeing choice is open (kept across restarts). */
+	last: SyncDone_Serialize | null,
+	/**  Travel machine: files and bytes not yet on the main library (by name and size). */
+	pending_files: number,
+	pending_bytes: number,
+	/**  Main library: this computer's addresses on the local network (to type on a travel machine). */
+	addresses: string[],
+	/**  Main library: its library folders and whether each is plugged in. */
+	folders: SyncFolder[],
 };
 
 export type TagScore = {
@@ -1950,6 +2747,29 @@ export type TetherUsbEvent_Serialize = UsbStatus_Serialize;
 /**  A message to show briefly (Mac menu actions). */
 export type ToastEvent = string;
 
+/**  What a batch sent to the Trash. */
+export type Trashed = Trashed_Serialize | Trashed_Deserialize;
+
+/**  What a batch sent to the Trash. */
+export type Trashed_Deserialize = {
+	shots: number,
+	files: number,
+	bytes: number,
+	errors: ([string, string])[],
+	/**  The batch's log, for Put Back (`None` when nothing went). */
+	log?: string | null,
+};
+
+/**  What a batch sent to the Trash. */
+export type Trashed_Serialize = {
+	shots: number,
+	files: number,
+	bytes: number,
+	errors: ([string, string])[],
+	/**  The batch's log, for Put Back (`None` when nothing went). */
+	log: string | null,
+};
+
 export type UpdatesAvailable = UpdatesAvailable_Serialize | UpdatesAvailable_Deserialize;
 
 export type UpdatesAvailableEvent = UpdatesAvailableEvent_Serialize | UpdatesAvailableEvent_Deserialize;
@@ -2024,14 +2844,26 @@ export type UsbStatus_Serialize = {
 
 /**  Is the card safe to format, and if not, what's only on it. */
 export type Verdict = {
-	/**  Every photo and clip on the card is in the library (and on its backup drive, when one is set). */
+	/**  Two copies of everything on the card that matters (`level == Safe`). */
 	safe: boolean,
+	level: VerdictLevel,
 	/**
-	 *  One line: "Safe to format: every photo and clip is in your library." / "Not safe to format:
-	 *  1 photo not ticked, 3 clips not backed up."
+	 *  One line: "Safe to format: 2 verified copies of every photo and clip (library and backup)." /
+	 *  "Not safe to format: 1 photo not ticked, 6 proxy clips left on the card."
 	 */
 	text: string,
 };
+
+/**  How safe it is to format the card (J2-06): the grade decides the colour, the text says why. */
+export type VerdictLevel = 
+/**  Two copies of everything (library and backup), verified when the import verified them. */
+"Safe" | 
+/**  Everything is in the library, but only once, or not verified: amber, not "safe". */
+"OneCopy" | 
+/**  Something is still only on the card. */
+"NotSafe" | 
+/**  Nothing on the card. */
+"Empty";
 
 /**  What the player needs to know about a clip. */
 export type VideoInfo = VideoInfo_Serialize | VideoInfo_Deserialize;
@@ -2092,6 +2924,11 @@ export type XmpSettings_Deserialize = {
 	sidecars?: boolean,
 	/**  Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions). */
 	ai_tags?: boolean,
+	/**
+	 *  A new sidecar for a photo the Lightroom catalog already has (J6-02): Lightroom's Read
+	 *  Metadata from Files would then replace work that lives only in its catalog.
+	 */
+	in_catalog?: InCatalog,
 };
 
 /**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
@@ -2100,6 +2937,11 @@ export type XmpSettings_Serialize = {
 	sidecars: boolean,
 	/**  Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions). */
 	ai_tags: boolean,
+	/**
+	 *  A new sidecar for a photo the Lightroom catalog already has (J6-02): Lightroom's Read
+	 *  Metadata from Files would then replace work that lives only in its catalog.
+	 */
+	in_catalog: InCatalog,
 };
 
 /* Tauri Specta runtime */

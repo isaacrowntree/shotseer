@@ -337,7 +337,7 @@ fn import_preview_folds_twins_into_shots_and_tracks_whats_new() {
     let s = settings(&photos, Some(&videos));
     let opts = PlanOptions::from_settings(&s);
     let items = siftshot::card::scan(&card.root);
-    let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s);
+    let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s, vec![]);
     assert_eq!(p.total_shots, 3, "RAW+JPEG is one shot, the clip + its XML another");
     assert_eq!(p.new_shots, 3);
     assert_eq!(p.days.iter().map(|d| d.day.as_str()).collect::<Vec<_>>(), ["2026-11-08"], "02:30 on the 9th is the night of the 8th");
@@ -350,7 +350,7 @@ fn import_preview_folds_twins_into_shots_and_tracks_whats_new() {
     // After importing, the same card previews as already imported.
     run(&card.root, &s);
     let items = siftshot::card::scan(&card.root);
-    let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s);
+    let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s, vec![]);
     assert_eq!(p.new_shots, 0);
     assert!(p.days[0].shots.iter().all(|x| x.status == "imported"));
 }
@@ -728,7 +728,7 @@ fn a_live_photo_is_two_shots_one_per_library() {
     let s = settings(&photos, Some(&videos));
     let items = siftshot::card::scan(&card.root);
     let opts = PlanOptions::from_settings(&s);
-    let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s);
+    let p = browse::preview_from(&card.root, &items, &plan::build_from_items(&card.root, items.clone(), &opts).unwrap(), &s, vec![]);
     let shots: Vec<_> = p.days.iter().flat_map(|d| &d.shots).collect();
     assert_eq!(shots.len(), 2);
     let (still, clip) = (shots.iter().find(|x| x.stream == "photos").unwrap(), shots.iter().find(|x| x.stream == "videos").unwrap());
