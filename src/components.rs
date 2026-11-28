@@ -1829,7 +1829,9 @@ pub fn remove(id: &str) -> Result<()> {
 }
 
 fn remove_in(root: &Path, id: &str) -> Result<()> {
-    anyhow::ensure!(ALL.contains(&id), "no component {id:?}");
+    // A component Siftshot knows, or one on the UI test's feed (never a path).
+    let known = ALL.contains(&id) || test_feed().is_some_and(|f| feed_rows(&f).iter().any(|r| r.id == id));
+    anyhow::ensure!(known && !id.contains(['/', '\\', '.']), "no component {id:?}");
     let Some(_held) = lock_in(root, id)? else { bail!("it's being installed right now") };
     let (target, old, stage) = folders_in(root, id);
     for d in [&stage, &old, &target] {
