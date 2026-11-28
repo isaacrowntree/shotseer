@@ -155,7 +155,8 @@ async fn toasts_wait_and_name_their_key(c: &mut Ctx) {
     s.press("x").await;
     s.wait_js("document.querySelector('#toast button kbd')?.textContent", 5, |v| v.as_str().is_some_and(|k| k.contains('Z'))).await;
     // The toast's message, its action and its key are said (after the moment announcements settle).
-    s.wait_js("(window.__announced || []).slice(-1)[0] || ''", 5, |v| v.as_str().is_some_and(|t| t.contains("Undo") && t.contains('Z'))).await;
+    s.wait_js("(window.__announced || []).slice(-1)[0] || ''", 5, |v| v.as_str().is_some_and(|t| t.contains("Undo") && t.contains('Z')))
+        .await;
     // Held by the pointer past its 10 s.
     s.hover("#toast", (0.2, 0.5)).await;
     tokio::time::sleep(Duration::from_secs(11)).await;
