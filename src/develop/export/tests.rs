@@ -6,7 +6,8 @@ fn photo(dir: &Path, name: &str, w: u32, h: u32) -> PathBuf {
     let day = dir.join("2026").join("2026-11-08");
     std::fs::create_dir_all(&day).unwrap();
     std::fs::create_dir_all(dir.join(crate::library::STATE_DIR)).unwrap();
-    let jpg = crate::testkit::with_exif(&crate::preview::encode_jpeg(&crate::testkit::picture(7, w, h), 90).unwrap(), "2026:11:08 14:00:00");
+    let jpg =
+        crate::testkit::with_exif(&crate::preview::encode_jpeg(&crate::testkit::picture(7, w, h), 90).unwrap(), "2026:11:08 14:00:00");
     let p = day.join(name);
     std::fs::write(&p, jpg).unwrap();
     p
@@ -32,7 +33,8 @@ fn sizes_scale_the_cropped_and_straightened_output() {
     let src = photo(t.path(), "DSC1.JPG", 4000, 3000);
     let out = t.path().join("out");
     let edit = Edit { angle: 7.0, crop: Some([0.1, 0.1, 0.6, 0.6]), exposure: 0.3, ..Default::default() };
-    let want = [("sharing", (2048, 1536)), ("instagram", (1080, 810)), ("web", (2400, 1800)), ("full", (2400, 1800)), ("print", (2400, 1800))];
+    let want =
+        [("sharing", (2048, 1536)), ("instagram", (1080, 810)), ("web", (2400, 1800)), ("full", (2400, 1800)), ("print", (2400, 1800))];
     for (id, (w, h)) in want {
         let p = PRESETS.iter().find(|p| p.id == id).unwrap();
         let opts = Options { size: p.size, quality: p.quality, sharpen: p.sharpen, ..Options::default() };
@@ -58,13 +60,19 @@ fn names_and_clashes() {
     assert_eq!((a.file_name().unwrap(), b.file_name().unwrap()), ("DSC2.jpg".as_ref(), "DSC2_1.jpg".as_ref()));
     assert_eq!(export(&src, &e, &out, &small(Naming::Original, Clash::Skip), 0).unwrap(), Outcome::Skipped(a.clone()));
     let before = std::fs::metadata(&a).unwrap().len();
-    let r = written(export(&src, &e, &out, &Options { size: Size::LongEdge { px: 50 }, clash: Clash::Replace, ..Options::default() }, 0).unwrap());
+    let r = written(
+        export(&src, &e, &out, &Options { size: Size::LongEdge { px: 50 }, clash: Clash::Replace, ..Options::default() }, 0).unwrap(),
+    );
     assert_eq!(r, a);
     assert_ne!(std::fs::metadata(&a).unwrap().len(), before, "replaced in place");
-    assert!(!std::fs::read_dir(&out).unwrap().flatten().any(|f| f.file_name().to_string_lossy().ends_with(".part")), "no temporary files left");
+    assert!(
+        !std::fs::read_dir(&out).unwrap().flatten().any(|f| f.file_name().to_string_lossy().ends_with(".part")),
+        "no temporary files left"
+    );
     let s = written(export(&src, &e, &out, &small(Naming::Suffix { text: "web".into() }, Clash::KeepBoth), 0).unwrap());
     assert_eq!(s.file_name().unwrap(), "DSC2-web.jpg");
-    let q = written(export(&src, &e, &out, &small(Naming::Sequence { name: "Fiesta: del Sol".into(), start: 1 }, Clash::KeepBoth), 4).unwrap());
+    let q =
+        written(export(&src, &e, &out, &small(Naming::Sequence { name: "Fiesta: del Sol".into(), start: 1 }, Clash::KeepBoth), 4).unwrap());
     assert_eq!(q.file_name().unwrap(), "Fiesta- del Sol-005.jpg");
 }
 
@@ -91,7 +99,14 @@ fn metadata_as_chosen() {
     let has = |p: &Path, s: &str| std::fs::read(p).unwrap().windows(s.len()).any(|w| w == s.as_bytes());
     let all = Options { include: Include { camera: true, caption: true, keywords: true, location: true }, ..Options::default() };
     let f = written(export(&src, &Edit::default(), &out, &all, 0).unwrap());
-    for s in ["Ana Photo", "<rdf:li>Haymarket</rdf:li>", "<rdf:li>Places|Haymarket</rdf:li>", "Night market &amp; lanterns", "photoshop:City=\"Sydney\"", "2026:11:08 14:00:00"] {
+    for s in [
+        "Ana Photo",
+        "<rdf:li>Haymarket</rdf:li>",
+        "<rdf:li>Places|Haymarket</rdf:li>",
+        "Night market &amp; lanterns",
+        "photoshop:City=\"Sydney\"",
+        "2026:11:08 14:00:00",
+    ] {
         assert!(has(&f, s), "{s} in the export");
     }
     assert!(crate::media::read_meta(&f).and_then(|m| m.taken).is_some(), "EXIF still reads after the XMP went in");
@@ -126,6 +141,9 @@ fn watermark_sits_in_its_corner() {
     assert!(br[0] > 200 && br[1] < 60, "red logo bottom right: {br:?}");
     let tl = img.get_pixel(20, 20);
     assert!((tl[0] as i32 - 128).abs() < 6, "rest untouched: {tl:?}");
-    let missing = Options { watermark: Some(Watermark { image: dir.join("nope.png").display().to_string(), ..opts.watermark.clone().unwrap() }), ..opts };
+    let missing = Options {
+        watermark: Some(Watermark { image: dir.join("nope.png").display().to_string(), ..opts.watermark.clone().unwrap() }),
+        ..opts
+    };
     assert!(export(&src, &Edit::default(), &dir.join("out"), &missing, 0).is_err(), "a missing watermark is an error, not a silent export");
 }

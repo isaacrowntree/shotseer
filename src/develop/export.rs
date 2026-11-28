@@ -126,7 +126,15 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { size: Size::Full, quality: 92, sharpen: false, include: Include::default(), watermark: None, naming: Naming::Original, clash: Clash::KeepBoth }
+        Options {
+            size: Size::Full,
+            quality: 92,
+            sharpen: false,
+            include: Include::default(),
+            watermark: None,
+            naming: Naming::Original,
+            clash: Clash::KeepBoth,
+        }
     }
 }
 
@@ -169,9 +177,33 @@ pub const PRESETS: &[Preset] = &[
         sharpen: true,
         location: false,
     },
-    Preset { id: "web", label: "Web", note: "Websites and galleries", size: Size::LongEdge { px: 2560 }, quality: 85, sharpen: true, location: true },
-    Preset { id: "full", label: "Full size", note: "Every pixel, for keeping", size: Size::Full, quality: 92, sharpen: false, location: true },
-    Preset { id: "print", label: "Print", note: "Every pixel, best quality", size: Size::Full, quality: 95, sharpen: false, location: true },
+    Preset {
+        id: "web",
+        label: "Web",
+        note: "Websites and galleries",
+        size: Size::LongEdge { px: 2560 },
+        quality: 85,
+        sharpen: true,
+        location: true,
+    },
+    Preset {
+        id: "full",
+        label: "Full size",
+        note: "Every pixel, for keeping",
+        size: Size::Full,
+        quality: 92,
+        sharpen: false,
+        location: true,
+    },
+    Preset {
+        id: "print",
+        label: "Print",
+        note: "Every pixel, best quality",
+        size: Size::Full,
+        quality: 95,
+        sharpen: false,
+        location: true,
+    },
 ];
 
 /// What one export did.
@@ -308,10 +340,8 @@ fn watermark(img: &mut RgbImage, w: &Watermark) -> Result<()> {
 fn stored(photo: &Path) -> (Option<crate::library::Iptc>, Vec<String>) {
     let Some(root) = crate::library::root_of(photo) else { return (None, vec![]) };
     let key = super::edit_key(photo);
-    let rels: Vec<String> = [key.as_path(), photo]
-        .iter()
-        .filter_map(|p| crate::relpath::RelPath::from_abs(&root, p).map(String::from))
-        .collect();
+    let rels: Vec<String> =
+        [key.as_path(), photo].iter().filter_map(|p| crate::relpath::RelPath::from_abs(&root, p).map(String::from)).collect();
     let iptc = crate::library::load_iptc(&root);
     let kw = crate::library::load_keywords(&root);
     (rels.iter().find_map(|r| iptc.get(r).cloned()), rels.iter().find_map(|r| kw.get(r).cloned()).unwrap_or_default())
@@ -415,8 +445,11 @@ fn xmp_packet(photo: &Path, inc: Include) -> Option<String> {
     }
     if inc.keywords && !keywords.is_empty() {
         let mut seen = std::collections::HashSet::new();
-        let leaves: Vec<&str> =
-            keywords.iter().filter_map(|k| k.rsplit('|').next().map(str::trim)).filter(|k| !k.is_empty() && seen.insert(k.to_lowercase())).collect();
+        let leaves: Vec<&str> = keywords
+            .iter()
+            .filter_map(|k| k.rsplit('|').next().map(str::trim))
+            .filter(|k| !k.is_empty() && seen.insert(k.to_lowercase()))
+            .collect();
         let li = |v: &[&str]| v.iter().map(|k| format!("<rdf:li>{}</rdf:li>", esc(k))).collect::<String>();
         props.push(format!("<dc:subject><rdf:Bag>{}</rdf:Bag></dc:subject>", li(&leaves)));
         if keywords.iter().any(|k| k.contains('|')) {
@@ -425,7 +458,12 @@ fn xmp_packet(photo: &Path, inc: Include) -> Option<String> {
         }
     }
     if inc.location {
-        for (k, v) in [("Iptc4xmpCore:Location", &i.location), ("photoshop:City", &i.city), ("photoshop:State", &i.state), ("photoshop:Country", &i.country)] {
+        for (k, v) in [
+            ("Iptc4xmpCore:Location", &i.location),
+            ("photoshop:City", &i.city),
+            ("photoshop:State", &i.state),
+            ("photoshop:Country", &i.country),
+        ] {
             if let Some(v) = val(v) {
                 attrs.push(format!("{k}=\"{}\"", esc(&v)));
             }

@@ -234,18 +234,8 @@ async fn mark_from_month_view(c: &mut Ctx) {
 async fn export_right_after_a_drag(c: &mut Ctx) {
     let s = &c.s;
     s.press("d").await;
-    s.wait_js(
-        "!!document.querySelector('#viewer-canvas') && !document.querySelector('.develop').inert",
-        20,
-        TRUE,
-    )
-    .await;
-    let exposure = tag(
-        s,
-        "document.querySelector('#slider-exposure')",
-        "exposure-r5",
-    )
-    .await;
+    s.wait_js("!!document.querySelector('#viewer-canvas') && !document.querySelector('.develop').inert", 20, TRUE).await;
+    let exposure = tag(s, "document.querySelector('#slider-exposure')", "exposure-r5").await;
     let view = s.js("return document.querySelector('#viewer-canvas').dataset.path").await;
     let before = s.js(&format!("return (await window.__TAURI__.core.invoke('get_edit', {{path: {view}}})).exposure")).await;
     let ex_dir = s.run().join("Exports");
@@ -258,7 +248,12 @@ async fn export_right_after_a_drag(c: &mut Ctx) {
     s.click("#export-what-current").await;
     s.click("#export-preset-full").await;
     s.click("#export-go").await;
-    s.wait_js("(() => { const r = document.querySelector('#export-result'); return !!r && r.textContent.includes('1 photo exported'); })()", 60, TRUE).await;
+    s.wait_js(
+        "(() => { const r = document.querySelector('#export-result'); return !!r && r.textContent.includes('1 photo exported'); })()",
+        60,
+        TRUE,
+    )
+    .await;
     s.click("#export-close").await;
     s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
     let out = jpgs().into_iter().filter(|p| !had.contains(p)).max_by_key(|p| std::fs::metadata(p).unwrap().modified().unwrap());

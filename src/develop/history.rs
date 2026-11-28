@@ -68,7 +68,13 @@ pub fn steps(lib: &Path, rel: &str) -> Vec<Step> {
 fn signed(v: f32, decimals: u8, unit: &str) -> String {
     let s = format!("{:.*}", decimals as usize, v.abs());
     let zero = s.chars().all(|c| c == '0' || c == '.');
-    let sign = if zero { "" } else if v > 0.0 { "+" } else { "−" };
+    let sign = if zero {
+        ""
+    } else if v > 0.0 {
+        "+"
+    } else {
+        "−"
+    };
     format!("{sign}{s}{unit}")
 }
 
@@ -229,7 +235,14 @@ mod tests {
 
     #[test]
     fn paste_takes_only_the_chosen_tools() {
-        let from = Edit { exposure: 1.0, temp: 20.0, angle: 2.0, crop: Some([0.0, 0.0, 0.5, 0.5]), lens: crate::lens::LensMode::Off, ..Default::default() };
+        let from = Edit {
+            exposure: 1.0,
+            temp: 20.0,
+            angle: 2.0,
+            crop: Some([0.0, 0.0, 0.5, 0.5]),
+            lens: crate::lens::LensMode::Off,
+            ..Default::default()
+        };
         let onto = Edit { contrast: 30.0, angle: -1.0, crop: Some([0.1, 0.1, 0.8, 0.8]), process: 1, ..Default::default() };
         let p = paste(&onto, &from, &[Tool::Light, Tool::Lens]);
         assert_eq!((p.exposure, p.contrast, p.temp, p.angle, p.crop, p.lens), (1.0, 0.0, 0.0, -1.0, onto.crop, crate::lens::LensMode::Off));

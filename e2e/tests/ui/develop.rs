@@ -34,12 +34,7 @@ async fn develop_open(c: &mut Ctx) {
 /// Esc); after a drag too (the slider lets go of focus on pointerup).
 async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     let s = &c.s;
-    let exposure = tag(
-        s,
-        "document.querySelector('#slider-exposure')",
-        "exposure",
-    )
-    .await;
+    let exposure = tag(s, "document.querySelector('#slider-exposure')", "exposure").await;
     let get = format!("return document.querySelector('{exposure}').value");
     let value = || s.js(&get);
     // Keyboard: focus the slider, the arrow nudges it, then `\` shows the photo before its edit.
@@ -141,13 +136,7 @@ async fn crop_and_straighten(c: &mut Ctx) {
     // Straighten tool: Ctrl+drag along a line 3° downhill to the right → Angle −3.0°. (Synthetic pointer
     // events: Ctrl+drag is a right-button drag on macOS, so the real gesture differs per platform.)
     s.js("const o = document.querySelector('.overlay'), r = o.getBoundingClientRect(); const x0 = r.left + 40, y0 = r.top + r.height / 2, x1 = x0 + 300, y1 = y0 + 300 * Math.tan(3 * Math.PI / 180); const ev = (t, x, y) => o.dispatchEvent(new PointerEvent(t, {clientX: x, clientY: y, ctrlKey: true, bubbles: true, pointerId: 1})); ev('pointerdown', x0, y0); ev('pointermove', x1, y1); ev('pointerup', x1, y1); return 1").await;
-    let ang = s
-        .wait_js(
-            "document.querySelector('[data-slider=angle] .value').value",
-            5,
-            |v| v.as_str() == Some("-3.0"),
-        )
-        .await;
+    let ang = s.wait_js("document.querySelector('[data-slider=angle] .value').value", 5, |v| v.as_str() == Some("-3.0")).await;
     println!("straighten tool: {ang}");
     s.press("r").await;
     let square = s.wait_js("(() => { const i = document.querySelector('#viewer-canvas'); return !document.querySelector('.overlay') && i.width > 0 ? Math.abs(i.width - i.height) : -1; })()", 20, |v| v.as_i64().is_some_and(|d| (0..=2).contains(&d))).await;
@@ -200,7 +189,12 @@ async fn crop_esc_cancels_enter_keeps(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
     s.click(".develop .aspects button[data-ratio='1.7778']").await;
     s.press("x").await;
-    s.wait_js("(() => { const r = document.querySelector('.overlay .frame').getBoundingClientRect(); return r.height > r.width * 1.5; })()", 5, TRUE).await;
+    s.wait_js(
+        "(() => { const r = document.querySelector('.overlay .frame').getBoundingClientRect(); return r.height > r.width * 1.5; })()",
+        5,
+        TRUE,
+    )
+    .await;
     s.press("Enter").await;
     s.wait_js("!document.querySelector('.overlay')", 5, TRUE).await;
     let kept = s
@@ -210,9 +204,11 @@ async fn crop_esc_cancels_enter_keeps(c: &mut Ctx) {
     assert!(c[3] * 2000.0 > c[2] * 3000.0 * 1.5, "Enter kept a portrait 9:16 crop: {kept}");
     // One undo: the square crop from before.
     s.press("Mod+z").await;
-    s.wait_js(&format!("(async () => JSON.stringify((await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).crop))()"), 10, |v| {
-        v.as_str() == Some(&before.to_string())
-    })
+    s.wait_js(
+        &format!("(async () => JSON.stringify((await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).crop))()"),
+        10,
+        |v| v.as_str() == Some(&before.to_string()),
+    )
     .await;
 }
 
@@ -234,8 +230,13 @@ async fn export_sheet_sizes(c: &mut Ctx) {
     s.click("#export-what-current").await;
     let ex_dir = s.run().join("Exports");
     let jpgs = || walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect::<Vec<_>>();
-    for (id, fit) in [("sharing", (2048.0, 2048.0)), ("instagram", (1080.0, 1350.0)), ("web", (2560.0, 2560.0)), ("full", (f64::MAX, f64::MAX)), ("print", (f64::MAX, f64::MAX))]
-    {
+    for (id, fit) in [
+        ("sharing", (2048.0, 2048.0)),
+        ("instagram", (1080.0, 1350.0)),
+        ("web", (2560.0, 2560.0)),
+        ("full", (f64::MAX, f64::MAX)),
+        ("print", (f64::MAX, f64::MAX)),
+    ] {
         let k = (fit.0 / cw).min(fit.1 / ch).min(1.0);
         let want = ((cw * k).round() as i64, (ch * k).round() as i64);
         let had = jpgs();

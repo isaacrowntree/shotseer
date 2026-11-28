@@ -35,7 +35,15 @@ pub struct Slider {
     pub unit: &'static str,
 }
 
-const fn slider(id: &'static str, label: &'static str, group: &'static str, lim: f64, step: f64, decimals: u8, unit: &'static str) -> Slider {
+const fn slider(
+    id: &'static str,
+    label: &'static str,
+    group: &'static str,
+    lim: f64,
+    step: f64,
+    decimals: u8,
+    unit: &'static str,
+) -> Slider {
     Slider { id, label, group, min: -lim, max: lim, step, decimals, unit }
 }
 
@@ -548,7 +556,18 @@ mod tests {
     }
 
     fn graded(process: u32) -> Edit {
-        Edit { exposure: 0.6, contrast: 20.0, highlights: -40.0, shadows: 35.0, temp: 25.0, tint: -10.0, vibrance: 15.0, saturation: 10.0, process, ..Default::default() }
+        Edit {
+            exposure: 0.6,
+            contrast: 20.0,
+            highlights: -40.0,
+            shadows: 35.0,
+            temp: 25.0,
+            tint: -10.0,
+            vibrance: 15.0,
+            saturation: 10.0,
+            process,
+            ..Default::default()
+        }
     }
 
     /// LightCraft study: a retune never changes a saved edit. An edit saved with version 1 renders

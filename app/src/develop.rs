@@ -196,7 +196,10 @@ pub(crate) async fn export_photos(
                 let edit = siftshot::develop::edit_for(&p);
                 let out = siftshot::develop::export::export(&p, &edit, &dir, &options, i).map_err(err)?;
                 if let (siftshot::develop::export::Outcome::Written(w), Some(root)) = (&out, siftshot::library::root_of(&p)) {
-                    let shoot = dir.strip_prefix(dir.parent().and_then(Path::parent).unwrap_or(&dir)).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+                    let shoot = dir
+                        .strip_prefix(dir.parent().and_then(Path::parent).unwrap_or(&dir))
+                        .map(|r| r.to_string_lossy().replace('\\', "/"))
+                        .unwrap_or_default();
                     let taken = siftshot::media::read_meta(&p).and_then(|m| m.taken);
                     let _ = siftshot::picks::append_record(&root, w, &p, &shoot, taken);
                 }

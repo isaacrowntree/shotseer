@@ -138,7 +138,18 @@ pub trait PhotoStore: Sync {
 
 /// Every per-photo store, in the order they are carried (records first: the user's work).
 pub fn registry() -> &'static [&'static dyn PhotoStore] {
-    &[&Records, &People, &AiIndex, &ClipThumbs, &ExportRecord, &ToolOutputs, &crate::develop::history::History, &Ledger, &HashCache, &Identity]
+    &[
+        &Records,
+        &People,
+        &AiIndex,
+        &ClipThumbs,
+        &ExportRecord,
+        &ToolOutputs,
+        &crate::develop::history::History,
+        &Ledger,
+        &HashCache,
+        &Identity,
+    ]
 }
 
 /// Everything else in `.siftshot`, and why it needn't follow a photo.
