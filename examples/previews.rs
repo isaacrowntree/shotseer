@@ -1,5 +1,6 @@
 //! Write a 512 px upright preview JPEG for every RAW in the listed day folders.
 //! `cargo run --release --example previews -- <days.tsv> <outdir>` (first column = folder).
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use rayon::prelude::*;
 fn main() {
     let a: Vec<String> = std::env::args().collect();

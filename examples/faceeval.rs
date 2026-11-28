@@ -32,6 +32,7 @@
 //! ```
 //! ONNX on a Mac: `SIFTSHOT_FACES=onnx SIFTSHOT_MODELS=<dir with libonnxruntime.dylib and the
 //! three .onnx files>`.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
 use siftshot::cull::{self, Options, Signals};
 use siftshot::faces::{Engine, Face, main_faces};

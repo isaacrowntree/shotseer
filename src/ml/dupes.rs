@@ -59,7 +59,8 @@ pub fn group_near_duplicates(items: &[(i64, Option<Vec<f32>>)], o: DupOptions) -
             window.pop_front();
         }
         for &j in &window {
-            let c = cosine(v, items[j].1.as_ref().unwrap());
+            let Some(w) = items[j].1.as_ref() else { continue };
+            let c = cosine(v, w);
             if c >= o.min_cos {
                 let (a, b) = (find(&mut parent, i), find(&mut parent, j));
                 let w = link[a].min(link[b]).min(c);

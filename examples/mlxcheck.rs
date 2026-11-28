@@ -1,4 +1,5 @@
 //! mlxcheck <x.f32> <ref.f32> <n>: MLX SigLIP vs reference embeddings (raw little-endian f32 files).
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 #[cfg(target_os = "macos")]
 fn main() {
     let a: Vec<String> = std::env::args().collect();

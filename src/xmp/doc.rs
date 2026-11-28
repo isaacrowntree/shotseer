@@ -327,6 +327,7 @@ impl Doc {
         out
     }
 
+    #[expect(clippy::expect_used, reason = "paths come from this document's own walk: never empty")]
     pub fn elem(&self, path: &[usize]) -> &Elem {
         let mut nodes = &self.nodes;
         let mut cur = None;
@@ -338,6 +339,7 @@ impl Doc {
         cur.expect("non-empty path")
     }
 
+    #[expect(clippy::expect_used, reason = "paths come from this document's own walk: never empty")]
     pub fn elem_mut(&mut self, path: &[usize]) -> &mut Elem {
         let (first, rest) = path.split_first().expect("non-empty path");
         let Node::Elem(e) = &mut self.nodes[*first] else { unreachable!() };
@@ -350,6 +352,7 @@ impl Doc {
     }
 
     /// The indentation in front of the element at `path` ("\n  ").
+    #[expect(clippy::expect_used, reason = "paths come from this document's own walk: never empty")]
     pub fn indent_of(&self, path: &[usize]) -> String {
         let (last, parent) = path.split_last().expect("non-empty path");
         let siblings = if parent.is_empty() { &self.nodes } else { &self.elem(parent).children };

@@ -1,5 +1,6 @@
 //! Synthetic dusty photos with known specks, and the residual measures that prove removal: used
 //! by the tests, `examples/dustsheet.rs` (contact sheet) and `examples/dustbench.rs`.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "synthetic test and benchmark images only")]
 
 use image::RgbImage;
 

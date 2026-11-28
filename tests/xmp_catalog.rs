@@ -40,6 +40,7 @@ fn make_catalog(path: &Path, files: &[&Path]) {
 fn sidecars_for_photos_lightroom_has_wait_for_the_users_choice() {
     let t = tempfile::tempdir().unwrap();
     let cfg = t.path().join("settings.json");
+    // SAFETY: this test binary's only test that sets it, before any thread reads it.
     unsafe { std::env::set_var("SIFTSHOT_CONFIG", &cfg) };
     let lib = t.path().join("Photos");
     let day = lib.join("2026/2026-11-21");

@@ -2,6 +2,24 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! sync_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            sync::sync_status,
+            sync::set_sync,
+            sync::pair_code,
+            sync::pair_code_left,
+            sync::sync_forget,
+            sync::pair_with,
+            sync::sync_push,
+            sync::sync_cancel,
+            sync::sync_free,
+        ] $($rest)*)
+    };
+}
+pub(crate) use sync_commands;
+
 // ---------- main library ⇄ travel machine ----------
 
 /// May Siftshot use the local network (Bonjour, the sync server, finding peers) for `what`? Always, except
@@ -11,7 +29,7 @@ use crate::prelude::*;
 pub(crate) fn local_network(what: &str) -> bool {
     let allowed = std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() || std::env::var_os("SIFTSHOT_TEST_NETWORK").is_some();
     if allowed {
-        eprintln!("siftshot: local network: {what}");
+        tracing::info!("siftshot: local network: {what}");
     }
     allowed
 }
@@ -234,7 +252,7 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
             Ok(rep) => {
                 // Kept on disk: the freeing choice survives a restart.
                 if let Err(e) = siftshot::sync::save_last(&rep) {
-                    eprintln!("siftshot: couldn't keep the sync report: {e:#}");
+                    tracing::warn!("siftshot: couldn't keep the sync report: {e:#}");
                 }
                 done(SyncDone::from_report(&rep, s.sync.keep_days));
             }

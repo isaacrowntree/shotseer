@@ -2,6 +2,30 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! tidy_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            tidy::list_merges,
+            tidy::lightroom_catalogs,
+            tidy::pick_catalog,
+            tidy::lightroom_held_choice,
+            tidy::rejects_to_trash_preview,
+            tidy::rejects_to_trash,
+            tidy::put_back,
+            tidy::sidecars_preview,
+            tidy::sidecars_write,
+            tidy::storage_report,
+            tidy::clear_cache,
+            tidy::find_old_imports,
+            tidy::plan_old_imports,
+            tidy::run_merge,
+            tidy::undo_merge,
+        ] $($rest)*)
+    };
+}
+pub(crate) use tidy_commands;
+
 // ---------- commands: tidy up old imports ----------
 
 pub(crate) fn library_and_exports(s: &Settings) -> (Option<PathBuf>, Option<PathBuf>) {

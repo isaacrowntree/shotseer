@@ -2,8 +2,22 @@
 //! `siftshot::tether`).
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! tether_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            tether::tether_info,
+            tether::tether_new_segment,
+            tether::tether_name_segment,
+            tether::tether_end_segments,
+            tether::segment_rename,
+        ] $($rest)*)
+    };
+}
 use siftshot::segments::Segment;
 use siftshot::tether::{self, TetherInfo};
+pub(crate) use tether_commands;
 
 /// The receiver: started once (the port stays bound), switched on and off with the setting.
 #[derive(Default)]

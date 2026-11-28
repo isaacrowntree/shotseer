@@ -8,10 +8,75 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo_Serialize>("app_info", undefined, options),
+	/**  The answer to the first close: hide the window (Siftshot keeps running) or quit. Not asked again. */
+	firstCloseAnswer: (quit: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("first_close_answer", { quit }, options),
+	/**  What's in a folder someone picked as their library (photos, clips, years, layout, camera folders). */
+	inspectLibrary: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryFound_Serialize>("inspect_library", { path }, options),
+	/**  Lightroom Classic catalogs on this computer and the photo folders they point at. */
+	lightroomLibraries: (options?: InvokeOptions) => __TAURI_INVOKE<LightroomLibrary[]>("lightroom_libraries", undefined, options),
+	/**  Save this computer's settings to a file (a save dialog asks where). */
+	exportSettings: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export_settings", undefined, options),
+	/**
+	 *  Use settings saved on another computer (an open dialog asks for the file). Returns them for the
+	 *  first-run steps to show; they're saved when the user finishes there.
+	 */
+	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize | null>("import_settings", undefined, options),
+	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
+	setAutostart: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_autostart", { on }, options),
+	pickFolder: (title: string, start: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_folder", { title, start }, options),
+	freeSpace: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("free_space", { path }, options),
+	/**  Show a local file or folder in Explorer / Finder. */
+	reveal: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal", { path }, options),
+	/**
+	 *  Open a local folder, photo or clip with its default app. Nothing else: the webview must never
+	 *  be able to run a program (`open_path("…/x.exe")`) or open a document of some other kind.
+	 */
+	openPath: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_path", { path }, options),
+	exif: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Meta_Serialize | null>("exif", { path }, options),
 	componentsCheck: (options?: InvokeOptions) => __TAURI_INVOKE<ComponentStatus_Serialize[]>("components_check", undefined, options),
+	updatesCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesDto_Serialize>("updates_check", undefined, options),
+	/**  What the last check found waiting (kept between checks: the sidebar and tray badge, J12-02). */
+	updatesPending: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesAvailable_Serialize>("updates_pending", undefined, options),
+	appUpdateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_install", undefined, options),
+	/**
+	 *  Install the components `ids` names (None: everything missing or out of date), in the background:
+	 *  progress arrives as `components-progress`, the end as `components-done`. A picked row that's up to
+	 *  date is downloaded again (Reinstall).
+	 */
+	componentsInstall: (ids: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("components_install", { ids }, options),
+	/**  Stop the install in progress: the download stops within a moment; what was installed stays. */
+	componentsCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_cancel", undefined, options),
+	/**  Remove a downloaded component (it's offered again; the features that need it switch off). */
+	componentsRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("components_remove", { id }, options),
+	/**
+	 *  The user put the optional downloads off: they're offered again only where a feature needs one
+	 *  (the search box, a clip that won't play) or from Settings › Updates & components.
+	 */
+	componentsLater: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_later", undefined, options),
+	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restart_app", undefined, options),
 	videoSource: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PlayerSource_Serialize>("video_source", { path }, options),
 	videoStoryboard: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Storyboard>("video_storyboard", { path }, options),
 	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<SyncStatus_Serialize>("sync_status", undefined, options),
+	setSync: (role: Role, name: string | null, keep: Keep | null, keepDays: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sync", { role, name, keep, keepDays }, options),
+	/**  Main library: show a 6-digit code a travel machine types to pair (valid 10 minutes). */
+	pairCode: (options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_code", undefined, options),
+	/**  Main library: seconds the shown code still works (None: expired, used, or tried five times). */
+	pairCodeLeft: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("pair_code_left", undefined, options),
+	/**
+	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
+	 *  computer (its secret is revoked: it can't send again without pairing).
+	 */
+	syncForget: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_forget", { id }, options),
+	/**  Travel machine: pair with a main library found on the network. */
+	pairWith: (addr: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_with", { addr, code }, options),
+	/**  Travel machine: send everything new to the main library (progress events, then sync-done). */
+	syncPush: (options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_push", undefined, options),
+	syncCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("sync_cancel", undefined, options),
+	/**
+	 *  Travel machine, after a sync: free copies the main library verifiably has, as the user chose
+	 *  (the choice is saved for next time). The kept report then lists only what's still here.
+	 */
+	syncFree: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<Freed>("sync_free", { keep }, options),
 	tetherInfo: (options?: InvokeOptions) => __TAURI_INVOKE<TetherInfo_Serialize>("tether_info", undefined, options),
 	/**  Start the next segment of today's shoot (Space / Ctrl+Shift+T while tethered). */
 	tetherNewSegment: (name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Segment_Serialize | null>("tether_new_segment", { name, place }, options),
@@ -21,11 +86,6 @@ export const commands = {
 	tetherEndSegments: (options?: InvokeOptions) => __TAURI_INVOKE<null>("tether_end_segments", undefined, options),
 	/**  Name (or rename) segment `number` of a library day. Keeps the tethered shoot pointing at it. */
 	segmentRename: (day: string, number: number, name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("segment_rename", { day, number, name, place }, options),
-	setSync: (role: Role, name: string | null, keep: Keep | null, keepDays: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sync", { role, name, keep, keepDays }, options),
-	/**  Main library: show a 6-digit code a travel machine types to pair (valid 10 minutes). */
-	pairCode: (options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_code", undefined, options),
-	/**  Main library: seconds the shown code still works (None: expired, used, or tried five times). */
-	pairCodeLeft: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("pair_code_left", undefined, options),
 	/**  Past tidy-ups of the library, newest first, each with Undo (read from the merge logs). */
 	listMerges: (options?: InvokeOptions) => __TAURI_INVOKE<MergeLog_Serialize[]>("list_merges", undefined, options),
 	/**  Lightroom Classic catalogs found on this computer (for the Settings picker), the saved one first. */
@@ -60,54 +120,10 @@ export const commands = {
 	storageReport: (options?: InvokeOptions) => __TAURI_INVOKE<[LibraryUse_Serialize[], CacheUse[]]>("storage_report", undefined, options),
 	/**  Clear one of Siftshot's caches (rebuilt as needed). Returns the bytes freed. */
 	clearCache: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("clear_cache", { id }, options),
-	/**
-	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
-	 *  computer (its secret is revoked: it can't send again without pairing).
-	 */
-	syncForget: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_forget", { id }, options),
-	/**  Travel machine: pair with a main library found on the network. */
-	pairWith: (addr: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("pair_with", { addr, code }, options),
-	/**  Travel machine: send everything new to the main library (progress events, then sync-done). */
-	syncPush: (options?: InvokeOptions) => __TAURI_INVOKE<null>("sync_push", undefined, options),
-	syncCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("sync_cancel", undefined, options),
-	/**
-	 *  Travel machine, after a sync: free copies the main library verifiably has, as the user chose
-	 *  (the choice is saved for next time). The kept report then lists only what's still here.
-	 */
-	syncFree: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<Freed>("sync_free", { keep }, options),
-	updatesCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesDto_Serialize>("updates_check", undefined, options),
-	/**  What the last check found waiting (kept between checks: the sidebar and tray badge, J12-02). */
-	updatesPending: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesAvailable_Serialize>("updates_pending", undefined, options),
-	appUpdateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_install", undefined, options),
-	/**
-	 *  Install the components `ids` names (None: everything missing or out of date), in the background:
-	 *  progress arrives as `components-progress`, the end as `components-done`. A picked row that's up to
-	 *  date is downloaded again (Reinstall).
-	 */
-	componentsInstall: (ids: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("components_install", { ids }, options),
-	/**  Stop the install in progress: the download stops within a moment; what was installed stays. */
-	componentsCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_cancel", undefined, options),
-	/**  Remove a downloaded component (it's offered again; the features that need it switch off). */
-	componentsRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("components_remove", { id }, options),
-	/**
-	 *  The user put the optional downloads off: they're offered again only where a feature needs one
-	 *  (the search box, a clip that won't play) or from Settings › Updates & components.
-	 */
-	componentsLater: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_later", undefined, options),
-	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restart_app", undefined, options),
-	/**  The answer to the first close: hide the window (Siftshot keeps running) or quit. Not asked again. */
-	firstCloseAnswer: (quit: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("first_close_answer", { quit }, options),
-	/**  What's in a folder someone picked as their library (photos, clips, years, layout, camera folders). */
-	inspectLibrary: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryFound_Serialize>("inspect_library", { path }, options),
-	/**  Lightroom Classic catalogs on this computer and the photo folders they point at. */
-	lightroomLibraries: (options?: InvokeOptions) => __TAURI_INVOKE<LightroomLibrary[]>("lightroom_libraries", undefined, options),
-	/**  Save this computer's settings to a file (a save dialog asks where). */
-	exportSettings: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export_settings", undefined, options),
-	/**
-	 *  Use settings saved on another computer (an open dialog asks for the file). Returns them for the
-	 *  first-run steps to show; they're saved when the user finishes there.
-	 */
-	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize | null>("import_settings", undefined, options),
+	findOldImports: (options?: InvokeOptions) => __TAURI_INVOKE<OldImports_Serialize>("find_old_imports", undefined, options),
+	planOldImports: (dumps: string[], named: string[], exportFolders: string[], library: string, exports: string, lightroom: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MergeSummary_Serialize>("plan_old_imports", { dumps, named, exportFolders, library, exports, lightroom }, options),
+	runMerge: (options?: InvokeOptions) => __TAURI_INVOKE<null>("run_merge", undefined, options),
+	undoMerge: (log: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("undo_merge", { log }, options),
 	problemReport: (options?: InvokeOptions) => __TAURI_INVOKE<ProblemReport_Serialize>("problem_report", undefined, options),
 	/**  Open the prefilled issue in the user's browser (they submit it there, or not). */
 	openProblemReport: (what: string, logs: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_problem_report", { what, logs }, options),
@@ -120,20 +136,8 @@ export const commands = {
 	showDataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_data_folder", undefined, options),
 	/**  The user has seen (reported or dismissed) the newest crash report. */
 	crashSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("crash_seen", undefined, options),
-	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
-	setAutostart: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_autostart", { on }, options),
 	/**  System Settings › Privacy & Security › Files & Folders. */
 	openPrivacySettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_privacy_settings", undefined, options),
-	pickFolder: (title: string, start: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_folder", { title, start }, options),
-	freeSpace: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("free_space", { path }, options),
-	/**  Show a local file or folder in Explorer / Finder. */
-	reveal: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal", { path }, options),
-	/**
-	 *  Open a local folder, photo or clip with its default app. Nothing else: the webview must never
-	 *  be able to run a program (`open_path("…/x.exe")`) or open a document of some other kind.
-	 */
-	openPath: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_path", { path }, options),
-	exif: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Meta_Serialize | null>("exif", { path }, options),
 	/**  `accepted`: the groups of other files on the card you said you don't need ("proxy", "ext:WAV"…). */
 	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan, accepted }, options),
 	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, cardId: string | null, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames, cardId, accepted }, options),
@@ -148,16 +152,6 @@ export const commands = {
 	ejectCard: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("eject_card", { root }, options),
 	libraryDays: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LibDay_Serialize[]>("library_days", { root }, options),
 	libraryDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("library_day", { path }, options),
-	findOldImports: (options?: InvokeOptions) => __TAURI_INVOKE<OldImports_Serialize>("find_old_imports", undefined, options),
-	planOldImports: (dumps: string[], named: string[], exportFolders: string[], library: string, exports: string, lightroom: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MergeSummary_Serialize>("plan_old_imports", { dumps, named, exportFolders, library, exports, lightroom }, options),
-	runMerge: (options?: InvokeOptions) => __TAURI_INVOKE<null>("run_merge", undefined, options),
-	undoMerge: (log: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("undo_merge", { log }, options),
-	takePendingOpen: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("take_pending_open", undefined, options),
-	/**  The UI opened `path` from an "open-path" event: it's no longer pending. */
-	ackOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ack_open", { path }, options),
-	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
-	/**  Stop analysing a day (the day view was left). */
-	cullCancel: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cull_cancel", { path }, options),
 	/**
 	 *  Rename a library day to `<its date> <name>` (J10-01). Flags, stars, labels, keywords, captions,
 	 *  edits, the AI index, thumbnails and the Lightroom catalog (Settings › Lightroom) follow. With
@@ -171,6 +165,12 @@ export const commands = {
 	setRating: (path: string, stars: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_rating", { path, stars }, options),
 	/**  A Lightroom colour label ("Red" … "Purple") or none. Runs on the writer thread. */
 	setLabel: (path: string, label: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_label", { path, label }, options),
+	takePendingOpen: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("take_pending_open", undefined, options),
+	/**  The UI opened `path` from an "open-path" event: it's no longer pending. */
+	ackOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ack_open", { path }, options),
+	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
+	/**  Stop analysing a day (the day view was left). */
+	cullCancel: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cull_cancel", { path }, options),
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus_Serialize>("ai_status", undefined, options),
 	shotTags: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<TagScore[]>("shot_tags", { path }, options),
 	/**  Find shots by tag across the whole library ("surfing", "sunset", "salsa"). */
@@ -204,17 +204,6 @@ export const commands = {
 	autoStraighten: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Level_Serialize>("auto_straighten", { path }, options),
 	/**  Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/. */
 	exportPhotos: (paths: string[], quality: number, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("export_photos", { paths, quality }, options),
-	/**  The photo's lens and what siftshot does about it: the info panel's lens line. */
-	lensReport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LensReport_Serialize | null>("lens_report", { path }, options),
-	/**
-	 *  The correction table for the WebGL preview (`lib/glens.ts`), laid out on the picture the
-	 *  preview shows (`width` × `height`); null when there is nothing to correct.
-	 */
-	lensCorrection: (path: string, width: number, height: number, options?: InvokeOptions) => __TAURI_INVOKE<LensCorrection | null>("lens_correction", { path, width, height }, options),
-	/**  Every lens a library (or folder) was shot with, most used first. */
-	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
-	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
-	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 	/**
 	 *  The day's dust specks on one photo for the "Visualize spots" overlay, and its orientation
 	 *  (the preview places the edit's sensor-coordinate spots with it).
@@ -231,6 +220,17 @@ export const commands = {
 	dustDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<DaySummary>("dust_day", { day }, options),
 	/**  Every camera body's dust across the library's analysed days (appearing / gone specks). */
 	dustBodyMaps: (library: string, options?: InvokeOptions) => __TAURI_INVOKE<BodyMap_Serialize[]>("dust_body_maps", { library }, options),
+	/**  The photo's lens and what siftshot does about it: the info panel's lens line. */
+	lensReport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LensReport_Serialize | null>("lens_report", { path }, options),
+	/**
+	 *  The correction table for the WebGL preview (`lib/glens.ts`), laid out on the picture the
+	 *  preview shows (`width` × `height`); null when there is nothing to correct.
+	 */
+	lensCorrection: (path: string, width: number, height: number, options?: InvokeOptions) => __TAURI_INVOKE<LensCorrection | null>("lens_correction", { path, width, height }, options),
+	/**  Every lens a library (or folder) was shot with, most used first. */
+	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
+	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
+	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
 	thumbsLeave: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("thumbs_leave", { dir }, options),
 	peopleStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_status", undefined, options),

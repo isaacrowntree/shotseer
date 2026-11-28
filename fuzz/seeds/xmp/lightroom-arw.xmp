@@ -1,0 +1,151 @@
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000, 0000/00/00-00:00:00        ">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+    xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+    xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+    xmlns:exif="http://ns.adobe.com/exif/1.0/"
+    xmlns:aux="http://ns.adobe.com/exif/1.0/aux/"
+    xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:lr="http://ns.adobe.com/lightroom/1.0/"
+    xmlns:xmpDM="http://ns.adobe.com/xmp/1.0/DynamicMedia/"
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   xmp:CreatorTool="ILCE-7M5 v1.01"
+   xmp:ModifyDate="2026-05-12T10:39:06.821+10:00"
+   xmp:CreateDate="2026-05-12T10:39:06.821+10:00"
+   xmp:MetadataDate="2026-07-05T22:30:55+10:00"
+   xmp:Rating="3"
+   xmp:Label="Red"
+   xmpMM:DocumentID="urn:uuid:00000000-1111-2222-3333-444444444444"
+   xmpMM:InstanceID="xmp.iid:55555555-6666-7777-8888-999999999999"
+   xmpMM:PreservedFileName="DSC00611.ARW"
+   xmpMM:OriginalDocumentID="urn:uuid:00000000-1111-2222-3333-444444444444"
+   tiff:Make="SONY"
+   tiff:Model="ILCE-7M5"
+   tiff:Orientation="1"
+   tiff:ImageWidth="7008"
+   tiff:ImageLength="4672"
+   exif:ExposureTime="1/125"
+   exif:FNumber="8/1"
+   exif:FocalLength="350/10"
+   exif:DateTimeOriginal="2026-05-12T10:39:06.821+10:00"
+   exif:GPSVersionID="2.3.0.0"
+   exif:GPSLatitude="33,51.5310S"
+   exif:GPSLongitude="151,12.4560E"
+   exif:GPSAltitudeRef="0"
+   exif:GPSAltitude="42/1"
+   exif:GPSTimeStamp="2026-05-12T00:39:06Z"
+   exif:GPSMapDatum="WGS-84"
+   aux:Lens="FE 35mm F1.8"
+   photoshop:DateCreated="2026-05-12T10:39:06.821+10:00"
+   photoshop:SidecarForExtension="ARW"
+   photoshop:EmbeddedXMPDigest="D97A1DCE76CFCC9277A0C2975B5D7F19"
+   dc:format="image/x-sony-arw"
+   xmpDM:pick="0"
+   crs:Version="18.3"
+   crs:CompatibleVersion="285278208"
+   crs:ProcessVersion="15.4"
+   crs:WhiteBalance="As Shot"
+   crs:Temperature="5250"
+   crs:Tint="+20"
+   crs:Exposure2012="0.00"
+   crs:Contrast2012="0"
+   crs:Highlights2012="0"
+   crs:Shadows2012="0"
+   crs:Whites2012="+21"
+   crs:Blacks2012="-26"
+   crs:Texture="+11"
+   crs:Clarity2012="+23"
+   crs:Dehaze="0"
+   crs:Vibrance="0"
+   crs:Saturation="0"
+   crs:Sharpness="40"
+   crs:LuminanceAdjustmentAqua="-36"
+   crs:PostCropVignetteAmount="-26"
+   crs:ToneCurveName2012="Custom"
+   crs:CameraProfile="Adobe Standard"
+   crs:LensProfileEnable="1"
+   crs:Table_5C4F7EC75801614F12C239234B9FE62C="^5000'8}hqgVcVf8*B|ThN[$dTz]j.ceV92&amp;VUj?crjk3Y!+-)Q3RL:Dzh[VR`DuX3z7"
+   crs:HasCrop="False"
+   crs:HasSettings="True"
+   crs:AlreadyApplied="False"
+   crs:RawFileName="DSC00611.ARW">
+   <xmpMM:History>
+    <rdf:Seq>
+     <rdf:li
+      stEvt:action="saved"
+      stEvt:instanceID="xmp.iid:55555555-6666-7777-8888-999999999999"
+      stEvt:when="2026-07-05T22:30:55+10:00"
+      stEvt:softwareAgent="Adobe Photoshop Lightroom Classic 15.3 (Windows)"
+      stEvt:changed="/metadata"/>
+    </rdf:Seq>
+   </xmpMM:History>
+   <exif:ISOSpeedRatings>
+    <rdf:Seq>
+     <rdf:li>100</rdf:li>
+    </rdf:Seq>
+   </exif:ISOSpeedRatings>
+   <dc:title>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Bondi &amp; the &lt;baths&gt;</rdf:li>
+    </rdf:Alt>
+   </dc:title>
+   <dc:subject>
+    <rdf:Bag>
+     <rdf:li>Sydney</rdf:li>
+     <rdf:li>beach</rdf:li>
+    </rdf:Bag>
+   </dc:subject>
+   <lr:hierarchicalSubject>
+    <rdf:Bag>
+     <rdf:li>Places|Sydney</rdf:li>
+    </rdf:Bag>
+   </lr:hierarchicalSubject>
+   <crs:ToneCurvePV2012>
+    <rdf:Seq>
+     <rdf:li>0, 0</rdf:li>
+     <rdf:li>62, 53</rdf:li>
+     <rdf:li>255, 255</rdf:li>
+    </rdf:Seq>
+   </crs:ToneCurvePV2012>
+   <crs:MaskGroupBasedCorrections>
+    <rdf:Seq>
+     <rdf:li>
+      <rdf:Description
+       crs:What="Correction"
+       crs:CorrectionAmount="1"
+       crs:CorrectionName="Sky"
+       crs:LocalExposure2012="-0.35"
+       crs:LocalContrast2012="0">
+      <crs:CorrectionMasks>
+       <rdf:Seq>
+        <rdf:li
+         crs:What="Mask/Image"
+         crs:MaskActive="true"
+         crs:MaskName="Sky"
+         crs:MaskSubType="2"/>
+       </rdf:Seq>
+      </crs:CorrectionMasks>
+      </rdf:Description>
+     </rdf:li>
+    </rdf:Seq>
+   </crs:MaskGroupBasedCorrections>
+   <crs:Look>
+    <rdf:Description
+     crs:Name="Adobe Color"
+     crs:Amount="1"
+     crs:UUID="B952C231111CD8E0ECCF14B86BAA7077">
+    <crs:Parameters>
+     <rdf:Description
+      crs:Version="18.3"
+      crs:ProcessVersion="15.4"
+      crs:Exposure2012="+0.50"
+      crs:ConvertToGrayscale="False"/>
+    </crs:Parameters>
+    </rdf:Description>
+   </crs:Look>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

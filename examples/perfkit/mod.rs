@@ -1,6 +1,7 @@
 //! Shared by the performance examples (`bench`, `ingest`, `cullbench`, `searchbench`):
 //! percentiles, process memory, and the `--json <file>` output `cargo xtask perf` reads.
 #![allow(dead_code)]
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
 use std::path::PathBuf;
 
@@ -33,7 +34,9 @@ pub fn stats(xs: &[f64]) -> Stats {
 pub fn peak_rss_mb() -> f64 {
     #[cfg(unix)]
     {
+        // SAFETY: rusage is plain integers: all-zero is a valid value.
         let mut ru: libc_rusage::Rusage = unsafe { std::mem::zeroed() };
+        // SAFETY: `ru` is a valid, writable rusage for the call (0 = RUSAGE_SELF).
         unsafe { libc_rusage::getrusage(0, &mut ru) };
         // macOS reports bytes, Linux kilobytes.
         if cfg!(target_os = "macos") { ru.ru_maxrss as f64 / 1e6 } else { ru.ru_maxrss as f64 * 1024.0 / 1e6 }
@@ -92,6 +95,7 @@ pub mod mac {
         let mut buf = [0u64; 64];
         // rusage_info_v2: uuid (16 bytes), then u64s: user, system, idle wakeups, interrupt wakeups,
         // pageins, wired, resident, phys_footprint …
+        // SAFETY: `buf` is 512 bytes, larger than rusage_info_v2, and writable for the call.
         (unsafe { proc_pid_rusage(pid, 2, buf.as_mut_ptr()) } == 0).then(|| buf[2 + 7] as f64 / 1e6)
     }
 }
@@ -120,6 +124,7 @@ mod win {
     /// (working set, peak working set), MB.
     pub fn memory() -> (f64, f64) {
         let mut c = Counters { cb: std::mem::size_of::<Counters>() as u32, ..Default::default() };
+        // SAFETY: `c` is a writable PROCESS_MEMORY_COUNTERS of the size passed; the process handle is a pseudo-handle.
         unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
         (c.working_set as f64 / 1e6, c.peak_working_set as f64 / 1e6)
     }

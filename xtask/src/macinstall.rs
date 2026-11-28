@@ -340,13 +340,13 @@ fn install(app: &Path, o: &Opts) -> Result<PathBuf> {
         let _ = std::fs::remove_file(&probe);
         ok
     };
-    if !writable(dest.parent().unwrap()) {
+    if !dest.parent().is_some_and(writable) {
         let user = home().join("Applications");
         std::fs::create_dir_all(&user)?;
         eprintln!("xtask: /Applications isn't writable for you; installing in {}", user.display());
         dest = user.join("Siftshot.app");
     }
-    if dest.exists() && !o.yes && !ask(&format!("Replace the Siftshot in {}?", dest.parent().unwrap().display()), true) {
+    if dest.exists() && !o.yes && !ask(&format!("Replace the Siftshot in {}?", dest.parent().unwrap_or(&dest).display()), true) {
         bail!("not installed; the new build is in {}", app.display());
     }
     let pids = running_from(&dest);

@@ -1,0 +1,195 @@
+//! The UI test: the real Siftshot app, real input, one session, named steps (see e2e/README.md).
+//!
+//!     cargo xtask e2e            # Windows (from WSL/Windows) or macOS, whichever this is
+//!     cargo xtask e2e --linux    # Linux, in an OrbStack/Docker container
+//!
+//! Each step is an `async fn(&mut Ctx)` in its area's file (`ui/<area>.rs`), listed in that file's
+//! `steps`; [`ui`] runs the areas in order, so streams add steps without editing the same lines. Steps use only [`Session`]: real clicks/keys (`click`, `double_click`,
+//! `press`, `press_on`, `drag`, `hover`), page queries (`js`, `wait_js`), screenshots (`shot`) and
+//! paths as the app sees them (`s.app(&["Photos"])`), so they run unchanged on every platform.
+//! A step that reproduces an open bug runs under `xfail!(c, "R13", step, recover)`.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "the UI test: a panic is how a step fails")]
+
+mod ai;
+mod card;
+mod data;
+mod develop;
+mod import;
+mod library;
+mod look;
+mod marks;
+mod media;
+mod onboard;
+mod selection;
+mod tether;
+
+use serde_json::{Value, json};
+use siftshot_e2e::{Session, step};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// What steps share besides the session.
+struct Ctx {
+    s: Session,
+    /// The first photo day on the card (`2026-11-08`) and its year.
+    day: String,
+    year: String,
+    /// The old camera dump for Tidy up, and the card's ARWs it was made from.
+    old: PathBuf,
+    arws: Vec<PathBuf>,
+    /// Stream SAFE-CARD: a second card's fixture folder (one photo, a voice memo, a proxy clip).
+    card_b: PathBuf,
+    /// stream ONBOARD: the local download site the components list comes from, and its feed file.
+    site: Site,
+    feed: PathBuf,
+}
+
+use siftshot::testkit::downloads::{OFFLINE, Serve, Site, write_feed};
+
+/// The test's components (stream ONBOARD): a small one, a slow one (seconds to arrive, so it's still
+/// downloading while the window is used) and one that stalls midway.
+fn feed_rows(site: &Site) -> Vec<Value> {
+    vec![
+        site.component("test-small", "Small download", "1", &[("small.bin", vec![1u8; 20_000], Serve::Fast)]),
+        site.component(
+            "test-slow",
+            "Slow download",
+            "1",
+            &[("slow.bin", vec![2u8; 240_000], Serve::Slow { chunk: 4_000, every: Duration::from_millis(100) })],
+        ),
+        site.component("test-stall", "Stalling download", "1", &[("stall.bin", vec![3u8; 100_000], Serve::Stall { after: 5_000 })]),
+    ]
+}
+
+#[tokio::test]
+async fn ui() {
+    // Two TLS providers are linked in (siftshot's ring, fantoccini's aws-lc-rs): rustls needs one chosen.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let Some(mut route) = siftshot_e2e::prepare() else { return };
+    let (old, arws) = old_dump(&route.run, &route.card_src());
+    // stream ONBOARD: components come from a local fake site, never the network.
+    let site = Site::start();
+    let feed = route.run.join("components-feed.json");
+    write_feed(&feed, &feed_rows(&site));
+    let card_b = second_card(&route.dir, &route.card_src());
+    // Insert the fixture card (removed again when the test ends, however it ends).
+    route.mount_card();
+    // Fresh, isolated state: no settings file → first-run sheet; only the test card is seen.
+    let env = [
+        ("SIFTSHOT_CONFIG", route.app(&["settings.json"])),
+        ("SIFTSHOT_CARD_ROOTS", route.card_root.clone()),
+        ("SIFTSHOT_DEFAULT_PHOTOS", route.app(&["Photos"])),
+        ("SIFTSHOT_DEFAULT_VIDEOS", route.app(&["Videos"])),
+        ("SIFTSHOT_DEFAULT_PHOTOS_BACKUP", route.app(&["Backup", "Photos"])),
+        ("SIFTSHOT_DUMP_ROOTS", route.app(&["Old"])),
+        // Analysis takes at least this long per photo on a day's first visit: R9's step marks mid-analysis.
+        ("SIFTSHOT_TEST_CULL_DELAY_MS", "2500".to_string()),
+        // Stream C1: FTP on a loopback port the OS picks, with this login, while the Settings switch is on.
+        ("SIFTSHOT_TEST_TETHER", format!("0:camera:{TETHER_PASSWORD}")),
+        // stream ONBOARD: the components list from the local site; a stall gives up after 2 s; while
+        // `fail-boot` exists, starting fails (the "couldn't start" screen).
+        ("SIFTSHOT_TEST_COMPONENTS", route.app(&["components-feed.json"])),
+        // Downloads go to a scratch folder on every route (never the user's components).
+        ("SIFTSHOT_COMPONENTS", route.app(&["components"])),
+        ("SIFTSHOT_TEST_STALL_SECS", "2".to_string()),
+        ("SIFTSHOT_TEST_FAIL_BOOT", route.app(&["fail-boot"])),
+        // Stream SAFE-CARD: while this file exists, each file an import lands waits its milliseconds.
+        ("SIFTSHOT_TEST_IMPORT_PAUSE", route.app(&["import-pause"])),
+    ];
+    let s = Session::launch(route, &env).await;
+    let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, card_b, site, feed };
+
+    // The areas in run order (each area's steps are in its own file, tests/ui/<area>.rs).
+    onboard::start(&mut c).await;
+    import::steps(&mut c).await;
+    onboard::components(&mut c).await;
+    library::steps(&mut c).await;
+    develop::steps(&mut c).await;
+    media::steps(&mut c).await;
+    marks::steps(&mut c).await;
+    ai::steps(&mut c).await;
+    selection::steps(&mut c).await;
+    tether::steps(&mut c).await;
+    look::steps(&mut c).await;
+    data::steps(&mut c).await;
+    card::steps(&mut c).await;
+    onboard::recovery(&mut c).await;
+    c.s.finish().await;
+}
+
+// ---------- fixtures and helpers the areas share ----------
+
+/// An old camera dump for the Tidy-up flow: two shots, one with an .xmp edit.
+fn old_dump(run: &Path, card: &Path) -> (PathBuf, Vec<PathBuf>) {
+    let old = run.join("Old").join("1001MSDCF");
+    std::fs::create_dir_all(old.join("Export")).unwrap();
+    let mut arws: Vec<PathBuf> = std::fs::read_dir(card.join("DCIM").join("100MSDCF"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "ARW"))
+        .collect();
+    arws.sort();
+    for a in arws.iter().rev().take(2) {
+        // Renamed, and extra bytes make them new to the library (identical content would be a duplicate).
+        let mut bytes = std::fs::read(a).unwrap();
+        bytes.extend(b"old-dump");
+        std::fs::write(old.join(format!("OLD_{}", a.file_name().unwrap().to_string_lossy())), bytes).unwrap();
+    }
+    std::fs::write(
+        old.join(format!("OLD_{}", arws.last().unwrap().with_extension("xmp").file_name().unwrap().to_string_lossy())),
+        b"<x:xmpmeta/>",
+    )
+    .unwrap();
+    (old, arws)
+}
+
+/// Stream SAFE-CARD: card B, for the same reader slot: one photo the library hasn't seen (a copy of
+/// card A's first RAW+JPEG with extra bytes), a voice memo and a Sony proxy clip, which Siftshot
+/// doesn't import and the format verdict must count.
+fn second_card(dir: &Path, card_a: &Path) -> PathBuf {
+    let b = dir.join("card-b");
+    let _ = std::fs::remove_dir_all(&b);
+    let dcim = b.join("DCIM").join("100MSDCF");
+    std::fs::create_dir_all(&dcim).unwrap();
+    std::fs::create_dir_all(b.join("PRIVATE").join("M4ROOT").join("SUB")).unwrap();
+    for ext in ["ARW", "JPG"] {
+        let mut bytes = std::fs::read(card_a.join("DCIM").join("100MSDCF").join(format!("DSC09810.{ext}"))).unwrap();
+        bytes.extend(b"card-b");
+        std::fs::write(dcim.join(format!("DSC09900.{ext}")), bytes).unwrap();
+    }
+    std::fs::write(dcim.join("DSC09900.WAV"), vec![0u8; 48_000]).unwrap();
+    std::fs::write(b.join("PRIVATE").join("M4ROOT").join("SUB").join("C0001S03.MP4"), vec![1u8; 64_000]).unwrap();
+    b
+}
+
+fn walk_files(root: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() { out.extend(walk_files(&p)) } else { out.push(p) }
+        }
+    }
+    out
+}
+
+/// Poll a condition on disk until it holds.
+async fn wait_for(secs: u64, ok: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !ok() {
+        assert!(start.elapsed() < Duration::from_secs(secs), "timed out waiting for a condition");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// Give the element `expr` finds a selector (`[data-e2e=name]`), for real clicks on things CSS can't name.
+async fn tag(s: &Session, expr: &str, name: &str) -> String {
+    let ok = s.js(&format!("const e = ({expr}); if (!e) return false; e.dataset.e2e = {}; return true", json!(name))).await;
+    assert_eq!(ok, json!(true), "nothing for {name}: {expr}");
+    format!("[data-e2e=\"{name}\"]")
+}
+
+const TRUE: fn(&Value) -> bool = |v| v == &json!(true);
+
+const TETHER_PASSWORD: &str = "e2e-secret";

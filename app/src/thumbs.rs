@@ -17,6 +17,16 @@ use std::time::Instant;
 use tauri::UriSchemeResponder;
 use tauri::http::{Request, Response};
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! thumbs_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            thumbs::thumbs_leave,
+        ] $($rest)*)
+    };
+}
+pub(crate) use thumbs_commands;
+
 struct Job {
     req: Request<Vec<u8>>,
     resp: UriSchemeResponder,
@@ -48,7 +58,16 @@ pub fn apply_settings(s: &siftshot::Settings) {
 }
 
 fn cancelled(resp: UriSchemeResponder) {
-    resp.respond(Response::builder().status(503).header("Cache-Control", "no-store").body(vec![]).unwrap());
+    resp.respond(built(Response::builder().status(503).header("Cache-Control", "no-store").body(vec![])));
+}
+
+/// The builder's response; one it refuses (a header value it won't take) becomes a plain 500.
+fn built(r: tauri::http::Result<Response<Vec<u8>>>) -> Response<Vec<u8>> {
+    r.unwrap_or_else(|_| {
+        let mut e = Response::new(vec![]);
+        *e.status_mut() = tauri::http::StatusCode::INTERNAL_SERVER_ERROR;
+        e
+    })
 }
 
 impl Pool {
@@ -66,7 +85,7 @@ impl Pool {
                     let t0 = Instant::now();
                     // A decoder panic on one damaged file costs that thumbnail, never the worker.
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(&job.req)))
-                        .unwrap_or_else(|_| Response::builder().status(500).body(vec![]).unwrap());
+                        .unwrap_or_else(|_| built(Response::builder().status(500).body(vec![])));
                     crate::perf::mark(
                         "thumb_served",
                         &[("class", class as u8 as f64), ("wait_ms", wait), ("ms", t0.elapsed().as_secs_f64() * 1e3)],
@@ -118,31 +137,29 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let origin = req.headers().get("Origin").and_then(|o| o.to_str().ok()).unwrap_or("");
     let cors = if APP_ORIGINS.contains(&origin) { origin } else { "null" }.to_string();
     let Some(path) = request_path(req) else {
-        return Response::builder().status(403).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap();
+        return built(Response::builder().status(403).header("Access-Control-Allow-Origin", &cors).body(vec![]));
     };
     // Hands off a card while it's being ejected (an open file would make the eject fail).
     if crate::platform::being_ejected(&path) {
-        return Response::builder().status(503).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap();
+        return built(Response::builder().status(503).header("Access-Control-Allow-Origin", &cors).body(vec![]));
     }
     // stream LIB: an offline library's file is gone; the catalog's size and mtime (`s`, `m`) find its thumbnails.
     let num = |k: &str| param(req, k).and_then(|v| v.parse::<u64>().ok());
     let seen = num("s").zip(num("m"));
-    match cache().get_seen(&path, width(req), seen) {
+    built(match cache().get_seen(&path, width(req), seen) {
         Some((bytes, _)) => Response::builder()
             .header("Content-Type", "image/jpeg")
             .header("Cache-Control", "max-age=31536000, immutable")
             .header("Access-Control-Allow-Origin", &cors)
             .header("Vary", "Origin")
-            .body(Arc::unwrap_or_clone(bytes))
-            .unwrap(),
+            .body(Arc::unwrap_or_clone(bytes)),
         // stream MAC: a photo this computer can't decode (HEIF on Windows) gets a tile that says so.
         None if siftshot::preview::undecodable(&path).is_some() => Response::builder()
             .header("Content-Type", "image/svg+xml")
             .header("Access-Control-Allow-Origin", &cors)
-            .body(placeholder_svg(siftshot::preview::undecodable(&path).unwrap_or_default()).into_bytes())
-            .unwrap(),
-        None => Response::builder().status(404).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap(),
-    }
+            .body(placeholder_svg(siftshot::preview::undecodable(&path).unwrap_or_default()).into_bytes()),
+        None => Response::builder().status(404).header("Access-Control-Allow-Origin", &cors).body(vec![]),
+    })
 }
 
 /// A neutral 3:2 tile with `msg` in it (escaped, wrapped), for photos with no decoder here.
@@ -153,11 +170,12 @@ fn placeholder_svg(msg: &str) -> String {
         if lines.last().is_some_and(|l| l.len() + w.len() > 34) {
             lines.push(String::new());
         }
-        let l = lines.last_mut().unwrap();
-        if !l.is_empty() {
-            l.push(' ');
+        if let Some(l) = lines.last_mut() {
+            if !l.is_empty() {
+                l.push(' ');
+            }
+            l.push_str(w);
         }
-        l.push_str(w);
     }
     let y0 = 200 - (lines.len() as i32 - 1) * 14;
     let text: String = lines

@@ -792,17 +792,20 @@ fn tree_memory(pid: i32, before: &std::collections::HashSet<i32>) -> Option<(f64
         let mut buf = [0u64; 64];
         // rusage_info_v2: uuid (2 × u64), user, system, idle wakeups, interrupt wakeups, pageins, wired, resident,
         // phys_footprint.
+        // SAFETY: `buf` is 512 bytes, larger than rusage_info_v2, and writable for the call.
         (unsafe { proc_pid_rusage(p, 2, buf.as_mut_ptr()) } == 0).then(|| buf[9] as f64 / 1e6)
     };
     let own = footprint(pid)?;
     // WebKit's helpers (WebContent, Networking, GPU) are launchd's children. macOS makes the app responsible for
     // them when it was opened from Finder; started from a terminal, the terminal is responsible for both. So: the
     // WebKit processes that appeared after the launch with the same responsible process as the app (or the app).
+    // SAFETY: takes a pid by value; no pointers.
     let resp = unsafe { responsibility_get_pid_responsible_for_pid(pid) };
     let helpers: f64 = all_pids()
         .into_iter()
         .filter(|p| *p != pid && !before.contains(p))
         .filter(|&p| {
+            // SAFETY: takes a pid by value; no pointers.
             let r = unsafe { responsibility_get_pid_responsible_for_pid(p) };
             (r == pid || r == resp) && pid_path(p).contains("com.apple.WebKit")
         })
@@ -817,6 +820,7 @@ fn all_pids() -> Vec<i32> {
         fn proc_listallpids(buffer: *mut i32, buffersize: i32) -> i32;
     }
     let mut pids = vec![0i32; 16384];
+    // SAFETY: `pids` is writable for the byte size passed.
     let n = unsafe { proc_listallpids(pids.as_mut_ptr(), (pids.len() * 4) as i32) }.max(0) as usize;
     pids.truncate(n.min(pids.len()));
     pids.retain(|p| *p > 0);
@@ -834,6 +838,7 @@ fn pid_path(pid: i32) -> String {
         fn proc_pidpath(pid: i32, buffer: *mut u8, buffersize: u32) -> i32;
     }
     let mut buf = vec![0u8; 4096];
+    // SAFETY: `buf` is writable for the length passed.
     let n = unsafe { proc_pidpath(pid, buf.as_mut_ptr(), buf.len() as u32) }.max(0) as usize;
     String::from_utf8_lossy(&buf[..n.min(buf.len())]).into_owned()
 }

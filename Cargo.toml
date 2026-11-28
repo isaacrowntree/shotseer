@@ -16,6 +16,8 @@ publish = false
 
 [workspace]
 members = ["app", "e2e", "xtask"]
+# Built by cargo-fuzz on its own (`cargo xtask fuzz`), never by the workspace.
+exclude = ["fuzz"]
 # The desktop app needs platform webview libraries; build it explicitly with `-p siftshot-app`.
 default-members = ["."]
 
@@ -27,6 +29,35 @@ license = "MIT OR Apache-2.0"
 authors = ["Isaac Rowntree"]
 repository = "https://github.com/isaacrowntree/siftshot"
 homepage = "https://isaacrowntree.com/siftshot/"
+
+# One lint policy for every crate (each has `[lints] workspace = true`). `cargo xtask check` runs clippy
+# with `-D warnings`, so "warn" fails it too; tests may unwrap (clippy.toml).
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+# `cargo fuzz` builds with `--cfg fuzzing` (src/fuzz.rs).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[workspace.lints.clippy]
+# A panic in the library or the app loses the user's work: return an error, or say at the site why it can't
+# happen (`#[expect(clippy::unwrap_used, reason = "…")]`).
+unwrap_used = "deny"
+expect_used = "deny"
+# Every `unsafe` block says why it's sound (`// SAFETY: …`); `cargo xtask check` also scans the code clippy
+# doesn't build on this OS.
+undocumented_unsafe_blocks = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+# A few pedantic lints worth their noise: clearer FFI casts, no hidden clones, let-else over match.
+cloned_instead_of_copied = "warn"
+implicit_clone = "warn"
+inefficient_to_string = "warn"
+manual_let_else = "warn"
+needless_continue = "warn"
+ptr_as_ptr = "warn"
+
+[lints]
+workspace = true
 
 [dependencies]
 sha2 = "0.10"
@@ -65,6 +96,9 @@ unftp-core = "0.1.1"
 unftp-sbe-fs = "0.4.1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+# Logs: the library emits `tracing` events; the CLI and the app choose where they go (stderr / the app's log file).
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [target."cfg(target_os = \"macos\")".dependencies]
 # JIT kernels: MLX compiles the Metal kernels SigLIP uses at first use (cached by Metal) instead of

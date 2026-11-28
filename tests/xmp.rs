@@ -19,6 +19,7 @@ fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 fn write_through_and_the_cli_refresh() {
     let t = tempfile::tempdir().unwrap();
     // This process (and the CLI it runs) use a throwaway settings file: sidecars on by default.
+    // SAFETY: this test binary's only test that sets it, before the CLI it starts or any thread reads it.
     unsafe { std::env::set_var("SIFTSHOT_CONFIG", t.path().join("settings.json")) };
     let lib = t.path().join("Photos");
     let day = lib.join("2026/2026-11-21");

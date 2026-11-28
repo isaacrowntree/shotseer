@@ -62,16 +62,17 @@ cargo xtask e2e [card-dir] # the UI test, real input, on this machine: the Windo
 cargo xtask e2e --linux    # the same steps on Linux (WebKitGTK) in an OrbStack/Docker container (e2e/linux/Dockerfile)
 cargo xtask package [ver]  # installers + update feed (Velopack; DMG on macOS)
 cargo xtask art            # re-render app/installer/*.png from their .html (headless Edge/Chrome)
-cargo xtask gen            # regenerate the frontend bindings and the CLI docs (see Generated files)
+cargo xtask gen            # regenerate every generated file (bindings, CLI docs, shortcuts page, notices): after a merge
 cargo xtask notices        # regenerate THIRD_PARTY_NOTICES.md + site/licenses.html after dependency changes
 cargo xtask mac <task>     # push the source + built frontend to the Mac and run the task there (e.g. `mac package`)
 cargo xtask mac-install    # on a Mac: build, sign (stable local identity) and install /Applications/Siftshot.app
                            #   (--no-install, --yes, --cli); ./build-mac.sh checks prerequisites, then runs it
+cargo xtask fuzz <t> [secs]  # fuzz one parser (xmp, onnx, media, sync_request; 60 s; needs cargo-fuzz; not in check): fuzz/README.md
 cargo xtask clean [-n]     # remove stale build outputs (also runs after check/app/package/e2e/gen; SIFTSHOT_KEEP_BUILDS=1 skips)
 cargo test                 # quick: library, import e2e, sync over localhost (tests/sync.rs)
 ```
 
-- **UI test** (e2e/README.md, ADR 0012): one suite of named steps (`e2e/tests/ui.rs`) on three routes. Windows:
+- **UI test** (e2e/README.md, ADR 0012): one suite of named steps (`e2e/tests/ui/main.rs` runs the areas in order; each area's steps are in `e2e/tests/ui/<area>.rs`) on three routes. Windows:
   tauri-driver + msedgedriver. macOS: the app built with the test-only feature `e2e` (a 127.0.0.1 bridge with a
   per-run token for page queries, screenshots and clicks through `NSApp.sendEvent`; `package` refuses a binary
   that has it) as its own signed bundle `Siftshot-e2e.app`, with CGEvent keys posted to the app's process, which
@@ -115,7 +116,7 @@ The Mac app starts with its window hidden (`tauri.macos.conf.json` `visible: fal
 unless started `--hidden` or as a login item, and installs the Finder service (`NSServices` in `Info.plist`) and the
 Dock menu. With no window it uses the Accessory activation policy (no Dock icon, not in ⌘Tab). Components and models
 are excluded from Time Machine (`apple::backup`) after each install. What's left after deleting the app: README
-"Removing Siftshot from a Mac". Unless run from a terminal, the app's stderr goes to a log on every OS (`app/src/logging.rs`):
+"Removing Siftshot from a Mac". Logs go through `tracing` (the library emits events with levels, never `eprintln!`; the CLI prints them as plain lines on stderr, the app as time + level lines; `SIFTSHOT_LOG=debug|info|warn|error|off`, info by default; what the CLI tells its user stays `println!`/`eprintln!`). Unless run from a terminal, the app's stderr goes to a log on every OS (`app/src/logging.rs`):
 `~/Library/Logs/Siftshot/Siftshot.log`, `%LOCALAPPDATA%\siftshot\logs`, Linux's state dir (4 MB, one rotated copy;
 `SIFTSHOT_LOG_DIR` overrides), and a panic writes `crash-<time>.txt` beside it, offered once in the sidebar. Help ›
 Report a Problem… shows the prefilled report (version, OS, components, log tail with home as `~`) and opens it as a
@@ -123,9 +124,9 @@ GitHub issue in the browser; Siftshot sends nothing itself.
 
 ## Generated files (ADR 0009)
 
-Change the Rust, never these; tests write them, `cargo xtask check` and CI fail if they differ from what's committed (`cargo xtask gen` regenerates).
+Change the Rust, never these; tests write them, `cargo xtask check` and CI fail if they differ from what's committed (`cargo xtask gen` regenerates all of them, with `site/shortcuts.html` and the notices). They never conflict in a merge: `.gitattributes` marks them `merge=siftshot-generated`, a driver that keeps ours (every `cargo xtask` run configures it in git's config); after a merge run `cargo xtask gen` and commit.
 
-- `app/frontend/src/lib/bindings.ts`: every Tauri command (`commands.appInfo()`…), event (`events.importDone.listen(…)`) and the types they carry, by tauri-specta from `specta()` in `app/src/main.rs` (its `bindings` test). A new command: `#[tauri::command] #[specta::specta]`, then add it to `collect_commands!` there. A new event: one line in `app/src/events.rs` (`"name" => NameEvent(Payload)`), sent with `NameEvent(p).emit(&app)`, never `app.emit("name", …)`. Wire types derive `specta::Type`. The frontend imports types from `lib/types.ts` (the `_Serialize` shape where a type has two) and calls `commands`/`events` from `lib/bindings`. From WSL the app's tests run as a Windows binary (xtask copies `WebView2Loader.dll` beside it).
+- `app/frontend/src/lib/bindings.ts`: every Tauri command (`commands.appInfo()`…), event (`events.importDone.listen(…)`) and the types they carry, by tauri-specta from `specta()` in `app/src/main.rs` (its `bindings` test). A new command: `#[tauri::command] #[specta::specta]`, then add it to its module's `<module>_commands!` list (top of the module; main.rs joins them in `every_command!`, and its `commands_registered` test fails on a command in no list). A new event: one line in `app/src/events.rs` (`"name" => NameEvent(Payload)`), sent with `NameEvent(p).emit(&app)`, never `app.emit("name", …)`. Wire types derive `specta::Type`. The frontend imports types from `lib/types.ts` (the `_Serialize` shape where a type has two) and calls `commands`/`events` from `lib/bindings`. From WSL the app's tests run as a Windows binary (xtask copies `WebView2Loader.dll` beside it).
 - `THIRD_PARTY_NOTICES.md` (every licence text the binaries owe; shipped beside the app by `package`) and `site/licenses.html`: from `cargo metadata` (crates reachable from `siftshot` and `siftshot-app` on the shipped targets), the frontend's runtime packages in `node_modules`, and the hand-kept `COMPONENTS` list, by `xtask/src/oss.rs` (`cargo xtask notices`). Rerun after any Cargo.lock or frontend dependency change. The licence policy is `deny.toml` (cargo-deny: `check` runs it when installed, CI always).
 - `docs/cli/man/*.1`, `docs/cli/completions/` (bash, zsh, fish, PowerShell) and `site/cli.html` (the website's CLI reference, styled by `site/style.css`): from the clap definitions in `src/main.rs` by `src/cli/docs.rs` (`cargo test --bin siftshot cli_docs`). Not shipped in the installers yet.
 

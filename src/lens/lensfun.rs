@@ -8,6 +8,7 @@
 //! sensor; vignetting ("pa") uses r = 1 at its corner. Both map the corrected (undistorted) radius
 //! to the recorded one, and TCA maps green's recorded radius to red's / blue's.
 
+pub use super::model::Parts;
 use super::model::{Curve, Radial};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -115,10 +116,7 @@ impl Db {
         let mut text = String::new();
         let mut lang_tagged = false;
         loop {
-            let ev = match r.read_event() {
-                Ok(e) => e,
-                Err(_) => return,
-            };
+            let Ok(ev) = r.read_event() else { return };
             match ev {
                 Event::Eof => break,
                 Event::Start(ref e) | Event::Empty(ref e) => {
@@ -323,14 +321,6 @@ fn tca_ratio(m: &Tca, r: f64) -> (f64, f64) {
         Tca::Linear(kr, kb) => (*kr, *kb),
         Tca::Poly3(rr, bb) => (rr[0] + rr[1] * r + rr[2] * r * r, bb[0] + bb[1] * r + bb[2] * r * r),
     }
-}
-
-/// Which parts of the profile to use.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Parts {
-    pub distortion: bool,
-    pub vignetting: bool,
-    pub ca: bool,
 }
 
 impl Lens {

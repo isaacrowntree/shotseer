@@ -105,7 +105,7 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
     let mut loose = vec![];
     for (p, d) in files {
         // Already in place: {year}/{YYYY-MM-DD…}/…
-        let rel = p.strip_prefix(exports).unwrap().to_path_buf();
+        let rel = crate::util::rel(&p, exports).to_path_buf();
         let mut comps = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
         if let (Some(y), Some(dname)) = (comps.next(), comps.next())
             && y.len() == 4
@@ -124,7 +124,7 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
     for (folder, files) in by_shoot {
         let Some(date) = files.iter().filter_map(|f| f.1).min() else {
             // No shot dates (metadata stripped on export): file by the year in the name, else Undated.
-            let raw = folder.file_name().unwrap().to_string_lossy().into_owned();
+            let raw = crate::util::name(&folder).into_owned();
             let year = raw
                 .split_whitespace()
                 .rev()
@@ -134,17 +134,17 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
                 None => PathBuf::from("Undated").join(&raw),
             };
             for (p, _) in &files {
-                let inner = p.strip_prefix(exports.join(&folder)).unwrap();
+                let inner = crate::util::rel(p, &exports.join(&folder));
                 plan.moves.push((p.clone(), exports.join(&to).join(inner)));
             }
             plan.shoots.push(Shoot { from: folder, name: raw, date: NaiveDate::MIN, files: files.len(), to });
             continue;
         };
-        let raw = folder.file_name().unwrap().to_string_lossy().into_owned();
+        let raw = crate::util::name(&folder).into_owned();
         let name = clean_name(&raw, date);
         let to = PathBuf::from(format!("{:04}", date.year())).join(format!("{} {}", date.format("%Y-%m-%d"), name));
         for (p, _) in &files {
-            let inner = p.strip_prefix(exports.join(&folder)).unwrap();
+            let inner = crate::util::rel(p, &exports.join(&folder));
             plan.moves.push((p.clone(), exports.join(&to).join(inner)));
             // Library days this shoot was exported from get its name.
             if let Some(o) = originals.get(p)
@@ -160,7 +160,8 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
     for (p, d) in loose {
         match d {
             Some(d) => {
-                let to = exports.join(format!("{:04}", d.year())).join(d.format("%Y-%m-%d").to_string()).join(p.file_name().unwrap());
+                let to =
+                    exports.join(format!("{:04}", d.year())).join(d.format("%Y-%m-%d").to_string()).join(crate::util::name(&p).as_ref());
                 plan.moves.push((p, to));
             }
             None => plan.left.push(p),
@@ -190,7 +191,7 @@ pub fn plan(exports: &Path, library: Option<&Path>, originals: &HashMap<PathBuf,
                 plan.ambiguous_days.push((d, distinct.into_iter().collect()));
                 continue;
             }
-            let name = distinct.into_iter().next().unwrap();
+            let Some(name) = distinct.into_iter().next() else { continue };
             let dir = lib.join(format!("{:04}", d.year())).join(d.format("%Y-%m-%d").to_string());
             if dir.is_dir() {
                 plan.day_renames.push((dir.clone(), dir.with_file_name(format!("{} {}", d.format("%Y-%m-%d"), name))));

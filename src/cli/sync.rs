@@ -37,11 +37,11 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 bail!("make this computer the main library first: siftshot sync role main");
             }
             let pair = std::sync::Arc::new(std::sync::Mutex::new(sync::PairWindow::default()));
-            let code = pair.lock().unwrap().open();
+            let code = siftshot::util::lock(&pair).open();
             let mdns = std::sync::Mutex::new(None);
             sync::serve(pair, std::sync::Arc::new(|e| println!("{}", serde_json::to_string(&e).unwrap_or_default())), || {
                 // Advertise only once the port is ours.
-                *mdns.lock().unwrap() = sync::advertise(&s).ok();
+                *siftshot::util::lock(&mdns) = sync::advertise(&s).ok();
                 println!("Main library \"{}\" listening on port {}. Pairing code (10 min): {code}", s.sync.device_name, sync::port());
             })?;
         }

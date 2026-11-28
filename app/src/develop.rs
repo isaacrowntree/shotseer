@@ -2,6 +2,25 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! develop_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            develop::develop_preview,
+            develop::get_edit,
+            develop::save_edit,
+            develop::auto_straighten,
+            develop::export_photos,
+            develop::dust_photo,
+            develop::remove_dust,
+            develop::remove_dust_day,
+            develop::dust_day,
+            develop::dust_body_maps,
+        ] $($rest)*)
+    };
+}
+pub(crate) use develop_commands;
+
 // ---------- develop ----------
 
 /// The photo last previewed: its path, upright image and EXIF orientation (for dust spots).

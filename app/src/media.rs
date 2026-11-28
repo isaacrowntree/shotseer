@@ -11,6 +11,17 @@
 //! too); the token is what guards the server.
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! media_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            media::video_source,
+            media::video_storyboard,
+        ] $($rest)*)
+    };
+}
+pub(crate) use media_commands;
 use siftshot::video::{self, Pipeline, VideoInfo};
 use std::collections::HashSet;
 use std::io::Read;
@@ -65,6 +76,7 @@ fn query(url: &str) -> HashMap<String, String> {
         .collect()
 }
 
+#[expect(clippy::expect_used, reason = "every header here is an ASCII name and value (constants, numbers, a mime type)")]
 fn header(k: &str, v: &str) -> tiny_http::Header {
     tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).expect("valid header")
 }

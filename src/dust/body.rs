@@ -68,13 +68,14 @@ pub fn build(days: &[DayDust]) -> Vec<BodyMap> {
     let mut maps: Vec<BodyMap> = vec![];
     for d in days {
         for b in &d.bodies {
-            let m = match maps.iter_mut().position(|m| m.body == b.body) {
-                Some(i) => &mut maps[i],
+            let i = match maps.iter().position(|m| m.body == b.body) {
+                Some(i) => i,
                 None => {
                     maps.push(BodyMap { body: b.body.clone(), days: vec![], specks: vec![], changes: vec![] });
-                    maps.last_mut().unwrap()
+                    maps.len() - 1
                 }
             };
+            let m = &mut maps[i];
             m.days.push(d.day.clone());
             // Round specks only: a hair is found again from each day's own stack.
             for s in b.specks.iter().filter(|s| s.line.is_empty()) {

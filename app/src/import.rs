@@ -2,6 +2,20 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! import_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            import::preview_import,
+            import::start_import,
+            import::cancel_import,
+            import::save_import_log,
+            import::eject_card,
+        ] $($rest)*)
+    };
+}
+pub(crate) use import_commands;
+
 /// Every photo and clip on every card in `root`, and everything else on them (what an import
 /// leaves behind: [`card::leftovers`]), using (and filling) the scan cache.
 pub(crate) fn scan_roots(state: &AppState, root: &Path, rescan: bool) -> (Vec<Item>, Vec<card::Leftover>) {

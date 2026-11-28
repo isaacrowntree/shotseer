@@ -1007,6 +1007,24 @@ fn read_head(r: &mut impl BufRead) -> std::result::Result<Option<Head>, String> 
     Ok(Some(Head { method: method.to_string(), target: target.to_string(), headers, len }))
 }
 
+/// The decoded `key=value` pairs after a request target's `?`.
+fn query_of(target: &str) -> HashMap<String, String> {
+    let query = target.split_once('?').map(|x| x.1).unwrap_or("");
+    query.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), percent_decode(v))).collect()
+}
+
+/// Fuzzing (src/fuzz.rs): a request's line and headers, and an upload's query with the checks `signed`
+/// makes on it, exactly as the server reads them. What's left in `r` is the body.
+#[cfg(any(fuzzing, test))]
+pub(crate) fn fuzz_head(r: &mut impl BufRead) -> bool {
+    let Ok(Some(h)) = read_head(r) else { return false };
+    let q = query_of(&h.target);
+    let rel = q.get("rel").cloned().unwrap_or_default();
+    let _ = (safe_rel(&rel).is_ok(), is_hash(q.get("hash").map(String::as_str).unwrap_or("")), sanitize_rel(&rel));
+    let _ = (h.method, h.headers, h.len);
+    true
+}
+
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
@@ -1203,7 +1221,8 @@ impl Server {
                 *guard = None;
                 *guard = Some(Cached { recv: Receiver::open(settings)?, roots: roots.clone(), opened: Instant::now() });
             }
-            f(&mut guard.as_mut().expect("opened above").recv)
+            let Some(cached) = guard.as_mut() else { bail!("the library receiver didn't open") };
+            f(&mut cached.recv)
         };
         let ev = &self.on_event;
         Ok(match path {
@@ -1230,9 +1249,7 @@ impl Server {
                 reply(&have)
             }
             "/v2/file" => {
-                let query = h.target.split_once('?').map(|x| x.1).unwrap_or("");
-                let q: HashMap<String, String> =
-                    query.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), percent_decode(v))).collect();
+                let q = query_of(&h.target);
                 let st = if q.get("stream").map(String::as_str) == Some("videos") { Stream::Videos } else { Stream::Photos };
                 let rel = q.get("rel").cloned().unwrap_or_default();
                 let hash = q.get("hash").cloned().unwrap_or_default();
@@ -1256,7 +1273,7 @@ impl Server {
                         reply = Some(r.commit(st, &rel, &hash, size, mtime, &tmp)?);
                         Ok(())
                     })
-                    .map(|_| reply.expect("set above"))
+                    .and_then(|_| reply.ok_or_else(|| anyhow!("the library filed nothing")))
                 });
                 match res {
                     Ok(f) => {

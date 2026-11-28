@@ -52,10 +52,12 @@ mod os {
         let (kind, name) = (CFString::from_str("PreventUserIdleSystemSleep"), CFString::from_str(reason));
         let mut id = 0u32;
         // kIOPMAssertionLevelOn = 255; kIOReturnSuccess = 0.
+        // SAFETY: both CFStrings live across the call and `id` is a writable u32.
         let r = unsafe { IOPMAssertionCreateWithName(&*kind, 255, &*name, &mut id) };
         (r == 0).then_some(Handle(id))
     }
     pub fn release(h: Handle) {
+        // SAFETY: releases an assertion id IOPMAssertionCreateWithName gave us, once (Handle is consumed).
         unsafe { IOPMAssertionRelease(h.0) };
     }
 }
@@ -66,6 +68,7 @@ mod os {
     use windows_sys::Win32::System::Power::{PowerClearRequest, PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest};
     use windows_sys::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
     pub struct Handle(HANDLE);
+    // SAFETY: a power request HANDLE may be used and closed from any thread.
     unsafe impl Send for Handle {}
     pub fn acquire(reason: &str) -> Option<Handle> {
         let mut wide: Vec<u16> = reason.encode_utf16().chain([0]).collect();
@@ -74,17 +77,21 @@ mod os {
             Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
             Reason: REASON_CONTEXT_0 { SimpleReasonString: wide.as_mut_ptr() },
         };
+        // SAFETY: `ctx` and the UTF-16 reason it points to live across the call.
         let h = unsafe { PowerCreateRequest(&ctx) };
         if h.is_null() || h == INVALID_HANDLE_VALUE {
             return None;
         }
+        // SAFETY: `h` is the valid power request just created.
         if unsafe { PowerSetRequest(h, PowerRequestSystemRequired) } == 0 {
+            // SAFETY: `h` is valid and closed once, here, on this failure path.
             unsafe { CloseHandle(h) };
             return None;
         }
         Some(Handle(h))
     }
     pub fn release(h: Handle) {
+        // SAFETY: `h.0` is a valid power request we own; Handle is consumed, so it's cleared and closed once.
         unsafe {
             PowerClearRequest(h.0, PowerRequestSystemRequired);
             CloseHandle(h.0);

@@ -221,7 +221,8 @@ impl SonyParams {
     }
 
     /// The model, with only the parts asked for.
-    pub fn radial(&self, dist: bool, ca: bool, vig: bool) -> Radial {
+    pub fn radial(&self, parts: Parts) -> Radial {
+        let Parts { distortion: dist, vignetting: vig, ca } = parts;
         let nc = self.distortion.len();
         let knot = |i: usize| (i as f64 + 0.5) / (nc - 1) as f64;
         let has_ca = ca && self.ca_r.len() == nc;
@@ -266,7 +267,8 @@ impl DngOpcodes {
         !self.warp.is_empty()
     }
 
-    pub fn radial(&self, dist: bool, ca: bool, vig: bool) -> Radial {
+    pub fn radial(&self, parts: Parts) -> Radial {
+        let Parts { distortion: dist, vignetting: vig, ca } = parts;
         let poly = |k: &[f64; 4], r: f64| {
             let r2 = r * r;
             k[0] + r2 * (k[1] + r2 * (k[2] + r2 * k[3]))
@@ -298,8 +300,8 @@ impl DngOpcodes {
 
 /// Parse a DNG OpcodeList (always big-endian) for the two lens opcodes. Others are ignored.
 pub fn parse_opcodes(b: &[u8], into: &mut DngOpcodes) {
-    let u32_at = |o: usize| b.get(o..o + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap()));
-    let f64_at = |o: usize| b.get(o..o + 8).map(|s| f64::from_be_bytes(s.try_into().unwrap())).filter(|v| v.is_finite());
+    let u32_at = |o: usize| b.get(o..o + 4).and_then(|s| s.try_into().ok()).map(u32::from_be_bytes);
+    let f64_at = |o: usize| b.get(o..o + 8).and_then(|s| s.try_into().ok()).map(f64::from_be_bytes).filter(|v| v.is_finite());
     let Some(count) = u32_at(0) else { return };
     let mut at = 4usize;
     for _ in 0..count.min(256) {
@@ -339,5 +341,27 @@ pub fn parse_opcodes(b: &[u8], into: &mut DngOpcodes) {
             _ => {}
         }
         at = p + len;
+    }
+}
+
+/// Which parts of a lens correction to use (or a source has): distortion, vignetting, lateral CA.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Parts {
+    pub distortion: bool,
+    pub vignetting: bool,
+    pub ca: bool,
+}
+
+impl Parts {
+    pub const ALL: Parts = Parts { distortion: true, vignetting: true, ca: true };
+    pub const NONE: Parts = Parts { distortion: false, vignetting: false, ca: false };
+
+    pub fn any(self) -> bool {
+        self.distortion || self.vignetting || self.ca
+    }
+
+    /// The parts of `self` that `have` doesn't cover.
+    pub fn without(self, have: Parts) -> Parts {
+        Parts { distortion: self.distortion && !have.distortion, vignetting: self.vignetting && !have.vignetting, ca: self.ca && !have.ca }
     }
 }
