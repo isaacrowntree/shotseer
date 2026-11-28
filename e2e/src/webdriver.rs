@@ -99,7 +99,7 @@ impl WebDriver {
     }
 
     /// Press at `(fx, fy)` of the element (fractions of its size, 0.5 = centre), move by `(dx, dy)` px in steps, release.
-    pub async fn drag(&self, css: &str, from: (f64, f64), by: (f64, f64)) {
+    pub async fn drag(&self, css: &str, from: (f64, f64), by: (f64, f64), pause: Duration) {
         let el = self.find(css).await;
         let r = el.rectangle().await.unwrap_or_else(|e| panic!("rect of {css}: {e}"));
         let (x, y) = ((from.0 - 0.5) * r.2, (from.1 - 0.5) * r.3);
@@ -112,6 +112,10 @@ impl WebDriver {
                 x: (by.0 / 8.0).round(),
                 y: (by.1 / 8.0).round(),
             });
+            // A slow hand holds still between moves (no events at all: a timer in the app can fire).
+            if pause > Duration::from_millis(20) {
+                m = m.then(PointerAction::Pause { duration: pause });
+            }
         }
         m = m.then(PointerAction::Up { button: MOUSE_BUTTON_LEFT });
         self.c.perform_actions(m).await.unwrap_or_else(|e| panic!("drag {css}: {e:?}"));

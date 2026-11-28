@@ -82,11 +82,17 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "zoom", scope: "global", label: "Zoom to 100% and back (or click the photo)", hint: "zoom", combos: [{ key: "z" }] },
   { id: "escape", scope: "global", label: "Step back: out of zoom, then crop or Edit, then the loupe, then full screen (an open dialog first)", hint: "back",
     combos: [{ key: "escape" }] },
-  { id: "export", scope: "global", label: "Export the selected photo (JPEG, to your exports folder)", hint: "export", combos: [{ key: "e", mod: true, shift: true }] },
+  { id: "export", scope: "global", label: "Export the selected photos: size, name, metadata, where to (the Export sheet)", hint: "export", combos: [{ key: "e", mod: true, shift: true }] },
   { id: "reveal", scope: "global", label: "Show the selected photo's file (the RAW) in File Explorer / Finder", combos: [{ key: "r", mod: true }] },
   { id: "settings", scope: "global", label: "Settings", combos: [{ key: ",", mod: true }] },
   { id: "back", scope: "global", label: "Back", combos: [{ key: "arrowleft", alt: true, mac: false }, { key: "[", mod: true, mac: true }] },
   { id: "forward", scope: "global", label: "Forward", combos: [{ key: "arrowright", alt: true, mac: false }, { key: "]", mod: true, mac: true }] },
+
+  // ---- while cropping (before the loupe's and the flags' keys, which they share) ----
+  { id: "crop-done", scope: "develop", label: "Crop: done (keep it)", hint: "done", combos: [{ key: "enter" }] },
+  { id: "crop-swap", scope: "develop", label: "Crop: swap the frame between landscape and portrait", hint: "swap", combos: [{ key: "x" }] },
+  { id: "crop-nudge", scope: "develop", label: "Crop: move the frame a little (Shift: further)",
+    combos: [{ key: "arrowleft", shift: "any" }, { key: "arrowright", shift: "any" }, { key: "arrowup", shift: "any" }, { key: "arrowdown", shift: "any" }], show: ["← → ↑ ↓"] },
 
   // ---- grid ----
   { id: "move", scope: "grid", label: "Select the photo left, right, above or below", hint: "move",
@@ -128,9 +134,9 @@ export const SHORTCUTS: Shortcut[] = [
 
   // ---- develop ----
   { id: "before", scope: "develop", label: "Before: show the photo unedited (again: back to the edit)", hint: "before", combos: [{ key: "\\" }] },
-  { id: "copy-settings", scope: "develop", label: "Copy the photo's develop settings (light and colour)", hint: "copy", combos: [{ key: "c", mod: true, shift: true }] },
-  { id: "paste-settings", scope: "develop", label: "Paste them onto this photo (its crop stays)", hint: "paste", combos: [{ key: "v", mod: true, shift: true }] },
-  { id: "reset", scope: "develop", label: "Reset the photo's edit (crop included)", combos: [{ key: "r", mod: true, shift: true }] },
+  { id: "copy-settings", scope: "develop", label: "Copy the photo's edit, choosing which tools", hint: "copy", combos: [{ key: "c", mod: true, shift: true }] },
+  { id: "paste-settings", scope: "develop", label: "Paste the copied tools onto this photo, or onto every selected photo", hint: "paste", combos: [{ key: "v", mod: true, shift: true }] },
+  { id: "reset", scope: "develop", label: "Reset light, colour, crop and straighten (dust spots and the lens choice stay)", combos: [{ key: "r", mod: true, shift: true }] },
 
   // ---- import ----
   { id: "import-toggle", scope: "import", label: "Tick or untick the selected photos for import", hint: "untick", combos: [{ key: "x" }] },

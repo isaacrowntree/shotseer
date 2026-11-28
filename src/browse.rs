@@ -104,6 +104,8 @@ pub struct Shot {
     pub label: Option<String>,
     /// Library view: you have exported this shot before.
     pub exported: bool,
+    /// Library view: the shot has an edit (J5-09: the Edited filter and badge).
+    pub edited: bool,
     /// Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
     /// it is listed right after that photo.
     pub made_by: Option<String>,
@@ -227,6 +229,7 @@ pub fn make_shot(id: &str, files: &[&Item]) -> Shot {
         rating: 0,
         label: None,
         exported: false,
+        edited: false,
         made_by: None,
     }
 }
@@ -783,7 +786,13 @@ pub fn place_tool_outputs(shots: &mut Vec<Shot>) {
 /// Fill in your marks (flag, stars, label, exported) from each shot's library, for shots made
 /// from library files (a day, search results). Shots outside a library keep none.
 pub fn fill_marks(shots: &mut [Shot]) {
-    type Marks = (HashMap<String, String>, HashMap<String, u8>, HashMap<String, String>, std::collections::HashSet<String>);
+    type Marks = (
+        HashMap<String, String>,
+        HashMap<String, u8>,
+        HashMap<String, String>,
+        std::collections::HashSet<String>,
+        HashMap<String, crate::develop::Edit>,
+    );
     let mut libs: HashMap<PathBuf, Option<(PathBuf, Marks)>> = HashMap::new();
     for shot in shots {
         let file = Path::new(&shot.thumb);
@@ -795,16 +804,20 @@ pub fn fill_marks(shots: &mut [Shot]) {
                 crate::library::load_ratings(&root),
                 crate::library::load_labels(&root),
                 crate::picks::exported_originals(&root),
+                crate::develop::load_edits(&root),
             );
             Some((root, m))
         });
-        let Some((root, (flags, ratings, labels, exported))) = lib else { continue };
+        let Some((root, (flags, ratings, labels, exported, edits))) = lib else { continue };
         let Ok(rel) = file.strip_prefix(&*root) else { continue };
         let rel = rel.to_string_lossy().replace('\\', "/");
         shot.flag = flags.get(&rel).cloned();
         shot.rating = ratings.get(&rel).copied().unwrap_or(0);
         shot.label = labels.get(&rel).cloned();
         shot.exported = exported.contains(&rel);
+        // Keyed on the shot (a pair's RAW), or under the pair's JPEG from before keys followed the shot.
+        let view = Path::new(&shot.view).strip_prefix(&*root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        shot.edited = [&rel, &view].iter().any(|k| edits.get(k.as_str()).is_some_and(|e| !e.is_identity()));
     }
 }
 
@@ -831,6 +844,8 @@ mod tests {
         crate::library::set_rating(&day.join("DSC00001.ARW"), 3).unwrap();
         crate::library::set_label(&day.join("DSC00002.ARW"), Some("Yellow")).unwrap();
         crate::library::set_rating(&day.join("C0001.MP4"), 4).unwrap(); // clips are rated too (R19)
+        // J5-09: an edit made on the pair's JPEG (as the editor shows it) marks the shot edited.
+        crate::develop::save_edit(&day.join("DSC00002.JPG"), &crate::develop::Edit { exposure: 0.5, ..Default::default() }).unwrap();
         let shots = shots_in(&day);
         let by = |n: &str| shots.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("{n} in the day"));
         let a = by("DSC00001");
@@ -839,6 +854,7 @@ mod tests {
         assert_eq!((b.flag.as_deref(), b.rating, b.label.as_deref()), (None, 0, Some("Yellow")));
         assert_eq!(by("C0001").rating, 4);
         assert!(shots.iter().all(|s| !s.exported));
+        assert_eq!(shots.iter().filter(|s| s.edited).map(|s| s.name.as_str()).collect::<Vec<_>>(), ["DSC00002"]);
         // Outside a library: no marks, no error.
         let loose = tmp.path().join("loose");
         std::fs::create_dir_all(&loose).unwrap();

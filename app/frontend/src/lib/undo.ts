@@ -18,11 +18,13 @@ function add(s: Step) {
 }
 
 export const undo = {
-  /** Remember how to take back a change just made (and, if it can be, how to make it again). */
-  push(what: string, fn: () => unknown, redo?: () => unknown) {
+  /** Remember how to take back a change just made (and, if it can be, how to make it again). The
+   *  step is returned: its `what` may be refined once known (an edit's words come from the save). */
+  push(what: string, fn: () => unknown, redo?: () => unknown): { what: string } {
     const s = { what, undo: fn, redo };
     if (collecting) collecting.push(s);
     else add(s);
+    return s;
   },
   /** Everything `fn` pushes (synchronously) becomes one step, described as `what`. */
   group(what: (n: number) => string, fn: () => void) {

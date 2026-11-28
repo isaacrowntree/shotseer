@@ -87,6 +87,8 @@ export class AppState {
   reportOpen = $state(false);
   /** stream PUBLISH: the Publish sheet, with the day's picks and the selection (photos' main files). */
   publishOpen = $state<{ title: string; picks: string[]; selected: string[] } | null>(null);
+  /** Stream D: the Export sheet (`current` is the loupe's photo, if any; paths are each shot's `view`). */
+  exportOpen = $state<{ title: string; current: string[]; picks: string[]; selected: string[]; event: string } | null>(null);
   /** stream ONBOARD (J1-07): the first close's explanation (where the icon is), else null. */
   stillRunning = $state<string | null>(null);
   private listening = false;

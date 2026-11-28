@@ -1,80 +1,184 @@
 <script lang="ts">
+  // The Edit panel (stream D). Sliders come from Rust (`SLIDERS`, develop::SLIDERS: one table for
+  // ranges, steps and labels); every slider is centred on zero, takes a typed value, Shift (fine) /
+  // Alt or ⌥ (coarse) with the arrow keys, and double-click resets it. A drag is one change: the
+  // panel reports live values while it moves (`commit` false) and the end of the gesture once
+  // (`commit` true), which is what saving and undo listen to.
   import type { Edit } from "../lib/types";
+  import { COPY_TOOLS, SLIDERS, type Step_Serialize as Step, type Tool } from "../lib/bindings";
   import { kbd } from "../lib/format";
-  let { edit, disabled = false, cropping, aspect, ruler, onchange, oncrop, onaspect, onruler, onreset, onexport, exporting }: {
-    edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; ruler: boolean;
-    onchange: (e: Edit) => void; oncrop: () => void; onaspect: (a: string) => void;
-    onruler: () => void; onreset: () => void; onexport: () => void; exporting: boolean;
+  type SliderDef = (typeof SLIDERS)[number];
+  type Key = SliderDef["id"];
+  let {
+    edit, disabled = false, cropping, aspect, portrait, custom, ruler, onchange, oncrop, onaspect, onswap, oncustom, onruler, onreset, onexport,
+    onauto, autoBusy = false, lensNote = null, before, onbefore, history = [], onhistory, oncopy, onpaste, pasteCount = 0, canPaste = false, sizeNote = null,
+  }: {
+    edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; portrait: boolean; custom: [number, number]; ruler: boolean;
+    onchange: (e: Edit, commit: boolean) => void; oncrop: () => void; onaspect: (a: string) => void; onswap: () => void;
+    oncustom: (w: number, h: number) => void; onruler: () => void; onreset: () => void; onexport: () => void;
+    onauto: () => void; autoBusy?: boolean; lensNote?: string | null; before: boolean; onbefore: () => void;
+    history?: Step[]; onhistory: (s: Step) => void; oncopy: (tools: Tool[]) => void; onpaste: () => void;
+    pasteCount?: number; canPaste?: boolean; sizeNote?: string | null;
   } = $props();
   const MOD = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl";
-  type Key = "exposure" | "contrast" | "highlights" | "shadows" | "temp" | "tint" | "vibrance" | "saturation" | "angle";
-  const groups: { title: string; rows: { k: Key; label: string; min: number; max: number; step: number }[] }[] = [
-    { title: "Light", rows: [
-      { k: "exposure", label: "Exposure", min: -4, max: 4, step: 0.05 },
-      { k: "contrast", label: "Contrast", min: -100, max: 100, step: 1 },
-      { k: "highlights", label: "Highlights", min: -100, max: 100, step: 1 },
-      { k: "shadows", label: "Shadows", min: -100, max: 100, step: 1 },
-    ] },
-    { title: "Colour", rows: [
-      { k: "temp", label: "Temperature", min: -100, max: 100, step: 1 },
-      { k: "tint", label: "Tint", min: -100, max: 100, step: 1 },
-      { k: "vibrance", label: "Vibrance", min: -100, max: 100, step: 1 },
-      { k: "saturation", label: "Saturation", min: -100, max: 100, step: 1 },
-    ] },
-  ];
-  const set = (k: Key, v: number) => onchange({ ...edit, [k]: v });
-  const fmt = (k: Key, v: number) => (k === "exposure" ? `${v > 0 ? "+" : ""}${v.toFixed(2)}` : k === "angle" ? `${v.toFixed(1)}°` : `${v > 0 ? "+" : ""}${Math.round(v)}`);
-  const ASPECTS = [["free", "Free"], ["original", "Original"], ["1", "1:1"], ["0.8", "4:5"], ["1.5", "3:2"], ["1.7778", "16:9"], ["0.5625", "9:16"]];
+  const GROUPS = ["Light", "Colour"] as const;
+  const angle = SLIDERS.find((s) => s.id === "angle")!;
+  const val = (k: Key) => (edit[k] as number) ?? 0;
+  const clamp = (s: SliderDef, v: number) => Math.min(s.max, Math.max(s.min, v));
+  const round = (s: SliderDef, v: number) => +v.toFixed(s.decimals + 1);
+  const set = (s: SliderDef, v: number, commit: boolean) => onchange({ ...edit, [s.id]: round(s, clamp(s, v)) }, commit);
+  const fmt = (s: SliderDef, v: number) => `${v > 0 && s.unit !== "°" ? "+" : ""}${v.toFixed(s.decimals)}`;
+  /** Where zero and the value sit on the track (0…1), for the centre-out fill. */
+  const pos = (s: SliderDef, v: number) => (v - s.min) / (s.max - s.min);
+  function keys(s: SliderDef, e: KeyboardEvent) {
+    const dir = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+    if (!dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const k = e.shiftKey ? 0.1 : e.altKey ? 10 : 1;
+    set(s, val(s.id) + dir * s.step * k, true);
+  }
+  function typed(s: SliderDef, el: HTMLInputElement) {
+    const v = parseFloat(el.value.replace("−", "-").replace(",", "."));
+    if (Number.isFinite(v)) set(s, v, true);
+    else el.value = fmt(s, val(s.id));
+  }
+  // Landscape ratios; portrait shows (and uses) them turned.
+  const RATIOS: [string, number, number][] = [["1", 1, 1], ["1.25", 5, 4], ["1.4", 7, 5], ["1.5", 3, 2], ["1.7778", 16, 9]];
+  let copyOpen = $state(false);
+  let picked = $state<Record<string, boolean>>(Object.fromEntries(COPY_TOOLS.map((t) => [t.tool, t.on])));
+  let histOpen = $state(false);
+  const lensOff = $derived(edit.lens === "off");
 </script>
 
+{#snippet slider(s: SliderDef)}
+  {@const v = val(s.id)}
+  <div class="slider" class:zero={v === 0} data-slider={s.id}>
+    <label for={`slider-${s.id}`}>{s.label}</label>
+    <input class="value num" type="text" inputmode="decimal" aria-label={`${s.label} value`} value={fmt(s, v)}
+      onchange={(e) => typed(s, e.currentTarget)} onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); typed(s, e.currentTarget); e.currentTarget.blur(); } e.stopPropagation(); }} />
+    <input id={`slider-${s.id}`} class="track" type="range" min={s.min} max={s.max} step={s.step / 10} value={v}
+      style:--z={pos(s, 0)} style:--v={pos(s, v)} title={`Double-click: back to 0. Arrows: ±${s.step}${s.unit}, Shift: finer, ${MOD === "⌘" ? "⌥" : "Alt"}: coarser`}
+      oninput={(e) => set(s, +e.currentTarget.value, false)} onchange={(e) => set(s, +e.currentTarget.value, true)}
+      onkeydown={(e) => keys(s, e)} ondblclick={() => set(s, 0, true)} />
+  </div>
+{/snippet}
+
 <aside class="develop" class:disabled aria-label="Develop" aria-busy={disabled} inert={disabled}>
+  <div class="tophead">
+    <button class="btn small" type="button" id="develop-before" aria-pressed={before} onclick={onbefore} title="The photo before its edit (\)">Before <kbd>\</kbd></button>
+    {#if history.length}<button class="btn small" type="button" id="develop-history-toggle" aria-expanded={histOpen} onclick={() => (histOpen = !histOpen)}>History ({history.length})</button>{/if}
+  </div>
+  {#if histOpen && history.length}
+    <section class="history" id="develop-history" aria-label="History">
+      <ol>
+        {#each [...history].reverse() as h, i (h.at + ":" + i)}
+          <li><button type="button" class="link" aria-current={i === 0 ? "step" : undefined} onclick={() => onhistory(h)} title={new Date(h.at * 1000).toLocaleString()}>{h.what}</button></li>
+        {/each}
+      </ol>
+      <p class="muted">Click a step to go back to it (Undo takes you forward again).</p>
+    </section>
+  {/if}
   <section class="lens">
     <div class="head"><h3>Lens correction</h3>
       <div class="seg aspects" role="group" aria-label="Lens correction">
-        {#each [["auto", "Auto"], ["off", "Off"]] as [v, t] (v)}<button type="button" aria-pressed={(edit.lens ?? "auto") === v} onclick={() => onchange({ ...edit, lens: v as "auto" | "off" })}>{t}</button>{/each}
+        {#each [["auto", "Auto"], ["off", "Off"]] as [v, t] (v)}<button type="button" aria-pressed={(edit.lens ?? "auto") === v} onclick={() => onchange({ ...edit, lens: v as "auto" | "off" }, true)}>{t}</button>{/each}
       </div>
     </div>
+    {#if lensNote}<p class="note" id="develop-lens-note">{lensOff ? "Off: the photo as the camera made it." : lensNote}</p>{/if}
   </section>
   <section>
-    <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>{kbd("crop")}</kbd></button></div>
-    <div class="seg aspects" role="group" aria-label="Aspect ratio">
-      {#each ASPECTS as [v, t] (v)}<button type="button" aria-pressed={aspect === v} onclick={() => onaspect(v)}>{t}</button>{/each}
+    <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" id="develop-crop" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>{cropping ? "↵" : kbd("crop")}</kbd></button></div>
+    <!-- A click on a ratio leaves the focus where it was, so Enter then finishes the crop (crop-done)
+         instead of pressing the ratio again; from the keyboard (Tab) the buttons work as usual. -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div class="seg aspects" role="group" aria-label="Aspect ratio" onmousedown={(e) => e.preventDefault()}>
+      <button type="button" aria-pressed={aspect === "free"} onclick={() => onaspect("free")}>Free</button>
+      <button type="button" aria-pressed={aspect === "original"} onclick={() => onaspect("original")}>Original</button>
+      {#each RATIOS as [id, a, b] (id)}<button type="button" data-ratio={id} aria-pressed={aspect === id} onclick={() => onaspect(id)}>{portrait && a !== b ? `${b}:${a}` : `${a}:${b}`}</button>{/each}
+      <button type="button" aria-pressed={aspect === "custom"} onclick={() => onaspect("custom")}>Custom</button>
     </div>
-    <label class="slider" ondblclick={() => set("angle", 0)}>
-      <span>Angle</span><input type="range" min="-15" max="15" step="0.1" value={edit.angle} oninput={(e) => set("angle", +(e.currentTarget as HTMLInputElement).value)} /><output>{fmt("angle", edit.angle)}</output>
-    </label>
-    <button class="btn small ruler" type="button" aria-pressed={ruler} onclick={onruler}
-      title={`Draw along something that should be level or upright: a horizon, table edge or door frame. ${MOD}-drag does the same while cropping.`}>Straighten tool <kbd>{MOD}-drag</kbd></button>
+    <div class="croprow">
+      {#if aspect === "custom"}
+        <span class="custom"><input type="text" inputmode="decimal" aria-label="Custom ratio width" value={custom[0]} onchange={(e) => oncustom(+e.currentTarget.value, custom[1])} onkeydown={(e) => e.stopPropagation()} />:<input type="text" inputmode="decimal" aria-label="Custom ratio height" value={custom[1]} onchange={(e) => oncustom(custom[0], +e.currentTarget.value)} onkeydown={(e) => e.stopPropagation()} /></span>
+      {/if}
+      <button class="btn small" type="button" id="develop-swap" onmousedown={(e) => e.preventDefault()} disabled={aspect === "free" || aspect === "1"} onclick={onswap} title={`Turn the frame between landscape and portrait (${kbd("crop-swap")} while cropping)`}>{portrait ? "Portrait" : "Landscape"} ⇄</button>
+    </div>
+    {@render slider(angle)}
+    <div class="croprow">
+      <button class="btn small" type="button" id="develop-auto-straighten" disabled={autoBusy} onclick={onauto} title="Level the horizon or the verticals automatically">{autoBusy ? "Looking…" : "Auto straighten"}</button>
+      <button class="btn small ruler" type="button" aria-pressed={ruler} onclick={onruler}
+        title={`Draw along something that should be level or upright: a horizon, table edge or door frame. ${MOD}-drag does the same while cropping.`}>Straighten tool <kbd>{MOD}-drag</kbd></button>
+    </div>
   </section>
-  {#each groups as g (g.title)}
+  {#each GROUPS as g (g)}
     <section>
-      <h3>{g.title}</h3>
-      {#each g.rows as r (r.k)}
-        <label class="slider" ondblclick={() => set(r.k, 0)} title="Double-click to reset">
-          <span>{r.label}</span><input type="range" min={r.min} max={r.max} step={r.step} value={edit[r.k]} oninput={(e) => set(r.k, +(e.currentTarget as HTMLInputElement).value)} /><output>{fmt(r.k, edit[r.k])}</output>
-        </label>
-      {/each}
+      <h3>{g}</h3>
+      {#each SLIDERS.filter((s) => s.group === g) as s (s.id)}{@render slider(s)}{/each}
     </section>
   {/each}
+  <section class="copy">
+    <div class="head"><h3>Copy to other photos</h3></div>
+    <div class="croprow">
+      <button class="btn small" type="button" id="develop-copy" aria-expanded={copyOpen} onclick={() => (copyOpen = !copyOpen)}>Copy settings… <kbd>{kbd("copy-settings")}</kbd></button>
+      <button class="btn small" type="button" id="develop-paste" disabled={!canPaste} onclick={onpaste}>{pasteCount > 1 ? `Paste to ${pasteCount} selected` : "Paste"} <kbd>{kbd("paste-settings")}</kbd></button>
+    </div>
+    {#if copyOpen}
+      <div class="copybox" id="develop-copy-box" role="group" aria-label="What to copy">
+        {#each COPY_TOOLS as t (t.tool)}<label><input type="checkbox" data-tool={t.tool} bind:checked={picked[t.tool]} /> {t.label}</label>{/each}
+        <button class="btn small primary" type="button" id="develop-copy-go" onclick={() => { oncopy(COPY_TOOLS.filter((t) => picked[t.tool]).map((t) => t.tool)); copyOpen = false; }}>Copy</button>
+      </div>
+    {/if}
+  </section>
   <footer>
-    <button class="btn" type="button" onclick={onreset}>Reset</button>
-    <button class="btn primary" type="button" onclick={onexport} disabled={exporting}>{exporting ? "Exporting…" : "Export JPEG"}</button>
+    {#if sizeNote}<p class="note size" id="develop-size">{sizeNote}</p>{/if}
+    <div class="row">
+      <button class="btn" type="button" id="develop-reset" onclick={onreset} title="Light, colour, crop and straighten back to none (dust spots and the lens choice stay)">Reset</button>
+      <button class="btn primary" type="button" id="develop-export" onclick={onexport}>Export… <kbd>{kbd("export")}</kbd></button>
+    </div>
   </footer>
 </aside>
 
 <style>
   .develop { width: 300px; display: flex; flex-direction: column; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; color: oklch(0.92 0 0); }
   .develop.disabled { opacity: 0.55; }
-  section { display: grid; gap: 8px; padding: 14px 16px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
-  .head { display: flex; align-items: center; justify-content: space-between; }
+  section { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
+  .tophead { display: flex; gap: 8px; padding: 10px 16px 0; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   h3 { margin: 0; font: 600 var(--step-0) var(--font-ui); letter-spacing: 0.02em; color: oklch(0.85 0 0); }
-  .slider { display: grid; grid-template-columns: 84px 1fr 48px; align-items: center; gap: 8px; font-size: var(--step--1); color: oklch(0.8 0 0); }
-  .slider input { width: 100%; accent-color: var(--accent); }
-  output { text-align: right; font-variant-numeric: tabular-nums; color: oklch(0.95 0 0); }
+  /* Full width: label and typed value on one line, the track under them. */
+  .slider { display: grid; grid-template-columns: 1fr 64px; grid-template-rows: auto auto; align-items: center; column-gap: 8px; font-size: var(--step--1); color: oklch(0.86 0 0); }
+  .slider label { grid-column: 1; }
+  .slider .value { grid-column: 2; width: 100%; box-sizing: border-box; text-align: right; font-variant-numeric: tabular-nums; padding: 1px 4px; border-radius: 4px; border: 1px solid transparent; background: transparent; color: oklch(0.96 0 0); font: inherit; }
+  .slider .value:hover, .slider .value:focus { border-color: oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); outline: none; }
+  .slider.zero label, .slider.zero .value { color: oklch(0.62 0 0); }
+  .track { grid-column: 1 / -1; width: 100%; margin: 4px 0 2px; height: 18px; background: transparent; appearance: none; -webkit-appearance: none; }
+  /* Centre-zero: the fill runs from 0 to the value, whichever side. */
+  .track::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), var(--accent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
+  .track::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, oklch(1 0 0 / 0.14) 0 calc(min(var(--z), var(--v)) * 100%), var(--accent) calc(min(var(--z), var(--v)) * 100%) calc(max(var(--z), var(--v)) * 100%), oklch(1 0 0 / 0.14) calc(max(var(--z), var(--v)) * 100%) 100%); }
+  .track::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: oklch(0.95 0 0); border: 0; box-shadow: 0 0 0 1px oklch(0 0 0 / 0.4); }
+  .track::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: oklch(0.95 0 0); border: 0; }
+  .slider.zero .track::-webkit-slider-thumb { background: oklch(0.7 0 0); }
+  .track:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   .aspects { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
-  .aspects button { color: oklch(0.8 0 0); font-size: var(--step--1); padding: 3px 7px; }
+  .aspects button { color: oklch(0.82 0 0); font-size: var(--step--1); padding: 3px 7px; }
+  .aspects button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .croprow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .custom { display: inline-flex; gap: 4px; align-items: center; }
+  .custom input { width: 42px; padding: 2px 4px; border-radius: 4px; border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; text-align: center; }
+  .note { margin: 0; font-size: var(--step--1); color: oklch(0.75 0 0); }
+  .muted { margin: 0; font-size: var(--step--1); color: oklch(0.65 0 0); }
   .btn.small { padding: 4px 10px; font-size: var(--step--1); background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
-  .btn.small.ruler[aria-pressed="true"], .btn.ghost.small[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
-  footer { margin-top: auto; display: flex; gap: 8px; justify-content: flex-end; padding: 14px 16px; }
+  .btn.small.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.small[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .history ol { margin: 0; padding: 0 0 0 18px; display: grid; gap: 2px; max-height: 180px; overflow: auto; font-size: var(--step--1); }
+  .history li::marker { color: oklch(0.55 0 0); }
+  .link { border: 0; background: none; padding: 0; color: oklch(0.88 0 0); font: inherit; text-align: left; cursor: default; }
+  .link:hover { color: var(--accent); text-decoration: underline; }
+  .link[aria-current="step"] { font-weight: 600; color: oklch(0.97 0 0); }
+  .copybox { display: grid; gap: 4px; padding: 8px 10px; border-radius: 6px; background: oklch(0 0 0 / 0.2); font-size: var(--step--1); }
+  .copybox .btn { justify-self: end; }
+  footer { margin-top: auto; display: grid; gap: 8px; padding: 12px 16px; }
+  footer .row { display: flex; gap: 8px; justify-content: flex-end; }
   footer .btn:not(.primary) { background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
 </style>

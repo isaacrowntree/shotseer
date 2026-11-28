@@ -118,7 +118,7 @@ fn unreachable_libraries_and_days_are_errors() {
 /// edits of one photo). Tauri runs plain commands on the main thread (a slow disk would freeze
 /// the window) and async ones in no fixed order, so these run on one writer thread, in arrival
 /// order; each still answers its own call, errors included.
-const ORDERED: &[&str] = &["set_flag", "set_rating", "set_label", "save_edit", "day_rename"];
+const ORDERED: &[&str] = &["set_flag", "set_rating", "set_label", "save_edit", "save_edits", "paste_edit", "day_rename"];
 
 /// Wrap the app's command handler so [`ORDERED`] commands go through the writer thread.
 pub(crate) fn serial_writes<F>(handler: F) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static

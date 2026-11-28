@@ -534,6 +534,7 @@ fn every_field() -> Edit {
                 auto: false,
             },
         ],
+        process: crate::develop::PROCESS,
     }
 }
 
@@ -585,6 +586,7 @@ mod roundtrip {
                 saturation: t[6],
                 lens: if off { crate::lens::LensMode::Off } else { crate::lens::LensMode::Auto },
                 spots,
+                process: crate::develop::PROCESS,
             },
         )
     }

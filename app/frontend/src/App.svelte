@@ -16,6 +16,7 @@
   import ReportSheet from "./components/ReportSheet.svelte"; // stream ONBOARD
   import StillRunning from "./components/StillRunning.svelte"; // stream ONBOARD
   import PublishSheet from "./components/PublishSheet.svelte"; // stream PUBLISH
+  import ExportSheet from "./components/ExportSheet.svelte"; // stream D
   import LibraryView from "./views/LibraryView.svelte";
   import TetherBar from "./components/TetherBar.svelte";
   import DayView from "./views/DayView.svelte";
@@ -240,6 +241,7 @@
 {#if app.reportOpen}<ReportSheet />{/if}
 {#if app.stillRunning}<StillRunning />{/if}
 {#if app.publishOpen}<PublishSheet />{/if}
+{#if app.exportOpen}<ExportSheet />{/if}
 <Toast />
 <PrivacyNote />
 

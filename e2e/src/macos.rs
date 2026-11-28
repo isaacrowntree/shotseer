@@ -303,7 +303,7 @@ impl Mac {
         tokio::time::sleep(Duration::from_millis(60)).await;
     }
 
-    pub async fn drag(&self, css: &str, from: (f64, f64), by: (f64, f64)) {
+    pub async fn drag(&self, css: &str, from: (f64, f64), by: (f64, f64), pause: Duration) {
         let p = self.point(css, from).await;
         let w = self.window();
         let none = CGEventFlags::CGEventFlagNull;
@@ -312,6 +312,9 @@ impl Mac {
         for i in 1..=8 {
             let f = i as f64 / 8.0;
             self.mouse(w, CGEventType::LeftMouseDragged, (p.0 + by.0 * f, p.1 + by.1 * f), 1, none);
+            if pause > Duration::from_millis(20) {
+                tokio::time::sleep(pause).await;
+            }
         }
         self.mouse(w, CGEventType::LeftMouseUp, (p.0 + by.0, p.1 + by.1), 1, none);
         tokio::time::sleep(Duration::from_millis(60)).await;
