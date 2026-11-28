@@ -195,4 +195,3 @@ fn sync_never_sends_faces() {
     assert_eq!(sent, vec![p]);
     assert!(!crate::library::PER_PHOTO.contains(&store::DB));
 }
-
