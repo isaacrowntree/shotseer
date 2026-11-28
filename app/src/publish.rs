@@ -1,0 +1,267 @@
+//! Publish to Nexxara (ADR 0021 §3): sign-in by device code (the browser opens Nexxara's approval
+//! page; the token goes to the OS keychain), the galleries the user may upload to, and a publish
+//! run in the background with progress, per-photo results, cancel and resume. The work is
+//! `siftshot::publish`.
+//!
+//! Under `SIFTSHOT_TEST_INSTANCE` nothing reaches the real keychain or the browser: secrets go to
+//! `SIFTSHOT_TEST_KEYCHAIN` (or a scratch file beside the test settings), the server is
+//! `SIFTSHOT_TEST_NEXXARA` (the UI test's fake on loopback), a sign-in is checked every 200 ms, and
+//! the address that would open is written to `publish-opened` beside the settings.
+
+use crate::prelude::*;
+use siftshot::publish::{self, Account, Cancel, Destination, DeviceCode, Job, Report, SendAs, Share};
+
+macro_rules! publish_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            publish::publish_status,
+            publish::publish_sign_in,
+            publish::publish_sign_in_cancel,
+            publish::publish_sign_out,
+            publish::publish_destinations,
+            publish::publish_start,
+            publish::publish_resume,
+            publish::publish_cancel,
+            publish::publish_forget,
+            publish::publish_open,
+        ] $($rest)*)
+    };
+}
+pub(crate) use publish_commands;
+
+/// An unfinished publish, for "Resume".
+#[derive(Clone, Serialize, specta::Type)]
+pub(crate) struct PublishJobInfo {
+    pub id: String,
+    pub destination: Destination,
+    pub left: u32,
+    pub total: u32,
+}
+
+/// What the Publish sheet opens with.
+#[derive(Clone, Serialize, specta::Type)]
+pub(crate) struct PublishStatus {
+    pub server: String,
+    pub account: Option<Account>,
+    /// A publish is running now.
+    pub running: bool,
+    pub jobs: Vec<PublishJobInfo>,
+    pub send: SendAs,
+    pub share: Share,
+    pub last_destination: Option<String>,
+}
+
+/// How a sign-in ended.
+#[derive(Clone, Serialize, specta::Type)]
+pub(crate) struct SignInDone {
+    pub account: Option<Account>,
+    pub error: Option<String>,
+    pub cancelled: bool,
+}
+
+static SIGN_IN: Mutex<Option<Cancel>> = Mutex::new(None);
+static RUNNING: Mutex<Option<Cancel>> = Mutex::new(None);
+
+fn testing() -> bool {
+    std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some()
+}
+
+fn server() -> String {
+    if testing()
+        && let Ok(u) = std::env::var("SIFTSHOT_TEST_NEXXARA")
+    {
+        return u;
+    }
+    Settings::load().publish.nexxara_url
+}
+
+fn store() -> Box<dyn siftshot::publish::SecretStore> {
+    if testing() && std::env::var_os("SIFTSHOT_TEST_KEYCHAIN").is_none() {
+        return Box::new(publish::secrets::FileStore::new(Settings::path().with_file_name("test-secrets.json")));
+    }
+    publish::secrets::default_store()
+}
+
+fn nexxara(server: &str) -> Res<Box<dyn publish::Publisher>> {
+    let poll = testing().then(|| Duration::from_millis(200));
+    publish::publisher("nexxara", server, store(), poll).map_err(err)
+}
+
+fn open_url(app: &AppHandle, url: &str) -> Res<()> {
+    if testing() {
+        let _ = std::fs::write(Settings::path().with_file_name("publish-opened"), url);
+        return Ok(());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(err)
+}
+
+fn jobs_info() -> Vec<PublishJobInfo> {
+    publish::unfinished_jobs(&publish::jobs_dir())
+        .into_iter()
+        .map(|j| PublishJobInfo {
+            left: (j.count(publish::State::Pending) + j.count(publish::State::Failed)) as u32,
+            total: j.items.len() as u32,
+            id: j.id,
+            destination: j.destination,
+        })
+        .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn publish_status() -> Res<PublishStatus> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let s = server();
+        let account = nexxara(&s)?.account().map_err(err)?;
+        let p = Settings::load().publish;
+        Ok(PublishStatus {
+            server: s,
+            account,
+            running: RUNNING.lock().unwrap_or_else(|p| p.into_inner()).is_some(),
+            jobs: jobs_info(),
+            send: p.send,
+            share: p.share,
+            last_destination: p.last_destination,
+        })
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Start signing in: returns the code to show (and opens Nexxara's page); `publish-sign-in` says
+/// how it ended.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn publish_sign_in(app: AppHandle) -> Res<DeviceCode> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = server();
+        let p = nexxara(&s)?;
+        let code = p.begin_sign_in(&publish::client_name()).map_err(err)?;
+        let cancel = Cancel::new();
+        if let Some(old) = SIGN_IN.lock().unwrap_or_else(|p| p.into_inner()).replace(cancel.clone()) {
+            old.cancel();
+        }
+        let c = code.clone();
+        let app2 = app.clone();
+        std::thread::spawn(move || {
+            let r = p.finish_sign_in(&c, &cancel);
+            let cancelled = cancel.is_cancelled();
+            let done = match r {
+                Ok(a) => SignInDone { account: Some(a), error: None, cancelled: false },
+                Err(e) => SignInDone { account: None, error: (!cancelled).then(|| err(e)), cancelled },
+            };
+            let _ = PublishSignInEvent(done).emit(&app2);
+        });
+        let _ = open_url(&app, &code.verification_uri_complete);
+        Ok(code)
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn publish_sign_in_cancel() {
+    if let Some(c) = SIGN_IN.lock().unwrap_or_else(|p| p.into_inner()).take() {
+        c.cancel();
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn publish_sign_out() -> Res<()> {
+    tauri::async_runtime::spawn_blocking(|| nexxara(&server())?.sign_out().map_err(err)).await.map_err(err)?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn publish_destinations() -> Res<Vec<Destination>> {
+    tauri::async_runtime::spawn_blocking(|| nexxara(&server())?.destinations().map_err(err)).await.map_err(err)?
+}
+
+fn launch(app: AppHandle, mut job: Job) -> Res<()> {
+    let p = publish::publisher(&job.publisher, &job.server, store(), None).map_err(err)?;
+    let cancel = {
+        let mut r = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
+        if r.is_some() {
+            return Err("Siftshot is already publishing.".into());
+        }
+        let c = Cancel::new();
+        *r = Some(c.clone());
+        c
+    };
+    std::thread::spawn(move || {
+        let mut last = std::time::Instant::now() - Duration::from_secs(1);
+        let rep: Report = publish::run(
+            p.as_ref(),
+            &mut job,
+            &publish::jobs_dir(),
+            &mut |pr| {
+                // Byte progress at most ~10 times a second; stage changes always.
+                if pr.stage == "Uploading" && last.elapsed() < Duration::from_millis(100) {
+                    return;
+                }
+                last = std::time::Instant::now();
+                let _ = PublishProgressEvent(pr.clone()).emit(&app);
+            },
+            &cancel,
+        );
+        *RUNNING.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        let _ = PublishDoneEvent(rep).emit(&app);
+    });
+    Ok(())
+}
+
+/// Publish photos (the shots' main files) to `destination` in the background:
+/// `publish-progress` as it goes, `publish-done` with each photo's result. The choices are kept
+/// for next time. Returns the job's id (to resume it).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn publish_start(app: AppHandle, destination: Destination, photos: Vec<String>, send: SendAs, share: Share) -> Res<String> {
+    let files: Vec<PathBuf> = photos.iter().filter_map(|p| local_path(p)).collect();
+    if files.is_empty() {
+        return Err("No photos to publish.".into());
+    }
+    let mut s = Settings::load();
+    s.publish.send = send;
+    s.publish.share = share;
+    s.publish.last_destination = Some(destination.id.clone());
+    let _ = s.save();
+    let job = Job::new("nexxara", &server(), destination, send, share, &files);
+    let id = job.id.clone();
+    launch(app, job)?;
+    Ok(id)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn publish_resume(app: AppHandle, job: String) -> Res<()> {
+    let j = publish::load_job(&publish::jobs_dir(), &job).map_err(err)?;
+    launch(app, j)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn publish_cancel() {
+    if let Some(c) = RUNNING.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        c.cancel();
+    }
+}
+
+/// Drop an unfinished publish (what was sent stays on Nexxara).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn publish_forget(job: String) {
+    publish::forget_job(&publish::jobs_dir(), &job);
+}
+
+/// Open a Nexxara page (a gallery, the sign-in page) in the browser.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn publish_open(app: AppHandle, url: String) -> Res<()> {
+    // Only Nexxara's own pages (the webview never gets to open just any address).
+    if !url.starts_with(&format!("{}/", server().trim_end_matches('/'))) {
+        return Err("Not a Nexxara address.".into());
+    }
+    open_url(&app, &url)
+}

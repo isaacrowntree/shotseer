@@ -39,6 +39,12 @@ events! {
     "tool-progress" => ToolProgressEvent(crate::tools::ToolProgress);
     /// A tool run (or install) ended.
     "tool-done" => ToolDoneEvent(crate::tools::ToolDone);
+    /// A Nexxara sign-in ended (approved, refused, expired or cancelled).
+    "publish-sign-in" => PublishSignInEvent(crate::publish::SignInDone);
+    /// A publish moved on: photos done of how many, the stage, the current file's bytes.
+    "publish-progress" => PublishProgressEvent(siftshot::publish::Progress);
+    /// A publish ended (finished, cancelled or stopped): each photo's result.
+    "publish-done" => PublishDoneEvent(siftshot::publish::Report);
     "import-progress" => ImportProgressEvent(ProgressDto);
     "import-done" => ImportDoneEvent(DoneDto);
     "merge-progress" => MergeProgressEvent(ProgressDto);

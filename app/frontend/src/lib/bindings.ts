@@ -279,6 +279,27 @@ export const commands = {
 	toolCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("tool_cancel", undefined, options),
 	/**  Install a known tool (uv, the tool at its pinned revision, then its models) in the background. */
 	toolInstall: (tool: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tool_install", { tool }, options),
+	publishStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PublishStatus_Serialize>("publish_status", undefined, options),
+	/**
+	 *  Start signing in: returns the code to show (and opens Nexxara's page); `publish-sign-in` says
+	 *  how it ended.
+	 */
+	publishSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<DeviceCode>("publish_sign_in", undefined, options),
+	publishSignInCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_sign_in_cancel", undefined, options),
+	publishSignOut: (options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_sign_out", undefined, options),
+	publishDestinations: (options?: InvokeOptions) => __TAURI_INVOKE<Destination_Serialize[]>("publish_destinations", undefined, options),
+	/**
+	 *  Publish photos (the shots' main files) to `destination` in the background:
+	 *  `publish-progress` as it goes, `publish-done` with each photo's result. The choices are kept
+	 *  for next time. Returns the job's id (to resume it).
+	 */
+	publishStart: (destination: Destination_Deserialize, photos: string[], send: SendAs, share: Share_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("publish_start", { destination, photos, send, share }, options),
+	publishResume: (job: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_resume", { job }, options),
+	publishCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_cancel", undefined, options),
+	/**  Drop an unfinished publish (what was sent stays on Nexxara). */
+	publishForget: (job: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_forget", { job }, options),
+	/**  Open a Nexxara page (a gallery, the sign-in page) in the browser. */
+	publishOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_open", { url }, options),
 };
 
 /** Events */
@@ -306,6 +327,9 @@ export const events = {
 	openPath: makeEvent<OpenPathEvent, OpenPathEvent>("open-path"),
 	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
 	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
+	publishDone: makeEvent<PublishDoneEvent_Serialize, PublishDoneEvent_Deserialize>("publish-done"),
+	publishProgress: makeEvent<PublishProgressEvent_Serialize, PublishProgressEvent_Deserialize>("publish-progress"),
+	publishSignIn: makeEvent<PublishSignInEvent_Serialize, PublishSignInEvent_Deserialize>("publish-sign-in"),
 	reattached: makeEvent<ReattachedEvent, ReattachedEvent>("reattached"),
 	syncDone: makeEvent<SyncDoneEvent_Serialize, SyncDoneEvent_Deserialize>("sync-done"),
 	syncError: makeEvent<SyncErrorEvent, SyncErrorEvent>("sync-error"),
@@ -322,6 +346,31 @@ export const events = {
 };
 
 /* Types */
+/**  Who Siftshot is signed in as at a destination. */
+export type Account = Account_Serialize | Account_Deserialize;
+
+/**  Who Siftshot is signed in as at a destination. */
+export type Account_Deserialize = {
+	publisher: string,
+	server: string,
+	email: string,
+	name?: string | null,
+	/**  The name the destination lists this sign-in under (to revoke it there). */
+	token_name: string,
+	stored: SecretStored,
+};
+
+/**  Who Siftshot is signed in as at a destination. */
+export type Account_Serialize = {
+	publisher: string,
+	server: string,
+	email: string,
+	name: string | null,
+	/**  The name the destination lists this sign-in under (to revoke it there). */
+	token_name: string,
+	stored: SecretStored,
+};
+
 /**  How a camera reaches one of this computer's addresses. */
 export type AddressKind = 
 /**  Wi-Fi or Ethernet through a router or hotspot (the usual case). */
@@ -834,6 +883,50 @@ export type DaySummary = {
 	specks: number,
 	/**  File names of the photos showing at least one, with how many. */
 	photos: ([string, number])[],
+};
+
+/**  Somewhere photos can go (a Nexxara edition), with the groups it sits in for the picker. */
+export type Destination = Destination_Serialize | Destination_Deserialize;
+
+/**  Somewhere photos can go (a Nexxara edition), with the groups it sits in for the picker. */
+export type Destination_Deserialize = {
+	id: string,
+	name: string,
+	/**  Outer group (Nexxara: the company) and inner (the event). */
+	group: string,
+	subgroup: string,
+	date?: string | null,
+	/**  The page to open afterwards ("Open in Nexxara"). */
+	url?: string | null,
+	admin_url?: string | null,
+	/**  Behind a password: the destination won't run its AI on it. */
+	protected: boolean,
+};
+
+/**  Somewhere photos can go (a Nexxara edition), with the groups it sits in for the picker. */
+export type Destination_Serialize = {
+	id: string,
+	name: string,
+	/**  Outer group (Nexxara: the company) and inner (the event). */
+	group: string,
+	subgroup: string,
+	date: string | null,
+	/**  The page to open afterwards ("Open in Nexxara"). */
+	url: string | null,
+	admin_url: string | null,
+	/**  Behind a password: the destination won't run its AI on it. */
+	protected: boolean,
+};
+
+/**  What the user enters on the destination's page to let Siftshot in. */
+export type DeviceCode = {
+	user_code: string,
+	/**  The page to approve on, and the same with the code filled in (what Siftshot opens). */
+	verification_uri: string,
+	verification_uri_complete: string,
+	expires_in: number,
+	/**  Seconds between checks (the destination may ask for slower). */
+	interval: number,
 };
 
 export type DumpSummary = {
@@ -1595,6 +1688,11 @@ export type Meta_Deserialize = {
 	exposure_bias?: number | null,
 	/**  Sub-second part of the shot time, in milliseconds (bursts are many per second). */
 	subsec_ms?: number | null,
+	/**
+	 *  EXIF OffsetTimeOriginal in minutes east of UTC ("+10:00" → 600): which zone `taken`'s wall
+	 *  clock is in. Most cameras don't write it.
+	 */
+	offset_minutes?: number | null,
 };
 
 /**  Camera metadata shown in the viewer (all optional; RAW and JPEG both carry it). */
@@ -1618,6 +1716,11 @@ export type Meta_Serialize = {
 	exposure_bias: number | null,
 	/**  Sub-second part of the shot time, in milliseconds (bursts are many per second). */
 	subsec_ms: number | null,
+	/**
+	 *  EXIF OffsetTimeOriginal in minutes east of UTC ("+10:00" → 600): which zone `taken`'s wall
+	 *  clock is in. Most cameras don't write it.
+	 */
+	offset_minutes: number | null,
 };
 
 export type Model = "arcface" | "sface";
@@ -2073,6 +2176,197 @@ export type Progress = {
 	current: string,
 };
 
+/**  A publish ended (finished, cancelled or stopped): each photo's result. */
+export type PublishDoneEvent = PublishDoneEvent_Serialize | PublishDoneEvent_Deserialize;
+
+/**  A publish ended (finished, cancelled or stopped): each photo's result. */
+export type PublishDoneEvent_Deserialize = PublishReport_Deserialize;
+
+/**  A publish ended (finished, cancelled or stopped): each photo's result. */
+export type PublishDoneEvent_Serialize = PublishReport_Serialize;
+
+/**  One photo's result as a job reports it. */
+export type PublishFileResult = PublishFileResult_Serialize | PublishFileResult_Deserialize;
+
+/**  One photo's result as a job reports it. */
+export type PublishFileResult_Deserialize = {
+	photo: string,
+	ok: boolean,
+	duplicate: boolean,
+	remote_id?: string | null,
+	error?: string | null,
+	note?: string | null,
+};
+
+/**  One photo's result as a job reports it. */
+export type PublishFileResult_Serialize = {
+	photo: string,
+	ok: boolean,
+	duplicate: boolean,
+	remote_id: string | null,
+	error: string | null,
+	note: string | null,
+};
+
+/**  An unfinished publish, for "Resume". */
+export type PublishJobInfo = PublishJobInfo_Serialize | PublishJobInfo_Deserialize;
+
+/**  An unfinished publish, for "Resume". */
+export type PublishJobInfo_Deserialize = {
+	id: string,
+	destination: Destination_Deserialize,
+	left: number,
+	total: number,
+};
+
+/**  An unfinished publish, for "Resume". */
+export type PublishJobInfo_Serialize = {
+	id: string,
+	destination: Destination_Serialize,
+	left: number,
+	total: number,
+};
+
+/**  What a job is doing, for a progress bar. */
+export type PublishProgress = PublishProgress_Serialize | PublishProgress_Deserialize;
+
+/**  A publish moved on: photos done of how many, the stage, the current file's bytes. */
+export type PublishProgressEvent = PublishProgressEvent_Serialize | PublishProgressEvent_Deserialize;
+
+/**  A publish moved on: photos done of how many, the stage, the current file's bytes. */
+export type PublishProgressEvent_Deserialize = PublishProgress_Deserialize;
+
+/**  A publish moved on: photos done of how many, the stage, the current file's bytes. */
+export type PublishProgressEvent_Serialize = PublishProgress_Serialize;
+
+/**  What a job is doing, for a progress bar. */
+export type PublishProgress_Deserialize = {
+	job: string,
+	/**  Photos finished (done or failed) of the job's total. */
+	done: number,
+	failed: number,
+	total: number,
+	/**  "Preparing", "Uploading", "Confirming", "Waiting to retry". */
+	stage: string,
+	current?: string | null,
+	/**  Bytes of the current file sent / its size. */
+	bytes: number,
+	file_bytes: number,
+};
+
+/**  What a job is doing, for a progress bar. */
+export type PublishProgress_Serialize = {
+	job: string,
+	/**  Photos finished (done or failed) of the job's total. */
+	done: number,
+	failed: number,
+	total: number,
+	/**  "Preparing", "Uploading", "Confirming", "Waiting to retry". */
+	stage: string,
+	current: string | null,
+	/**  Bytes of the current file sent / its size. */
+	bytes: number,
+	file_bytes: number,
+};
+
+/**  How a job ended (this run of it). */
+export type PublishReport = PublishReport_Serialize | PublishReport_Deserialize;
+
+/**  How a job ended (this run of it). */
+export type PublishReport_Deserialize = {
+	job: string,
+	sent: number,
+	duplicates: number,
+	failed: number,
+	/**  Photos not tried yet (cancelled, or stopped by an error that ends the job). */
+	pending: number,
+	cancelled: boolean,
+	/**  What stopped the job before every photo was tried (signed out, no access…). */
+	problem?: string | null,
+	results: PublishFileResult_Deserialize[],
+	/**  "Open in Nexxara". */
+	url?: string | null,
+};
+
+/**  How a job ended (this run of it). */
+export type PublishReport_Serialize = {
+	job: string,
+	sent: number,
+	duplicates: number,
+	failed: number,
+	/**  Photos not tried yet (cancelled, or stopped by an error that ends the job). */
+	pending: number,
+	cancelled: boolean,
+	/**  What stopped the job before every photo was tried (signed out, no access…). */
+	problem: string | null,
+	results: PublishFileResult_Serialize[],
+	/**  "Open in Nexxara". */
+	url: string | null,
+};
+
+/**  Publishing (ADR 0021 §3). The sign-in itself is in the OS keychain, never here. */
+export type PublishSettings = PublishSettings_Serialize | PublishSettings_Deserialize;
+
+/**  Publishing (ADR 0021 §3). The sign-in itself is in the OS keychain, never here. */
+export type PublishSettings_Deserialize = {
+	/**  Nexxara's address (production unless changed; tests point at a local fake). */
+	nexxara_url?: string,
+	/**  What went last time: the original or a rendered JPEG. */
+	send?: SendAs,
+	/**  The metadata ticked last time (people's names are off until ticked). */
+	share?: Share_Deserialize,
+	/**  The edition chosen last time. */
+	last_destination?: string | null,
+};
+
+/**  Publishing (ADR 0021 §3). The sign-in itself is in the OS keychain, never here. */
+export type PublishSettings_Serialize = {
+	/**  Nexxara's address (production unless changed; tests point at a local fake). */
+	nexxara_url: string,
+	/**  What went last time: the original or a rendered JPEG. */
+	send: SendAs,
+	/**  The metadata ticked last time (people's names are off until ticked). */
+	share: Share_Serialize,
+	/**  The edition chosen last time. */
+	last_destination: string | null,
+};
+
+/**  A Nexxara sign-in ended (approved, refused, expired or cancelled). */
+export type PublishSignInEvent = PublishSignInEvent_Serialize | PublishSignInEvent_Deserialize;
+
+/**  A Nexxara sign-in ended (approved, refused, expired or cancelled). */
+export type PublishSignInEvent_Deserialize = SignInDone_Deserialize;
+
+/**  A Nexxara sign-in ended (approved, refused, expired or cancelled). */
+export type PublishSignInEvent_Serialize = SignInDone_Serialize;
+
+/**  What the Publish sheet opens with. */
+export type PublishStatus = PublishStatus_Serialize | PublishStatus_Deserialize;
+
+/**  What the Publish sheet opens with. */
+export type PublishStatus_Deserialize = {
+	server: string,
+	account?: Account_Deserialize | null,
+	/**  A publish is running now. */
+	running: boolean,
+	jobs: PublishJobInfo_Deserialize[],
+	send: SendAs,
+	share: Share_Deserialize,
+	last_destination?: string | null,
+};
+
+/**  What the Publish sheet opens with. */
+export type PublishStatus_Serialize = {
+	server: string,
+	account: Account_Serialize | null,
+	/**  A publish is running now. */
+	running: boolean,
+	jobs: PublishJobInfo_Serialize[],
+	send: SendAs,
+	share: Share_Serialize,
+	last_destination: string | null,
+};
+
 export type Query = Query_Serialize | Query_Deserialize;
 
 export type Query_Deserialize = {
@@ -2156,6 +2450,13 @@ export type SearchResult_Serialize = {
 	by_text: boolean,
 };
 
+/**  Where a secret ended up. */
+export type SecretStored = 
+/**  The OS keychain. */
+"keychain" | 
+/**  A file only this user can read (no keychain on this computer, or a test). */
+"file";
+
 /**  How a [`Segment`] is sent: its fields plus its folder name. */
 export type Segment = Segment_Serialize | Segment_Deserialize;
 
@@ -2176,6 +2477,15 @@ export type Segment_Serialize = {
 	/**  The folder name, as [`Segment::folder_name`] makes it. */
 	folder: string,
 };
+
+/**  What file goes for each photo. */
+export type SendAs = 
+/**  The photo as it is (a JPEG/PNG/WebP; a RAW goes as its JPEG twin, else rendered full size). */
+"original" | 
+/**  Rendered with its edit: full size, quality 92. */
+"full" | 
+/**  Rendered with its edit: long edge 2560 px, quality 85. */
+"web";
 
 /**  Events the server reports (to the UI). */
 export type ServerEvent = ServerEvent_Serialize | ServerEvent_Deserialize;
@@ -2227,6 +2537,8 @@ export type Settings_Deserialize = {
 	single_key_shortcuts?: boolean,
 	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
 	people?: PeopleSettings_Deserialize,
+	/**  Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet. */
+	publish?: PublishSettings_Deserialize,
 };
 
 export type Settings_Serialize = {
@@ -2264,6 +2576,39 @@ export type Settings_Serialize = {
 	single_key_shortcuts: boolean,
 	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
 	people: PeopleSettings_Serialize,
+	/**  Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet. */
+	publish: PublishSettings_Serialize,
+};
+
+/**  The metadata the user agreed to send. Names are off unless ticked. */
+export type Share = Share_Serialize | Share_Deserialize;
+
+/**  The metadata the user agreed to send. Names are off unless ticked. */
+export type Share_Deserialize = {
+	capture_time?: boolean,
+	keywords?: boolean,
+	/**  People's names (off by default: a name is personal data). */
+	names?: boolean,
+	quality?: boolean,
+	faces?: boolean,
+	/**  Titles and captions from the photo's IPTC. */
+	captions?: boolean,
+	/**  Let the destination's AI fill in whatever Siftshot didn't send. */
+	ai?: boolean,
+};
+
+/**  The metadata the user agreed to send. Names are off unless ticked. */
+export type Share_Serialize = {
+	capture_time: boolean,
+	keywords: boolean,
+	/**  People's names (off by default: a name is personal data). */
+	names: boolean,
+	quality: boolean,
+	faces: boolean,
+	/**  Titles and captions from the photo's IPTC. */
+	captions: boolean,
+	/**  Let the destination's AI fill in whatever Siftshot didn't send. */
+	ai: boolean,
 };
 
 export type Shot = Shot_Serialize | Shot_Deserialize;
@@ -2376,6 +2721,23 @@ export type SidecarSummary = {
 	/**  Photos whose pick, stars or label Lightroom set and Siftshot has none of: brought in first. */
 	from_lightroom: number,
 	errors: ([string, string])[],
+};
+
+/**  How a sign-in ended. */
+export type SignInDone = SignInDone_Serialize | SignInDone_Deserialize;
+
+/**  How a sign-in ended. */
+export type SignInDone_Deserialize = {
+	account?: Account_Deserialize | null,
+	error?: string | null,
+	cancelled: boolean,
+};
+
+/**  How a sign-in ended. */
+export type SignInDone_Serialize = {
+	account: Account_Serialize | null,
+	error: string | null,
+	cancelled: boolean,
 };
 
 /**  One dust spot to take out, in sensor coordinates. */

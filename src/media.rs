@@ -156,6 +156,9 @@ pub struct Meta {
     pub exposure_bias: Option<f64>,
     /// Sub-second part of the shot time, in milliseconds (bursts are many per second).
     pub subsec_ms: Option<u32>,
+    /// EXIF OffsetTimeOriginal in minutes east of UTC ("+10:00" → 600): which zone `taken`'s wall
+    /// clock is in. Most cameras don't write it.
+    pub offset_minutes: Option<i32>,
 }
 
 /// Editors and converters whose files are exports, not camera originals.
@@ -194,6 +197,19 @@ impl Meta {
 /// Read EXIF DateTimeOriginal from a JPEG or any TIFF-based RAW (ARW, DNG, NEF, CR2…).
 pub fn shot_time(path: &Path) -> Option<NaiveDateTime> {
     read_meta(path).and_then(|m| m.taken)
+}
+
+/// An EXIF offset tag ("+10:00", "-03:30") in minutes east of UTC.
+pub fn parse_offset(s: &str) -> Option<i32> {
+    let s = s.trim().trim_end_matches('\0');
+    let (sign, rest) = match s.as_bytes().first()? {
+        b'+' => (1, &s[1..]),
+        b'-' => (-1, &s[1..]),
+        _ => return None,
+    };
+    let (h, m) = rest.split_once(':')?;
+    let (h, m): (i32, i32) = (h.parse().ok()?, m.parse().ok()?);
+    ((0..=14).contains(&h) && (0..60).contains(&m)).then_some(sign * (h * 60 + m))
 }
 
 /// Open a JPEG or TIFF-based file and locate its TIFF header.
@@ -245,6 +261,7 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
             let n: u32 = d.parse().ok()?;
             Some(n * 10u32.pow(3 - d.len() as u32))
         });
+        m.offset_minutes = get(&exif, 0x9011).and_then(|e| t.ascii(&mut r, &e)).and_then(|s| parse_offset(&s));
     }
     if m.taken.is_none() {
         m.taken = get(&ifd0, 0x0132).and_then(|e| t.ascii(&mut r, &e)).and_then(parse);

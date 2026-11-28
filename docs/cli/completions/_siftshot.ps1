@@ -47,6 +47,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
             [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
+            [CompletionResult]::new('publish', 'publish', [CompletionResultType]::ParameterValue, 'Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)')
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -491,6 +492,145 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;tools;help;help' {
             break
         }
+        'siftshot;publish' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('nexxara', 'nexxara', [CompletionResultType]::ParameterValue, 'Nexxara: event galleries (https://nexxara.media unless --server or Settings say otherwise)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;publish;nexxara' {
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('signin', 'signin', [CompletionResultType]::ParameterValue, 'Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain')
+            [CompletionResult]::new('signout', 'signout', [CompletionResultType]::ParameterValue, 'Forget the sign-in on this computer (revoke it in your Nexxara profile''s Connected apps)')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Who you''re signed in as')
+            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;publish;nexxara;signin' {
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('--no-browser', '--no-browser', [CompletionResultType]::ParameterName, 'Only print the address; don''t open a browser')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;signout' {
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;status' {
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;destinations' {
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;upload' {
+            [CompletionResult]::new('--edition', '--edition', [CompletionResultType]::ParameterName, 'The gallery''s id (from `destinations`)')
+            [CompletionResult]::new('--picks', '--picks', [CompletionResultType]::ParameterName, 'Also the photos picked under this folder (a day, a segment or a library)')
+            [CompletionResult]::new('--send', '--send', [CompletionResultType]::ParameterName, 'What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)')
+            [CompletionResult]::new('--resume', '--resume', [CompletionResultType]::ParameterName, 'Carry on with an interrupted upload (its id from `jobs` or the end of the run)')
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('--no-time', '--no-time', [CompletionResultType]::ParameterName, 'Don''t send the capture time')
+            [CompletionResult]::new('--no-keywords', '--no-keywords', [CompletionResultType]::ParameterName, 'Don''t send keywords')
+            [CompletionResult]::new('--share-names', '--share-names', [CompletionResultType]::ParameterName, 'Send the names of the people in each photo (People; off unless asked for)')
+            [CompletionResult]::new('--no-quality', '--no-quality', [CompletionResultType]::ParameterName, 'Don''t send quality scores')
+            [CompletionResult]::new('--no-faces', '--no-faces', [CompletionResultType]::ParameterName, 'Don''t send face counts and boxes')
+            [CompletionResult]::new('--no-captions', '--no-captions', [CompletionResultType]::ParameterName, 'Don''t send titles and captions')
+            [CompletionResult]::new('--no-ai', '--no-ai', [CompletionResultType]::ParameterName, 'Don''t let Nexxara''s AI describe what Siftshot didn''t send')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Progress and the report as JSON lines')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;jobs' {
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;help' {
+            [CompletionResult]::new('signin', 'signin', [CompletionResultType]::ParameterValue, 'Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain')
+            [CompletionResult]::new('signout', 'signout', [CompletionResultType]::ParameterValue, 'Forget the sign-in on this computer (revoke it in your Nexxara profile''s Connected apps)')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Who you''re signed in as')
+            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;publish;nexxara;help;signin' {
+            break
+        }
+        'siftshot;publish;nexxara;help;signout' {
+            break
+        }
+        'siftshot;publish;nexxara;help;status' {
+            break
+        }
+        'siftshot;publish;nexxara;help;destinations' {
+            break
+        }
+        'siftshot;publish;nexxara;help;upload' {
+            break
+        }
+        'siftshot;publish;nexxara;help;jobs' {
+            break
+        }
+        'siftshot;publish;nexxara;help;help' {
+            break
+        }
+        'siftshot;publish;help' {
+            [CompletionResult]::new('nexxara', 'nexxara', [CompletionResultType]::ParameterValue, 'Nexxara: event galleries (https://nexxara.media unless --server or Settings say otherwise)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;publish;help;nexxara' {
+            [CompletionResult]::new('signin', 'signin', [CompletionResultType]::ParameterValue, 'Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain')
+            [CompletionResult]::new('signout', 'signout', [CompletionResultType]::ParameterValue, 'Forget the sign-in on this computer (revoke it in your Nexxara profile''s Connected apps)')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Who you''re signed in as')
+            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
+            break
+        }
+        'siftshot;publish;help;nexxara;signin' {
+            break
+        }
+        'siftshot;publish;help;nexxara;signout' {
+            break
+        }
+        'siftshot;publish;help;nexxara;status' {
+            break
+        }
+        'siftshot;publish;help;nexxara;destinations' {
+            break
+        }
+        'siftshot;publish;help;nexxara;upload' {
+            break
+        }
+        'siftshot;publish;help;nexxara;jobs' {
+            break
+        }
+        'siftshot;publish;help;help' {
+            break
+        }
         'siftshot;people' {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -604,6 +744,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
             [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
+            [CompletionResult]::new('publish', 'publish', [CompletionResultType]::ParameterValue, 'Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)')
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -741,6 +882,37 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;tools;fake' {
+            break
+        }
+        'siftshot;help;publish' {
+            [CompletionResult]::new('nexxara', 'nexxara', [CompletionResultType]::ParameterValue, 'Nexxara: event galleries (https://nexxara.media unless --server or Settings say otherwise)')
+            break
+        }
+        'siftshot;help;publish;nexxara' {
+            [CompletionResult]::new('signin', 'signin', [CompletionResultType]::ParameterValue, 'Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain')
+            [CompletionResult]::new('signout', 'signout', [CompletionResultType]::ParameterValue, 'Forget the sign-in on this computer (revoke it in your Nexxara profile''s Connected apps)')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Who you''re signed in as')
+            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
+            break
+        }
+        'siftshot;help;publish;nexxara;signin' {
+            break
+        }
+        'siftshot;help;publish;nexxara;signout' {
+            break
+        }
+        'siftshot;help;publish;nexxara;status' {
+            break
+        }
+        'siftshot;help;publish;nexxara;destinations' {
+            break
+        }
+        'siftshot;help;publish;nexxara;upload' {
+            break
+        }
+        'siftshot;help;publish;nexxara;jobs' {
             break
         }
         'siftshot;help;people' {

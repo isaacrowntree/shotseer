@@ -193,7 +193,7 @@ pub fn run(
 }
 
 /// Ctrl-C (and SIGTERM) asks the tool to stop instead of killing siftshot first.
-fn ctrlc_like(f: impl Fn() + Send + 'static) {
+pub(crate) fn ctrlc_like(f: impl Fn() + Send + 'static) {
     #[cfg(unix)]
     {
         static FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

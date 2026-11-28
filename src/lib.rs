@@ -45,6 +45,7 @@ pub mod photo_state;
 pub mod picks;
 pub mod plan;
 pub mod preview;
+pub mod publish;
 pub mod records;
 pub mod relpath;
 pub mod segments;

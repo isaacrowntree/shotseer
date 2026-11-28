@@ -1,0 +1,35 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-publish-nexxara 1  "nexxara " 
+.SH NAME
+siftshot\-publish\-nexxara \- Nexxara: event galleries (https://nexxara.media unless \-\-server or Settings say otherwise)
+.SH SYNOPSIS
+\fBsiftshot publish nexxara\fR [\fB\-\-server\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Nexxara: event galleries (https://nexxara.media unless \-\-server or Settings say otherwise)
+.SH OPTIONS
+.TP
+\fB\-\-server\fR \fI<URL>\fR
+Nexxara\*(Aqs address (default: Settings, else production)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+siftshot\-publish\-nexxara\-signin(1)
+Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain
+.TP
+siftshot\-publish\-nexxara\-signout(1)
+Forget the sign\-in on this computer (revoke it in your Nexxara profile\*(Aqs Connected apps)
+.TP
+siftshot\-publish\-nexxara\-status(1)
+Who you\*(Aqre signed in as
+.TP
+siftshot\-publish\-nexxara\-destinations(1)
+The galleries (company › event › edition) you can upload to
+.TP
+siftshot\-publish\-nexxara\-upload(1)
+Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable
+.TP
+siftshot\-publish\-nexxara\-jobs(1)
+Uploads that didn\*(Aqt finish (to \-\-resume)

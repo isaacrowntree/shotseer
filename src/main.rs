@@ -264,6 +264,11 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         cmd: ToolsCmd,
     },
+    /// Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata).
+    Publish {
+        #[command(subcommand)]
+        to: PublishTo,
+    },
     /// People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`).
     People {
         #[command(subcommand)]
@@ -278,6 +283,87 @@ pub(crate) enum Cmd {
         /// List exactly which sidecars would be created or changed; write nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum PublishTo {
+    /// Nexxara: event galleries (https://nexxara.media unless --server or Settings say otherwise).
+    Nexxara {
+        /// Nexxara's address (default: Settings, else production).
+        #[arg(long, global = true, value_name = "URL")]
+        server: Option<String>,
+        #[command(subcommand)]
+        cmd: NexxaraCmd,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum NexxaraCmd {
+    /// Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain.
+    Signin {
+        /// Only print the address; don't open a browser.
+        #[arg(long)]
+        no_browser: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Forget the sign-in on this computer (revoke it in your Nexxara profile's Connected apps).
+    Signout,
+    /// Who you're signed in as.
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// The galleries (company › event › edition) you can upload to.
+    Destinations {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable.
+    Upload {
+        /// The gallery's id (from `destinations`).
+        #[arg(long, value_name = "ID")]
+        edition: Option<String>,
+        /// Also the photos picked under this folder (a day, a segment or a library).
+        #[arg(long, value_name = "DIR")]
+        picks: Option<PathBuf>,
+        /// What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px).
+        #[arg(long, default_value = "original")]
+        send: String,
+        /// Don't send the capture time.
+        #[arg(long)]
+        no_time: bool,
+        /// Don't send keywords.
+        #[arg(long)]
+        no_keywords: bool,
+        /// Send the names of the people in each photo (People; off unless asked for).
+        #[arg(long)]
+        share_names: bool,
+        /// Don't send quality scores.
+        #[arg(long)]
+        no_quality: bool,
+        /// Don't send face counts and boxes.
+        #[arg(long)]
+        no_faces: bool,
+        /// Don't send titles and captions.
+        #[arg(long)]
+        no_captions: bool,
+        /// Don't let Nexxara's AI describe what Siftshot didn't send.
+        #[arg(long)]
+        no_ai: bool,
+        /// Carry on with an interrupted upload (its id from `jobs` or the end of the run).
+        #[arg(long, value_name = "JOB")]
+        resume: Option<String>,
+        /// Progress and the report as JSON lines.
+        #[arg(long)]
+        json: bool,
+        files: Vec<PathBuf>,
+    },
+    /// Uploads that didn't finish (to --resume).
+    Jobs {
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -529,6 +615,39 @@ fn main() {
             }
             ToolsCmd::Check { tool, json } => cli::tools::check(&tool, json),
             ToolsCmd::Fake { args } => cli::tools::fake(args),
+        },
+        Some(Cmd::Publish { to: PublishTo::Nexxara { server, cmd } }) => match cmd {
+            NexxaraCmd::Signin { no_browser, json } => cli::publish::signin(server, no_browser, json),
+            NexxaraCmd::Signout => cli::publish::signout(server),
+            NexxaraCmd::Status { json } => cli::publish::status(server, json),
+            NexxaraCmd::Destinations { json } => cli::publish::destinations(server, json),
+            NexxaraCmd::Upload {
+                edition,
+                picks,
+                send,
+                no_time,
+                no_keywords,
+                share_names,
+                no_quality,
+                no_faces,
+                no_captions,
+                no_ai,
+                resume,
+                json,
+                files,
+            } => {
+                let share = siftshot::publish::Share {
+                    capture_time: !no_time,
+                    keywords: !no_keywords,
+                    names: share_names,
+                    quality: !no_quality,
+                    faces: !no_faces,
+                    captions: !no_captions,
+                    ai: !no_ai,
+                };
+                cli::publish::upload(server, edition, picks, files, send, share, resume, json)
+            }
+            NexxaraCmd::Jobs { json } => cli::publish::jobs(json),
         },
         Some(Cmd::Config) => serde_json::to_string_pretty(&Settings::load())
             .map_err(Into::into)
