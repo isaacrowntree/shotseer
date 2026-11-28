@@ -88,7 +88,34 @@ evolve; and "Open in LightCraft" ships alongside "Open in Lightroom".
 - **Lightroom's develop settings read back** (`xmp::lightroom_edit`, `develop::initial_edit`): with no Siftshot edit, the
   develop panel starts from Lightroom's basic tone, white balance (only when the raw's as-shot white is known:
   Siftshot's `siftshot:AsShot` note or `crs:AsShotTemperature`; else said as not carried) and crop. Nothing is saved
-  until the user changes something; exports still use Siftshot's saved edit only.
+  until the user changes something; exports still use Siftshot's saved edit only (superseded by the stream D2
+  addendum below: every render uses the effective edit).
 - **Open in Lightroom Classic / LightCraft** (`editors`): found where their installers put them (macOS bundle paths, then
   Spotlight by bundle id `com.adobe.LightroomClassicCC7` / `ai.storyteller.lightcraft`; Windows App Paths, then the
   default install folders; Linux `lightcraft` on PATH), never searched for across the disk.
+
+## Addendum (2026-11-29, stream D2): one effective edit, `xmp:Rating=-1`, what exports carry
+
+- **One rule for every render.** The effective edit (`develop::effective_edit`) is Siftshot's saved edit, else
+  Lightroom's develop settings read back from the sidecar, else none. Exports, Publish's rendered JPEGs, Copy
+  picture, the grid's and filmstrip's tiles, the loupe and Paste (which pastes onto what the photo shows) all use
+  it, so a Lightroom-only photo no longer exports unedited. The read-back is approximate: an export's result says
+  "Lightroom's edit (approximate), not carried: …" for what couldn't be carried, as `siftshot edit` does, and the
+  develop panel shows a "Lightroom edit (approximate)" badge whose tooltip lists it. Nothing is written until the
+  user changes something.
+- **`xmp:Rating="-1"` reads as a reject** (LightCraft, Bridge and Lightroom before 13.2 write it). It is a third
+  half of the one flag, applying the newest-wins rule above: only an editor writes it, so it beats what Siftshot
+  last wrote; an editor's stated pick in `xmpDM:pick`/`lc:flag` beats it (as Lightroom's pick wins a pick-against-
+  reject tie), and a reject beats a stated "no flag" (a flag over "no flag"). Unforced, it holds the pair like an
+  editor's change; when Siftshot writes the flag (the user just flagged, or Siftshot's own reject read from it),
+  the reject lives in `xmpDM:pick`/`lc:flag` and the rating becomes `0` (then Siftshot's stars, if any).
+- **Siftshot never writes `-1`.** The flag already goes to the two fields Lightroom Classic ≥ 13.2 and LightCraft
+  read, and `xmp:Rating` holds the stars: one value can't be both "rejected" and "3 stars", so writing -1 would
+  erase a rating, and editors that read `xmpDM:pick` would see the same reject twice.
+- **Exports carry a colour profile, without colour science.** No conversion happens: the profile names the
+  space the pixels already are in, sRGB (RAW previews, ordinary JPEGs, HEIC via ImageIO, which converts) or
+  Display P3 (a JPEG with a P3 profile, passed through). Profiles: Compact ICC Profiles v2 micro, CC0.
+- **Text watermarks** use the bundled Inter SemiBold (OFL 1.1) through `ab_glyph` (Apache-2.0, pure Rust,
+  maintained, small: glyph outlines and coverage only). `fontdue` (similar, its own layout) and `cosmic-text`
+  (full shaping and font fallback, many more crates) were the alternatives; a watermark is one short line, so
+  shaping isn't worth its weight. A character the font lacks is refused by name, never drawn as a box.

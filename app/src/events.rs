@@ -51,6 +51,9 @@ events! {
     "merge-done" => MergeDoneEvent(MergeDone);
     /// Photos exported so far, of how many.
     "export-progress" => ExportProgressEvent(usize, usize);
+    /// A photo's edit was saved (any route: the panel, undo, paste, Remove dust, match): the shot's key
+    /// file and the stamp its thumbnails are now drawn with (`Shot.edit_stamp`; None: no edit).
+    "edit-saved" => EditSavedEvent(String, Option<String>);
     /// Photos done by "Remove dust" on a day, of how many.
     "dust-progress" => DustProgressEvent(usize, usize);
     /// Shots indexed so far, of how many; (0, 0) when the indexer stops.

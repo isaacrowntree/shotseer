@@ -1,5 +1,6 @@
 <script lang="ts">
   import { thumbUrl } from "../lib/api";
+  import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: tiles show the edit
   import { LABEL_COLORS, stars } from "../lib/format";
   import type { Marks } from "../lib/marks.svelte";
   import type { Selection } from "../lib/selection.svelte";
@@ -67,6 +68,20 @@
   const usual = getContext<(() => string | null) | undefined>("usual-kind");
   const badges = $derived(usual?.() === shot.kind ? [] : ({ "raw+jpeg": ["RAW", "JPG"], raw: ["RAW"], jpeg: ["JPG"], video: ["VIDEO"] } as Record<string, string[]>)[shot.kind] ?? []);
 
+  // Stream D2 (PIPE): the tile shows its edit. The camera's picture paints first; the edited one is
+  // drawn in the server's lowest lane and swapped in once it has loaded.
+  const stamp = $derived(stampOf(shot));
+  let editedSrc = $state<string | null>(null);
+  $effect(() => {
+    const s = stamp, path = shot.thumb;
+    if (!s) { editedSrc = null; return; }
+    if (!loaded) return;
+    const url = thumbUrl(path, 400, "edit", 0, s);
+    let live = true;
+    preload(url).then((ok) => { if (live && ok) editedSrc = url; });
+    return () => { live = false; };
+  });
+
   function onload(e: Event) {
     const img = e.currentTarget as HTMLImageElement;
     if (img.naturalWidth && img.naturalHeight) measured = img.naturalWidth / img.naturalHeight;
@@ -82,7 +97,7 @@
   onfocus={() => { if (!pressing) sel?.focused(shot); }}
   oncontextmenu={(e) => { pressing = false; sel?.context(shot); oncontextmenu?.(e); }}>
   <span class="sr-only words">{words}</span>
-  <img src={thumbUrl(shot.thumb, 400, undefined, retry)} alt="" loading="lazy" decoding="async" draggable="false"
+  <img src={editedSrc ?? thumbUrl(shot.thumb, 400, undefined, retry)} data-edited={editedSrc ? "" : undefined} alt="" loading="lazy" decoding="async" draggable="false"
     class:loaded onload={onload} onerror={() => { if (retry < 3) retry++; else loaded = true; }} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
   <!-- Stream F: the tile's name is its words (every state it shows, J13-10), as text a screen reader reads;
@@ -99,7 +114,7 @@
       {:else if marks?.flag === "reject"}<span class="chip rej" title="You rejected this (X)">Rejected</span>{/if}
       {#each chips.filter((c) => c.bad).slice(0, 2) as c (c.text)}<span class="chip soft" class:muted={!!marks?.flag} data-verdict={c.text} title={c.why}>{c.text}</span>{/each}
       {#if verdict?.suggested && !marks?.flag && !chips.some((c) => c.bad)}<span class="chip sug" title={`Suggested: ${chips.find((c) => c.text === "Suggested")?.why ?? ""}`} aria-label="Suggested"></span>{/if}
-      {#if marks && shot.edited}<span class="chip exp edited" title="You edited this shot (its thumbnail shows the camera's picture)">Edited</span>{/if}<!-- stream D (named hunk, J5-09) -->
+      {#if marks && shot.edited}<span class="chip exp edited" title="You edited this shot">Edited</span>{/if}<!-- stream D (named hunk, J5-09) -->
       {#if marks && shot.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
       {#if shot.made_by}<span class="chip tool" data-tool={shot.made_by} title={`Made by ${shot.made_by} from the photo before it`}>{shot.made_by}</span>{/if}
     </span>

@@ -5,6 +5,7 @@
   // panel reports live values while it moves (`commit` false) and the end of the gesture once
   // (`commit` true), which is what saving and undo listen to.
   import type { Edit } from "../lib/types";
+  import type { EditOrigin } from "../lib/bindings";
   import { COPY_TOOLS, SLIDERS, type Step_Serialize as Step, type Tool } from "../lib/bindings";
   import { kbd } from "../lib/format";
   type SliderDef = (typeof SLIDERS)[number];
@@ -12,6 +13,7 @@
   let {
     edit, disabled = false, cropping, aspect, portrait, custom, ruler, onchange, oncrop, onaspect, onswap, oncustom, onruler, onreset, onexport,
     onauto, autoBusy = false, lensNote = null, before, onbefore, history = [], onhistory, oncopy, onpaste, pasteCount = 0, canPaste = false, sizeNote = null,
+    origin = null,
   }: {
     edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; portrait: boolean; custom: [number, number]; ruler: boolean;
     onchange: (e: Edit, commit: boolean) => void; oncrop: () => void; onaspect: (a: string) => void; onswap: () => void;
@@ -19,7 +21,13 @@
     onauto: () => void; autoBusy?: boolean; lensNote?: string | null; before: boolean; onbefore: () => void;
     history?: Step[]; onhistory: (s: Step) => void; oncopy: (tools: Tool[]) => void; onpaste: () => void;
     pasteCount?: number; canPaste?: boolean; sizeNote?: string | null;
+    /** Stream D2: where these settings come from; Lightroom's read back gets a badge (ADR 0019). */
+    origin?: EditOrigin | null;
   } = $props();
+  const lightroom = $derived(origin?.source === "lightroom");
+  const lrTitle = $derived(lightroom
+    ? `Lightroom's basic tone, white balance and crop, read from its sidecar: close to Lightroom's look, not the same. Exports and thumbnails use it until you change something here.${origin?.not_carried.length ? ` Not carried: ${origin.not_carried.join("; ")}.` : ""}`
+    : "");
   const MOD = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl";
   const GROUPS = ["Light", "Colour"] as const;
   const angle = SLIDERS.find((s) => s.id === "angle")!;
@@ -67,6 +75,7 @@
 <aside class="develop" class:disabled aria-label="Develop" aria-busy={disabled} inert={disabled}>
   <div class="tophead">
     <button class="btn small" type="button" id="develop-before" aria-pressed={before} onclick={onbefore} title="The photo before its edit (\)">Before <kbd>\</kbd></button>
+    {#if lightroom}<span class="chip lr" id="develop-lightroom" title={lrTitle}>Lightroom edit (approximate)</span>{/if}
     {#if history.length}<button class="btn small" type="button" id="develop-history-toggle" aria-expanded={histOpen} onclick={() => (histOpen = !histOpen)}>History ({history.length})</button>{/if}
   </div>
   {#if histOpen && history.length}
@@ -143,7 +152,9 @@
   .develop { width: 18.75rem; display: flex; flex-direction: column; background: oklch(0.2 0.002 260); border-left: 1px solid oklch(1 0 0 / 0.07); overflow: hidden auto; color: oklch(0.92 0 0); }
   .develop.disabled { opacity: 0.55; }
   section { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
-  .tophead { display: flex; gap: 8px; padding: 10px 16px 0; }
+  .tophead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px 0; }
+  /* Stream D2: the settings are Lightroom's, read back (ADR 0019). */
+  .lr { font-size: var(--step--1); padding: 2px 8px; border-radius: var(--r2); background: oklch(0.34 0.07 250); color: oklch(0.97 0 0); cursor: help; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   h3 { margin: 0; font: 600 var(--step-0) var(--font-ui); letter-spacing: 0.02em; color: oklch(0.85 0 0); }
   /* Full width: label and typed value on one line, the track under them. */

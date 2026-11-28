@@ -78,6 +78,8 @@ jpeg-decoder = "0.3.2"
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 jxl-oxide = { version = "0.12.6", features = ["image"] }
 little_exif = "0.6.23"
+# Text watermarks on exports (src/develop/export/watermark.rs): glyph outlines and coverage, pure Rust.
+ab_glyph = { version = "0.2.32", default-features = false, features = ["std"] }
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "load-dynamic", "api-24", "directml", "coreml", "cuda"] }
 rayon = "1.12.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }

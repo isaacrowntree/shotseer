@@ -106,6 +106,10 @@ pub struct Shot {
     pub exported: bool,
     /// Library view: the shot has an edit (J5-09: the Edited filter and badge).
     pub edited: bool,
+    /// Library view: the fingerprint of the edit its pictures are drawn with (`develop::effective_stamp`:
+    /// Siftshot's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
+    /// tiles show the edit; `None`: drawn as the camera made it.
+    pub edit_stamp: Option<String>,
     /// Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
     /// it is listed right after that photo.
     pub made_by: Option<String>,
@@ -246,6 +250,7 @@ pub fn make_shot(id: &str, files: &[&Item]) -> Shot {
         label: None,
         exported: false,
         edited: false,
+        edit_stamp: None,
         made_by: None,
         stack: None,
     }
@@ -795,6 +800,7 @@ pub fn fill_marks(shots: &mut [Shot]) {
         HashMap<String, String>,
         std::collections::HashSet<String>,
         HashMap<String, crate::develop::Edit>,
+        Vec<String>,
     );
     let mut libs: HashMap<PathBuf, Option<(PathBuf, Marks)>> = HashMap::new();
     for shot in shots {
@@ -808,10 +814,11 @@ pub fn fill_marks(shots: &mut [Shot]) {
                 crate::library::load_labels(&root),
                 crate::picks::exported_originals(&root),
                 crate::develop::load_edits(&root),
+                crate::xmp::folder_names(dir),
             );
             Some((root, m))
         });
-        let Some((root, (flags, ratings, labels, exported, edits))) = lib else { continue };
+        let Some((root, (flags, ratings, labels, exported, edits, names))) = lib else { continue };
         let Ok(rel) = file.strip_prefix(&*root) else { continue };
         let rel = rel.to_string_lossy().replace('\\', "/");
         shot.flag = flags.get(&rel).cloned();
@@ -821,6 +828,10 @@ pub fn fill_marks(shots: &mut [Shot]) {
         // Keyed on the shot (a pair's RAW), or under the pair's JPEG from before keys followed the shot.
         let view = Path::new(&shot.view).strip_prefix(&*root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
         shot.edited = [&rel, &view].iter().any(|k| edits.get(k.as_str()).is_some_and(|e| !e.is_identity()));
+        // Only an edited shot or a RAW (which may have Lightroom's settings in its sidecar) can have one.
+        if shot.edited || crate::media::classify(file) == Some(crate::media::Kind::Raw) {
+            shot.edit_stamp = crate::develop::effective_stamp(edits, root, file, Some(names));
+        }
     }
 }
 

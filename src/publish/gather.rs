@@ -126,7 +126,11 @@ impl Context {
             None => {
                 // A render: keyed by the photo, how it's rendered and its edit, so the same render
                 // is recognised without rendering it again… but rendered anyway to send it.
-                let edit = crate::develop::edit_for(photo);
+                // The effective edit (Siftshot's, else Lightroom's read-back), as every render.
+                let (edit, source, not_carried) = crate::develop::initial_edit(photo);
+                if let Some(n) = crate::develop::approximate_note(source, &not_carried) {
+                    tracing::info!("{}: {n}", photo.display());
+                }
                 let mut h = blake3::Hasher::new();
                 h.update(b"siftshot publish render v1\0");
                 h.update(hash_file(photo)?.as_bytes());

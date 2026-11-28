@@ -705,3 +705,42 @@ fn the_develop_panel_starts_from_lightroom_and_writes_nothing() {
     std::fs::remove_file(&xmp).unwrap();
     assert_eq!(crate::develop::initial_edit(&raw).1, crate::develop::EditSource::None);
 }
+
+/// `xmp:Rating="-1"` (LightCraft's, Bridge's and older Lightroom's reject) reads as a reject, as a third
+/// half of the flag (ADR 0019 addendum): an editor's stated pick in `xmpDM:pick`/`lc:flag` wins, a reject
+/// beats a stated "no flag", and it beats what Siftshot last wrote. Siftshot never writes -1: an unforced
+/// write keeps it, and a flag set in Siftshot moves the reject into the flag and leaves "no stars".
+#[test]
+fn rating_minus_one_reads_as_a_reject() {
+    let rated = |xml: &str| xml.replace("xmp:Rating=\"3\"", "xmp:Rating=\"-1\"");
+    let lr = rated(LR);
+    assert!(lr.contains("xmp:Rating=\"-1\"") && lr.contains("xmpDM:pick=\"0\""), "the fixture: Lightroom's 'no flag' and a -1 rating");
+    // Read: a reject over Lightroom's stated "no flag"; never stars.
+    let c = carried(&lr);
+    assert_eq!((c.flag.as_deref(), c.rating), (Some("reject"), None));
+    assert_eq!(lightroom_marks(&lr).flag.as_deref(), Some("reject"));
+    // An editor's pick in either half wins over it.
+    assert_eq!(carried(&lr.replace("xmpDM:pick=\"0\"", "xmpDM:pick=\"1\"")).flag.as_deref(), Some("pick"));
+    // Siftshot wrote a pick; an editor then rated it -1: newer, so a reject.
+    let ours = run(Some(LR), &want_flag("pick"), Force::default()).xml.unwrap();
+    assert_eq!(carried(&ours).flag.as_deref(), Some("pick"));
+    let then = rated(&ours);
+    assert_eq!(carried(&then).flag.as_deref(), Some("reject"), "{then}");
+    // An unforced write of an older flag leaves the editor's reject and says so.
+    let m = run(Some(&then), &want_flag("pick"), Force::default());
+    assert!(m.xml.is_none(), "{m:?}");
+    assert_eq!(m.kept, ["flag: the rating's (xmp:Rating -1) (reject)"]);
+    // Siftshot's own reject (read from the -1) goes into the flag: -1 becomes "no stars".
+    let moved = run(Some(&lr), &want_flag("reject"), Force::default()).xml.unwrap();
+    assert!(moved.contains("xmpDM:pick=\"-1\"") && moved.contains("lc:flag=\"reject\"") && moved.contains("xmp:Rating=\"0\""), "{moved}");
+    assert_eq!(carried(&moved).flag.as_deref(), Some("reject"));
+    // The user clears the flag in Siftshot: no flag, and the -1 doesn't bring the reject back.
+    let cleared = run(Some(&lr), &Want::default(), Force { flag: true, ..Default::default() }).xml.unwrap();
+    assert!(!cleared.contains("xmp:Rating=\"-1\""), "{cleared}");
+    assert_eq!(carried(&cleared).flag, None);
+    // Siftshot never writes -1, whatever it is asked.
+    for w in [want_flag("reject"), Want { rating: Some(0), flag: Some("reject".into()), ..Default::default() }] {
+        let x = run(None, &w, Force { flag: true, rating: true, ..Default::default() }).xml.unwrap();
+        assert!(!x.contains("Rating=\"-1\""), "{x}");
+    }
+}

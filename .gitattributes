@@ -7,6 +7,8 @@
 
 # Binary assets.
 *.png binary
+*.ttf binary
+*.icc binary
 *.webp binary
 *.jpg binary
 *.ico binary

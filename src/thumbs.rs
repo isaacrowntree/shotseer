@@ -28,6 +28,9 @@ pub enum Class {
     Prefetch = 1,
     /// Grid tiles, filmstrip, covers.
     Grid = 2,
+    /// Tiles drawn again with their edit (`e=`): after every plain tile, so the grid's first paint
+    /// never waits for a render; each tile shows the camera's picture until its edited one is ready.
+    Edited = 3,
 }
 
 impl Class {
@@ -37,6 +40,7 @@ impl Class {
             Some("view") => Class::View,
             Some("pre") => Class::Prefetch,
             Some("grid") => Class::Grid,
+            Some("edit") => Class::Edited,
             _ if w >= 1280 => Class::View,
             _ => Class::Grid,
         }
@@ -45,11 +49,11 @@ impl Class {
 
 /// How many requests wait per lane before the oldest is dropped: the loupe needs only its newest few
 /// (holding → outruns any decoder); the grid keeps a few screens of tiles.
-pub const LANE_CAPS: [usize; 3] = [4, 4, 384];
+pub const LANE_CAPS: [usize; 4] = [4, 4, 384, 384];
 
 struct Lanes<T> {
-    lanes: [VecDeque<(PathBuf, T)>; 3],
-    caps: [usize; 3],
+    lanes: [VecDeque<(PathBuf, T)>; 4],
+    caps: [usize; 4],
 }
 
 /// A bounded, newest-first priority queue (see the module docs). Workers block in [`Queue::pop`].
@@ -63,7 +67,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl<T> Queue<T> {
-    pub fn new(caps: [usize; 3]) -> Self {
+    pub fn new(caps: [usize; 4]) -> Self {
         Queue { st: Mutex::new(Lanes { lanes: Default::default(), caps: caps.map(|c| c.max(1)) }), cv: Condvar::new() }
     }
 
@@ -85,11 +89,11 @@ impl<T> Queue<T> {
 
     /// The most urgent job: the highest class, newest first. None when empty.
     pub fn try_pop(&self) -> Option<(Class, T)> {
-        Self::take(&mut lock(&self.st), Class::Grid)
+        Self::take(&mut lock(&self.st), Class::Edited)
     }
 
     fn take(st: &mut Lanes<T>, upto: Class) -> Option<(Class, T)> {
-        [Class::View, Class::Prefetch, Class::Grid]
+        [Class::View, Class::Prefetch, Class::Grid, Class::Edited]
             .into_iter()
             .filter(|&c| c <= upto)
             .find_map(|c| st.lanes[c as usize].pop_back().map(|(_, j)| (c, j)))
@@ -97,7 +101,7 @@ impl<T> Queue<T> {
 
     /// Like [`Queue::try_pop`], waiting for a job.
     pub fn pop(&self) -> (Class, T) {
-        self.pop_upto(Class::Grid)
+        self.pop_upto(Class::Edited)
     }
 
     /// Waits for a job of class `upto` or more urgent: a worker kept for the loupe passes
@@ -620,6 +624,74 @@ impl Thumbs {
     }
 }
 
+impl Thumbs {
+    /// The thumbnail for a request of `w` px drawn with the photo's effective edit
+    /// (`develop::effective_edit`: crop, straighten, rotate, tone, WB, dust, lens), asked for with the
+    /// edit's `stamp` (`Shot.edit_stamp`). Cached like plain thumbnails, by content and rung plus the
+    /// stamp (which holds the edit and its process version), so a renamed or moved photo keeps its
+    /// edited thumbnails and a changed edit is a new entry (the old one ages out of the LRU). The
+    /// boolean is false when the stamp asked for is no longer the photo's (an edit saved since, or
+    /// none left): the picture is the current one, not to be kept under that URL.
+    pub fn get_edited(&self, path: &Path, w: u32, stamp: &str) -> Option<(Arc<Vec<u8>>, Source, bool)> {
+        let rung = rung_for(w);
+        let fp = self.fps.key(path)?;
+        let name = |s: &str| {
+            let r = match rung {
+                Rung::Px(r) => r.to_string(),
+                Rung::Full => "full".into(),
+            };
+            blake3::hash(format!("t5|e|{fp}|{r}|{s}").as_bytes()).to_hex()[..32].to_string()
+        };
+        let in_mem = !matches!(rung, Rung::Px(r) if r < 1280);
+        let cached = |n: &str| {
+            if in_mem && let Some(b) = self.mem.get(n) {
+                self.stats.memory.fetch_add(1, Relaxed);
+                return Some((b, Source::Memory));
+            }
+            if matches!(rung, Rung::Px(_))
+                && let Some(b) = self.disk.get(n)
+            {
+                self.stats.disk.fetch_add(1, Relaxed);
+                let b = Arc::new(b);
+                if in_mem {
+                    self.mem.insert(n, b.clone());
+                }
+                return Some((b, Source::Disk));
+            }
+            None
+        };
+        if let Some((b, s)) = cached(&name(stamp)) {
+            return Some((b, s, true));
+        }
+        let Some(now) = crate::develop::effective_stamp_of(path) else {
+            // No edit any more: the camera's picture.
+            return self.get(path, w).map(|(b, s)| (b, s, false));
+        };
+        let fresh = now == stamp;
+        if !fresh && let Some((b, s)) = cached(&name(&now)) {
+            return Some((b, s, false));
+        }
+        let px = match rung {
+            Rung::Px(r) => r,
+            Rung::Full => w.min(8192),
+        };
+        let edit = crate::develop::effective_edit(path);
+        let img = crate::develop::render_sized(path, &edit, &crate::develop::export::Size::LongEdge { px })?;
+        let mut bytes = preview::encode_jpeg(&img, 82)?;
+        bytes.shrink_to_fit();
+        let b = Arc::new(bytes);
+        let n = name(&now);
+        if matches!(rung, Rung::Px(_)) {
+            self.disk.put(&n, &b);
+        }
+        if in_mem {
+            self.mem.insert(&n, b.clone());
+        }
+        self.stats.rendered.fetch_add(1, Relaxed);
+        Some((b, Source::Rendered, fresh))
+    }
+}
+
 /// Decode, fit and encode (q82): what every thumbnail used to cost.
 pub fn render(path: &Path, w: u32) -> Option<Vec<u8>> {
     preview::encode_jpeg(&preview::decode(path, w)?, 82)
@@ -695,7 +767,7 @@ mod tests {
     use super::*;
 
     fn q() -> Queue<u32> {
-        Queue::new([2, 2, 3])
+        Queue::new([2, 2, 3, 3])
     }
 
     #[test]
@@ -727,7 +799,7 @@ mod tests {
 
     #[test]
     fn leaving_a_day_cancels_its_waiting_tiles_only() {
-        let q = Queue::new([4, 4, 10]);
+        let q = Queue::new([4, 4, 10, 10]);
         q.push(Class::Grid, "/lib/2026-01-01/a.jpg".into(), 1);
         q.push(Class::Grid, "/lib/2026-01-02/b.jpg".into(), 2);
         q.push(Class::Prefetch, "/lib/2026-01-01/c.jpg".into(), 3);
@@ -806,6 +878,71 @@ mod tests {
             if e.path().is_dir() { out.extend(walk(&e.path())) } else { out.push(e.path()) }
         }
         out
+    }
+
+    /// PIPE: tiles show the edit. The edited thumbnail is the effective edit's render (a crop and a
+    /// brighter exposure here), cached by content + rung + stamp: asked again it's a cache hit, a new
+    /// edit is a new stamp (the old URL answers the current picture, marked not to be kept), no edit
+    /// left is the camera's picture, and a renamed day folder (its edit following through the
+    /// per-photo registry) keeps the edited thumbnail without a render.
+    #[test]
+    fn edited_thumbnails_show_the_edit_and_follow_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = tmp.path().join("Photos");
+        let day = lib.join("2026/2026-11-29");
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        std::fs::create_dir_all(&day).unwrap();
+        let a = photo(&day, "DSC1.JPG", 3);
+        let t = Thumbs::open(&tmp.path().join("cache"), 1 << 30, 1 << 20);
+        let size = |b: &[u8]| preview::jpeg_size(b).unwrap();
+        let mean = |b: &[u8]| {
+            let i = image::load_from_memory(b).unwrap().to_rgb8();
+            i.pixels().map(|p| p[1] as f64).sum::<f64>() / (i.width() * i.height()) as f64
+        };
+        let plain = t.get(&a, 400).unwrap().0;
+        assert_eq!(crate::develop::effective_stamp_of(&a), None, "no edit, no stamp");
+        let e = crate::develop::Edit { exposure: 1.0, crop: Some([0.0, 0.0, 0.5, 1.0]), ..Default::default() };
+        crate::develop::save_edit(&a, &e).unwrap();
+        let s1 = crate::develop::effective_stamp_of(&a).expect("an edit has a stamp");
+        assert_eq!(Some(s1.clone()), crate::develop::stamp(&e));
+        let (ed, src, fresh) = t.get_edited(&a, 400, &s1).unwrap();
+        assert!(fresh && src == Source::Rendered);
+        assert_eq!((size(&plain), size(&ed)), ((400, 267), (300, 400)), "the half-width crop, upright, at the 400 rung");
+        assert!(mean(&ed) > mean(&plain) + 15.0, "brighter: {} vs {}", mean(&ed), mean(&plain));
+        assert_eq!(t.get_edited(&a, 400, &s1).unwrap().1, Source::Disk, "kept");
+        // A new edit: a new stamp. The old stamp's picture stays what it was (its URL is that edit's);
+        // a stamp that was never drawn (an edit saved since the grid loaded) gets the current picture, not to be kept.
+        crate::develop::save_edit(&a, &crate::develop::Edit { exposure: -1.0, ..Default::default() }).unwrap();
+        let s2 = crate::develop::effective_stamp_of(&a).unwrap();
+        assert_ne!(s1, s2);
+        assert_eq!(t.get_edited(&a, 400, &s1).unwrap().0, ed);
+        let (now, _, fresh) = t.get_edited(&a, 400, "0123456789abcdef").unwrap();
+        assert!(!fresh && size(&now) == (400, 267) && mean(&now) < mean(&plain), "the current edit under a stale stamp");
+        assert_eq!(t.get_edited(&a, 400, &s2).unwrap().1, Source::Disk, "rendered once, under its own stamp");
+        // The day folder renamed: the edit follows the photo (ADR 0020) and so does its thumbnail.
+        let moved = lib.join("2026/2026-11-29 Market");
+        crate::segments::rename_folder(&lib, &day, &moved, None).unwrap();
+        let b = moved.join("DSC1.JPG");
+        assert_eq!(crate::develop::effective_stamp_of(&b).as_deref(), Some(s2.as_str()));
+        let rendered = t.stats.rendered.load(Relaxed);
+        assert_eq!(t.get_edited(&b, 400, &s2).unwrap().1, Source::Disk);
+        assert_eq!(t.stats.rendered.load(Relaxed), rendered, "no render after the move");
+        // Reset: no stamp, and a stamp never drawn gets the camera's picture.
+        crate::develop::save_edit(&b, &crate::develop::Edit::default()).unwrap();
+        assert_eq!(crate::develop::effective_stamp_of(&b), None);
+        let (back, _, fresh) = t.get_edited(&b, 400, "fedcba9876543210").unwrap();
+        assert!(!fresh && back == plain, "the camera's picture again");
+    }
+
+    /// Edited tiles wait behind every plain tile, so the grid paints first.
+    #[test]
+    fn edited_tiles_come_after_the_plain_ones() {
+        let q = q();
+        q.push(Class::Edited, "/d/e".into(), 1);
+        q.push(Class::Grid, "/d/g".into(), 2);
+        assert_eq!(q.try_pop(), Some((Class::Grid, 2)));
+        assert_eq!(q.try_pop(), Some((Class::Edited, 1)));
+        assert_eq!(Class::from_request(Some("edit"), 400), Class::Edited);
     }
 
     #[test]

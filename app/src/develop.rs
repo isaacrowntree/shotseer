@@ -8,6 +8,7 @@ macro_rules! develop_commands {
         $next!($end [$($done)*
             develop::develop_preview,
             develop::get_edit,
+            develop::edit_origin,
             develop::save_edit,
             develop::auto_straighten,
             develop::export_photos,
@@ -72,6 +73,37 @@ pub(crate) async fn get_edit(path: String) -> siftshot::develop::Edit {
         .unwrap_or_default()
 }
 
+/// Where the edit the panel shows comes from, for its "Lightroom edit (approximate)" badge.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub(crate) struct EditOrigin {
+    pub source: siftshot::develop::EditSource,
+    /// What Lightroom set that couldn't be carried, in words (only for `lightroom`).
+    pub not_carried: Vec<String>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn edit_origin(path: String) -> EditOrigin {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, source, not_carried) = local_path(&path).map(|p| siftshot::develop::initial_edit(&p)).unwrap_or((
+            Default::default(),
+            siftshot::develop::EditSource::None,
+            vec![],
+        ));
+        EditOrigin { source, not_carried }
+    })
+    .await
+    .unwrap_or(EditOrigin { source: siftshot::develop::EditSource::None, not_carried: vec![] })
+}
+
+/// Every saved edit, whatever saved it, tells the UI its new thumbnail stamp (`edit-saved`).
+pub(crate) fn watch_saved_edits(app: &AppHandle) {
+    let app = app.clone();
+    siftshot::develop::on_saved(move |key, stamp| {
+        let _ = EditSavedEvent(key.display().to_string(), stamp.map(String::from)).emit(&app);
+    });
+}
+
 /// Runs on the writer thread, in the order edits were made (see `serial_writes`). Returns what
 /// changed, in words ("Exposure +0.70 EV"), for the undo toast.
 #[tauri::command]
@@ -104,7 +136,8 @@ pub(crate) fn paste_edit(
     let mut before = vec![];
     for path in paths {
         let p = local_path(&path).ok_or("Not a local file.")?;
-        let was = siftshot::develop::edit_for(&p);
+        // Pasted onto what the photo shows (Siftshot's edit, else Lightroom's read-back), as the panel starts from.
+        let was = siftshot::develop::effective_edit(&p);
         siftshot::develop::save_edit(&p, &siftshot::develop::history::paste(&was, &from, &tools)).map_err(err)?;
         before.push((path, was));
     }
@@ -157,6 +190,8 @@ pub(crate) struct ExportResult {
     pub out: Option<String>,
     pub skipped: bool,
     pub error: Option<String>,
+    /// Exported with Lightroom's edit read back, and what of it couldn't be carried (ADR 0019).
+    pub note: Option<String>,
 }
 
 /// What an export did: every photo's result, the folders written to.
@@ -191,10 +226,13 @@ pub(crate) async fn export_photos(
                 rep.cancelled = true;
                 break;
             }
-            let one = || -> Res<siftshot::develop::export::Outcome> {
+            let mut note = None;
+            let mut one = || -> Res<siftshot::develop::export::Outcome> {
                 let p = local_path(path).ok_or("Not a local file.")?;
                 let dir = export_dir(&p, dest.as_deref(), &s)?;
-                let edit = siftshot::develop::edit_for(&p);
+                // The effective edit: Siftshot's, else Lightroom's read back (said when approximate).
+                let (edit, source, not_carried) = siftshot::develop::initial_edit(&p);
+                note = siftshot::develop::approximate_note(source, &not_carried);
                 let out = siftshot::develop::export::export(&p, &edit, &dir, &options, i).map_err(err)?;
                 if let (siftshot::develop::export::Outcome::Written(w), Some(root)) = (&out, siftshot::library::root_of(&p)) {
                     let shoot = dir
@@ -209,15 +247,21 @@ pub(crate) async fn export_photos(
             let r = match one() {
                 Ok(siftshot::develop::export::Outcome::Written(w)) => {
                     rep.written += 1;
-                    ExportResult { photo: path.clone(), out: Some(w.display().to_string()), skipped: false, error: None }
+                    ExportResult {
+                        photo: path.clone(),
+                        out: Some(w.display().to_string()),
+                        skipped: false,
+                        error: None,
+                        note: note.clone(),
+                    }
                 }
                 Ok(siftshot::develop::export::Outcome::Skipped(w)) => {
                     rep.skipped += 1;
-                    ExportResult { photo: path.clone(), out: Some(w.display().to_string()), skipped: true, error: None }
+                    ExportResult { photo: path.clone(), out: Some(w.display().to_string()), skipped: true, error: None, note: None }
                 }
                 Err(e) => {
                     rep.failed += 1;
-                    ExportResult { photo: path.clone(), out: None, skipped: false, error: Some(e) }
+                    ExportResult { photo: path.clone(), out: None, skipped: false, error: Some(e), note: None }
                 }
             };
             if let Some(dir) = r.out.as_deref().and_then(|o| Path::new(o).parent()).map(|d| d.display().to_string())
@@ -260,7 +304,7 @@ pub(crate) async fn export_plan(path: String, size: siftshot::develop::export::S
         let folder = p.as_deref().and_then(|p| export_dir(p, dest.as_deref(), &Settings::load()).ok()).map(|d| d.display().to_string());
         let raw_preview = p.as_deref().is_some_and(|p| siftshot::media::classify(p) == Some(siftshot::media::Kind::Raw));
         let full = p.as_deref().and_then(siftshot::develop::export::source_size);
-        let wh = p.as_deref().and_then(|p| siftshot::develop::export::planned_size(p, &siftshot::develop::edit_for(p), &size));
+        let wh = p.as_deref().and_then(|p| siftshot::develop::export::planned_size(p, &siftshot::develop::effective_edit(p), &size));
         ExportPlan {
             folder,
             width: wh.map(|w| w.0),

@@ -732,10 +732,20 @@ fn flag_pair(d: &mut Doc, flag: Option<&str>, force: bool, m: &mut Merged) -> Re
         Some("reject") => (Some("-1"), Some("reject")),
         _ => (None, None),
     };
-    if !force && !(owned(d, &PICK) && owned(d, &LC_FLAG)) {
+    // `xmp:Rating="-1"` (LightCraft's and older Lightroom's / Bridge's reject) is always an editor's: Siftshot
+    // never writes it. Unforced, it holds the pair like an editor's change to either half.
+    let rated_reject = rating_rejects(d);
+    let pair_owned = owned(d, &PICK) && owned(d, &LC_FLAG);
+    if !force && (!pair_owned || (rated_reject && flag != Some("reject"))) {
         let theirs = sidecar_flag(d, true);
         if flag.is_some() && theirs.as_deref() != flag {
-            let who = if owned(d, &PICK) { "LightCraft's" } else { "Lightroom's" };
+            let who = if !pair_owned && !owned(d, &PICK) {
+                "Lightroom's"
+            } else if !pair_owned {
+                "LightCraft's"
+            } else {
+                "the rating's (xmp:Rating -1)"
+            };
             m.kept.push(format!("flag: {who} ({})", theirs.as_deref().unwrap_or("no flag")));
         }
         return Ok(());
@@ -744,10 +754,20 @@ fn flag_pair(d: &mut Doc, flag: Option<&str>, force: bool, m: &mut Merged) -> Re
     let mut each = Merged::default();
     simple(d, &PICK, pick, true, &mut each)?;
     simple(d, &LC_FLAG, lc, true, &mut each)?;
+    // The reject now lives in the flag (or the user has just changed it): the rating's -1 would read
+    // back as a reject over it, so it becomes "no stars" (the stars Siftshot has are written next).
+    if rated_reject && set(d, NS_XMP, "Rating", "0")? && each.changes.is_empty() {
+        each.changes.push("flag: the rating's reject moved to the flag".into());
+    }
     if let Some(c) = each.changes.into_iter().next() {
         m.changes.push(c);
     }
     Ok(())
+}
+
+/// Does the sidecar's `xmp:Rating` say "rejected" (-1, as LightCraft, Bridge and Lightroom before 13.2 write it)?
+fn rating_rejects(d: &Doc) -> bool {
+    get(d, NS_XMP, "Rating").is_some_and(|v| v.trim() == "-1")
 }
 
 /// `lc:flag` as LightCraft reads it (its `Flag::parse`): `Some(None)` is a stated "no flag".
@@ -778,6 +798,10 @@ fn pick_value(v: &str) -> Option<Option<&'static str>> {
 ///    (LightCraft writes `lc:flag="none"` on every save, which mustn't erase a Lightroom pick); if they
 ///    are a pick and a reject, nothing tells which is newer and Lightroom's `xmpDM:pick` wins;
 /// 3. neither changed → what siftshot wrote, unless `theirs_only` (Lightroom/LightCraft marks only).
+///
+/// `xmp:Rating="-1"` (LightCraft's, Bridge's and older Lightroom's reject; stream D2 addendum) is a third half
+/// only an editor writes: below an editor's stated pick or reject in either half, over a stated "no flag",
+/// over what siftshot wrote.
 pub(crate) fn sidecar_flag(d: &Doc, theirs_only: bool) -> Option<String> {
     let half = |p: &Simple, parse: fn(&str) -> Option<Option<&'static str>>| {
         let raw = get(d, p.uri, p.local)?;
@@ -787,12 +811,15 @@ pub(crate) fn sidecar_flag(d: &Doc, theirs_only: bool) -> Option<String> {
     };
     let (pick, lc) = (half(&PICK, pick_value), half(&LC_FLAG, lc_flag_value));
     let theirs = |h: Option<(Option<&'static str>, bool)>| h.filter(|(_, ours)| !ours).map(|(v, _)| v);
+    // `xmp:Rating="-1"` is a reject only an editor writes: a third half, below the two flag halves an
+    // editor changed (a stated pick there wins, and a flag over "no flag" applies), above what Siftshot wrote.
+    let rejected = rating_rejects(d).then_some("reject");
     let v = match (theirs(pick), theirs(lc)) {
-        (Some(p), None) => p,
-        (None, Some(l)) => l,
-        (Some(p), Some(l)) => p.or(l),
-        (None, None) if theirs_only => None,
-        (None, None) => pick.and_then(|(v, _)| v).or(lc.and_then(|(v, _)| v)),
+        (Some(p), None) => p.or(rejected),
+        (None, Some(l)) => l.or(rejected),
+        (Some(p), Some(l)) => p.or(l).or(rejected),
+        (None, None) if theirs_only => rejected,
+        (None, None) => rejected.or(pick.and_then(|(v, _)| v)).or(lc.and_then(|(v, _)| v)),
     };
     v.map(String::from)
 }
