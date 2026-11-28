@@ -411,6 +411,26 @@ read the names; read them back. No age or gender filters.
 **CLI, added:** `siftshot stats --json` (lenses, focal lengths, cameras, keep rate); `similar`, `coverage` and
 `cull --json` documented as the agent route.
 
+## Tools and publishing (2026-11-28, ADR 0021)
+
+**Stream TOOLS:** the `describe --json` / `run --json` contract (spec in docs/, with a conformance test any tool can
+run); tools as components; tool panel generated from the parameter schema; before/after in the loupe; run over a
+selection with progress and cancel; outputs stacked with their original and the tool + parameters recorded;
+`siftshot tools list|describe|run --json`. First tool: **clean-backdrop** (the owner's flagship: better than
+anything on the market). In its own repo: add the contract, an Apple-silicon route (Core ML / MPS segmentation),
+packaging that the components system can install; it stays usable standalone (CLI, web UI, skill). Then
+**focalcut** (per-subject clips from event video, timelines of picked clips for Premiere/Resolve/FCP/Avid, recap
+reels from picks) and **color-grade-ai** (match one clip to another or fix a clip as a .cube for the editor; view
+LUT for log clips; no photo grading). deflicker-runner when finished.
+
+**Stream PUBLISH:** Publish to Nexxara: sign-in with a device token (keychain), choose company/event/edition, upload
+picks or a selection through the presigned-URL and confirm endpoints with resume and per-file results, send capture
+time, keywords, chosen people names, quality and faces so Nexxara skips re-analysis; `siftshot publish nexxara
+--json`. Follow-on: live publish while tethering. Needs a small Nexxara API addition for the metadata.
+
+**Tether source:** shutterdrop's receiver protocol (Bonjour `_shutterdrop._tcp`, `/health`, `/pair`, upload) inside
+Siftshot next to FTP and USB, after C2. Tests use the existing no-Local-Network-prompt rules.
+
 ## Deferred (with reasons; added to ROADMAP)
 
 - **Survey view (N)**: compare covers choosing within a burst; survey is a second layout to maintain.
