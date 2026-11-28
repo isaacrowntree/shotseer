@@ -14,6 +14,8 @@
   const usb = $derived(app.tether?.usb ?? tether?.usb ?? null);
   const refreshTether = () => commands.tetherInfo().then((t) => (tether = t)).catch(() => {});
   $effect(() => { refreshTether(); });
+  let lrCatalogs = $state<string[]>([]);
+  $effect(() => { commands.lightroomCatalogs().then((c) => (lrCatalogs = c)).catch(() => {}); });
   async function save(e: SubmitEvent) {
     e.preventDefault();
     const v = (e.submitter as HTMLButtonElement | null)?.value;
@@ -49,8 +51,27 @@
         <label class="check"><input type="checkbox" id="set-confirm" bind:checked={work.confirm} />Ask before importing</label>
         <label class="check"><input type="checkbox" id="set-verify" bind:checked={work.verify} />Verify every copy (re-read and compare checksums)</label>
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>
-        <label class="check"><input type="checkbox" id="set-xmp" bind:checked={work.xmp.sidecars} />Write flags and edits to Lightroom sidecars (.xmp)</label>
+        <!-- Lightroom Classic (stream SAFE-DATA, named hunk: J6-06, J6-07, J10-02) -->
+        <h2 id="set-lr">Lightroom Classic</h2>
+        <div class="row"><label for="set-lr-cat">Catalog</label>
+          <select id="set-lr-cat" value={work.lightroom_none ? "none" : (work.lightroom ?? "")} onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; work.lightroom_none = v === "none"; work.lightroom = v && v !== "none" ? v : null; }}>
+            <option value="">{lrCatalogs.length === 1 ? `Found: ${lrCatalogs[0]}` : "The one on this computer, if there's only one"}</option>
+            {#each lrCatalogs as c (c)}<option value={c}>{c}</option>{/each}
+            {#if work.lightroom && !lrCatalogs.includes(work.lightroom)}<option value={work.lightroom}>{work.lightroom}</option>{/if}
+            <option value="none">None: don't update Lightroom</option>
+          </select>
+          <button class="btn" type="button" id="set-lr-pick" onclick={async () => { const c = await commands.pickCatalog(); if (c) { work.lightroom = c; work.lightroom_none = false; } }}>Choose…</button>
+          <span class="hint">When Siftshot renames a day or segment or tidies folders, this catalog is updated so Lightroom keeps finding every photo (quit Lightroom first; the catalog is backed up each time).</span></div>
+        <label class="check"><input type="checkbox" id="set-xmp" bind:checked={work.xmp.sidecars} />Save picks, stars, labels, keywords, captions and edits beside each RAW (.xmp sidecar)</label>
+        <span class="hint">Lightroom reads them when it imports. For photos it already has, first use Metadata › Save Metadata to Files in Lightroom, then Read Metadata from Files (Lightroom Classic 13.2+ for flags). JPEG and HEIC photos have no sidecar: their marks stay in Siftshot.</span>
+        <div class="row"><label for="set-xmp-incat">Photos Lightroom already has</label>
+          <select id="set-xmp-incat" bind:value={work.xmp.in_catalog} disabled={!work.xmp.sidecars}>
+            <option value="ask">Ask before creating their sidecar</option>
+            <option value="write">Create their sidecar too</option>
+            <option value="new">Only new photos get a sidecar</option>
+          </select></div>
         <label class="check"><input type="checkbox" id="set-xmp-tags" bind:checked={work.xmp.ai_tags} disabled={!work.xmp.sidecars} />Include AI tags as Lightroom keywords (under "siftshot")</label>
+        <span class="hint">Suggestions from the local AI, kept under the keyword "siftshot" so you can filter or delete them in Lightroom in one go.</span>
         <label class="check"><input type="checkbox" id="set-tether" bind:checked={work.tether.enabled} />Receive shots from the camera as I take them (FTP transfer, or the camera on USB)</label>
         {#if work.tether.enabled}
           <div class="row tether"><span class="hint">On the camera: MENU → Network → Transfer/Remote → FTP Transfer Func. → Server Setting.

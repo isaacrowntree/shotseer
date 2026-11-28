@@ -97,4 +97,26 @@ export class TidyFeature {
       await this.find();
     } catch (e) { this.app.showToast(String(e), true); }
   }
+  // ---- Lightroom already has these photos (J6-02): asked once; the choice is saved in Settings.
+  private heldAsked = false;
+  onLightroomHeld() {
+    if (this.heldAsked || this.app.confirm) return;
+    this.heldAsked = true;
+    this.app.confirm = {
+      title: "Lightroom already has these photos",
+      body: "Siftshot didn't create a sidecar (.xmp) for them yet: if Lightroom then reads metadata from files, work that lives only in its catalog could be replaced. In Lightroom, first select them and use Metadata › Save Metadata to Files. Your marks are safe in Siftshot either way.",
+      items: [],
+      go: "Write sidecars anyway",
+      onGo: () => this.heldChoice(true),
+      cancel: "Only for new photos",
+      onCancel: () => this.heldChoice(false),
+    };
+  }
+  private async heldChoice(write: boolean) {
+    try {
+      const [n, errs] = await commands.lightroomHeldChoice(write);
+      if (this.app.settings) this.app.settings.xmp.in_catalog = write ? "write" : "new";
+      this.app.showToast(write ? (errs.length ? `Wrote ${fmtN(n)} sidecars; ${errs.length} failed: ${errs[0][1]}` : `Wrote ${fmtN(n)} sidecars. Change this in Settings › Lightroom Classic.`) : "Only photos Lightroom doesn't have get a sidecar. Change this in Settings › Lightroom Classic.", !!errs.length);
+    } catch (e) { this.app.showToast(String(e), true); }
+  }
 }

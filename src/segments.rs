@@ -137,6 +137,35 @@ pub fn rename(library: &Path, day: &Path, n: u32, name: Option<String>, place: O
     Ok(to)
 }
 
+/// Rename a day folder (`2026-11-21 Beach`) to `<its date> <name>` (no name: just the date),
+/// carrying everything through [`rename_folder`]. Returns the new folder.
+pub fn rename_day(library: &Path, day: &Path, name: Option<&str>, catalog: Option<&Path>) -> Result<PathBuf> {
+    let folder = day.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let b = folder.as_bytes();
+    let dated = b.len() >= 10 && b[4] == b'-' && b[7] == b'-' && b[..4].iter().chain(&b[5..7]).chain(&b[8..10]).all(u8::is_ascii_digit);
+    if !dated {
+        bail!("{} isn't a day folder (its name doesn't start with a date)", day.display());
+    }
+    let name = name.map(folder_safe).filter(|n| !n.is_empty());
+    let new = match name {
+        Some(n) => format!("{} {n}", &folder[..10]),
+        None => folder[..10].to_string(),
+    };
+    let to = day.with_file_name(new);
+    if to == day {
+        return Ok(to);
+    }
+    // Only the case changed: rename through a temporary name (case-insensitive drives see one folder).
+    if to.to_string_lossy().to_lowercase() == day.to_string_lossy().to_lowercase() {
+        let tmp = day.with_file_name(format!("{folder}.siftshot-rename"));
+        rename_folder(library, day, &tmp, catalog)?;
+        rename_folder(library, &tmp, &to, catalog)?;
+        return Ok(to);
+    }
+    rename_folder(library, day, &to, catalog)?;
+    Ok(to)
+}
+
 /// Rename a folder inside a library and carry everything that refers to its files along: flags,
 /// edits, the AI index, the import ledger, the hash cache, thumbnails, the export record, and the
 /// Lightroom Classic catalog (refused while Lightroom has it open; backed up first). XMP sidecars

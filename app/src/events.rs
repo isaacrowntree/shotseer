@@ -56,6 +56,9 @@ events! {
     /// What the tether bar says changed: a camera logged in or out, a login was refused or locked
     /// out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
     "tether-status" => TetherStatusEvent(siftshot::tether::TetherStatus);
+    /// A Lightroom sidecar wasn't created because Lightroom's catalog already has the photo (J6-02):
+    /// the photo, so the UI can ask once (Settings `xmp.in_catalog`).
+    "lightroom-held" => LightroomHeldEvent(String);
     /// Main library: what the sync server did.
     "sync-server" => SyncServerEvent(siftshot::sync::ServerEvent);
     "sync-error" => SyncErrorEvent(String);

@@ -28,6 +28,15 @@ export const commands = {
 	pairCodeLeft: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("pair_code_left", undefined, options),
 	/**  Past tidy-ups of the library, newest first, each with Undo (read from the merge logs). */
 	listMerges: (options?: InvokeOptions) => __TAURI_INVOKE<MergeLog_Serialize[]>("list_merges", undefined, options),
+	/**  Lightroom Classic catalogs found on this computer (for the Settings picker), the saved one first. */
+	lightroomCatalogs: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("lightroom_catalogs", undefined, options),
+	/**  Choose a Lightroom Classic catalog file (.lrcat) anywhere. */
+	pickCatalog: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_catalog", undefined, options),
+	/**
+	 *  The user's answer to "Lightroom already has these photos": `write` writes the held sidecars
+	 *  now and from then on; otherwise only photos Lightroom doesn't have get one. Saved in Settings.
+	 */
+	lightroomHeldChoice: (write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("lightroom_held_choice", { write }, options),
 	/**
 	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
 	 *  computer (its secret is revoked: it can't send again without pairing).
@@ -78,6 +87,13 @@ export const commands = {
 	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
 	/**  Stop analysing a day (the day view was left). */
 	cullCancel: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cull_cancel", { path }, options),
+	/**
+	 *  Rename a library day to `<its date> <name>` (J10-01). Flags, stars, labels, keywords, captions,
+	 *  edits, the AI index, thumbnails and the Lightroom catalog (Settings › Lightroom) follow. With
+	 *  `videos`, the video library's day for the same date is renamed too (when there's exactly one).
+	 *  Runs on the writer thread, so no mark write lands half-way through. Returns the new folders.
+	 */
+	dayRename: (day: string, name: string | null, videos: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("day_rename", { day, name, videos }, options),
 	/**  Runs on the writer thread (see [`serial_writes`]). */
 	setFlag: (path: string, flag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_flag", { path, flag }, options),
 	/**  0–5 stars (0 removes them). Runs on the writer thread. */
@@ -161,6 +177,7 @@ export const events = {
 	exportProgress: makeEvent<ExportProgressEvent, ExportProgressEvent>("export-progress"),
 	importDone: makeEvent<ImportDoneEvent_Serialize, ImportDoneEvent_Deserialize>("import-done"),
 	importProgress: makeEvent<ImportProgressEvent, ImportProgressEvent>("import-progress"),
+	lightroomHeld: makeEvent<LightroomHeldEvent, LightroomHeldEvent>("lightroom-held"),
 	mainFound: makeEvent<MainFoundEvent, MainFoundEvent>("main-found"),
 	menu: makeEvent<MenuEvent, MenuEvent>("menu"),
 	mergeDone: makeEvent<MergeDoneEvent_Serialize, MergeDoneEvent_Deserialize>("merge-done"),
@@ -794,6 +811,15 @@ export type ImportPreview_Serialize = {
 
 export type ImportProgressEvent = Progress;
 
+/**  What to do the first time a sidecar would be created for a photo Lightroom already has. */
+export type InCatalog = 
+/**  Hold the write and ask (the default): the marks stay in Siftshot until the user chooses. */
+"ask" | 
+/**  Write anyway (the user has saved Lightroom's metadata to files, or doesn't mind). */
+"write" | 
+/**  Only photos Lightroom doesn't have yet get a new sidecar. */
+"new";
+
 /**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
 export type Iptc = Iptc_Serialize | Iptc_Deserialize;
 
@@ -983,6 +1009,12 @@ export type LibDay_Serialize = {
 	shots: number,
 	cover: string | null,
 };
+
+/**
+ *  A Lightroom sidecar wasn't created because Lightroom's catalog already has the photo (J6-02):
+ *  the photo, so the UI can ask once (Settings `xmp.in_catalog`).
+ */
+export type LightroomHeldEvent = string;
 
 /**  Travel machine: its main library appeared on the network (its name). */
 export type MainFoundEvent = string;
@@ -1588,8 +1620,10 @@ export type Settings_Deserialize = {
 	eject?: boolean,
 	/**  Where exports live (beside the library). Default: <library>/../Exports. */
 	exports?: string | null,
-	/**  Lightroom Classic catalog to keep in sync when siftshot moves files. */
+	/**  Lightroom Classic catalog to keep in sync when siftshot moves files (Settings › Lightroom). */
 	lightroom?: string | null,
+	/**  The user chose "None": never touch a Lightroom catalog, even one found on this computer. */
+	lightroom_none?: boolean,
 	/**  Main library / travel machine (see `sync`). */
 	sync?: SyncSettings_Deserialize,
 	/**  Lightroom Classic: write flags and edits into XMP sidecars (see `xmp`). */
@@ -1614,8 +1648,10 @@ export type Settings_Serialize = {
 	eject: boolean,
 	/**  Where exports live (beside the library). Default: <library>/../Exports. */
 	exports: string | null,
-	/**  Lightroom Classic catalog to keep in sync when siftshot moves files. */
+	/**  Lightroom Classic catalog to keep in sync when siftshot moves files (Settings › Lightroom). */
 	lightroom: string | null,
+	/**  The user chose "None": never touch a Lightroom catalog, even one found on this computer. */
+	lightroom_none: boolean,
 	/**  Main library / travel machine (see `sync`). */
 	sync: SyncSettings_Serialize,
 	/**  Lightroom Classic: write flags and edits into XMP sidecars (see `xmp`). */
@@ -2276,6 +2312,11 @@ export type XmpSettings_Deserialize = {
 	sidecars?: boolean,
 	/**  Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions). */
 	ai_tags?: boolean,
+	/**
+	 *  A new sidecar for a photo the Lightroom catalog already has (J6-02): Lightroom's Read
+	 *  Metadata from Files would then replace work that lives only in its catalog.
+	 */
+	in_catalog?: InCatalog,
 };
 
 /**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
@@ -2284,6 +2325,11 @@ export type XmpSettings_Serialize = {
 	sidecars: boolean,
 	/**  Also write the AI tags, as keywords under `siftshot` (off by default: they're suggestions). */
 	ai_tags: boolean,
+	/**
+	 *  A new sidecar for a photo the Lightroom catalog already has (J6-02): Lightroom's Read
+	 *  Metadata from Files would then replace work that lives only in its catalog.
+	 */
+	in_catalog: InCatalog,
 };
 
 /* Tauri Specta runtime */

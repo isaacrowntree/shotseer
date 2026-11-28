@@ -147,8 +147,14 @@ pub(crate) async fn plan_old_imports(
             }
             None => (0, 0, false),
         };
-        let cross: Vec<&siftshot::plan::Copy> = plan.originals.copies.iter().filter(|c| drive(&c.item.path) != lib_drive || !same_drive(&c.item.path, Path::new(&library))).collect();
-        let mut cross_from: Vec<String> = cross.iter().filter_map(|c| per.iter().find(|d| c.item.path.starts_with(&d.path)).map(|d| d.path.clone())).collect();
+        let cross: Vec<&siftshot::plan::Copy> = plan
+            .originals
+            .copies
+            .iter()
+            .filter(|c| drive(&c.item.path) != lib_drive || !same_drive(&c.item.path, Path::new(&library)))
+            .collect();
+        let mut cross_from: Vec<String> =
+            cross.iter().filter_map(|c| per.iter().find(|d| c.item.path.starts_with(&d.path)).map(|d| d.path.clone())).collect();
         cross_from.sort();
         cross_from.dedup();
         let summary = MergeSummary {
@@ -206,8 +212,9 @@ pub(crate) fn run_merge(app: AppHandle, state: State<AppState>) -> Res<()> {
     // The catalog chosen here is the one every rename and tidy-up keeps in step from now on.
     if let Some(c) = &lr {
         let mut s = Settings::load();
-        if s.lightroom.as_ref() != Some(c) {
+        if s.lightroom.as_ref() != Some(c) || s.lightroom_none {
             s.lightroom = Some(c.clone());
+            s.lightroom_none = false;
             let _ = s.save();
         }
     }
@@ -310,6 +317,66 @@ pub(crate) async fn undo_merge(log: String) -> Res<(usize, Vec<(String, String)>
     tauri::async_runtime::spawn_blocking(move || {
         let (n, errs) = siftshot::merge::undo(Path::new(&log)).map_err(err)?;
         Ok((n, errs.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect()))
+    })
+    .await
+    .map_err(err)?
+}
+
+// ---------- Settings › Lightroom (J10-02, J6-07) ----------
+
+/// Lightroom Classic catalogs found on this computer (for the Settings picker), the saved one first.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn lightroom_catalogs() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let s = Settings::load();
+        let mut v = if std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() { vec![] } else { siftshot::config::find_lightroom_catalogs() };
+        if let Some(c) = &s.lightroom
+            && !v.contains(c)
+        {
+            v.insert(0, c.clone());
+        }
+        v.iter().map(|p| p.display().to_string()).collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Choose a Lightroom Classic catalog file (.lrcat) anywhere.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn pick_catalog(app: AppHandle) -> Option<String> {
+    let r = app
+        .dialog()
+        .file()
+        .set_title("Choose your Lightroom Classic catalog")
+        .add_filter("Lightroom Classic catalog", &["lrcat"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string());
+    crate::platform::leave_cards();
+    r
+}
+
+/// Tell the UI when a sidecar is held because Lightroom already has the photo (J6-02).
+pub(crate) fn watch_lightroom_held(app: &AppHandle) {
+    let app = app.clone();
+    siftshot::xmp::on_held(move |p| {
+        let _ = LightroomHeldEvent(p.display().to_string()).emit(&app);
+    });
+}
+
+/// The user's answer to "Lightroom already has these photos": `write` writes the held sidecars
+/// now and from then on; otherwise only photos Lightroom doesn't have get one. Saved in Settings.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn lightroom_held_choice(write: bool) -> Res<(usize, Vec<(String, String)>)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut s = Settings::load();
+        s.xmp.in_catalog = if write { siftshot::config::InCatalog::Write } else { siftshot::config::InCatalog::New };
+        s.save().map_err(err)?;
+        let (n, errors) = siftshot::xmp::release_held(write);
+        Ok((n, errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect()))
     })
     .await
     .map_err(err)?

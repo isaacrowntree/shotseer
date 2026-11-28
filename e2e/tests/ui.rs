@@ -77,6 +77,7 @@ async fn ui() {
     step!(c, tether_bar);
     step!(c, light_theme_and_layout);
     step!(c, accessibility_report);
+    step!(c, rename_day);
     step!(c, tidy_up);
     step!(c, pull_card);
     c.s.finish().await;
@@ -902,6 +903,30 @@ async fn accessibility_report(c: &mut Ctx) {
     assert!(v.is_array(), "axe-core ran: {v}");
 }
 
+/// J10-01: a day is renamed in the app: the folder keeps its date and takes the name, and the
+/// library's records follow it.
+async fn rename_day(c: &mut Ctx) {
+    let s = &c.s;
+    s.click("#libraries li:first-child button").await;
+    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.click(".day-card:last-of-type").await;
+    s.click("#day-rename-btn").await;
+    s.wait_js("document.activeElement?.id", 5, |v| v == &json!("day-rename-input")).await;
+    for k in ["b", "e", "a", "c", "h"] {
+        s.press(k).await;
+    }
+    s.press("Enter").await;
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("beach"))).await;
+    let photos = s.run().join("Photos");
+    let renamed = std::fs::read_dir(&photos)
+        .unwrap()
+        .flatten()
+        .filter(|y| y.path().is_dir())
+        .flat_map(|y| std::fs::read_dir(y.path()).unwrap().flatten())
+        .any(|d| d.file_name().to_string_lossy().ends_with(" beach"));
+    assert!(renamed, "the day folder is called \"<date> beach\" on disk");
+}
+
 /// Tidy up: the old dump is found, checked, merged into the library, then undone.
 async fn tidy_up(c: &mut Ctx) {
     let s = &c.s;
@@ -912,7 +937,10 @@ async fn tidy_up(c: &mut Ctx) {
     let plan = s.wait_js("document.querySelector('.plan-cards')?.textContent", 60, Value::is_string).await;
     println!("tidy plan: {plan}");
     // J9-03: the plan says what happens to the originals (one drive here: renamed, nothing deleted).
-    s.wait_js("document.querySelector('#tidy-plan .note')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("Nothing is copied or deleted"))).await;
+    s.wait_js("document.querySelector('#tidy-plan .note')?.textContent", 5, |v| {
+        v.as_str().is_some_and(|t| t.contains("Nothing is copied or deleted"))
+    })
+    .await;
     s.shot("10-tidy-plan").await;
     s.click("#merge-btn").await;
     s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
@@ -923,7 +951,10 @@ async fn tidy_up(c: &mut Ctx) {
     let moved = c.old.join(format!("OLD_{}", c.arws.last().unwrap().file_name().unwrap().to_string_lossy()));
     assert!(!moved.exists(), "{} moved into the library", moved.display());
     // J9-01: the tidy-up is listed (from its log) with Undo, even after leaving the screen.
-    s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("3 files") && t.contains("Undo"))).await;
+    s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| {
+        v.as_str().is_some_and(|t| t.contains("3 files") && t.contains("Undo"))
+    })
+    .await;
     s.click("#tidy-foot .btn.ghost").await; // Undo tidy-up…
     // J9-11: Undo asks first, and says Lightroom work since is kept.
     s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;

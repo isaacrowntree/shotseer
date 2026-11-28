@@ -4,10 +4,11 @@
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
   function close(go: boolean) {
-    const fn = c.onGo;
+    const fn = c.onGo, other = c.onCancel; // onCancel: a real second choice (SAFE-DATA), not Escape
     dlg.close();
     app.confirm = null;
     if (go) fn();
+    else other?.();
   }
 </script>
 
@@ -17,7 +18,7 @@
     <div class="body">
       <ul>{#each c.items as it (it.k)}<li><span class="k">{it.k}</span>{#each it.v as v (v)}<span class="v"><bdi>{v}</bdi></span>{/each}</li>{/each}</ul>
     </div>
-    <footer><button class="btn" value="cancel" type="submit">Cancel</button><button class="btn primary" value="go" type="submit">{c.go}</button></footer>
+    <footer><button class="btn" value="cancel" type="submit">{c.cancel ?? "Cancel"}</button><button class="btn primary" value="go" type="submit">{c.go}</button></footer>
   </form>
 </dialog>
 

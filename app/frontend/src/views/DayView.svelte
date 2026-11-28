@@ -177,12 +177,42 @@
     },
   }));
   const dn = $derived(dayName(day.name));
+  // ---- Rename the day (stream SAFE-DATA, named hunk, J10-01): the folder becomes "<date> <name>";
+  // marks, keywords, captions, edits, the AI index and Lightroom follow (rename_folder).
+  let renaming = $state(false), newName = $state(""), alsoClips = $state(true), renameBusy = $state(false);
+  function startRename() { newName = dn.event; renaming = true; tick().then(() => (document.getElementById("day-rename-input") as HTMLInputElement | null)?.select()); }
+  async function saveRename() {
+    if (renameBusy) return;
+    const name = newName.trim() || null;
+    if ((name ?? "") === dn.event) { renaming = false; return; }
+    renameBusy = true;
+    try {
+      const [to] = await commands.dayRename(path, name, stream === "photos" && alsoClips);
+      renaming = false;
+      await app.refreshLibraries();
+      const d = app.lib[stream].find((x) => x.path === to) ?? { ...day, path: to, name: to.split(/[\\/]/).pop() ?? to };
+      app.showToast(`Renamed to ${d.name}. Flags, keywords, edits${app.settings?.lightroom_none ? "" : " and Lightroom"} follow.`);
+      app.showDay(stream, d);
+    } catch (e) { app.showToast(String(e), true); } finally { renameBusy = false; }
+  }
+  function renameKey(e: KeyboardEvent) {
+    if (e.key === "Enter") { e.preventDefault(); saveRename(); }
+    else if (e.key === "Escape") { e.preventDefault(); renaming = false; }
+  }
   $effect(() => { if (shots) perfMark("view:day", { shots: shots.length }); }); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar">
   <button class="btn ghost" type="button" onclick={() => app.showLibrary(stream)}><Icon name="back" /> All days</button>
+  {#if renaming}
+    <span class="day-rename" id="day-rename"><input id="day-rename-input" type="text" placeholder="Name of the day" bind:value={newName} onkeydown={renameKey} disabled={renameBusy} aria-label="Name of the day" />
+      {#if stream === "photos"}<label class="hint"><input type="checkbox" bind:checked={alsoClips} /> Clips' day too</label>{/if}
+      <button class="btn primary" type="button" id="day-rename-save" disabled={renameBusy} onclick={saveRename}>Rename</button>
+      <button class="btn ghost" type="button" disabled={renameBusy} onclick={() => (renaming = false)}>Cancel</button></span>
+  {:else}
   <h1>{dn.event || dn.date}{#if dn.event}<span class="sub">{" · "}{dn.date}</span>{/if}</h1>
+  {#if !day.outside && dn.iso}<button class="btn ghost small" type="button" id="day-rename-btn" onclick={startRename} title="Rename this day: everything you did to its photos follows">Rename…</button>{/if}
+  {/if}
   <span class="meta num">{day.outside ? `${plural(shots?.length ?? 0, stream === "videos" ? "clip" : "photo")} · not in your library` : plural(day.shots, stream === "videos" ? "clip" : "photo")}</span>
   {#if shots?.length}<span class="meta num" id="day-counts">{counts.stacks ? `${plural(counts.stacks, "burst")} · ` : ""}{plural(counts.picks, "pick")} · {plural(counts.rejects, "reject")}</span>{/if}
   {#if analysing}<span class="meta">Analysing…</span>{/if}
@@ -240,4 +270,6 @@
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
   .stale, .none { margin: 12px 24px 0; color: var(--muted); }
   .link { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); text-decoration: underline; cursor: default; }
+  .day-rename { display: inline-flex; gap: 8px; align-items: center; }
+  .day-rename input[type=text] { width: 24ch; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
 </style>

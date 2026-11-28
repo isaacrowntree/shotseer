@@ -593,7 +593,17 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         l.save_hash_cache()?;
     }
     copies.extend(backup_repairs);
-    Ok(Plan { source: source.to_path_buf(), mode: opts.mode, verify: opts.verify, copies, skipped, summary, libs, move_log: None, delete_copied_sources: true })
+    Ok(Plan {
+        source: source.to_path_buf(),
+        mode: opts.mode,
+        verify: opts.verify,
+        copies,
+        skipped,
+        summary,
+        libs,
+        move_log: None,
+        delete_copied_sources: true,
+    })
 }
 
 pub struct Outcome {
@@ -746,7 +756,8 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                         if backed_up && plan.delete_copied_sources {
                             if let Err(e) = std::fs::remove_file(&c.item.path) {
                                 out.kept_sources.push(c.item.path.clone());
-                                out.errors.push((c.item.path.clone(), format!("copied and verified, but the original couldn't be removed: {e}")));
+                                out.errors
+                                    .push((c.item.path.clone(), format!("copied and verified, but the original couldn't be removed: {e}")));
                             }
                         } else {
                             out.kept_sources.push(c.item.path.clone());

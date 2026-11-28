@@ -1187,7 +1187,7 @@ impl Library {
 
     pub fn want(&self, photo: &Path) -> Want {
         let rel = self.rel(photo).unwrap_or_default();
-        let edit = self.edits.get(&rel).cloned().unwrap_or_default();
+        let edit = crate::develop::edit_in(&self.edits, &self.root, photo).unwrap_or_default();
         let frame = if edit.angle != 0.0 || edit.crop.is_some() || !edit.spots.is_empty() { frame_of(photo) } else { None };
         let tags = if !self.ai_tags {
             Tags::Off
@@ -1225,9 +1225,89 @@ pub fn after_change(photo: &Path, force: Force) {
     if !s.xmp.sidecars {
         return;
     }
+    if held_for_lightroom(photo, &s) {
+        return;
+    }
     if let Err(e) = write_through(photo, force, s.xmp.ai_tags) {
         eprintln!("warning: Lightroom sidecar for {} not updated: {e:#}", photo.display());
     }
+}
+
+// ---------- photos Lightroom already has (J6-02) ----------
+//
+// A sidecar *created* for a photo already in the catalog is the risky case: Lightroom's Read
+// Metadata from Files would then replace work that lives only in the catalog. Until the user
+// chooses (Settings `xmp.in_catalog`), such writes are held: the marks stay in Siftshot, the photo
+// is remembered, and the app is told once so it can ask. An existing sidecar (Lightroom wrote it)
+// is merged as always.
+
+type HeldHook = Box<dyn Fn(&Path) + Send + Sync>;
+static ON_HELD: std::sync::OnceLock<HeldHook> = std::sync::OnceLock::new();
+static HELD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+/// The catalog last read, with its modification time (re-read when Lightroom changes it).
+static CATALOG: std::sync::Mutex<Option<(PathBuf, Option<std::time::SystemTime>, crate::lightroom::Catalog)>> = std::sync::Mutex::new(None);
+
+/// Called (on the writing thread) for each sidecar write held for Lightroom, while the setting is Ask.
+pub fn on_held(f: impl Fn(&Path) + Send + Sync + 'static) {
+    let _ = ON_HELD.set(Box::new(f));
+}
+
+/// The photos whose new sidecar is waiting for the user's choice.
+pub fn held() -> Vec<PathBuf> {
+    HELD.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+/// The user chose: write the held sidecars (`write`), or leave them (only new photos get one).
+/// Returns how many sidecars were written, and the failures.
+pub fn release_held(write: bool) -> (usize, Vec<(PathBuf, String)>) {
+    let photos = std::mem::take(&mut *HELD.lock().unwrap_or_else(|p| p.into_inner()));
+    if !write {
+        return (0, vec![]);
+    }
+    let s = crate::config::Settings::load();
+    let (mut n, mut errors) = (0, vec![]);
+    for p in photos {
+        match write_through(&p, Force::default(), s.xmp.ai_tags) {
+            Ok(()) => n += 1,
+            Err(e) => errors.push((p, format!("{e:#}"))),
+        }
+    }
+    (n, errors)
+}
+
+/// Is `photo` in the Lightroom catalog (Settings › Lightroom)? Read-only, cached by mtime.
+/// `None`: no catalog, or it can't be read (Lightroom holding it, damaged) and was never read.
+pub fn in_lightroom(photo: &Path, s: &crate::config::Settings) -> Option<bool> {
+    let c = crate::config::lightroom_catalog(s)?;
+    let mtime = std::fs::metadata(&c).and_then(|m| m.modified()).ok();
+    let mut slot = CATALOG.lock().unwrap_or_else(|p| p.into_inner());
+    let fresh = slot.as_ref().is_some_and(|(p, t, _)| *p == c && *t == mtime);
+    if !fresh && let Ok(cat) = crate::lightroom::Catalog::open_read_only(&c) {
+        *slot = Some((c.clone(), mtime, cat));
+    }
+    slot.as_ref().filter(|(p, _, _)| *p == c).map(|(_, _, cat)| cat.contains(photo))
+}
+
+fn held_for_lightroom(photo: &Path, s: &crate::config::Settings) -> bool {
+    use crate::config::InCatalog;
+    if s.xmp.in_catalog == InCatalog::Write {
+        return false;
+    }
+    let Target::Sidecar(sidecar, _) = target(photo) else { return false };
+    if sidecar.exists() || in_lightroom(photo, s) != Some(true) {
+        return false;
+    }
+    if s.xmp.in_catalog == InCatalog::Ask {
+        let mut h = HELD.lock().unwrap_or_else(|p| p.into_inner());
+        if !h.iter().any(|p| p == photo) {
+            h.push(photo.to_path_buf());
+        }
+        drop(h);
+        if let Some(f) = ON_HELD.get() {
+            f(photo);
+        }
+    }
+    true
 }
 
 fn write_through(photo: &Path, force: Force, ai_tags: bool) -> Result<()> {

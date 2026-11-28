@@ -239,7 +239,12 @@ pub fn plan_merge_named(dumps: &[PathBuf], named: &[PathBuf], export_folders: &[
     }
 
     let opts = PlanOptions {
-        photos: Some(StreamOptions { dest: o.library.clone(), layout: o.layout.clone(), keep_companions: true, backup: o.backup_present().map(Path::to_path_buf) }),
+        photos: Some(StreamOptions {
+            dest: o.library.clone(),
+            layout: o.layout.clone(),
+            keep_companions: true,
+            backup: o.backup_present().map(Path::to_path_buf),
+        }),
         videos: None,
         day_starts_at_hour: o.day_starts_at_hour,
         mode: Mode::Move,
@@ -419,7 +424,17 @@ pub fn execute(plan: MergePlan, o: &MergeOptions, catalog: Option<&Path>, progre
     for d in &plan.dumps {
         remove_empty_dirs(d);
     }
-    Ok(MergeOutcome { moved: out.copied, kept_sources: out.kept_sources, backed_up: out.backed_up, days, stopped, exports_moved, errors, log: log_path, relink })
+    Ok(MergeOutcome {
+        moved: out.copied,
+        kept_sources: out.kept_sources,
+        backed_up: out.backed_up,
+        days,
+        stopped,
+        exports_moved,
+        errors,
+        log: log_path,
+        relink,
+    })
 }
 
 fn remove_empty_dirs(root: &Path) {
@@ -508,7 +523,12 @@ pub fn undo(log: &Path) -> Result<(usize, Vec<(PathBuf, String)>)> {
             Ok(())
         })();
         if let Err(e) = r {
-            errors.push((c.clone(), format!("files are back, but Lightroom wasn't pointed at them: {e:#}. In Lightroom, find the missing folder and use Locate.")));
+            errors.push((
+                c.clone(),
+                format!(
+                    "files are back, but Lightroom wasn't pointed at them: {e:#}. In Lightroom, find the missing folder and use Locate."
+                ),
+            ));
         }
     }
     let mut f = std::fs::OpenOptions::new().append(true).open(log)?;

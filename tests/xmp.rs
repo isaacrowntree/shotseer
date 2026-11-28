@@ -72,4 +72,17 @@ fn write_through_and_the_cli_refresh() {
     assert!(s2.contains("xmpDM:pick=\"-1\"") && s2.contains("exif:GPSLatitude=\"33,51.5310S\""), "{s2}");
     let o = Command::new(cli).arg("xmp").arg(&lib).output().unwrap();
     assert!(String::from_utf8_lossy(&o.stdout).contains("0 sidecars created, 0 updated"), "second run has nothing to do");
+
+    // J5-02: an edit made on a RAW+JPEG pair (the editor shows the JPEG) belongs to the shot: it's
+    // kept under the RAW and reaches the RAW's sidecar, which is what Lightroom reads.
+    use siftshot::develop::{Edit, edit_for, load_edits, save_edit};
+    // An edit saved under the JPEG before keys followed the shot is still found, then moved.
+    fs::write(lib.join(".siftshot/edits.json"), r#"{"2026/2026-11-21/DSC2.JPG": {"exposure": 0.2}}"#).unwrap();
+    assert_eq!(edit_for(&day.join("DSC2.ARW")).exposure, 0.2, "an old JPEG-keyed edit is the shot's edit");
+    save_edit(&day.join("DSC2.JPG"), &Edit { exposure: 0.7, ..Default::default() }).unwrap();
+    let edits = load_edits(&lib);
+    assert_eq!(edits.keys().collect::<Vec<_>>(), ["2026/2026-11-21/DSC2.ARW"], "kept under the RAW, the JPEG key moved");
+    assert_eq!((edit_for(&day.join("DSC2.JPG")).exposure, edit_for(&day.join("DSC2.ARW")).exposure), (0.7, 0.7));
+    let s2 = fs::read_to_string(day.join("DSC2.xmp")).unwrap();
+    assert!(s2.contains("crs:Exposure2012=\"+0.70\""), "the RAW's sidecar has the edit: {s2}");
 }

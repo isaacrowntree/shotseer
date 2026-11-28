@@ -79,6 +79,9 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             pair_code,
             pair_code_left,
             list_merges,
+            lightroom_catalogs,
+            pick_catalog,
+            lightroom_held_choice,
             sync_forget,
             pair_with,
             sync_push,
@@ -110,6 +113,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             ack_open,
             cull_day,
             cull_cancel,
+            day_rename,
             set_flag,
             set_rating,
             set_label,
@@ -218,6 +222,7 @@ fn main() {
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
             tether::apply_tether(app.handle());
+            tidy::watch_lightroom_held(app.handle());
             // Test builds only (feature `e2e`): the UI test's bridge, when the test asks for it.
             #[cfg(feature = "e2e")]
             e2e_bridge::start(app.handle());

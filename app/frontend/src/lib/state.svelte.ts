@@ -52,7 +52,7 @@ export class AppState {
   settingsOpen = $state<false | "first" | "normal">(false);
   sync = new SyncFeature(this);
   comp = new UpdatesFeature(this);
-  confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void }>(null);
+  confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void; cancel?: string; onCancel?: () => void }>(null);
   toast = $state<null | { msg: string; err: boolean; action?: [string, () => void] }>(null);
   tile = $state<number>(store.get("tile", 168));
   ai = $state<{ available: boolean; indexed: number; progress: [number, number] | null }>({ available: false, indexed: 0, progress: null });
@@ -100,6 +100,7 @@ export class AppState {
     events.importDone.listen(({ payload: d }) => this.onImportDone(d));
     events.mergeProgress.listen(({ payload: p }) => { if (this.tidy.job) this.tidy.job.progress = p; });
     events.mergeDone.listen(({ payload: d }) => this.tidy.onDone(d));
+    events.lightroomHeld.listen(() => this.tidy.onLightroomHeld()); // SAFE-DATA: J6-02
     // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
     // event or is waiting at startup (take_pending_open).
     events.openPath.listen(({ payload: p }) => { commands.ackOpen(p).catch(() => {}); this.openOnce(p); });
