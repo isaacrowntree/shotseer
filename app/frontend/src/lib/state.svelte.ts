@@ -103,6 +103,7 @@ export class AppState {
     this.cards = this.info.cards;
     if (this.listening) return this.afterBoot();
     this.listening = true;
+    for (const n of this.info.notes) this.showToast(n); // MOVE: a library that moved and was followed
     events.cards.listen(({ payload: c }) => this.onCards(c));
     // A new card: import it together with any other cards already in (one pass, one set of names).
     events.cardInserted.listen(({ payload: c }) => this.onCardInserted(c));
@@ -111,6 +112,8 @@ export class AppState {
     // Menu bar (Mac) and tray menu items.
     events.menu.listen(({ payload: id }) => this.onMenu(id));
     events.toast.listen(({ payload: msg }) => this.showToast(msg));
+    // MOVE: photos moved outside Siftshot got their edits back: say so quietly, show them as they are now.
+    events.reattached.listen(({ payload: msg }) => { this.showToast(msg); this.dayCache.clear(); this.refreshLibraries(); });
     events.tetherBatch.listen(({ payload: b }) => { this.onTetherBatch(b); this.refreshTether(); });
     events.tetherUsb.listen(() => this.refreshTether());
     events.syncProgress.listen(({ payload: p }) => this.sync.onProgress(p));

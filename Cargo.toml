@@ -32,6 +32,7 @@ homepage = "https://isaacrowntree.com/siftshot/"
 sha2 = "0.10"
 sha1 = "0.11"
 anyhow = "1.0.104"
+base64 = "0.22.1"
 blake3 = "1.8.7"
 chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.6.9", features = ["derive"] }
@@ -99,6 +100,7 @@ windows-core = "0.62.2" # #[implement] names it
 
 [dev-dependencies]
 tempfile = "3.27.0"
+proptest = "1.7"
 socket2 = "0.6.5"
 clap_mangen = "0.3"
 clap_complete = "4.6"

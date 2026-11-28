@@ -882,7 +882,46 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
     for l in plan.libs.values_mut() {
         let _ = l.save_hash_cache();
     }
+    let roots: Vec<PathBuf> = plan.libs.values().map(|l| l.root.clone()).collect();
+    // Never a file's failure (the files landed): reported, never counted against the import.
+    for (lib, e) in carry_state(&roots, &out.moves) {
+        eprintln!("warning: {}: {e}", lib.display());
+    }
     out
+}
+
+/// What siftshot knew about each landed file comes with it (ADR 0020): from the library it came
+/// from (copying or tidying photos out of another siftshot library), else from its own sidecar.
+/// Never over state the destination already has. Returns problems, per library.
+fn carry_state(roots: &[PathBuf], moves: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, String)> {
+    use crate::photo_state;
+    use crate::relpath::RelPath;
+    let mut errors = vec![];
+    for root in roots {
+        let landed: Vec<&(PathBuf, PathBuf)> = moves.iter().filter(|(_, t)| t.starts_with(root)).collect();
+        if landed.is_empty() {
+            continue;
+        }
+        // From another library: group by the library each file came from.
+        let mut from: HashMap<PathBuf, Vec<(RelPath, RelPath)>> = HashMap::new();
+        for (src, dst) in &landed {
+            if let Some(src_root) = crate::library::root_of(src).filter(|r| r != root)
+                && let (Some(a), Some(b)) = (RelPath::from_abs(&src_root, src), RelPath::from_abs(root, dst))
+            {
+                from.entry(src_root).or_default().push((a, b));
+            }
+        }
+        for (src_root, pairs) in from {
+            for e in photo_state::copy(&src_root, root, &pairs, photo_state::Carry::everything()).errors {
+                errors.push((src_root.clone(), format!("state from this library didn't all come along: {e}")));
+            }
+        }
+        let rels: Vec<RelPath> = landed.iter().filter_map(|(_, t)| RelPath::from_abs(root, t)).collect();
+        if let Err(e) = photo_state::arrive(root, &rels) {
+            errors.push((root.clone(), format!("reading sidecars of the new photos: {e:#}")));
+        }
+    }
+    errors
 }
 
 /// Files up to this size are read ahead whole (photos); bigger ones (clips) stream.

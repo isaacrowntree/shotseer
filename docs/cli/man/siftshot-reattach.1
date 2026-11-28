@@ -1,0 +1,19 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-reattach 1  "reattach " 
+.SH NAME
+siftshot\-reattach \- Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves
+.SH SYNOPSIS
+\fBsiftshot reattach\fR [\fB\-\-library\fR] [\fB\-\-dry\-run\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves
+.SH OPTIONS
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the saved photo library)
+.TP
+\fB\-\-dry\-run\fR
+Show what would be reattached; change nothing
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

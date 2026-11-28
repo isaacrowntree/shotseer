@@ -40,7 +40,7 @@
   <h2>People</h2>
   <label class="check"><input type="checkbox" id="set-people-on" bind:checked={value.enabled} />Recognise the people in my photos</label>
   <span class="hint">Finds faces and groups them by person, so you can show only the shots with someone in them. Everything stays on this
-    computer: faces and names are never uploaded, and sync never sends them. Off until you switch it on.</span>
+    computer: faces and names are never uploaded, and sync sends them only to your own main library when you let it (below). Off until you switch it on.</span>
   {#if value.enabled}
     <fieldset class="q">
       <legend>Do you use Siftshot for paid or commercial work?</legend>
@@ -53,6 +53,8 @@
       {/if}
     </fieldset>
     <label class="check"><input type="checkbox" id="set-people-xmp" bind:checked={value.xmp_names} />Write names as Lightroom keywords (under "People")</label>
+    <label class="check"><input type="checkbox" id="set-people-sync" bind:checked={value.sync_names} />Sync faces and names between my computers</label>
+    <span class="hint">With this on here and on your other computer, sync brings the faces it found and the names you gave along with the photos. Off by default. Copying photos into another library always brings them.</span>
     {#if people.status?.enabled && people.status.note}<span class="hint" id="people-note">{people.status.note}</span>{/if}
   {/if}
   {#if people.status?.faces}

@@ -702,3 +702,65 @@ fn segments_match_by_number() {
     assert_eq!(fs::read(day.join("02 Reception/R.JPG")).unwrap(), b"r");
     assert!(!day.join("01 Ceremony").exists());
 }
+
+/// Sync carries every registered store (`photo_state`): the AI index always, faces and names only
+/// when both computers let names travel; freeing a copy drops what the travel machine kept for it.
+#[test]
+fn sync_carries_every_registered_store_and_faces_only_when_allowed() {
+    let _g = serial();
+    for names in [false, true] {
+        let t = tempfile::tempdir().unwrap();
+        let main = t.path().join("main/Photos");
+        write(&main.join(".siftshot/library-id"), b"main-photos");
+        let cfg = t.path().join("main.json");
+        main_settings(&cfg, Some(main.clone()), None);
+        if names {
+            let mut ms = Settings::load_from(&cfg);
+            ms.people.sync_names = true;
+            ms.save_to(&cfg).unwrap();
+        }
+        let trav = t.path().join("travel/Photos");
+        let day = "2026/2026-11-21 Beach";
+        let one = trav.join(format!("{day}/IMG1.JPG"));
+        write(&one, b"jpeg one, with a face");
+        fs::create_dir_all(trav.join(".siftshot")).unwrap();
+        let mut v = vec![0f32; siftshot::ml::DIM];
+        v[7] = 1.0;
+        siftshot::ml::Store::open(&trav).unwrap().put(&one, &v).unwrap();
+        let ps = siftshot::people::Store::open(&trav).unwrap();
+        let face = siftshot::people::store::NewFace {
+            rect: [0.1, 0.1, 0.2, 0.2],
+            eye_px: 30.0,
+            score: 0.9,
+            crop: vec![0xFF, 0xD8, 0xFF, 0xD9],
+            vec: v.clone(),
+        };
+        let ids = ps.put_photo(&one, "test", "test-model", vec![face]).unwrap();
+        let person = ps.new_person().unwrap();
+        ps.set_persons(&[(ids[0], Some(person))]).unwrap();
+        ps.rename(person, Some("Maria")).unwrap();
+        drop(ps);
+        let mut ts = travel_settings(trav.clone(), None);
+        ts.people.sync_names = names;
+        let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+        let peer = pair(&srv, &mut ts);
+
+        let rep = push(&srv.addr, &peer, &ts).unwrap();
+        assert!(rep.complete(), "{:?}", rep.failed);
+        let m1 = main.join(day).join("IMG1.JPG");
+        assert_eq!(siftshot::ml::Store::open(&main).unwrap().get(&m1), Some(v.clone()), "the AI vector came along");
+        let got = if siftshot::people::Store::path(&main).exists() {
+            siftshot::people::names_in(&siftshot::people::Store::open(&main).unwrap(), &m1).unwrap()
+        } else {
+            vec![]
+        };
+        assert_eq!(got, if names { vec!["Maria".to_string()] } else { vec![] }, "faces travel only with names-sync on");
+
+        // Freed here: nothing is kept for the photo that left.
+        sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap();
+        assert!(!one.exists());
+        let rel = format!("{day}/IMG1.JPG");
+        assert!(!siftshot::ml::Store::open(&trav).unwrap().rels().unwrap().contains(&rel));
+        assert!(!siftshot::people::Store::open(&trav).unwrap().rels().unwrap().contains(&rel));
+    }
+}
