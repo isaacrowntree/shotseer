@@ -87,12 +87,14 @@ unsafe extern "system" fn on_ctrl(_: u32) -> windows_sys::core::BOOL {
 
 fn install_stop() {
     #[cfg(unix)]
+    // SAFETY: the handler only stores to an atomic (async-signal-safe); signal() is given a valid fn pointer.
     unsafe {
         let h = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
         libc::signal(libc::SIGTERM, h);
         libc::signal(libc::SIGINT, h);
     }
     #[cfg(windows)]
+    // SAFETY: the handler is a 'static fn that only stores to an atomic.
     unsafe {
         windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(on_ctrl), 1);
     }
@@ -171,7 +173,9 @@ fn run(args: &[String]) -> i32 {
     emit(json!({"event": "start", "total": inputs.len()}));
     if flag("nohw") {
         for i in &inputs {
-            emit(json!({"event": "error", "input": abs(i), "message": "Needs an imaginary GPU, which this computer doesn't have.", "code": "no_hardware"}));
+            emit(
+                json!({"event": "error", "input": abs(i), "message": "Needs an imaginary GPU, which this computer doesn't have.", "code": "no_hardware"}),
+            );
         }
         emit(json!({"event": "end", "ok": 0, "failed": inputs.len()}));
         return 3;
@@ -187,7 +191,9 @@ fn run(args: &[String]) -> i32 {
         match one(input, brightness, invert, &tint, preview, out.as_deref(), &params) {
             Ok(Some(o)) => {
                 ok += 1;
-                emit(json!({"event": "result", "input": abs(input), "output": abs(&o), "ms": t0.elapsed().as_millis() as u64, "preview": preview}));
+                emit(
+                    json!({"event": "result", "input": abs(input), "output": abs(&o), "ms": t0.elapsed().as_millis() as u64, "preview": preview}),
+                );
             }
             Ok(None) => {
                 emit(json!({"event": "end", "ok": ok, "failed": failed, "cancelled": true}));
@@ -208,7 +214,15 @@ fn abs(p: &Path) -> String {
 }
 
 /// Process one photo. Ok(None): cancelled midway (nothing left behind, unless told to misbehave).
-fn one(input: &Path, brightness: i64, invert: bool, tint: &str, preview: bool, out: Option<&Path>, params: &serde_json::Map<String, Value>) -> Result<Option<PathBuf>, String> {
+fn one(
+    input: &Path,
+    brightness: i64,
+    invert: bool,
+    tint: &str,
+    preview: bool,
+    out: Option<&Path>,
+    params: &serde_json::Map<String, Value>,
+) -> Result<Option<PathBuf>, String> {
     let ext = input.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if ext != "jpg" && ext != "jpeg" {
         return Err("not a photo this tool can read (JPEG only)".into());
@@ -249,7 +263,7 @@ fn one(input: &Path, brightness: i64, invert: bool, tint: &str, preview: bool, o
         90,
         exif.as_deref().filter(|_| keep),
         icc.as_deref().filter(|_| keep),
-        Some(&xmp).filter(|_| keep).map(String::as_str),
+        keep.then_some(&xmp).map(String::as_str),
     )
     .map_err(|e| e.to_string())?;
 

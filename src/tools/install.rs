@@ -97,7 +97,11 @@ pub fn install(k: &Known, from: Option<&str>, cancel: &Cancel, progress: &mut dy
     let spec = spec(k, from, components::has_nvidia());
     progress(&format!("Installing {spec}"));
     let mut c = Command::new(&uv);
-    c.args(["tool", "install", "--force", "--python", k.python]).arg(&spec).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(["tool", "install", "--force", "--python", k.python])
+        .arg(&spec)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     uv_env(&mut c, &tools, &bin);
     let res = run_logged(c, cancel, progress);
     if let Err(e) = res {

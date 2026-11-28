@@ -258,17 +258,19 @@ pub fn param(key: &str, spec: &Value) -> Option<Param> {
         if options.is_empty() || options.len() != opts.len() {
             return None;
         }
-        let default = spec.get("default").and_then(Value::as_str).filter(|d| options.iter().any(|o| o == d)).unwrap_or(&options[0]).to_string();
+        let default =
+            spec.get("default").and_then(Value::as_str).filter(|d| options.iter().any(|o| o == d)).unwrap_or(&options[0]).to_string();
         Control::Choice { options, default }
     } else {
         match spec.get("type").and_then(Value::as_str)? {
             t @ ("integer" | "number") => {
                 let (min, max) = (num("minimum")?, num("maximum")?);
-                if !(min < max) {
+                if min.partial_cmp(&max) != Some(std::cmp::Ordering::Less) {
                     return None;
                 }
                 let integer = t == "integer";
-                let step = num("multipleOf").filter(|s| *s > 0.0).unwrap_or(if integer { 1.0 } else { ((max - min) / 100.0).max(f64::EPSILON) });
+                let step =
+                    num("multipleOf").filter(|s| *s > 0.0).unwrap_or(if integer { 1.0 } else { ((max - min) / 100.0).max(f64::EPSILON) });
                 let default = num("default").unwrap_or(min).clamp(min, max);
                 Control::Slider { min, max, step, default, unit: spec.get("unit").and_then(Value::as_str).map(str::to_string), integer }
             }

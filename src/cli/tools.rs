@@ -32,7 +32,9 @@ pub fn list(json: bool) -> Result<()> {
     for r in &rows {
         let state = match r["source"].as_str() {
             Some(s) => format!("{} {} ({s})", r["name"].as_str().unwrap_or("?"), r["version"].as_str().unwrap_or("?")),
-            None => format!("{}: not installed (siftshot tools install {})", r["name"].as_str().unwrap_or("?"), r["id"].as_str().unwrap_or("?")),
+            None => {
+                format!("{}: not installed (siftshot tools install {})", r["name"].as_str().unwrap_or("?"), r["id"].as_str().unwrap_or("?"))
+            }
         };
         println!("{:<18} {state}", r["id"].as_str().unwrap_or("?"));
         if let Some(n) = r["cant_run_here"].as_str() {
@@ -50,7 +52,10 @@ pub fn describe(tool: &str, json: bool) -> Result<()> {
         return Ok(());
     }
     println!("{} {} — {}", d.name, d.version, d.summary);
-    println!("Runs on: {}", if d.hardware.available.is_empty() { format!("nothing here ({})", d.hardware.note) } else { d.hardware.available.join(", ") });
+    println!(
+        "Runs on: {}",
+        if d.hardware.available.is_empty() { format!("nothing here ({})", d.hardware.note) } else { d.hardware.available.join(", ") }
+    );
     for p in d.controls() {
         println!("  {:<12} {} ({:?})", p.key, p.title, p.control);
     }
@@ -61,7 +66,12 @@ pub fn describe(tool: &str, json: bool) -> Result<()> {
 }
 
 pub fn install(tool: &str, from: Option<String>, no_prepare: bool, json: bool) -> Result<()> {
-    let k = tools::known(tool).ok_or_else(|| anyhow::anyhow!("siftshot doesn't know a tool {tool:?} (known: {})", tools::KNOWN.iter().map(|k| k.id).collect::<Vec<_>>().join(", ")))?;
+    let k = tools::known(tool).ok_or_else(|| {
+        anyhow::anyhow!(
+            "siftshot doesn't know a tool {tool:?} (known: {})",
+            tools::KNOWN.iter().map(|k| k.id).collect::<Vec<_>>().join(", ")
+        )
+    })?;
     let cancel = runner::Cancel::new();
     let say = |json: bool, v: serde_json::Value, human: &str| {
         if json {
@@ -70,15 +80,21 @@ pub fn install(tool: &str, from: Option<String>, no_prepare: bool, json: bool) -
             eprintln!("{human}");
         }
     };
-    let t = tools::install::install(k, from.as_deref(), &cancel, &mut |l| say(json, serde_json::json!({"event": "progress", "stage": "installing", "message": l}), l))?;
+    let t = tools::install::install(k, from.as_deref(), &cancel, &mut |l| {
+        say(json, serde_json::json!({"event": "progress", "stage": "installing", "message": l}), l)
+    })?;
     if !no_prepare {
-        let rep = runner::prepare(&t, &mut |e| {
-            if json {
-                println!("{}", serde_json::to_string(e).unwrap_or_default());
-            } else if let Event::Progress { bytes: Some(b), total_bytes: Some(n), .. } = e {
-                eprint!("\rdownloading models: {} / {}   ", human_bytes(*b), human_bytes(*n));
-            }
-        }, &cancel)?;
+        let rep = runner::prepare(
+            &t,
+            &mut |e| {
+                if json {
+                    println!("{}", serde_json::to_string(e).unwrap_or_default());
+                } else if let Event::Progress { bytes: Some(b), total_bytes: Some(n), .. } = e {
+                    eprint!("\rdownloading models: {} / {}   ", human_bytes(*b), human_bytes(*n));
+                }
+            },
+            &cancel,
+        )?;
         if !json {
             eprintln!();
         }
@@ -102,7 +118,16 @@ fn parse_set(d: &tools::contract::Describe, sets: &[String]) -> Result<serde_jso
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn run(tool: &str, params: Option<PathBuf>, set: Vec<String>, preset: Option<String>, preview: bool, out: Option<PathBuf>, json: bool, inputs: Vec<PathBuf>) -> Result<()> {
+pub fn run(
+    tool: &str,
+    params: Option<PathBuf>,
+    set: Vec<String>,
+    preset: Option<String>,
+    preview: bool,
+    out: Option<PathBuf>,
+    json: bool,
+    inputs: Vec<PathBuf>,
+) -> Result<()> {
     let t = find(tool)?;
     let (d, _) = runner::describe(&t)?;
     if let Some(why) = d.cant_run_here() {
@@ -131,19 +156,25 @@ pub fn run(tool: &str, params: Option<PathBuf>, set: Vec<String>, preset: Option
     let c2 = cancel.clone();
     ctrlc_like(move || c2.cancel());
     let a = runner::RunArgs { inputs, params: full, preview, out };
-    let rep = tools::run_and_record(&t, &d, &a, &mut |e| {
-        if json {
-            println!("{}", serde_json::to_string(e).unwrap_or_default());
-            std::io::stdout().flush().ok();
-        } else {
-            match e {
-                Event::Result { output, .. } => println!("{output}"),
-                Event::Error { input, message, .. } => eprintln!("{}: {message}", input.as_deref().unwrap_or(&t.id)),
-                Event::Progress { input: Some(i), stage, .. } => eprintln!("{} {}", stage.as_deref().unwrap_or(""), i),
-                _ => {}
+    let rep = tools::run_and_record(
+        &t,
+        &d,
+        &a,
+        &mut |e| {
+            if json {
+                println!("{}", serde_json::to_string(e).unwrap_or_default());
+                std::io::stdout().flush().ok();
+            } else {
+                match e {
+                    Event::Result { output, .. } => println!("{output}"),
+                    Event::Error { input, message, .. } => eprintln!("{}: {message}", input.as_deref().unwrap_or(&t.id)),
+                    Event::Progress { input: Some(i), stage, .. } => eprintln!("{} {}", stage.as_deref().unwrap_or(""), i),
+                    _ => {}
+                }
             }
-        }
-    }, &cancel)?;
+        },
+        &cancel,
+    )?;
     let code = match rep.exit() {
         tools::contract::Exit::Ok => 0,
         tools::contract::Exit::SomeFailed => 1,
@@ -169,6 +200,7 @@ fn ctrlc_like(f: impl Fn() + Send + 'static) {
         extern "C" fn on(_: libc::c_int) {
             FLAG.store(true, std::sync::atomic::Ordering::SeqCst);
         }
+        // SAFETY: the handler only stores to an atomic (async-signal-safe); signal() is given a valid fn pointer.
         unsafe {
             let h = on as extern "C" fn(libc::c_int) as libc::sighandler_t;
             libc::signal(libc::SIGINT, h);
@@ -202,7 +234,12 @@ pub fn check(tool: &str, json: bool) -> Result<()> {
     } else {
         println!("{} {}", r.tool, r.version.as_deref().unwrap_or(""));
         for s in &r.steps {
-            println!("  {} {}{}", if s.ok { "ok  " } else { "FAIL" }, s.name, if s.detail.is_empty() { String::new() } else { format!(": {}", s.detail) });
+            println!(
+                "  {} {}{}",
+                if s.ok { "ok  " } else { "FAIL" },
+                s.name,
+                if s.detail.is_empty() { String::new() } else { format!(": {}", s.detail) }
+            );
         }
         println!("{}", if r.ok { "Conforms to the tool contract." } else { "Does not conform." });
     }

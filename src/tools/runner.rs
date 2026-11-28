@@ -103,8 +103,12 @@ impl Report {
         match self.exit() {
             Exit::Ok => None,
             Exit::Cancelled => Some("Cancelled.".into()),
-            Exit::SomeFailed => Some(format!("{} of the photos failed: {}", errs.len(), errs.first().map(|e| e.1.as_str()).unwrap_or("see the log"))),
-            Exit::BadArgs => Some(format!("The tool refused the settings: {}", errs.last().map(|e| e.1.as_str()).unwrap_or(self.stderr.trim()))),
+            Exit::SomeFailed => {
+                Some(format!("{} of the photos failed: {}", errs.len(), errs.first().map(|e| e.1.as_str()).unwrap_or("see the log")))
+            }
+            Exit::BadArgs => {
+                Some(format!("The tool refused the settings: {}", errs.last().map(|e| e.1.as_str()).unwrap_or(self.stderr.trim())))
+            }
             Exit::CantRun => Some(errs.last().map(|e| e.1.clone()).unwrap_or_else(|| "The tool can't run on this computer.".into())),
             Exit::Other(c) => Some(format!("The tool failed (exit {c}): {}", last_line(&self.stderr))),
         }
@@ -129,6 +133,7 @@ fn command(tool: &Tool, args: &[String]) -> Result<Command> {
         // we have none (the app).
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // SAFETY: GetConsoleWindow takes no arguments and only reads process state.
         let console = unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() };
         c.creation_flags(CREATE_NEW_PROCESS_GROUP | if console.is_null() { CREATE_NO_WINDOW } else { 0 });
     }
@@ -138,10 +143,12 @@ fn command(tool: &Tool, args: &[String]) -> Result<Command> {
 /// Ask the process to stop the way the contract says: SIGTERM, or Ctrl-Break on Windows.
 fn ask_to_stop(child: &Child) {
     #[cfg(unix)]
+    // SAFETY: kill() with our own child's pid (it hasn't been waited on, so the pid isn't reused).
     unsafe {
         libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
     }
     #[cfg(windows)]
+    // SAFETY: console calls with our own child's pid; FreeConsole/AttachConsole change only which console we're attached to.
     unsafe {
         use windows_sys::Win32::System::Console::{AttachConsole, CTRL_BREAK_EVENT, FreeConsole, GenerateConsoleCtrlEvent};
         let pid = child.id();

@@ -1963,7 +1963,11 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, ctl: &Ctl, progress: P
                 })?;
                 progress(id, got, total, &format!("Unpacking {name}"));
                 let want = |n: &str| keep.iter().any(|k| n.eq_ignore_ascii_case(k));
-                let new = if name.ends_with(".tar.gz") || name.ends_with(".tgz") { extract_targz(&zip, stage, want) } else { extract(&zip, stage, want) };
+                let new = if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+                    extract_targz(&zip, stage, want)
+                } else {
+                    extract(&zip, stage, want)
+                };
                 let _ = std::fs::remove_file(&zip);
                 let new = new?;
                 // A published checksum may be of the zip (BtbN) or of the program inside (osxexperts).
@@ -2149,7 +2153,8 @@ fn extract_targz(tgz: &Path, dest: &Path, want: impl Fn(&str) -> bool) -> Result
             break;
         }
         let field = |a: usize, b: usize| String::from_utf8_lossy(&header[a..b]).trim_end_matches('\0').to_string();
-        let size = u64::from_str_radix(field(124, 136).trim_matches(|c: char| c == ' ' || c == '\0'), 8).with_context(|| format!("{}: bad tar header", tgz.display()))?;
+        let size = u64::from_str_radix(field(124, 136).trim_matches(|c: char| c == ' ' || c == '\0'), 8)
+            .with_context(|| format!("{}: bad tar header", tgz.display()))?;
         let kind = header[156];
         let mut name = long_name.take().unwrap_or_else(|| {
             let (n, prefix) = (field(0, 100), field(345, 500));
@@ -2205,7 +2210,10 @@ fn uv_latest() -> Result<(String, String, u64, Option<String>)> {
     let asset = uv_asset().ok_or_else(|| anyhow!("uv has no build for this computer"))?;
     let rel = get_json("https://api.github.com/repos/astral-sh/uv/releases/latest")?;
     let tag = rel["tag_name"].as_str().ok_or_else(|| anyhow!("no uv release"))?.to_string();
-    let a = rel["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(asset))).ok_or_else(|| anyhow!("uv {tag} has no {asset}"))?;
+    let a = rel["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(asset)))
+        .ok_or_else(|| anyhow!("uv {tag} has no {asset}"))?;
     let url = a["browser_download_url"].as_str().ok_or_else(|| anyhow!("no download for {asset}"))?.to_string();
     let sha = a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_string);
     Ok((tag, url, a["size"].as_u64().unwrap_or(0), sha))
@@ -2237,7 +2245,12 @@ pub fn ensure_uv(ctl: &Ctl, progress: Progress) -> Result<PathBuf> {
 }
 
 fn uv_row() -> Status {
-    let mut s = Status::row(UV, "Python tools (uv)", "Installs and runs tools written in Python, such as Clean backdrop, with their own Python", WITHOUT_UV);
+    let mut s = Status::row(
+        UV,
+        "Python tools (uv)",
+        "Installs and runs tools written in Python, such as Clean backdrop, with their own Python",
+        WITHOUT_UV,
+    );
     match uv_latest() {
         Ok((ver, url, size, sha256)) => {
             if s.installed.is_none()

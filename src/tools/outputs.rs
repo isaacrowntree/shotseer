@@ -45,7 +45,14 @@ pub fn load(lib: &Path) -> BTreeMap<String, Link> {
         if c.len() < 6 {
             continue;
         }
-        let l = Link { output: c[0].into(), original: c[1].into(), tool: c[2].into(), version: c[3].into(), params: c[4].into(), at: c[5].into() };
+        let l = Link {
+            output: c[0].into(),
+            original: c[1].into(),
+            tool: c[2].into(),
+            version: c[3].into(),
+            params: c[4].into(),
+            at: c[5].into(),
+        };
         m.insert(l.output.clone(), l);
     }
     m
@@ -53,7 +60,14 @@ pub fn load(lib: &Path) -> BTreeMap<String, Link> {
 
 /// Record that `tool` made `output` from `original` (both inside `lib`). A later run that writes the
 /// same output path replaces its line.
-pub fn record(lib: &Path, output: &Path, original: &Path, tool: &str, version: &str, params: &serde_json::Map<String, serde_json::Value>) -> Result<()> {
+pub fn record(
+    lib: &Path,
+    output: &Path,
+    original: &Path,
+    tool: &str,
+    version: &str,
+    params: &serde_json::Map<String, serde_json::Value>,
+) -> Result<()> {
     let (Some(o), Some(src)) = (RelPath::from_abs(lib, output), RelPath::from_abs(lib, original)) else {
         anyhow::bail!("{} or {} isn't in the library {}", output.display(), original.display(), lib.display());
     };

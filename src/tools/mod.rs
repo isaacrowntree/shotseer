@@ -99,11 +99,7 @@ struct TestTool {
 fn test_tools() -> Option<Vec<Tool>> {
     let p = std::env::var_os("SIFTSHOT_TEST_TOOLS")?;
     let list: Vec<TestTool> = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    Some(
-        list.into_iter()
-            .map(|t| Tool { id: t.id, command: t.command, env: t.env.into_iter().collect(), source: Source::Given })
-            .collect(),
-    )
+    Some(list.into_iter().map(|t| Tool { id: t.id, command: t.command, env: t.env.into_iter().collect(), source: Source::Given }).collect())
 }
 
 /// Every tool that can run here now.

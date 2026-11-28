@@ -78,7 +78,9 @@ async fn tool_preview_before_after(c: &mut Ctx) {
     assert_eq!(s.js("return document.querySelector('#viewer-img').src.startsWith('data:')").await, json!(false));
     s.press("\\").await;
     s.wait_js("document.querySelector('#viewer-tool-state')?.textContent", 5, |v| v == &json!("Tool preview")).await;
-    let negative = tag(s, "[...document.querySelectorAll('#tools-panel .presets button')].find(b => b.textContent === 'Negative')", "preset-negative").await;
+    let negative =
+        tag(s, "[...document.querySelectorAll('#tools-panel .presets button')].find(b => b.textContent === 'Negative')", "preset-negative")
+            .await;
     s.click(&negative).await;
     s.wait_js("[document.querySelector('[data-param=invert]').checked, document.querySelector('[data-param=brightness]').value]", 5, |v| {
         v == &json!([true, "0"])
@@ -96,11 +98,16 @@ async fn tool_run_cancel(c: &mut Ctx) {
     s.press_on("#main .tile", "Mod+a").await;
     s.wait_js("document.querySelectorAll('#main .tile.selected').length", 5, |v| v.as_u64().unwrap_or(0) > 2).await;
     s.press("Enter").await;
-    s.wait_js("document.querySelector('#tool-run')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.starts_with("Run on ") && t.ends_with(" photos"))).await;
+    s.wait_js("document.querySelector('#tool-run')?.textContent", 20, |v| {
+        v.as_str().is_some_and(|t| t.starts_with("Run on ") && t.ends_with(" photos"))
+    })
+    .await;
     s.click("#tool-run").await;
     s.wait_js("document.querySelector('#tool-progress')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains(" of "))).await;
     s.click("#tool-cancel").await;
-    let said = s.wait_js("document.querySelector('#tool-result')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.starts_with("Cancelled"))).await;
+    let said = s
+        .wait_js("document.querySelector('#tool-result')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.starts_with("Cancelled")))
+        .await;
     println!("tools: {said}");
     let name = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
     let leftovers: Vec<String> = library_files(c).iter().map(name).filter(|n| n.contains(".part") || n.starts_with(".fake-tool")).collect();
@@ -145,7 +152,10 @@ async fn tool_output_next_to_original(c: &mut Ctx) {
     assert_eq!(next[0], json!(format!("{original}_fake")));
     s.shot("20b-tool-output").await;
     let tsv = std::fs::read_to_string(s.run().join("Photos").join(".siftshot").join("tool-outputs.tsv")).unwrap();
-    let line = tsv.lines().find(|l| l.contains(&format!("{original}_fake.JPG")) || l.contains(&format!("{original}_fake.jpg"))).unwrap_or_else(|| panic!("recorded: {tsv}"));
+    let line = tsv
+        .lines()
+        .find(|l| l.contains(&format!("{original}_fake.JPG")) || l.contains(&format!("{original}_fake.jpg")))
+        .unwrap_or_else(|| panic!("recorded: {tsv}"));
     assert!(line.contains(&format!("/{original}.")) && line.contains("fake-tool\t0.1.0") && line.contains("\"invert\":true"), "{line}");
 }
 

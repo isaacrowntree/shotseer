@@ -213,7 +213,15 @@ pub(crate) fn tool_run(app: AppHandle, tool: String, paths: Vec<String>, params:
                     }),
                     Event::Result { input, .. } | Event::Error { input: Some(input), .. } => {
                         done += 1;
-                        Some(ToolProgress { tool: tool.clone(), done, total, stage: String::new(), input: Some(input.clone()), bytes: None, total_bytes: None })
+                        Some(ToolProgress {
+                            tool: tool.clone(),
+                            done,
+                            total,
+                            stage: String::new(),
+                            input: Some(input.clone()),
+                            bytes: None,
+                            total_bytes: None,
+                        })
                     }
                     _ => None,
                 };
@@ -234,7 +242,15 @@ pub(crate) fn tool_run(app: AppHandle, tool: String, paths: Vec<String>, params:
                 problem: rep.problem(),
                 install: false,
             },
-            Err(e) => ToolDone { tool: tool.clone(), ok: 0, failed: total, cancelled: false, outputs: vec![], problem: Some(err(e)), install: false },
+            Err(e) => ToolDone {
+                tool: tool.clone(),
+                ok: 0,
+                failed: total,
+                cancelled: false,
+                outputs: vec![],
+                problem: Some(err(e)),
+                install: false,
+            },
         };
         let _ = ToolDoneEvent(done).emit(&app);
     });

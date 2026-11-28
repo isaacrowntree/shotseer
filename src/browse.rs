@@ -748,7 +748,9 @@ pub fn place_tool_outputs(shots: &mut Vec<Shot>) {
     let rel = |s: &Shot| Path::new(&s.thumb).strip_prefix(&root).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
     let mut originals: Vec<(usize, String)> = vec![]; // output index → original rel
     for (i, s) in shots.iter_mut().enumerate() {
-        if let Some(l) = Path::new(&s.thumb).strip_prefix(&root).ok().map(|r| r.to_string_lossy().replace('\\', "/")).and_then(|r| links.get(&r)) {
+        if let Some(l) =
+            Path::new(&s.thumb).strip_prefix(&root).ok().map(|r| r.to_string_lossy().replace('\\', "/")).and_then(|r| links.get(&r))
+        {
             s.made_by = Some(l.tool.clone());
             originals.push((i, l.original.clone()));
         }

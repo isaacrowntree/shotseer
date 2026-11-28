@@ -101,6 +101,14 @@ like every other component; the user never sets up Python.
 code, that the input is unchanged and that metadata was copied, then cancels a second run and checks nothing partial
 is left.
 
+Siftshot's side: `src/tools/check.rs` (the steps above, each reported with what it saw), `src/tools/schema.rs`
+(the schema subset it validates), and `siftshot tools fake` (a hidden command: a tool that follows this contract,
+used by `tests/tools.rs` and the UI test; `SIFTSHOT_FAKE_TOOL=slow=<ms>,nohw,leave-partial,no-metadata,bad-describe,
+overwrite` makes it slow or break one rule, and the check must catch each).
+
+Optional additions a front end may use and others ignore (§6): `preview.format` (the preview's file type),
+`hardware.selected` (the device a run will use), `result.device`/`result.width`/`result.height`, `start.device`.
+
 ## 6. Versioning
 
 `contract` is an integer. Additions that old front ends can ignore keep the number; anything else raises it, and

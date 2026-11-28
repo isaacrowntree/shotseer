@@ -42,7 +42,8 @@ fn hash(p: &Path) -> Option<[u8; 32]> {
 
 /// Files in `dir` (names), sorted.
 fn listing(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut v: Vec<String> =
+        std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     v.sort();
     v
 }
@@ -86,7 +87,11 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
     let took = t0.elapsed();
     r.version = Some(d.version.clone());
     let errs = schema::validate_describe(&raw);
-    r.step("describe matches the schema", errs.is_empty(), if errs.is_empty() { format!("{} {}", d.id, d.version) } else { errs.join("; ") });
+    r.step(
+        "describe matches the schema",
+        errs.is_empty(),
+        if errs.is_empty() { format!("{} {}", d.id, d.version) } else { errs.join("; ") },
+    );
     r.step(
         "describe is quick",
         took < Duration::from_secs(5),
@@ -103,8 +108,14 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
         r.step("can run here", false, why);
         return r;
     }
-    if !d.inputs.kinds.iter().any(|k| k == "photo") || !(d.inputs.formats.is_empty() || d.inputs.formats.iter().any(|f| f == "jpg" || f == "jpeg")) {
-        r.step("takes a JPEG photo", false, "the bundled sample is a JPEG photo; this tool doesn't take one, so run and cancel weren't checked");
+    if !d.inputs.kinds.iter().any(|k| k == "photo")
+        || !(d.inputs.formats.is_empty() || d.inputs.formats.iter().any(|f| f == "jpg" || f == "jpeg"))
+    {
+        r.step(
+            "takes a JPEG photo",
+            false,
+            "the bundled sample is a JPEG photo; this tool doesn't take one, so run and cancel weren't checked",
+        );
         return r;
     }
 
@@ -133,9 +144,21 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
                 r.step("preview run", false, format!("{e:#}"));
             }
             Ok(rep) => {
-                r.step("preview exit code", rep.exit() == Exit::Ok, format!("{:?}{}", rep.exit(), rep.problem().map(|p| format!(": {p}")).unwrap_or_default()));
+                r.step(
+                    "preview exit code",
+                    rep.exit() == Exit::Ok,
+                    format!("{:?}{}", rep.exit(), rep.problem().map(|p| format!(": {p}")).unwrap_or_default()),
+                );
                 let sp = stream_problems(&rep.events, 1);
-                r.step("preview events", sp.is_empty() && rep.stray.is_empty(), if sp.is_empty() && rep.stray.is_empty() { "start … result … end".into() } else { [sp, rep.stray.iter().map(|s| format!("not JSON: {s}")).collect()].concat().join("; ") });
+                r.step(
+                    "preview events",
+                    sp.is_empty() && rep.stray.is_empty(),
+                    if sp.is_empty() && rep.stray.is_empty() {
+                        "start … result … end".into()
+                    } else {
+                        [sp, rep.stray.iter().map(|s| format!("not JSON: {s}")).collect()].concat().join("; ")
+                    },
+                );
                 if let Some((_, out)) = rep.results().first() {
                     let out = PathBuf::from(out);
                     r.step("preview isn't next to the photo", out.parent() != sample.parent(), out.display().to_string());
@@ -163,15 +186,31 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
             r.step("run", false, format!("{e:#}"));
         }
         Ok(rep) => {
-            r.step("run exit code", rep.exit() == Exit::Ok, format!("{:?}{}", rep.exit(), rep.problem().map(|p| format!(": {p}")).unwrap_or_default()));
+            r.step(
+                "run exit code",
+                rep.exit() == Exit::Ok,
+                format!("{:?}{}", rep.exit(), rep.problem().map(|p| format!(": {p}")).unwrap_or_default()),
+            );
             let sp = stream_problems(&rep.events, 1);
-            r.step("run events", sp.is_empty() && rep.stray.is_empty(), if sp.is_empty() { "start … result … end".to_string() } else { sp.join("; ") });
+            r.step(
+                "run events",
+                sp.is_empty() && rep.stray.is_empty(),
+                if sp.is_empty() { "start … result … end".to_string() } else { sp.join("; ") },
+            );
             if let Some((_, out)) = rep.results().first() {
                 let out = PathBuf::from(out);
                 r.step("output is a new file", !runner::same_file(&out, &sample) && out.is_file(), out.display().to_string());
                 if !taken.is_empty() {
                     let kept = std::fs::read(input_dir.join(&taken)).is_ok_and(|b| b == b"someone else's file");
-                    r.step("never replaces an existing file", kept, if kept { format!("{taken} kept; wrote {}", out.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()) } else { format!("{taken} was replaced") });
+                    r.step(
+                        "never replaces an existing file",
+                        kept,
+                        if kept {
+                            format!("{taken} kept; wrote {}", out.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())
+                        } else {
+                            format!("{taken} was replaced")
+                        },
+                    );
                 }
                 metadata_steps(&mut r, &out, "output");
             }
@@ -210,16 +249,25 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
             if rep.exit() == Exit::Ok && finished == many.len() {
                 r.step("cancel", true, "finished every photo before the cancel landed (not conclusive)");
             } else {
-                r.step("cancel exit code", rep.exit() == Exit::Cancelled && !rep.killed, format!("{:?}{}", rep.exit(), if rep.killed { " (ignored the signal and was killed)" } else { "" }));
+                r.step(
+                    "cancel exit code",
+                    rep.exit() == Exit::Cancelled && !rep.killed,
+                    format!("{:?}{}", rep.exit(), if rep.killed { " (ignored the signal and was killed)" } else { "" }),
+                );
                 r.step(
                     "cancel ends with end",
                     matches!(rep.events.last(), Some(Event::End { cancelled: true, .. }) | Some(Event::End { .. })),
                     format!("{:?}", rep.events.last()),
                 );
             }
-            let named: Vec<String> = rep.results().iter().filter_map(|(_, o)| Path::new(o).file_name().map(|f| f.to_string_lossy().into_owned())).collect();
+            let named: Vec<String> =
+                rep.results().iter().filter_map(|(_, o)| Path::new(o).file_name().map(|f| f.to_string_lossy().into_owned())).collect();
             let left: Vec<String> = listing(&out_dir).into_iter().filter(|f| !named.contains(f)).collect();
-            r.step("nothing partial left", left.is_empty(), if left.is_empty() { format!("{finished} finished outputs only") } else { format!("left behind: {}", left.join(", ")) });
+            r.step(
+                "nothing partial left",
+                left.is_empty(),
+                if left.is_empty() { format!("{finished} finished outputs only") } else { format!("left behind: {}", left.join(", ")) },
+            );
         }
     }
     r
@@ -235,8 +283,16 @@ fn metadata_steps(r: &mut Report, out: &Path, what: &str) {
         return;
     }
     let make = jpeg::exif(&b).and_then(|e| jpeg::exif_make(&e));
-    r.step(&format!("{what} keeps EXIF"), make.as_deref() == Some("SiftshotCheck"), format!("Make: {}", make.as_deref().unwrap_or("missing")));
+    r.step(
+        &format!("{what} keeps EXIF"),
+        make.as_deref() == Some("SiftshotCheck"),
+        format!("Make: {}", make.as_deref().unwrap_or("missing")),
+    );
     r.step(&format!("{what} keeps the ICC profile"), jpeg::icc(&b) == Some(jpeg::tiny_icc()), "");
     let x = jpeg::xmp(&b).unwrap_or_default();
-    r.step(&format!("{what} names the tool (xmp:CreatorTool)"), x.contains("CreatorTool"), if x.contains("CreatorTool") { "" } else { "no xmp:CreatorTool" });
+    r.step(
+        &format!("{what} names the tool (xmp:CreatorTool)"),
+        x.contains("CreatorTool"),
+        if x.contains("CreatorTool") { "" } else { "no xmp:CreatorTool" },
+    );
 }

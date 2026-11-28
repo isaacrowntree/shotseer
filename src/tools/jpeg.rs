@@ -81,7 +81,10 @@ pub fn exif_with_make(make: &str) -> Vec<u8> {
 pub fn exif_make(t: &[u8]) -> Option<String> {
     let le = t.get(..2)? == b"II";
     let u16_at = |o: usize| t.get(o..o + 2).map(|b| if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
-    let u32_at = |o: usize| t.get(o..o + 4).map(|b| if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) });
+    let u32_at = |o: usize| {
+        t.get(o..o + 4)
+            .map(|b| if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) })
+    };
     let ifd = u32_at(4)? as usize;
     let n = u16_at(ifd)? as usize;
     for k in 0..n {
@@ -111,7 +114,15 @@ pub fn tiny_icc() -> Vec<u8> {
 }
 
 /// A JPEG with the given metadata: `rgb` is w×h×3.
-pub fn encode(rgb: &[u8], w: u16, h: u16, quality: u8, exif: Option<&[u8]>, icc: Option<&[u8]>, xmp: Option<&str>) -> anyhow::Result<Vec<u8>> {
+pub fn encode(
+    rgb: &[u8],
+    w: u16,
+    h: u16,
+    quality: u8,
+    exif: Option<&[u8]>,
+    icc: Option<&[u8]>,
+    xmp: Option<&str>,
+) -> anyhow::Result<Vec<u8>> {
     let mut out = Vec::with_capacity(rgb.len() / 6);
     let mut enc = jpeg_encoder::Encoder::new(&mut out, quality);
     if let Some(e) = exif {
@@ -146,7 +157,13 @@ pub fn sample() -> anyhow::Result<Vec<u8>> {
             let body = bx * bx + by * by < 1.0;
             let (hx, hy) = ((x - 300) as f32 / 45.0, (y - 160) as f32 / 55.0);
             let head = hx * hx + hy * hy < 1.0;
-            let px = if head { [215.0, 175.0, 150.0] } else if body { [40.0, 45.0, 60.0] } else { [v + 3.0, v, v - 4.0] };
+            let px = if head {
+                [215.0, 175.0, 150.0]
+            } else if body {
+                [40.0, 45.0, 60.0]
+            } else {
+                [v + 3.0, v, v - 4.0]
+            };
             rgb.extend(px.iter().map(|c: &f32| c.clamp(0.0, 255.0) as u8));
         }
     }
