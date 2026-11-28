@@ -4,14 +4,17 @@
   import { app } from "../lib/state.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
+  import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import KeyHints from "../components/KeyHints.svelte";
   import { commands, events } from "../lib/bindings";
-  import { dayName, fmtN, kbd, plural } from "../lib/format";
+  import { dayName, fmtBytes, fmtN, kbd, platform, plural } from "../lib/format";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
   import Icon from "../components/Icon.svelte";
   import SegmentName from "../components/SegmentName.svelte";
+  import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
+  import { people } from "../lib/people.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
   // selection reset (R15); a tethered batch into this day reloads it in place (R7).
@@ -124,7 +127,8 @@
     });
   });
   // Dust chip (stream DUST) narrows whatever filter is on to the photos showing dust.
-  const visible = $derived(dustOnly ? unfiltered.filter(dustHere) : unfiltered);
+  // The person filter (stream PEOPLE) narrows it too: "Picks with Maria".
+  const visible = $derived((dustOnly ? unfiltered.filter(dustHere) : unfiltered).filter((s) => people.matches(s)));
   // Segments (numbered sub-folders of the day): one section each, the day folder's own shots first.
   const sections = $derived.by(() => {
     const by = new Map<number, { seg: Segment | null; shots: Shot[] }>();
@@ -136,6 +140,7 @@
     return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
   });
   const ordered = $derived(sections.flatMap((x) => x.shots));
+  const sel = useSelection(() => ordered);
   async function renameSegment(seg: Segment, name: string | null, place: string | null) {
     try {
       await commands.segmentRename(path, seg.number, name, place);
@@ -163,26 +168,114 @@
   // ---- your flags, stars and colour labels: lib/marks.svelte.ts (they need no analysis, R9) ----
   const inGrid = targetIn(() => ordered);
   /** A folder outside the library has nowhere to keep marks. */
-  const target = () => day.outside ? null : inGrid();
+  const target = () => day.outside ? [] : inGrid();
   onMount(() => bind({
     ...markKeys(target),
     bursts: () => { allOpen = !allOpen; expanded = new Set(); },
     export: () => {
       if (app.viewer) return false;
-      const s = target();
-      if (!s || s.kind === "video") return false;
+      const s = target()[0];
+      if (!s) return false;
+      if (s.kind === "video") { app.showToast("Clips can't be exported here: only photos."); return; }
       commands.exportPhotos([s.view], 92)
         .then(([out]) => app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => commands.reveal(out)]))
         .catch((err) => app.showToast(String(err), true));
     },
   }));
   const dn = $derived(dayName(day.name));
+  // ---- Rename the day (stream SAFE-DATA, named hunk, J10-01): the folder becomes "<date> <name>";
+  // marks, keywords, captions, edits, the AI index and Lightroom follow (rename_folder).
+  let renaming = $state(false), newName = $state(""), alsoClips = $state(true), renameBusy = $state(false);
+  function startRename() { newName = dn.event; renaming = true; tick().then(() => (document.getElementById("day-rename-input") as HTMLInputElement | null)?.select()); }
+  async function saveRename() {
+    if (renameBusy) return;
+    const name = newName.trim() || null;
+    if ((name ?? "") === dn.event) { renaming = false; return; }
+    renameBusy = true;
+    try {
+      const [to] = await commands.dayRename(path, name, stream === "photos" && alsoClips);
+      renaming = false;
+      await app.refreshLibraries();
+      const d = app.lib[stream].find((x) => x.path === to) ?? { ...day, path: to, name: to.split(/[\\/]/).pop() ?? to };
+      app.showToast(`Renamed to ${d.name}. Flags, keywords, edits${app.settings?.lightroom_none ? "" : " and Lightroom"} follow.`);
+      app.showDay(stream, d);
+    } catch (e) { app.showToast(String(e), true); } finally { renameBusy = false; }
+  }
+  // ---- Move rejects to the Trash (stream SAFE-DATA, named hunk, J9-05): a button and a confirm,
+  // never a key (D4); the OS Trash / Recycle Bin, with Put back.
+  async function trashRejects() {
+    try {
+      const [n, files, bytes] = await commands.rejectsToTrashPreview(path);
+      if (!n) return;
+      app.confirm = {
+        title: `Move ${plural(n, "reject")} to the ${platform === "mac" ? "Trash" : "Recycle Bin"}?`,
+        body: `${fmtN(files)} files (${fmtBytes(bytes)}): each shot's RAW, JPEG and sidecar. Nothing is deleted for good: Put back (here, or in the ${platform === "mac" ? "Trash" : "Recycle Bin"}) brings them back with their flags and edits. If Lightroom has them, it will show them as missing.`,
+        items: [{ k: "From", v: [path] }],
+        go: `Move to ${platform === "mac" ? "Trash" : "Recycle Bin"}`,
+        onGo: async () => {
+          try {
+            const r = await commands.rejectsToTrash(path);
+            await load();
+            const log = r.log;
+            app.showToast(r.errors.length ? `Moved ${fmtN(r.files)} files; ${r.errors.length} stayed: ${r.errors[0][1]}` : `Moved ${plural(r.shots, "reject")} (${fmtBytes(r.bytes)}) to the ${platform === "mac" ? "Trash" : "Recycle Bin"}.`, !!r.errors.length,
+              log ? ["Put back", async () => {
+                try {
+                  const [back, errs] = await commands.putBack(log);
+                  await load();
+                  app.showToast(errs.length ? `Put back ${fmtN(back)} files; ${errs.length} couldn't be: ${errs[0][1]}` : `Put back ${fmtN(back)} files.`, !!errs.length);
+                } catch (e) { app.showToast(String(e), true); }
+              }] : undefined);
+          } catch (e) { app.showToast(String(e), true); }
+        },
+      };
+    } catch (e) { app.showToast(String(e), true); }
+  }
+  // ---- Write this day's Lightroom sidecars (stream SAFE-DATA, named hunk, J6-04): preview first.
+  async function writeSidecars() {
+    try {
+      const p = await commands.sidecarsPreview(path);
+      const lines = [
+        p.from_lightroom ? `${fmtN(p.from_lightroom)} photos get the pick, stars or label Lightroom gave them (Siftshot had none)` : "",
+        p.create ? `${fmtN(p.create)} new sidecars` : "", p.update ? `${fmtN(p.update)} updated` : "",
+        p.kept_lightroom ? `${fmtN(p.kept_lightroom)} values Lightroom set are kept as Lightroom's` : "",
+        p.skipped ? `${fmtN(p.skipped)} JPEG/HEIC photos can't have one (their marks stay in Siftshot)` : "",
+        p.errors.length ? `${fmtN(p.errors.length)} can't be read: ${p.errors[0][1]}` : "",
+      ].filter(Boolean);
+      if (!p.create && !p.update && !p.from_lightroom) { app.showToast(`Lightroom's sidecars for this day are up to date.${lines.length ? " " + lines.join("; ") + "." : ""}`); return; }
+      app.confirm = {
+        title: "Keep this day in step with Lightroom?",
+        body: `${lines.join("; ")}.${p.create_in_catalog ? ` Lightroom's catalog already has ${fmtN(p.create_in_catalog)} of these photos: in Lightroom, use Metadata › Save Metadata to Files on them first, then Read Metadata from Files after this.` : " In Lightroom, use Metadata › Read Metadata from Files to see them."}`,
+        items: [{ k: "Folder", v: [path] }],
+        go: p.create + p.update ? `Write ${fmtN(p.create + p.update)} sidecars` : "Bring in Lightroom's marks",
+        onGo: async () => {
+          try {
+            const [n, brought, errs] = await commands.sidecarsWrite(path);
+            if (brought) await load();
+            const done = [n ? `Wrote ${fmtN(n)} Lightroom sidecars` : "", brought ? `${fmtN(brought)} photos have Lightroom's marks now` : ""].filter(Boolean).join("; ") || "Nothing to do";
+            app.showToast(errs.length ? `${done}; ${errs.length} failed: ${errs[0][0].split(/[\\/]/).pop()}: ${errs[0][1]}` : `${done}.`, !!errs.length);
+          } catch (e) { app.showToast(String(e), true); }
+        },
+      };
+    } catch (e) { app.showToast(String(e), true); }
+  }
+  function renameKey(e: KeyboardEvent) {
+    if (e.key === "Enter") { e.preventDefault(); saveRename(); }
+    else if (e.key === "Escape") { e.preventDefault(); renaming = false; }
+  }
   $effect(() => { if (shots) perfMark("view:day", { shots: shots.length }); }); // perf trace (lib/perf.ts)
 </script>
 
 <div class="toolbar">
   <button class="btn ghost" type="button" onclick={() => app.showLibrary(stream)}><Icon name="back" /> All days</button>
+  {#if renaming}
+    <span class="day-rename" id="day-rename"><input id="day-rename-input" type="text" placeholder="Name of the day" bind:value={newName} onkeydown={renameKey} disabled={renameBusy} aria-label="Name of the day" />
+      {#if stream === "photos"}<label class="hint"><input type="checkbox" bind:checked={alsoClips} /> Clips' day too</label>{/if}
+      <button class="btn primary" type="button" id="day-rename-save" disabled={renameBusy} onclick={saveRename}>Rename</button>
+      <button class="btn ghost" type="button" disabled={renameBusy} onclick={() => (renaming = false)}>Cancel</button></span>
+  {:else}
   <h1>{dn.event || dn.date}{#if dn.event}<span class="sub">{" · "}{dn.date}</span>{/if}</h1>
+  {#if !day.outside && dn.iso}<button class="btn ghost small" type="button" id="day-rename-btn" onclick={startRename} title="Rename this day: everything you did to its photos follows">Rename…</button>{/if}
+  {/if}
   <span class="meta num">{day.outside ? `${plural(shots?.length ?? 0, stream === "videos" ? "clip" : "photo")} · not in your library` : plural(day.shots, stream === "videos" ? "clip" : "photo")}</span>
   {#if shots?.length}<span class="meta num" id="day-counts">{counts.stacks ? `${plural(counts.stacks, "burst")} · ` : ""}{plural(counts.picks, "pick")} · {plural(counts.rejects, "reject")}</span>{/if}
   {#if analysing}<span class="meta">Analysing…</span>{/if}
@@ -191,11 +284,14 @@
     <div class="seg" role="group" aria-label="Show">
       {#each FILTERS.filter(([v]) => v !== "suggested" || counts.suggested || filter === v) as [v, t] (v)}<button type="button" data-filter={v} aria-pressed={filter === v} onclick={() => (filter = v)}>{t}{#if v === "suggested"}{" "}<span class="num">{fmtN(counts.suggested)}</span>{/if}</button>{/each}
     </div>
+    {#if filter === "rejects" && counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {platform === "mac" ? "Trash" : "Recycle Bin"}…</button>{/if}
     <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}>{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</button>
     {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}
     {#if counts.stacks}<button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Show every frame of every burst (${kbd("bursts")})`}>{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>{kbd("bursts")}</kbd></button>{/if}
   {/if}
+  {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
+  {#if !day.outside && stream === "photos"}<button class="btn ghost" type="button" id="write-sidecars" onclick={writeSidecars} title="Save picks, stars, labels, keywords and edits beside each RAW for Lightroom">Lightroom sidecars…</button>{/if}
   <button class="btn ghost" type="button" onclick={() => commands.openPath(path)}>Open folder</button>
 </div>
 
@@ -217,15 +313,15 @@
       {:else if sections.length > 1}
         <div class="segment-head"><span class="meta">In the day folder</span></div>
       {/if}
-      <Grid>
+      <Grid select label={sec.seg ? `Segment ${sec.seg.number}` : dn.event || dn.date}>
         {#each sec.shots as s (s.id)}
           {@const c = cull[s.id]}
-          <Tile shot={s} onopen={() => (app.viewer = { list: ordered, index: ordered.indexOf(s) })} marks={day.outside ? null : marks.of(s)}
+          <Tile shot={s} {sel} marks={day.outside ? null : marks.of(s)}
             verdict={c ?? null} collapsed={!allOpen && !expanded.has(c?.stack ?? -1)} onexpand={() => toggleStack(c?.stack ?? null)} />
         {/each}
       </Grid>
     {/each}
-    <KeyHints class="day-keys" items={["move", ...(app.tether?.running ? ["new-segment", ["loupe", 1]] : [["loupe", 0]]) as (string | [string, number])[], "pick", "reject", "unflag", "rate", "label", "bursts", "undo", "help"]} />
+    <KeyHints class="day-keys" items={["move", ...(app.tether?.running ? ["new-segment", ["open", 1]] : [["open", 0]]) as (string | [string, number])[], "pick", "reject", "unflag", "rate", "label", "bursts", "undo", "help"]} />
   </div>
 {/if}
 
@@ -240,4 +336,6 @@
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
   .stale, .none { margin: 12px 24px 0; color: var(--muted); }
   .link { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); text-decoration: underline; cursor: default; }
+  .day-rename { display: inline-flex; gap: 8px; align-items: center; }
+  .day-rename input[type=text] { width: 24ch; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
 </style>

@@ -96,7 +96,8 @@ def list_dataset(name, root, out):
                 rows.append((f, float(m)))
     elif name == "koniq":
         meta = glob.glob(os.path.join(root, "**", "koniq10k_scores_and_distributions.csv"), recursive=True)
-        imgs = {os.path.basename(p): p for p in glob.glob(os.path.join(root, "**", "*.jpg"), recursive=True)}
+        # The archive holds the full 1024x768 set and a 512x384 copy; the scores are for the former.
+        imgs = {os.path.basename(p): p for p in glob.glob(os.path.join(root, "**", "1024x768", "*.jpg"), recursive=True)}
         for r in csv.DictReader(open(meta[0])):
             if r["image_name"] in imgs:
                 rows.append((imgs[r["image_name"]], float(r["MOS"])))
@@ -160,6 +161,23 @@ def stats(list_path, sig_path):
         an = rank([a if a is not None else -2 for a in aes])
         for w in (0.15, 0.3, 0.5):
             signals[f"quality rank + {w} x aesthetics rank"] = [(1 - w) * q + w * a for q, a in zip(qn, an)]
+    # The burst rule's own score (src/cull.rs `rank`, without the later-frame term): quality relative
+    # to the best frame, here the dataset's 99th percentile (capped at 1, like `Verdict::score`), plus
+    # w_aesthetic x aesthetics (-1..1) and w_face_quality x the main face's capture quality (0..1).
+    qref = sorted(quality)[int(0.99 * (len(quality) - 1))] or 1.0
+    rel = [min(q / qref, 1.0) for q in quality]
+    fq = col("face_quality")
+    signals["burst score, no extra terms"] = rel
+    for w in (0.15, 0.3, 0.5):
+        if any(a is not None for a in aes):
+            signals[f"burst score, w_aesthetic {w}"] = [r + w * a if a is not None else r for r, a in zip(rel, aes)]
+    if sum(f is not None for f in fq) >= 10:
+        for w in (0.15, 0.3):
+            signals[f"burst score, w_face_quality {w}"] = [r + w * f if f is not None else r for r, f in zip(rel, fq)]
+            if any(a is not None for a in aes):
+                signals[f"burst score, aesthetic 0.15 + face q {w}"] = [
+                    r + 0.15 * (a or 0.0) + w * (f or 0.0) for r, a, f in zip(rel, aes, fq)
+                ]
     print(f"{len(rows)} images with signals (of {len(mos)} listed); MOS sd {sd:.2f}")
     print(f"{'signal':40} {'n':>6} {'SRCC':>7} {'PLCC':>7} {'pairs':>7}")
     for name, v in signals.items():

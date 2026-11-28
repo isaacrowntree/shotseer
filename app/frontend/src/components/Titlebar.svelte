@@ -12,7 +12,7 @@
   const menus: Record<string, () => Item[]> = {
     File: () => [
       { label: "Import from card", run: () => { const c = app.allCards() ?? app.cards[0]; if (c) app.openImport(c); }, disabled: !app.cards.length },
-      { label: "Old imports…", run: () => app.tidy.old?.dumps.length && app.tidy.show(), disabled: !app.tidy.old?.dumps.length },
+      { label: "Old imports…", run: () => app.tidy.old?.library && app.tidy.show(), disabled: !app.tidy.old?.library },
       "sep",
       { label: "Settings…", keys: kbd("settings"), run: () => (app.settingsOpen = "normal") },
       "sep",
@@ -30,7 +30,7 @@
     ],
     Help: () => [
       { label: "Keyboard shortcuts", keys: kbd("help"), run: () => (app.helpOpen = true) },
-      { label: "Hide side panels", keys: kbd("panels"), run: () => (app.panels = !app.panels) },
+      { label: "Hide or show the right panel", keys: kbd("panels"), run: () => (app.panels = !app.panels) },
       // stream ONBOARD (J12-04)
       "sep",
       { label: "Report a problem…", run: () => (app.reportOpen = true) },

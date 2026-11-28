@@ -103,7 +103,7 @@ fn unreachable_libraries_and_days_are_errors() {
 /// edits of one photo). Tauri runs plain commands on the main thread (a slow disk would freeze
 /// the window) and async ones in no fixed order, so these run on one writer thread, in arrival
 /// order; each still answers its own call, errors included.
-const ORDERED: &[&str] = &["set_flag", "set_rating", "set_label", "save_edit"];
+const ORDERED: &[&str] = &["set_flag", "set_rating", "set_label", "save_edit", "day_rename"];
 
 /// Wrap the app's command handler so [`ORDERED`] commands go through the writer thread.
 pub(crate) fn serial_writes<F>(handler: F) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static
@@ -127,6 +127,40 @@ where
         },
         _ => handler(invoke),
     }
+}
+
+/// Rename a library day to `<its date> <name>` (J10-01). Flags, stars, labels, keywords, captions,
+/// edits, the AI index, thumbnails and the Lightroom catalog (Settings › Lightroom) follow. With
+/// `videos`, the video library's day for the same date is renamed too (when there's exactly one).
+/// Runs on the writer thread, so no mark write lands half-way through. Returns the new folders.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn day_rename(day: String, name: Option<String>, videos: bool) -> Res<Vec<String>> {
+    let day = local_path(&day).ok_or("Not a local folder.")?;
+    let library = siftshot::library::root_of(&day.join("x")).ok_or("That folder isn't in a Siftshot library.")?;
+    let s = Settings::load();
+    let catalog = siftshot::config::lightroom_catalog(&s);
+    let to = siftshot::segments::rename_day(&library, &day, name.as_deref(), catalog.as_deref()).map_err(err)?;
+    let mut out = vec![to.display().to_string()];
+    if videos
+        && let Some(vlib) = s.videos.dest.as_deref().filter(|v| v.is_dir() && *v != library.as_path())
+        && let Some(date) = day.file_name().map(|n| n.to_string_lossy().chars().take(10).collect::<String>())
+    {
+        let same: Vec<PathBuf> = walkdir::WalkDir::new(vlib)
+            .max_depth(3)
+            .into_iter()
+            .filter_entry(|e| !siftshot::library::skip_dir(e))
+            .flatten()
+            .filter(|e| e.file_type().is_dir() && e.file_name().to_string_lossy().starts_with(&date))
+            .map(|e| e.into_path())
+            .collect();
+        if let [v] = same.as_slice() {
+            let v = siftshot::segments::rename_day(vlib, v, name.as_deref(), catalog.as_deref())
+                .map_err(|e| format!("The photos' day was renamed; the clips' day wasn't: {e:#}"))?;
+            out.push(v.display().to_string());
+        }
+    }
+    Ok(out)
 }
 
 /// Runs on the writer thread (see [`serial_writes`]).

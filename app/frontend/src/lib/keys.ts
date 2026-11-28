@@ -5,23 +5,26 @@
 // Plain data with no imports, so node can read it for the website page.
 // Components supply what a shortcut does with `bind({ id: handler })`; App dispatches.
 
-export type Scope = "global" | "grid" | "photo" | "loupe" | "develop" | "import" | "tethered";
+export type Scope = "video" | "global" | "grid" | "photo" | "loupe" | "develop" | "import" | "tethered";
 
 export const SCOPES: { id: Scope; title: string; note?: string }[] = [
-  { id: "global", title: "Anywhere" },
-  { id: "grid", title: "Grid" },
-  { id: "photo", title: "Flag, rate and label", note: "In the grid (the selected photo) and in the loupe. With Caps Lock on, each of these also goes to the next photo, as in Lightroom." },
+  { id: "global", title: "Anywhere", note: "On the Mac, ⌘ is the modifier (Control-click is the context menu)." },
+  { id: "grid", title: "Grid", note: "Click selects, Ctrl-click (⌘-click on the Mac) adds or removes one, Shift-click selects a range; double-click opens." },
+  { id: "photo", title: "Flag, rate and label", note: "In the grid (every selected photo) and in the loupe. With Caps Lock on, each of these also goes to the next photo, as in Lightroom." },
   { id: "loupe", title: "Loupe" },
   { id: "develop", title: "Edit (develop)" },
+  { id: "video", title: "Video player", note: "While the player has focus. 0 – 5 rate the clip and Shift+0 – 5 rate it and go on, as for photos; ← → still go to the previous or next shot." },
   { id: "import", title: "Import" },
   { id: "tethered", title: "Tethered shooting", note: "While siftshot is receiving from a camera." },
 ];
 
 /**
  * One key combination. `key` is `KeyboardEvent.key` lower-cased; `code` (layout-independent) wins if set.
- * `native`: the browser does it (a focused tile's Space): listed, never dispatched.
+ * `mod` is Ctrl on Windows and Linux and ⌘ on the Mac (never Control there: Control-click is the context
+ * menu and Control+letters are text editing). `mac`: only on the Mac (true) or only elsewhere (false).
+ * `native`: the browser does it: listed, never dispatched.
  */
-export type Combo = { key?: string; code?: string; mod?: boolean; shift?: boolean | "any"; alt?: boolean; native?: boolean };
+export type Combo = { key?: string; code?: string; mod?: boolean; ctrl?: boolean; shift?: boolean | "any"; alt?: boolean; mac?: boolean; native?: boolean };
 
 export type Shortcut = {
   id: string;
@@ -42,8 +45,24 @@ const digits = (from: number, to: number, shift = false, numpad = !shift): Combo
   ]);
 
 // Order matters only where two entries share keys: the first whose scope is active and whose
-// handler takes the key wins (tethered Space before the grid's).
+// handler takes the key wins (a focused player's keys first, then tethered Space before the loupe's).
 export const SHORTCUTS: Shortcut[] = [
+  // ---- video player (focused) ----
+  { id: "video-play", scope: "video", label: "Play or pause", combos: [{ key: " " }, { key: "k" }] },
+  { id: "video-back", scope: "video", label: "Back 5 seconds", combos: [{ key: "j" }] },
+  { id: "video-forward", scope: "video", label: "Forward 5 seconds", combos: [{ key: "l" }] },
+  { id: "video-frame-back", scope: "video", label: "One frame back", combos: [{ key: "," }] },
+  { id: "video-frame-next", scope: "video", label: "One frame on", combos: [{ key: "." }] },
+  { id: "video-slower", scope: "video", label: "Slower", combos: [{ code: "Comma", shift: true }] },
+  { id: "video-faster", scope: "video", label: "Faster", combos: [{ code: "Period", shift: true }] },
+  { id: "video-skip-back", scope: "video", label: "Back 10 seconds", combos: [{ key: "arrowleft", shift: true }] },
+  { id: "video-skip-forward", scope: "video", label: "Forward 10 seconds", combos: [{ key: "arrowright", shift: true }] },
+  { id: "video-start", scope: "video", label: "Start of the clip", combos: [{ key: "home" }] },
+  { id: "video-end", scope: "video", label: "End of the clip", combos: [{ key: "end" }] },
+  { id: "video-mute", scope: "video", label: "Sound off or on", combos: [{ key: "m" }] },
+  { id: "video-louder", scope: "video", label: "Louder", combos: [{ key: "arrowup" }] },
+  { id: "video-quieter", scope: "video", label: "Quieter", combos: [{ key: "arrowdown" }] },
+
   // ---- tethered ----
   { id: "new-segment", scope: "tethered", label: "Start a new segment (the next numbered sub-folder); Lightroom's Ctrl/⌘+Shift+T", hint: "new segment",
     combos: [{ key: " ", shift: "any" }, { key: "t", mod: true, shift: true }] },
@@ -51,25 +70,42 @@ export const SHORTCUTS: Shortcut[] = [
   // ---- anywhere ----
   { id: "help", scope: "global", label: "Show these keyboard shortcuts", hint: "shortcuts", combos: [{ key: "/", mod: true, shift: "any" }] },
   { id: "undo", scope: "global", label: "Undo the last flag, rating, label or edit", hint: "undo", combos: [{ key: "z", mod: true }] },
-  { id: "panels", scope: "global", label: "Hide or show the side panels", hint: "panels", combos: [{ key: "tab" }] },
+  { id: "redo", scope: "global", label: "Redo what was undone", hint: "redo",
+    combos: [{ key: "z", mod: true, shift: true, mac: true }, { key: "y", mod: true, mac: false }, { key: "z", mod: true, shift: true, mac: false }] },
+  { id: "sidebar", scope: "global", label: "Hide or show the left panel (sidebar)", hint: "sidebar", combos: [{ key: "f7" }] },
+  { id: "panels", scope: "global", label: "Hide or show the right panel (Edit, import details)", hint: "panel", combos: [{ key: "f8" }] },
   { id: "fullscreen", scope: "global", label: "Full screen on or off", hint: "full screen", combos: [{ key: "f" }] },
+  { id: "grid", scope: "global", label: "Grid", hint: "grid", combos: [{ key: "g" }] },
+  { id: "loupe", scope: "global", label: "Loupe: the selected photo large (from Edit: back to the plain loupe)", hint: "loupe", combos: [{ key: "e" }] },
+  { id: "develop", scope: "global", label: "Edit (develop) the selected photo", hint: "edit", combos: [{ key: "d" }] },
+  { id: "crop", scope: "global", label: "Crop and straighten (opens Edit; again: done)", hint: "crop", combos: [{ key: "r" }] },
+  { id: "zoom", scope: "global", label: "Zoom to 100% and back (or click the photo)", hint: "zoom", combos: [{ key: "z" }] },
+  { id: "escape", scope: "global", label: "Step back: out of zoom, then crop or Edit, then the loupe, then full screen (an open dialog first)", hint: "back",
+    combos: [{ key: "escape" }] },
   { id: "export", scope: "global", label: "Export the selected photo (JPEG, to your exports folder)", hint: "export", combos: [{ key: "e", mod: true, shift: true }] },
+  { id: "reveal", scope: "global", label: "Show the selected photo's file (the RAW) in File Explorer / Finder", combos: [{ key: "r", mod: true }] },
   { id: "settings", scope: "global", label: "Settings", combos: [{ key: ",", mod: true }] },
-  { id: "back", scope: "global", label: "Back", combos: [{ key: "arrowleft", alt: true }, { key: "backspace" }] },
-  { id: "forward", scope: "global", label: "Forward", combos: [{ key: "arrowright", alt: true }] },
+  { id: "back", scope: "global", label: "Back", combos: [{ key: "arrowleft", alt: true, mac: false }, { key: "[", mod: true, mac: true }] },
+  { id: "forward", scope: "global", label: "Forward", combos: [{ key: "arrowright", alt: true, mac: false }, { key: "]", mod: true, mac: true }] },
 
   // ---- grid ----
   { id: "move", scope: "grid", label: "Select the photo left, right, above or below", hint: "move",
     combos: [{ key: "arrowleft" }, { key: "arrowright" }, { key: "arrowup" }, { key: "arrowdown" }], show: ["← → ↑ ↓"] },
-  { id: "loupe", scope: "grid", label: "Open the selected photo in the loupe (while tethered Space starts a segment instead)", hint: "view",
-    combos: [{ key: " ", native: true }, { key: "enter" }, { key: "e" }] },
+  { id: "extend", scope: "grid", label: "Add the photos left, right, above or below to the selection",
+    combos: [{ key: "arrowleft", shift: true }, { key: "arrowright", shift: true }, { key: "arrowup", shift: true }, { key: "arrowdown", shift: true }], show: ["shift+← → ↑ ↓"] },
+  { id: "first", scope: "grid", label: "Select the first photo", combos: [{ key: "home" }] },
+  { id: "last", scope: "grid", label: "Select the last photo", combos: [{ key: "end" }] },
+  { id: "select-all", scope: "grid", label: "Select every photo shown", combos: [{ key: "a", mod: true }] },
+  { id: "select-none", scope: "grid", label: "Select none", combos: [{ key: "d", mod: true }] },
+  { id: "open", scope: "grid", label: "Open the selected photo in the loupe (while tethered Space starts a segment instead)", hint: "view",
+    combos: [{ key: " " }, { key: "enter" }] },
   { id: "bursts", scope: "grid", label: "Show every frame of every burst, or collapse them again", hint: "bursts", combos: [{ key: "s" }] },
   { id: "bigger", scope: "grid", label: "Bigger thumbnails", combos: [{ key: "=", mod: true, shift: "any" }, { key: "+", mod: true, shift: "any" }, { key: "=" }], show: ["mod+=", "="] },
   { id: "smaller", scope: "grid", label: "Smaller thumbnails", combos: [{ key: "-", mod: true }, { key: "-" }], show: ["mod+-", "-"] },
 
   // ---- flag, rate, label ----
-  { id: "pick", scope: "photo", label: "Flag as a pick (again: clear it)", hint: "pick", combos: [{ key: "p" }] },
-  { id: "reject", scope: "photo", label: "Flag as a reject (again: clear it)", hint: "reject", combos: [{ key: "x" }] },
+  { id: "pick", scope: "photo", label: "Flag as a pick (U clears it)", hint: "pick", combos: [{ key: "p" }] },
+  { id: "reject", scope: "photo", label: "Flag as a reject (U clears it)", hint: "reject", combos: [{ key: "x" }] },
   { id: "unflag", scope: "photo", label: "Remove the flag", hint: "clear", combos: [{ key: "u" }] },
   { id: "pick-next", scope: "photo", label: "Pick and go to the next photo", combos: [{ key: "p", shift: true }] },
   { id: "reject-next", scope: "photo", label: "Reject and go to the next photo", combos: [{ key: "x", shift: true }] },
@@ -85,31 +121,79 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "label-next", scope: "photo", label: "Colour label and go to the next photo", combos: digits(6, 9, true), show: ["shift+6 – 9"] },
 
   // ---- loupe ----
-  { id: "grid", scope: "loupe", label: "Back to the grid (Esc first leaves zoom, crop or Edit)", hint: "grid", combos: [{ key: "g" }, { key: "escape" }] },
   { id: "prev", scope: "loupe", label: "Previous photo", combos: [{ key: "arrowleft" }] },
   { id: "next", scope: "loupe", label: "Next photo", combos: [{ key: "arrowright" }] },
-  { id: "zoom", scope: "loupe", label: "Zoom to 100% and back (or click the photo)", hint: "zoom", combos: [{ key: "z" }] },
-  { id: "develop", scope: "loupe", label: "Edit (develop) panel on or off", hint: "edit", combos: [{ key: "d" }, { key: "e" }] },
+  { id: "zoom-space", scope: "loupe", label: "Zoom to 100% and back (as Z; while tethered Space starts a segment)", combos: [{ key: " " }] },
   { id: "filmstrip", scope: "loupe", label: "Show or hide the filmstrip", hint: "filmstrip", combos: [{ key: "f6" }] },
 
   // ---- develop ----
-  { id: "crop", scope: "develop", label: "Crop and straighten (opens Edit)", hint: "crop", combos: [{ key: "r" }] },
   { id: "before", scope: "develop", label: "Before: show the photo unedited (again: back to the edit)", hint: "before", combos: [{ key: "\\" }] },
   { id: "copy-settings", scope: "develop", label: "Copy the photo's develop settings (light and colour)", hint: "copy", combos: [{ key: "c", mod: true, shift: true }] },
   { id: "paste-settings", scope: "develop", label: "Paste them onto this photo (its crop stays)", hint: "paste", combos: [{ key: "v", mod: true, shift: true }] },
+  { id: "reset", scope: "develop", label: "Reset the photo's edit (crop included)", combos: [{ key: "r", mod: true, shift: true }] },
 
   // ---- import ----
-  { id: "import-toggle", scope: "import", label: "Tick or untick the photo for import", hint: "untick", combos: [{ key: "x" }] },
+  { id: "import-toggle", scope: "import", label: "Tick or untick the selected photos for import", hint: "untick", combos: [{ key: "x" }] },
 ];
 
 const byId = new Map(SHORTCUTS.map((s) => [s.id, s]));
 
 // ---------- matching ----------
 
-export function matches(c: Combo, e: KeyboardEvent): boolean {
-  if (c.code ? c.code !== e.code : c.key !== e.key.toLowerCase()) return false;
-  if (!!c.mod !== (e.ctrlKey || e.metaKey) || !!c.alt !== e.altKey) return false;
-  return c.shift === "any" || !!c.shift === e.shiftKey;
+/** The Mac: ⌘ is the modifier and the keys read ⌘/⌥/⇧. (Node, for the website page, is never a Mac.) */
+export const MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent ?? "") && !/Windows/.test(navigator.userAgent ?? "");
+
+/**
+ * WCAG 2.1.4: with single-key shortcuts off (Settings), every shortcut that is just a character key
+ * (letters, digits, punctuation: no modifier) needs Alt (⌥) too. On by default (Lightroom's keys).
+ */
+let singleKeys = true;
+export function setSingleKeys(on: boolean) { singleKeys = on; }
+export function singleKeysOn() { return singleKeys; }
+
+/** The physical key a one-character key name is on (US layout), for keys typed with Alt/⌥: ⌥P is "π". */
+const PUNCT: Record<string, string> = {
+  "\\": "Backslash", "[": "BracketLeft", "]": "BracketRight", "=": "Equal", "+": "Equal", "-": "Minus", "/": "Slash",
+  ",": "Comma", ".": "Period", ";": "Semicolon", "'": "Quote", "`": "Backquote",
+};
+function codeOf(key: string): string | null {
+  if (/^[a-z]$/.test(key)) return `Key${key.toUpperCase()}`;
+  if (/^[0-9]$/.test(key)) return `Digit${key}`;
+  return PUNCT[key] ?? null;
+}
+/** A character key: what WCAG 2.1.4 is about (not Space, arrows, Esc, Enter, F-keys). */
+const isCharacter = (c: Combo) => c.code ? /^(Digit|Numpad|Key)|^Backquote$/.test(c.code) : !!c.key && c.key.length === 1 && c.key !== " ";
+/** The combo as this platform and the single-key setting want it pressed. */
+function effective(c: Combo): Combo {
+  return !singleKeys && !c.mod && !c.ctrl && !c.alt && isCharacter(c) ? { ...c, alt: true } : c;
+}
+
+/** A punctuation key: its character matters (`[ ] \ =`), wherever the layout puts it. */
+const isPunct = (k?: string) => !!k && k.length === 1 && !/[a-z0-9 ]/.test(k);
+
+/**
+ * Does the key press `e` match `c`? Digits and named codes match the physical key (`e.code`), so they
+ * work with any layout and with Shift; letters match the character (`e.key`, so P is where the layout's P
+ * is), or, with Alt/⌥ held, the physical key (⌥P types "π" on the Mac); punctuation matches the character
+ * however it was typed: on German or Nordic layouts `[ ] \` need AltGr (Ctrl+Alt on Windows, ⌥ on the
+ * Mac), which then doesn't count as a modifier.
+ */
+export function matches(c: Combo, e: KeyboardEvent, mac = MAC): boolean {
+  if (c.mac !== undefined && c.mac !== mac) return false;
+  c = effective(c);
+  const k = e.key.toLowerCase();
+  let typedWithAltGr = false;
+  if (c.code) { if (c.code !== e.code) return false; }
+  else if (c.key === k) {
+    typedWithAltGr = isPunct(c.key) && !c.alt && !c.mod
+      && (mac ? e.altKey && !e.metaKey : (e.ctrlKey && e.altKey) || !!e.getModifierState?.("AltGraph"));
+  } else if (!(e.altKey && !!c.key && codeOf(c.key) === e.code)) return false;
+  const shiftOk = c.shift === "any" || !!c.shift === e.shiftKey;
+  if (typedWithAltGr) return shiftOk;
+  // "mod" is ⌘ on the Mac and Ctrl elsewhere; the other one must be up (M23: Control isn't ⌘ on the Mac).
+  const modKey = mac ? e.metaKey : e.ctrlKey, other = mac ? e.ctrlKey : e.metaKey;
+  if (!!c.mod !== modKey || other !== (mac && !!c.ctrl) || !!c.alt !== e.altKey) return false;
+  return shiftOk;
 }
 
 // ---------- display ----------
@@ -117,7 +201,7 @@ export function matches(c: Combo, e: KeyboardEvent): boolean {
 const NAMES: Record<string, [string, string]> = {
   " ": ["Space", "Space"], arrowleft: ["←", "←"], arrowright: ["→", "→"], arrowup: ["↑", "↑"], arrowdown: ["↓", "↓"],
   escape: ["Esc", "Esc"], backspace: ["Backspace", "⌫"], enter: ["Enter", "Return"], tab: ["Tab", "Tab"],
-  Backquote: ["`", "`"],
+  Backquote: ["`", "`"], home: ["Home", "Home"], end: ["End", "End"], Comma: [",", ","], Period: [".", "."],
 };
 
 function part(k: string, mac: boolean) {
@@ -135,12 +219,15 @@ export function comboText(c: Combo, mac: boolean): string {
   return [c.mod && "Ctrl", c.alt && "Alt", c.shift === true && "Shift", key].filter(Boolean).join("+");
 }
 
-/** A shortcut's keys as people write them, e.g. ["G", "Esc"]. */
+/** A shortcut's keys as people write them on this platform, e.g. ["G", "Esc"] (with Alt/⌥ added while
+ *  single-key shortcuts are off). */
 export function keysOf(s: Shortcut, mac: boolean): string[] {
-  if (!s.show) return [...new Set(s.combos.map((c) => comboText(c, mac)))];
+  const combos = s.combos.filter((c) => c.mac === undefined || c.mac === mac);
+  if (!s.show) return [...new Set(combos.map((c) => comboText(effective(c), mac)))];
+  const alt = combos.some((c) => effective(c).alt && !c.alt);
   return s.show.map((t) => {
     const m = /^((?:mod\+|shift\+|alt\+)*)(.*)$/.exec(t)!;
-    const has = (p: string) => m[1].includes(p);
+    const has = (p: string) => m[1].includes(p) || (p === "alt" && alt);
     return mac
       ? `${has("alt") ? "⌥" : ""}${has("shift") ? "⇧" : ""}${has("mod") ? "⌘" : ""}${m[2]}`
       : [has("mod") && "Ctrl", has("alt") && "Alt", has("shift") && "Shift", m[2]].filter(Boolean).join("+");
@@ -185,4 +272,20 @@ export function dispatch(e: KeyboardEvent, active: (s: Scope) => boolean): boole
     if (run(s.id, e)) { e.preventDefault(); return true; }
   }
   return false;
+}
+
+/**
+ * Do what a shortcut does, as if its first key on this platform had been pressed: for menu items
+ * (Edit ▸ Undo / Redo on the Mac call `perform("undo")`, M8) and buttons. False when nothing took it.
+ */
+export function perform(id: string): boolean {
+  const s = byId.get(id);
+  const c = s?.combos.find((x) => x.mac === undefined || x.mac === MAC);
+  if (!s || !c) return false;
+  const key = c.key ?? (c.code?.replace(/^(Digit|Numpad|Key)/, "").toLowerCase() ?? "");
+  const e = new KeyboardEvent("keydown", {
+    key: key.length === 1 ? key : key.replace(/^./, (x) => x.toUpperCase()).replace(/^Arrow(.)/, (_, x) => `Arrow${x.toUpperCase()}`),
+    code: c.code ?? "", shiftKey: c.shift === true, altKey: !!c.alt, ctrlKey: MAC ? !!c.ctrl : !!c.mod, metaKey: MAC && !!c.mod, cancelable: true,
+  });
+  return run(id, e);
 }

@@ -58,6 +58,7 @@
       </div>
     {:else}
       <PathButton path={null} disabled={busy} onpick={chooseBackup} placeholder="Add a backup drive…" action="Add" />
+      <span class="hint" id={`${idPrefix}-${stream}-nobackup`}>Without a backup, formatting the card leaves one copy of {isPhotos ? "these photos" : "these clips"}. Each stream has its own backup.</span>
     {/if}
   </div>
   {#if sum && preset.enabled && preset.dest}

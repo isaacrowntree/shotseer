@@ -29,9 +29,11 @@
     try { await app.saveSettings(next as typeof app.settings, app.info!.autostart); } catch (e) { app.showToast(String(e), true); return; }
     app.showToast(`Using ${picked}: ${found.photos.toLocaleString()} photos, ${found.clips.toLocaleString()} clips.`);
   }
-  async function importFolder() {
-    const p = await commands.pickFolder("Import from a folder (a card copied to disk, a camera's folder)", null);
-    if (p) app.openImport({ root: p, label: p.split(/[\\/]/).filter(Boolean).pop() ?? p });
+  // Photos already on disk (a card copied to a folder, an old camera folder): opened where they are
+  // (File › Open Folder…); importing from a folder rather than a card is stream G's drop-a-folder.
+  async function openFolder() {
+    const p = await commands.pickFolder("Open a folder of photos or clips", null);
+    if (p) app.openPath(p);
   }
   const privacy = $derived(!!app.libError[stream]?.includes("Privacy & Security"));
 </script>
@@ -62,7 +64,7 @@
     <h2>{p?.dest ? `Nothing in ${stream} yet` : `Choose where ${stream} go`}</h2>
     <p id="library-empty-hint">{p?.dest ? `Insert a camera card (or plug in a card reader) and it appears under Devices on the left. Siftshot copies it into ${p.dest}, one folder per shooting day.` : "Open Settings to pick a folder. Siftshot files everything by the day it was shot."}</p>
     {#if !p?.dest}<button class="btn primary" type="button" onclick={() => (app.settingsOpen = "normal")}>Open Settings</button>
-    {:else}<div class="acts"><button class="btn" type="button" id="library-import-folder" onclick={importFolder}>Import a folder…</button>
+    {:else}<div class="acts"><button class="btn" type="button" id="library-open-folder" onclick={openFolder}>Open a folder…</button>
       {#if app.tidy.old?.dumps.length}<button class="btn" type="button" onclick={() => app.tidy.show()}>Tidy {app.tidy.old.dumps.length} old camera folders</button>{/if}</div>{/if}
   </div>
 {:else}

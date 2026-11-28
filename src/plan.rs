@@ -108,6 +108,9 @@ pub enum Skip {
     StreamOff,
     /// Left unticked in the import view.
     NotSelected,
+    /// Imported before, but its library copy isn't there any more (deleted or moved out of the
+    /// library since): only on the card now. Ticking it imports it again.
+    Gone,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +140,13 @@ pub struct StreamSummary {
     pub backup_bytes: u64,
     /// Day folders that will receive files (relative to dest).
     pub days: Vec<String>,
+    /// Which disk `dest` / `backup` are on ([`volume_key`]): streams and backups sharing a disk
+    /// share its free space.
+    pub dest_volume: Option<String>,
+    pub backup_volume: Option<String>,
+    /// The drive `dest` / `backup` live on isn't connected (its mount point is missing).
+    pub dest_missing: Option<PathBuf>,
+    pub backup_missing: Option<PathBuf>,
 }
 
 impl StreamSummary {
@@ -161,6 +171,10 @@ pub struct Plan {
     libs: HashMap<Stream, Library>,
     /// Move mode: append "from\tto" here as each file lands (the merge's undo log).
     pub move_log: Option<PathBuf>,
+    /// Move mode, a file copied from another drive: remove the original once the library copy
+    /// (always checksum-verified, whatever `verify` says) and the backup copy (when the plan has
+    /// one) are verified. Off: copied originals stay where they were.
+    pub delete_copied_sources: bool,
 }
 
 /// Live progress, shared with a UI thread.
@@ -219,25 +233,36 @@ pub enum Cause {
     LibraryRemoved,
     BackupFull,
     BackupRemoved,
-    /// Anything else (a damaged file, a name clash, a permission): this file only.
+    /// The card is there but this file couldn't be read from it: maybe damaged (J2-13).
+    CardRead,
+    /// The copy, read back, didn't match what was read from the card (or the library, for a backup).
+    Mismatch,
+    /// Anything else (a name clash, a permission): this file only.
     Other,
 }
 
 impl Cause {
-    /// The cause as a plain sentence (what happened, then what to do).
-    pub fn sentence(self) -> &'static str {
+    /// The cause as a plain sentence (what happened, then what to do). `drive` names the drive
+    /// it happened on ([`drive_words`]: "videos drive (T7)").
+    pub fn sentence(self, drive: &str) -> String {
         match self {
-            Cause::CardRemoved => "The card was removed. Insert it again to copy the rest.",
-            Cause::LibraryFull => "The photos drive is full. Free some space or choose another folder, then import again.",
-            Cause::LibraryRemoved => "The photos drive was disconnected. Connect it again, then import again.",
-            Cause::BackupFull => "The backup drive is full. Free some space or choose another backup folder, then import again.",
-            Cause::BackupRemoved => "The backup drive was disconnected. Connect it again, then import again.",
-            Cause::Other => "This file couldn't be copied. Import again to retry it.",
+            Cause::CardRemoved => "The card was removed. Insert it again to copy the rest.".into(),
+            Cause::LibraryFull => format!("The {drive} is full. Free some space or choose another folder, then import again."),
+            Cause::LibraryRemoved => format!("The {drive} was disconnected. Connect it again, then import again."),
+            Cause::BackupFull => format!("The {drive} is full. Free some space or choose another backup folder, then import again."),
+            Cause::BackupRemoved => format!("The {drive} was disconnected. Connect it again, then import again."),
+            Cause::CardRead => {
+                "Couldn't read this file from the card. It may be damaged. Don't format the card yet: try another card reader, then import again.".into()
+            }
+            Cause::Mismatch => format!(
+                "The copy on the {drive} didn't match when it was read back. Import again to retry it; if it happens again, try another cable or card reader."
+            ),
+            Cause::Other => "This file couldn't be copied. Import again to retry it.".into(),
         }
     }
     /// Affects every file after it too (stop the import rather than fail them one by one).
     fn drive_wide(self) -> bool {
-        self != Cause::Other
+        !matches!(self, Cause::Other | Cause::CardRead | Cause::Mismatch)
     }
 }
 
@@ -285,6 +310,18 @@ impl std::fmt::Display for Aborted {
 
 impl std::error::Error for Aborted {}
 
+/// A copy that, read back, isn't what was read (size or checksum).
+#[derive(Debug)]
+struct Mismatch(String);
+
+impl std::fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Mismatch {}
+
 /// Classify a copy's error: `from` is the drive it reads, `to` the one it writes; `gone` says
 /// whether a drive's folder has disappeared.
 fn classify(e: &anyhow::Error, from: Drive, to: Drive, gone: impl Fn(Drive) -> bool) -> Cause {
@@ -293,7 +330,11 @@ fn classify(e: &anyhow::Error, from: Drive, to: Drive, gone: impl Fn(Drive) -> b
         _ => to,
     };
     let kind = e.downcast_ref::<std::io::Error>().map(|e| e.kind()).unwrap_or(std::io::ErrorKind::Other);
-    cause_of(kind, drive, gone(drive))
+    match cause_of(kind, drive, gone(drive)) {
+        Cause::Other if e.downcast_ref::<Mismatch>().is_some() => Cause::Mismatch,
+        Cause::Other if drive == Drive::Card && from == Drive::Card => Cause::CardRead,
+        c => c,
+    }
 }
 
 /// What happened to a file that didn't make it.
@@ -311,6 +352,8 @@ pub struct Failure {
     pub item: Item,
     pub stage: Stage,
     pub cause: Cause,
+    /// The drive it happened on, in words ("videos drive (T7)", "backup drive", "card").
+    pub drive: String,
     /// The raw error.
     pub detail: String,
 }
@@ -319,6 +362,8 @@ pub struct Failure {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stopped {
     pub cause: Cause,
+    /// The drive, in words ("videos drive (T7)"): see [`drive_words`].
+    pub drive: String,
     /// Files that landed before it stopped, and how many there were to copy.
     pub done: usize,
     pub total: usize,
@@ -327,22 +372,24 @@ pub struct Stopped {
 impl Stopped {
     /// "The card was removed after 412 of 2,000 files. Insert it again to copy the rest."
     pub fn sentence(&self) -> String {
-        let (done, total) = (thousands(self.done), thousands(self.total));
+        let (done, total, drive) = (thousands(self.done), thousands(self.total), &self.drive);
         match self.cause {
             Cause::CardRemoved => format!("The card was removed after {done} of {total} files. Insert it again to copy the rest."),
             Cause::LibraryFull => format!(
-                "The photos drive is full: {done} of {total} files copied. Free some space or choose another folder, then import again to copy the rest."
+                "The {drive} is full: {done} of {total} files copied. Free some space or choose another folder, then import again to copy the rest."
             ),
-            Cause::LibraryRemoved => format!(
-                "The photos drive was disconnected after {done} of {total} files. Connect it again, then import again to copy the rest."
-            ),
+            Cause::LibraryRemoved => {
+                format!("The {drive} was disconnected after {done} of {total} files. Connect it again, then import again to copy the rest.")
+            }
             Cause::BackupFull => format!(
-                "The backup drive is full: {done} of {total} files copied. Free some space or choose another backup folder, then import again to copy the rest."
+                "The {drive} is full: {done} of {total} files copied. Free some space or choose another backup folder, then import again to copy the rest."
             ),
-            Cause::BackupRemoved => format!(
-                "The backup drive was disconnected after {done} of {total} files. Connect it again, then import again to copy the rest."
-            ),
-            Cause::Other => format!("The import stopped after {done} of {total} files. Import again to copy the rest."),
+            Cause::BackupRemoved => {
+                format!("The {drive} was disconnected after {done} of {total} files. Connect it again, then import again to copy the rest.")
+            }
+            Cause::Other | Cause::CardRead | Cause::Mismatch => {
+                format!("The import stopped after {done} of {total} files. Import again to copy the rest.")
+            }
         }
     }
 }
@@ -407,14 +454,21 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         let sum = summary.entry(s).or_default();
         if let Some(so) = opts.stream(s) {
             sum.dest = Some(so.dest.clone());
+            // A drive that isn't connected: never its parent's (the system disk's) free space.
+            sum.dest_missing = missing_drive(&so.dest);
             // A move within the same drive is a rename and needs no space.
             let same_drive_move = opts.mode == Mode::Move && same_volume(source, &so.dest);
-            if !same_drive_move {
+            if !same_drive_move && sum.dest_missing.is_none() {
                 sum.free_bytes = free_space(&so.dest);
+                sum.dest_volume = volume_key(&so.dest);
             }
             if let Some(b) = &so.backup {
                 sum.backup = Some(b.clone());
-                sum.backup_free_bytes = free_space(b);
+                sum.backup_missing = missing_drive(b);
+                if sum.backup_missing.is_none() {
+                    sum.backup_free_bytes = free_space(b);
+                    sum.backup_volume = volume_key(b);
+                }
             }
         }
     }
@@ -473,9 +527,9 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
             }
         };
         let key = item.ledger_key();
-        // Reorganising (move): a ledger entry whose file is no longer where it went (an undone merge,
-        // a file moved back out by hand) doesn't count; that file isn't in the library any more.
-        let gone = opts.mode == Mode::Move && lib.ledger_path(&key).is_some_and(|p| !p.exists());
+        // A ledger entry whose file is no longer where it went (deleted or moved out of the library,
+        // an undone merge) doesn't count: that file isn't in the library any more.
+        let gone = lib.ledger_path(&key).is_some_and(|p| !p.exists());
         if lib.in_ledger(&key) && !gone {
             let at = lib.ledger_path(&key);
             repair_backup(lib, at, &item);
@@ -485,6 +539,14 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         if let Some(dup) = lib.find_duplicate(&item.path, item.size)? {
             repair_backup(lib, Some(dup.clone()), &item);
             skipped.push((item, Skip::Duplicate(dup)));
+            continue;
+        }
+        // Copying from a card: a shot imported before and deleted from the library since isn't
+        // brought back unasked (it was probably a reject), but it isn't "in the library" either.
+        // Ticked explicitly, it's imported again.
+        let ticked = opts.only_groups.as_ref().is_some_and(|g| g.contains(&item.shot_id()));
+        if gone && opts.mode == Mode::Copy && !ticked {
+            skipped.push((item, Skip::Gone));
             continue;
         }
         if let Some(first) = planned.get(&key)
@@ -589,7 +651,17 @@ pub fn build_from_items(source: &Path, items: Vec<Item>, opts: &PlanOptions) -> 
         l.save_hash_cache()?;
     }
     copies.extend(backup_repairs);
-    Ok(Plan { source: source.to_path_buf(), mode: opts.mode, verify: opts.verify, copies, skipped, summary, libs, move_log: None })
+    Ok(Plan {
+        source: source.to_path_buf(),
+        mode: opts.mode,
+        verify: opts.verify,
+        copies,
+        skipped,
+        summary,
+        libs,
+        move_log: None,
+        delete_copied_sources: true,
+    })
 }
 
 pub struct Outcome {
@@ -611,6 +683,9 @@ pub struct Outcome {
     pub skipped: Vec<(Item, Skip)>,
     /// Every file that landed: (from, to). Used for Lightroom relinking and undo logs.
     pub moves: Vec<(PathBuf, PathBuf)>,
+    /// Move mode: originals copied from another drive and left where they were (no backup copy
+    /// was verified, or the plan keeps them: [`Plan::delete_copied_sources`]).
+    pub kept_sources: Vec<PathBuf>,
 }
 
 /// Carry out a plan. Files are written to a hidden temp name, size-checked,
@@ -635,6 +710,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
         untried: vec![],
         skipped: std::mem::take(&mut plan.skipped),
         moves: vec![],
+        kept_sources: vec![],
     };
     let verify = plan.verify;
     let total = plan.copies.iter().filter(|c| !c.backup_only).count();
@@ -701,6 +777,12 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
             let log = plan.move_log.clone();
             let landed =
                 if vanished(&dest) { Err(missing(&dest)) } else { transfer(&c.item, &c.target, plan.mode, verify, pre, &progress.abort) };
+            // A cross-drive move copied the file: its original goes only after every copy is verified.
+            let mut copied_from_source = false;
+            let landed = landed.map(|(v, copied)| {
+                copied_from_source = copied;
+                v
+            });
             match landed.and_then(|v| {
                 // Moves are logged the moment they land (before anything else can fail), for undo,
                 // with the ledger key, so undo can take the file back out of the ledger too.
@@ -716,14 +798,27 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                 Ok(verified) => {
                     out.verified += verified as usize;
                     out.moves.push((c.item.path.clone(), c.target.clone()));
+                    let mut backed_up = c.backup.is_none();
                     if let Some(b) = &c.backup {
                         *progress.current.lock().unwrap() = format!("{} (backup)", c.item.name);
                         match backup(&c.target, b) {
                             Ok(v) => {
                                 out.backed_up += 1;
                                 out.verified += v as usize;
+                                backed_up = true;
                             }
                             Err(e) => failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, gone), b.clone(), e)),
+                        }
+                    }
+                    if copied_from_source {
+                        if backed_up && plan.delete_copied_sources {
+                            if let Err(e) = std::fs::remove_file(&c.item.path) {
+                                out.kept_sources.push(c.item.path.clone());
+                                out.errors
+                                    .push((c.item.path.clone(), format!("copied and verified, but the original couldn't be removed: {e}")));
+                            }
+                        } else {
+                            out.kept_sources.push(c.item.path.clone());
                         }
                     }
                     if c.item.kind == Kind::Video
@@ -754,11 +849,22 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
             Some((stage, cause, path, e)) => {
                 let detail = format!("{e:#}");
                 out.errors.push((path, if stage == Stage::BackupFailed { format!("backup: {detail}") } else { detail.clone() }));
-                out.failures.push(Failure { item: c.item.clone(), stage, cause, detail });
+                let drive = match cause {
+                    Cause::LibraryFull | Cause::LibraryRemoved => drive_words(c.stream, Drive::Library, &dest),
+                    Cause::BackupFull | Cause::BackupRemoved => {
+                        drive_words(c.stream, Drive::Backup, backup_root.as_deref().unwrap_or(&dest))
+                    }
+                    Cause::Mismatch if stage == Stage::BackupFailed => {
+                        drive_words(c.stream, Drive::Backup, backup_root.as_deref().unwrap_or(&dest))
+                    }
+                    Cause::Mismatch => drive_words(c.stream, Drive::Library, &dest),
+                    _ => "card".into(),
+                };
+                out.failures.push(Failure { item: c.item.clone(), stage, cause, drive: drive.clone(), detail });
                 // The same drive-wide cause again: after a few in a row (or at once when the drive
                 // is gone), every file left would fail the same way.
                 if streak.failed(cause) {
-                    out.stopped = Some(Stopped { cause, done: out.copied, total });
+                    out.stopped = Some(Stopped { cause, drive, done: out.copied, total });
                     break;
                 }
             }
@@ -890,10 +996,10 @@ fn write_verified(
     };
     let got = std::fs::metadata(&tmp)?.len();
     if got != size {
-        bail!("size mismatch after copy ({got} != {size})");
+        return Err(Mismatch(format!("size mismatch after copy ({got} != {size})")).into());
     }
     if verify && crate::library::hash_file(&tmp)? != hash {
-        bail!("checksum mismatch after copy: the file on disk differs from the card");
+        return Err(Mismatch("checksum mismatch after copy: the file on disk differs from the card".into()).into());
     }
     std::fs::File::options().write(true).open(&tmp)?.set_times(std::fs::FileTimes::new().set_modified(mtime))?;
     if target.exists() {
@@ -934,21 +1040,29 @@ fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool, abort: &A
 
 use crate::segments::folder_safe;
 
-fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>, abort: &AtomicBool) -> Result<bool> {
+thread_local! {
+    /// Tests: treat every move on this thread as crossing drives (a rename never happens), as a
+    /// second drive would. Thread-local, so a test owns it.
+    pub static PRETEND_OTHER_DRIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Put one file at `target`. Returns (checksum-verified, copied from a source that still exists).
+/// A move on one drive is a rename; across drives it's a copy, always verified, and the caller
+/// removes the original once every copy is safe.
+fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>, abort: &AtomicBool) -> Result<(bool, bool)> {
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
     if target.exists() {
         bail!("{} already exists (refusing to overwrite)", target.display());
     }
-    if mode == Mode::Move && std::fs::rename(&item.path, target).is_ok() {
-        return Ok(false);
+    if mode == Mode::Move && !PRETEND_OTHER_DRIVE.get() && std::fs::rename(&item.path, target).is_ok() {
+        return Ok((false, false));
     }
+    // Deleting an original afterwards needs a checksum, whatever the Verify setting.
+    let verify = verify || mode == Mode::Move;
     let verified = write_verified(&item.path, target, item.size, item.mtime, verify, pre, abort)
         .with_context(|| format!("copying {}", item.path.display()))?;
-    if mode == Mode::Move {
-        std::fs::remove_file(&item.path).context(End::Source)?;
-    }
-    Ok(verified)
+    Ok((verified, mode == Mode::Move))
 }
 
 pub fn human_bytes(b: u64) -> String {
@@ -996,7 +1110,198 @@ impl Plan {
     }
 
     pub fn fits(&self) -> bool {
-        self.summary.values().all(|s| !s.has_work() || s.fits())
+        self.summary.values().all(|s| !s.has_work() || s.fits()) && self.shortfalls().is_empty()
+    }
+
+    /// Disks that can't take what this plan writes to them, summed over everything that lands on
+    /// each disk: photos and clips (and their backups) sharing one disk share its free space (J2-09).
+    pub fn shortfalls(&self) -> Vec<Shortfall> {
+        let mut disks: BTreeMap<String, Shortfall> = BTreeMap::new();
+        for (stream, sum) in &self.summary {
+            if !sum.has_work() {
+                continue;
+            }
+            let backup_need = if sum.backup.is_some() { sum.backup_bytes } else { 0 };
+            let ends = [
+                (sum.dest_volume.as_ref(), sum.dest.as_deref(), sum.free_bytes, sum.new_bytes, Drive::Library),
+                (sum.backup_volume.as_ref(), sum.backup.as_deref(), sum.backup_free_bytes, backup_need, Drive::Backup),
+            ];
+            for (vol, path, free, need, drive) in ends {
+                let (Some(vol), Some(path), Some(free)) = (vol, path, free) else { continue };
+                if need == 0 {
+                    continue;
+                }
+                let d = disks.entry(vol.clone()).or_insert_with(|| Shortfall { drive: String::new(), need: 0, free, uses: vec![] });
+                d.need += need;
+                d.free = d.free.min(free);
+                d.uses.push(drive_words(*stream, drive, path));
+            }
+        }
+        disks
+            .into_values()
+            .filter(|d| d.need + SPACE_MARGIN > d.free)
+            .map(|mut d| {
+                d.drive = join_words(&d.uses);
+                d
+            })
+            .collect()
+    }
+
+    /// Why this plan mustn't start, in a sentence: a drive isn't connected (never fall back to the
+    /// system disk), or a disk can't take what lands on it.
+    pub fn preflight(&self) -> std::result::Result<(), String> {
+        for (stream, sum) in &self.summary {
+            if !sum.has_work() && sum.found == 0 {
+                continue;
+            }
+            if let Some(m) = &sum.dest_missing {
+                return Err(not_connected(&drive_words(*stream, Drive::Library, m), m));
+            }
+            if let Some(m) = &sum.backup_missing {
+                return Err(not_connected(&drive_words(*stream, Drive::Backup, m), m));
+            }
+        }
+        match self.shortfalls().first() {
+            Some(s) => Err(s.sentence()),
+            None => Ok(()),
+        }
+    }
+}
+
+/// "Your photos drive (PhotoSSD) isn't connected (/Volumes/PhotoSSD). Connect it to see what's new
+/// on the card and to import."
+pub fn not_connected(drive: &str, at: &Path) -> String {
+    format!("Your {drive} isn't connected ({}). Connect it to see what's new on the card and to import.", at.display())
+}
+
+/// Room to spare on a disk beyond what's written to it.
+const SPACE_MARGIN: u64 = 512 * 1024 * 1024;
+
+/// A disk that can't take what lands on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shortfall {
+    /// Who writes there, in words: "photos drive and videos drive (T7)".
+    pub drive: String,
+    pub need: u64,
+    pub free: u64,
+    uses: Vec<String>,
+}
+
+impl Shortfall {
+    /// "Not enough space on the photos drive and videos drive (T7): this import needs 120 GB, 80 GB is free."
+    pub fn sentence(&self) -> String {
+        format!(
+            "Not enough space on the {}: this import needs {}, {} is free.",
+            self.drive,
+            human_bytes(self.need + SPACE_MARGIN),
+            human_bytes(self.free)
+        )
+    }
+}
+
+/// "a, b and c", with a shared drive name said once at the end ("photos drive and videos drive (T7)").
+fn join_words(v: &[String]) -> String {
+    let mut v: Vec<String> = v.to_vec();
+    v.dedup();
+    let suffix = v.first().and_then(|w| w.find(" (").map(|i| w[i..].to_string()));
+    if let Some(sfx) = &suffix
+        && v.iter().all(|w| w.ends_with(sfx.as_str()))
+    {
+        let bare: Vec<String> = v.iter().map(|w| w.trim_end_matches(sfx.as_str()).to_string()).collect();
+        return format!("{}{sfx}", join_words(&bare));
+    }
+    match v.len() {
+        0 => String::new(),
+        1 => v[0].clone(),
+        n => format!("{} and {}", v[..n - 1].join(", "), v[n - 1]),
+    }
+}
+
+/// A drive in words, for sentences: "photos drive (T7)", "videos drive", "backup drive (Backup)".
+/// The name in brackets is the volume's (a mounted drive's name, or the drive letter on Windows).
+pub fn drive_words(stream: Stream, drive: Drive, path: &Path) -> String {
+    let what = match drive {
+        Drive::Card => return "card".into(),
+        Drive::Library => format!("{} drive", stream.label().to_lowercase()),
+        Drive::Backup => "backup drive".to_string(),
+    };
+    match drive_name(path) {
+        Some(n) => format!("{what} ({n})"),
+        None => what,
+    }
+}
+
+/// The name of the drive a path is on, when it isn't the system disk: the mounted volume's name
+/// (`/Volumes/T7/Photos` → "T7"), or the drive letter on Windows ("T:").
+pub fn drive_name(p: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        let s = p.display().to_string();
+        return (s.len() >= 2 && s.as_bytes()[1] == b':').then(|| s[..2].to_ascii_uppercase());
+    }
+    #[cfg(not(windows))]
+    {
+        mount_parents().iter().find_map(|parent| {
+            let first = p.strip_prefix(parent).ok()?.components().next()?;
+            let d = parent.join(first);
+            // /media/<user> is a parent itself: the drive is the folder under it.
+            (!mount_parents().contains(&d)).then(|| first.as_os_str().to_string_lossy().into_owned())
+        })
+    }
+}
+
+/// Folders whose children are drives (mount points) on this system.
+fn mount_parents() -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return vec![PathBuf::from("/Volumes")];
+    }
+    if cfg!(windows) {
+        return vec![];
+    }
+    let user = std::env::var("USER").unwrap_or_default();
+    [format!("/media/{user}"), format!("/run/media/{user}"), "/media".into(), "/mnt".into()]
+        .into_iter()
+        .filter(|p| !p.ends_with('/'))
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Is `p` on a drive that isn't connected? Returns the drive's missing mount point
+/// (`/Volumes/PhotoSSD`, `T:\`). A plain folder that doesn't exist yet (a new library on a
+/// connected disk) isn't missing: it's created on import.
+pub fn missing_drive(p: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let root = p.ancestors().last()?;
+        return (root.as_os_str().len() >= 2 && !root.exists()).then(|| root.to_path_buf());
+    }
+    #[cfg(not(windows))]
+    {
+        missing_drive_in(p, &mount_parents())
+    }
+}
+
+/// [`missing_drive`] with the mount-point folders given (tests).
+pub fn missing_drive_in(p: &Path, parents: &[PathBuf]) -> Option<PathBuf> {
+    parents.iter().find_map(|parent| {
+        let first = p.strip_prefix(parent).ok()?.components().next()?;
+        let d = parent.join(first);
+        (!d.is_dir()).then_some(d)
+    })
+}
+
+/// Which disk a path is on (Unix: its device; Windows: its drive letter), from its nearest
+/// existing folder.
+pub fn volume_key(p: &Path) -> Option<String> {
+    let existing = p.ancestors().find(|x| x.exists())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(existing).ok().map(|m| format!("dev{}", m.dev()))
+    }
+    #[cfg(not(unix))]
+    {
+        existing.components().next().map(|c| c.as_os_str().to_string_lossy().to_ascii_uppercase())
     }
 }
 
@@ -1103,7 +1408,13 @@ mod stop_tests {
         assert_eq!(classify(&full().context(End::Dest), Drive::Card, Drive::Library, |_| false), Cause::LibraryFull);
         assert_eq!(classify(&full().context(End::Dest), Drive::Library, Drive::Backup, |_| false), Cause::BackupFull);
         assert_eq!(classify(&read, Drive::Card, Drive::Library, |d| d == Drive::Card), Cause::CardRemoved);
-        assert_eq!(classify(&read, Drive::Card, Drive::Library, |d| d == Drive::Library), Cause::Other);
+        // The card is still there: this file couldn't be read (J2-13), not a drive-wide stop.
+        assert_eq!(classify(&read, Drive::Card, Drive::Library, |d| d == Drive::Library), Cause::CardRead);
+        assert!(!Cause::CardRead.drive_wide() && !Cause::Mismatch.drive_wide());
+        let bad = anyhow::Error::new(Mismatch("checksum mismatch".into())).context("copying x");
+        assert_eq!(classify(&bad, Drive::Card, Drive::Library, |_| false), Cause::Mismatch);
+        assert!(Cause::CardRead.sentence("card").starts_with("Couldn't read this file from the card. It may be damaged."));
+        assert!(Cause::Mismatch.sentence("photos drive (T7)").starts_with("The copy on the photos drive (T7) didn't match"));
     }
 
     #[test]
@@ -1121,10 +1432,14 @@ mod stop_tests {
         let mut s = Streak::default();
         assert!((0..100).all(|_| !s.failed(Cause::Other)), "per-file errors never stop the import");
         assert_eq!(
-            Stopped { cause: Cause::CardRemoved, done: 412, total: 2000 }.sentence(),
+            Stopped { cause: Cause::CardRemoved, drive: "card".into(), done: 412, total: 2000 }.sentence(),
             "The card was removed after 412 of 2,000 files. Insert it again to copy the rest."
         );
-        assert!(Stopped { cause: Cause::LibraryFull, done: 3, total: 9 }.sentence().starts_with("The photos drive is full"));
+        assert!(
+            Stopped { cause: Cause::LibraryFull, drive: "photos drive".into(), done: 3, total: 9 }
+                .sentence()
+                .starts_with("The photos drive is full")
+        );
     }
 
     fn settings(photos: &Path, backup: Option<&Path>) -> Settings {
@@ -1149,6 +1464,20 @@ mod stop_tests {
             walkdir::WalkDir::new(root).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
         let parts = all.iter().filter(|p| p.to_string_lossy().contains("siftshot-part")).cloned().collect();
         (all.iter().filter(|p| !p.components().any(|c| c.as_os_str() == ".siftshot")).count(), parts)
+    }
+
+    /// The verdict after an import (a card of photos only, backed up or not).
+    fn after(out: &Outcome, backed_up: bool) -> crate::browse::Verdict {
+        crate::browse::verdict(&crate::browse::Facts {
+            skipped: &out.skipped,
+            pending: &out.untried,
+            failures: &out.failures,
+            after: Some(true),
+            leftovers: &[],
+            found: 1,
+            streams: vec![(Stream::Photos, backed_up)],
+            left_out: &[],
+        })
     }
 
     fn in_ledger(card: &Path, s: &Settings) -> usize {
@@ -1195,7 +1524,7 @@ mod stop_tests {
         std::fs::rename(t.path().join("pulled"), &root).unwrap(); // reinserted
         assert_eq!(in_ledger(&root, &s), out.copied);
         // The verdict says what's left on the card.
-        let v = crate::browse::verdict(&out.skipped, &out.untried, &out.failures, true);
+        let v = after(&out, true);
         assert!(!v.safe);
         assert_eq!(v.text, format!("Not safe to format: 1 photo failed to copy, {} photos not copied.", 20 - out.copied - 1));
     }
@@ -1216,7 +1545,7 @@ mod stop_tests {
         assert_eq!((out.copied, out.backed_up), (4, 3));
         assert_eq!(out.failures.iter().map(|f| (f.stage, f.cause)).collect::<Vec<_>>(), vec![(Stage::BackupFailed, Cause::BackupRemoved)]);
         assert!(!backup.exists(), "the backup folder isn't made again on the system disk");
-        let v = crate::browse::verdict(&out.skipped, &out.untried, &out.failures, true);
+        let v = after(&out, true);
         assert_eq!(v.text, "Not safe to format: 6 photos not copied, 1 photo not backed up.");
     }
 
@@ -1292,5 +1621,97 @@ mod stop_tests {
         let p = Progress::default();
         assert!(p.stop_for_exit(std::time::Duration::from_secs(5), std::time::Duration::from_secs(10), || true));
         assert!(!p.abort.load(Ordering::SeqCst));
+    }
+
+    // ---------- stream SAFE-CARD: drive checks before importing (J2-08, J2-09) ----------
+
+    #[test]
+    fn photos_and_clips_on_one_disk_share_its_space() {
+        let t = tempfile::tempdir().unwrap();
+        let c = card(&t.path().join("card"), 3);
+        c.clip("C0001", "2026-11-08T13:00:00+10:00", "v");
+        let mut s = settings(&t.path().join("Photos"), None);
+        s.videos.enabled = true;
+        s.videos.dest = Some(t.path().join("Videos"));
+        let mut p = build(&c.root, &PlanOptions::from_settings(&s)).unwrap();
+        let (ph, vi) = (p.summary[&Stream::Photos].new_bytes, p.summary[&Stream::Videos].new_bytes);
+        assert!(ph > 0 && vi > 0);
+        assert_eq!(p.summary[&Stream::Photos].dest_volume, p.summary[&Stream::Videos].dest_volume, "one disk");
+        // Room for either on its own, not for both: each stream "fits", the disk doesn't.
+        let free = SPACE_MARGIN + ph.max(vi) + 1;
+        for sum in p.summary.values_mut() {
+            sum.free_bytes = Some(free);
+        }
+        assert!(p.summary.values().all(StreamSummary::fits), "each stream alone fits");
+        assert!(!p.fits(), "both together don't");
+        let short = p.shortfalls();
+        assert_eq!(short.len(), 1);
+        assert_eq!(short[0].drive, "photos drive and videos drive");
+        assert_eq!(p.preflight().unwrap_err(), short[0].sentence());
+        assert!(short[0].sentence().starts_with("Not enough space on the photos drive and videos drive: this import needs "));
+        // A backup on the same disk counts too.
+        let mut s = settings(&t.path().join("Photos"), Some(&t.path().join("Backup")));
+        s.videos.enabled = false;
+        let mut p = build(&c.root, &PlanOptions::from_settings(&s)).unwrap();
+        let sum = p.summary.get_mut(&Stream::Photos).unwrap();
+        sum.free_bytes = Some(SPACE_MARGIN + sum.new_bytes + 1);
+        sum.backup_free_bytes = sum.free_bytes;
+        assert!(sum.fits());
+        assert!(!p.fits(), "photos and their backup on one disk need twice the room");
+        assert_eq!(p.shortfalls()[0].drive, "photos drive and backup drive");
+    }
+
+    #[test]
+    fn an_unplugged_drive_is_never_the_system_disk() {
+        let t = tempfile::tempdir().unwrap();
+        let volumes = t.path().join("Volumes");
+        std::fs::create_dir_all(volumes.join("Card")).unwrap();
+        let parents = [volumes.clone()];
+        // The library drive isn't connected: its mount point is missing.
+        let dest = volumes.join("PhotoSSD").join("Photos");
+        assert_eq!(missing_drive_in(&dest, &parents), Some(volumes.join("PhotoSSD")));
+        // A new library folder on a connected drive, and a folder off the mount points, aren't missing.
+        assert_eq!(missing_drive_in(&volumes.join("Card").join("Photos"), &parents), None);
+        assert_eq!(missing_drive_in(&t.path().join("Photos"), &parents), None);
+        // A plan to a missing drive refuses to start, naming the drive, and says nothing about free space.
+        let c = card(&t.path().join("card"), 2);
+        let s = settings(&t.path().join("Photos"), None);
+        let mut p = build(&c.root, &PlanOptions::from_settings(&s)).unwrap();
+        assert_eq!(p.preflight(), Ok(()));
+        let sum = p.summary.get_mut(&Stream::Photos).unwrap();
+        sum.dest_missing = Some(volumes.join("PhotoSSD"));
+        assert_eq!(
+            p.preflight().unwrap_err(),
+            format!(
+                "Your photos drive isn't connected ({}). Connect it to see what's new on the card and to import.",
+                volumes.join("PhotoSSD").display()
+            )
+        );
+        // The system's own mount points: a missing /Volumes/X or drive letter.
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            missing_drive(Path::new("/Volumes/siftshot-no-such-drive/Photos")),
+            Some(PathBuf::from("/Volumes/siftshot-no-such-drive"))
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(drive_words(Stream::Videos, Drive::Library, Path::new("/Volumes/T7/Videos")), "videos drive (T7)");
+    }
+
+    #[test]
+    fn a_full_drive_is_named_by_what_filled_it() {
+        // The clips drive filling up says so (it used to say "photos drive" whatever filled).
+        let videos = if cfg!(windows) { PathBuf::from(r"T:\Videos") } else { PathBuf::from("/Volumes/T7/Videos") };
+        let words = drive_words(Stream::Videos, Drive::Library, &videos);
+        if cfg!(any(windows, target_os = "macos")) {
+            assert_eq!(words, if cfg!(windows) { "videos drive (T:)" } else { "videos drive (T7)" });
+        } else {
+            assert_eq!(words, "videos drive");
+        }
+        let stop = Stopped { cause: Cause::LibraryFull, drive: words.clone(), done: 3, total: 9 };
+        assert!(stop.sentence().starts_with(&format!("The {words} is full: 3 of 9 files copied.")), "{}", stop.sentence());
+        assert_eq!(
+            Cause::BackupRemoved.sentence("backup drive (B)"),
+            "The backup drive (B) was disconnected. Connect it again, then import again."
+        );
     }
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { commands } from "./lib/bindings";
   import { app } from "./lib/state.svelte";
   import Titlebar from "./components/Titlebar.svelte";
   import Sidebar from "./components/Sidebar.svelte";
@@ -22,10 +23,14 @@
   import TidyView from "./views/TidyView.svelte";
   import SyncView from "./views/SyncView.svelte";
   import SearchView from "./views/SearchView.svelte";
+  import PeopleView from "./views/PeopleView.svelte"; // stream PEOPLE
   import ShortcutsSheet from "./components/ShortcutsSheet.svelte";
-  import { bind, dispatch } from "./lib/keys";
+  import { bind, dispatch, run, setSingleKeys } from "./lib/keys";
   import { undo } from "./lib/undo";
+  import { grid, tileEl, type Direction } from "./lib/selection.svelte";
+  import { store } from "./lib/format";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { tick } from "svelte";
 
   let loupe = $state<ReturnType<typeof Loupe>>();
   let main: HTMLElement;
@@ -36,20 +41,37 @@
     return v.kind === "library" ? `library|${v.stream}|${v.day?.path ?? ""}|${v.month?.key ?? ""}` : v.kind === "import" ? `import|${v.root}` : v.kind === "search" ? `search|${v.query}` : v.kind;
   });
   $effect(() => { void page; main?.scrollTo({ top: 0 }); });
-  $effect(() => { document.documentElement.style.setProperty("--tile", `${app.tile}px`); });
-
-  let viewerFrom: Element | null = null;
+  // stream H: a day left behind cancels its thumbnails still waiting in the server's queue.
+  let shownDay = "";
   $effect(() => {
-    if (app.viewer) viewerFrom ??= document.activeElement;
-    else if (viewerFrom) {
-      // Back to the grid on the shot you were looking at.
-      const tiles = [...document.querySelectorAll("#main .tile")] as HTMLElement[];
-      (tiles[lastIndex] ?? (viewerFrom as HTMLElement))?.focus?.();
-      viewerFrom = null;
+    const d = app.view.kind === "library" ? (app.view.day?.path ?? "") : "";
+    if (shownDay && shownDay !== d) commands.thumbsLeave(shownDay);
+    shownDay = d;
+  });
+  $effect(() => { document.documentElement.style.setProperty("--tile", `${app.tile}px`); });
+  // WCAG 2.1.4: Settings → "Single-key shortcuts" (on by default; off: they need Alt/⌥).
+  $effect(() => { setSingleKeys(app.settings?.single_key_shortcuts ?? true); });
+  /** F7: the left panel (sidebar). F8 (app.panels): the right one (Edit, the import inspector). */
+  let sidebar = $state(store.get("sidebar", true));
+
+  // R10: the loupe takes focus (the grid behind it is inert, so Space/Enter/Tab can't reach hidden
+  // tiles); closing it puts focus back on the shot it showed (the selection's focus).
+  const open = $derived(!!app.viewer);
+  $effect(() => {
+    if (open) {
+      tick().then(() => {
+        const v = document.getElementById("viewer");
+        if (v && !v.contains(document.activeElement)) v.focus({ preventScroll: true });
+      });
+      return () => {
+        tick().then(() => {
+          const f = grid.sel?.focus;
+          const el = f != null ? tileEl(f) : null;
+          if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); }
+        });
+      };
     }
   });
-  let lastIndex = $state(0);
-  $effect(() => { if (app.viewer) lastIndex = app.viewer.index; });
 
   // Mouse back/forward buttons (and stop the webview treating them as page navigation).
   function mouse(e: MouseEvent) {
@@ -58,91 +80,147 @@
     if (e.type === "mouseup") e.button === 3 ? app.back() : app.forward();
   }
 
-  // Keys: the table in lib/keys.ts says which key is which; App, DayView and Loupe say what they do.
+  // ---- keys: the table in lib/keys.ts says which key is which; App, the views and Loupe say what they do ----
+  /** Where typing goes: shortcuts never take its keys (R11: only text fields block them). */
+  const TEXTLIKE = "textarea, select, [contenteditable]:not([contenteditable=false]), input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=color]):not([type=file]):not([type=image])";
+  /** What a focused slider keeps for itself (R11); every other key is a shortcut as usual. */
+  const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+  /** Controls Space and Enter activate natively (a tile's Space/Enter are the app's: open). */
+  const CONTROL = "button:not(.tile), a[href], summary, input, [role=button], [role=checkbox], [role=radio], [role=switch], [role=menuitem], [role=tab]";
+  const inPlayer = () => !!(document.activeElement as HTMLElement | null)?.closest?.(".player");
+  /** The grid's keys (arrows, Home/End, Enter…) need the focus in the grid, or nowhere (macOS doesn't
+   *  focus clicked tiles): never from a filter button, a menu or a field. */
+  const gridFocus = () => {
+    const a = document.activeElement as HTMLElement | null;
+    return !a || a === document.body || a === main || !!a.closest?.("#main .tile");
+  };
   function keydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
     const t = e.target as HTMLElement;
-    if (document.querySelector("dialog[open]") || t.matches?.("input, select, textarea")) return;
-    dispatch(e, (s) => s === "tethered" ? !!app.tether?.running : s === "grid" ? !app.viewer
-      : s === "loupe" || s === "develop" ? !!app.viewer : s === "import" ? app.view.kind === "import" && !!app.imp : true);
+    if (t.matches?.(TEXTLIKE)) return;
+    if (t.matches?.("input[type=range]") && SLIDER_KEYS.has(e.key)) return;
+    if ((e.key === " " || e.key === "Enter") && !e.ctrlKey && !e.metaKey && !e.altKey && t.closest?.(CONTROL) && !t.closest(".player")) return;
+    dispatch(e, (s) => s === "video" ? inPlayer() : s === "tethered" ? !!app.tether?.running
+      : s === "grid" ? !app.viewer : s === "loupe" || s === "develop" ? !!app.viewer
+      : s === "import" ? app.view.kind === "import" && !!app.imp : true);
   }
-  const focusedTile = () => (document.activeElement as HTMLElement | null)?.closest?.(".tile") as HTMLElement | null;
-  /** Arrow keys in the grid: the tile left/right, or the nearest one in the row above/below. */
-  function moveFocus(key: string) {
-    const cur = focusedTile();
-    const tiles = [...document.querySelectorAll("#main .tile")] as HTMLElement[];
-    if (!tiles.length) return false;
-    if (!cur) { tiles[0].focus(); return; }
-    const i = tiles.indexOf(cur);
-    if (key === "arrowleft") return tiles[Math.max(0, i - 1)].focus();
-    if (key === "arrowright") return tiles[Math.min(tiles.length - 1, i + 1)].focus();
-    const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, down = key === "arrowdown";
-    const rows = tiles.filter((t) => { const b = t.getBoundingClientRect(); return down ? b.top > r.bottom - 2 : b.bottom < r.top + 2; });
-    if (!rows.length) return;
-    const edge = down ? Math.min(...rows.map((t) => t.getBoundingClientRect().top)) : Math.max(...rows.map((t) => t.getBoundingClientRect().top));
-    const row = rows.filter((t) => Math.abs(t.getBoundingClientRect().top - edge) < 4);
-    row.sort((a, b) => Math.abs(a.getBoundingClientRect().left + a.offsetWidth / 2 - cx) - Math.abs(b.getBoundingClientRect().left + b.offsetWidth / 2 - cx));
-    row[0].focus();
-    row[0].scrollIntoView({ block: "nearest" });
+  // R11: a slider lets go of focus once dragged, so the next key is a shortcut again.
+  function pointerup() {
+    const a = document.activeElement as HTMLElement | null;
+    if (a?.matches?.("input[type=range]")) a.blur();
+  }
+
+  let full = $state(false);
+  async function setFullscreen(on: boolean) {
+    const w = getCurrentWindow();
+    try { await w.setFullscreen(on); full = await w.isFullscreen(); } catch (e) { app.showToast(String(e), true); }
   }
   async function toggleFullscreen() {
-    const w = getCurrentWindow();
-    try { await w.setFullscreen(!(await w.isFullscreen())); } catch (e) { app.showToast(String(e), true); }
+    try { await setFullscreen(!(await getCurrentWindow().isFullscreen())); } catch (e) { app.showToast(String(e), true); }
   }
+  /** The loupe's photo (the selection's focus), or the grid's. */
+  const current = () => app.viewer ? app.viewer.list[app.viewer.index] ?? null : grid.sel?.focusShot() ?? grid.sel?.targets()[0] ?? null;
+  /** E, D, R, Z from the grid: open the loupe on the selection first. */
+  async function inLoupe(): Promise<boolean> {
+    if (app.viewer) return true;
+    if (!grid.sel?.open()) return false;
+    await tick();
+    return !!loupe;
+  }
+  const clipNote = () => app.showToast("Clips can't be edited here: Edit, crop and export are for photos.");
   onMount(() => bind({
     "new-segment": (e) => { if (!e.repeat) app.newSegment(); },
     help: () => { app.helpOpen = !app.helpOpen; },
     undo: () => {
       undo.pop().then((what) => app.showToast(what ? `Undone: ${what}` : "Nothing to undo")).catch((err) => app.showToast(String(err), true));
     },
-    // Tab keeps moving focus between buttons; it hides the panels from a photo, the grid or the loupe.
-    panels: (e) => {
-      const t = e.target as HTMLElement;
-      if (t.matches?.("button:not(.tile), a, [role=button], [role=option], [role=radio]")) return false;
-      app.panels = !app.panels;
+    redo: () => {
+      undo.redo().then((what) => app.showToast(what ? `Redone: ${what}` : "Nothing to redo")).catch((err) => app.showToast(String(err), true));
     },
+    sidebar: () => { sidebar = !sidebar; store.set("sidebar", sidebar); },
+    panels: () => { app.panels = !app.panels; },
     fullscreen: () => { toggleFullscreen(); },
     settings: () => { app.settingsOpen = "normal"; },
     back: () => { app.back(); },
     forward: () => { app.forward(); },
-    move: (e) => moveFocus(e.key.toLowerCase()),
-    loupe: () => { const cur = focusedTile(); if (!cur) return false; cur.click(); },
+    reveal: () => { const s = current(); if (!s) return false; commands.reveal(s.thumb).catch((err) => app.showToast(String(err), true)); },
+    // ---- views (Lightroom: G grid, E loupe, D develop, R crop, Z zoom; none of them toggles) ----
+    grid: () => { if (!app.viewer) return false; if (loupe) loupe.close(); else app.viewer = null; },
+    loupe: () => {
+      if (!app.viewer) { if (!gridFocus()) return false; grid.sel?.open(); return; }
+      loupe?.leaveTools(true);
+    },
+    develop: () => {
+      if (!app.viewer && !gridFocus()) return false;
+      const s = current();
+      if (!s) return false;
+      if (s.kind === "video") { clipNote(); return; }
+      inLoupe().then((ok) => ok && loupe?.setDevelop(true));
+    },
+    crop: () => {
+      if (!app.viewer && !gridFocus()) return false;
+      const s = current();
+      if (!s) return false;
+      if (s.kind === "video") { clipNote(); return; }
+      inLoupe().then((ok) => ok && loupe?.toggleCrop());
+    },
+    zoom: (e) => {
+      if (!app.viewer) { if (!gridFocus() || !current()) return false; inLoupe().then((ok) => ok && run("zoom", e)); return; }
+      return false; // the loupe's own handler zooms
+    },
+    // Esc: an open dialog first (the keys never get here then), then zoom, crop or Edit, the loupe, full screen.
+    escape: () => {
+      if (app.helpOpen) { app.helpOpen = false; return; }
+      if (loupe) { if (loupe.unzoom() || loupe.leaveTools()) return; loupe.close(); return; }
+      if (full) { setFullscreen(false); return; }
+      getCurrentWindow().isFullscreen().then((f) => { if (f) setFullscreen(false); }).catch(() => {});
+      return false;
+    },
+    // ---- the grid's selection (D1) ----
+    // (Only with focus in the grid or nowhere: arrows on a filter button or in a menu stay theirs.)
+    move: (e) => gridFocus() && grid.sel?.move(e.key.toLowerCase() as Direction, false) ? undefined : false,
+    extend: (e) => gridFocus() && grid.sel?.move(e.key.toLowerCase() as Direction, true) ? undefined : false,
+    first: (e) => gridFocus() && grid.sel?.edge(false, e.shiftKey) ? undefined : false,
+    last: (e) => gridFocus() && grid.sel?.edge(true, e.shiftKey) ? undefined : false,
+    "select-all": () => { if (!grid.sel || !gridFocus()) return false; grid.sel.all(); },
+    "select-none": () => { if (!grid.sel || !gridFocus()) return false; grid.sel.none(); },
+    open: () => gridFocus() && grid.sel?.open() ? undefined : false,
     bigger: () => { app.setTile(app.tile + 24); },
     smaller: () => { app.setTile(app.tile - 24); },
-    grid: (e) => {
-      if (e.key === "Escape" && (loupe?.unzoom() || loupe?.leaveTools())) return;
-      if (loupe) loupe.close(); else app.viewer = null;
-    },
-    prev: () => { loupe?.step(-1); },
-    next: () => { loupe?.step(1); },
-    develop: () => { loupe?.toggleDevelop(); },
-    crop: () => { loupe?.toggleCrop(); },
+    prev: (e) => { loupe?.step(-1, e.repeat); },
+    next: (e) => { loupe?.step(1, e.repeat); },
     filmstrip: () => { loupe?.toggleFilm(); },
     "import-toggle": () => {
-      if (app.viewer) { const s = app.viewer.list[app.viewer.index]; if (s.status === "new") app.toggleShot(s.id); return; }
-      const cur = focusedTile();
-      if (!cur?.querySelector(".pick")) return false;
-      app.toggleShot(cur.dataset.id!);
+      const imp = app.imp;
+      if (!imp?.sel) return false;
+      const shots = (app.viewer ? [app.viewer.list[app.viewer.index]] : grid.sel?.targets() ?? []).filter((s) => s?.status === "new");
+      if (!shots.length) return false;
+      // Several: tick them all, or untick them all if they all are.
+      const on = !shots.every((s) => imp.sel!.has(s.id));
+      for (const s of shots) if (imp.sel.has(s.id) !== on) app.toggleShot(s.id);
     },
   }));
   const v = $derived(app.view);
 </script>
 
-<svelte:document onkeydown={keydown} onkeyup={(e) => {
-  // A focused button acts on Space's keyup: while tethered, Space means "new segment" only.
+<svelte:document onkeydown={keydown} onpointerup={pointerup} onkeyup={(e) => {
+  // A focused button acts on Space's keyup: on a tile (Space opens it) and while tethered (Space is
+  // "new segment"), Space is the app's.
   const t = e.target as HTMLElement;
-  if (e.key === " " && app.tether?.running && !t.matches?.("input, select, textarea") && !document.querySelector("dialog[open]")) e.preventDefault();
+  if (e.key === " " && (t.closest?.(".tile") || app.tether?.running) && !t.matches?.(TEXTLIKE) && !document.querySelector("dialog[open]")) e.preventDefault();
 }} />
 <svelte:window onmousedown={mouse} onmouseup={mouse} onauxclick={(e) => (e.button === 3 || e.button === 4) && e.preventDefault()} />
 
-<div class="shell" class:bare={!app.panels}>
+<div class="shell" class:no-left={!sidebar} class:no-right={!app.panels}>
   <Titlebar />
   <Sidebar />
   <div class="center">
-    <main id="main" class="main" tabindex="-1" bind:this={main}>
+    <main id="main" class="main" tabindex="-1" bind:this={main} inert={open}>
       {#if v.kind === "import" && app.imp}<ImportView />
       {:else if v.kind === "tidy" && app.tidy.job && app.tidy.old}<TidyView />
       {:else if v.kind === "sync"}<SyncView />
       {:else if v.kind === "search"}<SearchView query={v.query} />
+      {:else if v.kind === "people"}<PeopleView person={v.person ?? null} />
       {:else if v.kind === "library" && v.day}{#key v.day.path}<DayView stream={v.stream} day={v.day} />{/key}
       {:else if v.kind === "library" && v.month}<MonthView stream={v.stream} month={v.month} />
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}
@@ -169,8 +247,10 @@
   :global(:root.linux) .shell { grid-template-rows: minmax(0, 1fr); }
   :global(:root.linux) .shell > :global(.sidebar), :global(:root.linux) .shell > .center, :global(:root.linux) .shell > :global(.inspector) { grid-row: 1; }
   .shell > .center { grid-column: 2; }
-  .shell.bare { grid-template-columns: 0 minmax(0, 1fr) 0; }
-  .shell.bare > :global(.sidebar), .shell.bare > :global(.inspector) { display: none; }
+  .shell.no-left { grid-template-columns: 0 minmax(0, 1fr) auto; }
+  .shell.no-right { grid-template-columns: 240px minmax(0, 1fr) 0; }
+  .shell.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
+  .shell.no-left > :global(.sidebar), .shell.no-right > :global(.inspector) { display: none; }
   .center { position: relative; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: var(--bg); }
   .main { overflow: auto; min-width: 0; min-height: 0; outline: none; scroll-padding-top: 64px; }
 </style>

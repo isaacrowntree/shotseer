@@ -148,7 +148,7 @@ fn travel_machine_hands_everything_to_the_main_library() {
     assert!(again.sent.iter().all(|s| s.existed));
 
     // Keep everything: nothing removed.
-    assert_eq!(sync::free(&addr, &peer, &again, Keep::All, 30).unwrap(), (0, 0));
+    assert_eq!(sync::free(&addr, &peer, &again, Keep::All, 30).unwrap().files, 0);
     // Freeing only deletes what the main library re-reads and confirms, and what's unchanged here:
     // DSC2.JPG lost on the main side and DSC2.ARW edited here both stay.
     fs::remove_file(main.join("Photos/2026/2026-11-21 Wedding/DSC2.JPG")).unwrap();
@@ -170,7 +170,8 @@ fn travel_machine_hands_everything_to_the_main_library() {
     let err = sync::prove(&relay(&addr, Relay::Replay), &peer).unwrap_err();
     assert!(format!("{err:#}").contains("replayed"), "{err:#}");
 
-    let (n, bytes) = sync::free(&addr, &peer, &again, Keep::Free, 30).unwrap();
+    let f = sync::free(&addr, &peer, &again, Keep::Free, 30).unwrap();
+    let (n, bytes) = (f.files, f.bytes);
     assert_eq!(n, 2, "DSC1.ARW and the clip");
     assert_eq!(bytes, (7 + (3 << 20)) as u64);
     assert!(trav.join(format!("Photos/{day}/DSC2.JPG")).exists() && trav.join(format!("Photos/{day}/DSC2.ARW")).exists());
@@ -292,7 +293,7 @@ fn foreign_names_are_kept_or_made_legal_everywhere() {
     let mains: Vec<&str> = rep.sent.iter().map(|s| s.main_rel.as_str()).collect();
     assert!(mains.contains(&"2026/2026-11-23 Vacances été/Photo 12_30.JPG"), "the main library's name is what's remembered: {mains:?}");
     // …so freeing finds them all.
-    assert_eq!(sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap().0, 3);
+    assert_eq!(sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap().files, 3);
 }
 
 #[test]
@@ -364,7 +365,7 @@ fn a_missing_or_empty_library_folder_is_never_recreated_or_filled() {
     fs::rename(&photos, &moved).unwrap();
     fs::create_dir_all(&photos).unwrap();
     let freed = sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap();
-    assert_eq!(freed, (0, 0));
+    assert_eq!((freed.files, freed.bytes), (0, 0));
     assert!(trav.join("Photos/2026/2026-11-21/A.JPG").exists());
     assert_eq!(fs::read_dir(&photos).unwrap().count(), 0, "the empty stand-in isn't written to");
 }
@@ -431,4 +432,273 @@ fn a_stalled_client_doesnt_block_the_server() {
         };
         assert!(closed, "a stalled connection is dropped");
     }
+}
+
+/// J8-01 / J10-03: every part of a photo's record travels (keywords, captions, stars, labels, the
+/// edit with its dust spots and lens setting), and freeing never deletes a travel copy whose
+/// record the main library doesn't hold: a keyword typed after the send keeps the file here.
+#[test]
+fn every_photo_record_travels_and_freeing_never_drops_unconfirmed_metadata() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let main = t.path().join("main/Photos");
+    write(&main.join(".siftshot/library-id"), b"main-photos");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(main.clone()), None);
+    let trav = t.path().join("travel/Photos");
+    let day = "2026/2026-11-21 Beach";
+    let (one, two) = (trav.join(format!("{day}/IMG1.JPG")), trav.join(format!("{day}/IMG2.JPG")));
+    write(&one, b"jpeg one");
+    write(&two, b"jpeg two");
+    fs::create_dir_all(trav.join(".siftshot")).unwrap();
+    use siftshot::library;
+    library::set_keywords(&one, &["Places|Byron".into()]).unwrap();
+    library::set_iptc(&one, &library::Iptc { caption: Some("Sunrise swim".into()), ..Default::default() }).unwrap();
+    library::set_rating(&one, 4).unwrap();
+    library::set_label(&one, Some("Green")).unwrap();
+    let edit: siftshot::develop::Edit =
+        serde_json::from_str(r#"{"exposure":0.5,"angle":1.5,"crop":[0.1,0.1,0.8,0.8],"lens":"off","spots":[{"x":0.3,"y":0.4,"r":0.01}]}"#)
+            .unwrap();
+    siftshot::develop::save_edit(&one, &edit).unwrap();
+    library::set_flag(&two, Some("pick")).unwrap();
+    let mut ts = travel_settings(trav.clone(), None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert!(rep.complete(), "{:?}", rep.failed);
+    let m1 = format!("{day}/IMG1.JPG");
+    assert_eq!(library::load_keywords(&main).get(&m1), Some(&vec!["Places|Byron".to_string()]));
+    assert_eq!(library::load_iptc(&main).get(&m1).and_then(|i| i.caption.clone()).as_deref(), Some("Sunrise swim"));
+    assert_eq!(library::load_ratings(&main).get(&m1), Some(&4));
+    assert_eq!(library::load_labels(&main).get(&m1).map(String::as_str), Some("Green"));
+    assert_eq!(siftshot::develop::load_edits(&main).get(&m1), Some(&edit.sanitize()), "the edit, spots and lens included");
+
+    // A keyword typed on the road after the send: that file stays until it's sent again.
+    library::set_keywords(&two, &["Surf".into()]).unwrap();
+    let f = sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap();
+    assert_eq!((f.files, f.changed_here), (1, 1), "{f:?}");
+    assert!(two.exists() && !one.exists());
+    assert!(library::load_keywords(&trav).contains_key(&format!("{day}/IMG2.JPG")), "its keyword is still here");
+    // Send again: now it goes, and the keyword is on the main library.
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert_eq!(sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap().files, 1);
+    assert_eq!(library::load_keywords(&main).get(&format!("{day}/IMG2.JPG")), Some(&vec!["Surf".to_string()]));
+    assert_eq!(library::load_flags(&main).get(&format!("{day}/IMG2.JPG")).map(String::as_str), Some("pick"));
+}
+
+/// J8-07: a value changed on both machines keeps the newer change (and the main library logs what
+/// it kept); clearing a flag on the travel machine clears it on the main library.
+#[test]
+fn newest_change_wins_and_removals_travel() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let main = t.path().join("main/Photos");
+    let day = "2026/2026-11-21";
+    write(&main.join(format!("{day}/A.JPG")), b"a");
+    write(&main.join(format!("{day}/B.JPG")), b"b");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(main.clone()), None);
+    let trav = t.path().join("travel/Photos");
+    write(&trav.join(format!("{day}/A.JPG")), b"a");
+    write(&trav.join(format!("{day}/B.JPG")), b"b");
+    fs::create_dir_all(trav.join(".siftshot")).unwrap();
+    let mut ts = travel_settings(trav.clone(), None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+    use siftshot::library::{load_flags, set_flag};
+    let (ta, tb, ma) = (trav.join(format!("{day}/A.JPG")), trav.join(format!("{day}/B.JPG")), main.join(format!("{day}/A.JPG")));
+    set_flag(&tb, Some("pick")).unwrap();
+    push(&srv.addr, &peer, &ts).unwrap();
+    assert_eq!(load_flags(&main).get(&format!("{day}/B.JPG")).map(String::as_str), Some("pick"));
+
+    // Times are set explicitly: the test owns the clock.
+    set_flag(&ta, Some("pick")).unwrap();
+    siftshot::records::touch_at_for_tests(&trav, &format!("{day}/A.JPG"), "flags.json", 1_000).unwrap();
+    set_flag(&ma, Some("reject")).unwrap();
+    siftshot::records::touch_at_for_tests(&main, &format!("{day}/A.JPG"), "flags.json", 2_000).unwrap();
+    set_flag(&tb, None).unwrap();
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    let f = load_flags(&main);
+    assert_eq!(f.get(&format!("{day}/A.JPG")).map(String::as_str), Some("reject"), "the newer change at home is kept");
+    assert_eq!(f.get(&format!("{day}/B.JPG")), None, "unflagging travels");
+    assert_eq!(rep.kept_main, vec![(format!("{day}/A.JPG"), "flags.json".to_string())]);
+    let log = fs::read_to_string(main.join(".siftshot/sync-log.tsv")).unwrap();
+    assert!(log.contains("A.JPG\tflags.json\tkept") && log.contains("\"reject\"\t\"pick\""), "{log}");
+    // The main library holds a newer value: that counts as confirmed, so A can be freed.
+    assert_eq!(sync::free(&srv.addr, &peer, &rep, Keep::Free, 30).unwrap().files, 2);
+}
+
+/// J8-02 / J8-06: a stopped send says how far it got and what's left, offers to free only what
+/// went, survives a restart (the report is kept), and sending again finishes the job.
+#[test]
+fn a_stopped_send_reports_honestly_and_the_rest_follows() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let main = t.path().join("main/Photos");
+    write(&main.join(".siftshot/library-id"), b"main-photos");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(main.clone()), None);
+    let trav = t.path().join("travel/Photos");
+    for i in 0..5 {
+        write(&trav.join(format!("2026/2026-11-21/P{i}.JPG")), format!("photo {i}").as_bytes());
+    }
+    let mut ts = travel_settings(trav.clone(), None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+
+    // The user presses Stop once two files are across.
+    let cancel = AtomicBool::new(false);
+    let rep = sync::push(
+        &srv.addr,
+        &peer,
+        &ts,
+        &mut |i, _, b, _, _| {
+            if i >= 2 && b > 0 {
+                cancel.store(true, std::sync::atomic::Ordering::SeqCst)
+            }
+        },
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!((rep.sent.len(), rep.remaining, rep.total), (2, 3, 5), "{rep:?}");
+    assert!(rep.stopped.as_deref().is_some_and(|s| s.contains("stopped")), "{:?}", rep.stopped);
+    assert!(!rep.complete());
+    assert_eq!(rep.freeable(), rep.sent.iter().map(|s| s.size).sum::<u64>(), "only what went can be freed");
+    assert_eq!(sync::pending(&ts), (5, 35), "nothing is known home before the report is kept");
+
+    // Kept across a restart.
+    sync::save_last(&rep).unwrap();
+    let back = sync::load_last().unwrap();
+    assert_eq!((back.sent.len(), back.remaining), (2, 3));
+    assert_eq!(sync::pending(&ts).0, 3, "three files aren't home yet");
+
+    // The main library goes away mid-send: it stops after a few failures, not one per file.
+    let gone = relay_dropping_uploads(&srv.addr);
+    let lost = push(&gone, &peer, &ts).unwrap();
+    assert!(lost.stopped.as_deref().is_some_and(|s| s.starts_with("Lost Main")), "{:?}", lost.stopped);
+    assert_eq!((lost.failed.len(), lost.remaining), (3, 0), "{lost:?}");
+
+    let all = push(&srv.addr, &peer, &ts).unwrap();
+    assert!(all.complete() && all.sent.len() == 5, "{all:?}");
+    sync::save_last(&all).unwrap();
+    assert_eq!(sync::pending(&ts), (0, 0));
+    sync::clear_last();
+}
+
+/// A relay that passes everything but uploads, which it drops (Wi-Fi gone mid-send).
+fn relay_dropping_uploads(to: &str) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let to = to.to_string();
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let to = to.clone();
+            std::thread::spawn(move || {
+                let mut c = c;
+                let req = read_message(&mut c);
+                if req.starts_with(b"PUT ") {
+                    return; // hang up
+                }
+                let mut up = TcpStream::connect(&to).unwrap();
+                up.write_all(&req).unwrap();
+                let mut resp = vec![];
+                up.read_to_end(&mut resp).unwrap();
+                let _ = c.write_all(&resp);
+            });
+        }
+    });
+    addr
+}
+
+/// J8-13 / J8-08: received shots get the main library's backup copy (verified), and an unplugged
+/// drive on the main library is named from the travel machine's side.
+#[test]
+fn received_shots_reach_the_backup_and_an_unplugged_main_drive_is_named() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let photos = t.path().join("main/Photos");
+    write(&photos.join(".siftshot/library-id"), b"main-photos");
+    let backup = t.path().join("backup/Photos");
+    write(&backup.join("README"), b"a backup drive");
+    let videos = t.path().join("Volumes/Videos"); // not plugged in
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(photos.clone()), Some(videos.clone()));
+    let mut ms = Settings::load_from(&cfg);
+    ms.photos.backup = Some(backup.clone());
+    ms.save_to(&cfg).unwrap();
+    let trav = t.path().join("travel");
+    write(&trav.join("Photos/2026/2026-11-21/A.JPG"), b"a photo");
+    write(&trav.join("Videos/2026/2026-11-21/C1.MP4"), b"a clip");
+    let mut ts = travel_settings(trav.join("Photos"), Some(trav.join("Videos")));
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert_eq!(fs::read(backup.join("2026/2026-11-21/A.JPG")).unwrap(), b"a photo", "mirrored to the backup drive");
+    assert_eq!(rep.failed.len(), 1);
+    let why = &rep.failed[0].1;
+    assert!(why.contains("Main's videos drive") && why.contains("isn't plugged in"), "{why}");
+    assert!(!why.contains("this computer"), "never 'this computer' on the other machine: {why}");
+    assert!(
+        srv.events.lock().unwrap().iter().any(|e| matches!(e, sync::ServerEvent::Failed { error, .. } if error.contains("videos drive"))),
+        "the main library shows it too"
+    );
+}
+
+/// J8-15: a sidecar edited on the road after an earlier send replaces the main library's (the
+/// newer one wins; the older is kept aside), never a `DSC1_1.xmp` orphan Lightroom ignores.
+#[test]
+fn an_edited_sidecar_follows_its_photo() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let main = t.path().join("main/Photos");
+    write(&main.join(".siftshot/library-id"), b"main-photos");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(main.clone()), None);
+    let trav = t.path().join("travel/Photos");
+    let day = "2026/2026-11-21";
+    let x = |date: &str, rating: u8| {
+        format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:MetadataDate="{date}" xmp:Rating="{rating}"/></rdf:RDF></x:xmpmeta>"#
+        )
+    };
+    write(&trav.join(format!("{day}/DSC1.ARW")), b"raw one");
+    write(&trav.join(format!("{day}/DSC1.xmp")), x("2026-11-21T10:00:00+11:00", 2).as_bytes());
+    let mut ts = travel_settings(trav.clone(), None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+    push(&srv.addr, &peer, &ts).unwrap();
+    // (a different size: the hash cache trusts size + modification second, as for any library file)
+    write(&trav.join(format!("{day}/DSC1.xmp")), format!("{}\n", x("2026-11-22T09:00:00+11:00", 5)).as_bytes());
+    let rep = push(&srv.addr, &peer, &ts).unwrap();
+    assert!(rep.failed.is_empty(), "{:?}", rep.failed);
+    let names: Vec<String> = fs::read_dir(main.join(day)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(!names.iter().any(|n| n.contains("_1")), "no orphan sidecar: {names:?}");
+    let now = fs::read_to_string(main.join(format!("{day}/DSC1.xmp"))).unwrap();
+    assert!(now.contains(r#"xmp:Rating="5""#), "the newer sidecar is the photo's: {now} {names:?}");
+    let kept = fs::read_dir(main.join(".siftshot/replaced-sidecars").join(day)).unwrap().count();
+    assert_eq!(kept, 1, "the older one is kept aside");
+}
+
+/// J8-14: a segment named differently on each machine lands in the main library's segment with
+/// the same number, never a second "01" folder.
+#[test]
+fn segments_match_by_number() {
+    let _g = serial();
+    let t = tempfile::tempdir().unwrap();
+    let main = t.path().join("main/Photos");
+    write(&main.join("2026/2026-11-21 Smith Wedding/01 Getting ready/OLD.JPG"), b"old");
+    let cfg = t.path().join("main.json");
+    main_settings(&cfg, Some(main.clone()), None);
+    let trav = t.path().join("travel/Photos");
+    write(&trav.join("2026/2026-11-21 Wedding/01 Ceremony/NEW.JPG"), b"new");
+    write(&trav.join("2026/2026-11-21 Wedding/02 Reception/R.JPG"), b"r");
+    let mut ts = travel_settings(trav, None);
+    let srv = serve(&cfg, sync::IDLE_TIMEOUT);
+    let peer = pair(&srv, &mut ts);
+    assert!(push(&srv.addr, &peer, &ts).unwrap().complete());
+    let day = main.join("2026/2026-11-21 Smith Wedding");
+    assert_eq!(fs::read(day.join("01 Getting ready/NEW.JPG")).unwrap(), b"new");
+    assert_eq!(fs::read(day.join("02 Reception/R.JPG")).unwrap(), b"r");
+    assert!(!day.join("01 Ceremony").exists());
 }

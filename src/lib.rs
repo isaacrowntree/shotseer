@@ -15,6 +15,7 @@ pub mod adopt;
 pub mod api;
 #[cfg(target_os = "macos")]
 pub mod apple;
+pub mod awake;
 pub mod browse;
 pub mod card;
 pub mod catalog;
@@ -37,13 +38,18 @@ pub mod merge;
 pub mod ml;
 #[cfg(target_os = "macos")]
 pub mod mlx_siglip;
+pub mod people;
 pub mod picks;
 pub mod plan;
 pub mod preview;
+pub mod records;
 pub mod segments;
+pub mod storage;
 pub mod sync;
 pub mod testkit;
 pub mod tether;
+pub mod thumbs;
+pub mod trash;
 pub mod video;
 pub mod xmp;
 

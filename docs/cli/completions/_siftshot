@@ -485,6 +485,120 @@ _arguments "${_arguments_options[@]}" : \
 '*::files:_files' \
 && ret=0
 ;;
+(people)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__people_commands" \
+"*::: :->people" \
+&& ret=0
+
+    case $state in
+    (people)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-people-command-$line[1]:"
+        case $line[1] in
+            (setup)
+_arguments "${_arguments_options[@]}" : \
+'--commercial=[Do you use siftshot for paid or commercial work? yes or no]:yes|no:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+':state -- on or off:_default' \
+&& ret=0
+;;
+(index)
+_arguments "${_arguments_options[@]}" : \
+'--limit=[At most this many photos this run]:LIMIT:_default' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::library -- The photo library (default\: the saved one):_files' \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'--all[Also list hidden people]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::library:_files' \
+&& ret=0
+;;
+(name)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+':person:_default' \
+':name:_default' \
+&& ret=0
+;;
+(merge)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::persons:_default' \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--all[]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::person:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__people__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-people-help-command-$line[1]:"
+        case $line[1] in
+            (setup)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(index)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(name)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(merge)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (xmp)
 _arguments "${_arguments_options[@]}" : \
 '--ai-tags[Also write AI tags as keywords under "siftshot" (default\: the saved setting)]' \
@@ -667,6 +781,46 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(people)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__people_commands" \
+"*::: :->people" \
+&& ret=0
+
+    case $state in
+    (people)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-people-command-$line[1]:"
+        case $line[1] in
+            (setup)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(index)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(name)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(merge)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (xmp)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -707,6 +861,7 @@ _siftshot_commands() {
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
 'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
 'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
+'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -832,6 +987,7 @@ _siftshot__subcmd__help_commands() {
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
 'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
 'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
+'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -931,6 +1087,48 @@ _siftshot__subcmd__help__subcmd__merge_commands() {
 _siftshot__subcmd__help__subcmd__organize_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help organize commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__people_commands] )) ||
+_siftshot__subcmd__help__subcmd__people_commands() {
+    local commands; commands=(
+'setup:Switch People on (answering whether you use siftshot for paid or commercial work\: "no" uses ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off' \
+'index:Find and group the faces in photos not looked at yet (the app does this in the background)' \
+'list:List the people found, most photographed first' \
+'name:Name a person (by number from \`list\`, or their current name); an empty name clears it' \
+'merge:Merge people who are the same person into the first one named' \
+'forget:Forget one person (their name, grouping and faces), or with --all every face, vector, crop and name of the library' \
+    )
+    _describe -t commands 'siftshot help people commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__people__subcmd__forget_commands] )) ||
+_siftshot__subcmd__help__subcmd__people__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help people forget commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__people__subcmd__index_commands] )) ||
+_siftshot__subcmd__help__subcmd__people__subcmd__index_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help people index commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__people__subcmd__list_commands] )) ||
+_siftshot__subcmd__help__subcmd__people__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help people list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__people__subcmd__merge_commands] )) ||
+_siftshot__subcmd__help__subcmd__people__subcmd__merge_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help people merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__people__subcmd__name_commands] )) ||
+_siftshot__subcmd__help__subcmd__people__subcmd__name_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help people name commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__people__subcmd__setup_commands] )) ||
+_siftshot__subcmd__help__subcmd__people__subcmd__setup_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help people setup commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__picks_commands] )) ||
 _siftshot__subcmd__help__subcmd__picks_commands() {
@@ -1045,6 +1243,97 @@ _siftshot__subcmd__merge_commands() {
 _siftshot__subcmd__organize_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot organize commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people_commands] )) ||
+_siftshot__subcmd__people_commands() {
+    local commands; commands=(
+'setup:Switch People on (answering whether you use siftshot for paid or commercial work\: "no" uses ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off' \
+'index:Find and group the faces in photos not looked at yet (the app does this in the background)' \
+'list:List the people found, most photographed first' \
+'name:Name a person (by number from \`list\`, or their current name); an empty name clears it' \
+'merge:Merge people who are the same person into the first one named' \
+'forget:Forget one person (their name, grouping and faces), or with --all every face, vector, crop and name of the library' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot people commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__forget_commands] )) ||
+_siftshot__subcmd__people__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people forget commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__help_commands] )) ||
+_siftshot__subcmd__people__subcmd__help_commands() {
+    local commands; commands=(
+'setup:Switch People on (answering whether you use siftshot for paid or commercial work\: "no" uses ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off' \
+'index:Find and group the faces in photos not looked at yet (the app does this in the background)' \
+'list:List the people found, most photographed first' \
+'name:Name a person (by number from \`list\`, or their current name); an empty name clears it' \
+'merge:Merge people who are the same person into the first one named' \
+'forget:Forget one person (their name, grouping and faces), or with --all every face, vector, crop and name of the library' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot people help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__help__subcmd__forget_commands] )) ||
+_siftshot__subcmd__people__subcmd__help__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people help forget commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__people__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__help__subcmd__index_commands] )) ||
+_siftshot__subcmd__people__subcmd__help__subcmd__index_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people help index commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__help__subcmd__list_commands] )) ||
+_siftshot__subcmd__people__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people help list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__help__subcmd__merge_commands] )) ||
+_siftshot__subcmd__people__subcmd__help__subcmd__merge_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people help merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__help__subcmd__name_commands] )) ||
+_siftshot__subcmd__people__subcmd__help__subcmd__name_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people help name commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__help__subcmd__setup_commands] )) ||
+_siftshot__subcmd__people__subcmd__help__subcmd__setup_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people help setup commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__index_commands] )) ||
+_siftshot__subcmd__people__subcmd__index_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people index commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__list_commands] )) ||
+_siftshot__subcmd__people__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__merge_commands] )) ||
+_siftshot__subcmd__people__subcmd__merge_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__name_commands] )) ||
+_siftshot__subcmd__people__subcmd__name_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people name commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__people__subcmd__setup_commands] )) ||
+_siftshot__subcmd__people__subcmd__setup_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot people setup commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__picks_commands] )) ||
 _siftshot__subcmd__picks_commands() {

@@ -9,6 +9,7 @@ pub mod dust;
 pub mod find;
 pub mod import;
 pub mod info;
+pub mod people;
 pub mod sync;
 pub mod tether;
 pub mod tidy;

@@ -248,6 +248,11 @@ pub(crate) enum Cmd {
     /// Show what siftshot reads from files: kind, shot time and where it came from, the lens and its
     /// correction; for a folder, the lenses its photos were shot with.
     Info { files: Vec<PathBuf> },
+    /// People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`).
+    People {
+        #[command(subcommand)]
+        cmd: PeopleCmd,
+    },
     /// Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one).
     Xmp {
         dir: PathBuf,
@@ -272,6 +277,59 @@ pub enum SegmentCmd {
         name: Option<String>,
         #[arg(long)]
         place: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum PeopleCmd {
+    /// Switch People on (answering whether you use siftshot for paid or commercial work: "no" uses
+    /// ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off.
+    Setup {
+        /// on or off.
+        state: String,
+        /// Do you use siftshot for paid or commercial work? yes or no.
+        #[arg(long, value_name = "yes|no")]
+        commercial: Option<String>,
+    },
+    /// Find and group the faces in photos not looked at yet (the app does this in the background).
+    Index {
+        /// The photo library (default: the saved one).
+        library: Option<PathBuf>,
+        /// At most this many photos this run.
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// List the people found, most photographed first.
+    List {
+        library: Option<PathBuf>,
+        /// Also list hidden people.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Name a person (by number from `list`, or their current name); an empty name clears it.
+    Name {
+        person: String,
+        name: String,
+        #[arg(long)]
+        library: Option<PathBuf>,
+    },
+    /// Merge people who are the same person into the first one named.
+    Merge {
+        persons: Vec<String>,
+        #[arg(long)]
+        library: Option<PathBuf>,
+    },
+    /// Forget one person (their name, grouping and faces), or with --all every face, vector, crop
+    /// and name of the library.
+    Forget {
+        person: Option<String>,
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
 }
 
@@ -371,6 +429,7 @@ fn main() {
         Some(Cmd::Segment { cmd }) => cli::tether::segment(cmd),
         Some(Cmd::Components { install, only }) => cli::components::components(install, only),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
+        Some(Cmd::People { cmd }) => cli::people::run(cmd),
         Some(Cmd::Config) => {
             println!("{}\n{}", Settings::path().display(), serde_json::to_string_pretty(&Settings::load()).unwrap());
             Ok(())

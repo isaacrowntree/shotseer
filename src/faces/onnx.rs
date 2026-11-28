@@ -13,6 +13,8 @@ use super::{BLEND_FILE as BLEND, MESH_FILE as MESH, YUNET_FILE as YUNET};
 
 /// YuNet's fixed input (the published model is 640×640).
 const DET: usize = 640;
+/// YuNet detections below this confidence are ignored (a clear face scores 0.9+).
+pub const MIN_SCORE: f32 = 0.7;
 const MESH_PX: usize = 256;
 
 pub struct Nets {
@@ -141,7 +143,7 @@ impl Nets {
             let cols = DET / stride;
             for (i, (&c, &o)) in cls.iter().zip(obj).enumerate() {
                 let score = (c.clamp(0.0, 1.0) * o.clamp(0.0, 1.0)).sqrt();
-                if score < super::MIN_SCORE * 0.8 {
+                if score < MIN_SCORE * 0.8 {
                     continue;
                 }
                 let (r, col) = ((i / cols) as f32, (i % cols) as f32);
@@ -162,6 +164,8 @@ impl Nets {
                     pitch: None,
                     yaw: None,
                     quality: None,
+                    pts5: Some([pt(0), pt(1), pt(2), pt(3), pt(4)]),
+                    landmarks: None,
                 });
             }
         }
@@ -313,6 +317,11 @@ fn scale_face(mut f: RawFace, s: f32) -> RawFace {
     f.rect = f.rect.map(|v| v * s);
     for p in [&mut f.eye_r, &mut f.eye_l, &mut f.nose] {
         *p = p.map(|v| v * s);
+    }
+    if let Some(p5) = f.pts5.as_mut() {
+        for p in p5 {
+            *p = p.map(|v| v * s);
+        }
     }
     f
 }

@@ -75,7 +75,7 @@ msedgedriver that matches the installed WebView2) and `card/`. WSL needs mirrore
 
 A step is an `async fn(c: &mut Ctx)` added to the list in `ui()`. Use only `Session`:
 
-- input: `click(css)`, `double_click(css)`, `press("p")`, `press("Mod+z")` (Ctrl, or ⌘ on macOS),
+- input: `click(css)`, `double_click(css)`, `click_with("Shift", css)` (also `"Mod"`), `press("p")`, `press("Mod+z")` (Ctrl, or ⌘ on macOS),
   `press_on(css, "ArrowRight")` (focus, then the key), `drag(css, (0.5, 0.5), (24.0, 0.0))`, `hover(css, (0.5, 0.5))`;
 - queries: `js("return …")`, `wait_js(expr, secs, |v| …)`, `shot(name)`, `axe("#main")` (axe-core from
   `app/frontend/node_modules`, offline);

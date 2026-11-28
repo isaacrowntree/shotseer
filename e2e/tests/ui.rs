@@ -10,7 +10,7 @@
 //! A step that reproduces an open bug runs under `xfail!(c, "R13", step, recover)`.
 
 use serde_json::{Value, json};
-use siftshot_e2e::{Session, step, xfail};
+use siftshot_e2e::{Session, step};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,8 @@ struct Ctx {
     /// The old camera dump for Tidy up, and the card's ARWs it was made from.
     old: PathBuf,
     arws: Vec<PathBuf>,
+    /// Stream SAFE-CARD: a second card's fixture folder (one photo, a voice memo, a proxy clip).
+    card_b: PathBuf,
     /// stream ONBOARD: the local download site the components list comes from, and its feed file.
     site: Site,
     feed: PathBuf,
@@ -53,6 +55,7 @@ async fn ui() {
     let site = Site::start();
     let feed = route.run.join("components-feed.json");
     write_feed(&feed, &feed_rows(&site));
+    let card_b = second_card(&route.dir, &route.card_src());
     // Insert the fixture card (removed again when the test ends, however it ends).
     route.mount_card();
     // Fresh, isolated state: no settings file → first-run sheet; only the test card is seen.
@@ -74,9 +77,11 @@ async fn ui() {
         ("SIFTSHOT_COMPONENTS", route.app(&["components"])),
         ("SIFTSHOT_TEST_STALL_SECS", "2".to_string()),
         ("SIFTSHOT_TEST_FAIL_BOOT", route.app(&["fail-boot"])),
+        // Stream SAFE-CARD: while this file exists, each file an import lands waits its milliseconds.
+        ("SIFTSHOT_TEST_IMPORT_PAUSE", route.app(&["import-pause"])),
     ];
     let s = Session::launch(route, &env).await;
-    let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, site, feed };
+    let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, card_b, site, feed };
 
     step!(c, first_run);
     step!(c, import_preview);
@@ -88,13 +93,14 @@ async fn ui() {
     step!(c, grid_arrow_keys);
     step!(c, loupe);
     step!(c, develop_open);
-    xfail!(c, "R11", slider_focus_keeps_shortcuts, recover_r11);
+    step!(c, slider_focus_keeps_shortcuts);
     step!(c, develop_export);
     step!(c, crop_and_straighten);
     step!(c, gpu_matches_export);
     step!(c, zoom_and_back);
     step!(c, deep_link);
     step!(c, video);
+    step!(c, video_digits_rate_the_clip);
     step!(c, rate_a_clip);
     step!(c, mark_during_slow_analysis);
     step!(c, picks_filter_counts_flags_only);
@@ -105,11 +111,25 @@ async fn ui() {
     step!(c, mark_from_month_view);
     step!(c, export_right_after_a_drag);
     step!(c, ai_search);
-    xfail!(c, "R13", click_selects_then_p, recover_r13);
+    step!(c, people_opt_in);
+    step!(c, click_selects_then_p);
+    step!(c, shift_click_range_then_p);
+    step!(c, select_all_and_none);
+    step!(c, pick_sets_never_toggles);
+    step!(c, filtered_flagging_keeps_selection);
+    step!(c, tab_leaves_the_grid);
+    step!(c, loupe_space_and_enter);
+    step!(c, lightroom_view_keys);
+    step!(c, esc_order_and_single_key_switch);
     step!(c, tether_bar);
     step!(c, light_theme_and_layout);
     step!(c, accessibility_report);
+    step!(c, rename_day);
+    step!(c, rejects_to_trash_and_back);
     step!(c, tidy_up);
+    step!(c, card_removed_and_reinserted);
+    step!(c, second_card_same_slot);
+    step!(c, first_card_back);
     step!(c, pull_card);
     step!(c, library_comes_back);
     step!(c, cant_start_screen);
@@ -141,6 +161,25 @@ fn old_dump(run: &Path, card: &Path) -> (PathBuf, Vec<PathBuf>) {
     )
     .unwrap();
     (old, arws)
+}
+
+/// Stream SAFE-CARD: card B, for the same reader slot: one photo the library hasn't seen (a copy of
+/// card A's first RAW+JPEG with extra bytes), a voice memo and a Sony proxy clip, which Siftshot
+/// doesn't import and the format verdict must count.
+fn second_card(dir: &Path, card_a: &Path) -> PathBuf {
+    let b = dir.join("card-b");
+    let _ = std::fs::remove_dir_all(&b);
+    let dcim = b.join("DCIM").join("100MSDCF");
+    std::fs::create_dir_all(&dcim).unwrap();
+    std::fs::create_dir_all(b.join("PRIVATE").join("M4ROOT").join("SUB")).unwrap();
+    for ext in ["ARW", "JPG"] {
+        let mut bytes = std::fs::read(card_a.join("DCIM").join("100MSDCF").join(format!("DSC09810.{ext}"))).unwrap();
+        bytes.extend(b"card-b");
+        std::fs::write(dcim.join(format!("DSC09900.{ext}")), bytes).unwrap();
+    }
+    std::fs::write(dcim.join("DSC09900.WAV"), vec![0u8; 48_000]).unwrap();
+    std::fs::write(b.join("PRIVATE").join("M4ROOT").join("SUB").join("C0001S03.MP4"), vec![1u8; 64_000]).unwrap();
+    b
 }
 
 fn walk_files(root: &Path) -> Vec<PathBuf> {
@@ -382,7 +421,7 @@ async fn import_preview(c: &mut Ctx) {
         s.wait_js("document.querySelector('#import-btn')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Import "))).await;
     println!("import button: {label}");
     let meta = s.js("return document.querySelector('#main .toolbar .meta')?.textContent").await;
-    assert_eq!(meta, json!("19 shots · 19 new"), "16 RAW+JPEG pairs + 3 clips");
+    assert_eq!(meta, json!("16 photos and 3 clips · 16 photos and 3 clips new"), "16 RAW+JPEG pairs + 3 clips (D10 units)");
     // Everything on the card is new: every photo, plus each clip and its XML (not the THMBNL thumbnails).
     let to_import: Vec<PathBuf> = walk_files(&s.route.card_src())
         .into_iter()
@@ -392,7 +431,8 @@ async fn import_preview(c: &mut Ctx) {
     let bytes: u64 = to_import.iter().map(|p| std::fs::metadata(p).unwrap().len()).sum();
     let size =
         if bytes >= 1_000_000_000 { format!("{:.1} GB", bytes as f64 / 1e9) } else { format!("{} MB", (bytes as f64 / 1e6).round()) };
-    assert_eq!(label, json!(format!("Import {} files · {size}", to_import.len())));
+    assert_eq!(to_import.len(), 38, "32 photo files + 3 clips + 3 XML");
+    assert_eq!(label, json!(format!("Import 16 photos and 3 clips · {size}")));
 
     // Untick one photo (a RAW+JPEG pair) with X on the focused tile: totals drop by two files. (Clicking its
     // tick box isn't possible on WebKit, macOS and Linux: the box sits inside the tile's <button>, so a click
@@ -400,8 +440,10 @@ async fn import_preview(c: &mut Ctx) {
     let hit = s.js("const p = document.querySelector('section.day:nth-of-type(2) .tile .pick'), r = p.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === p").await;
     println!("  tick box receives a click at its centre: {hit}");
     s.press_on("section.day:nth-of-type(2) .tile", "x").await;
-    s.wait_js("document.querySelector('#import-btn').textContent", 5, |v| v.as_str().is_some_and(|s| s.starts_with("Import 36 files")))
-        .await;
+    s.wait_js("document.querySelector('#import-btn').textContent", 5, |v| {
+        v.as_str().is_some_and(|s| s.starts_with("Import 15 photos and 3 clips"))
+    })
+    .await;
     // Name the first photo day's shoot (typed into the field).
     let day = s.js("return document.querySelector('section.day:nth-of-type(2) .shoot-name').id.slice(5)").await;
     c.day = day.as_str().unwrap().to_string();
@@ -434,9 +476,16 @@ async fn import_run(c: &mut Ctx) {
     }
     let done = s.wait_js("document.querySelector('#ins-foot .summary .big')?.textContent", 120, Value::is_string).await;
     s.shot("04-done").await;
-    assert!(done.as_str().unwrap().starts_with("36"), "36 files: 30 photos + 3 clips + 3 XML, got {done}");
+    assert_eq!(done, json!("15 photos and 3 clips imported"), "in photos and clips (D10)");
     let hint = s.js("return document.querySelector('#ins-foot .summary .hint').textContent").await;
-    assert!(hint.as_str().unwrap().contains("checksums verified") && hint.as_str().unwrap().contains("30 backed up"), "{hint}");
+    let hint = hint.as_str().unwrap();
+    assert!(hint.starts_with("36 files, ") && hint.contains("checksums verified") && hint.contains("30 backed up"), "{hint}");
+    // Every day the import filled is listed, each opening in the library (J2-11): one photo day, one clip day.
+    let days = s.js("return [...document.querySelectorAll('#imported-days li button')].map(b => b.textContent)").await;
+    assert_eq!(days.as_array().map(Vec::len), Some(2), "{days}");
+    // The Import button is back for what's left (J2-02): the unticked photo.
+    let again = s.wait_js("document.querySelector('#import-btn')?.textContent", 30, Value::is_string).await;
+    assert_eq!(again, json!("No shots ticked"), "the button stays, for the photo you left unticked");
     // R1/R4: the done state says whether the card can be formatted, and what's only on it: the
     // photo left unticked above.
     let verdict = s.js("return document.querySelector('#ins-foot #import-verdict')?.textContent").await;
@@ -453,7 +502,13 @@ async fn import_run(c: &mut Ctx) {
 
 /// Idempotent: the same card now has only the unticked shot new.
 async fn import_again_nothing_new(c: &mut Ctx) {
-    c.s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("19 shots · 1 new")).await;
+    c.s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("16 photos and 3 clips · 1 photo new"))
+        .await;
+    // B2: a dimmed tile says why it isn't new.
+    let chips = c.s.js("return [...document.querySelectorAll('#main .tile.dim .chip.reason')].map(x => x.textContent)").await;
+    let chips = chips.as_array().unwrap();
+    assert_eq!(chips.len(), 18, "every imported photo and clip: {chips:?}");
+    assert!(chips.iter().all(|x| x == "In library"), "{chips:?}");
 }
 
 /// Library: day cards → a day, culled, every burst frame shown (S).
@@ -557,7 +612,8 @@ async fn develop_open(c: &mut Ctx) {
     s.shot("07c-develop").await;
 }
 
-/// R11: a focused slider keeps its own keys (arrows) and every other shortcut still works (`\` = before).
+/// R11: a focused slider keeps its own keys (arrows) and every other shortcut still works (`\` = before,
+/// Esc); after a drag too (the slider lets go of focus on pointerup).
 async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     let s = &c.s;
     let exposure = tag(
@@ -583,15 +639,11 @@ async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#viewer-before')", 3, TRUE).await;
     s.press("\\").await;
     s.wait_js("!document.querySelector('#viewer-before')", 3, TRUE).await;
-}
-
-async fn recover_r11(c: &mut Ctx) {
-    let s = &c.s;
-    s.js("document.activeElement?.blur?.(); return 1").await;
-    if s.js("return !!document.querySelector('#viewer-before')").await == json!(true) {
-        s.press("\\").await;
-    }
-    s.wait_js("!!document.querySelector('.develop') && !document.querySelector('#viewer-before')", 5, TRUE).await;
+    // Esc after the drag leaves Edit (Esc order: zoom, then crop or Edit, then the loupe); D brings it back.
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 3, TRUE).await;
+    s.press("d").await;
+    s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
 }
 
 /// Export writes a JPEG with the camera's metadata.
@@ -634,7 +686,7 @@ async fn crop_and_straighten(c: &mut Ctx) {
     println!("crop square diff: {square}");
 }
 
-/// The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure); D closes develop.
+/// The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure); E closes develop.
 async fn gpu_matches_export(c: &mut Ctx) {
     let s = &c.s;
     // The straightened, square edit is saved (the parity check reads it back).
@@ -658,7 +710,7 @@ async fn gpu_matches_export(c: &mut Ctx) {
             && parity["angle"].as_f64().is_some_and(|a| a < -2.9),
         "GPU preview matches the export renderer: {parity}"
     );
-    s.press("d").await;
+    s.press("e").await; // E: the plain loupe (D never toggles, D4)
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
 }
 
@@ -706,7 +758,7 @@ async fn deep_link(c: &mut Ctx) {
 }
 
 /// An H.264 clip plays natively; Sony-style 10-bit 4:2:2 HEVC through the live preview stream (ffmpeg →
-/// fragmented MP4 → Media Source); "5" jumps to 50%; hovering the timeline shows a thumbnail and the time.
+/// fragmented MP4 → Media Source); L skips 5 s on; hovering the timeline shows a thumbnail and the time.
 async fn video(c: &mut Ctx) {
     let s = &c.s;
     let videos: Vec<PathBuf> =
@@ -733,8 +785,8 @@ async fn video(c: &mut Ctx) {
             assert_eq!(badge, json!(p), "{clip}: native playback vs preview stream");
         }
         let preview = badge == json!(true);
-        // Jump to 50% with the "5" key, as on YouTube: playback continues from there.
-        s.press_on(".player", "5").await;
+        // L: 5 s on, as on YouTube; playback continues from there.
+        s.press_on(".player", "l").await;
         s.wait_js("document.querySelector('.player video').currentTime", 30, |v| v.as_f64().unwrap_or(0.0) > 3.3).await;
         s.hover(".player .bar", (0.5, 0.5)).await;
         s.wait_js("document.querySelector('.player .peek .when')?.textContent", 10, |v| v.as_str().is_some_and(|s| s.contains(':'))).await;
@@ -957,7 +1009,8 @@ async fn mark_from_month_view(c: &mut Ctx) {
     s.press("p").await;
     s.wait_js("!!document.querySelector('#viewer-marks .flag.pick')", 5, TRUE).await;
     wait_for(5, || picks() == had + 1).await;
-    s.press("p").await; // again: cleared
+    s.press("p").await; // again: still a pick (Lightroom: P sets, U clears)
+    s.press("u").await;
     s.wait_js("!document.querySelector('#viewer-marks .flag')", 5, TRUE).await;
 }
 
@@ -1002,7 +1055,7 @@ async fn export_right_after_a_drag(c: &mut Ctx) {
     let (ex, now, old) = (r["ex"].as_f64().unwrap(), r["now"].as_f64().unwrap(), r["old"].as_f64().unwrap());
     assert!((now - old).abs() > 6.0, "the drag changed the photo: {r}");
     assert!((ex - now).abs() < (ex - old).abs(), "the export has the dragged exposure, not the one before: {r}");
-    s.press("d").await;
+    s.press("e").await;
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
     s.press("Escape").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
@@ -1033,6 +1086,54 @@ async fn ai_search(c: &mut Ctx) {
     s.shot("08a-search").await;
 }
 
+/// People (ADR 0018) is off until switched on; switching it on asks whether Siftshot is used
+/// commercially (No by default: ArcFace, with InsightFace's licence line; Yes: SFace) and records the
+/// answer; without an identity model installed the People view says so and offers the components.
+async fn people_opt_in(c: &mut Ctx) {
+    let s = &c.s;
+    s.click("[data-people]").await;
+    s.wait_js("!!document.querySelector('#people-off')", 10, TRUE).await;
+    s.shot("08b-people-off").await;
+    s.click("#people-turn-on").await;
+    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.click("#set-people-on").await;
+    let terms = s.wait_js("document.querySelector('#set-people-terms')?.textContent", 10, Value::is_string).await;
+    assert!(terms.as_str().unwrap().contains("non-commercial research use only"), "{terms}");
+    assert_eq!(s.js("return document.querySelector('#set-people-no').checked").await, json!(true), "No is the default answer");
+    s.click("#set-people-yes").await;
+    s.wait_js("!document.querySelector('#set-people-terms')", 5, TRUE).await;
+    s.click("#set-people-no").await;
+    s.wait_js("!!document.querySelector('#set-people-terms')", 5, TRUE).await;
+    s.shot("08c-people-question").await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')?.open", 5, TRUE).await;
+    let file = s.run().join("settings.json");
+    let saved = || serde_json::from_str::<Value>(&std::fs::read_to_string(&file).unwrap_or_default()).unwrap_or_default();
+    wait_for(10, || saved()["people"]["enabled"] == json!(true)).await;
+    let p = saved()["people"].clone();
+    assert_eq!(p["commercial"], json!(false));
+    assert!(p["arcface_terms"].as_str().is_some_and(|t| t.starts_with("insightface-models-")), "the accepted terms are recorded: {p}");
+    // No identity model in this test's data folder: the view says what's missing and offers the components.
+    let st = s.js("return await window.__TAURI__.core.invoke('people_status')").await;
+    assert_eq!(st["enabled"], json!(true));
+    if st["running"].is_null() {
+        let note = s.wait_js("document.querySelector('#people-note')?.textContent", 15, Value::is_string).await;
+        assert!(note.as_str().unwrap().contains("Install"), "{note}");
+    }
+    s.shot("08d-people-on").await;
+    // Off again: nothing more is looked at, and the day view has no person filter.
+    s.click("#open-settings").await;
+    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.click("#set-people-on").await;
+    s.click("#settings button[value=save]").await;
+    wait_for(10, || saved()["people"]["enabled"] == json!(false)).await;
+    s.click("#libraries li:first-child button").await;
+    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.click(".day-card:last-of-type").await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    assert_eq!(s.js("return !!document.querySelector('[data-people-filter]')").await, json!(false), "no person filter while People is off");
+}
+
 /// R13 (with D1 in docs/plans/ui-decisions.md): a click selects a tile (visibly, as state, not DOM focus)
 /// instead of opening it, and P then flags it. On macOS WebKit doesn't focus a clicked button, so today P
 /// does nothing there after a click; the step records where focus went.
@@ -1057,15 +1158,232 @@ async fn click_selects_then_p(c: &mut Ctx) {
     s.press("u").await;
 }
 
-async fn recover_r13(c: &mut Ctx) {
+// ---------- selection, focus and keys (stream A2: D1, D4, R10–R14, M8, M23, M24) ----------
+
+/// The indices of the day's tiles for which `test` (a JS function of a tile) holds.
+fn tiles_where(test: &str) -> String {
+    format!("[...document.querySelectorAll('#main .tile')].map((t, i) => ({test})(t) ? i : -1).filter(i => i >= 0)")
+}
+const SELECTED: &str = "t => t.getAttribute('aria-selected') === 'true'";
+const PICKED: &str = "t => t.classList.contains('flag-pick')";
+
+/// R19 in the player (D4): 0–5 rate a clip even while the player has focus (seeking is J/L, Shift+←/→,
+/// Home/End: no digits, so Shift+0–5 stay "rate and go on").
+async fn video_digits_rate_the_clip(c: &mut Ctx) {
     let s = &c.s;
-    for _ in 0..3 {
-        if s.js("return !!document.querySelector('#viewer')").await != json!(true) {
-            break;
-        }
-        s.press("Escape").await;
-    }
+    let clip = walk_files(&s.run().join("Videos"))
+        .into_iter()
+        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
+        .expect("C2039.MP4 imported");
+    let rel: Vec<String> = clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
+    s.wait_js("!!document.querySelector('#viewer .player video') && document.querySelector('.player video').duration > 0", 20, TRUE).await;
+    let state = s.run().join("Videos").join(".siftshot");
+    s.press_on(".player", "3").await;
+    s.wait_js("document.querySelector('#viewer-marks .stars')?.textContent", 5, |v| v == &json!("★★★")).await;
+    wait_for(5, || std::fs::read_to_string(state.join("ratings.json")).unwrap_or_default().contains(": 3")).await;
+    s.press("Shift+ArrowRight").await;
+    s.wait_js("(() => { const v = document.querySelector('.player video'); return v.currentTime / v.duration; })()", 10, |v| {
+        v.as_f64().is_some_and(|f| f > 0.4)
+    })
+    .await;
+    s.press("0").await;
+    s.wait_js("!document.querySelector('#viewer-marks .stars')", 5, TRUE).await;
+    s.press("g").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+}
+
+/// D1: Shift-click selects a range, Mod-click (Ctrl; ⌘ on the Mac, where Ctrl-click is the context menu)
+/// adds one; P flags the whole selection; one Mod+Z takes it all back, redo (⇧⌘Z / Ctrl+Y, M8) puts it
+/// back; U clears them all.
+async fn shift_click_range_then_p(c: &mut Ctx) {
+    let s = &c.s;
+    let a = tag(s, "document.querySelectorAll('#main .tile')[0]", "d1-a").await;
+    let d = tag(s, "document.querySelectorAll('#main .tile')[3]", "d1-d").await;
+    let f = tag(s, "document.querySelectorAll('#main .tile')[5]", "d1-f").await;
+    s.click(&a).await;
+    s.click_with("Shift", &d).await;
+    s.click_with("Mod", &f).await;
+    let (sel, picks) = (tiles_where(SELECTED), tiles_where(PICKED));
+    s.wait_js(&sel, 3, |v| v == &json!([0, 1, 2, 3, 5])).await;
+    assert_eq!(s.js("return !!document.querySelector('#viewer')").await, json!(false), "clicks select; they don't open the loupe");
+    s.press("p").await;
+    s.wait_js(&picks, 5, |v| v == &json!([0, 1, 2, 3, 5])).await;
+    s.shot("17-range-picked").await;
+    s.press("Mod+z").await;
+    s.wait_js(&picks, 5, |v| v == &json!([])).await;
+    s.press(if s.route.platform == siftshot_e2e::Platform::Mac { "Mod+Shift+z" } else { "Ctrl+y" }).await;
+    s.wait_js(&picks, 5, |v| v == &json!([0, 1, 2, 3, 5])).await;
+    s.press("u").await;
+    s.wait_js(&picks, 5, |v| v == &json!([])).await;
+}
+
+/// D1 + M24: Mod+A selects every shot shown, Mod+D (Lightroom's Select None) none.
+async fn select_all_and_none(c: &mut Ctx) {
+    let s = &c.s;
+    let n = s.js("return document.querySelectorAll('#main .tile').length").await.as_u64().unwrap();
+    s.press_on("#main .tile", "Mod+a").await;
+    let sel = tiles_where(SELECTED);
+    s.wait_js(&format!("{sel}.length"), 3, |v| v.as_u64() == Some(n)).await;
+    s.press("Mod+d").await;
+    s.wait_js(&format!("{sel}.length"), 3, |v| v.as_u64() == Some(0)).await;
+}
+
+/// J3-05 / J3-08 (Lightroom): P sets the flag, pressing it again keeps it (U clears); X on several photos
+/// rejects them all and one Mod+Z restores every one; the toast says what happened and offers Undo.
+async fn pick_sets_never_toggles(c: &mut Ctx) {
+    let s = &c.s;
+    let rejected = tiles_where("t => t.classList.contains('rejected')");
+    s.click("#main .tile").await; // (after Select None, a click selects again)
+    s.press("p").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, TRUE).await;
+    s.press("p").await;
+    s.press("x").await; // a later key shows that the second P was handled
+    s.wait_js(&rejected, 5, |v| v == &json!([0])).await;
+    s.press("x").await;
+    assert_eq!(s.js(&format!("return {rejected}")).await, json!([0]), "X again keeps the reject");
+    s.press("u").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([])).await;
+    // Several at once: one step to undo.
+    s.click_with("Shift", "#main .tile:nth-child(4)").await;
+    s.press("x").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([0, 1, 2, 3])).await;
+    let toast = s
+        .wait_js("document.querySelector('#toast')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("Rejected 4 photos")))
+        .await;
+    assert!(toast.as_str().unwrap().contains("Undo"), "the toast offers Undo: {toast}");
+    s.press("Mod+z").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([])).await;
+}
+
+/// R14: with a filter on, flagging a shot hides it and the selection moves on to the next one, so the
+/// next key acts there.
+async fn filtered_flagging_keeps_selection(c: &mut Ctx) {
+    let s = &c.s;
+    let count = "document.querySelectorAll('#main .tile').length";
+    let all = s.js(&format!("return {count}")).await; // (All collapses bursts; the other filters don't)
+    s.click("#main [data-filter=unflagged]").await;
+    let n = s.wait_js(count, 5, |v| v.as_u64().unwrap_or(0) > 3).await.as_u64().unwrap();
+    s.click("#main .tile").await;
+    s.press("p").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(n - 1)).await;
+    s.press("p").await;
+    s.wait_js(count, 3, |v| v.as_u64() == Some(n - 2)).await;
+    s.wait_js(&tiles_where(SELECTED), 3, |v| v == &json!([0])).await;
+    // Under Picks, U takes them back out one after the other.
+    s.click("#main [data-filter=picks]").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(2)).await;
+    s.press_on("#main .tile", "u").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(1)).await;
+    s.press("u").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(0)).await;
+    s.click("#main [data-filter=all]").await;
+    s.wait_js(count, 5, |v| v == &all).await;
+}
+
+/// R12: Tab moves focus on out of the grid (one tab stop: roving tabindex); it never hides the panels.
+async fn tab_leaves_the_grid(c: &mut Ctx) {
+    let s = &c.s;
+    s.press_on("#main .tile", "Tab").await;
+    let r = s.js("const a = document.activeElement; return [!!a?.closest?.('.tile'), document.querySelector('.sidebar').getBoundingClientRect().width > 100]").await;
+    assert_eq!(r, json!([false, true]), "[focus still on a tile, sidebar shown]");
+}
+
+/// R10: in the loupe, focus is inside the viewer and the grid behind it is inert: Enter doesn't reopen
+/// the shot the grid had, Space zooms (Lightroom), Tab never reaches the hidden tiles; leaving the loupe
+/// puts focus back on the shot it showed.
+async fn loupe_space_and_enter(c: &mut Ctx) {
+    let s = &c.s;
+    let title = "document.querySelector('#viewer-title')?.textContent";
+    let fourth = tag(s, "document.querySelectorAll('#main .tile')[3]", "r10-tile").await;
+    s.press_on(&fourth, "Enter").await;
+    s.wait_js(title, 10, |v| v.as_str().is_some_and(|t| t.contains("4 of"))).await;
+    s.press("ArrowRight").await;
+    s.wait_js(title, 5, |v| v.as_str().is_some_and(|t| t.contains("5 of"))).await;
+    s.press("Enter").await;
+    s.press("Space").await;
+    s.wait_js("!!document.querySelector('.viewer-stage.zoomed')", 5, TRUE).await;
+    let t = s.js(&format!("return {title}")).await;
+    assert!(t.as_str().is_some_and(|t| t.contains("5 of")), "Enter in the loupe reopened another shot: {t}");
+    s.press("Escape").await;
+    s.wait_js("!!document.querySelector('#viewer') && !document.querySelector('.viewer-stage.zoomed')", 5, TRUE).await;
+    s.press("Tab").await;
+    assert_eq!(s.js("return !!document.activeElement?.closest?.('#main')").await, json!(false), "Tab went into the hidden grid");
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let back = s.js("return [...document.querySelectorAll('#main .tile')].indexOf(document.activeElement)").await;
+    assert_eq!(back, json!(4), "focus returns to the shot the loupe showed");
+}
+
+/// D4: Home/End select the first/last shot; Backspace isn't Back; E opens the loupe, D Edit, D again
+/// stays in Edit (no toggling), E back to the plain loupe, G the grid; F7 hides and shows the sidebar.
+async fn lightroom_view_keys(c: &mut Ctx) {
+    let s = &c.s;
+    let sel = tiles_where(SELECTED);
+    let n = s.js("return document.querySelectorAll('#main .tile').length").await.as_u64().unwrap();
+    s.press_on("#main .tile", "End").await;
+    s.wait_js(&sel, 3, |v| v == &json!([n - 1])).await;
+    s.press("Home").await;
+    s.wait_js(&sel, 3, |v| v == &json!([0])).await;
+    s.press("Backspace").await;
+    s.press("e").await;
+    s.wait_js("document.querySelector('#viewer-title')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("1 of"))).await;
+    s.press("d").await;
+    s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
+    s.press("d").await;
+    assert_eq!(s.js("return !!document.querySelector('.develop')").await, json!(true), "D again keeps Edit open");
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 5, TRUE).await;
+    s.press("g").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let sidebar = "document.querySelector('.sidebar').getBoundingClientRect().width > 100";
+    s.press("F7").await;
+    s.wait_js(sidebar, 3, |v| v == &json!(false)).await;
+    s.press("F7").await;
+    s.wait_js(sidebar, 3, TRUE).await;
+}
+
+/// D4: Esc closes an open dialog before the shortcuts overlay. WCAG 2.1.4: with Settings → "Single-key
+/// shortcuts" off, P does nothing and Alt+P (⌥P) flags; switched on again afterwards.
+async fn esc_order_and_single_key_switch(c: &mut Ctx) {
+    let s = &c.s;
+    s.press_on("#main .tile", "Mod+/").await;
+    s.wait_js("!!document.querySelector('#shortcuts')", 5, TRUE).await;
+    s.press("Mod+,").await;
+    s.wait_js("!!document.querySelector('#settings')?.open", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#settings') && !!document.querySelector('#shortcuts')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#shortcuts')", 5, TRUE).await;
+    set_single_keys(c, false).await;
+    let s = &c.s;
+    s.press_on("#main .tile", "p").await;
+    assert_eq!(s.js("return document.querySelector('#main .tile').classList.contains('flag-pick')").await, json!(false), "plain P is off");
+    s.press("Alt+p").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, TRUE).await;
+    s.press("Alt+u").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, |v| v == &json!(false)).await;
+    set_single_keys(c, true).await;
+    let s = &c.s;
+    s.press_on("#main .tile", "p").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, TRUE).await;
+    s.press("u").await;
+}
+
+/// Settings → "Single-key shortcuts" on or off, saved.
+async fn set_single_keys(c: &mut Ctx, on: bool) {
+    let s = &c.s;
+    s.press_on("#main .tile", "Mod+,").await;
+    s.wait_js("!!document.querySelector('#settings')?.open", 5, TRUE).await;
+    if s.js("return document.querySelector('#set-single-keys').checked").await != json!(on) {
+        s.click("#set-single-keys").await;
+    }
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
+    let file = s.run().join("settings.json");
+    let want = format!("\"single_key_shortcuts\": {on}");
+    wait_for(5, || std::fs::read_to_string(&file).unwrap_or_default().contains(&want)).await;
 }
 
 /// The light theme renders; no sideways scrolling in the panes; no "null" toast.
@@ -1093,6 +1411,55 @@ async fn accessibility_report(c: &mut Ctx) {
     assert!(v.is_array(), "axe-core ran: {v}");
 }
 
+/// J10-01: a day is renamed in the app: the folder keeps its date and takes the name, and the
+/// library's records follow it.
+async fn rename_day(c: &mut Ctx) {
+    let s = &c.s;
+    s.click("#libraries li:first-child button").await;
+    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.click(".day-card:last-of-type").await;
+    s.click("#day-rename-btn").await;
+    s.wait_js("document.activeElement?.id", 5, |v| v == &json!("day-rename-input")).await;
+    for k in ["b", "e", "a", "c", "h"] {
+        s.press(k).await;
+    }
+    s.press("Enter").await;
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("beach"))).await;
+    let photos = s.run().join("Photos");
+    let renamed = std::fs::read_dir(&photos)
+        .unwrap()
+        .flatten()
+        .filter(|y| y.path().is_dir())
+        .flat_map(|y| std::fs::read_dir(y.path()).unwrap().flatten())
+        .any(|d| d.file_name().to_string_lossy().ends_with(" beach"));
+    assert!(renamed, "the day folder is called \"<date> beach\" on disk");
+}
+
+/// J9-05: rejects leave only through an explicit button and a confirm, to the OS Trash / Recycle
+/// Bin, and Put back brings them back (with their flag).
+async fn rejects_to_trash_and_back(c: &mut Ctx) {
+    let s = &c.s;
+    let files = |s: &Session| -> usize {
+        let p = s.run().join("Photos");
+        walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".siftshot")).count()
+    };
+    let before = files(s);
+    s.press_on(".tile", "x").await;
+    s.wait_js("document.querySelector('.tile').classList.contains('rejected')", 5, TRUE).await;
+    s.click("[data-filter=rejects]").await;
+    s.click("#trash-rejects").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Put back"))).await;
+    let gone = files(s);
+    assert!(gone < before, "the reject's files went to the Trash ({before} → {gone})");
+    s.click("#toast button").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.starts_with("Put back"))).await;
+    assert_eq!(files(s), before, "Put back restored every file");
+    s.wait_js("document.querySelectorAll('.tile.rejected').length", 10, |v| v.as_u64().unwrap_or(0) >= 1).await;
+    s.click("[data-filter=all]").await;
+}
+
 /// Tidy up: the old dump is found, checked, merged into the library, then undone.
 async fn tidy_up(c: &mut Ctx) {
     let s = &c.s;
@@ -1102,6 +1469,11 @@ async fn tidy_up(c: &mut Ctx) {
     s.click("#tidy-foot .btn").await; // Check what would move
     let plan = s.wait_js("document.querySelector('.plan-cards')?.textContent", 60, Value::is_string).await;
     println!("tidy plan: {plan}");
+    // J9-03: the plan says what happens to the originals (one drive here: renamed, nothing deleted).
+    s.wait_js("document.querySelector('#tidy-plan .note')?.textContent", 5, |v| {
+        v.as_str().is_some_and(|t| t.contains("Nothing is copied or deleted"))
+    })
+    .await;
     s.shot("10-tidy-plan").await;
     s.click("#merge-btn").await;
     s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
@@ -1111,9 +1483,162 @@ async fn tidy_up(c: &mut Ctx) {
     assert!(merged.as_str().unwrap().starts_with('3'), "2 RAWs + 1 xmp merged: {merged}");
     let moved = c.old.join(format!("OLD_{}", c.arws.last().unwrap().file_name().unwrap().to_string_lossy()));
     assert!(!moved.exists(), "{} moved into the library", moved.display());
-    s.click("#tidy-foot .btn.ghost").await; // Undo
+    // J9-01: the tidy-up is listed (from its log) with Undo, even after leaving the screen.
+    s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| {
+        v.as_str().is_some_and(|t| t.contains("3 files") && t.contains("Undo"))
+    })
+    .await;
+    s.click("#tidy-foot .btn.ghost").await; // Undo tidy-up…
+    // J9-11: Undo asks first, and says Lightroom work since is kept.
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
     s.wait_js("document.querySelector('#toast')?.textContent", 30, |v| v.as_str().is_some_and(|s| s.contains("back"))).await;
     assert_eq!(std::fs::read_dir(&c.old).unwrap().flatten().filter(|e| e.path().is_file()).count(), 3, "undo put the dump back");
+    s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Undone"))).await;
+}
+
+// ---------- offload a card safely (stream SAFE-CARD) ----------
+
+/// The import page of the card in the reader (opened from Devices).
+async fn open_card_page(s: &Session) {
+    s.wait_js("!!document.querySelector('#cards [data-card]')", 20, TRUE).await;
+    s.click("#cards [data-card]").await;
+    s.wait_js("!!document.querySelector('#ins-foot')", 10, TRUE).await;
+}
+
+/// J2-01, J2-02, J2-03: the card is pulled while its page is up: the page says so, Import goes and
+/// no verdict is shown (a pulled card never reads "Safe to format"). Put back, the same card is
+/// read again in place and Import returns for what's left.
+async fn card_removed_and_reinserted(c: &mut Ctx) {
+    open_card_page(&c.s).await;
+    let s = &c.s;
+    s.wait_js(
+        "!!document.querySelector('#import-btn') && !document.querySelector('#import-btn').textContent.startsWith('Checking')",
+        30,
+        TRUE,
+    )
+    .await;
+    c.s.route.pull_card();
+    let s = &c.s;
+    let said = s.wait_js("document.querySelector('#card-removed')?.textContent", 15, Value::is_string).await;
+    assert_eq!(said, json!("The card was taken out. Insert it again to continue."));
+    assert_eq!(s.js("return !!document.querySelector('#import-btn')").await, json!(false), "no Import for a card that's gone");
+    assert_eq!(
+        s.js("return document.querySelector('#import-verdict')?.textContent ?? null").await,
+        Value::Null,
+        "no verdict for a pulled card"
+    );
+    assert_eq!(s.js("return document.querySelector('#verdict-chip')?.textContent ?? null").await, Value::Null, "nor a chip");
+    assert_eq!(s.js("return !!document.querySelector('#removed-banner')").await, json!(true));
+    s.shot("20-card-removed").await;
+    let card = c.s.route.card_src();
+    c.s.route.insert_card(&card);
+    let s = &c.s;
+    // Read again in place: the same page, the same card, Import back.
+    s.wait_js("!document.querySelector('#card-removed')", 15, TRUE).await;
+    // Card A's page (its photos and clips; later steps put some of its photos in the library, so what's new varies).
+    let label = s.route.card_label();
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 30, |v| v == &json!(label)).await;
+    s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| {
+        v.as_str().is_some_and(|t| t.starts_with("16 photos and 3 clips · "))
+    })
+    .await;
+    s.wait_js("!!document.querySelector('#import-btn')", 10, TRUE).await;
+    let v = s.wait_js("document.querySelector('#import-verdict')?.textContent", 10, Value::is_string).await;
+    println!("  card A back: {v}");
+}
+
+/// J2-01, J2-04, J2-07, J2-10, J2-12, B2 cancel: card B in the same slot is its own page (never A's
+/// verdict); its voice memo and proxy are listed and hold it back until you say you don't need
+/// them; progress shows in the sidebar from another view; Cancel asks, then stops after the file;
+/// Import returns; Eject is in the window.
+async fn second_card_same_slot(c: &mut Ctx) {
+    c.s.route.pull_card();
+    c.s.wait_js("!!document.querySelector('#card-removed')", 15, TRUE).await;
+    let b = c.card_b.clone();
+    c.s.route.insert_card(&b);
+    let s = &c.s;
+    s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("1 photo · 1 photo new")).await;
+    assert_eq!(s.js("return !!document.querySelector('#card-removed')").await, json!(false), "a fresh page for card B");
+    let groups = s.js("return [...document.querySelectorAll('#leftovers .left-group')].map(g => g.dataset.group)").await;
+    assert_eq!(groups, json!(["audio", "proxy"]), "the voice memo and the proxy are listed");
+    let v = s.js("return document.querySelector('#import-verdict').textContent").await;
+    assert_eq!(v, json!("Not safe to format: 1 photo not imported yet, 1 audio file and 1 proxy clip left on the card."));
+    s.shot("21-card-b").await;
+
+    // Import with a pause per file: leave the page, follow it in the sidebar, come back, cancel.
+    let pause = s.run().join("import-pause");
+    std::fs::write(&pause, "4000").unwrap();
+    s.click("#import-btn").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    let note = s.js("return document.querySelector('#confirm-note')?.textContent").await;
+    assert_eq!(note, json!("Stays only on the card: 2 other files."), "the confirm sheet says what stays behind (J2-19)");
+    assert_eq!(s.js("return document.activeElement?.value").await, json!("go"), "Import is the default button");
+    s.press("Enter").await;
+    s.wait_js("!!document.querySelector('#ins-foot .progress')", 10, TRUE).await;
+    s.click("#libraries [data-lib=photos]").await;
+    let row = s.wait_js("document.querySelector('#sidebar-import')?.textContent", 10, Value::is_string).await;
+    assert!(row.as_str().unwrap().contains("Importing"), "{row}");
+    s.shot("22-sidebar-progress").await;
+    s.click("#sidebar-import button").await;
+    s.wait_js("!!document.querySelector('#cancel-import')", 10, TRUE).await;
+    s.click("#cancel-import").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
+    let stopping = s.wait_js("document.querySelector('#cancel-import')?.textContent", 5, Value::is_string).await;
+    assert_eq!(stopping, json!("Stopping after this file…"));
+    std::fs::remove_file(&pause).unwrap();
+    let v = s
+        .wait_js("document.querySelector('#import-verdict')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.contains("not copied")))
+        .await;
+    assert!(v.as_str().unwrap().starts_with("Not safe to format: 1 photo not copied"), "{v}");
+    // Import is back for the rest (J2-02).
+    s.wait_js("document.querySelector('#import-btn')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.starts_with("Import"))).await;
+    s.click("#import-btn").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
+    let v = s
+        .wait_js("document.querySelector('#import-verdict')?.textContent", 30, |v| {
+            v.as_str().is_some_and(|t| t == "Not safe to format: 1 audio file and 1 proxy clip left on the card.")
+        })
+        .await;
+    println!("  card B imported: {v}");
+    // "I don't need these", each group: then it's safe (photos have a backup by default).
+    for g in ["audio", "proxy"] {
+        let tick = tag(s, &format!("document.querySelector('#leftovers [data-group={g}] input')"), &format!("accept-{g}")).await;
+        s.click(&tick).await;
+    }
+    let v = s
+        .wait_js("document.querySelector('#import-verdict')?.textContent", 15, |v| v.as_str().is_some_and(|t| t.starts_with("Safe")))
+        .await;
+    assert_eq!(v, json!("Safe to format: 2 copies of every photo (library and backup). Files you don't need stay on the card."));
+    let last = s.js("return document.querySelector('#sidebar-last-import')?.textContent").await;
+    assert!(last.as_str().is_some_and(|t| t.contains("Last import: 1 photo")), "{last}");
+    s.shot("23-card-b-safe").await;
+    // Eject from the window: a sentence either way (a folder standing in for a card can't be
+    // ejected on Linux; the button and its answer are what's tested).
+    s.click("#eject-btn").await;
+    let said = s.wait_js("document.querySelector('#toast')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.contains("eject"))).await;
+    assert!(said.as_str().unwrap().contains(&s.route.card_label()), "{said}");
+}
+
+/// J2-01: card A back in the slot card B just left is card A again (its own page, its own verdict).
+async fn first_card_back(c: &mut Ctx) {
+    c.s.route.pull_card();
+    c.s.wait_js("!!document.querySelector('#card-removed')", 15, TRUE).await;
+    let a = c.s.route.card_src();
+    c.s.route.insert_card(&a);
+    let s = &c.s;
+    // Card A's page (its photos and clips; later steps put some of its photos in the library, so what's new varies).
+    let label = s.route.card_label();
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 30, |v| v == &json!(label)).await;
+    s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| {
+        v.as_str().is_some_and(|t| t.starts_with("16 photos and 3 clips · "))
+    })
+    .await;
+    assert_eq!(s.js("return !!document.querySelector('#leftovers')").await, json!(false), "card B's other files aren't card A's");
+    let v = s.wait_js("document.querySelector('#import-verdict')?.textContent", 10, Value::is_string).await;
+    assert!(!v.as_str().unwrap().contains("audio"), "card A's own verdict, not card B's: {v}");
 }
 
 /// Pull the card: the sidebar says so and the library still browses.

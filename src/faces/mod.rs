@@ -81,6 +81,11 @@ pub struct RawFace {
     pub yaw: Option<f32>,
     /// The engine's face capture quality, 0..1.
     pub quality: Option<f32>,
+    /// The five points identity models align on (`people::align::TEMPLATE`), image-left first:
+    /// eye, eye, nose tip, mouth corner, mouth corner.
+    pub pts5: Option<[[f32; 2]; 5]>,
+    /// Every landmark the engine placed (Apple Vision's 76-point constellation), for calibrating.
+    pub landmarks: Option<Vec<[f32; 2]>>,
 }
 
 /// Whole-picture scores that some engines give (Apple Vision on macOS); absent elsewhere, so the
@@ -224,31 +229,32 @@ impl Engine {
         match self {
             Engine::Onnx(_) => format!("onnx:{}:{RULES}", onnx::models_version()),
             #[cfg(target_os = "macos")]
-            Engine::Vision => format!("vision:{}:{RULES}", vision::EAR_HALF),
+            Engine::Vision => format!("vision:{}:{}:{RULES}", vision::EAR_HALF, vision::MIN_SCORE),
         }
     }
 
     /// Whole-picture scores (aesthetics, a feature print) where the engine has them; empty
     /// elsewhere, which switches those ranking terms off.
-    pub fn scene(&self, img: &RgbImage) -> Scene {
+    pub fn scene(&self, img: &RgbImage) -> anyhow::Result<Scene> {
         match self {
-            Engine::Onnx(_) => Scene::default(),
+            Engine::Onnx(_) => Ok(Scene::default()),
             #[cfg(target_os = "macos")]
             Engine::Vision => vision::scene(img),
         }
     }
 
-    /// Faces in `img`; only those at least `min_h` px tall need eyes and landmarks.
-    fn detect(&self, img: &RgbImage, min_h: f32) -> Vec<RawFace> {
+    /// Faces in `img`; only those at least `min_h` px tall need eyes and landmarks. An error means
+    /// the picture wasn't looked at (not that it has no faces).
+    fn detect(&self, img: &RgbImage, min_h: f32) -> anyhow::Result<Vec<RawFace>> {
         match self {
             Engine::Onnx(pool) => {
                 // One set of sessions per worker thread at a time; more are made as needed.
                 let nets = pool.lock().unwrap_or_else(|p| p.into_inner()).pop();
-                let Some(mut nets) = nets.or_else(|| onnx::Nets::load().ok()) else { return vec![] };
-                let r = nets.detect(img, min_h).unwrap_or_else(|e| {
-                    eprintln!("siftshot: face detection failed: {e:#}");
-                    vec![]
-                });
+                let mut nets = match nets {
+                    Some(n) => n,
+                    None => onnx::Nets::load()?,
+                };
+                let r = nets.detect(img, min_h);
                 pool.lock().unwrap_or_else(|p| p.into_inner()).push(nets);
                 r
             }
@@ -256,12 +262,18 @@ impl Engine {
             Engine::Vision => {
                 // Vision finds small faces itself (no tiling); `min_h` only saves ONNX work.
                 let _ = min_h;
-                vision::detect(img).unwrap_or_else(|e| {
-                    eprintln!("siftshot: face detection failed: {e:#}");
-                    vec![]
-                })
+                vision::detect(img)
             }
         }
+    }
+
+    /// Faces for recognising people (`people`): each with its five alignment points. The ONNX
+    /// engine runs only YuNet (its points are the ones SFace and ArcFace expect); Vision its usual pass.
+    pub fn identity_faces(&self, img: &RgbImage) -> anyhow::Result<Vec<RawFace>> {
+        let mut v = self.detect(img, f32::INFINITY)?;
+        let min = self.min_score();
+        v.retain(|f| f.score >= min && f.pts5.is_some());
+        Ok(v)
     }
 
     /// Whether small main faces are looked at again in a sharper decode (the ONNX engine: its
@@ -275,12 +287,31 @@ impl Engine {
     }
 
     /// Faces of the photo at `path`, given its analysis image (`img`, ~1/4 of a Sony's full
-    /// size). Small main faces are looked at again in a sharper decode.
-    pub fn analyse(&self, path: &Path, img: &RgbImage) -> FaceSet {
+    /// size). Small main faces are looked at again in a sharper decode. An error (a detector request
+    /// that failed even after retrying) means the faces weren't measured: callers store none, so
+    /// the photo is measured again later, never recorded as having no faces.
+    pub fn analyse(&self, path: &Path, img: &RgbImage) -> anyhow::Result<FaceSet> {
+        self.analyse_from(path, img, self.min_score())
+    }
+
+    /// Detections below this confidence are ignored. Each detector has its own scale: YuNet
+    /// scores a clear face 0.9+, Vision's face rectangles 0.6–0.8 (docs/research/faces.md,
+    /// "Detector confidence").
+    pub fn min_score(&self) -> f32 {
+        match self {
+            Engine::Onnx(_) => onnx::MIN_SCORE,
+            #[cfg(target_os = "macos")]
+            Engine::Vision => vision::MIN_SCORE,
+        }
+    }
+
+    /// [`Engine::analyse`] keeping detections from `min_score` up: for choosing the cutoff
+    /// (`faceeval scores`); the app always uses [`Engine::min_score`].
+    pub fn analyse_from(&self, path: &Path, img: &RgbImage, min_score: f32) -> anyhow::Result<FaceSet> {
         let (iw, ih) = (img.width() as f32, img.height() as f32);
         // Faces too small to ever be a main subject aren't looked at closely.
-        let mut raw = self.detect(img, iw.min(ih) * MAIN_MIN_SHARE * 0.8);
-        raw.retain(|f| f.score >= MIN_SCORE);
+        let mut raw = self.detect(img, iw.min(ih) * MAIN_MIN_SHARE * 0.8)?;
+        raw.retain(|f| f.score >= min_score);
         let mut faces: Vec<(RawFace, f32, Option<f32>)> = Vec::new(); // face, scale to img px, sharpness
         let big = main_candidates(&raw, ih.min(iw));
         let mut hi: Option<Option<RgbImage>> = None;
@@ -292,7 +323,7 @@ impl Engine {
                 // Decode the full-size preview once (only for photos that need it) and look again.
                 let hires = hi.get_or_insert_with(|| crate::preview::decode_at_least(path, (iw.max(ih) * 2.0) as u32));
                 if let Some(h) = hires.as_ref().filter(|h| h.width() as f32 > iw * 1.5)
-                    && let Some((g, s)) = self.look_again(h, &f, h.width() as f32 / iw)
+                    && let Some((g, s)) = self.look_again(h, &f, h.width() as f32 / iw, min_score)?
                 {
                     faces.push((g, 1.0 / s, None));
                     continue;
@@ -309,12 +340,12 @@ impl Engine {
                 to_face(&f, back, iw, ih, sharp)
             })
             .collect();
-        FaceSet { engine: self.id(), faces }
+        Ok(FaceSet { engine: self.id(), faces })
     }
 
     /// Detect again in a crop of the sharper image around `f` (in `img` px; `scale` = hires/img).
     /// Returns the face in hires px and the scale.
-    fn look_again(&self, hi: &RgbImage, f: &RawFace, scale: f32) -> Option<(RawFace, f32)> {
+    fn look_again(&self, hi: &RgbImage, f: &RawFace, scale: f32, min_score: f32) -> anyhow::Result<Option<(RawFace, f32)>> {
         let [x, y, w, h] = f.rect.map(|v| v * scale);
         let side = w.max(h) * 3.0;
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
@@ -323,29 +354,61 @@ impl Engine {
         let x1 = ((cx + side / 2.0) as u32).min(hi.width());
         let y1 = ((cy + side / 2.0) as u32).min(hi.height());
         if x1 <= x0 + 16 || y1 <= y0 + 16 {
-            return None;
+            return Ok(None);
         }
         let crop = image::imageops::crop_imm(hi, x0, y0, x1 - x0, y1 - y0).to_image();
-        let found = self.detect(&crop, 0.0);
+        let found = self.detect(&crop, 0.0)?;
         let (lx, ly) = (cx - x0 as f32, cy - y0 as f32);
-        let mut best = found
+        let Some(mut best) = found
             .into_iter()
-            .filter(|g| g.score >= MIN_SCORE * 0.8)
+            .filter(|g| g.score >= min_score * 0.8)
             .min_by(|a, b| centre_dist(a, lx, ly).total_cmp(&centre_dist(b, lx, ly)))
-            .filter(|g| centre_dist(g, lx, ly) < w.max(h) * 0.6)?;
+            .filter(|g| centre_dist(g, lx, ly) < w.max(h) * 0.6)
+        else {
+            return Ok(None);
+        };
         let (ox, oy) = (x0 as f32, y0 as f32);
         best.rect[0] += ox;
         best.rect[1] += oy;
-        for p in [&mut best.eye_r, &mut best.eye_l, &mut best.nose] {
+        for p in [&mut best.eye_r, &mut best.eye_l, &mut best.nose].into_iter().chain(best.pts5.iter_mut().flatten()) {
             p[0] += ox;
             p[1] += oy;
         }
-        Some((best, scale))
+        Ok(Some((best, scale)))
     }
 }
 
-/// Detections below this confidence are ignored.
-const MIN_SCORE: f32 = 0.7;
+/// Weights turning Apple Vision's 76 landmarks into the five alignment points identity models
+/// expect (YuNet's: eye centres, nose tip, mouth corners), one row per point; each row sums to 1,
+/// so the mapping follows the face through any move, turn or scale. Fitted by robust ridge least
+/// squares on 14,217 LFW faces both engines found (`docs/research/people/fit5.py`; held-out median
+/// error 4–6% of the eye distance; docs/research/people.md, "Vision's five points").
+#[rustfmt::skip]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const VISION_FIVE: &[[f32; 76]] = &[
+    [0.0921373, -0.0590956, 0.17839, 0.0855345, 0.0401048, -0.0341653, -0.0271868, -0.0823523, 0.0658463, 0.0135792, 0.159408, 0.0558242, 0.0517303, -0.0221352, -0.0736288, 0.00208486, -0.0698074, 0.0751392, 0.11672, -0.003378, -0.0772085, 0.0960096, -0.116787, -0.0222707, 0.156331, -0.049478, 0.0911224, -0.0220296, -0.00595026, 0.0879725, 0.020995, -0.0332272, 0.0733298, 0.0428235, -0.107004, -0.0461061, 7.98589e-05, 0.0124363, 0.0308073, 0.0570026, -0.0552184, -0.0125342, -0.0785471, -0.00674373, -0.0793654, 0.0737314, 0.0669228, 0.0507086, 0.0224971, -0.0156793, 0.041372, -0.0290722, -0.0741676, -0.025429, -0.0328476, -0.0135316, 0.342499, 0.0199477, -0.0451998, -0.0332636, -0.0395085, 0.0848472, 0.0741802, -0.105688, -0.116165, -0.0222756, 0.027593, 0.00367684, 0.0160749, 0.0298708, 0.0911026, 0.0289994, -0.104503, -0.0843711, 0.0765164, 0.169972],
+    [0.00411984, 0.0184144, 0.0264707, 0.0974344, 0.0990829, 0.0246351, -0.103547, 0.0190683, 0.0222653, 0.0365065, 0.062848, 0.0244079, 0.0789662, -0.0019181, -0.0413512, 0.0859657, -0.0808096, -0.0496484, 0.141034, -0.0263807, -0.121933, -0.0163307, -0.147778, 0.0758854, 0.224783, -0.00614128, -0.089326, 0.0469849, 0.0983145, -0.00154779, -0.00529406, 0.00975652, -0.0627544, -0.0544928, 0.0747405, 0.0553765, 0.0552108, 0.00823426, -0.0801158, -0.089501, -0.0214819, 0.0502714, 0.00533818, 0.0133363, 0.0695564, -0.0129197, 0.129832, 0.068474, 0.0427554, 0.0355528, 0.00151086, -0.0114914, -0.11515, -0.090674, -0.0153846, 0.271374, -0.0902212, 0.0113236, 0.0944074, 0.290646, 0.0416715, -0.141301, -0.147763, 0.0505572, 0.149623, 0.0989313, -0.0126875, -0.0218805, -0.0196916, -0.08285, -0.117445, -0.0524954, 0.150774, 0.156443, -0.0382441, -0.152335],
+    [0.365679, 0.11297, 0.033249, -0.0555296, -0.00264039, -0.0010923, -0.0792586, 0.308921, 0.184263, -0.0404721, 0.0419995, -0.00461166, 0.0230768, -0.0329307, 0.0464503, -0.186613, 0.114964, 0.0198475, -0.0474555, 0.0601145, -0.00715451, -0.14503, -0.0171868, 0.0119735, 0.108496, 0.0298919, -0.0560132, -0.0390582, 0.0208734, 0.0281008, -0.00474872, -0.0235442, -0.0424363, -0.0601418, 0.0166156, 0.0822523, -0.0616739, -0.162544, -0.0521782, 0.125048, 0.103147, 0.0519347, -0.0304201, 0.0111245, 0.101341, 0.102593, 0.124324, 0.0555897, 0.0232456, -0.0360839, 0.0610762, -0.0156975, -0.0754581, -0.0263444, 0.104043, -0.0866549, -0.120531, 0.159282, 0.181505, -0.0262253, -0.127759, -0.155808, -0.103652, 0.0892903, 0.168298, 0.0282767, -0.105192, 0.0899821, -0.0164971, 0.047931, 0.133139, 0.0674095, -0.0478654, -0.0644018, -0.0852139, -0.192202],
+    [0.0411257, -0.0978523, 0.103845, 0.0700109, -0.0589762, -0.0317737, 0.137623, 0.0594678, -0.11086, 0.15577, 0.15045, 0.0458763, -0.153287, -0.0814591, -0.00680725, 0.0477839, 0.025099, 0.0250671, -0.0293413, -0.0698955, -0.00787945, 0.149648, -0.00406375, -0.0715243, 0.0317363, -0.109349, 0.300144, 0.0653943, -0.0109968, 0.058053, 0.0386903, -0.0127735, 0.142661, 0.123248, 0.00098194, -0.0752726, -0.0276696, -0.0524048, 0.044413, 0.117402, -0.157369, -0.0453935, -0.145793, -0.0465887, -0.0163213, 0.0705293, -0.108968, -0.0532918, -0.0304827, -0.0223212, -0.0370873, -0.0400347, -0.0876912, 0.0293763, 0.0224984, -0.106772, 0.26142, 0.218272, 0.0744874, -0.198182, -0.0164987, 0.155678, 0.175636, -0.0706305, -0.174609, -0.055237, 0.159935, 0.188386, 0.0282549, -0.0903839, -0.0447531, 0.114197, 0.101004, -0.000434961, 0.0187704, 0.00809389],
+    [0.00517089, -0.0657973, 0.0616962, 0.100071, 0.0401072, -0.0641702, -0.0201414, 0.0955344, -0.112079, 0.093126, 0.0621936, -0.00881671, -0.0290232, -0.010775, -0.0348952, 0.153579, -0.0145888, -0.0989303, 0.053806, -0.119653, -0.00906134, 0.0651008, 0.00393176, 0.0187862, 0.0391479, -0.0706699, -0.0387223, 0.1202, 0.137775, 0.00381436, 0.0185569, 0.0100968, -0.0581641, 0.0457565, 0.36142, 0.0739343, -0.0176069, -0.0377971, -0.0294919, -0.087111, -0.113033, 0.0288367, -0.0639383, -0.0509742, 0.0900386, -0.0141421, -0.0588866, -0.0449543, -0.0271632, 0.00322643, 0.000887404, 0.0116326, -0.115263, -0.0502823, -0.0359224, 0.183861, -0.14675, 0.090173, 0.326639, 0.0474094, -0.00958918, -0.0406181, 0.0807984, 0.146513, -0.000169438, -0.0938642, -0.0256045, 0.182677, 0.158945, -0.0619132, -0.192187, -0.0503991, 0.25069, 0.228286, -0.0210583, -0.250213],
+];
+
+/// The five alignment points from Vision's 76 landmarks ([`VISION_FIVE`]); None for another
+/// constellation (Vision changes its landmark set with a new revision).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn calibrated_five(all: &[[f32; 2]]) -> Option<[[f32; 2]; 5]> {
+    if VISION_FIVE.len() != 5 || all.len() != 76 {
+        return None;
+    }
+    let mut out = [[0f32; 2]; 5];
+    for (o, w) in out.iter_mut().zip(VISION_FIVE) {
+        for (p, k) in all.iter().zip(w) {
+            o[0] += p[0] * k;
+            o[1] += p[1] * k;
+        }
+    }
+    Some(out)
+}
 
 fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
@@ -479,6 +542,8 @@ mod tests {
             pitch,
             yaw: None,
             quality: None,
+            pts5: None,
+            landmarks: None,
         }
     }
 
@@ -533,11 +598,34 @@ mod tests {
     }
 
     #[test]
+    fn vision_landmarks_map_to_five_points_that_follow_the_face() {
+        assert_eq!(VISION_FIVE.len(), 5);
+        for w in VISION_FIVE {
+            assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-3, "each row sums to 1");
+        }
+        // Any constellation moved, scaled and turned gives its five points moved the same way.
+        let base: Vec<[f32; 2]> = (0..76).map(|k| [((k * 37) % 50) as f32, ((k * 11) % 60) as f32]).collect();
+        let a = calibrated_five(&base).unwrap();
+        let (c, s) = (0.3f32.cos(), 0.3f32.sin());
+        let t = |p: [f32; 2]| [2.0 * (p[0] * c - p[1] * s) + 100.0, 2.0 * (p[0] * s + p[1] * c) - 40.0];
+        let b = calibrated_five(&base.iter().map(|&p| t(p)).collect::<Vec<_>>()).unwrap();
+        for (p, q) in a.iter().zip(b) {
+            let want = t(*p);
+            assert!((want[0] - q[0]).abs() < 0.05 && (want[1] - q[1]).abs() < 0.05, "{want:?} vs {q:?}");
+        }
+        assert!(calibrated_five(&base[..60]).is_none(), "another constellation isn't guessed at");
+    }
+
+    #[test]
     fn faces_cached_before_pitch_still_load() {
         let old = r#"{"x":0.1,"y":0.1,"w":0.2,"h":0.3,"score":0.9,"turn":0.5,"closed":0.1,"ear":0.3,"sharpness":5.0,"eye_px":40.0}"#;
         let f: Face = serde_json::from_str(old).unwrap();
         assert_eq!((f.pitch, f.quality), (None, None));
     }
+
+    /// The share of the fixture portrait's height that the close-up crop keeps (the face then fills it).
+    #[cfg(target_os = "macos")]
+    const CLOSE_UP: f32 = 0.15;
 
     /// Vision on a real portrait (public domain, tests/fixtures/faces): one face, eyes open,
     /// facing the camera, sharp; a picture without a face has none. Skips where Vision can't run.
@@ -550,7 +638,7 @@ mod tests {
         };
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/faces/armstrong.jpg");
         let img = image::open(&path).unwrap().to_rgb8();
-        let set = engine.analyse(&path, &img);
+        let set = engine.analyse(&path, &img).unwrap();
         assert!(set.engine.starts_with("vision:"));
         let main = main_faces(&set.faces, img.width() as f32 / img.height() as f32);
         assert_eq!(main.len(), 1, "{set:?}");
@@ -563,11 +651,47 @@ mod tests {
         assert!(f.quality.is_some_and(|q| q > 0.0), "{f:?}");
         // Noise and a smooth gradient: no faces.
         let noise = crate::testkit::picture(7, 640, 480);
-        assert!(engine.analyse(&path, &noise).faces.is_empty());
-        let scene = engine.scene(&img);
+        assert!(engine.analyse(&path, &noise).unwrap().faces.is_empty());
+        let scene = engine.scene(&img).unwrap();
         assert!(scene.print.as_ref().is_some_and(|p| p.0.len() >= 128), "{scene:?}");
-        let other = engine.scene(&noise);
+        let other = engine.scene(&noise).unwrap();
         let (a, b) = (scene.print.unwrap(), other.print.unwrap());
         assert!(a.similarity(&b) < a.similarity(&a) - 0.1);
+    }
+
+    /// Each detector has its own confidence scale, so its own cutoff (docs/research/faces.md,
+    /// "Detector confidence"): YuNet's stays 0.7; Vision scores close-ups filling the frame in the
+    /// 0.6s, which the shared 0.7 used to drop (29% of GFIQA-20k's faces).
+    #[test]
+    fn each_engine_has_its_own_confidence_cutoff() {
+        assert_eq!(onnx::MIN_SCORE, 0.7);
+        #[cfg(target_os = "macos")]
+        assert_eq!(vision::MIN_SCORE, 0.6);
+    }
+
+    /// A close-up that fills the frame (the fixture portrait cropped to the face): Vision is less
+    /// sure of it than of the whole portrait, but it's a face and must be found and judged.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn vision_keeps_a_close_up_it_scores_in_the_sixties() {
+        let Some(engine) = Engine::load_vision() else {
+            eprintln!("Vision unavailable: skipped");
+            return;
+        };
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/faces/armstrong.jpg");
+        let img = image::open(&path).unwrap().to_rgb8();
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        let side = CLOSE_UP * h;
+        let (x, y) = (0.625 * w - side / 2.0, 0.30 * h - side / 2.0);
+        let crop = image::imageops::crop_imm(&img, x as u32, y as u32, side as u32, side as u32).to_image();
+        let close = image::imageops::resize(&crop, 512, 512, image::imageops::FilterType::Lanczos3);
+        let all = engine.analyse_from(&path, &close, 0.0).unwrap();
+        let f = all.faces.iter().max_by(|a, b| a.h.total_cmp(&b.h)).expect("Vision finds the close-up");
+        // Under the old shared cutoff (0.7), so this face used to be dropped.
+        assert!((0.6..0.7).contains(&f.score), "a close-up Vision scores in the 0.6s: {f:?}");
+        eprintln!("close-up confidence {:.3}", f.score);
+        let set = engine.analyse(&path, &close).unwrap();
+        assert_eq!(main_faces(&set.faces, 1.0).len(), 1, "{set:?}");
+        assert!(set.faces[0].closed.is_some_and(|c| c < 0.5) && set.faces[0].sharpness.is_some(), "{set:?}");
     }
 }

@@ -26,8 +26,13 @@ pub const RUNTIME: &str = "ai-runtime";
 pub const MODEL: &str = "ai-model";
 /// Face detection and landmark models for culling (Windows, Linux; macOS uses Apple's Vision).
 pub const FACES: &str = "face-models";
+/// People (ADR 0018): SFace, OpenCV Zoo's face recognition model (Apache-2.0).
+pub const PEOPLE_SFACE: &str = "people-sface";
+/// People: InsightFace's ArcFace recognition model (non-commercial research licence), downloaded
+/// only for people who said they don't use siftshot commercially and accepted its terms.
+pub const PEOPLE_ARCFACE: &str = "people-arcface";
 /// Every component, in the order the list shows them (recovery, removal and the CLI go through this).
-pub const ALL: [&str; 5] = [FFMPEG, RUNTIME, MODEL, FACES, crate::lens::lensfun::COMPONENT];
+pub const ALL: [&str; 7] = [FFMPEG, RUNTIME, MODEL, FACES, crate::lens::lensfun::COMPONENT, PEOPLE_SFACE, PEOPLE_ARCFACE];
 const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
 const UA: &str = concat!("siftshot/", env!("CARGO_PKG_VERSION"), " (+https://github.com/siftshot)");
 
@@ -232,6 +237,7 @@ impl Status {
 const WITHOUT_FFMPEG: &str = "Without it: clips your system can play still play; others (10-bit 4:2:2, HEVC on some PCs) and clip thumbnails don't. Import, culling and Lightroom sidecars work.";
 const WITHOUT_AI: &str =
     "Without it: no search by words, tags or suggestions from your taste. Import, culling, stars and Lightroom sidecars all work.";
+const WITHOUT_PEOPLE: &str = "Without it: the People view can't tell who is who. Culling, search and everything else work.";
 const WITHOUT_FACES: &str = "Without it: no closed-eyes or soft-face checks while culling. Everything else works.";
 const WITHOUT_LENS: &str = "Without it: lenses whose photos carry their own corrections are still corrected; others aren't.";
 
@@ -1150,6 +1156,7 @@ fn ffmpeg_latest() -> Result<(String, String, String, u64, Option<String>)> {
 /// What's installed, what's newest, and what to do — one row per component. Needs the internet.
 pub fn check() -> Vec<Status> {
     let mut rows = check_rows();
+    rows.extend(people_rows(&crate::config::Settings::load().people));
     for s in &mut rows {
         if pending(s.id).is_some_and(|v| s.latest.as_ref() == Some(&v)) {
             s.note = Some("Downloaded: restart Siftshot to finish installing".into());
@@ -1487,6 +1494,122 @@ fn face_models() -> Status {
     s
 }
 
+/// OpenCV Zoo's SFace face recognition model on Hugging Face (Apache-2.0).
+const SFACE_REPO: &str = "opencv/face_recognition_sface";
+/// InsightFace's model packs are release assets of its GitHub repository.
+const INSIGHTFACE_REPO: &str = "deepinsight/insightface";
+/// The pack holding ArcFace's IResNet-50 (WebFace600K) recognition model, and the file kept from it.
+const ARCFACE_PACK: &str = "buffalo_l.zip";
+const ARCFACE_FILE: &str = "w600k_r50.onnx";
+/// SHA-256 of InsightFace's release assets that GitHub publishes no digest for (uploaded before
+/// GitHub kept digests), as downloaded from InsightFace's release on 2026-11-27. A newer asset
+/// must come with a published digest, or it isn't installed.
+const INSIGHTFACE_KNOWN: &[(&str, &str)] = &[(
+    "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip",
+    "80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f",
+)];
+
+/// The summary of InsightFace's model licence the user is shown and accepts (its version is
+/// recorded with their answer, `PeopleSettings::arcface_terms`).
+pub const ARCFACE_TERMS_VERSION: &str = "insightface-models-2024";
+pub const ARCFACE_TERMS: &str = "InsightFace's ArcFace models are licensed for non-commercial research use only. Siftshot downloads the model from InsightFace's own release; whether organising your personal photos with it fits those terms is your call.";
+
+/// The newest SFace in the repo's file list: `face_recognition_sface_2021dec.onnx` style names,
+/// ordered by (year, month); quantised builds skipped.
+fn newest_sface(paths: &[&str]) -> Option<String> {
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    paths
+        .iter()
+        .filter_map(|p| {
+            let tag = p.strip_prefix("face_recognition_sface_")?.strip_suffix(".onnx")?;
+            let year: u32 = tag.get(..4)?.parse().ok()?;
+            let month = MONTHS.iter().position(|m| tag.get(4..) == Some(*m))?;
+            Some(((year, month), p.to_string()))
+        })
+        .max()
+        .map(|(_, p)| p)
+}
+
+/// The newest InsightFace release carrying the ArcFace pack: (tag, url, size, sha256). Its
+/// checksum is GitHub's published digest, else one siftshot recorded for that exact URL.
+fn arcface_latest(releases: &Value) -> Result<(String, String, u64, String)> {
+    for r in releases.as_array().into_iter().flatten() {
+        let Some(a) = r["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str() == Some(ARCFACE_PACK)) else { continue };
+        let url = a["browser_download_url"].as_str().unwrap_or_default().to_string();
+        let sha = a["digest"]
+            .as_str()
+            .and_then(|d| d.strip_prefix("sha256:"))
+            .map(str::to_string)
+            .or_else(|| INSIGHTFACE_KNOWN.iter().find(|(u, _)| *u == url).map(|(_, h)| h.to_string()))
+            .ok_or_else(|| anyhow!("{url} has no published checksum, so siftshot can't verify it"))?;
+        return Ok((r["tag_name"].as_str().unwrap_or("?").to_string(), url, a["size"].as_u64().unwrap_or(0), sha));
+    }
+    bail!("no {ARCFACE_PACK} in {INSIGHTFACE_REPO}'s releases")
+}
+
+/// The identity models People needs, when it's switched on: SFace always (it's also ArcFace's
+/// fallback), ArcFace only once the user said they don't use siftshot commercially and accepted
+/// its terms.
+fn people_rows(p: &crate::config::PeopleSettings) -> Vec<Status> {
+    if !p.enabled {
+        return vec![];
+    }
+    let mut out = vec![];
+    // The same row contract as every other component (stream ONBOARD, J12-21): purpose, size and
+    // licence in the row; Install / Reinstall / Remove; a failed check in words.
+    if crate::people::model::wanted(p) == crate::people::Model::ArcFace {
+        let mut s = Status::row(
+            PEOPLE_ARCFACE,
+            "Face recognition (ArcFace)",
+            "Recognises people for the People view (InsightFace; non-commercial research licence, accepted in Settings)",
+            WITHOUT_PEOPLE,
+        );
+        s.needs = (!cfg!(target_os = "macos")).then_some(RUNTIME); // macOS runs it on MLX
+        match get_json(&format!("https://api.github.com/repos/{INSIGHTFACE_REPO}/releases?per_page=30")).and_then(|j| arcface_latest(&j)) {
+            Ok((tag, url, size, sha)) => {
+                let latest = format!("{ARCFACE_FILE} ({ARCFACE_PACK} {tag} @ {})", &sha[..12.min(sha.len())]);
+                s.offer(
+                    latest,
+                    size,
+                    Plan::Zips { zips: vec![Zip { url, sha256: Some(sha), size: Some(size) }], keep: vec![ARCFACE_FILE] },
+                );
+            }
+            Err(e) => s.failed(&e.context("Couldn't check InsightFace's releases")),
+        }
+        out.push(s);
+    }
+    let mut s = Status::row(
+        PEOPLE_SFACE,
+        "Face recognition (SFace)",
+        "Recognises people for the People view (OpenCV Zoo, Apache-2.0)",
+        WITHOUT_PEOPLE,
+    );
+    s.needs = (!cfg!(target_os = "macos")).then_some(RUNTIME);
+    let r = (|| -> Result<(String, u64, Vec<FileDl>)> {
+        let tree = get_json(&format!("https://huggingface.co/api/models/{SFACE_REPO}/tree/main"))?;
+        let names: Vec<&str> = tree.as_array().into_iter().flatten().filter_map(|f| f["path"].as_str()).collect();
+        let file = newest_sface(&names).ok_or_else(|| anyhow!("no SFace model in {SFACE_REPO}"))?;
+        let f =
+            tree.as_array().into_iter().flatten().find(|f| f["path"].as_str() == Some(&file)).ok_or_else(|| anyhow!("{file} vanished"))?;
+        let sha = f["lfs"]["oid"].as_str().ok_or_else(|| anyhow!("{file} has no published checksum"))?.to_string();
+        Ok((
+            format!("{file} @ {}", &sha[..12.min(sha.len())]),
+            f["size"].as_u64().unwrap_or(0),
+            vec![(
+                format!("https://huggingface.co/{SFACE_REPO}/resolve/main/{file}"),
+                crate::people::Model::SFace.file().to_string(),
+                Some(sha),
+            )],
+        ))
+    })();
+    match r {
+        Ok((latest, size, files)) => s.offer(latest, size, Plan::Files(files)),
+        Err(e) => s.failed(&e.context("Couldn't check Hugging Face")),
+    }
+    out.push(s);
+    out
+}
+
 /// Newest native Apple Silicon ffmpeg from osxexperts.net (VideoToolbox enabled): the version
 /// and its zips. ffprobe is a separate `ffprobe{digits}arm.zip` there; both land in one component.
 fn ffmpeg_latest_mac() -> Result<(String, Vec<Zip>)> {
@@ -1716,6 +1839,10 @@ fn remove_in(root: &Path, id: &str) -> Result<()> {
 
 fn install_one(s: &Status, force: bool, ctl: &Ctl, progress: Progress) -> Result<Outcome> {
     let id = s.id;
+    // ArcFace only with the user's recorded answer and acceptance of InsightFace's terms.
+    if id == PEOPLE_ARCFACE && crate::people::model::wanted(&crate::config::Settings::load().people) != crate::people::Model::ArcFace {
+        bail!("ArcFace is only installed after you answer the People question in Settings and accept InsightFace's terms");
+    }
     let root = &ctl.root;
     let Some(plan) = &s.plan else { bail!("nothing to download for {id}") };
     // One installer at a time across processes (the app and the CLI share this folder).
@@ -1788,6 +1915,7 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, ctl: &Ctl, progress: P
             }
             match id {
                 FACES => format!("{YUNET_REPO}, {MEDIAPIPE_REPO}"),
+                PEOPLE_SFACE => format!("{SFACE_REPO} (Apache-2.0)"),
                 crate::lens::lensfun::COMPONENT => "lensfun database (CC BY-SA 3.0), https://github.com/lensfun/lensfun".to_string(),
                 _ => HF_REPO.to_string(),
             }
@@ -2114,6 +2242,39 @@ mod tests {
             assert_eq!(s.action, "error");
             assert!(s.note.is_some());
         }
+    }
+
+    #[test]
+    fn newest_sface_by_date() {
+        let names = [
+            "face_recognition_sface_2021dec.onnx",
+            "face_recognition_sface_2021dec_int8.onnx",
+            "face_recognition_sface_2023mar.onnx",
+            "README.md",
+        ];
+        assert_eq!(newest_sface(&names).as_deref(), Some("face_recognition_sface_2023mar.onnx"));
+        assert_eq!(newest_sface(&["LICENSE"]), None);
+    }
+
+    #[test]
+    fn arcface_pack_needs_a_checksum() {
+        let rel = |url: &str, digest: Option<&str>| {
+            serde_json::json!([{ "tag_name": "v0.8", "assets": [{ "name": "other.zip" }] },
+                { "tag_name": "v0.7", "assets": [{ "name": ARCFACE_PACK, "browser_download_url": url, "size": 5, "digest": digest }] }])
+        };
+        let known = INSIGHTFACE_KNOWN[0];
+        let (tag, url, size, sha) = arcface_latest(&rel(known.0, None)).unwrap();
+        assert_eq!((tag.as_str(), url.as_str(), size, sha.as_str()), ("v0.7", known.0, 5, known.1));
+        // A published digest wins; an unknown asset without one is refused.
+        assert_eq!(arcface_latest(&rel("https://x/buffalo_l.zip", Some("sha256:abc"))).unwrap().3, "abc");
+        assert!(arcface_latest(&rel("https://x/buffalo_l.zip", None)).is_err());
+        assert!(arcface_latest(&serde_json::json!([])).is_err());
+    }
+
+    #[test]
+    fn people_rows_follow_the_answer() {
+        let p = crate::config::PeopleSettings { commercial: Some(false), arcface_terms: Some("x".into()), ..Default::default() };
+        assert!(people_rows(&p).is_empty(), "nothing while People is off");
     }
 
     #[test]

@@ -1,0 +1,10 @@
+{
+  "metrics": {
+    "rss_after_grid_mb": 102.08928,
+    "rss_now_mb": 166.494832,
+    "rss_peak_mb": 173.83424
+  },
+  "mode": "baseline",
+  "shots": 10000,
+  "workers": 8
+}

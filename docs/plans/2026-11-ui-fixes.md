@@ -278,6 +278,12 @@ stands on its own and satisfies every job. **Data-safety findings come before an
   proxies, LRF listed) and is graded by copies and verification, shown before and after; drive checks before
   importing (unplugged library, per-disk space); Import returns after a done import; Eject in the window; import
   progress in the sidebar; Last import; then B2's list.
+  Done on stream-SAFECARD: J2-01…J2-10, J2-12…J2-16, J2-18, J2-19, J11-10 (listed in the verdict); B2's counts,
+  label, ticked-selection space check, cancel confirmation, speed/time left/stall, reason chips, confirm sheet days,
+  Show in library, D8 attention, backup hint, M15 tip. Left: a real "Last import" view across days (J2-11 has
+  per-day links and the sidebar row; needs LIB collections), new-count pills on every card row (J2-07), reasons
+  linking to filters (J2-05), proxies as an import option (J11-10), segments at import / renaming ADR (J2-17 has
+  the hint), G7 true re-read verification, G8 parallel backup.
 - **SAFE-DATA** (owns `src/sync.rs`, `app/src/sync.rs`, `src/tidy*`/`app/src/tidy.rs`, `src/xmp`, `src/lightroom.rs`,
   `src/segments.rs` rename, `app/src/library.rs` rename command; UI as named hunks in SyncView/TidyView, which G owns
   later): J8, J9, J10-01…03, J6, J5-02.
@@ -287,6 +293,37 @@ stands on its own and satisfies every job. **Data-safety findings come before an
 - Existing streams take the rest (see the jobs README's mapping): A2 (told: J3-05, J3-08, J11-03, J13 grid/keys),
   H (told: J4-03), C2 (J7, live-applied credentials first), D (J5, the export crop size bug first), E (J3, J11 handoff),
   F (J13, empty states), G (J4, J10 entry points, J12 naming/Help), LIB UI and PEOPLE (J4, J10).
+
+## Rust quality: codegen, macros and maturity (2026-11-28, stream RUSTQ; next free slot)
+
+Every merge today conflicted in the same hand-kept lists. Order of preference (what experienced Rust
+projects do): functions → generics/traits → derives from well-known crates → our own `macro_rules!` for
+real repetition → own proc macros only as a last resort (compile time, IDE and debugging cost). No
+link-time registration (`inventory`/`linkme`): fragile and not portable. Generated, checked files only
+where another language needs the output.
+
+| Item | Today | Change |
+|---|---|---|
+| App commands | one long `collect_commands!` list in `app/src/main.rs` every stream edits | per-module `macro_rules!` command lists joined in one line; a test that every `#[tauri::command]` is registered |
+| UI test steps | `step!`/`xfail!` lines appended at one spot in `e2e/tests/ui.rs` | per-area step lists in separate files, joined explicitly in order |
+| Settings | field + default + form + bindings type in four places | serde `#[serde(default)]` + `specta::Type` derives; form metadata from one table |
+| Per-photo stores | listed by hand in each mover | a `PhotoStore` trait every store implements (stream MOVE), test that none is unregistered |
+| Hooks, JSON maps | repeated `OnceLock` hook/setter pairs (`xmp::on_failed`, `on_held`…), per-store `load_map`/`save_map` | generic `Hook<F>` and `JsonStore<T>`; then remove the globals in favour of a passed context |
+| Generated files | `bindings.ts`, completions, notices conflict on every merge | `.gitattributes` merge driver + `cargo xtask gen` after merge, verified by `check` |
+| CLAUDE.md tables | module table and test hooks by hand | generated from module docs / a hooks list, checked by `check` |
+
+Maturity items (audit, then fix the highest-value ones):
+1. **Types hold the rules**: `RelPath` newtype for library-relative paths (MOVE starts it); enums/option
+   structs instead of `bool` parameters (`xmp::write_through(photo, force, ai_tags, people)`); parse, don't validate.
+2. **Errors**: `thiserror` types in the library, `anyhow` + context at the app/CLI edge; clippy `unwrap_used`/`expect_used` outside tests.
+3. **No hidden global state**: statics with mutable state replaced by a context passed in (testability).
+4. **`unsafe`**: every block with `// SAFETY:`; `unsafe_op_in_unsafe_fn`; Miri where it can run.
+5. **Tests beyond examples**: proptest round trips (edits ↔ XMP, rel paths); `cargo-fuzz` targets for XMP, the ONNX protobuf reader, EXIF and sync request bodies (untrusted bytes); `insta` snapshots for structured output.
+6. **`tracing`** instead of `eprintln!` logs: spans and levels, feeding the Windows log and Report a Problem (ONBOARD).
+7. **`[workspace.lints]`**: one lint policy (selected pedantic, `missing_docs` on public items).
+8. **Compile time**: `cargo build --timings`; split the `siftshot` crate along its module seams (media/ml/xmp/sync/people…), heavy deps behind features. Target dirs reached 15–40 GB per worktree.
+9. **Supply chain**: `cargo audit` beside `cargo deny`.
+10. **Release profile and benches**: LTO/codegen-units/panic strategy measured; `divan` or `criterion` benches guarding the perf numbers.
 
 ## Deferred (with reasons; added to ROADMAP)
 
@@ -320,5 +357,7 @@ For the agent executing this plan without the original conversation:
 | 0 | T | done (branch wave0-T) | UI test split into named steps on one session, real input; routes: Windows (compiles, not run here), macOS (test bridge + CGEvent keys, passes), Linux in OrbStack (passes). R11 and R13 run as expected failures (`xfail!`) on macOS and Linux; with R11 fixed locally the step passes. Hooks `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_TETHER`, `SIFTSHOT_TEST_NETWORK`. ADR 0012. |
 | 1a | B1 | done (branch wave1-B1) | R1/R4 `browse::verdict` (preview + done; tests `browse::verdict_tests::*`, UI `import_run` checks "Not safe to format: 1 photo not ticked."); R2 failures grouped Not copied / Copied, backup failed with reasons, Copy list, Save log (`save_import_log`); R3 `plan::cause_of` by `io::ErrorKind` + stop rule (`plan::stop_tests::causes_by_error_kind`, `stops_after_repeated_errors_of_one_cause`, `card_removed_mid_import_stops_cleanly_with_the_right_counts`, `backup_drive_unplugged_stops_and_is_never_recreated`); M3 `ExitRequested` + `RunEvent::Exit` → `Progress::stop_for_exit` (`quitting_mid_import_finishes_the_current_file_and_leaves_no_part_file`, `quitting_abandons_a_long_file_cleanly`; manual ⌘Q/logout check stays in Wave 5); M5 DiskArbitration eject naming the holder (`apple::tests::eject_names_the_app_holding_the_card_then_ejects`, `import::tests::*`). macOS UI route not run (coordinator). |
 | 1a | A1 | done (branch wave1-A1) | Marks on `Shot` (`browse::shots_in`, `fill_marks`; search too), `lib/marks.svelte.ts`, cull replies verdicts only (`suggested`), `cull::measure_day` (lookup and store under the lock, measure outside it, per-day cancel: `cull_cancel`), filters from your marks only, DayView keyed per day, unreachable library/day errors. Proved (Rust): `measure_day_measures_outside_the_cache_lock`, `measure_day_stops_when_cancelled_and_keeps_what_it_measured`, `shots_in_carries_marks`, `unreachable_libraries_and_days_are_errors`. Proved (UI, Linux route; each fails on c207d89): R5 `export_right_after_a_drag` (pixel check), R6 `picks_filter_counts_flags_only`, R7/R21 `tether_batch_keeps_scroll_and_marks`, R9 `mark_during_slow_analysis` (`SIFTSHOT_TEST_CULL_DELAY_MS=2500`), R15 `next_day_resets_filter`, R16 `unreadable_day_is_not_cached`, R18 `mark_from_month_view`, R19 `rate_a_clip` (grid; the player's digits are A2), R20 `automatic_verdict_is_not_a_reject`. macOS and Windows routes not run. |
+| 1b | A2 | done (branch wave1-A2) | Selection as state (`lib/selection.svelte.ts`, keyed by `Shot.thumb`), grid = listbox of options with roving tabindex, marks on the whole selection as one undo step (toast + Undo), redo, P/X set (U clears; repeat ignored), video keys in the table (digits rate clips; no digit seeking), single-key switch (WCAG 2.1.4), key matching per layout (`scripts/keys-test.mjs` in `check`). Proved (UI, Linux route; each fails on 6065635 or, for J3-08, on the pre-fix frontend): R10 `loupe_space_and_enter`, R11 `slider_focus_keeps_shortcuts` (+Esc; mark removed), R12 `tab_leaves_the_grid`, R13 `click_selects_then_p` (mark removed), R14 `filtered_flagging_keeps_selection`, D1 `shift_click_range_then_p` (Mod-click, one undo, redo M8), `select_all_and_none` (M24 Mod+D), D4 `lightroom_view_keys` (Home/End, Backspace, E/D/G, F7), `esc_order_and_single_key_switch`, R19 player `video_digits_rate_the_clip`, J3-05/J3-08 `pick_sets_never_toggles`; Rust `config::tests::single_key_shortcuts_default_on_and_round_trip`. macOS and Windows routes not run (Mac locked): ⌘-click toggle, Control-click = context menu, ⌘Z/⇧⌘Z reaching the page before the menu, ⌥P with single keys off, click without DOM focus (R13 by design) need the macOS route. A held key (auto-repeat) can't be produced by WebDriver: manual check. |
 | 4 | LIB | backend done (branch stream-LIB); UI wiring left to G/A1 | Phrase search: SigLIP 2 text encoder on MLX and ONNX + own Gemma BPE tokenizer, cosine vs PyTorch 0.999998 (MLX) / 0.999999 (ONNX), MLX↔ONNX image 0.999999 (`tests/text_parity.rs`, needs models). T14: streamed `vectors.f16` + top-k heap, 50k tag search p95 6.4 s → 28 ms, +170 MB → +2 MB (`searchbench`, both routes). Find similar, near-duplicates (`ml::dupes`), catalog + offline browsing (`catalog`), smart collections (`collections`, `People` hook for PEOPLE), keywords/IPTC to XMP (`xmp::tests` against the Lightroom fixture). CLI: search, similar [--duplicates], collections, catalog [--offline], keywords, components --only. `CollectionsView.svelte` (not yet reachable: Sidebar/state hunks for G/A1). Linux UI: all pass but R11/R13 xfails. |
 | 1a | C1 | done (branch wave1-C1) | R8: UI step `tether_bar` (name typed in the bar survives a batch; failed before the fix with the field wiped). R17/D6: `tether::status::Tracker` (unit tests), FTP events `logins_and_logouts_are_reported_with_the_camera_address`, `refused_logins_and_lockouts_are_reported`, `a_stalled_upload_is_reported`, `a_port_in_use_is_reported_with_the_os_reason` (src/tether/tests.rs), USB `usb_status_drives_the_tether_bar` (fake camera), Batch paths + count in `segments_split_a_tethered_day`; UI step: Waiting (with address) → Login refused (red, Open Settings) → Connected → Last shot (1 in this segment) → Waiting → off. `SIFTSHOT_TEST_TETHER` now applies while the Settings switch is on (port 0 = OS's pick). Linux route passes; macOS and Windows not run. |
+| jobs | SAFE-DATA | data-loss findings done (branch stream-SAFEDATA); UI polish of the named hunks left to G | J8-01/J10-03 `every_photo_record_travels_and_freeing_never_drops_unconfirmed_metadata`, J8-02/J8-06 `a_stopped_send_reports_honestly_and_the_rest_follows`, J8-07 `newest_change_wins_and_removals_travel`, J8-13/J8-08 `received_shots_reach_the_backup_and_an_unplugged_main_drive_is_named`, J8-14 `segments_match_by_number`, J8-15 `an_edited_sidecar_follows_its_photo` (tests/sync.rs). J9-01/J9-02 `merges_dumps_relinks_lightroom_and_undoes` (Past tidy-ups from the logs; Undo relinks, Lightroom's later work kept), J9-03/J9-04 `originals_on_another_drive_go_only_with_a_verified_backup`, J9-12 `a_stopped_tidy_up_says_so_and_undo_has_its_record` (tests/merge.rs); UI `tidy_up` (plan wording, Past tidy-ups, Undo confirm). J9-05 `trash::tests::*` (+ `--ignored` real-Trash round trip), UI `rejects_to_trash_and_back`. J9-13 `storage::tests::counts_by_kind_and_clears_only_caches`. J10-01 `segments::tests::rename_day_keeps_the_date_and_carries_records`, UI `rename_day`. J10-02/J6-07 Settings › Lightroom Classic (`config::lightroom_catalog`, Tidy saves its choice). J6-02/J6-03/J6-04/J6-01 `tests/xmp_catalog.rs`. J5-02 `write_through_and_the_cli_refresh` (tests/xmp.rs). |

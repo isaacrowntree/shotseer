@@ -18,13 +18,15 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | NVIDIA CUDA, cuDNN, cuBLAS … (Windows, NVIDIA GPUs only) | PyPI nvidia-* packages | NVIDIA proprietary licence (NVIDIA Software License Agreement and the CUDA EULA) | Downloaded on request from NVIDIA's PyPI packages under NVIDIA's terms; not redistributed by Siftshot. |
 | SigLIP 2 image and text encoders, Gemma tokenizer | google/siglip2-base-patch16-512 model.safetensors + tokenizer.json (macOS; tokenizer everywhere); onnx-community/siglip2-base-patch16-512-ONNX (Windows, Linux) | Apache-2.0 | Model weights by Google; downloaded on request. |
 | YuNet face detector | opencv/opencv_zoo face_detection_yunet | MIT | Downloaded on request (Windows). |
+| SFace face recognition (People) | opencv/opencv_zoo face_recognition_sface (Hugging Face opencv/face_recognition_sface) | Apache-2.0 | Downloaded on request when People is switched on; the model for anyone who uses Siftshot commercially, and the fallback. |
+| ArcFace face recognition (People; buffalo_l w600k_r50) | deepinsight/insightface GitHub release v0.7 buffalo_l.zip | InsightFace model licence: non-commercial research use only | Not shipped, bundled, hosted or mirrored by Siftshot. Downloaded by the user from InsightFace's own release, checksum-verified, only after they answer that they don't use Siftshot commercially and accept those terms (People settings; ADR 0018). |
 | MediaPipe Face Mesh V2 and Blendshape V2 | fernandotonon/QtMeshEditor-models (ONNX conversions of Google's MediaPipe models) | Apache-2.0 (Google's model cards) | Downloaded on request (Windows). |
 | SigLIP 2 tag vectors (built in) | models/tags.f32, made from google/siglip2-base-patch16-512's text encoder by models/vocab.py | Apache-2.0 | Derived from Google's SigLIP 2; compiled into the library. |
 | MLX (macOS, built in) | ml-explore/mlx, compiled by the mlx-sys crate | MIT | Copyright © 2023 Apple Inc. |
 | Velopack updater (Update.exe / UpdateMac, built in) | velopack/velopack, added to the installers by vpk | MIT | Copyright (c) Velopack Ltd. |
 | WebView2Loader.dll (Windows, when present) | Microsoft Edge WebView2 SDK | Microsoft WebView2 SDK licence (redistributable) | Distributed unmodified as a redistributable file. |
 
-## Rust crates (552)
+## Rust crates (553)
 
 | Package | Version | Licence |
 |---|---|---|
@@ -491,6 +493,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | [tracing](https://crates.io/crates/tracing/0.1.44) | 0.1.44 | MIT |
 | [tracing-attributes](https://crates.io/crates/tracing-attributes/0.1.31) | 0.1.31 | MIT |
 | [tracing-core](https://crates.io/crates/tracing-core/0.1.36) | 0.1.36 | MIT |
+| [trash](https://crates.io/crates/trash/5.4.0) | 5.4.0 | MIT |
 | [tray-icon](https://crates.io/crates/tray-icon/0.25.1) | 0.25.1 | MIT OR Apache-2.0 |
 | [typed-path](https://crates.io/crates/typed-path/0.12.4) | 0.12.4 | MIT OR Apache-2.0 |
 | [typed-path](https://crates.io/crates/typed-path/0.13.0) | 0.13.0 | MIT OR Apache-2.0 |
@@ -11496,6 +11499,29 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+````
+
+### trash 5.4.0
+
+LICENSE.txt:
+
+````text
+Copyright 2019 Artúr Barnabás Kovács
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
 ### typenum 1.20.1

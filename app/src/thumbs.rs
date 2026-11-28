@@ -2,79 +2,138 @@
 //! photo or clip, served from a bounded worker pool so a big grid doesn't
 //! hammer the card reader with hundreds of parallel reads.
 //!
-//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&s=<size>&m=<mtime secs>]
-//! (`s`/`m`: the file as last catalogued, so an unplugged library's thumbnails still come from the cache).
-
-use image::RgbImage;
+//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&p=view|pre|grid][&s=<size>&m=<mtime secs>]
+//! (`s`/`m`: stream LIB's offline catalog, for a file whose drive is unplugged)
+//!
+//! The queue and the caches are `siftshot::thumbs` (stream H): the loupe's frame first, then its
+//! prefetch, then grid tiles newest first; a lane that overflows, or a day that is left
+//! ([`thumbs_leave`]), answers its oldest requests 503 "cancelled" (`Cache-Control: no-store`, so the
+//! tile asks again when it is back on screen).
 use percent_encoding::percent_decode_str;
+use siftshot::thumbs::{Class, LANE_CAPS, Queue, Thumbs};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 use tauri::UriSchemeResponder;
 use tauri::http::{Request, Response};
 
-type Job = (Request<Vec<u8>>, UriSchemeResponder);
+struct Job {
+    req: Request<Vec<u8>>,
+    resp: UriSchemeResponder,
+    queued: Instant,
+}
 
 pub struct Pool {
-    tx: Mutex<Sender<Job>>,
+    q: Arc<Queue<Job>>,
+}
+
+static POOL_QUEUE: OnceLock<Arc<Queue<Job>>> = OnceLock::new();
+
+/// The caches (one per process), at `<cache dir>/siftshot/thumbs` with the cap from Settings.
+pub fn cache() -> &'static Thumbs {
+    static T: OnceLock<Thumbs> = OnceLock::new();
+    T.get_or_init(|| {
+        let root = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("thumbs");
+        Thumbs::open(&root, cap_bytes(&siftshot::Settings::load()), siftshot::thumbs::DEFAULT_MEM_MB << 20)
+    })
+}
+
+fn cap_bytes(s: &siftshot::Settings) -> u64 {
+    s.thumb_cache_mb.max(100) << 20
+}
+
+/// Settings were saved: apply the cache cap.
+pub fn apply_settings(s: &siftshot::Settings) {
+    cache().set_cap(cap_bytes(s));
+}
+
+fn cancelled(resp: UriSchemeResponder) {
+    resp.respond(Response::builder().status(503).header("Cache-Control", "no-store").body(vec![]).unwrap());
 }
 
 impl Pool {
     pub fn new() -> Self {
-        let (tx, rx) = channel::<Job>();
-        let rx = Arc::new(Mutex::new(rx));
+        let q = POOL_QUEUE.get_or_init(|| Arc::new(Queue::new(LANE_CAPS))).clone();
         let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8);
-        for _ in 0..n {
-            let rx = rx.clone();
+        // n workers for everything plus one kept for the loupe (its frame and prefetch).
+        for i in 0..=n {
+            let q = q.clone();
+            let upto = if i == n { Class::Prefetch } else { Class::Grid };
             std::thread::spawn(move || {
                 loop {
-                    let job = rx.lock().unwrap_or_else(|p| p.into_inner()).recv();
-                    let Ok((req, resp)) = job else { break };
+                    let (class, job) = q.pop_upto(upto);
+                    let wait = job.queued.elapsed().as_secs_f64() * 1e3;
+                    let t0 = Instant::now();
                     // A decoder panic on one damaged file costs that thumbnail, never the worker.
-                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(&req)))
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle(&job.req)))
                         .unwrap_or_else(|_| Response::builder().status(500).body(vec![]).unwrap());
-                    resp.respond(r);
+                    crate::perf::mark(
+                        "thumb_served",
+                        &[("class", class as u8 as f64), ("wait_ms", wait), ("ms", t0.elapsed().as_secs_f64() * 1e3)],
+                    );
+                    job.resp.respond(r);
                 }
             });
         }
-        Pool { tx: Mutex::new(tx) }
+        Pool { q }
     }
 
     pub fn serve(&self, req: Request<Vec<u8>>, resp: UriSchemeResponder) {
-        let _ = self.tx.lock().unwrap_or_else(|p| p.into_inner()).send((req, resp));
+        let path = request_path(&req).unwrap_or_default();
+        let class = Class::from_request(param(&req, "p"), width(&req));
+        for j in self.q.push(class, path, Job { req, resp, queued: Instant::now() }) {
+            cancelled(j.resp);
+        }
     }
 }
 
+/// The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn thumbs_leave(dir: String) {
+    let Some(q) = POOL_QUEUE.get() else { return };
+    if dir.is_empty() {
+        return;
+    }
+    for j in q.cancel_under(Path::new(&dir), &[Class::Grid, Class::Prefetch]) {
+        cancelled(j.resp);
+    }
+}
+
+fn param<'a>(req: &'a Request<Vec<u8>>, name: &str) -> Option<&'a str> {
+    req.uri().query()?.split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='))
+}
+
+fn width(req: &Request<Vec<u8>>) -> u32 {
+    param(req, "w").and_then(|v| v.parse().ok()).unwrap_or(480).clamp(64, 8192)
+}
+
+fn request_path(req: &Request<Vec<u8>>) -> Option<PathBuf> {
+    let raw = req.uri().path().trim_start_matches('/');
+    // Local files only: a \\server\share path would make Windows send credentials to that server.
+    crate::paths::local_path(&percent_decode_str(raw).decode_utf8_lossy())
+}
+
 fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-    let uri = req.uri();
-    let raw = uri.path().trim_start_matches('/');
     let origin = req.headers().get("Origin").and_then(|o| o.to_str().ok()).unwrap_or("");
     let cors = if APP_ORIGINS.contains(&origin) { origin } else { "null" }.to_string();
-    // Local files only: a \\server\share path would make Windows send credentials to that server.
-    let Some(path) = crate::paths::local_path(&percent_decode_str(raw).decode_utf8_lossy()) else {
+    let Some(path) = request_path(req) else {
         return Response::builder().status(403).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap();
     };
     // Hands off a card while it's being ejected (an open file would make the eject fail).
     if crate::platform::being_ejected(&path) {
         return Response::builder().status(503).header("Access-Control-Allow-Origin", &cors).body(vec![]).unwrap();
     }
-    let w: u32 = uri
-        .query()
-        .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("w=")))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(480)
-        .clamp(64, 8192);
-    // stream LIB: an offline library's file is gone; the catalog's size and mtime find its cached thumbnail.
-    let q = |k: &str| uri.query().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix(k))).and_then(|v| v.parse::<u64>().ok());
-    let seen = q("s=").zip(q("m="));
-    match thumbnail_seen(&path, w, seen) {
-        Some(bytes) => Response::builder()
+    // stream LIB: an offline library's file is gone; the catalog's size and mtime (`s`, `m`) find its thumbnails.
+    let num = |k: &str| param(req, k).and_then(|v| v.parse::<u64>().ok());
+    let seen = num("s").zip(num("m"));
+    match cache().get_seen(&path, width(req), seen) {
+        Some((bytes, _)) => Response::builder()
             .header("Content-Type", "image/jpeg")
             .header("Cache-Control", "max-age=31536000, immutable")
             .header("Access-Control-Allow-Origin", &cors)
             .header("Vary", "Origin")
-            .body(bytes)
+            .body(Arc::unwrap_or_clone(bytes))
             .unwrap(),
         // stream MAC: a photo this computer can't decode (HEIF on Windows) gets a tile that says so.
         None if siftshot::preview::undecodable(&path).is_some() => Response::builder()
@@ -115,49 +174,6 @@ fn placeholder_svg(msg: &str) -> String {
 /// into a canvas (the develop view's WebGL).
 const APP_ORIGINS: &[&str] = &["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost", "http://localhost:1420"];
 
-fn cache_file(path: &Path, w: u32) -> Option<PathBuf> {
-    cache_file_seen(path, w, None)
-}
-
-/// The cache file for `path` as it is now, or (when it isn't reachable) as `seen` (size, mtime).
-fn cache_file_seen(path: &Path, w: u32, seen: Option<(u64, u64)>) -> Option<PathBuf> {
-    let (len, mt) = match std::fs::metadata(path) {
-        Ok(md) => (md.len(), md.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs()),
-        Err(_) => seen?,
-    };
-    // Videos: a real frame once ffmpeg is installed, the card's thumbnail before that.
-    let ver = match siftshot::media::classify(path) {
-        Some(siftshot::media::Kind::Video | siftshot::media::Kind::Sidecar) if siftshot::video::ffmpeg().is_some() => "v4f",
-        _ => "v3",
-    };
-    let key = blake3::hash(format!("{ver}|{}|{}|{}|{}", path.display(), len, mt, w).as_bytes()).to_hex();
-    Some(dirs::cache_dir()?.join("siftshot").join("thumbs").join(&key[..2]).join(format!("{}.jpg", &key[..32])))
-}
-
-pub fn thumbnail(path: &Path, w: u32) -> Option<Vec<u8>> {
-    thumbnail_seen(path, w, None)
-}
-
-fn thumbnail_seen(path: &Path, w: u32, seen: Option<(u64, u64)>) -> Option<Vec<u8>> {
-    let cache = cache_file_seen(path, w, seen);
-    if let Some(c) = &cache
-        && let Ok(b) = std::fs::read(c)
-    {
-        return Some(b);
-    }
-    let img = render(path, w)?;
-    let out = siftshot::preview::encode_jpeg(&img, 82)?;
-    if let Some(c) = cache {
-        let _ = std::fs::create_dir_all(c.parent().unwrap());
-        let _ = std::fs::write(c, &out);
-    }
-    Some(out)
-}
-
-fn render(path: &Path, w: u32) -> Option<RgbImage> {
-    siftshot::preview::decode(path, w)
-}
-
 /// Quietly pre-render grid thumbnails for the whole library (newest days first), so opening
 /// an old day is instant. Two low-priority threads; already-cached files cost one stat.
 pub fn warm_library(root: PathBuf) {
@@ -186,14 +202,35 @@ pub fn warm_library(root: PathBuf) {
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(p) = files.get(i) else { break };
-                        if cache_file(p, 400).is_some_and(|c| !c.exists()) {
-                            let _ = thumbnail(p, 400);
+                        if !cache().has(p, 400) {
+                            let _ = cache().get(p, 400);
                         }
                     }
                 });
             }
         });
     });
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    fn req(q: &str) -> Request<Vec<u8>> {
+        Request::builder().uri(format!("thumb://localhost/%2Ftmp%2Fa.jpg?{q}")).body(vec![]).unwrap()
+    }
+
+    /// The offline catalog's `s`/`m` (stream LIB) and the lane (`p`) read alongside the width.
+    #[test]
+    fn query_parameters() {
+        let r = req("w=480&s=12345&m=1700000000&p=pre&r=2");
+        assert_eq!((width(&r), param(&r, "s"), param(&r, "m"), param(&r, "p")), (480, Some("12345"), Some("1700000000"), Some("pre")));
+        assert_eq!(Class::from_request(param(&r, "p"), width(&r)), Class::Prefetch);
+        // `s` is not `sx`, and a missing width is the old default.
+        let r = req("sx=1");
+        assert_eq!((param(&r, "s"), width(&r)), (None, 480));
+        assert_eq!(width(&req("w=99999")), 8192);
+    }
 }
 
 #[cfg(test)]

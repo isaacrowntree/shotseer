@@ -15,6 +15,7 @@ mod logging;
 mod media;
 mod open;
 mod paths;
+mod people;
 mod perf;
 mod platform;
 mod prelude;
@@ -29,10 +30,15 @@ mod updates;
 
 use prelude::*;
 
+/// One card's scan: its photos and clips, and everything else on it.
+pub(crate) type CardScan = (Vec<Item>, Vec<card::Leftover>);
+
 #[derive(Default)]
 pub(crate) struct AppState {
     pub(crate) cards: Mutex<Vec<PathBuf>>,
-    pub(crate) scans: Mutex<HashMap<PathBuf, Vec<Item>>>,
+    /// Each card's photos and clips, and everything else on it (stream SAFE-CARD), by mount path:
+    /// dropped when that card leaves or another card takes its place.
+    pub(crate) scans: Mutex<HashMap<PathBuf, CardScan>>,
     pub(crate) progress: Mutex<Option<Arc<Progress>>>,
     pub(crate) merge_plan: Mutex<Option<(siftshot::merge::MergePlan, siftshot::merge::MergeOptions, Option<PathBuf>)>>,
     /// A file/folder asked to be opened (Explorer menu, siftshot:// link) before the UI was ready.
@@ -41,8 +47,6 @@ pub(crate) struct AppState {
     /// Main library: the pairing code window and the Bonjour advertisement (kept alive while main).
     pub(crate) pair: Arc<Mutex<siftshot::sync::PairWindow>>,
     pub(crate) mdns: Mutex<Option<mdns_sd_handle::Handle>>,
-    /// Travel machine: the last sync's report (what the main library verifiably has).
-    pub(crate) last_sync: Mutex<Option<siftshot::sync::Report>>,
     pub(crate) sync_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// The camera FTP receiver (tethered shooting).
     pub(crate) tether: tether::Tether,
@@ -80,6 +84,19 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             tether::segment_rename,
             set_sync,
             pair_code,
+            pair_code_left,
+            list_merges,
+            lightroom_catalogs,
+            pick_catalog,
+            lightroom_held_choice,
+            rejects_to_trash_preview,
+            rejects_to_trash,
+            put_back,
+            sidecars_preview,
+            sidecars_write,
+            storage_report,
+            clear_cache,
+            sync_forget,
             pair_with,
             sync_push,
             sync_cancel,
@@ -114,6 +131,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             start_import,
             cancel_import,
             save_import_log,
+            eject_card,
             library_days,
             library_day,
             find_old_imports,
@@ -124,6 +142,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             ack_open,
             cull_day,
             cull_cancel,
+            day_rename,
             set_flag,
             set_rating,
             set_label,
@@ -156,6 +175,21 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             develop::remove_dust_day,
             develop::dust_day,
             develop::dust_body_maps,
+            thumbs::thumbs_leave,
+            people::people_status,
+            people::people_setup,
+            people::people_list,
+            people::person_faces,
+            people::people_photos,
+            people::people_shots,
+            people::person_rename,
+            people::person_hide,
+            people::person_cover,
+            people::people_merge,
+            people::people_split,
+            people::person_not,
+            people::person_forget,
+            people::people_forget_all,
         ])
         .events(events::all())
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.
@@ -233,6 +267,7 @@ fn main() {
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
             tether::apply_tether(app.handle());
+            tidy::watch_lightroom_held(app.handle());
             // Test builds only (feature `e2e`): the UI test's bridge, when the test asks for it.
             #[cfg(feature = "e2e")]
             e2e_bridge::start(app.handle());
