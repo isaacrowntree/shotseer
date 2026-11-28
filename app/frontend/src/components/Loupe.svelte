@@ -283,6 +283,9 @@
     if (cropping) commitCrop();
     else {
       crop = edit.crop ?? [0, 0, 1, 1]; cropShot = shot; cropStart = $state.snapshot(edit) as Edit; cropping = true;
+      // Enter means Done while cropping: a button left focused (Export…, a ratio) mustn't take it.
+      const a = document.activeElement as HTMLElement | null;
+      if (a?.matches?.("button")) a.blur();
       const fa = frameAspect();
       portrait = !!fa && crop[2] * fa < crop[3] - 1e-6 ? true : (aspect === "free" ? !!fa && fa < 1 : portrait);
     }
