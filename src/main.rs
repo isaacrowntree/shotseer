@@ -164,6 +164,17 @@ pub(crate) enum Cmd {
         #[arg(long)]
         offline: bool,
     },
+    /// Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits,
+    /// marks, faces and the rest to where they are now. Exact matches by content only; the app
+    /// and `catalog` do this by themselves.
+    Reattach {
+        /// The library (default: the saved photo library).
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Show what would be reattached; change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars.
     Keywords {
         files: Vec<PathBuf>,
@@ -450,6 +461,7 @@ fn main() {
         Some(Cmd::Similar { file, n, duplicates, library, window, min }) => cli::find::similar(file, n, duplicates, library, window, min),
         Some(Cmd::Collections { cmd, library }) => cli::find::collections(cmd, library),
         Some(Cmd::Catalog { library, offline }) => cli::find::catalog(library, offline),
+        Some(Cmd::Reattach { library, dry_run }) => cli::find::reattach(library, dry_run),
         Some(Cmd::Keywords { files, add, remove, clear, iptc }) => cli::find::keywords(files, add, remove, clear, iptc),
         Some(Cmd::Index { library, exports, limit, tag }) => cli::ai::index(library, exports, limit, tag),
         Some(Cmd::Picks { library, exports, json }) => cli::ai::picks(library, exports, json),

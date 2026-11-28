@@ -341,7 +341,7 @@ pub fn export(path: &Path, e: &Edit, dest_dir: &Path, quality: u8, max_px: Optio
         n += 1;
     }
     let buf = crate::preview::encode_jpeg(&img, quality).context("encoding the JPEG")?;
-    std::fs::write(&out, &buf)?;
+    std::fs::write(&out, &buf)?; // an exported JPEG, not library state
     // Carry the camera metadata over (shot time keeps the export linked to its original).
     if let Some(m) = crate::media::read_meta(path) {
         use little_exif::exif_tag::ExifTag;
