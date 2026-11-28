@@ -178,13 +178,16 @@ async fn tether_batch_keeps_scroll_and_marks(c: &mut Ctx) {
     let top = s.js("const m = document.querySelector('#main'); m.scrollTo(0, Math.round((m.scrollHeight - m.clientHeight) / 2)); return m.scrollTop").await;
     let dir = photos_year(c).join(format!("{} Fiesta del Sol", c.day));
     let rel = format!("{}/{} Fiesta del Sol", c.year, c.day);
-    let add = |name: &str| {
+    // Each new shot taken later than the rest (stream E: a copy with the same shot time would be a
+    // burst with its original, one tile).
+    let add = |name: &str, minute: u32| {
         let last = walk_files(&dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "ARW")).max().unwrap();
         for ext in ["ARW", "JPG"] {
-            std::fs::copy(last.with_extension(ext), dir.join(format!("{name}.{ext}"))).unwrap();
+            let b = with_shot_time(&std::fs::read(last.with_extension(ext)).unwrap(), &format!("{}:{}:{} 23:{minute:02}:00", &c.day[..4], &c.day[5..7], &c.day[8..10]));
+            std::fs::write(dir.join(format!("{name}.{ext}")), b).unwrap();
         }
     };
-    add("DSC99901");
+    add("DSC99901", 1);
     tether_batch(s, 2, &[&rel]).await;
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64() == Some(16)).await;
     let after = s.js("return document.querySelector('#main').scrollTop").await;
@@ -196,7 +199,7 @@ async fn tether_batch_keeps_scroll_and_marks(c: &mut Ctx) {
     );
     // At the bottom: the new shot comes into view.
     s.js("const m = document.querySelector('#main'); m.scrollTo(0, m.scrollHeight); return 1").await;
-    add("DSC99902");
+    add("DSC99902", 2);
     tether_batch(s, 2, &[&rel]).await;
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64() == Some(17)).await;
     s.wait_js("(() => { const m = document.querySelector('#main'); return m.scrollHeight - m.clientHeight - m.scrollTop; })()", 5, |v| {

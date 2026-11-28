@@ -205,6 +205,27 @@ async fn tag(s: &Session, expr: &str, name: &str) -> String {
     format!("[data-e2e=\"{name}\"]")
 }
 
+/// A photo's bytes with every EXIF date-time in them set to `time` ("YYYY:MM:DD HH:MM:SS").
+fn with_shot_time(bytes: &[u8], time: &str) -> Vec<u8> {
+    let mut b = bytes.to_vec();
+    let is_time = |w: &[u8]| {
+        w.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 | 13 | 16 => *c == b':',
+            10 => *c == b' ',
+            _ => c.is_ascii_digit(),
+        })
+    };
+    let mut found = 0;
+    for i in 0..b.len().saturating_sub(19) {
+        if is_time(&b[i..i + 19]) {
+            b[i..i + 19].copy_from_slice(time.as_bytes());
+            found += 1;
+        }
+    }
+    assert!(found > 0, "no EXIF time");
+    b
+}
+
 const TRUE: fn(&Value) -> bool = |v| v == &json!(true);
 
 /// The day on screen has its analysis in (bursts known: All collapses them, so its tiles change then).
