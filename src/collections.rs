@@ -21,6 +21,10 @@ pub type PersonId = String;
 pub trait People {
     /// Library-relative paths of the files showing this person (None: unknown person).
     fn files_of(&self, person: &PersonId) -> Option<HashSet<String>>;
+    /// The people with names, for reading names in a typed search ("Anna at the beach").
+    fn named(&self) -> Vec<(PersonId, String)> {
+        Vec::new()
+    }
 }
 
 /// No face identities yet.
@@ -44,17 +48,32 @@ pub struct Query {
     pub from: Option<String>,
     /// Shot on or before this day (`YYYY-MM-DD`).
     pub to: Option<String>,
+    /// Months of any year (1–12): "November" without a year; any of them.
+    pub months: Vec<u8>,
     /// Camera models; any of them.
     pub cameras: Vec<String>,
-    /// Lens names; any of them.
+    /// Lens names; any of them. "Unknown lens" matches photos without one.
     pub lenses: Vec<String>,
+    /// Focal length in mm ("85mm"): the photo's own when known, else a lens name that covers it.
+    pub focal: Option<u32>,
     /// Part of the folder path (a day or segment name: "Fiesta"), any case.
     pub folder: Option<String>,
-    /// A phrase ("kids on the beach at sunset").
+    /// Keywords, any of them; a parent takes its children ("Places" matches "Places|Sydney").
+    pub keywords: Vec<String>,
+    /// Words that must all be found in what you wrote about the photo: day and segment names, the
+    /// file name, keywords, IPTC title, caption and place, and text read in the picture. No AI.
+    pub words: Option<String>,
+    /// A phrase the picture should look like ("kids on the beach at sunset"; SigLIP). With `words`
+    /// too, a photo may match either: what you wrote first, then what it looks like.
     pub text: Option<String>,
     /// Everyone named must be in the photo.
     pub people: Vec<PersonId>,
+    /// Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis.
+    pub sharp: bool,
 }
+
+/// The lens filter's name for photos without lens data.
+pub const UNKNOWN_LENS: &str = "Unknown lens";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Collection {
@@ -116,6 +135,9 @@ fn validate(q: &Query) -> Result<()> {
     for d in q.from.iter().chain(&q.to) {
         anyhow::ensure!(chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok(), "dates are YYYY-MM-DD, not {d:?}");
     }
+    for m in &q.months {
+        anyhow::ensure!((1..=12).contains(m), "months are 1 to 12");
+    }
     Ok(())
 }
 
@@ -137,31 +159,215 @@ impl Marks {
     }
 }
 
-/// The shots matching `q`: each as its files' paths (library-relative, raw first), in shot order.
-/// `text` answers a phrase with the matching files (best first); it's only called when the query
-/// has text.
-pub fn evaluate(
-    cat: &Catalog,
-    marks: &Marks,
-    q: &Query,
-    text: &dyn Fn(&str) -> Result<Vec<String>>,
-    people: &dyn People,
-) -> Result<Vec<Vec<String>>> {
+/// What the user (or Lightroom, or the picture itself) wrote about each photo, by library-relative
+/// path: what `words` and `keywords` search.
+#[derive(Default)]
+pub struct Meta {
+    pub keywords: HashMap<String, Vec<String>>,
+    pub iptc: HashMap<String, crate::library::Iptc>,
+    /// Text read in the picture (race bibs, signs, name cards).
+    pub text_in: HashMap<String, String>,
+}
+
+impl Meta {
+    pub fn load(library: &Path) -> Meta {
+        Meta {
+            keywords: crate::library::load_keywords(library),
+            iptc: crate::library::load_iptc(library),
+            text_in: crate::ocr::load(library),
+        }
+    }
+}
+
+/// Phrase search over the pictures: (file, cosine), best first.
+pub type PhraseSearch<'a> = dyn Fn(&str) -> Result<Vec<(String, f32)>> + 'a;
+
+/// Everything a query reads besides the catalog.
+pub struct Sources<'a> {
+    pub marks: &'a Marks,
+    pub meta: &'a Meta,
+    /// Phrase search over the pictures: (file, cosine), best first; empty without a text encoder.
+    /// Only called when the query has `text`.
+    pub text: &'a PhraseSearch<'a>,
+    pub people: &'a dyn People,
+    /// The files the cull found sharp; only called when the query asks for sharp photos.
+    pub sharp: &'a dyn Fn() -> Result<HashSet<String>>,
+}
+
+/// How a shot came to match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+pub enum Band {
+    /// The filters, and the words in what you wrote.
+    Match,
+    /// Looks like the phrase (a strong match).
+    Looks,
+    /// Might look like it (below the strong matches).
+    More,
+}
+
+/// Where a shot's words were found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, specta::Type)]
+pub enum Why {
+    Folder,
+    FileName,
+    Keyword,
+    Caption,
+    Place,
+    TextInPhoto,
+}
+
+/// One matching shot: its files (library-relative, raw first), band and why.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub files: Vec<String>,
+    pub taken: String,
+    pub band: Band,
+    pub why: Vec<Why>,
+    pub score: Option<f32>,
+}
+
+/// Words too common to search names for ("photos of Anna at the beach").
+pub const STOP_WORDS: &[&str] = &[
+    "a", "an", "and", "the", "of", "at", "in", "on", "with", "from", "by", "for", "to", "photo", "photos", "picture", "pictures", "shot",
+    "shots", "shoot", "my", "me", "all", "some", "is", "are", "show",
+];
+
+/// A query's words as searched: lower case, punctuation off, stop words out.
+pub fn terms(words: &str) -> Vec<String> {
+    words
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+        .filter(|w| !w.is_empty() && !STOP_WORDS.contains(&w.as_str()))
+        .collect()
+}
+
+/// Does any word of `field` start with `term`?
+fn has_word(field: &str, term: &str) -> bool {
+    field.split(|c: char| !c.is_alphanumeric()).any(|w| w.to_lowercase().starts_with(term))
+}
+
+/// A keyword as Lightroom users type it: `Places > Sydney` is `Places|Sydney`.
+pub fn keyword_path(k: &str) -> String {
+    k.split(['|', '>']).map(str::trim).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("|")
+}
+
+/// Does keyword `have` (a path) fall under `want` (itself or a child of it)?
+pub fn keyword_under(have: &str, want: &str) -> bool {
+    let (h, w) = (keyword_path(have).to_lowercase(), keyword_path(want).to_lowercase());
+    !w.is_empty() && (h == w || h.starts_with(&format!("{w}|")) || h.rsplit('|').next() == Some(w.as_str()))
+}
+
+/// The focal range a lens name covers ("FE 24-70mm F2.8 GM II" → 24..=70).
+pub fn lens_focal_range(name: &str) -> Option<(u32, u32)> {
+    let lower = name.to_lowercase();
+    let at = lower.find("mm")?;
+    let head = &lower[..at];
+    let start = head.rfind(|c: char| !(c.is_ascii_digit() || c == '-' || c == '.')).map_or(0, |i| i + 1);
+    let spec = &head[start..];
+    let mut it = spec.split('-').filter_map(|n| n.parse::<f32>().ok());
+    let lo = it.next()?;
+    let hi = it.next().unwrap_or(lo);
+    Some((lo.round() as u32, hi.round() as u32))
+}
+
+fn focal_matches(files: &[&Record], mm: u32) -> bool {
+    files.iter().any(|r| match r.focal {
+        Some(f) => (f - mm as f32).abs() < 1.0,
+        None => r.lens.as_deref().and_then(lens_focal_range).is_some_and(|(lo, hi)| (lo..=hi).contains(&mm)),
+    })
+}
+
+/// Where each of `terms` is found among the shot's names and metadata; None if any term is missing.
+fn words_match(files: &[&Record], meta: &Meta, terms: &[String]) -> Option<Vec<Why>> {
+    let mut why = Vec::new();
+    for t in terms {
+        let mut found = false;
+        for r in files {
+            let (dir, name) = r.rel.rsplit_once('/').unwrap_or(("", &r.rel));
+            let stem = name.rsplit_once('.').map_or(name, |(s, _)| s).to_lowercase();
+            // Skip the year folder: "2025" is a date filter, not a name.
+            let folders = dir.split('/').filter(|c| !(c.len() == 4 && c.chars().all(|d| d.is_ascii_digit())));
+            let mut hit = |w: Why| {
+                found = true;
+                if !why.contains(&w) {
+                    why.push(w);
+                }
+            };
+            if folders.clone().any(|f| has_word(f, t)) {
+                hit(Why::Folder);
+            }
+            if stem.contains(t.as_str()) {
+                hit(Why::FileName);
+            }
+            if meta.keywords.get(&r.rel).is_some_and(|ks| ks.iter().any(|k| has_word(k, t))) {
+                hit(Why::Keyword);
+            }
+            if let Some(i) = meta.iptc.get(&r.rel) {
+                if [&i.title, &i.caption, &i.headline].into_iter().flatten().any(|f| has_word(f, t)) {
+                    hit(Why::Caption);
+                }
+                if [&i.location, &i.city, &i.state, &i.country].into_iter().flatten().any(|f| has_word(f, t)) {
+                    hit(Why::Place);
+                }
+            }
+            if meta.text_in.get(&r.rel).is_some_and(|x| has_word(x, t)) {
+                hit(Why::TextInPhoto);
+            }
+        }
+        if !found {
+            return None;
+        }
+    }
+    why.sort();
+    Some(why)
+}
+
+/// How many of a phrase search's scores (best first) are strong matches: those before the
+/// sharpest drop among the scores near the best, or all of those when there's no clear drop.
+/// The rest are shown apart as "might match", so a count means something (J4-06).
+pub fn strong_count(scores: &[f32]) -> usize {
+    /// Scores this close to the best are candidates for "strong" (SigLIP cosines).
+    const SPREAD: f32 = 0.05;
+    /// A drop at least this big ends the strong matches.
+    const DROP: f32 = 0.012;
+    let Some(&top) = scores.first() else { return 0 };
+    let near = scores.iter().take_while(|s| top - **s <= SPREAD).count();
+    let mut cut = near;
+    let mut best = DROP;
+    for i in 1..near {
+        let d = scores[i - 1] - scores[i];
+        if d >= best {
+            best = d;
+            cut = i;
+        }
+    }
+    cut.max(1)
+}
+
+/// The shots matching `q`, each with its files (library-relative, raw first). Shots that pass the
+/// filters and whose words are found come first in shot order (`Band::Match`); with a phrase,
+/// shots that only look like it follow, best first, split into strong and weaker matches.
+pub fn evaluate(cat: &Catalog, src: &Sources, q: &Query) -> Result<Vec<Found>> {
     validate(q)?;
+    let marks = src.marks;
     let lower = |v: &[String]| v.iter().map(|s| s.to_lowercase()).collect::<HashSet<String>>();
     let (cams, lenses) = (lower(&q.cameras), lower(&q.lenses));
+    let unknown_lens = lenses.contains(&UNKNOWN_LENS.to_lowercase());
     let folder = q.folder.as_ref().map(|f| f.to_lowercase()).filter(|f| !f.trim().is_empty());
-    // Text ranks: shots keep the phrase's order when there is one.
-    let text_rank: Option<HashMap<String, usize>> = match q.text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        Some(t) => Some(text(t)?.into_iter().enumerate().map(|(i, r)| (r, i)).collect()),
+    let words = q.words.as_deref().map(terms).filter(|t| !t.is_empty());
+    let phrase = q.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let text_score: Option<HashMap<String, f32>> = match phrase {
+        Some(t) => Some((src.text)(t)?.into_iter().collect()),
         None => None,
     };
+    let sharp = if q.sharp { Some((src.sharp)()?) } else { None };
     let mut people_sets = Vec::new();
     for p in &q.people {
-        people_sets.push(people.files_of(p).unwrap_or_default());
+        people_sets.push(src.people.files_of(p).unwrap_or_default());
     }
     let any = |files: &[&Record], f: &dyn Fn(&Record) -> bool| files.iter().any(|r| f(r));
-    let mut out: Vec<(usize, String, Vec<String>)> = Vec::new();
+    let mut matched: Vec<Found> = Vec::new();
+    let mut looks: Vec<Found> = Vec::new();
     for (_, files) in cat.shots() {
         let fl = |r: &Record| marks.flags.get(&r.rel).map(String::as_str);
         if !q.flags.is_empty()
@@ -191,10 +397,21 @@ pub fn evaluate(
         if q.from.as_deref().is_some_and(|f| day < f) || q.to.as_deref().is_some_and(|t| day > t) {
             continue;
         }
+        if !q.months.is_empty() && !day.get(5..7).and_then(|m| m.parse::<u8>().ok()).is_some_and(|m| q.months.contains(&m)) {
+            continue;
+        }
         if !cams.is_empty() && !any(&files, &|r| r.camera.as_ref().is_some_and(|c| cams.contains(&c.to_lowercase()))) {
             continue;
         }
-        if !lenses.is_empty() && !any(&files, &|r| r.lens.as_ref().is_some_and(|l| lenses.contains(&l.to_lowercase()))) {
+        if !lenses.is_empty()
+            && !(any(&files, &|r| r.lens.as_ref().is_some_and(|l| lenses.contains(&l.to_lowercase())))
+                || unknown_lens && files.iter().all(|r| r.lens.is_none()))
+        {
+            continue;
+        }
+        if let Some(mm) = q.focal
+            && !focal_matches(&files, mm)
+        {
             continue;
         }
         if let Some(f) = &folder {
@@ -203,38 +420,57 @@ pub fn evaluate(
                 continue;
             }
         }
+        if !q.keywords.is_empty()
+            && !any(&files, &|r| {
+                src.meta.keywords.get(&r.rel).is_some_and(|ks| ks.iter().any(|k| q.keywords.iter().any(|w| keyword_under(k, w))))
+            })
+        {
+            continue;
+        }
+        if let Some(set) = &sharp
+            && !any(&files, &|r| set.contains(&r.rel))
+        {
+            continue;
+        }
         if !people_sets.iter().all(|set| any(&files, &|r| set.contains(&r.rel))) {
             continue;
         }
-        let rank = match &text_rank {
-            Some(t) => match files.iter().filter_map(|r| t.get(&r.rel)).min() {
-                Some(&k) => k,
-                None => continue,
-            },
-            None => 0,
-        };
-        out.push((rank, files[0].taken.clone(), files.iter().map(|r| r.rel.clone()).collect()));
+        let rels: Vec<String> = files.iter().map(|r| r.rel.clone()).collect();
+        let taken = files[0].taken.clone();
+        let score = text_score.as_ref().and_then(|t| files.iter().filter_map(|r| t.get(&r.rel)).copied().reduce(f32::max));
+        match (&words, &text_score) {
+            (None, None) => matched.push(Found { files: rels, taken, band: Band::Match, why: vec![], score: None }),
+            _ => {
+                if let Some(why) = words.as_ref().and_then(|w| words_match(&files, src.meta, w)) {
+                    matched.push(Found { files: rels, taken, band: Band::Match, why, score });
+                } else if let Some(s) = score {
+                    looks.push(Found { files: rels, taken, band: Band::Looks, why: vec![], score: Some(s) });
+                }
+            }
+        }
     }
-    if text_rank.is_some() {
-        out.sort_by_key(|(k, ..)| *k);
-    } else {
-        out.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
+    matched.sort_by(|a, b| a.taken.cmp(&b.taken).then(a.files.cmp(&b.files)));
+    looks.sort_by(|a, b| b.score.unwrap_or(0.0).total_cmp(&a.score.unwrap_or(0.0)).then(a.files.cmp(&b.files)));
+    let strong = strong_count(&looks.iter().map(|f| f.score.unwrap_or(0.0)).collect::<Vec<_>>());
+    for f in looks.iter_mut().skip(strong) {
+        f.band = Band::More;
     }
-    Ok(out.into_iter().map(|(.., f)| f).collect())
+    matched.extend(looks);
+    Ok(matched)
 }
 
-/// Files matching a phrase, best first: SigLIP phrase search when the text encoder is installed,
-/// else the shown tag it names. At most `k`.
-pub fn text_files(library: &Path, phrase: &str, k: usize) -> Result<Vec<String>> {
+/// Phrase search over a library's pictures: (file, cosine), best first, at most `k`. SigLIP's
+/// text encoder when installed; else the shown tag the phrase names (its probability as the score).
+pub fn text_files(library: &Path, phrase: &str, k: usize) -> Result<Vec<(String, f32)>> {
     let store = crate::ml::Store::open(library)?;
     if crate::ml::text_available() {
         let mut enc = crate::ml::TextEncoder::load()?;
         let v = enc.embed(&[phrase])?.remove(0);
-        return Ok(crate::ml::search_text(&store, &v, k)?.into_iter().map(|h| h.rel).collect());
+        return Ok(crate::ml::search_text(&store, &v, k)?.into_iter().map(|h| (h.rel, h.score)).collect());
     }
-    let t = crate::ml::Tagger::load()?;
+    let Ok(t) = crate::ml::Tagger::load() else { return Ok(vec![]) };
     let Some(name) = crate::ml::shown_name_for(&t, phrase) else { return Ok(vec![]) };
-    Ok(crate::ml::search_tag(&store, &t, &name, k)?.into_iter().map(|(_, r)| r).collect())
+    Ok(crate::ml::search_tag(&store, &t, &name, k)?.into_iter().map(|(p, r)| (r, p)).collect())
 }
 
 #[cfg(test)]
@@ -251,17 +487,19 @@ mod tests {
             taken: taken.into(),
             camera: camera.map(Into::into),
             lens: lens.map(Into::into),
+            focal: None,
         }
     }
 
     fn cat() -> Catalog {
-        let files = vec![
+        let mut files = vec![
             rec("2026/2026-11-08 Fiesta/A.ARW", "raw", "2026-11-08T20:00:00", Some("ILCE-7M5"), Some("FE 85mm F1.4 GM II")),
             rec("2026/2026-11-08 Fiesta/A.JPG", "jpeg", "2026-11-08T20:00:00", Some("ILCE-7M5"), Some("FE 85mm F1.4 GM II")),
             rec("2026/2026-11-08 Fiesta/B.JPG", "jpeg", "2026-11-08T21:00:00", Some("ILCE-7M5"), Some("FE 24-70mm F2.8 GM II")),
             rec("2026/2026-11-20/C.JPG", "jpeg", "2026-11-20T10:00:00", Some("iPhone 17 Pro"), None),
             rec("2026/2026-11-20/D.MP4", "video", "2026-11-20T10:05:00", None, None),
         ];
+        files[2].focal = Some(35.0); // shot at 35 on the 24-70
         Catalog {
             version: 1,
             id: "x".into(),
@@ -270,13 +508,24 @@ mod tests {
         }
     }
 
-    fn ids(v: &[Vec<String>]) -> Vec<String> {
-        v.iter().map(|f| f[0].rsplit('/').next().unwrap().to_string()).collect()
+    fn ids(v: &[Found]) -> Vec<String> {
+        v.iter().map(|f| f.files[0].rsplit('/').next().unwrap().to_string()).collect()
+    }
+
+    fn no_text(_: &str) -> Result<Vec<(String, f32)>> {
+        panic!("text not asked for")
+    }
+    fn no_sharp() -> Result<HashSet<String>> {
+        panic!("sharpness not asked for")
+    }
+
+    fn eval(q: &Query, marks: &Marks, meta: &Meta) -> Vec<Found> {
+        let src = Sources { marks, meta, text: &no_text, people: &NoPeople, sharp: &no_sharp };
+        evaluate(&cat(), &src, q).unwrap()
     }
 
     fn run(q: Query, marks: &Marks) -> Vec<String> {
-        let no_text = |_: &str| -> Result<Vec<String>> { panic!("text not asked for") };
-        ids(&evaluate(&cat(), marks, &q, &no_text, &NoPeople).unwrap())
+        ids(&eval(&q, marks, &Meta::default()))
     }
 
     #[test]
@@ -295,6 +544,8 @@ mod tests {
         assert_eq!(run(Query { labels: vec!["none".into()], ..Default::default() }, &m), ["A.ARW", "B.JPG", "C.JPG"]);
         assert_eq!(run(Query { from: Some("2026-11-09".into()), ..Default::default() }, &m), ["C.JPG", "D.MP4"]);
         assert_eq!(run(Query { to: Some("2026-11-08".into()), ..Default::default() }, &m), ["A.ARW", "B.JPG"]);
+        assert_eq!(run(Query { months: vec![11], ..Default::default() }, &m).len(), 4);
+        assert!(run(Query { months: vec![3], ..Default::default() }, &m).is_empty());
         assert_eq!(run(Query { cameras: vec!["ilce-7m5".into()], ..Default::default() }, &m), ["A.ARW", "B.JPG"]);
         assert_eq!(run(Query { lenses: vec!["FE 85mm F1.4 GM II".into()], ..Default::default() }, &m), ["A.ARW"]);
         assert_eq!(run(Query { folder: Some("fiesta".into()), ..Default::default() }, &m), ["A.ARW", "B.JPG"]);
@@ -303,13 +554,106 @@ mod tests {
     }
 
     #[test]
-    fn text_keeps_the_phrase_order() {
-        let text = |t: &str| -> Result<Vec<String>> {
-            assert_eq!(t, "dancing");
-            Ok(vec!["2026/2026-11-20/C.JPG".into(), "2026/2026-11-08 Fiesta/A.JPG".into(), "elsewhere/Z.JPG".into()])
+    fn unknown_lens_matches_photos_without_one() {
+        // J4-16: "Unknown lens" in the lens list matched nothing.
+        assert_eq!(run(Query { lenses: vec![UNKNOWN_LENS.into()], ..Default::default() }, &Marks::default()), ["C.JPG", "D.MP4"]);
+    }
+
+    #[test]
+    fn focal_length_from_the_photo_else_the_lens_name() {
+        let q = |mm| Query { focal: Some(mm), ..Default::default() };
+        let m = Marks::default();
+        assert_eq!(run(q(85), &m), ["A.ARW"], "a prime's name says 85");
+        assert_eq!(run(q(35), &m), ["B.JPG"], "the zoom's own focal length wins over its range");
+        assert!(run(q(50), &m).is_empty(), "B was shot at 35, not 50");
+        assert_eq!(lens_focal_range("FE 24-70mm F2.8 GM II"), Some((24, 70)));
+        assert_eq!(lens_focal_range("E 18-135mm"), Some((18, 135)));
+        assert_eq!(lens_focal_range("XF56mmF1.2 R"), Some((56, 56)));
+    }
+
+    #[test]
+    fn words_are_found_in_names_keywords_captions_places_and_text_in_the_picture() {
+        // J4-01, J10-04: what the user wrote is searchable without the AI.
+        let mut meta = Meta::default();
+        meta.keywords.insert("2026/2026-11-20/C.JPG".into(), vec!["Places|Sydney".into(), "Portfolio".into()]);
+        meta.iptc.insert(
+            "2026/2026-11-08 Fiesta/B.JPG".into(),
+            crate::library::Iptc { caption: Some("Maria dancing salsa".into()), city: Some("Bondi".into()), ..Default::default() },
+        );
+        meta.text_in.insert("2026/2026-11-20/D.MP4".into(), "RUNNER 1234".into());
+        let w = |s: &str| ids(&eval(&Query { words: Some(s.into()), ..Default::default() }, &Marks::default(), &meta));
+        assert_eq!(w("fiesta"), ["A.ARW", "B.JPG"], "the day's name");
+        assert_eq!(w("photos from the Fiesta"), ["A.ARW", "B.JPG"], "joining words don't count");
+        assert_eq!(w("b"), ["B.JPG"], "the file name");
+        assert_eq!(w("sydney"), ["C.JPG"], "a keyword's leaf");
+        assert_eq!(w("salsa"), ["B.JPG"], "the caption");
+        assert_eq!(w("bondi"), ["B.JPG"], "the place");
+        assert_eq!(w("1234"), ["D.MP4"], "text read in the picture");
+        assert_eq!(w("fiesta salsa"), ["B.JPG"], "every word must be found");
+        let f = eval(&Query { words: Some("fiesta salsa".into()), ..Default::default() }, &Marks::default(), &meta);
+        assert_eq!(f[0].why, [Why::Folder, Why::Caption]);
+        assert_eq!(f[0].band, Band::Match);
+        // Keywords: a parent takes its children; Lightroom's `>` is `|`.
+        let k = |s: &str| run_meta(Query { keywords: vec![s.into()], ..Default::default() }, &meta);
+        assert_eq!(k("Places"), ["C.JPG"]);
+        assert_eq!(k("Places > Sydney"), ["C.JPG"]);
+        assert_eq!(k("sydney"), ["C.JPG"]);
+        assert!(k("Place").is_empty(), "no partial names");
+    }
+
+    fn run_meta(q: Query, meta: &Meta) -> Vec<String> {
+        ids(&eval(&q, &Marks::default(), meta))
+    }
+
+    #[test]
+    fn what_you_wrote_comes_first_then_what_it_looks_like_split_at_the_drop() {
+        let mut meta = Meta::default();
+        meta.keywords.insert("2026/2026-11-20/C.JPG".into(), vec!["beach".into()]);
+        let text = |t: &str| -> Result<Vec<(String, f32)>> {
+            assert_eq!(t, "beach");
+            Ok(vec![
+                ("2026/2026-11-08 Fiesta/B.JPG".into(), 0.21),
+                ("2026/2026-11-20/C.JPG".into(), 0.20),
+                ("2026/2026-11-08 Fiesta/A.JPG".into(), 0.205),
+                ("2026/2026-11-20/D.MP4".into(), 0.17),
+            ])
         };
+        let src = Sources { marks: &Marks::default(), meta: &meta, text: &text, people: &NoPeople, sharp: &no_sharp };
+        let q = Query { words: Some("beach".into()), text: Some("beach".into()), ..Default::default() };
+        let f = evaluate(&cat(), &src, &q).unwrap();
+        assert_eq!(ids(&f), ["C.JPG", "B.JPG", "A.ARW", "D.MP4"]);
+        assert_eq!(f.iter().map(|x| x.band).collect::<Vec<_>>(), [Band::Match, Band::Looks, Band::Looks, Band::More]);
+        // Filters still hold for what only looks like it.
+        let q2 = Query { cameras: vec!["ILCE-7M5".into()], ..q };
+        assert_eq!(ids(&evaluate(&cat(), &src, &q2).unwrap()), ["B.JPG", "A.ARW"]);
+    }
+
+    #[test]
+    fn strong_matches_end_at_the_sharpest_drop() {
+        // J4-06: not "600 photos" for every phrase.
+        assert_eq!(strong_count(&[]), 0);
+        assert_eq!(strong_count(&[0.30, 0.295, 0.29, 0.20, 0.19]), 3);
+        assert_eq!(strong_count(&[0.30, 0.299, 0.298, 0.297]), 4, "no clear drop: everything near the best");
+        assert_eq!(strong_count(&[0.30, 0.20, 0.199]), 1, "far below the best is never strong");
+        assert_eq!(strong_count(&[0.12, 0.118, 0.10, 0.098, 0.097]), 2);
+    }
+
+    #[test]
+    fn sharp_asks_the_cull() {
+        let sharp = || -> Result<HashSet<String>> { Ok(["2026/2026-11-08 Fiesta/A.JPG".to_string()].into()) };
+        let src = Sources { marks: &Marks::default(), meta: &Meta::default(), text: &no_text, people: &NoPeople, sharp: &sharp };
+        assert_eq!(ids(&evaluate(&cat(), &src, &Query { sharp: true, ..Default::default() }).unwrap()), ["A.ARW"]);
+    }
+
+    #[test]
+    fn text_keeps_the_phrase_order() {
+        let text = |t: &str| -> Result<Vec<(String, f32)>> {
+            assert_eq!(t, "dancing");
+            Ok(vec![("2026/2026-11-20/C.JPG".into(), 0.3), ("2026/2026-11-08 Fiesta/A.JPG".into(), 0.29), ("elsewhere/Z.JPG".into(), 0.28)])
+        };
+        let src = Sources { marks: &Marks::default(), meta: &Meta::default(), text: &text, people: &NoPeople, sharp: &no_sharp };
         let q = Query { text: Some(" dancing ".into()), ..Default::default() };
-        assert_eq!(ids(&evaluate(&cat(), &Marks::default(), &q, &text, &NoPeople).unwrap()), ["C.JPG", "A.ARW"]);
+        assert_eq!(ids(&evaluate(&cat(), &src, &q).unwrap()), ["C.JPG", "A.ARW"]);
     }
 
     struct Fake;
@@ -325,13 +669,15 @@ mod tests {
 
     #[test]
     fn people_must_all_be_there_and_unknown_people_match_nothing() {
-        let t = |_: &str| -> Result<Vec<String>> { Ok(vec![]) };
         let q = |p: &[&str]| Query { people: p.iter().map(|s| s.to_string()).collect(), ..Default::default() };
-        let m = Marks::default();
-        assert_eq!(ids(&evaluate(&cat(), &m, &q(&["maria"]), &t, &Fake).unwrap()), ["A.ARW", "C.JPG"]);
-        assert_eq!(ids(&evaluate(&cat(), &m, &q(&["maria", "isaac"]), &t, &Fake).unwrap()), ["C.JPG"]);
-        assert!(evaluate(&cat(), &m, &q(&["nobody"]), &t, &Fake).unwrap().is_empty());
-        assert!(evaluate(&cat(), &m, &q(&["maria"]), &t, &NoPeople).unwrap().is_empty());
+        let (m, meta) = (Marks::default(), Meta::default());
+        let with = |people: &dyn People, q: &Query| {
+            ids(&evaluate(&cat(), &Sources { marks: &m, meta: &meta, text: &no_text, people, sharp: &no_sharp }, q).unwrap())
+        };
+        assert_eq!(with(&Fake, &q(&["maria"])), ["A.ARW", "C.JPG"]);
+        assert_eq!(with(&Fake, &q(&["maria", "isaac"])), ["C.JPG"]);
+        assert!(with(&Fake, &q(&["nobody"])).is_empty());
+        assert!(with(&NoPeople, &q(&["maria"])).is_empty());
     }
 
     #[test]

@@ -7,15 +7,19 @@ use crate::prelude::*;
 macro_rules! find_commands {
     ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
         $next!($end [$($done)*
-            find::search_any,
+            find::search,
             find::find_similar,
             find::near_duplicates,
+            find::duplicates,
+            find::aesthetic_hint,
             find::collections_list,
             find::collection_save,
             find::collection_remove,
             find::collection_shots,
             find::photo_info,
             find::edit_keywords,
+            find::keyword_sheet,
+            find::set_keyword_suggestions,
             find::set_iptc,
             find::offline_libraries,
             find::offline_day,
@@ -99,24 +103,86 @@ fn shots_for(lib: &Path, files: &[Vec<String>]) -> Vec<Shot> {
     shots
 }
 
-/// Search the library by any phrase (SigLIP 2's text encoder); without it, by the tag the words name.
+/// The AI's phrase search for queries: SigLIP 2's text encoder, else the shown tag the words name
+/// (its probability as the score), else nothing (the rest of the search still works, J4-02).
+fn phrase_hits(lib: &Path, t: &str) -> anyhow::Result<Vec<(String, f32)>> {
+    let Ok(store) = ml::Store::open(lib) else { return Ok(vec![]) };
+    if ml::text_available() {
+        return Ok(ml::search_text(&store, &embed_phrase(t)?, 2000)?.into_iter().map(|h| (h.rel, h.score)).collect());
+    }
+    let Some(tg) = crate::ai::tagger() else { return Ok(vec![]) };
+    let Some(name) = ml::shown_name_for(tg, &t.to_lowercase()) else { return Ok(vec![]) };
+    Ok(ml::search_tag(&store, tg, &name, 600)?.into_iter().map(|(p, r)| (r, p)).collect())
+}
+
+/// One result: the shot, how it matched and where its words were found.
+#[derive(Serialize, specta::Type)]
+pub(crate) struct FoundShot {
+    shot: Shot,
+    band: collections::Band,
+    why: Vec<collections::Why>,
+}
+
+/// What the search box found (J4-01, J4-06, J4-10, G-X1).
+#[derive(Serialize, specta::Type)]
+pub(crate) struct Searched {
+    /// The query as read: save it as a smart collection as it is.
+    query: collections::Query,
+    /// How each part was read, shown as chips.
+    understood: Vec<siftshot::find::Understood>,
+    results: Vec<FoundShot>,
+    /// Photos in the library, and how many the AI has analysed (a partial index is said, J4-10).
+    photos: usize,
+    analysed: usize,
+    /// "phrase" (SigLIP text encoder), "tags" (tag vocabulary only) or "off" (no AI installed).
+    ai: String,
+}
+
+fn found_shots(lib: &Path, found: Vec<collections::Found>) -> Vec<FoundShot> {
+    let mut out: Vec<FoundShot> = found
+        .into_iter()
+        .filter_map(|f| {
+            let items: Vec<Item> = f.files.iter().filter_map(|r| Item::from_path(&lib.join(r))).collect();
+            let first = items.first()?;
+            let refs: Vec<&Item> = items.iter().collect();
+            Some(FoundShot { shot: make_shot(&first.group, &refs), band: f.band, why: f.why })
+        })
+        .collect();
+    let mut shots: Vec<Shot> = out.iter().map(|f| f.shot.clone()).collect();
+    siftshot::browse::fill_marks(&mut shots); // your marks travel with every result (D2, R18)
+    for (f, s) in out.iter_mut().zip(shots) {
+        f.shot = s;
+    }
+    out
+}
+
+/// The search box: "sharp picks of Anna at the beach, 85mm, 2025" read into filters and words;
+/// what you wrote (names, keywords, captions, places, text in pictures) first, then what the
+/// pictures look like. Works without the AI, from the catalog.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn search_any(query: String) -> Res<SearchResult> {
+pub(crate) async fn search(query: String) -> Res<Searched> {
     tauri::async_runtime::spawn_blocking(move || {
         let lib = photo_library().ok_or("Set a photo library first")?;
-        let q = query.trim().to_string();
-        if q.is_empty() {
-            return Ok(SearchResult { tag: None, shots: vec![], by_text: false });
-        }
-        if ml::text_available() {
-            let v = embed_phrase(&q).map_err(err)?;
-            let store = ml::Store::open(&lib).map_err(err)?;
-            let hits = ml::search_text(&store, &v, 600).map_err(err)?;
-            let files: Vec<Vec<String>> = hits.into_iter().map(|h| vec![h.rel]).collect();
-            return Ok(SearchResult { tag: None, shots: shots_for(&lib, &files), by_text: true });
-        }
-        search_tag_now(&lib, &q)
+        let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib).map_err(err)?;
+        let l2 = lib.clone();
+        let text = move |t: &str| phrase_hits(&l2, t);
+        let a = siftshot::find::search(&lib, &cat, &query, chrono::Local::now().date_naive(), &text).map_err(err)?;
+        let ai = if ml::text_available() {
+            "phrase"
+        } else if crate::ai::tagger().is_some() && ml::available() {
+            "tags"
+        } else {
+            "off"
+        };
+        Ok(Searched {
+            query: a.parsed.query,
+            understood: a.parsed.understood,
+            results: found_shots(&lib, a.found),
+            photos: a.shots,
+            analysed: a.analysed,
+            ai: ai.into(),
+        })
     })
     .await
     .map_err(err)?
@@ -152,6 +218,74 @@ pub(crate) async fn near_duplicates() -> Res<Vec<ml::DupGroup>> {
     .map_err(err)?
 }
 
+/// Stream G (G-X6): how the photo looks as a picture (Apple's aesthetics, macOS 15+), apart from
+/// the technical checks; None where the cull has no such score (other systems, not analysed yet).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn aesthetic_hint(app: AppHandle, path: String) -> Option<siftshot::find::AestheticHint> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = siftshot::cull::key_of(Path::new(&path));
+        let state = app.state::<crate::AppState>();
+        let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
+        let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
+        let s = cache.lookup(&[key]).pop().flatten()?;
+        siftshot::find::aesthetic_hint(s.scene.as_ref())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Look-alikes in the library, as shots (marks shown and changed), with the one to keep.
+#[derive(Serialize, specta::Type)]
+pub(crate) struct NearGroup {
+    shots: Vec<Shot>,
+    best: usize,
+    similarity: f32,
+}
+
+/// The same photo in several places (G-X3).
+#[derive(Serialize, specta::Type)]
+pub(crate) struct Duplicates {
+    /// Where Siftshot looked: the library, other libraries plugged in, the cards in.
+    places: Vec<String>,
+    exact: Vec<siftshot::duplicates::ExactGroup>,
+    near: Vec<NearGroup>,
+    /// Look-alikes need the AI's index.
+    near_available: bool,
+}
+
+/// Exact copies across the library, other plugged-in libraries and `places` (cards); look-alikes in
+/// the library when the AI has indexed it. Nothing is changed.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn duplicates(places: Vec<String>) -> Res<Duplicates> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let lib = photo_library().ok_or("Set a photo library first")?;
+        let extra: Vec<PathBuf> = places.into_iter().map(PathBuf::from).collect();
+        let places = siftshot::duplicates::default_places(&lib, &extra);
+        let exact = siftshot::duplicates::exact(&places, &|| false).map_err(err)?;
+        let near_available = ml::available();
+        let near = if near_available {
+            let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib).map_err(err)?;
+            ml::library_near_duplicates(&lib, &cat, ml::DupOptions::default())
+                .map_err(err)?
+                .into_iter()
+                .filter_map(|g| {
+                    let files: Vec<Vec<String>> = g.members.iter().map(|m| vec![m.clone()]).collect();
+                    let shots = shots_for(&lib, &files);
+                    (shots.len() == g.members.len()).then_some(NearGroup { shots, best: g.best, similarity: g.similarity })
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+        Ok(Duplicates { places: places.iter().map(|p| p.display().to_string()).collect(), exact, near, near_available })
+    })
+    .await
+    .map_err(err)?
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn collections_list() -> Vec<collections::Collection> {
@@ -170,25 +304,18 @@ pub(crate) fn collection_remove(id: String) -> Res<bool> {
     collections::remove(&photo_library().ok_or("Set a photo library first")?, &id).map_err(err)
 }
 
-/// The shots matching a (saved or unsaved) query.
+/// The shots matching a (saved or unsaved) query, with how each matched.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn collection_shots(query: collections::Query) -> Res<Vec<Shot>> {
+pub(crate) async fn collection_shots(query: collections::Query) -> Res<Vec<FoundShot>> {
     tauri::async_runtime::spawn_blocking(move || {
         let lib = photo_library().ok_or("Set a photo library first")?;
         let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib).map_err(err)?;
-        let marks = collections::Marks::load(&lib);
         let l2 = lib.clone();
-        let text = move |t: &str| -> anyhow::Result<Vec<String>> {
-            let store = ml::Store::open(&l2)?;
-            if ml::text_available() {
-                return Ok(ml::search_text(&store, &embed_phrase(t)?, 2000)?.into_iter().map(|h| h.rel).collect());
-            }
-            collections::text_files(&l2, t, 2000)
-        };
-        // PEOPLE plugs its identities in here (collections::People).
-        let files = collections::evaluate(&cat, &marks, &query, &text, &collections::NoPeople).map_err(err)?;
-        Ok(shots_for(&lib, &files))
+        let text = move |t: &str| phrase_hits(&l2, t);
+        let people = siftshot::find::Directory::load(&lib);
+        let found = siftshot::find::run(&lib, &cat, &query, &text, &people).map_err(err)?;
+        Ok(found_shots(&lib, found))
     })
     .await
     .map_err(err)?
@@ -218,6 +345,9 @@ pub(crate) fn photo_info(path: String) -> Res<PhotoInfo> {
 #[specta::specta]
 pub(crate) async fn edit_keywords(paths: Vec<String>, add: Vec<String>, remove: Vec<String>) -> Res<()> {
     tauri::async_runtime::spawn_blocking(move || {
+        // Lightroom users type `Places > Sydney`: the same keyword as `Places|Sydney`.
+        let norm = |v: &[String]| v.iter().map(|k| collections::keyword_path(k)).filter(|k| !k.is_empty()).collect::<Vec<_>>();
+        let (add, remove) = (norm(&add), norm(&remove));
         for p in paths {
             siftshot::library::edit_keywords(Path::new(&p), &add, &remove).map_err(err)?;
         }
@@ -225,6 +355,54 @@ pub(crate) async fn edit_keywords(paths: Vec<String>, add: Vec<String>, remove: 
     })
     .await
     .map_err(err)?
+}
+
+/// The keyword sheet for some photos (J10-15, G-X2): what they have, and a few suggestions.
+#[derive(Serialize, specta::Type)]
+pub(crate) struct KeywordSheet {
+    have: Vec<siftshot::keywords::KeywordUse>,
+    suggested: Vec<siftshot::keywords::KeywordUse>,
+    /// Every keyword in the library, for completing what's typed.
+    library: Vec<siftshot::keywords::KeywordUse>,
+    /// Suggestions are on in this library (and the AI has analysed the photos).
+    suggest_on: bool,
+    ai: bool,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn keyword_sheet(paths: Vec<String>) -> Res<KeywordSheet> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p0 = PathBuf::from(paths.first().ok_or("No photos")?);
+        let root = siftshot::library::root_of(&p0).ok_or("not in a library")?;
+        let rel = |p: &str| Path::new(p).strip_prefix(&root).map(|r| r.to_string_lossy().replace('\\', "/")).ok();
+        let rels: Vec<String> = paths.iter().filter_map(|p| rel(p)).collect();
+        let all = siftshot::library::load_keywords(&root);
+        let have = siftshot::keywords::of(&all, &rels);
+        let every: Vec<String> = all.keys().cloned().collect();
+        let library = siftshot::keywords::of(&all, &every);
+        let suggest_on = siftshot::keywords::library_settings(&root).suggest_keywords;
+        let ai = crate::ai::tagger().is_some();
+        let suggested = match (suggest_on, crate::ai::tagger(), ml::Store::open(&root)) {
+            (true, Some(t), Ok(store)) => {
+                let described: Vec<Vec<ml::TagScore>> =
+                    paths.iter().filter_map(|p| store.get(Path::new(p))).map(|e| t.describe(&e)).collect();
+                siftshot::keywords::suggest(&described, &have)
+            }
+            _ => vec![],
+        };
+        Ok(KeywordSheet { have, suggested, library, suggest_on, ai })
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Keyword suggestions on or off for the photo library (kept with the library).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn set_keyword_suggestions(on: bool) -> Res<()> {
+    let lib = photo_library().ok_or("Set a photo library first")?;
+    siftshot::keywords::set_library_settings(&lib, &siftshot::keywords::LibrarySettings { suggest_keywords: on }).map_err(err)
 }
 
 #[tauri::command]
@@ -262,6 +440,23 @@ pub(crate) async fn offline_day(id: String, day: String) -> Vec<catalog::Offline
     tauri::async_runtime::spawn_blocking(move || catalog::offline_shots(&catalog::Catalog::load_in(&catalog::default_dir(), &id), &day))
         .await
         .unwrap_or_default()
+}
+
+/// Stream G (G-X4): read the text in photos not read yet (race bibs, signs), so search finds them.
+/// Only where this computer has a reader (Apple Vision on macOS); elsewhere nothing happens.
+pub(crate) fn read_text_in_photos() {
+    let (Some(lib), Some(reader)) = (photo_library(), siftshot::ocr::reader()) else { return };
+    let cat = match catalog::Catalog::refresh_in(&catalog::default_dir(), &lib) {
+        Ok(c) => c,
+        Err(e) => return tracing::warn!("siftshot: text in photos not read: {e:#}"),
+    };
+    let rels: Vec<String> =
+        cat.shots().into_iter().filter_map(|(_, f)| f.iter().find(|r| r.kind != "video").map(|r| r.rel.clone())).collect();
+    match siftshot::ocr::index(&lib, &rels, reader.as_ref(), &|| false) {
+        Ok(n) if n > 0 => tracing::info!("siftshot: read the text in {n} photos"),
+        Ok(_) => {}
+        Err(e) => tracing::warn!("siftshot: text in photos not read: {e:#}"),
+    }
 }
 
 /// Keep the photo library's catalog current (after indexing), so it can be browsed unplugged.

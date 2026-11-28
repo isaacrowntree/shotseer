@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-collections\-show \- The shots in a collection (by name or id), or in an unsaved query
 .SH SYNOPSIS
-\fBsiftshot collections show\fR [\fB\-\-flag\fR] [\fB\-\-stars\fR] [\fB\-\-label\fR] [\fB\-\-from\fR] [\fB\-\-library\fR] [\fB\-\-to\fR] [\fB\-\-camera\fR] [\fB\-\-lens\fR] [\fB\-\-folder\fR] [\fB\-\-text\fR] [\fB\-\-person\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fINAME\fR] 
+\fBsiftshot collections show\fR [\fB\-\-flag\fR] [\fB\-\-stars\fR] [\fB\-\-label\fR] [\fB\-\-from\fR] [\fB\-\-library\fR] [\fB\-\-to\fR] [\fB\-\-camera\fR] [\fB\-\-lens\fR] [\fB\-\-folder\fR] [\fB\-\-keyword\fR] [\fB\-\-words\fR] [\fB\-\-text\fR] [\fB\-\-sharp\fR] [\fB\-\-person\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fINAME\fR] 
 .SH DESCRIPTION
 The shots in a collection (by name or id), or in an unsaved query
 .SH OPTIONS
@@ -36,8 +36,17 @@ Shot on or before (YYYY\-MM\-DD)
 \fB\-\-folder\fR \fI<FOLDER>\fR
 Part of the folder name
 .TP
+\fB\-\-keyword\fR \fI<KEYWORDS>\fR
+Keywords, any of them (a parent takes its children: "Places" matches "Places|Sydney")
+.TP
+\fB\-\-words\fR \fI<WORDS>\fR
+Words to find in day/segment names, file names, keywords, captions, places and text in the picture
+.TP
 \fB\-\-text\fR \fI<TEXT>\fR
-A phrase ("kids on the beach")
+A phrase the picture should look like ("kids on the beach"; the AI)
+.TP
+\fB\-\-sharp\fR
+Only photos the cull found sharp
 .TP
 \fB\-\-person\fR \fI<PEOPLE>\fR
 A person id (face identities)

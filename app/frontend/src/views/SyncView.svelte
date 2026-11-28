@@ -89,7 +89,7 @@
         {/if}
         {#if sy.code && sy.codeLeft > 0}
           <div class="code" aria-live="polite"><span class="mono">{sy.code.slice(0, 3)} {sy.code.slice(3)}</span>
-            <p>On the travel computer, open Sync, choose <b>Travel computer</b>, and type this code. It works for another <span class="mono" id="pair-left">{mmss(sy.codeLeft)}</span>.</p></div>
+            <p>On the travel computer, open Siftshot, choose <b>Main library &amp; travel</b> in the sidebar, then <b>Travel computer</b>, and type this code. It works for another <span class="mono" id="pair-left">{mmss(sy.codeLeft)}</span>.</p></div>
         {:else if sy.code}
           <div class="code"><p>Code expired (ten minutes, or five tries).</p>
             <button class="btn primary" type="button" onclick={() => app.sync.showPairCode()}>New code</button></div>
@@ -112,7 +112,7 @@
                   onclick={() => app.sync.pairWith(f.addr, (codes[f.id] ?? "").replace(/\D/g, ""))}>Pair</button>
               </div>
             {/each}
-            <p class="hint">On the main library, open Sync and choose <b>Pair a travel computer</b> to get the code.</p>
+            <p class="hint">On the main library's computer, choose <b>Main library &amp; travel</b> in Siftshot's sidebar, then <b>Pair a travel computer</b>, to get the code.</p>
           {:else}
             {@render checklist("No main library found on this network.")}
           {/if}
@@ -146,8 +146,11 @@
                 <p><b>{fmtN(d.files)} of {fmtN(d.total)} are on {d.main}</b>{d.sent ? ` (${fmtN(d.sent)} sent, ${gb(d.bytes_sent)})` : ""}. The rest stay here.</p>
               {/if}
               {#if d.failed.length}
-                <details class="err"><summary>{fmtN(d.failed.length)} didn't go and stay here</summary>
-                  <ul class="mono">{#each d.failed.slice(0, 200) as [f, why] (f)}<li>{f}: {why}</li>{/each}</ul></details>
+                <!-- stream G (J8-16): the reason up front, then Try again and the full list to copy. -->
+                <details class="err" id="sync-failed"><summary>{fmtN(d.failed.length)} didn't go and stay here{d.failed[0] ? ` (${d.failed[0][1]}${d.failed.length > 1 ? ", …" : ""})` : ""}</summary>
+                  <ul class="mono">{#each d.failed.slice(0, 200) as [f, why] (f)}<li>{f}: {why}</li>{/each}</ul>
+                  <div class="btns"><button class="btn" type="button" disabled={sy.pushing} onclick={() => app.sync.push()}>Try again</button>
+                    <button class="btn ghost" type="button" onclick={() => navigator.clipboard.writeText(d.failed.map(([f, why]) => `${f}\t${why}`).join("\n")).then(() => app.showToast(`Copied the list of ${d.failed.length}`)).catch((e) => app.showToast(String(e), true))}>Copy list</button></div></details>
               {/if}
               {#if d.kept_main}<p class="muted">{fmtN(d.kept_main)} marks were changed more recently on {d.main}; kept {d.main}'s.</p>{/if}
               {#if sy.freed}

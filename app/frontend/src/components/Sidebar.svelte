@@ -14,6 +14,12 @@
   const treeStream = $derived<Stream>(v.kind === "library" ? v.stream : "photos");
   const total = (s: Stream) => app.lib[s].reduce((a, d) => a + d.shots, 0);
   let q = $state("");
+  // Stream G (J10-20, J4-04): libraries that aren't plugged in, under Library (browsed in Collections).
+  import { commands } from "../lib/bindings";
+  import type { OfflineLibrary } from "../lib/types";
+  let offline = $state<OfflineLibrary[]>([]);
+  $effect(() => { void app.lib.photos.length; commands.offlineLibraries().then((o) => (offline = o)).catch(() => {}); });
+  const driveName = (root: string) => root.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean).slice(-2).join("/") || root;
 </script>
 
 <aside class="sidebar chrome" aria-label="Sources">
@@ -63,8 +69,9 @@
     <Panel id="library" title="Library">
       <form class="search" role="search" onsubmit={(e) => { e.preventDefault(); app.search(q); }}>
         <!-- stream ONBOARD (J12-08): never disabled; without the AI, focusing it offers the install. -->
-        <input type="search" id="search" placeholder={app.ai.available ? "Search: surfing, sunset, salsa…" : "Search (needs the AI download)"} bind:value={q} aria-label="Search the library"
-          onfocus={() => { if (!app.ai.available && !app.comp.installing) app.showToast("Searching by words needs the AI download (about 1.5 GB). Everything else works without it.", false, ["Install…", () => app.comp.show()]); }} />
+        <!-- stream G (J4-01/J4-02): names, keywords, captions and dates always; what's in photos with the AI. -->
+        <input type="search" id="search" placeholder="Search: beach baptism, picks 2025…" bind:value={q} aria-label="Search the library"
+          title={app.ai.available ? "Day names, keywords, captions, people, dates, “picks”, “5 stars”, “85mm”, and what's in the photos" : "Day names, keywords, captions, people, dates, “picks”, “5 stars”, “85mm” (install the AI to also find what's in photos)"} />
       </form>
       <ul id="libraries" class="nav-list">
         {#each ["photos", "videos"] as const as s (s)}
@@ -76,6 +83,15 @@
             {#if treeStream === s && app.lib[s].length}<DateTree stream={s} />{/if}
           </li>
         {/each}
+        <!-- stream G: smart collections (stream LIB's view), reachable at last. -->
+        <li><NavItem icon="collections" current={v.kind === "collections"} onclick={() => app.showCollections()} attrs={{ "data-collections": "1" }}>Collections</NavItem></li>
+        {#each offline as lib (lib.id)}
+          <li class="offline" title={`Not plugged in: last seen ${lib.seen.replace("T", " ").slice(0, 16)} at ${lib.root}`}>
+            <NavItem icon="drive" current={v.kind === "collections" && v.id === `offline:${lib.id}`} onclick={() => app.showCollections(`offline:${lib.id}`)} attrs={{ "data-offline": lib.id }}>
+              {driveName(lib.root)}<span class="sub">Not plugged in · {lib.days.length} days</span>
+            </NavItem>
+          </li>
+        {/each}
         <li><NavItem icon="people" current={v.kind === "people"} onclick={() => { people.init(); app.navigate({ kind: "people" }); }}
           count={people.status?.enabled && people.visible.length ? fmtN(people.visible.length) : ""} attrs={{ "data-people": "1" }}>People</NavItem></li>
       </ul>
@@ -85,6 +101,8 @@
       <ul id="sync-nav" class="nav-list">
         <li><NavItem icon="sync" current={v.kind === "sync"} onclick={() => app.sync.show()} attrs={{ "data-sync": "1" }}>
           {app.sync.status?.role === "main" ? "Main library" : app.sync.status?.role === "travel" ? `Send to ${app.sync.status.peers[0]?.name ?? "main library"}` : "Main library & travel"}
+          <!-- stream G (J1-13): say what it's for before it's set up. -->
+          {#if !app.sync.status?.role || app.sync.status.role === "standalone"}<span class="sub">Send photos from a laptop to your main computer</span>{/if}
         </NavItem></li>
       </ul>
     </Panel>
@@ -134,6 +152,7 @@
   .importing .sub { color: var(--danger, oklch(0.65 0.2 25)); }
   .importing .sub.Safe { color: var(--muted); }
   .importing .sub.OneCopy { color: var(--warn, oklch(0.78 0.15 75)); }
+  .offline :global(.nav-item) { opacity: 0.7; }
   .nav-empty { padding: 6px 8px; color: var(--faint); font-size: var(--step--1); }
   .search input { width: 100%; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); margin: 2px 0 6px; }
   .search input:focus { outline: none; border-color: var(--accent); }

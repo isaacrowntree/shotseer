@@ -114,7 +114,7 @@ objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSDict
 objc2-image-capture-core = "0.3.2"
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGImage", "CGBitmapContext", "CGContext", "CGColorSpace", "CGDataProvider"] }
 # Face checks and image scores (Apple Vision, src/faces/vision.rs).
-objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "objc2-core-foundation", "VNRequest", "VNRequestHandler", "VNObservation", "VNFaceLandmarks", "VNDetectFaceLandmarksRequest", "VNDetectFaceCaptureQualityRequest", "VNDetectFaceRectanglesRequest", "VNCalculateImageAestheticsScoresRequest", "VNGenerateImageFeaturePrintRequest", "VNTypes", "VNGeometry", "VNDefines", "VNFaceObservationAccepting"] }
+objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "objc2-core-foundation", "VNRequest", "VNRequestHandler", "VNObservation", "VNFaceLandmarks", "VNDetectFaceLandmarksRequest", "VNDetectFaceCaptureQualityRequest", "VNDetectFaceRectanglesRequest", "VNCalculateImageAestheticsScoresRequest", "VNGenerateImageFeaturePrintRequest", "VNTypes", "VNGeometry", "VNDefines", "VNFaceObservationAccepting", "VNRecognizeTextRequest"] }
 dispatch2 = "0.3.1"
 block2 = "0.6.2"
 # HEIF photos and clip thumbnails through ImageIO / AVFoundation, backup exclusion (src/apple).

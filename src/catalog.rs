@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Bump when the record changes: catalogs are rebuilt (ADR 0001), the library itself is untouched.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2; // 2: focal length
 
 /// One file of a shot as the catalog remembers it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,6 +34,9 @@ pub struct Record {
     pub camera: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lens: Option<String>,
+    /// Focal length in mm, as shot (EXIF FocalLength).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focal: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -126,11 +129,15 @@ impl Catalog {
                 }
                 let kind = crate::media::classify(p).and_then(kind_name)?;
                 let item = crate::media::Item::from_path(p)?;
-                let (camera, lens) = if kind == "video" {
-                    (None, None)
+                let (camera, lens, focal) = if kind == "video" {
+                    (None, None, None)
                 } else {
                     let l = crate::lens::exif::read(p);
-                    (l.as_ref().and_then(|l| l.model.clone()), l.and_then(|l| l.lens_model))
+                    (
+                        l.as_ref().and_then(|l| l.model.clone()),
+                        l.as_ref().and_then(|l| l.lens_model.clone()),
+                        l.and_then(|l| l.focal).map(|f| f as f32),
+                    )
                 };
                 Some(Record {
                     rel,
@@ -140,6 +147,7 @@ impl Catalog {
                     taken: item.taken.format("%Y-%m-%dT%H:%M:%S").to_string(),
                     camera,
                     lens,
+                    focal,
                 })
             })
             .collect();

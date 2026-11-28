@@ -146,6 +146,7 @@ pub fn registry() -> &'static [&'static dyn PhotoStore] {
         &ExportRecord,
         &ToolOutputs,
         &crate::develop::history::History,
+        &crate::ocr::TextInPhotos,
         &Ledger,
         &HashCache,
         &Identity,
@@ -156,6 +157,7 @@ pub fn registry() -> &'static [&'static dyn PhotoStore] {
 pub const NOT_PER_PHOTO: &[(&str, &str)] = &[
     ("library-id", "the library's identity, not a photo's"),
     ("collections.json", "saved queries over the library"),
+    ("library-settings.json", "choices for the whole library (keyword suggestions on or off)"),
     ("taste.json", "a model learned from all picks; retrained when they change"),
     ("dust-v*/", "rebuildable cache of each day's dust (by day, not by photo)"),
     ("vectors.f16", "rebuildable flat copy of the AI index, rebuilt when the index changes"),

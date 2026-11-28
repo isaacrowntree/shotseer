@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH siftshot-search 1  "search " 
 .SH NAME
-siftshot\-search \- Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag
+siftshot\-search \- Search the library as the app\*(Aqs search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)
 .SH SYNOPSIS
-\fBsiftshot search\fR [\fB\-\-library\fR] [\fB\-n \fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPHRASE\fR> 
+\fBsiftshot search\fR [\fB\-\-library\fR] [\fB\-n \fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPHRASE\fR> 
 .SH DESCRIPTION
-Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag
+Search the library as the app\*(Aqs search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)
 .SH OPTIONS
 .TP
 \fB\-\-library\fR \fI<LIBRARY>\fR
@@ -14,6 +14,9 @@ Find shots by any phrase ("kids on the beach at sunset"); without the text encod
 .TP
 \fB\-n\fR \fI<N>\fR [default: 50]
 At most this many
+.TP
+\fB\-\-json\fR
+Print the query as read and the results as JSON (for scripts and agents)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

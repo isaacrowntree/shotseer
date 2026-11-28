@@ -120,6 +120,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--library=[]:LIBRARY:_files' \
 '-n+[At most this many]:N:_default' \
+'--json[Print the query as read and the results as JSON (for scripts and agents)]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '*::phrase:_default' \
@@ -169,9 +170,12 @@ _arguments "${_arguments_options[@]}" : \
 '*--camera=[]:CAMERAS:_default' \
 '*--lens=[]:LENSES:_default' \
 '--folder=[Part of the folder name]:FOLDER:_default' \
-'--text=[A phrase ("kids on the beach")]:TEXT:_default' \
+'*--keyword=[Keywords, any of them (a parent takes its children\: "Places" matches "Places|Sydney")]:KEYWORDS:_default' \
+'--words=[Words to find in day/segment names, file names, keywords, captions, places and text in the picture]:WORDS:_default' \
+'--text=[A phrase the picture should look like ("kids on the beach"; the AI)]:TEXT:_default' \
 '*--person=[A person id (face identities)]:PEOPLE:_default' \
 '--library=[]:LIBRARY:_files' \
+'--sharp[Only photos the cull found sharp]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':name:_default' \
@@ -187,9 +191,12 @@ _arguments "${_arguments_options[@]}" : \
 '*--camera=[]:CAMERAS:_default' \
 '*--lens=[]:LENSES:_default' \
 '--folder=[Part of the folder name]:FOLDER:_default' \
-'--text=[A phrase ("kids on the beach")]:TEXT:_default' \
+'*--keyword=[Keywords, any of them (a parent takes its children\: "Places" matches "Places|Sydney")]:KEYWORDS:_default' \
+'--words=[Words to find in day/segment names, file names, keywords, captions, places and text in the picture]:WORDS:_default' \
+'--text=[A phrase the picture should look like ("kids on the beach"; the AI)]:TEXT:_default' \
 '*--person=[A person id (face identities)]:PEOPLE:_default' \
 '--library=[]:LIBRARY:_files' \
+'--sharp[Only photos the cull found sharp]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '::name:_default' \
@@ -242,6 +249,24 @@ esac
         esac
     ;;
 esac
+;;
+(duplicates)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--near[]' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::places -- More places to look (cards, old drives, folders):_files' \
+&& ret=0
+;;
+(stats)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--json[Print JSON (for scripts and agents)]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
 ;;
 (catalog)
 _arguments "${_arguments_options[@]}" : \
@@ -1010,6 +1035,14 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(duplicates)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(stats)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (catalog)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1272,9 +1305,11 @@ _siftshot_commands() {
 'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks' \
 'dust:Find sensor dust\: per camera body, specks that stay put across a day'\''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library'\''s .siftshot' \
 'picks:Trace exports back to their originals (your picks) and report per shoot / per day' \
-'search:Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag' \
+'search:Search the library as the app'\''s search box does\: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)' \
 'similar:Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep' \
 'collections:Smart collections\: saved queries over flags, stars, labels, dates, camera, lens, text, people' \
+'duplicates:The same photo in several places\: exact copies (by content) across the library, every other catalogued library that'\''s plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only\: nothing is ever deleted' \
+'stats:What the library was shot with and what was kept\: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo' \
 'catalog:Refresh the library'\''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren'\''t plugged in' \
 'reattach:Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and \`catalog\` do this by themselves' \
 'keywords:Keywords (hierarchical\: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars' \
@@ -1382,6 +1417,11 @@ _siftshot__subcmd__cull_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot cull commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__duplicates_commands] )) ||
+_siftshot__subcmd__duplicates_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot duplicates commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__dust_commands] )) ||
 _siftshot__subcmd__dust_commands() {
     local commands; commands=()
@@ -1401,9 +1441,11 @@ _siftshot__subcmd__help_commands() {
 'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks' \
 'dust:Find sensor dust\: per camera body, specks that stay put across a day'\''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library'\''s .siftshot' \
 'picks:Trace exports back to their originals (your picks) and report per shoot / per day' \
-'search:Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag' \
+'search:Search the library as the app'\''s search box does\: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)' \
 'similar:Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep' \
 'collections:Smart collections\: saved queries over flags, stars, labels, dates, camera, lens, text, people' \
+'duplicates:The same photo in several places\: exact copies (by content) across the library, every other catalogued library that'\''s plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only\: nothing is ever deleted' \
+'stats:What the library was shot with and what was kept\: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo' \
 'catalog:Refresh the library'\''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren'\''t plugged in' \
 'reattach:Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and \`catalog\` do this by themselves' \
 'keywords:Keywords (hierarchical\: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars' \
@@ -1473,6 +1515,11 @@ _siftshot__subcmd__help__subcmd__config_commands() {
 _siftshot__subcmd__help__subcmd__cull_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help cull commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__duplicates_commands] )) ||
+_siftshot__subcmd__help__subcmd__duplicates_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help duplicates commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__dust_commands] )) ||
 _siftshot__subcmd__help__subcmd__dust_commands() {
@@ -1647,6 +1694,11 @@ _siftshot__subcmd__help__subcmd__segment__subcmd__rename_commands() {
 _siftshot__subcmd__help__subcmd__similar_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help similar commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__stats_commands] )) ||
+_siftshot__subcmd__help__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help stats commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__sync_commands] )) ||
 _siftshot__subcmd__help__subcmd__sync_commands() {
@@ -2078,6 +2130,11 @@ _siftshot__subcmd__segment__subcmd__rename_commands() {
 _siftshot__subcmd__similar_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot similar commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__stats_commands] )) ||
+_siftshot__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot stats commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__sync_commands] )) ||
 _siftshot__subcmd__sync_commands() {

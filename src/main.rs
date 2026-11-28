@@ -122,7 +122,10 @@ pub(crate) enum Cmd {
         #[arg(long)]
         json: Option<PathBuf>,
     },
-    /// Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag.
+    /// Search the library as the app's search box does: "sharp picks of Anna at the beach, 85mm, 2025"
+    /// is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and
+    /// words, found in names, keywords, captions, places and text in the picture, then by what the
+    /// pictures look like (the AI, when installed).
     Search {
         #[arg(required = true)]
         phrase: Vec<String>,
@@ -131,6 +134,9 @@ pub(crate) enum Cmd {
         /// At most this many.
         #[arg(short = 'n', default_value_t = 50)]
         n: usize,
+        /// Print the query as read and the results as JSON (for scripts and agents).
+        #[arg(long)]
+        json: bool,
     },
     /// Shots that look like a photo, or with --duplicates near-duplicates across the library
     /// (alike and taken close together), each group with the one to keep.
@@ -155,6 +161,29 @@ pub(crate) enum Cmd {
         cmd: cli::find::CollectionsCmd,
         #[arg(long, global = true)]
         library: Option<PathBuf>,
+    },
+    /// The same photo in several places: exact copies (by content) across the library, every other
+    /// catalogued library that's plugged in, and the folders or cards given; with --near, also
+    /// look-alikes taken close together in the library (needs the AI index). Shows only: nothing
+    /// is ever deleted.
+    Duplicates {
+        /// More places to look (cards, old drives, folders).
+        places: Vec<PathBuf>,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        near: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// What the library was shot with and what was kept: cameras, lenses and focal lengths by photo
+    /// count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo.
+    Stats {
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Print JSON (for scripts and agents).
+        #[arg(long)]
+        json: bool,
     },
     /// Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with
     /// --offline list the libraries that aren't plugged in.
@@ -664,10 +693,12 @@ fn main() {
         Some(Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes }) => {
             cli::tidy::run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
         }
-        Some(Cmd::Search { phrase, library, n }) => cli::find::search(phrase, library, n),
+        Some(Cmd::Search { phrase, library, n, json }) => cli::find::search(phrase, library, n, json),
         Some(Cmd::Similar { file, n, duplicates, library, window, min }) => cli::find::similar(file, n, duplicates, library, window, min),
         Some(Cmd::Collections { cmd, library }) => cli::find::collections(cmd, library),
         Some(Cmd::Catalog { library, offline }) => cli::find::catalog(library, offline),
+        Some(Cmd::Stats { library, json }) => cli::find::stats(library, json),
+        Some(Cmd::Duplicates { places, library, near, json }) => cli::find::duplicates(places, library, near, json),
         Some(Cmd::Reattach { library, dry_run }) => cli::find::reattach(library, dry_run),
         Some(Cmd::Keywords { files, add, remove, clear, iptc }) => cli::find::keywords(files, add, remove, clear, iptc),
         Some(Cmd::Index { library, exports, limit, tag }) => cli::ai::index(library, exports, limit, tag),

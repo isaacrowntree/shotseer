@@ -208,6 +208,12 @@ pub fn index_with(
         }
     }
     group_new(&store, rec.model.join())?;
+    // Stream G (P-X1): names already given in another app (MWG regions in the sidecars).
+    match crate::xmp::regions::take_names(&store, &todo) {
+        Ok(n) if n > 0 => tracing::info!("siftshot: people: {n} named from their sidecars' face regions"),
+        Ok(_) => {}
+        Err(e) => tracing::warn!("siftshot: people: names from sidecars: {e:#}"),
+    }
     store.drop_empty()?;
     report.persons = store.counts()?.len() as u32;
     Ok(report)

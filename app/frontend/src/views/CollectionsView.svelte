@@ -1,7 +1,13 @@
 <script lang="ts">
   // Smart collections (saved queries over the library) and libraries that aren't plugged in,
-  // browsed from their catalog (stream LIB). Opened from the Sidebar (named hunk for stream G).
+  // browsed from their catalog (stream LIB). Opened from the Sidebar's Collections and offline
+  // drives (stream G), or a saved search ("Save as smart collection…").
+  import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
+  import { bind } from "../lib/keys";
+  import { marks, markKeys, targetIn } from "../lib/marks.svelte"; // stream G (J4-08): marks shown and changed here too
+  import { useSelection } from "../lib/selection.svelte";
+  import { shotMenu } from "../lib/menu.svelte";
   import { commands } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
   import { plural, LABEL_COLORS } from "../lib/format";
@@ -9,8 +15,9 @@
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
   import type { Collection, CollectionQuery, LensUse, OfflineLibrary, OfflineShot, Shot } from "../lib/types";
+  let { open: opening = null }: { open?: string | null } = $props();
 
-  const EMPTY: CollectionQuery = { flags: [], min_stars: null, labels: [], from: null, to: null, cameras: [], lenses: [], folder: null, text: null, people: [] };
+  const EMPTY: CollectionQuery = { flags: [], min_stars: null, labels: [], from: null, to: null, months: [], cameras: [], lenses: [], focal: null, folder: null, keywords: [], words: null, text: null, people: [], sharp: false };
   const LABELS = Object.keys(LABEL_COLORS);
 
   let saved = $state<Collection[]>([]);
@@ -31,12 +38,33 @@
     const dest = app.settings?.photos?.dest;
     if (dest) lenses = await commands.libraryLenses(dest).catch(() => []);
   }
-  $effect(() => { reload(); });
+  // Stream G: open what the sidebar or a saved search asked for.
+  $effect(() => {
+    const want = opening;
+    reload().then(() => {
+      if (!want) return;
+      if (want.startsWith("offline:")) {
+        const lib = offline.find((l) => `offline:${l.id}` === want);
+        if (lib?.days[0]) openOffline(lib, lib.days[0].rel);
+      } else {
+        const c = saved.find((c) => c.id === want);
+        if (c) open(c);
+      }
+    });
+  });
 
   async function run(query: CollectionQuery) {
     busy = true; error = null; shots = null; offShots = null;
-    try { shots = await commands.collectionShots(query); } catch (e) { error = String(e); } finally { busy = false; }
+    const stamp = marks.stamp();
+    try {
+      const found = (await commands.collectionShots(query)).map((f) => f.shot);
+      marks.settle(found, stamp);
+      shots = found;
+    } catch (e) { error = String(e); } finally { busy = false; }
   }
+  const list = $derived(shots ?? []);
+  const sel = useSelection(() => list);
+  onMount(() => bind(markKeys(targetIn(() => list))));
 
   function open(c: Collection) {
     selected = { kind: "collection", c };
@@ -62,10 +90,14 @@
     } catch (e) { error = String(e); }
   }
 
+  // J4-17/J10-18: deleting says so and can be undone.
   async function remove(c: Collection) {
-    await commands.collectionRemove(c.id).catch((e) => (error = String(e)));
+    try { await commands.collectionRemove(c.id); } catch (e) { error = String(e); return; }
     if (selected?.kind === "collection" && selected.c.id === c.id) selected = null;
     await reload();
+    app.showToast(`Deleted “${c.name}”`, false, ["Undo", async () => {
+      try { await commands.collectionSave(c); await reload(); } catch (e) { app.showToast(String(e), true); }
+    }]);
   }
 
   async function openOffline(lib: OfflineLibrary, day: string) {
@@ -77,23 +109,25 @@
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const blank = (s: string) => (s.trim() ? s : null);
   /** The thumbnail cache key of a file that isn't reachable: its path as catalogued, with size and mtime. */
-  const offlineThumb = (s: OfflineShot) => `${thumbUrl(s.thumb_path, 480)}&s=${s.thumb_size}&m=${s.thumb_mtime}`;
+  const offlineThumb = (s: OfflineShot) => `${thumbUrl(s.thumb_path, 400)}&s=${s.thumb_size}&m=${s.thumb_mtime}`;
 </script>
 
 <div class="toolbar">
   <h1>Collections</h1>
-  {#if shots}<span class="meta num">{plural(shots.length, "shot")}</span>{/if}
-  {#if offShots}<span class="meta num">{plural(offShots.length, "shot")} · offline</span>{/if}
+  {#if shots}<span class="meta num" id="collection-count">{plural(shots.length, "photo")}</span>{/if}
+  {#if offShots}<span class="meta num">{plural(offShots.length, "photo")} · offline</span>{/if}
   <span class="spacer"></span><Zoom />
 </div>
 
 <div class="layout">
   <aside class="list" aria-label="Collections">
     <button type="button" class="new" onclick={startNew}>New collection…</button>
+    <!-- stream G (G-X3) -->
+    <button type="button" class="new" id="open-duplicates" onclick={() => app.navigate({ kind: "duplicates" })}>Duplicates…</button>
     {#each saved as c (c.id)}
       <div class="row" class:on={selected?.kind === "collection" && selected.c.id === c.id}>
         <button type="button" class="name" onclick={() => open(c)}>{c.name}</button>
-        <button type="button" class="x" title="Delete collection" aria-label={`Delete ${c.name}`} onclick={() => remove(c)}>×</button>
+        <button type="button" class="x" title="Delete collection" aria-label={`Delete ${c.name}`} data-delete={c.id} onclick={() => remove(c)}>×</button>
       </div>
     {:else}
       <p class="hint">Save a search (picks with 4 stars from the 85 mm, “sunset at the beach”…) to keep it here.</p>
@@ -102,7 +136,7 @@
       <h2>Offline</h2>
       {#each offline as lib (lib.id)}
         <p class="offline-lib" title={`Last seen ${lib.seen.replace("T", " ").slice(0, 16)}`}>{lib.root}<span class="badge">Not plugged in</span></p>
-        {#each lib.days.slice(0, 60) as d (d.rel)}
+        {#each lib.days as d (d.rel)}
           <button type="button" class="day" class:on={selected?.kind === "offline" && selected.lib.id === lib.id && selected.day === d.rel} onclick={() => openOffline(lib, d.rel)}>
             {d.name} <span class="num">{d.shots}</span>
           </button>
@@ -115,7 +149,9 @@
     {#if selected && selected.kind !== "offline"}
       <form class="editor" onsubmit={(e) => { e.preventDefault(); run(q); }}>
         <label>Name <input bind:value={name} placeholder="Best of the Fiesta" /></label>
-        <label>Words <input value={q.text ?? ""} oninput={(e) => (q.text = blank(e.currentTarget.value))} placeholder="kids on the beach at sunset" /></label>
+        <label>Words <input id="collection-words" value={q.words ?? ""} oninput={(e) => (q.words = blank(e.currentTarget.value))} placeholder="Day names, keywords, captions: baptism" title="Found in day and segment names, file names, keywords, captions, places and text in the photo" /></label>
+        <label>Looks like (AI) <input value={q.text ?? ""} oninput={(e) => (q.text = blank(e.currentTarget.value))} placeholder="kids on the beach at sunset" disabled={!app.ai.available} title={app.ai.available ? "What the pictures look like (the local AI)" : "Needs the AI download"} /></label>
+        <label>Keywords <input value={(q.keywords ?? []).join(", ")} oninput={(e) => (q.keywords = e.currentTarget.value.split(",").map((k) => k.trim()).filter(Boolean))} placeholder="Places > Sydney, Portfolio" /></label>
         <fieldset><legend>Flag</legend>
           {#each [["pick", "Picked"], ["reject", "Rejected"], ["none", "Unflagged"]] as [v, t]}
             <label class="chk"><input type="checkbox" checked={q.flags!.includes(v)} onchange={() => (q.flags = toggle(q.flags!, v))} />{t}</label>
@@ -138,6 +174,7 @@
           <option value="">any camera</option>{#each [...new Set(lenses.flatMap((l) => l.cameras))] as c}<option value={c}>{c}</option>{/each}
         </select></label>
         <label>Folder <input value={q.folder ?? ""} oninput={(e) => (q.folder = blank(e.currentTarget.value))} placeholder="Fiesta" /></label>
+        <label class="chk"><input type="checkbox" checked={!!q.sharp} onchange={(e) => (q.sharp = e.currentTarget.checked)} />Sharp only</label>
         <div class="actions"><button type="submit">Show</button><button type="button" class="primary" onclick={save}>Save</button></div>
       </form>
     {/if}
@@ -150,8 +187,8 @@
         <figure class="off" title={`${s.files[0]} · ${s.taken.replace("T", " ")}`}><img src={offlineThumb(s)} alt="" loading="lazy" /><figcaption>Offline</figcaption></figure>
       {/each}</Grid></div>
     {:else if shots}
-      {#if !shots.length}<div class="empty"><h2>No shots match</h2><p>Loosen a filter or try other words.</p></div>
-      {:else}<div class="days"><Grid>{#each shots as s, i (s.id + i)}<Tile shot={s} onopen={() => (app.viewer = { list: shots!, index: i })} />{/each}</Grid></div>{/if}
+      {#if !shots.length}<div class="empty"><h2>No photos match</h2><p>Loosen a filter or try other words.</p></div>
+      {:else}<div class="days"><Grid select label="Photos in this collection">{#each list as s, i (s.id + i)}<Tile shot={s} {sel} marks={marks.of(s)} oncontextmenu={(e) => shotMenu(e, s, list)} />{/each}</Grid></div>{/if}
     {:else if !selected}<div class="empty"><h2>Smart collections</h2><p>Pick a collection, or make one from flags, stars, labels, dates, camera, lens and words.</p></div>
     {/if}
   </section>

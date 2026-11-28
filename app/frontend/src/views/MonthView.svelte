@@ -13,6 +13,7 @@
   import Icon from "../components/Icon.svelte";
   import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
   import { people } from "../lib/people.svelte";
+  import { shotMenu } from "../lib/menu.svelte"; // stream G (named hunk): the photo menu
   import type { LibDay, Shot, Stream } from "../lib/types";
   let { stream, month }: { stream: Stream; month: { key: string; label: string; year: string; days: LibDay[] } } = $props();
 
@@ -61,7 +62,7 @@
       {#if loaded[d.path]}
         <Grid select label={dn.date}>
           {#each shown(d.path) as s (s.id)}
-            <Tile shot={s} {sel} marks={marks.of(s)} />
+            <Tile shot={s} {sel} marks={marks.of(s)} oncontextmenu={(e) => shotMenu(e, s, shown(d.path))} />
           {/each}
         </Grid>
       {:else if failed[d.path]}

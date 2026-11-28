@@ -77,7 +77,18 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .close_window()
         .build()?;
-    let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
+    // Stream G: Find (⌘F, J4-11) focuses the search box, as Finder and Lightroom's Text filter do.
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .separator()
+        .item(&item("find", "Find…", "Cmd+F")?)
+        .build()?;
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("view-photos", "Photos", "Cmd+1")?)
         .item(&item("view-videos", "Videos", "Cmd+2")?)
@@ -87,7 +98,12 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .fullscreen()
         .build()?;
-    let go = SubmenuBuilder::new(app, "Go").item(&item("back", "Back", "Cmd+[")?).item(&item("forward", "Forward", "Cmd+]")?).build()?;
+    let go = SubmenuBuilder::new(app, "Go")
+        .item(&item("back", "Back", "Cmd+[")?)
+        .item(&item("forward", "Forward", "Cmd+]")?)
+        .separator()
+        .item(&plain("collections", "Collections")?)
+        .build()?;
     let window =
         SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().separator().bring_all_to_front().build()?;
     // The other shortcuts are the app's own (app/frontend/src/lib/keys.ts); ⌘/ lists them all.
@@ -132,6 +148,8 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             "shortcuts",
             "report-problem",
             "show-logs",
+            "find",
+            "collections",
         ];
         if UI.contains(&id) {
             show_main(app);
@@ -519,4 +537,38 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         d
     }
+}
+
+// ---------- Share… (stream G, J5-03) ----------
+
+thread_local! {
+    /// The share sheet on screen: AppKit doesn't keep the picker alive while it shows.
+    static PICKER: std::cell::RefCell<Option<Retained<objc2_app_kit::NSSharingServicePicker>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Show the system share sheet (AirDrop, Mail, Messages, Photos…) for these files, anchored at the
+/// middle of the window.
+pub(crate) fn share(app: &AppHandle, files: Vec<PathBuf>) -> Result<(), String> {
+    let w = app.get_webview_window("main").ok_or("The window isn't open")?;
+    let ns_window = w.ns_window().map_err(|e| e.to_string())? as usize;
+    app.run_on_main_thread(move || {
+        use objc2::AnyThread;
+        use objc2_app_kit::{NSSharingServicePicker, NSWindow};
+        use objc2_foundation::{NSArray, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL};
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        // SAFETY: Tauri's NSWindow pointer for the live main window, used on the main thread.
+        let window: &NSWindow = unsafe { &*(ns_window as *const NSWindow) };
+        let Some(view) = window.contentView() else { return };
+        let urls: Vec<Retained<NSURL>> = files.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()))).collect();
+        let items: Retained<NSArray<objc2::runtime::AnyObject>> =
+            NSArray::from_retained_slice(&urls.into_iter().map(|u| Retained::into_super(Retained::into_super(u))).collect::<Vec<_>>());
+        // SAFETY: the items are file URLs, which the picker takes.
+        let picker = unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &items) };
+        let b = view.bounds();
+        let at = NSRect::new(NSPoint::new(b.size.width / 2.0, b.size.height / 2.0), NSSize::new(1.0, 1.0));
+        picker.showRelativeToRect_ofView_preferredEdge(at, &view, NSRectEdge::MinY);
+        let _ = mtm;
+        PICKER.with(|p| *p.borrow_mut() = Some(picker));
+    })
+    .map_err(|e| e.to_string())
 }

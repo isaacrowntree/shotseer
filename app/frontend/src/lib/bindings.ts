@@ -181,20 +181,37 @@ export const commands = {
 	shotTags: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<TagScore[]>("shot_tags", { path }, options),
 	/**  Find shots by tag across the whole library ("surfing", "sunset", "salsa"). */
 	searchTag: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<SearchResult_Serialize>("search_tag", { query }, options),
-	/**  Search the library by any phrase (SigLIP 2's text encoder); without it, by the tag the words name. */
-	searchAny: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<SearchResult_Serialize>("search_any", { query }, options),
+	/**
+	 *  The search box: "sharp picks of Anna at the beach, 85mm, 2025" read into filters and words;
+	 *  what you wrote (names, keywords, captions, places, text in pictures) first, then what the
+	 *  pictures look like. Works without the AI, from the catalog.
+	 */
+	search: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<Searched_Serialize>("search", { query }, options),
 	/**  Shots that look like this one, most alike first. */
 	findSimilar: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("find_similar", { path }, options),
 	/**  Near-duplicates across the library, each group with the shot to keep. */
 	nearDuplicates: (options?: InvokeOptions) => __TAURI_INVOKE<DupGroup[]>("near_duplicates", undefined, options),
+	/**
+	 *  Exact copies across the library, other plugged-in libraries and `places` (cards); look-alikes in
+	 *  the library when the AI has indexed it. Nothing is changed.
+	 */
+	duplicates: (places: string[], options?: InvokeOptions) => __TAURI_INVOKE<Duplicates_Serialize>("duplicates", { places }, options),
+	/**
+	 *  Stream G (G-X6): how the photo looks as a picture (Apple's aesthetics, macOS 15+), apart from
+	 *  the technical checks; None where the cull has no such score (other systems, not analysed yet).
+	 */
+	aestheticHint: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AestheticHint | null>("aesthetic_hint", { path }, options),
 	collectionsList: (options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize[]>("collections_list", undefined, options),
 	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_save", { collection }, options),
 	collectionRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("collection_remove", { id }, options),
-	/**  The shots matching a (saved or unsaved) query. */
-	collectionShots: (query: Query_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("collection_shots", { query }, options),
+	/**  The shots matching a (saved or unsaved) query, with how each matched. */
+	collectionShots: (query: Query_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<FoundShot_Serialize[]>("collection_shots", { query }, options),
 	photoInfo: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PhotoInfo_Serialize>("photo_info", { path }, options),
 	/**  Add and remove keywords on photos (written to their Lightroom sidecars when that's on). */
 	editKeywords: (paths: string[], add: string[], remove: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("edit_keywords", { paths, add, remove }, options),
+	keywordSheet: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<KeywordSheet>("keyword_sheet", { paths }, options),
+	/**  Keyword suggestions on or off for the photo library (kept with the library). */
+	setKeywordSuggestions: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_keyword_suggestions", { on }, options),
 	setIptc: (path: string, iptc: Iptc_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_iptc", { path, iptc }, options),
 	offlineLibraries: (options?: InvokeOptions) => __TAURI_INVOKE<OfflineLibrary_Serialize[]>("offline_libraries", undefined, options),
 	offlineDay: (id: string, day: string, options?: InvokeOptions) => __TAURI_INVOKE<OfflineShot_Serialize[]>("offline_day", { id, day }, options),
@@ -321,6 +338,10 @@ export const commands = {
 	publishForget: (job: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_forget", { job }, options),
 	/**  Open a Nexxara page (a gallery, the sign-in page) in the browser. */
 	publishOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_open", { url }, options),
+	/**  The photo as it looks with its edit (crop, straighten, light and colour), for the clipboard. */
+	copyImage: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Copied>("copy_image", { path }, options),
+	/**  Share files with the system's share sheet (macOS); elsewhere the menu doesn't offer it. */
+	shareFiles: (files: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("share_files", { files }, options),
 };
 
 /** Events */
@@ -417,6 +438,19 @@ export type AddressKind =
  *  router; the camera needs a fixed address in the same range.
  */
 "direct-cable";
+
+/**
+ *  How a picture looks to Apple's aesthetics model, as a hint beside the technical checks (sharp,
+ *  eyes open), never mixed into them: a well-made photo can be soft, a sharp one dull.
+ */
+export type AestheticHint = {
+	/**  "striking" | "pleasing" | "ordinary" | "weak" */
+	level: string,
+	/**  The hint in words, with its reason. */
+	words: string,
+	/**  The model's own score, -1..1. */
+	score: number,
+};
 
 /**  Shots indexed so far, of how many; (0, 0) when the indexer stops. */
 export type AiProgressEvent = [number, number];
@@ -578,6 +612,15 @@ export type AppUpdate_Serialize = {
 	/**  The sentence under it (what to do), when there's something to say. */
 	note: string | null,
 };
+
+/**  How a shot came to match. */
+export type Band = 
+/**  The filters, and the words in what you wrote. */
+"Match" | 
+/**  Looks like the phrase (a strong match). */
+"Looks" | 
+/**  Might look like it (below the strong matches). */
+"More";
 
 /**  What the importer did with one batch of uploads. */
 export type Batch = Batch_Serialize | Batch_Deserialize;
@@ -848,6 +891,17 @@ export type ComponentsDone_Serialize = {
 
 export type ComponentsProgressEvent = ComponentProgress;
 
+/**
+ *  The picture to copy, rendered here and handed to the page, which puts it on the clipboard (the
+ *  web Clipboard API works the same in WebView2, WKWebView and WebKitGTK, with no native code).
+ */
+export type Copied = {
+	width: number,
+	height: number,
+	/**  `data:image/jpeg;base64,…` (the page converts it to PNG, which every app pastes). */
+	url: string,
+};
+
 /**  Where a watermark sits. */
 export type Corner = "top_left" | "top_right" | "bottom_left" | "bottom_right" | "centre";
 
@@ -990,6 +1044,29 @@ export type DupGroup = {
 	similarity: number,
 };
 
+/**  The same photo in several places (G-X3). */
+export type Duplicates = Duplicates_Serialize | Duplicates_Deserialize;
+
+/**  The same photo in several places (G-X3). */
+export type Duplicates_Deserialize = {
+	/**  Where Siftshot looked: the library, other libraries plugged in, the cards in. */
+	places: string[],
+	exact: ExactGroup[],
+	near: NearGroup_Deserialize[],
+	/**  Look-alikes need the AI's index. */
+	near_available: boolean,
+};
+
+/**  The same photo in several places (G-X3). */
+export type Duplicates_Serialize = {
+	/**  Where Siftshot looked: the library, other libraries plugged in, the cards in. */
+	places: string[],
+	exact: ExactGroup[],
+	near: NearGroup_Serialize[],
+	/**  Look-alikes need the AI's index. */
+	near_available: boolean,
+};
+
 /**  Photos done by "Remove dust" on a day, of how many. */
 export type DustProgressEvent = [number, number];
 
@@ -1045,6 +1122,15 @@ export type Edit_Serialize = {
 	 *  edits saved without one are version 1.
 	 */
 	process?: number,
+};
+
+/**  One photo or clip found in two or more places. */
+export type ExactGroup = {
+	size: number,
+	/**  Every copy (absolute paths), the suggested keeper first. */
+	files: string[],
+	/**  Why the first is the one to keep. */
+	keep: string,
 };
 
 /**
@@ -1169,6 +1255,23 @@ export type Found = {
 	id: string,
 	name: string,
 	addr: string,
+};
+
+/**  One result: the shot, how it matched and where its words were found. */
+export type FoundShot = FoundShot_Serialize | FoundShot_Deserialize;
+
+/**  One result: the shot, how it matched and where its words were found. */
+export type FoundShot_Deserialize = {
+	shot: Shot_Deserialize,
+	band: Band,
+	why: Why[],
+};
+
+/**  One result: the shot, how it matched and where its words were found. */
+export type FoundShot_Serialize = {
+	shot: Shot_Serialize,
+	band: Band,
+	why: Why[],
 };
 
 /**  What freeing did. */
@@ -1399,6 +1502,24 @@ export type Keep =
 "recent" | 
 /**  Keep everything (copy only). */
 "all";
+
+/**  The keyword sheet for some photos (J10-15, G-X2): what they have, and a few suggestions. */
+export type KeywordSheet = {
+	have: KeywordUse[],
+	suggested: KeywordUse[],
+	/**  Every keyword in the library, for completing what's typed. */
+	library: KeywordUse[],
+	/**  Suggestions are on in this library (and the AI has analysed the photos). */
+	suggest_on: boolean,
+	ai: boolean,
+};
+
+/**  A keyword and how many of the photos have (or would get) it. */
+export type KeywordUse = {
+	/**  The keyword path, `|` between levels ("Places|Sydney"). */
+	keyword: string,
+	photos: number,
+};
 
 /**
  *  Files on the card an import leaves behind, one group per kind (J2-04, J11-10), as the UI lists
@@ -1884,6 +2005,23 @@ export type Naming =
 { kind: "suffix"; text: string } | 
 /**  A name and a number in export order (`Fiesta del Sol-001.jpg`), counting from `start`. */
 { kind: "sequence"; name: string; start: number };
+
+/**  Look-alikes in the library, as shots (marks shown and changed), with the one to keep. */
+export type NearGroup = NearGroup_Serialize | NearGroup_Deserialize;
+
+/**  Look-alikes in the library, as shots (marks shown and changed), with the one to keep. */
+export type NearGroup_Deserialize = {
+	shots: Shot_Deserialize[],
+	best: number,
+	similarity: number,
+};
+
+/**  Look-alikes in the library, as shots (marks shown and changed), with the one to keep. */
+export type NearGroup_Serialize = {
+	shots: Shot_Serialize[],
+	best: number,
+	similarity: number,
+};
 
 /**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
 export type OfflineDay = OfflineDay_Serialize | OfflineDay_Deserialize;
@@ -2569,16 +2707,32 @@ export type Query_Deserialize = {
 	from?: string | null,
 	/**  Shot on or before this day (`YYYY-MM-DD`). */
 	to?: string | null,
+	/**  Months of any year (1–12): "November" without a year; any of them. */
+	months?: number[],
 	/**  Camera models; any of them. */
 	cameras?: string[],
-	/**  Lens names; any of them. */
+	/**  Lens names; any of them. "Unknown lens" matches photos without one. */
 	lenses?: string[],
+	/**  Focal length in mm ("85mm"): the photo's own when known, else a lens name that covers it. */
+	focal?: number | null,
 	/**  Part of the folder path (a day or segment name: "Fiesta"), any case. */
 	folder?: string | null,
-	/**  A phrase ("kids on the beach at sunset"). */
+	/**  Keywords, any of them; a parent takes its children ("Places" matches "Places|Sydney"). */
+	keywords?: string[],
+	/**
+	 *  Words that must all be found in what you wrote about the photo: day and segment names, the
+	 *  file name, keywords, IPTC title, caption and place, and text read in the picture. No AI.
+	 */
+	words?: string | null,
+	/**
+	 *  A phrase the picture should look like ("kids on the beach at sunset"; SigLIP). With `words`
+	 *  too, a photo may match either: what you wrote first, then what it looks like.
+	 */
 	text?: string | null,
 	/**  Everyone named must be in the photo. */
 	people?: string[],
+	/**  Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis. */
+	sharp?: boolean,
 };
 
 export type Query_Serialize = {
@@ -2592,16 +2746,32 @@ export type Query_Serialize = {
 	from: string | null,
 	/**  Shot on or before this day (`YYYY-MM-DD`). */
 	to: string | null,
+	/**  Months of any year (1–12): "November" without a year; any of them. */
+	months: number[],
 	/**  Camera models; any of them. */
 	cameras: string[],
-	/**  Lens names; any of them. */
+	/**  Lens names; any of them. "Unknown lens" matches photos without one. */
 	lenses: string[],
+	/**  Focal length in mm ("85mm"): the photo's own when known, else a lens name that covers it. */
+	focal: number | null,
 	/**  Part of the folder path (a day or segment name: "Fiesta"), any case. */
 	folder: string | null,
-	/**  A phrase ("kids on the beach at sunset"). */
+	/**  Keywords, any of them; a parent takes its children ("Places" matches "Places|Sydney"). */
+	keywords: string[],
+	/**
+	 *  Words that must all be found in what you wrote about the photo: day and segment names, the
+	 *  file name, keywords, IPTC title, caption and place, and text read in the picture. No AI.
+	 */
+	words: string | null,
+	/**
+	 *  A phrase the picture should look like ("kids on the beach at sunset"; SigLIP). With `words`
+	 *  too, a photo may match either: what you wrote first, then what it looks like.
+	 */
 	text: string | null,
 	/**  Everyone named must be in the photo. */
 	people: string[],
+	/**  Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis. */
+	sharp: boolean,
 };
 
 /**  Photos moved or renamed outside Siftshot got their edits back (the quiet note to show). */
@@ -2637,6 +2807,37 @@ export type SearchResult_Serialize = {
 	shots: Shot_Serialize[],
 	/**  Ranked by the phrase itself (SigLIP 2 text encoder), not a tag. */
 	by_text: boolean,
+};
+
+/**  What the search box found (J4-01, J4-06, J4-10, G-X1). */
+export type Searched = Searched_Serialize | Searched_Deserialize;
+
+/**  What the search box found (J4-01, J4-06, J4-10, G-X1). */
+export type Searched_Deserialize = {
+	/**  The query as read: save it as a smart collection as it is. */
+	query: Query_Deserialize,
+	/**  How each part was read, shown as chips. */
+	understood: Understood[],
+	results: FoundShot_Deserialize[],
+	/**  Photos in the library, and how many the AI has analysed (a partial index is said, J4-10). */
+	photos: number,
+	analysed: number,
+	/**  "phrase" (SigLIP text encoder), "tags" (tag vocabulary only) or "off" (no AI installed). */
+	ai: string,
+};
+
+/**  What the search box found (J4-01, J4-06, J4-10, G-X1). */
+export type Searched_Serialize = {
+	/**  The query as read: save it as a smart collection as it is. */
+	query: Query_Serialize,
+	/**  How each part was read, shown as chips. */
+	understood: Understood[],
+	results: FoundShot_Serialize[],
+	/**  Photos in the library, and how many the AI has analysed (a partial index is said, J4-10). */
+	photos: number,
+	analysed: number,
+	/**  "phrase" (SigLIP text encoder), "tags" (tag vocabulary only) or "off" (no AI installed). */
+	ai: string,
 };
 
 /**  Where a secret ended up. */
@@ -3705,6 +3906,14 @@ export type Trashed_Serialize = {
 	log: string | null,
 };
 
+/**  One part of the query as it was read: the words it came from and what they mean. */
+export type Understood = {
+	/**  The words typed ("85mm", "last year"). */
+	said: string,
+	/**  What they filter by ("Lens: 85 mm", "Shot in 2025"). */
+	label: string,
+};
+
 export type UpdatesAvailable = UpdatesAvailable_Serialize | UpdatesAvailable_Deserialize;
 
 export type UpdatesAvailableEvent = UpdatesAvailableEvent_Serialize | UpdatesAvailableEvent_Deserialize;
@@ -3859,6 +4068,9 @@ export type Watermark = {
 	/**  0…1. */
 	opacity: number,
 };
+
+/**  Where a shot's words were found. */
+export type Why = "Folder" | "FileName" | "Keyword" | "Caption" | "Place" | "TextInPhoto";
 
 /**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
 export type XmpSettings = XmpSettings_Serialize | XmpSettings_Deserialize;

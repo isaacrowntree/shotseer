@@ -47,6 +47,8 @@
       <a class="chip" href="#siftshot-collections-add">siftshot collections add</a>
       <a class="chip" href="#siftshot-collections-show">siftshot collections show</a>
       <a class="chip" href="#siftshot-collections-remove">siftshot collections remove</a>
+      <a class="chip" href="#siftshot-duplicates">siftshot duplicates</a>
+      <a class="chip" href="#siftshot-stats">siftshot stats</a>
       <a class="chip" href="#siftshot-catalog">siftshot catalog</a>
       <a class="chip" href="#siftshot-reattach">siftshot reattach</a>
       <a class="chip" href="#siftshot-keywords">siftshot keywords</a>
@@ -108,9 +110,11 @@
       <li><a href="#siftshot-cull"><code>cull</code></a> Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks</li>
       <li><a href="#siftshot-dust"><code>dust</code></a> Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot</li>
       <li><a href="#siftshot-picks"><code>picks</code></a> Trace exports back to their originals (your picks) and report per shoot / per day</li>
-      <li><a href="#siftshot-search"><code>search</code></a> Find shots by any phrase (&quot;kids on the beach at sunset&quot;); without the text encoder, by tag</li>
+      <li><a href="#siftshot-search"><code>search</code></a> Search the library as the app's search box does: &quot;sharp picks of Anna at the beach, 85mm, 2025&quot; is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)</li>
       <li><a href="#siftshot-similar"><code>similar</code></a> Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep</li>
       <li><a href="#siftshot-collections"><code>collections</code></a> Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people</li>
+      <li><a href="#siftshot-duplicates"><code>duplicates</code></a> The same photo in several places: exact copies (by content) across the library, every other catalogued library that's plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted</li>
+      <li><a href="#siftshot-stats"><code>stats</code></a> What the library was shot with and what was kept: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo</li>
       <li><a href="#siftshot-catalog"><code>catalog</code></a> Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren't plugged in</li>
       <li><a href="#siftshot-reattach"><code>reattach</code></a> Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves</li>
       <li><a href="#siftshot-keywords"><code>keywords</code></a> Keywords (hierarchical: &quot;Places|Sydney&quot;) and IPTC fields of photos, written to their Lightroom sidecars</li>
@@ -277,7 +281,7 @@
   </article>
   <article class="cli-cmd" id="siftshot-search">
     <h2><a href="#siftshot-search">siftshot search</a></h2>
-    <p>Find shots by any phrase (&quot;kids on the beach at sunset&quot;); without the text encoder, by tag</p>
+    <p>Search the library as the app's search box does: &quot;sharp picks of Anna at the beach, 85mm, 2025&quot; is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)</p>
     <pre class="usage">siftshot search [OPTIONS] &lt;PHRASE&gt;...</pre>
     <dl>
       <dt><code>&lt;PHRASE&gt;</code></dt>
@@ -286,6 +290,8 @@
       <dd></dd>
       <dt><code>-n &lt;N&gt;</code></dt>
       <dd>At most this many <span class="muted">(default: <code>50</code>)</span></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the query as read and the results as JSON (for scripts and agents)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -362,8 +368,14 @@
       <dd></dd>
       <dt><code>--folder &lt;FOLDER&gt;</code></dt>
       <dd>Part of the folder name</dd>
+      <dt><code>--keyword &lt;KEYWORDS&gt;</code></dt>
+      <dd>Keywords, any of them (a parent takes its children: &quot;Places&quot; matches &quot;Places|Sydney&quot;)</dd>
+      <dt><code>--words &lt;WORDS&gt;</code></dt>
+      <dd>Words to find in day/segment names, file names, keywords, captions, places and text in the picture</dd>
       <dt><code>--text &lt;TEXT&gt;</code></dt>
-      <dd>A phrase (&quot;kids on the beach&quot;)</dd>
+      <dd>A phrase the picture should look like (&quot;kids on the beach&quot;; the AI)</dd>
+      <dt><code>--sharp</code></dt>
+      <dd>Only photos the cull found sharp</dd>
       <dt><code>--person &lt;PEOPLE&gt;</code></dt>
       <dd>A person id (face identities)</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
@@ -395,8 +407,14 @@
       <dd></dd>
       <dt><code>--folder &lt;FOLDER&gt;</code></dt>
       <dd>Part of the folder name</dd>
+      <dt><code>--keyword &lt;KEYWORDS&gt;</code></dt>
+      <dd>Keywords, any of them (a parent takes its children: &quot;Places&quot; matches &quot;Places|Sydney&quot;)</dd>
+      <dt><code>--words &lt;WORDS&gt;</code></dt>
+      <dd>Words to find in day/segment names, file names, keywords, captions, places and text in the picture</dd>
       <dt><code>--text &lt;TEXT&gt;</code></dt>
-      <dd>A phrase (&quot;kids on the beach&quot;)</dd>
+      <dd>A phrase the picture should look like (&quot;kids on the beach&quot;; the AI)</dd>
+      <dt><code>--sharp</code></dt>
+      <dd>Only photos the cull found sharp</dd>
       <dt><code>--person &lt;PEOPLE&gt;</code></dt>
       <dd>A person id (face identities)</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
@@ -414,6 +432,36 @@
       <dd></dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
       <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-duplicates">
+    <h2><a href="#siftshot-duplicates">siftshot duplicates</a></h2>
+    <p>The same photo in several places: exact copies (by content) across the library, every other catalogued library that's plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted</p>
+    <pre class="usage">siftshot duplicates [OPTIONS] [PLACES]...</pre>
+    <dl>
+      <dt><code>&lt;PLACES&gt;</code></dt>
+      <dd>More places to look (cards, old drives, folders)</dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--near</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-stats">
+    <h2><a href="#siftshot-stats">siftshot stats</a></h2>
+    <p>What the library was shot with and what was kept: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo</p>
+    <pre class="usage">siftshot stats [OPTIONS]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print JSON (for scripts and agents)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>

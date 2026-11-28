@@ -31,6 +31,9 @@ _siftshot() {
             siftshot,cull)
                 cmd="siftshot__subcmd__cull"
                 ;;
+            siftshot,duplicates)
+                cmd="siftshot__subcmd__duplicates"
+                ;;
             siftshot,dust)
                 cmd="siftshot__subcmd__dust"
                 ;;
@@ -78,6 +81,9 @@ _siftshot() {
                 ;;
             siftshot,similar)
                 cmd="siftshot__subcmd__similar"
+                ;;
+            siftshot,stats)
+                cmd="siftshot__subcmd__stats"
                 ;;
             siftshot,sync)
                 cmd="siftshot__subcmd__sync"
@@ -139,6 +145,9 @@ _siftshot() {
             siftshot__subcmd__help,cull)
                 cmd="siftshot__subcmd__help__subcmd__cull"
                 ;;
+            siftshot__subcmd__help,duplicates)
+                cmd="siftshot__subcmd__help__subcmd__duplicates"
+                ;;
             siftshot__subcmd__help,dust)
                 cmd="siftshot__subcmd__help__subcmd__dust"
                 ;;
@@ -186,6 +195,9 @@ _siftshot() {
                 ;;
             siftshot__subcmd__help,similar)
                 cmd="siftshot__subcmd__help__subcmd__similar"
+                ;;
+            siftshot__subcmd__help,stats)
+                cmd="siftshot__subcmd__help__subcmd__stats"
                 ;;
             siftshot__subcmd__help,sync)
                 cmd="siftshot__subcmd__help__subcmd__sync"
@@ -509,7 +521,7 @@ _siftshot() {
 
     case "${cmd}" in
         siftshot)
-            opts="-h -V --help --version import organize merge cull dust picks search similar collections catalog reattach keywords index exports-reorg watch tether segment config sync components info tools publish people xmp help"
+            opts="-h -V --help --version import organize merge cull dust picks search similar collections duplicates stats catalog reattach keywords index exports-reorg watch tether segment config sync components info tools publish people xmp help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -559,7 +571,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__collections__subcmd__add)
-            opts="-h --flag --stars --label --from --to --camera --lens --folder --text --person --library --help"
+            opts="-h --flag --stars --label --from --to --camera --lens --folder --keyword --words --text --sharp --person --library --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -594,6 +606,14 @@ _siftshot() {
                     return 0
                     ;;
                 --folder)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --keyword)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --words)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -737,7 +757,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__collections__subcmd__show)
-            opts="-h --flag --stars --label --from --to --camera --lens --folder --text --person --library --help"
+            opts="-h --flag --stars --label --from --to --camera --lens --folder --keyword --words --text --sharp --person --library --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -772,6 +792,14 @@ _siftshot() {
                     return 0
                     ;;
                 --folder)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --keyword)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --words)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -840,6 +868,24 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__duplicates)
+            opts="-h --library --near --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --library)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__dust)
             opts="-h --json --state --no-save --remove --sheet --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -889,7 +935,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help)
-            opts="import organize merge cull dust picks search similar collections catalog reattach keywords index exports-reorg watch tether segment config sync components info tools publish people xmp help"
+            opts="import organize merge cull dust picks search similar collections duplicates stats catalog reattach keywords index exports-reorg watch tether segment config sync components info tools publish people xmp help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1015,6 +1061,20 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help__subcmd__cull)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__duplicates)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -1449,6 +1509,20 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help__subcmd__similar)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__stats)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2551,7 +2625,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__search)
-            opts="-n -h --library --help"
+            opts="-n -h --library --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2698,6 +2772,24 @@ _siftshot() {
                     return 0
                     ;;
                 --min)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__stats)
+            opts="-h --library --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --library)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

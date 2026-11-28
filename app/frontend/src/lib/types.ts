@@ -11,6 +11,8 @@ export type { Freed, MergeLog_Serialize as MergeLog, SyncFolder, SyncPeer_Serial
 export type {
   Collection_Serialize as Collection, Query_Serialize as CollectionQuery, DupGroup, Iptc_Serialize as Iptc, LensUse_Serialize as LensUse, OfflineDay_Serialize as OfflineDay, OfflineLibrary_Serialize as OfflineLibrary, OfflineShot_Serialize as OfflineShot, PhotoInfo_Serialize as PhotoInfo,
 } from "./bindings";
+// stream G: the search box, duplicates, keywords, copy.
+export type { Searched_Serialize as Searched, FoundShot_Serialize as FoundShot, Duplicates_Serialize as Duplicates, KeywordSheet } from "./bindings";
 // stream SAFE-CARD: what's left on a card, the graded verdict, the days an import filled.
 export type { ImportedDay, LeftoverGroup, Verdict, VerdictLevel } from "./bindings";
 import { PROCESS, type LibDay_Serialize as LibDayWire, type Edit_Serialize as Edit } from "./bindings";

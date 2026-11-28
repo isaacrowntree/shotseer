@@ -85,6 +85,9 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "export", scope: "global", label: "Export the selected photos: size, name, metadata, where to (the Export sheet)", hint: "export", combos: [{ key: "e", mod: true, shift: true }] },
   { id: "reveal", scope: "global", label: "Show the selected photo's file (the RAW) in File Explorer / Finder", combos: [{ key: "r", mod: true }] },
   { id: "settings", scope: "global", label: "Settings", combos: [{ key: ",", mod: true }] },
+  { id: "find", scope: "global", label: "Search the library (shows the sidebar if it's hidden)", hint: "search", combos: [{ key: "f", mod: true }] },
+  { id: "keywords", scope: "global", label: "Keywords for the selected photos (add, remove, suggestions)", hint: "keywords", combos: [{ key: "k", mod: true }] },
+  { id: "copy-image", scope: "global", label: "Copy the selected photo as a picture, with its edit (to paste into another app)", combos: [{ key: "c", mod: true, native: true }] },
   { id: "back", scope: "global", label: "Back", combos: [{ key: "arrowleft", alt: true, mac: false }, { key: "[", mod: true, mac: true }] },
   { id: "forward", scope: "global", label: "Forward", combos: [{ key: "arrowright", alt: true, mac: false }, { key: "]", mod: true, mac: true }] },
 

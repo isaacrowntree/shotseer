@@ -199,6 +199,15 @@ impl Session {
         }
     }
 
+    /// Open the element's context menu: a right-click; on the Mac, Control-click (as users do).
+    pub async fn context_click(&self, css: &str) {
+        match &self.driver {
+            Driver::WebDriver(d) => d.context_click(css).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.click_at(css, (0.5, 0.5), 1, Some(&Key::parse("Ctrl+a"))).await,
+        }
+    }
+
     pub async fn double_click(&self, css: &str) {
         match &self.driver {
             Driver::WebDriver(d) => d.double_click(css).await,
