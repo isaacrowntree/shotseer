@@ -93,11 +93,18 @@ export const commands = {
 	 */
 	openPath: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_path", { path }, options),
 	exif: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Meta_Serialize | null>("exif", { path }, options),
-	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan }, options),
-	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames }, options),
+	/**  `accepted`: the groups of other files on the card you said you don't need ("proxy", "ext:WAV"…). */
+	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan, accepted }, options),
+	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, cardId: string | null, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames, cardId, accepted }, options),
 	cancelImport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_import", undefined, options),
 	/**  Save an import's list of failed files where the user picks. */
 	saveImportLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_import_log", { text }, options),
+	/**
+	 *  Eject a card from the window (J2-10): every card of `root`, the way Finder / Explorer's Eject
+	 *  does. Ok: what to tell the user. Err: why not, naming the app holding the card when the system
+	 *  says (B1/M5), and what to do.
+	 */
+	ejectCard: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("eject_card", { root }, options),
 	libraryDays: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LibDay_Serialize[]>("library_days", { root }, options),
 	libraryDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("library_day", { path }, options),
 	findOldImports: (options?: InvokeOptions) => __TAURI_INVOKE<OldImports_Serialize>("find_old_imports", undefined, options),
@@ -183,6 +190,38 @@ export const commands = {
 	dustDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<DaySummary>("dust_day", { day }, options),
 	/**  Every camera body's dust across the library's analysed days (appearing / gone specks). */
 	dustBodyMaps: (library: string, options?: InvokeOptions) => __TAURI_INVOKE<BodyMap_Serialize[]>("dust_body_maps", { library }, options),
+	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
+	thumbsLeave: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("thumbs_leave", { dir }, options),
+	peopleStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_status", undefined, options),
+	/**
+	 *  Switch People on or off, with the answer to "Do you use siftshot for paid or commercial
+	 *  work?" (No also records that the InsightFace terms summary was shown and accepted).
+	 */
+	peopleSetup: (enabled: boolean, commercial: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_setup", { enabled, commercial }, options),
+	/**  Every person with faces (hidden ones too, flagged), most photographed first. */
+	peopleList: (options?: InvokeOptions) => __TAURI_INVOKE<PersonCard_Serialize[]>("people_list", undefined, options),
+	/**  A person's faces, best first (for picking a cover and correcting). */
+	personFaces: (person: number, options?: InvokeOptions) => __TAURI_INVOKE<FaceCard[]>("person_faces", { person }, options),
+	/**  Photos (absolute paths) with all of these persons in them: the person filter. */
+	peoplePhotos: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<string[]>("people_photos", { persons }, options),
+	/**  The shots of these persons (all of them in each), newest first, for the People view. */
+	peopleShots: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("people_shots", { persons }, options),
+	personRename: (person: number, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_rename", { person, name }, options),
+	personHide: (person: number, hidden: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_hide", { person, hidden }, options),
+	personCover: (person: number, face: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_cover", { person, face }, options),
+	/**  Merge persons into the first. */
+	peopleMerge: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("people_merge", { persons }, options),
+	/**  Move faces to a new person of their own; returns its id. */
+	peopleSplit: (faces: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("people_split", { faces }, options),
+	/**  "Not this person". */
+	personNot: (person: number, faces: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("person_not", { person, faces }, options),
+	/**  Forget one person: name, grouping and their faces. */
+	personForget: (person: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_forget", { person }, options),
+	/**
+	 *  "Forget all faces": every face, vector, crop, person and name of the library is deleted, and
+	 *  People is switched off. Photos are untouched.
+	 */
+	peopleForgetAll: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_forget_all", undefined, options),
 };
 
 /** Events */
@@ -207,6 +246,8 @@ export const events = {
 	mergeDone: makeEvent<MergeDoneEvent_Serialize, MergeDoneEvent_Deserialize>("merge-done"),
 	mergeProgress: makeEvent<MergeProgressEvent, MergeProgressEvent>("merge-progress"),
 	openPath: makeEvent<OpenPathEvent, OpenPathEvent>("open-path"),
+	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
+	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
 	syncDone: makeEvent<SyncDoneEvent_Serialize, SyncDoneEvent_Deserialize>("sync-done"),
 	syncError: makeEvent<SyncErrorEvent, SyncErrorEvent>("sync-error"),
 	syncProgress: makeEvent<SyncProgressEvent, SyncProgressEvent>("sync-progress"),
@@ -443,6 +484,11 @@ export type CacheUse = {
 export type CardInfo = {
 	root: string,
 	label: string,
+	/**
+	 *  Which card this is, whatever path it's mounted at ([`card::volume_id`]); several cards:
+	 *  theirs joined with '|'. Empty when the volume can't be identified (it isn't there).
+	 */
+	id: string,
 };
 
 /**  A card was just inserted (or picked in the tray menu). */
@@ -699,6 +745,14 @@ export type Edit_Serialize = {
 /**  Photos exported so far, of how many. */
 export type ExportProgressEvent = [number, number];
 
+/**  One face of a person (for corrections). */
+export type FaceCard = {
+	id: number,
+	/**  The photo it's in (absolute path). */
+	photo: string,
+	image: string,
+};
+
 export type FailedFile = {
 	/**  The file on the card. */
 	path: string,
@@ -793,7 +847,11 @@ export type ImportDone_Deserialize = {
 	failures: FailedFile[],
 	/**  Safe to format the card now, or what's still only on it. */
 	verdict: Verdict,
-	folders: string[],
+	/**  Every day folder that received files (photos first, then clips): "Show in library" opens them all. */
+	days: ImportedDay[],
+	/**  Shots copied, in the user's units (D10): photos (a RAW with its JPEG twin is one) and clips. */
+	photos: number,
+	clips: number,
 };
 
 export type ImportDone_Serialize = {
@@ -815,7 +873,11 @@ export type ImportDone_Serialize = {
 	failures: FailedFile[],
 	/**  Safe to format the card now, or what's still only on it. */
 	verdict: Verdict,
-	folders: string[],
+	/**  Every day folder that received files (photos first, then clips): "Show in library" opens them all. */
+	days: ImportedDay[],
+	/**  Shots copied, in the user's units (D10): photos (a RAW with its JPEG twin is one) and clips. */
+	photos: number,
+	clips: number,
 };
 
 export type ImportPreview = ImportPreview_Serialize | ImportPreview_Deserialize;
@@ -829,6 +891,10 @@ export type ImportPreview_Deserialize = {
 	videos: StreamSum_Deserialize,
 	new_shots: number,
 	total_shots: number,
+	/**  Everything else on the card: listed under "On the card but not imported". */
+	leftovers: LeftoverGroup[],
+	/**  Why importing can't start, in a sentence: a drive isn't connected, a disk is too full. */
+	problems?: string | null,
 };
 
 export type ImportPreview_Serialize = {
@@ -840,9 +906,25 @@ export type ImportPreview_Serialize = {
 	videos: StreamSum_Serialize,
 	new_shots: number,
 	total_shots: number,
+	/**  Everything else on the card: listed under "On the card but not imported". */
+	leftovers: LeftoverGroup[],
+	/**  Why importing can't start, in a sentence: a drive isn't connected, a disk is too full. */
+	problems: string | null,
 };
 
 export type ImportProgressEvent = Progress;
+
+/**  A day folder an import put files into. */
+export type ImportedDay = {
+	stream: Stream,
+	/**  The folder (absolute) and its name ("2026-11-08 Fiesta del Sol"). */
+	path: string,
+	name: string,
+	/**  Its path relative to the library (as the library's day list has it). */
+	rel: string,
+	/**  Shots that landed in it. */
+	shots: number,
+};
 
 /**  What to do the first time a sidecar would be created for a photo Lightroom already has. */
 export type InCatalog = 
@@ -892,6 +974,23 @@ export type Keep =
 "recent" | 
 /**  Keep everything (copy only). */
 "all";
+
+/**
+ *  Files on the card an import leaves behind, one group per kind (J2-04, J11-10), as the UI lists
+ *  them under "On the card but not imported".
+ */
+export type LeftoverGroup = {
+	/**  "proxy", "audio", "unreadable", "ext:MXF": what "I don't need these" is remembered by. */
+	key: string,
+	/**  "Proxy clips (the camera's low-res copies)", "Audio files (WAV)", "MXF files", "Couldn't be read". */
+	label: string,
+	files: number,
+	bytes: number,
+	/**  The files (or unreadable folders), the first 200. */
+	paths: string[],
+	/**  You said you don't need these: they don't hold the card back from "safe". */
+	accepted: boolean,
+};
 
 /**  A profile laid out on a particular frame shape: what the renderers apply. */
 export type LensCorrection = {
@@ -1288,6 +1387,8 @@ export type Meta_Serialize = {
 	subsec_ms: number | null,
 };
 
+export type Model = "arcface" | "sface";
+
 /**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
 export type OfflineDay = OfflineDay_Serialize | OfflineDay_Deserialize;
 
@@ -1429,6 +1530,100 @@ export type Peer_Serialize = {
 	addr: string | null,
 };
 
+/**  People: persons, names or faces changed (a run finished, a correction). */
+export type PeopleChangedEvent = null;
+
+/**  People: photos looked at so far, of how many; (0, 0) when the run stops. */
+export type PeopleProgressEvent = [number, number];
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings = PeopleSettings_Serialize | PeopleSettings_Deserialize;
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings_Deserialize = {
+	/**  Recognise faces and group them into people. Off by default. */
+	enabled?: boolean,
+	/**
+	 *  The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+	 *  No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
+	 */
+	commercial?: boolean | null,
+	/**
+	 *  The InsightFace licence summary the user saw and accepted with their answer (its version),
+	 *  recorded with when: "insightface-models-2024 @ 2026-11-27T10:00:00Z".
+	 */
+	arcface_terms?: string | null,
+	/**  Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default. */
+	xmp_names?: boolean,
+	/**
+	 *  Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
+	 *  reserved: sync doesn't carry people yet.
+	 */
+	sync_names?: boolean,
+};
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings_Serialize = {
+	/**  Recognise faces and group them into people. Off by default. */
+	enabled: boolean,
+	/**
+	 *  The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+	 *  No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
+	 */
+	commercial: boolean | null,
+	/**
+	 *  The InsightFace licence summary the user saw and accepted with their answer (its version),
+	 *  recorded with when: "insightface-models-2024 @ 2026-11-27T10:00:00Z".
+	 */
+	arcface_terms: string | null,
+	/**  Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default. */
+	xmp_names: boolean,
+	/**
+	 *  Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
+	 *  reserved: sync doesn't carry people yet.
+	 */
+	sync_names: boolean,
+};
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus = PeopleStatus_Serialize | PeopleStatus_Deserialize;
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus_Deserialize = {
+	/**  Switched on in Settings. */
+	enabled: boolean,
+	/**  The commercial-use question was answered (None: not asked yet). */
+	commercial?: boolean | null,
+	/**  The model the answer asks for, and the one that actually runs (None: People can't run). */
+	wanted: Model,
+	running?: Model | null,
+	/**  Why People isn't running, or why it runs another model than asked for: a plain sentence. */
+	note?: string | null,
+	/**  The InsightFace licence summary shown before the user answers No, and its version. */
+	terms: string,
+	terms_version: string,
+	persons: number,
+	faces: number,
+};
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus_Serialize = {
+	/**  Switched on in Settings. */
+	enabled: boolean,
+	/**  The commercial-use question was answered (None: not asked yet). */
+	commercial: boolean | null,
+	/**  The model the answer asks for, and the one that actually runs (None: People can't run). */
+	wanted: Model,
+	running: Model | null,
+	/**  Why People isn't running, or why it runs another model than asked for: a plain sentence. */
+	note: string | null,
+	/**  The InsightFace licence summary shown before the user answers No, and its version. */
+	terms: string,
+	terms_version: string,
+	persons: number,
+	faces: number,
+};
+
 /**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
 export type PerfMark = PerfMark_Serialize | PerfMark_Deserialize;
 
@@ -1444,6 +1639,46 @@ export type PerfMark_Serialize = {
 	name: string,
 	t: number,
 	data: { [key in string]: number } | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person = Person_Serialize | Person_Deserialize;
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard = PersonCard_Serialize | PersonCard_Deserialize;
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard_Deserialize = {
+	person: Person_Deserialize,
+	image?: string | null,
+};
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard_Serialize = {
+	person: Person_Serialize,
+	image: string | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person_Deserialize = {
+	id: number,
+	name?: string | null,
+	hidden: boolean,
+	/**  Photos they're in. */
+	photos: number,
+	/**  The face shown for them: the user's choice, else their best face. */
+	cover?: number | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person_Serialize = {
+	id: number,
+	name: string | null,
+	hidden: boolean,
+	/**  Photos they're in. */
+	photos: number,
+	/**  The face shown for them: the user's choice, else their best face. */
+	cover: number | null,
 };
 
 export type PhotoDust = {
@@ -1696,6 +1931,15 @@ export type Settings_Deserialize = {
 	xmp?: XmpSettings_Deserialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether?: TetherSettings_Deserialize,
+	/**  Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`). */
+	thumb_cache_mb?: number,
+	/**
+	 *  Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
+	 *  input and stray key presses can't flag or rate by accident).
+	 */
+	single_key_shortcuts?: boolean,
+	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
+	people?: PeopleSettings_Deserialize,
 };
 
 export type Settings_Serialize = {
@@ -1724,6 +1968,15 @@ export type Settings_Serialize = {
 	xmp: XmpSettings_Serialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether: TetherSettings_Serialize,
+	/**  Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`). */
+	thumb_cache_mb: number,
+	/**
+	 *  Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
+	 *  input and stray key presses can't flag or rate by accident).
+	 */
+	single_key_shortcuts: boolean,
+	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
+	people: PeopleSettings_Serialize,
 };
 
 export type Shot = Shot_Serialize | Shot_Deserialize;
@@ -1746,7 +1999,10 @@ export type Shot_Deserialize = {
 	size: number,
 	/**  Display aspect ratio guess (refined by the UI once the preview loads). */
 	aspect: number,
-	/**  Import view: "new" | "imported" | "duplicate" | "off" */
+	/**
+	 *  Import view: "new" | "imported" | "duplicate" | "gone" (imported before, deleted from the
+	 *  library since) | "off"
+	 */
 	status: string,
 	/**  Import view: where it will land, relative to its library. */
 	target?: string | null,
@@ -1784,7 +2040,10 @@ export type Shot_Serialize = {
 	size: number,
 	/**  Display aspect ratio guess (refined by the UI once the preview loads). */
 	aspect: number,
-	/**  Import view: "new" | "imported" | "duplicate" | "off" */
+	/**
+	 *  Import view: "new" | "imported" | "duplicate" | "gone" (imported before, deleted from the
+	 *  library since) | "off"
+	 */
 	status: string,
 	/**  Import view: where it will land, relative to its library. */
 	target: string | null,
@@ -1894,6 +2153,14 @@ export type StreamSum_Deserialize = {
 	backup_free_bytes?: number | null,
 	fits: boolean,
 	days: string[],
+	/**  Which disk the destination / backup is on: the UI sums what the ticked shots need per disk. */
+	dest_volume?: string | null,
+	backup_volume?: string | null,
+	/**  The destination / backup drive in words ("photos drive (T7)"). */
+	dest_drive: string,
+	backup_drive: string,
+	/**  Bytes the backup needs beyond mirroring new files: repairs of missing backup copies. */
+	backup_repair_bytes: number,
 };
 
 export type StreamSum_Serialize = {
@@ -1907,6 +2174,14 @@ export type StreamSum_Serialize = {
 	backup_free_bytes: number | null,
 	fits: boolean,
 	days: string[],
+	/**  Which disk the destination / backup is on: the UI sums what the ticked shots need per disk. */
+	dest_volume: string | null,
+	backup_volume: string | null,
+	/**  The destination / backup drive in words ("photos drive (T7)"). */
+	dest_drive: string,
+	backup_drive: string,
+	/**  Bytes the backup needs beyond mirroring new files: repairs of missing backup copies. */
+	backup_repair_bytes: number,
 };
 
 export type SyncDone = SyncDone_Serialize | SyncDone_Deserialize;
@@ -2348,14 +2623,26 @@ export type UsbStatus_Serialize = {
 
 /**  Is the card safe to format, and if not, what's only on it. */
 export type Verdict = {
-	/**  Every photo and clip on the card is in the library (and on its backup drive, when one is set). */
+	/**  Two copies of everything on the card that matters (`level == Safe`). */
 	safe: boolean,
+	level: VerdictLevel,
 	/**
-	 *  One line: "Safe to format: every photo and clip is in your library." / "Not safe to format:
-	 *  1 photo not ticked, 3 clips not backed up."
+	 *  One line: "Safe to format: 2 verified copies of every photo and clip (library and backup)." /
+	 *  "Not safe to format: 1 photo not ticked, 6 proxy clips left on the card."
 	 */
 	text: string,
 };
+
+/**  How safe it is to format the card (J2-06): the grade decides the colour, the text says why. */
+export type VerdictLevel = 
+/**  Two copies of everything (library and backup), verified when the import verified them. */
+"Safe" | 
+/**  Everything is in the library, but only once, or not verified: amber, not "safe". */
+"OneCopy" | 
+/**  Something is still only on the card. */
+"NotSafe" | 
+/**  Nothing on the card. */
+"Empty";
 
 /**  What the player needs to know about a clip. */
 export type VideoInfo = VideoInfo_Serialize | VideoInfo_Deserialize;

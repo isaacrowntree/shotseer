@@ -1449,7 +1449,7 @@ pub struct SidecarSummary {
 /// Plan a folder's sidecars and count what would happen. Reads only.
 pub fn preview_dir(dir: &Path) -> Result<SidecarSummary> {
     let s = crate::config::Settings::load();
-    let r = refresh(dir, s.xmp.ai_tags)?;
+    let r = refresh(dir, s.xmp.ai_tags, s.people.xmp_names)?;
     let mut out = SidecarSummary { skipped: r.skipped.len(), from_lightroom: read_back_plan(dir)?.len(), ..Default::default() };
     for p in &r.plans {
         if p.creates() {
@@ -1472,7 +1472,7 @@ pub fn preview_dir(dir: &Path) -> Result<SidecarSummary> {
 pub fn write_dir(dir: &Path) -> Result<(usize, usize, Failures)> {
     let brought = read_back(dir)?;
     let s = crate::config::Settings::load();
-    let r = refresh(dir, s.xmp.ai_tags)?;
+    let r = refresh(dir, s.xmp.ai_tags, s.people.xmp_names)?;
     let mut n = 0;
     let mut errors: Vec<(String, String)> = r.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect();
     for p in r.plans.iter().filter(|p| p.changes()) {
