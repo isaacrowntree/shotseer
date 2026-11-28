@@ -49,7 +49,7 @@ pub const KNOWN: &[Known] = &[Known {
     exe: "clean-backdrop",
     repo: "https://github.com/isaacrowntree/clean-backdrop",
     // Branch tool-contract of clean-backdrop (contract v1, Mac route). Must be pushed before this ships.
-    rev: "1d53516b16be08d4ad396196eeb4c7b2bdc8a555",
+    rev: "b6a3144a1f304b5eb138dc40f9cb683a3b64190c",
     nvidia_extra: Some("cuda"),
     python: "3.12",
     size: 250_000_000,
