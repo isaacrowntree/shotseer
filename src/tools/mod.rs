@@ -48,7 +48,7 @@ pub const KNOWN: &[Known] = &[Known {
     summary: "Removes shadows, seams and marks from studio backdrops while keeping the subject.",
     exe: "clean-backdrop",
     repo: "https://github.com/isaacrowntree/clean-backdrop",
-    // Branch tool-contract of clean-backdrop (contract v1, Mac route). Must be pushed before this ships.
+    // clean-backdrop main: contract v1, Mac route, localhost-only web UI.
     rev: "b6a3144a1f304b5eb138dc40f9cb683a3b64190c",
     nvidia_extra: Some("cuda"),
     python: "3.12",
