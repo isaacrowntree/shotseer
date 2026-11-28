@@ -72,6 +72,8 @@ pub struct Exif {
     pub model: Option<String>,
     /// BodySerialNumber.
     pub serial: Option<String>,
+    /// Where it was taken: [latitude, longitude] (an EXIF GPS block).
+    pub gps: Option<[f64; 2]>,
 }
 
 impl Exif {
@@ -84,6 +86,10 @@ impl Exif {
     }
     pub fn ev(mut self, ev: f64) -> Exif {
         self.ev = Some(ev);
+        self
+    }
+    pub fn gps(mut self, lat: f64, lon: f64) -> Exif {
+        self.gps = Some([lat, lon]);
         self
     }
     pub fn body(mut self, model: &str, serial: &str) -> Exif {
@@ -100,6 +106,7 @@ pub fn tiff_with(exif: &Exif, preview: Option<&[u8]>, payload: &[u8]) -> Vec<u8>
         Short(u16),
         Long(u32),
         SRational(i32, i32),
+        Rationals(Vec<(u32, u32)>),
     }
     let ascii = |s: &str| {
         let mut b = s.as_bytes().to_vec();
@@ -124,10 +131,28 @@ pub fn tiff_with(exif: &Exif, preview: Option<&[u8]>, payload: &[u8]) -> Vec<u8>
     if let Some(sn) = &exif.serial {
         ex.push((0xA431, ascii(sn)));
     }
+    // GPS as degrees, minutes and seconds (1/1000 s), with N/S and E/W.
+    let mut gps: Vec<(u16, V)> = vec![];
+    if let Some([lat, lon]) = exif.gps {
+        ifd0.push((0x8825, V::Long(0))); // patched below
+        let dms = |v: f64| {
+            let v = v.abs();
+            let (d, m) = (v.trunc(), (v.fract() * 60.0).trunc());
+            let s = ((v * 3600.0) - d * 3600.0 - m * 60.0) * 1000.0;
+            V::Rationals(vec![(d as u32, 1), (m as u32, 1), (s.round() as u32, 1000)])
+        };
+        gps = vec![
+            (0x0001, ascii(if lat < 0.0 { "S" } else { "N" })),
+            (0x0002, dms(lat)),
+            (0x0003, ascii(if lon < 0.0 { "W" } else { "E" })),
+            (0x0004, dms(lon)),
+        ];
+    }
     let ifd_len = |n: usize| 2 + 12 * n + 4;
     let ifd0_off = 8usize;
     let ex_off = ifd0_off + ifd_len(ifd0.len());
-    let mut data_off = ex_off + ifd_len(ex.len());
+    let gps_off = ex_off + ifd_len(ex.len());
+    let mut data_off = gps_off + if gps.is_empty() { 0 } else { ifd_len(gps.len()) };
     let mut data: Vec<u8> = vec![];
     let write_ifd =
         |entries: &[(u16, V)], out: &mut Vec<u8>, data: &mut Vec<u8>, data_off: &mut usize, patch: &dyn Fn(u16) -> Option<u32>| {
@@ -153,6 +178,14 @@ pub fn tiff_with(exif: &Exif, preview: Option<&[u8]>, payload: &[u8]) -> Vec<u8>
                         data.extend(d.to_le_bytes());
                         (10, 1, at.to_le_bytes())
                     }
+                    V::Rationals(v) => {
+                        let at = (*data_off + data.len()) as u32;
+                        for (n, d) in v {
+                            data.extend(n.to_le_bytes());
+                            data.extend(d.to_le_bytes());
+                        }
+                        (5, v.len() as u32, at.to_le_bytes())
+                    }
                 };
                 out.extend(ty.to_le_bytes());
                 out.extend(count.to_le_bytes());
@@ -166,16 +199,23 @@ pub fn tiff_with(exif: &Exif, preview: Option<&[u8]>, payload: &[u8]) -> Vec<u8>
     let mut probe_off = data_off;
     write_ifd(&ifd0, &mut probe, &mut probe_data, &mut probe_off, &|_| None);
     write_ifd(&ex, &mut probe, &mut probe_data, &mut probe_off, &|_| None);
+    if !gps.is_empty() {
+        write_ifd(&gps, &mut probe, &mut probe_data, &mut probe_off, &|_| None);
+    }
     let preview_off = (data_off + probe_data.len()) as u32;
     let mut b: Vec<u8> = b"II*\0".to_vec();
     b.extend((ifd0_off as u32).to_le_bytes());
     let patch = move |tag: u16| match tag {
         0x8769 => Some(ex_off as u32),
+        0x8825 => Some(gps_off as u32),
         0x0201 if has_preview => Some(preview_off),
         _ => None,
     };
     write_ifd(&ifd0, &mut b, &mut data, &mut data_off, &patch);
     write_ifd(&ex, &mut b, &mut data, &mut data_off, &patch);
+    if !gps.is_empty() {
+        write_ifd(&gps, &mut b, &mut data, &mut data_off, &patch);
+    }
     b.extend(data);
     if let Some(p) = preview {
         b.extend(p);
@@ -310,6 +350,16 @@ impl Card {
         let jpg = with_exif(&crate::preview::encode_jpeg(&picture(seed, w, h), 90).expect("encode"), taken);
         let sensor: Vec<u8> = (0..raw_mb << 20).map(|i| (i as u64 ^ seed).wrapping_mul(2654435761) as u8).collect();
         fs::write(self.dcim().join(format!("{name}.ARW")), raw_bytes(taken, Some(&jpg), &sensor)).unwrap();
+        fs::write(self.dcim().join(format!("{name}.JPG")), &jpg).unwrap();
+        self
+    }
+
+    /// Like [`Card::photo`], taken at `gps` ([latitude, longitude]): both files carry an EXIF GPS block.
+    pub fn photo_at(&self, name: &str, taken: &str, seed: u64, (w, h): (u32, u32), raw_mb: usize, gps: [f64; 2]) -> &Self {
+        let exif = Exif::at(taken).gps(gps[0], gps[1]);
+        let jpg = jpeg_with(&crate::preview::encode_jpeg(&picture(seed, w, h), 90).expect("encode"), &exif);
+        let sensor: Vec<u8> = (0..raw_mb << 20).map(|i| (i as u64 ^ seed).wrapping_mul(2654435761) as u8).collect();
+        fs::write(self.dcim().join(format!("{name}.ARW")), tiff_with(&exif, Some(&jpg), &sensor)).unwrap();
         fs::write(self.dcim().join(format!("{name}.JPG")), &jpg).unwrap();
         self
     }
@@ -523,4 +573,39 @@ pub mod downloads {
         })();
         sh.open.fetch_sub(1, Ordering::SeqCst);
     }
+}
+
+/// A tiny GeoNames dump for tests (cities, `admin1CodesASCII.txt`, `countryInfo.txt`): Sydney with
+/// Bondi Beach (a part of it), Lisbon with its Baixa (and a smaller Lisbon in Maine), São Paulo,
+/// Reykjavík and a town beside the dateline.
+pub fn geonames() -> (String, String, String) {
+    // (id, name, ASCII name, latitude, longitude, country, admin1, population) as GeoNames' 19 columns.
+    type Row<'a> = (u32, &'a str, &'a str, f64, f64, &'a str, &'a str, u32);
+    // Bondi Beach and Baixa are parts of towns (GeoNames' PPLX), the rest towns.
+    let row = |(id, name, ascii, lat, lon, cc, admin1, pop): Row| {
+        let code = if matches!(name, "Bondi Beach" | "Baixa") { "PPLX" } else { "PPL" };
+        format!("{id}\t{name}\t{ascii}\t\t{lat}\t{lon}\tP\t{code}\t{cc}\t\t{admin1}\t\t\t\t{pop}\t\t10\tAustralia/Sydney\t2026-01-01")
+    };
+    let cities = [
+        row((1, "Sydney", "Sydney", -33.86785, 151.20732, "AU", "02", 4_627_345)),
+        row((2, "Bondi Beach", "Bondi Beach", -33.89106, 151.27793, "AU", "02", 11_656)),
+        row((3, "Lisbon", "Lisbon", 38.71667, -9.13333, "PT", "14", 517_802)),
+        row((4, "São Paulo", "Sao Paulo", -23.5475, -46.63611, "BR", "27", 10_021_295)),
+        row((5, "Reykjavík", "Reykjavik", 64.13548, -21.89541, "IS", "39", 118_918)),
+        row((6, "Dateline Town", "Dateline Town", -16.5, 179.95, "FJ", "01", 2_000)),
+        row((7, "Lisbon", "Lisbon", 44.0, -70.1, "US", "ME", 9_000)),
+        row((8, "Baixa", "Baixa", 38.71139, -9.13722, "PT", "14", 3_000)),
+        "broken\trow".to_string(),
+    ]
+    .join("\n");
+    let admin1 = "AU.02\tNew South Wales\tNew South Wales\t2155400\nPT.14\tLisbon\tLisbon\t2267056\nBR.27\tSão Paulo\tSao Paulo\t3448433\nIS.39\tCapital Region\tCapital Region\t3426182\nFJ.01\tCentral\tCentral\t2205218\nUS.ME\tMaine\tMaine\t4971068\n".to_string();
+    let countries = "#ISO\tISO3\tISO-Numeric\tfips\tCountry\tCapital\n\
+AU\tAUS\t036\tAS\tAustralia\tCanberra\n\
+PT\tPRT\t620\tPO\tPortugal\tLisbon\n\
+BR\tBRA\t076\tBR\tBrazil\tBrasilia\n\
+IS\tISL\t352\tIC\tIceland\tReykjavik\n\
+FJ\tFJI\t242\tFJ\tFiji\tSuva\n\
+US\tUSA\t840\tUS\tUnited States\tWashington\n"
+        .to_string();
+    (cities, admin1, countries)
 }

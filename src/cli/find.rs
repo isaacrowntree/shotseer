@@ -657,6 +657,9 @@ pub struct IptcArgs {
     /// Country ("" clears it).
     #[arg(long)]
     country: Option<String>,
+    /// ISO country code ("AU").
+    #[arg(long)]
+    country_code: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -689,6 +692,7 @@ pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clea
         &iptc.city,
         &iptc.state,
         &iptc.country,
+        &iptc.country_code,
     ];
     let iptc_given = fields.iter().any(|v| v.is_some());
     let mut o = KeywordsOut { dry_run, photos: vec![] };
@@ -714,6 +718,7 @@ pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clea
             (&mut cur.city, &iptc.city),
             (&mut cur.state, &iptc.state),
             (&mut cur.country, &iptc.country),
+            (&mut cur.country_code, &iptc.country_code),
         ] {
             if let Some(v) = v {
                 *field = Some(v.trim().to_string()).filter(|s| !s.is_empty());

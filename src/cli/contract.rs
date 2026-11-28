@@ -4,7 +4,7 @@
 //! table against the clap definitions both ways and writes docs/cli/json.md from it, so a new
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
-use crate::cli::{ai, components, cull, dust, find, handoff, import, lightroom, out, people, sync, tether, tidy, tools, xmp};
+use crate::cli::{ai, components, cull, dust, find, handoff, import, lightroom, out, people, places, sync, tether, tidy, tools, xmp};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -153,6 +153,11 @@ contract! {
     "publish nexxara destinations" => PublishDestinations, Document, Writes::No;
     "publish nexxara upload" => PublishUploadEvent, Lines, Writes::Exempt("uploads to the site and never changes the library; resumable with --resume");
     "publish nexxara jobs" => PublishJobs, Document, Writes::No;
+    "places status" => places::StatusOut, Document, Writes::No;
+    "places lookup" => places::PlaceOut, Document, Writes::No;
+    "places find" => places::PlaceOut, Document, Writes::No;
+    "places list" => places::ListOut, Document, Writes::Exempt("refreshes the catalog kept off the drive, as `catalog` does; nothing in the library changes");
+    "places tag" => places::TagOut, Document, Writes::DryRun;
     "people setup" => people::SetupOut, Document, Writes::DryRun;
     "people index" => people::IndexOut, Document, DERIVED;
     "people list" => people::PeopleOut, Document, Writes::No;

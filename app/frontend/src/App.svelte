@@ -32,6 +32,7 @@
   import CollectionsView from "./views/CollectionsView.svelte"; // stream LIB, reachable from stream G's sidebar
   import SimilarView from "./views/SimilarView.svelte"; // stream G
   import DuplicatesView from "./views/DuplicatesView.svelte"; // stream G
+  import MapView from "./views/MapView.svelte"; // stream MAP (ADR 0022)
   import KeywordsSheet from "./components/KeywordsSheet.svelte"; // stream G
   import { copyImage } from "./lib/menu.svelte"; // stream G
   import { bind, dispatch, run, setSingleKeys } from "./lib/keys";
@@ -269,6 +270,7 @@
       {:else if v.kind === "search"}<SearchView query={v.query} />
       {:else if v.kind === "similar"}<SimilarView path={v.path} name={v.name} />
       {:else if v.kind === "duplicates"}<DuplicatesView />
+      {:else if v.kind === "map"}<MapView />
       {:else if v.kind === "collections"}<CollectionsView open={v.id ?? null} />
       {:else if v.kind === "people"}<PeopleView person={v.person ?? null} />
       {:else if v.kind === "library" && v.day}{#key v.day.path}<DayView stream={v.stream} day={v.day} />{/key}

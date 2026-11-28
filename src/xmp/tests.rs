@@ -473,6 +473,7 @@ fn iptc_fields_land_in_lightrooms_properties() {
         city: Some("Sydney".into()),
         state: Some("NSW".into()),
         country: Some("Australia".into()),
+        country_code: Some("AU".into()),
     };
     let out = run(None, &iptc_want(i.clone()), Force::default()).xml.unwrap();
     // The forms the IPTC Photo Metadata standard gives (and Lightroom writes): language

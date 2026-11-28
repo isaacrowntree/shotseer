@@ -35,7 +35,8 @@ pub const PEOPLE_ARCFACE: &str = "people-arcface";
 /// clean-backdrop install without the user setting up Python (ADR 0021, `crate::tools::install`).
 pub const UV: &str = "uv";
 /// Every component, in the order the list shows them (recovery, removal and the CLI go through this).
-pub const ALL: [&str; 8] = [FFMPEG, RUNTIME, MODEL, FACES, crate::lens::lensfun::COMPONENT, UV, PEOPLE_SFACE, PEOPLE_ARCFACE];
+pub const ALL: [&str; 9] =
+    [FFMPEG, RUNTIME, MODEL, FACES, crate::lens::lensfun::COMPONENT, UV, PEOPLE_SFACE, PEOPLE_ARCFACE, crate::places::COMPONENT];
 const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
 const UA: &str = concat!("siftshot/", env!("CARGO_PKG_VERSION"), " (+https://github.com/siftshot)");
 
@@ -242,10 +243,13 @@ const WITHOUT_AI: &str =
 const WITHOUT_PEOPLE: &str = "Without it: the People view can't tell who is who. Culling, search and everything else work.";
 const WITHOUT_FACES: &str = "Without it: no closed-eyes or soft-face checks while culling. Everything else works.";
 const WITHOUT_LENS: &str = "Without it: lenses whose photos carry their own corrections are still corrected; others aren't.";
+const WITHOUT_PLACES: &str = "Without it: photos still show on the map and \"near\" searches by name don't work; no place is named or tagged. Everything else works.";
 const WITHOUT_UV: &str = "Without it: tools written in Python (Clean backdrop) can't be installed. Everything else works.";
 
 /// A single-file download: (url, saved name, sha256).
 type FileDl = (String, String, Option<String>);
+/// A download checked by size only: (url, saved name, bytes).
+type SizedDl = (String, String, u64);
 
 #[derive(Debug, Clone)]
 enum Plan {
@@ -255,6 +259,9 @@ enum Plan {
     Wheels(Vec<(String, String, Option<String>)>),
     /// Download single files: (url, saved name, sha256).
     Files(Vec<FileDl>),
+    /// GeoNames' dump (no published checksum): each file checked against the size its server gives,
+    /// then built into the place-name index, which checks every row (ADR 0022).
+    GeoNames(Vec<SizedDl>),
     /// Stream one remote safetensors file (checked against its sha256 as it arrives) and keep the
     /// tensors of each part in their own file, optionally as f16; then fetch `extra` files.
     Split { url: String, sha256: String, parts: Vec<Part>, extra: Vec<FileDl> },
@@ -1189,10 +1196,14 @@ fn check_rows() -> Vec<Status> {
             ]
         };
         let uv = sc.spawn(uv_row);
+        let places = sc.spawn(place_names);
         let mut out: Vec<Status> = rows.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect();
         out.push(lens_profiles());
         if let Ok(u) = uv.join() {
             out.push(u);
+        }
+        if let Ok(p) = places.join() {
+            out.push(p);
         }
         out
     })
@@ -1414,6 +1425,51 @@ fn lens_profiles() -> Status {
     })();
     match r {
         Ok((latest, size, files)) => s.offer(latest, size, Plan::Files(files)),
+        Err(e) => s.failed(&e),
+    }
+    s
+}
+
+/// GeoNames' dump, where Place names come from (CC BY 4.0).
+const GEONAMES: &str = "https://download.geonames.org/export/dump/";
+/// The cities file: every populated place of 1000 people or more (about 165 000; the 500 file has a
+/// quarter more villages for a quarter more download).
+const GEONAMES_FILES: [&str; 3] = ["cities1000.zip", "admin1CodesASCII.txt", "countryInfo.txt"];
+
+/// Size and Last-Modified day of a remote file, from a HEAD request.
+fn head_info(url: &str) -> Result<(u64, Option<String>)> {
+    let r = agent().head(url).call().with_context(|| format!("HEAD {url}"))?;
+    let h = |k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let size = h("content-length").and_then(|v| v.trim().parse().ok()).ok_or_else(|| anyhow!("{url}: no Content-Length"))?;
+    let day = h("last-modified").and_then(|v| chrono::DateTime::parse_from_rfc2822(&v).ok()).map(|d| d.format("%Y-%m-%d").to_string());
+    Ok((size, day))
+}
+
+/// Place names (ADR 0022): GeoNames' cities, first-level divisions and countries, built into an
+/// offline index for naming where photos were taken. Versioned by the cities file's date.
+fn place_names() -> Status {
+    let mut s = Status::row(
+        crate::places::COMPONENT,
+        "Place names",
+        "Names the town, state and country where photos with GPS were taken, offline (GeoNames, CC BY 4.0)",
+        WITHOUT_PLACES,
+    );
+    let r = (|| -> Result<(String, u64, Vec<SizedDl>)> {
+        let mut files = Vec::new();
+        let mut version = None;
+        for name in GEONAMES_FILES {
+            let url = format!("{GEONAMES}{name}");
+            let (size, day) = head_info(&url)?;
+            if name.starts_with("cities") {
+                version = day;
+            }
+            files.push((url, name.to_string(), size));
+        }
+        let total = files.iter().map(|f| f.2).sum();
+        Ok((format!("GeoNames {}", version.unwrap_or_else(|| "latest".into())), total, files))
+    })();
+    match r {
+        Ok((latest, size, files)) => s.offer(latest, size, Plan::GeoNames(files)),
         Err(e) => s.failed(&e),
     }
     s
@@ -1924,12 +1980,29 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, ctl: &Ctl, progress: P
                 }
                 files.push(name.clone());
             }
+            if id == crate::places::COMPONENT {
+                // The test site serves the same files: built into the index like the real download.
+                files = crate::places::index::build_in(stage)?;
+            }
             match id {
                 FACES => format!("{YUNET_REPO}, {MEDIAPIPE_REPO}"),
+                crate::places::COMPONENT => "GeoNames (CC BY 4.0), https://www.geonames.org".to_string(),
                 PEOPLE_SFACE => format!("{SFACE_REPO} (Apache-2.0)"),
                 crate::lens::lensfun::COMPONENT => "lensfun database (CC BY-SA 3.0), https://github.com/lensfun/lensfun".to_string(),
                 _ => HF_REPO.to_string(),
             }
+        }
+        Plan::GeoNames(list) => {
+            for (url, name, size) in list {
+                progress(id, got, total, &format!("Downloading {name}"));
+                download(url, &stage.join(name), None, Some(*size), ctl, &mut |n| {
+                    got += n;
+                    progress(id, got, total, "");
+                })?;
+            }
+            progress(id, got, total, "Building the place index");
+            files = crate::places::index::build_in(stage)?;
+            "GeoNames cities1000 (CC BY 4.0), https://www.geonames.org".to_string()
         }
         Plan::Split { url, sha256, parts, extra } => {
             progress(id, 0, total, "Downloading the model");
@@ -2746,6 +2819,38 @@ mod install_tests {
         assert_eq!(p.sentence, "The download stopped: no data arrived for a while.");
         assert!(p.todo.contains("Try again") && p.todo.contains("still works"), "{}", p.todo);
         assert!(installed_in(d.path(), "stall").is_none() && !d.path().join("stall.new").exists());
+    }
+
+    #[test]
+    fn place_names_install_as_an_index_with_the_attribution_and_nothing_else() {
+        let site = Site::start();
+        let (cities, admin1, countries) = crate::places::tests::fixture();
+        let row = site.component(
+            crate::places::COMPONENT,
+            "Place names",
+            "GeoNames 2026-11-28",
+            &[
+                ("cities1000.txt", cities.into_bytes(), Serve::Fast),
+                ("admin1CodesASCII.txt", admin1.into_bytes(), Serve::Fast),
+                ("countryInfo.txt", countries.into_bytes(), Serve::Fast),
+            ],
+        );
+        let (d, list) = rows(&[row]);
+        let r = install_with(&list, None, &ctl(d.path()), &mut |_, _, _, _| {});
+        assert!(r.problems.is_empty(), "{:?}", r.problems.iter().map(|p| &p.1.sentence).collect::<Vec<_>>());
+        let i = installed_in(d.path(), crate::places::COMPONENT).unwrap();
+        assert_eq!(i.files, ["ATTRIBUTION.txt", crate::places::index::FILE]);
+        let dir = d.path().join(crate::places::COMPONENT);
+        assert!(!dir.join("cities1000.txt").exists(), "the downloads are gone once indexed");
+        let g = crate::places::index::Gazetteer::load(&dir.join(crate::places::index::FILE)).unwrap();
+        assert_eq!(g.nearest([-33.8915, 151.2767], 30.0).unwrap().name, "Bondi Beach");
+        // A file that isn't GeoNames' is refused and leaves nothing installed.
+        let bad =
+            site.component("place-names", "Place names", "2", &[("cities1000.txt", b"<html>captive portal</html>".to_vec(), Serve::Fast)]);
+        let (d2, list) = rows(&[bad]);
+        let r = install_with(&list, None, &ctl(d2.path()), &mut |_, _, _, _| {});
+        assert_eq!(r.problems.len(), 1);
+        assert!(installed_in(d2.path(), crate::places::COMPONENT).is_none());
     }
 
     #[test]

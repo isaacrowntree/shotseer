@@ -424,6 +424,9 @@ pub struct Iptc {
     pub state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
+    /// ISO 3166 country code ("AU"; IPTC Country Code).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country_code: Option<String>,
 }
 
 impl Iptc {

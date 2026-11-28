@@ -449,6 +449,11 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         to: PublishTo,
     },
+    /// Where photos were taken: place names from GPS, offline (GeoNames), and tagging photos with them.
+    Places {
+        #[command(subcommand)]
+        cmd: PlacesCmd,
+    },
     /// People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`).
     People {
         #[command(subcommand)]
@@ -742,6 +747,46 @@ pub(crate) enum YesNo {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum PlacesCmd {
+    /// Whether place names are installed, which version and how many places.
+    Status,
+    /// The place nearest a latitude and longitude (decimal degrees; south and west negative).
+    Lookup {
+        /// Latitude, -90 to 90.
+        #[arg(allow_hyphen_values = true)]
+        lat: f64,
+        /// Longitude, -180 to 180.
+        #[arg(allow_hyphen_values = true)]
+        lon: f64,
+        /// Only places this close, km.
+        #[arg(long, default_value_t = 30.0)]
+        km: f64,
+    },
+    /// A place by name ("Lisbon", "São Paulo"): the most populous of that name.
+    Find {
+        /// The place's name (several words are one name).
+        #[arg(required = true)]
+        name: Vec<String>,
+    },
+    /// Shots with a location and the place nearest each (from the library's catalog).
+    List {
+        /// The library (default: the photo library in Settings).
+        #[arg(long)]
+        library: Option<PathBuf>,
+    },
+    /// Write each photo's place (City, State, Country, Country Code) into the library and its
+    /// Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced.
+    Tag {
+        /// Photos, clips or folders.
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        /// Say what would be tagged; write nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum PeopleCmd {
     /// Switch People on (answering whether you use siftshot for paid or commercial work: "no" uses
     /// ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off.
@@ -1027,6 +1072,13 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Components { install, only, .. } => cli::components::components(install, only),
         Cmd::Sync { cmd } => cli::sync::sync_cmd(cmd),
         Cmd::People { cmd } => cli::people::run(cmd),
+        Cmd::Places { cmd } => match cmd {
+            PlacesCmd::Status => cli::places::status(),
+            PlacesCmd::Lookup { lat, lon, km, .. } => cli::places::lookup(lat, lon, km),
+            PlacesCmd::Find { name, .. } => cli::places::find(name),
+            PlacesCmd::List { library, .. } => cli::places::list(library),
+            PlacesCmd::Tag { paths, dry_run, .. } => cli::places::tag(paths, dry_run),
+        },
         Cmd::Lightroom { cmd: LightroomCmd::Import { catalog, into, dry_run, yes, .. } } => {
             cli::lightroom::import(&catalog, into, dry_run, yes)
         }

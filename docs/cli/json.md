@@ -127,6 +127,11 @@ The error object, `error`:
 | [`siftshot publish nexxara destinations`](#publish-nexxara-destinations) | one object | no |
 | [`siftshot publish nexxara upload`](#publish-nexxara-upload) | JSON lines | yes, no dry run: uploads to the site and never changes the library; resumable with --resume |
 | [`siftshot publish nexxara jobs`](#publish-nexxara-jobs) | one object | no |
+| [`siftshot places status`](#places-status) | one object | no |
+| [`siftshot places lookup`](#places-lookup) | one object | no |
+| [`siftshot places find`](#places-find) | one object | no |
+| [`siftshot places list`](#places-list) | one object | yes, no dry run: refreshes the catalog kept off the drive, as `catalog` does; nothing in the library changes |
+| [`siftshot places tag`](#places-tag) | one object | yes, `--dry-run` |
 | [`siftshot people setup`](#people-setup) | one object | yes, `--dry-run` |
 | [`siftshot people index`](#people-index) | one object | yes, no dry run: rebuilds derived data only (the AI index and taste model, faces found): safe to run again any time |
 | [`siftshot people list`](#people-list) | one object | no |
@@ -936,6 +941,72 @@ Besides `schema` and `command`:
 | field | type | |
 |---|---|---|
 | `jobs` | array of any |  |
+
+
+### places-status
+
+`siftshot places status --json`: one object. `places status --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `attribution` | string |  |
+| `installed` | boolean |  |
+| `places` | integer |  |
+| `version` | string or null (may be absent) |  |
+
+
+### places-lookup
+
+`siftshot places lookup --json`: one object. `places lookup --json` and `places find --json`: the place, or null when there's none.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `place` | Place or null (may be absent) |  |
+
+
+### places-find
+
+`siftshot places find --json`: one object. `places lookup --json` and `places find --json`: the place, or null when there's none.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `place` | Place or null (may be absent) |  |
+
+
+### places-list
+
+`siftshot places list --json`: one object. `places list --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `library` | string |  |
+| `located` | array of Located | The shots with a location. |
+| `names` | boolean | Place names are installed (else every `place` is null). |
+| `shots` | integer | Shots in the library. |
+
+
+### places-tag
+
+`siftshot places tag --json`: one object. `places tag --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `kept` | integer | Photos that kept the place they had (set by you, Lightroom or another app). |
+| `no_gps` | integer |  |
+| `no_place_near` | integer |  |
+| `photos` | array of Tagging |  |
+| `tagged` | integer | Photos tagged (or, on a dry run, that would be). |
 
 
 ### people-setup

@@ -105,6 +105,8 @@ mod tests {
             camera: cam.map(Into::into),
             lens: lens.map(Into::into),
             focal,
+            gps: None,
+            side: None,
         }
     }
 

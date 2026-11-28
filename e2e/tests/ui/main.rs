@@ -20,6 +20,7 @@ mod find;
 mod import;
 mod library;
 mod look;
+mod map;
 mod marks;
 mod media;
 mod onboard;
@@ -132,6 +133,7 @@ async fn ui() {
     tools::steps(&mut c).await;
     publish::steps(&mut c).await;
     cull::steps(&mut c).await; // stream E
+    map::steps(&mut c).await; // stream MAP: the map, place names and tagging
     onboard::recovery(&mut c).await;
     c.s.finish().await;
 }

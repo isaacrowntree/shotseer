@@ -22,6 +22,8 @@ pub struct Vocab {
     pub cameras: Vec<String>,
     /// Named people: (id, name).
     pub people: Vec<(collections::PersonId, String)>,
+    /// Place names (the "Place names" component), for "in Lisbon" and "near Sydney".
+    pub places: Option<std::sync::Arc<crate::places::index::Gazetteer>>,
 }
 
 /// One part of the query as it was read: the words it came from and what they mean.
@@ -137,6 +139,39 @@ pub fn parse(input: &str, vocab: &Vocab, today: NaiveDate) -> Parsed {
             note(i, i + n, "Sharp".into(), &mut used);
             i += n;
             continue;
+        }
+        // Places: "in Lisbon", "near Sydney", "around São Paulo" (the longest name first, up to three
+        // words). Typed in lower case, only a big place counts: "kids in rain" isn't Rain, Bavaria.
+        if matches!(w, "in" | "near" | "around")
+            && q.near.is_none()
+            && let Some(gaz) = &vocab.places
+        {
+            let found = (1..=3).rev().find_map(|n| {
+                let end = i + 1 + n;
+                if end > words.len() || used[i + 1..end].iter().any(|u| *u) {
+                    return None;
+                }
+                let typed = raw[i + 1..end].iter().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).collect::<Vec<_>>().join(" ");
+                let capital = typed.chars().next().is_some_and(char::is_uppercase);
+                let p = gaz.find(&typed).filter(|p| capital || p.population >= 100_000)?;
+                Some((n, p))
+            });
+            if let Some((n, p)) = found {
+                let town = if p.population >= 1_000_000 {
+                    25.0
+                } else if p.population >= 100_000 {
+                    12.0
+                } else {
+                    6.0
+                };
+                let near = w != "in";
+                let km = if near { f64::max(50.0, 2.0 * town) } else { town };
+                let label = format!("{} {}", if near { "Near" } else { "In" }, p.label());
+                q.near = Some(collections::Near { name: p.name.clone(), lat: p.lat, lon: p.lon, km });
+                note(i, i + 1 + n, label, &mut used);
+                i += 1 + n;
+                continue;
+            }
         }
         // Stars: "★★★★", "4★", "4 stars", "4-star", "4+ stars", "five stars".
         let stars_word = |s: &str| -> Option<u8> {
@@ -315,7 +350,7 @@ pub fn vocab(cat: &Catalog, people: &dyn collections::People) -> Vocab {
     let mut cameras: Vec<String> = cat.files.values().filter_map(|r| r.camera.clone()).collect();
     cameras.sort();
     cameras.dedup();
-    Vocab { cameras, people: people.named() }
+    Vocab { cameras, people: people.named(), places: crate::places::gazetteer() }
 }
 
 /// The files the cull finds sharp (not blurry, no soft main face, not a misfire), each judged
@@ -429,7 +464,33 @@ mod tests {
         Vocab {
             cameras: vec!["ILCE-7M5".into(), "iPhone 17 Pro".into()],
             people: vec![("7".into(), "Anna".into()), ("9".into(), "Maria Lopez".into())],
+            places: None,
         }
+    }
+
+    #[test]
+    fn in_and_near_a_place_by_name() {
+        let v = Vocab { places: Some(std::sync::Arc::new(crate::places::tests::gazetteer())), ..vocab() };
+        let p = parse("picks in Lisbon, 2025", &v, today());
+        let n = p.query.near.clone().unwrap();
+        assert_eq!((n.name.as_str(), n.km), ("Lisbon", 12.0));
+        assert!((n.lat - 38.71667).abs() < 1e-6, "Portugal's Lisbon, the bigger one");
+        assert_eq!(p.query.words, None, "nothing left over");
+        let labels: Vec<&str> = p.understood.iter().map(|u| u.label.as_str()).collect();
+        assert_eq!(labels, ["Picks", "In Lisbon, Portugal", "Shot in 2025"]);
+        // "near" widens it; a big city may be typed in lower case.
+        let n = parse("near sydney", &v, today()).query.near.unwrap();
+        assert_eq!((n.name.as_str(), n.km), ("Sydney", 50.0));
+        // A small place needs its capital letter: "in bondi beach" stays words, "in Bondi Beach" is the place.
+        assert_eq!(parse("kids in bondi beach", &v, today()).query.near, None);
+        let p = parse("kids in Bondi Beach", &v, today());
+        assert_eq!(p.query.near.map(|n| n.name), Some("Bondi Beach".into()));
+        assert_eq!(p.query.words.as_deref(), Some("kids"));
+        assert_eq!(parse("around São Paulo", &v, today()).query.near.map(|n| n.km), Some(50.0));
+        // "in focus" is still sharp; without place names "in Lisbon" is words (it finds the IPTC city).
+        assert!(parse("in focus", &v, today()).query.near.is_none());
+        let p = parse("in Lisbon", &vocab(), today());
+        assert_eq!((p.query.near, p.query.words.as_deref()), (None, Some("in Lisbon")));
     }
 
     #[test]

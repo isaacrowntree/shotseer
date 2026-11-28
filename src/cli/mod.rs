@@ -15,6 +15,7 @@ pub mod info;
 pub mod lightroom;
 pub mod out;
 pub mod people;
+pub mod places;
 pub mod publish;
 pub mod sync;
 pub mod tether;

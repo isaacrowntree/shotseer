@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-keywords \- Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars
 .SH SYNOPSIS
-\fBsiftshot keywords\fR [\fB\-\-add\fR] [\fB\-\-remove\fR] [\fB\-\-clear\fR] [\fB\-\-title\fR] [\fB\-\-caption\fR] [\fB\-\-headline\fR] [\fB\-\-creator\fR] [\fB\-\-copyright\fR] [\fB\-\-location\fR] [\fB\-\-city\fR] [\fB\-\-state\fR] [\fB\-\-country\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
+\fBsiftshot keywords\fR [\fB\-\-add\fR] [\fB\-\-remove\fR] [\fB\-\-clear\fR] [\fB\-\-title\fR] [\fB\-\-caption\fR] [\fB\-\-headline\fR] [\fB\-\-creator\fR] [\fB\-\-copyright\fR] [\fB\-\-location\fR] [\fB\-\-city\fR] [\fB\-\-state\fR] [\fB\-\-country\fR] [\fB\-\-country\-code\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
 .SH DESCRIPTION
 Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars
 .SH OPTIONS
@@ -44,6 +44,9 @@ State or province ("" clears it)
 .TP
 \fB\-\-country\fR \fI<COUNTRY>\fR
 Country ("" clears it)
+.TP
+\fB\-\-country\-code\fR \fI<COUNTRY_CODE>\fR
+ISO country code ("AU")
 .TP
 \fB\-n\fR, \fB\-\-dry\-run\fR
 Show what each photo would have; change nothing

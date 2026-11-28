@@ -21,7 +21,9 @@ export type View =
   // Stream G: photos that look like one photo; smart collections (and libraries not plugged in).
   | { kind: "similar"; path: string; name: string }
   | { kind: "collections"; id?: string | null }
-  | { kind: "duplicates" };
+  | { kind: "duplicates" }
+  // ADR 0022: the library on a map.
+  | { kind: "map" };
 
 export interface ImportState {
   card: CardInfo;

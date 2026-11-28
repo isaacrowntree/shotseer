@@ -174,6 +174,9 @@ pub struct Meta {
     pub offset_minutes: Option<i32>,
     /// EXIF BodySerialNumber, when the camera writes it (tells two bodies of one model apart).
     pub serial: Option<String>,
+    /// Where it was taken: [latitude, longitude] in degrees (north and east positive), from the EXIF
+    /// GPS block. A sidecar's location wins over it ([`crate::places::gps_of`]).
+    pub gps: Option<[f64; 2]>,
 }
 
 impl Meta {
@@ -296,10 +299,29 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
         m.serial = get(&exif, 0xA431).and_then(|e| t.ascii(&mut r, &e)).filter(|s| !s.trim().is_empty());
         m.offset_minutes = get(&exif, 0x9011).and_then(|e| t.ascii(&mut r, &e)).and_then(|s| parse_offset(&s));
     }
+    if let Some(ptr) = get(&ifd0, 0x8825) {
+        m.gps = read_gps_ifd(&mut r, &t, t.int(&ptr));
+    }
     if m.taken.is_none() {
         m.taken = get(&ifd0, 0x0132).and_then(|e| t.ascii(&mut r, &e)).and_then(parse);
     }
     Some(m)
+}
+
+/// The EXIF GPS block at `off`: latitude and longitude with their N/S, E/W references.
+fn read_gps_ifd<R: Read + Seek>(r: &mut R, t: &Tiff, off: u32) -> Option<[f64; 2]> {
+    let gps = t.ifd(r, off);
+    let get = |tag: u16| gps.iter().find(|e| e.tag == tag).cloned();
+    let dms = |r: &mut R, tag: u16| -> Option<f64> {
+        let v = t.rationals(r, &get(tag)?, 3);
+        let (d, m, s) = (*v.first()?, v.get(1).copied().unwrap_or(0.0), v.get(2).copied().unwrap_or(0.0));
+        Some(d + m / 60.0 + s / 3600.0)
+    };
+    let reference = |r: &mut R, tag: u16| get(tag).and_then(|e| t.ascii(r, &e)).map(|s| s.trim().to_ascii_uppercase());
+    let (lat, lon) = (dms(r, 0x0002)?, dms(r, 0x0004)?);
+    let lat = if reference(r, 0x0001).as_deref() == Some("S") { -lat } else { lat };
+    let lon = if reference(r, 0x0003).as_deref() == Some("W") { -lon } else { lon };
+    crate::places::valid([lat, lon])
 }
 
 /// Walk JPEG segments to the APP1 "Exif\0\0" block; return offset of its TIFF header.
@@ -519,6 +541,25 @@ impl Tiff {
             r.read_exact(&mut buf).ok()?;
         }
         Some(String::from_utf8_lossy(&buf).trim_end_matches('\0').trim().to_string())
+    }
+    /// Up to `max` unsigned RATIONALs (GPS degrees, minutes, seconds); a zero denominator reads as 0.
+    pub fn rationals<R: Read + Seek>(&self, r: &mut R, e: &Entry, max: usize) -> Vec<f64> {
+        if e.ty != 5 || e.count == 0 {
+            return vec![];
+        }
+        let n = (e.count as usize).min(max);
+        let mut b = vec![0u8; n * 8];
+        if r.seek(SeekFrom::Start(self.base + self.u32(e.val) as u64)).is_err() || r.read_exact(&mut b).is_err() {
+            return vec![];
+        }
+        b.as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| {
+                let (n, d) = (self.u32([c[0], c[1], c[2], c[3]]), self.u32([c[4], c[5], c[6], c[7]]));
+                if d == 0 { 0.0 } else { n as f64 / d as f64 }
+            })
+            .collect()
     }
     pub fn rational<R: Read + Seek>(&self, r: &mut R, e: &Entry) -> Option<f64> {
         if e.ty != 5 && e.ty != 10 {

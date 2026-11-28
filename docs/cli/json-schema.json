@@ -2726,6 +2726,499 @@
     "title": "PicksOut",
     "type": "object"
   },
+  "places find": {
+    "$defs": {
+      "Place": {
+        "description": "One place of the index, found near a point or by name.",
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "country_code": {
+            "description": "ISO 3166-1 alpha-2 (\"AU\").",
+            "type": "string"
+          },
+          "km": {
+            "description": "How far the point asked about is from it, km (0 for a lookup by name).",
+            "format": "double",
+            "type": "number"
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "The town: \"Lisbon\", \"Sydney\".",
+            "type": "string"
+          },
+          "population": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "description": "The first-level division (\"New South Wales\"), when GeoNames names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sublocation": {
+            "description": "The part of town, when the point is in one GeoNames names (\"Baixa\", \"Bondi Beach\"): IPTC\nSublocation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "country",
+          "country_code",
+          "lat",
+          "lon",
+          "population",
+          "km"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`places lookup --json` and `places find --json`: the place, or null when there's none.",
+    "properties": {
+      "place": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Place"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "title": "PlaceOut",
+    "type": "object"
+  },
+  "places list": {
+    "$defs": {
+      "Located": {
+        "properties": {
+          "file": {
+            "description": "The shot's main file, library-relative.",
+            "type": "string"
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "type": "number"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Place"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The named place nearest it (null: none near, or place names aren't installed)."
+          },
+          "taken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "taken",
+          "lat",
+          "lon"
+        ],
+        "type": "object"
+      },
+      "Place": {
+        "description": "One place of the index, found near a point or by name.",
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "country_code": {
+            "description": "ISO 3166-1 alpha-2 (\"AU\").",
+            "type": "string"
+          },
+          "km": {
+            "description": "How far the point asked about is from it, km (0 for a lookup by name).",
+            "format": "double",
+            "type": "number"
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "The town: \"Lisbon\", \"Sydney\".",
+            "type": "string"
+          },
+          "population": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "description": "The first-level division (\"New South Wales\"), when GeoNames names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sublocation": {
+            "description": "The part of town, when the point is in one GeoNames names (\"Baixa\", \"Bondi Beach\"): IPTC\nSublocation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "country",
+          "country_code",
+          "lat",
+          "lon",
+          "population",
+          "km"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`places list --json`.",
+    "properties": {
+      "library": {
+        "type": "string"
+      },
+      "located": {
+        "description": "The shots with a location.",
+        "items": {
+          "$ref": "#/$defs/Located"
+        },
+        "type": "array"
+      },
+      "names": {
+        "description": "Place names are installed (else every `place` is null).",
+        "type": "boolean"
+      },
+      "shots": {
+        "description": "Shots in the library.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "library",
+      "shots",
+      "located",
+      "names"
+    ],
+    "title": "ListOut",
+    "type": "object"
+  },
+  "places lookup": {
+    "$defs": {
+      "Place": {
+        "description": "One place of the index, found near a point or by name.",
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "country_code": {
+            "description": "ISO 3166-1 alpha-2 (\"AU\").",
+            "type": "string"
+          },
+          "km": {
+            "description": "How far the point asked about is from it, km (0 for a lookup by name).",
+            "format": "double",
+            "type": "number"
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "The town: \"Lisbon\", \"Sydney\".",
+            "type": "string"
+          },
+          "population": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "description": "The first-level division (\"New South Wales\"), when GeoNames names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sublocation": {
+            "description": "The part of town, when the point is in one GeoNames names (\"Baixa\", \"Bondi Beach\"): IPTC\nSublocation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "country",
+          "country_code",
+          "lat",
+          "lon",
+          "population",
+          "km"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`places lookup --json` and `places find --json`: the place, or null when there's none.",
+    "properties": {
+      "place": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Place"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "title": "PlaceOut",
+    "type": "object"
+  },
+  "places status": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`places status --json`.",
+    "properties": {
+      "attribution": {
+        "type": "string"
+      },
+      "installed": {
+        "type": "boolean"
+      },
+      "places": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "version": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "installed",
+      "places",
+      "attribution"
+    ],
+    "title": "StatusOut",
+    "type": "object"
+  },
+  "places tag": {
+    "$defs": {
+      "Outcome": {
+        "description": "What tagging did (or would do) to one photo.",
+        "oneOf": [
+          {
+            "const": "tagged",
+            "description": "Its place was written.",
+            "type": "string"
+          },
+          {
+            "const": "would-tag",
+            "description": "A dry run: it would be written.",
+            "type": "string"
+          },
+          {
+            "const": "has-place",
+            "description": "It already has a place (yours, Lightroom's or another app's): left as it is.",
+            "type": "string"
+          },
+          {
+            "const": "no-gps",
+            "description": "No location in the file or its sidecar.",
+            "type": "string"
+          },
+          {
+            "const": "no-place-near",
+            "description": "No named place within [`TAG_KM`].",
+            "type": "string"
+          }
+        ]
+      },
+      "Place": {
+        "description": "One place of the index, found near a point or by name.",
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "country_code": {
+            "description": "ISO 3166-1 alpha-2 (\"AU\").",
+            "type": "string"
+          },
+          "km": {
+            "description": "How far the point asked about is from it, km (0 for a lookup by name).",
+            "format": "double",
+            "type": "number"
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "The town: \"Lisbon\", \"Sydney\".",
+            "type": "string"
+          },
+          "population": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "description": "The first-level division (\"New South Wales\"), when GeoNames names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sublocation": {
+            "description": "The part of town, when the point is in one GeoNames names (\"Baixa\", \"Bondi Beach\"): IPTC\nSublocation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "country",
+          "country_code",
+          "lat",
+          "lon",
+          "population",
+          "km"
+        ],
+        "type": "object"
+      },
+      "Tagging": {
+        "properties": {
+          "existing": {
+            "description": "The place it already had (\"Sydney, Australia\") and who set it (\"Siftshot\", \"its sidecar\",\n\"the photo itself\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "existing_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/$defs/Outcome"
+          },
+          "path": {
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Place"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place found from its GPS."
+          }
+        },
+        "required": [
+          "path",
+          "outcome"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`places tag --json`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "kept": {
+        "description": "Photos that kept the place they had (set by you, Lightroom or another app).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "no_gps": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "no_place_near": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "photos": {
+        "items": {
+          "$ref": "#/$defs/Tagging"
+        },
+        "type": "array"
+      },
+      "tagged": {
+        "description": "Photos tagged (or, on a dry run, that would be).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "dry_run",
+      "tagged",
+      "kept",
+      "no_gps",
+      "no_place_near",
+      "photos"
+    ],
+    "title": "TagOut",
+    "type": "object"
+  },
   "profile export": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "`profile reset|export|import|learn --json`: what changed, and the profile after it.",

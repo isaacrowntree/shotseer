@@ -113,6 +113,9 @@
         <div class="row"><label for="set-text-size">Text size</label>
           <select id="set-text-size" bind:value={work.text_scale}>{#each [100, 125, 150, 175, 200] as n (n)}<option value={n}>{n}%</option>{/each}</select>
           <span class="hint">Every word and control in the window, as Lightroom's interface font size.</span></div>
+        <!-- stream MAP (ADR 0022): the map's OpenStreetMap tiles, on by default; off, the offline outline only. -->
+        <label class="check"><input type="checkbox" id="set-map-tiles" bind:checked={work.map.tiles} />Map tiles from OpenStreetMap</label>
+        <span class="hint">Only the part of the map on screen is fetched (it says nothing about your photos) and kept on this computer. Off: the map draws plain outlines and asks no server.</span>
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
         {#if app.info?.autostart_note}<span class="hint" id="autostart-note">{app.info.autostart_note}</span>{/if}
         <!-- stream E (named hunk, E-A5): the culling profile -->
@@ -139,7 +142,8 @@
           <button class="btn" type="button" title="Siftshot's own data: downloads, caches, logs. Never your photos." onclick={() => commands.showDataFolder().catch((e) => app.showToast(String(e), true))}>Show data folder</button>
           <button class="btn" type="button" onclick={() => (app.reportOpen = true)}>Report a problem…</button></span></div>
         <!-- Acknowledgements (stream OSS): the licences the binaries owe; the full texts ship beside the app. -->
-        <span class="hint" id="set-licences">Siftshot is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/siftshot/licenses.html.</span>
+        <span class="hint" id="set-licences">Siftshot is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/siftshot/licenses.html.
+          The map: © OpenStreetMap contributors (ODbL); place names from GeoNames (CC BY 4.0); outlines from Natural Earth.</span>
       </section>
       <PeopleSetup value={work.people} />
     </div>
