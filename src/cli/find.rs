@@ -203,7 +203,10 @@ pub fn print_reattached(r: &siftshot::photo_state::reattach::Reattached, dry_run
         println!("Took marks and edits from the sidecars of {} photos that arrived without them", r.from_sidecars);
     }
     if !r.ambiguous.is_empty() {
-        println!("Left alone ({} photos): the same content is in more than one file, so it isn't clear which one they moved to:", r.ambiguous.len());
+        println!(
+            "Left alone ({} photos): the same content is in more than one file, so it isn't clear which one they moved to:",
+            r.ambiguous.len()
+        );
         for a in &r.ambiguous {
             println!("  {a}");
         }

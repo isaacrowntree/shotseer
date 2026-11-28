@@ -221,8 +221,7 @@ pub struct Imported {
 pub fn import(lib: &Path, bundles: &BTreeMap<RelPath, Bundle>, carry: Carry) -> Imported {
     let mut out = Imported::default();
     for s in registry().iter().filter(|s| carry.allows(s.travels())) {
-        let items: BTreeMap<RelPath, Value> =
-            bundles.iter().filter_map(|(rel, b)| Some((rel.clone(), b.get(s.name())?.clone()))).collect();
+        let items: BTreeMap<RelPath, Value> = bundles.iter().filter_map(|(rel, b)| Some((rel.clone(), b.get(s.name())?.clone()))).collect();
         if items.is_empty() {
             continue;
         }
@@ -240,8 +239,7 @@ pub fn import(lib: &Path, bundles: &BTreeMap<RelPath, Bundle>, carry: Carry) -> 
 pub fn copy(from: &Path, to: &Path, pairs: &[(RelPath, RelPath)], carry: Carry) -> Imported {
     let rels: Vec<RelPath> = pairs.iter().map(|(a, _)| a.clone()).collect();
     let (bundles, mut errors) = export(from, &rels, carry);
-    let renamed: BTreeMap<RelPath, Bundle> =
-        pairs.iter().filter_map(|(a, b)| Some((b.clone(), bundles.get(a)?.clone()))).collect();
+    let renamed: BTreeMap<RelPath, Bundle> = pairs.iter().filter_map(|(a, b)| Some((b.clone(), bundles.get(a)?.clone()))).collect();
     let mut out = import(to, &renamed, carry);
     errors.append(&mut out.errors);
     out.errors = errors;

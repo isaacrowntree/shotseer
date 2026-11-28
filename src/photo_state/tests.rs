@@ -93,7 +93,8 @@ fn every_state_file_is_registered() {
     crate::picks::append_record(root, Path::new("/exports/a.jpg"), &p, "2026/2026-11-21", None).unwrap();
     std::fs::create_dir_all(root.join(STATE_DIR).join("thumbs")).unwrap();
     run(root, Mode::Apply).unwrap();
-    crate::collections::put(root, crate::collections::Collection { id: String::new(), name: "x".into(), query: Default::default() }).unwrap();
+    crate::collections::put(root, crate::collections::Collection { id: String::new(), name: "x".into(), query: Default::default() })
+        .unwrap();
     let mut unknown = vec![];
     for e in std::fs::read_dir(root.join(STATE_DIR)).unwrap().flatten() {
         let mut name = e.file_name().to_string_lossy().into_owned();
@@ -131,13 +132,17 @@ fn every_state_file_is_registered() {
 fn every_store_write_is_crash_safe() {
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
     let mut bad = vec![];
-    for f in ["develop.rs", "library.rs", "records.rs", "picks.rs", "photo_state/mod.rs", "photo_state/stores.rs", "photo_state/reattach.rs"] {
+    for f in
+        ["develop.rs", "library.rs", "records.rs", "picks.rs", "photo_state/mod.rs", "photo_state/stores.rs", "photo_state/reattach.rs"]
+    {
         let text = std::fs::read_to_string(format!("{src}{f}")).unwrap();
         let code = text.split("#[cfg(test)]").next().unwrap_or("");
         let body_of_write_atomic = code.find("pub fn write_atomic").map(|i| &code[i..i + code[i..].find("\n}\n").unwrap_or(0)]);
         for (n, line) in code.lines().enumerate() {
             let risky = line.contains("std::fs::write(") || line.contains("fs::rename(") || line.contains("File::create(");
-            let allowed = line.contains("a rename: no new bytes") || line.contains("not library state") || body_of_write_atomic.is_some_and(|b| b.contains(line.trim()));
+            let allowed = line.contains("a rename: no new bytes")
+                || line.contains("not library state")
+                || body_of_write_atomic.is_some_and(|b| b.contains(line.trim()));
             if risky && !allowed {
                 bad.push(format!("{f}:{}: {}", n + 1, line.trim()));
             }
@@ -234,11 +239,7 @@ fn duplicates_and_unknowns_are_left_alone_and_reported() {
     std::fs::copy(&a, root.join("x/DSC1.ARW")).unwrap();
     std::fs::rename(&a, root.join("x/DSC1 copy.ARW")).unwrap();
     // A photo whose identity was never noted (state written by hand), then deleted.
-    std::fs::write(
-        root.join(STATE_DIR).join("ratings.json"),
-        r#"{"2026/2026-11-21/Gone.ARW": 3}"#,
-    )
-    .unwrap();
+    std::fs::write(root.join(STATE_DIR).join("ratings.json"), r#"{"2026/2026-11-21/Gone.ARW": 3}"#).unwrap();
     let r = run(root, Mode::Apply).unwrap();
     assert!(r.moved.is_empty(), "{r:?}");
     assert_eq!(r.ambiguous, vec![rp("2026/2026-11-21/DSC1.ARW")]);

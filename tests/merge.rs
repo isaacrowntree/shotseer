@@ -377,7 +377,8 @@ fn a_tidied_in_raw_brings_its_siftshot_edit_from_its_sidecar() {
     fs::create_dir_all(&dump).unwrap();
     fs::write(dump.join("DSC00001.ARW"), tiff("2024:06:04 07:04:28", cam, "a")).unwrap();
     let edit: siftshot::develop::Edit = serde_json::from_str(r#"{"exposure":0.4,"angle":1.25,"lens":"off"}"#).unwrap();
-    let want = siftshot::xmp::Want { flag: Some("pick".into()), rating: Some(4), edit: edit.clone(), frame: Some((1.5, 1)), ..Default::default() };
+    let want =
+        siftshot::xmp::Want { flag: Some("pick".into()), rating: Some(4), edit: edit.clone(), frame: Some((1.5, 1)), ..Default::default() };
     let xml = siftshot::xmp::merge(None, "ARW", &want, Default::default(), "2026-11-28T10:00:00+10:00").unwrap().xml.unwrap();
     fs::write(dump.join("DSC00001.xmp"), xml).unwrap();
     let library = t.path().join("Photos");

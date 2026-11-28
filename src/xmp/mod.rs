@@ -1558,7 +1558,10 @@ pub fn carried(xml: &str) -> Carried {
             state: val(Form::Plain, NS_PS, "State"),
             country: val(Form::Plain, NS_PS, "Country"),
         },
-        edit: get(&d, NS_SIFT, "Edit").and_then(|j| serde_json::from_str::<Edit>(&j).ok()).map(|e| e.sanitize()).filter(|e| !e.is_identity()),
+        edit: get(&d, NS_SIFT, "Edit")
+            .and_then(|j| serde_json::from_str::<Edit>(&j).ok())
+            .map(|e| e.sanitize())
+            .filter(|e| !e.is_identity()),
     }
 }
 

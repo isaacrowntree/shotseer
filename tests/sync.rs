@@ -728,7 +728,13 @@ fn sync_carries_every_registered_store_and_faces_only_when_allowed() {
         v[7] = 1.0;
         siftshot::ml::Store::open(&trav).unwrap().put(&one, &v).unwrap();
         let ps = siftshot::people::Store::open(&trav).unwrap();
-        let face = siftshot::people::store::NewFace { rect: [0.1, 0.1, 0.2, 0.2], eye_px: 30.0, score: 0.9, crop: vec![0xFF, 0xD8, 0xFF, 0xD9], vec: v.clone() };
+        let face = siftshot::people::store::NewFace {
+            rect: [0.1, 0.1, 0.2, 0.2],
+            eye_px: 30.0,
+            score: 0.9,
+            crop: vec![0xFF, 0xD8, 0xFF, 0xD9],
+            vec: v.clone(),
+        };
         let ids = ps.put_photo(&one, "test", "test-model", vec![face]).unwrap();
         let person = ps.new_person().unwrap();
         ps.set_persons(&[(ids[0], Some(person))]).unwrap();
