@@ -1295,12 +1295,11 @@ pub fn after_change(photo: &Path, force: Force) {
     }
 }
 
-type FailedHook = Box<dyn Fn(&Path, &str) + Send + Sync>;
-static ON_FAILED: std::sync::OnceLock<FailedHook> = std::sync::OnceLock::new();
+static ON_FAILED: crate::util::Hook<dyn Fn(&Path, &str) + Send + Sync> = crate::util::Hook::new();
 
 /// Called when a sidecar write that followed a mark or edit failed (J6-03): the photo and why.
 pub fn on_failed(f: impl Fn(&Path, &str) + Send + Sync + 'static) {
-    let _ = ON_FAILED.set(Box::new(f));
+    ON_FAILED.set(Box::new(f));
 }
 
 // ---------- photos Lightroom already has (J6-02) ----------
@@ -1311,15 +1310,14 @@ pub fn on_failed(f: impl Fn(&Path, &str) + Send + Sync + 'static) {
 // is remembered, and the app is told once so it can ask. An existing sidecar (Lightroom wrote it)
 // is merged as always.
 
-type HeldHook = Box<dyn Fn(&Path) + Send + Sync>;
-static ON_HELD: std::sync::OnceLock<HeldHook> = std::sync::OnceLock::new();
+static ON_HELD: crate::util::Hook<dyn Fn(&Path) + Send + Sync> = crate::util::Hook::new();
 static HELD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 /// The catalog last read, with its modification time (re-read when Lightroom changes it).
 static CATALOG: std::sync::Mutex<Option<(PathBuf, Option<std::time::SystemTime>, crate::lightroom::Catalog)>> = std::sync::Mutex::new(None);
 
 /// Called (on the writing thread) for each sidecar write held for Lightroom, while the setting is Ask.
 pub fn on_held(f: impl Fn(&Path) + Send + Sync + 'static) {
-    let _ = ON_HELD.set(Box::new(f));
+    ON_HELD.set(Box::new(f));
 }
 
 /// The photos whose new sidecar is waiting for the user's choice.
