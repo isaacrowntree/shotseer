@@ -183,6 +183,19 @@ pub fn shots_from(items: &[Item]) -> Vec<(String, Vec<&Item>)> {
     for i in items {
         groups.entry(i.shot_id()).or_default().push(i);
     }
+    // A clip's own `<clip>.xmp` (stream E, J11-01) belongs to the clip, not a shot of its own.
+    let lone_xmp: Vec<String> = groups
+        .iter()
+        .filter(|(k, v)| v.iter().all(|i| i.kind == Kind::Xmp) && groups.contains_key(&format!("{k}#video")))
+        .map(|(k, _)| k.clone())
+        .collect();
+    for k in lone_xmp {
+        if let Some(x) = groups.remove(&k)
+            && let Some(clip) = groups.get_mut(&format!("{k}#video"))
+        {
+            clip.extend(x);
+        }
+    }
     let mut v: Vec<_> = groups.into_iter().collect();
     v.sort_by(|a, b| a.1[0].taken.cmp(&b.1[0].taken).then(a.0.cmp(&b.0)));
     v
@@ -828,6 +841,9 @@ mod tests {
         let b = by("DSC00002");
         assert_eq!((b.flag.as_deref(), b.rating, b.label.as_deref()), (None, 0, Some("Yellow")));
         assert_eq!(by("C0001").rating, 4);
+        // stream E (J11-01): the clip's rating went into its own sidecar, which is part of the clip's shot.
+        assert!(std::fs::read_to_string(day.join("C0001.xmp")).unwrap().contains("xmp:Rating=\"4\""));
+        assert_eq!(shots.iter().filter(|s| s.name == "C0001").count(), 1, "one shot: the clip with its sidecar");
         assert!(shots.iter().all(|s| !s.exported));
         // Outside a library: no marks, no error.
         let loose = tmp.path().join("loose");
