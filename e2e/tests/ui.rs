@@ -336,7 +336,10 @@ async fn components_health(c: &mut Ctx) {
     s.wait_js("!document.querySelector('#components')", 5, TRUE).await;
     s.click("#open-components").await;
     s.wait_js("!!document.querySelector('#components-offline')", 30, TRUE).await;
-    let row = s.js("return document.querySelector('#components [data-component=test-far]').textContent").await;
+    // What the row says outside its closed Details disclosure.
+    let row = s
+        .js("const r = document.querySelector('#components [data-component=test-far]').cloneNode(true); r.querySelectorAll('details').forEach(d => d.remove()); return r.textContent")
+        .await;
     assert!(!row.as_str().unwrap().contains("127.0.0.1"), "the address only under Details: {row}");
     assert_eq!(s.js("return !!document.querySelector('#components-retry')").await, TRUE_V, "Try again is offered");
     s.shot("17-components-offline").await;
