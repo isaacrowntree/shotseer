@@ -218,7 +218,8 @@ pub(crate) fn os_description() -> String {
         #[cfg(windows)]
         {
             let k = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE).open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-            let build: u32 = k.as_ref().ok().and_then(|k| k.get_value::<String, _>("CurrentBuild").ok()).and_then(|b| b.parse().ok()).unwrap_or(0);
+            let build: u32 =
+                k.as_ref().ok().and_then(|k| k.get_value::<String, _>("CurrentBuild").ok()).and_then(|b| b.parse().ok()).unwrap_or(0);
             let display = k.as_ref().ok().and_then(|k| k.get_value::<String, _>("DisplayVersion").ok()).unwrap_or_default();
             // ProductName still says "Windows 10" on 11: the build number tells them apart.
             let name = if build >= 22000 { "Windows 11" } else { "Windows 10" };
@@ -253,7 +254,12 @@ pub(crate) async fn problem_report() -> ProblemReport {
     tauri::async_runtime::spawn_blocking(|| {
         let mut logs = log_file().map(|f| log_tail(&f, 60)).unwrap_or_default();
         if let Some(c) = unseen_crash() {
-            logs = format!("{}\n\n--- {} ---\n{}", logs, c.file_name().unwrap_or_default().to_string_lossy(), std::fs::read_to_string(&c).unwrap_or_default());
+            logs = format!(
+                "{}\n\n--- {} ---\n{}",
+                logs,
+                c.file_name().unwrap_or_default().to_string_lossy(),
+                std::fs::read_to_string(&c).unwrap_or_default()
+            );
         }
         let components = siftshot::components::ALL
             .iter()
@@ -269,7 +275,13 @@ pub(crate) async fn problem_report() -> ProblemReport {
         }
     })
     .await
-    .unwrap_or_else(|_| ProblemReport { version: env!("CARGO_PKG_VERSION").into(), os: os_description(), components: String::new(), logs: String::new(), log_path: None })
+    .unwrap_or_else(|_| ProblemReport {
+        version: env!("CARGO_PKG_VERSION").into(),
+        os: os_description(),
+        components: String::new(),
+        logs: String::new(),
+        log_path: None,
+    })
 }
 
 /// Longest issue URL browsers and GitHub take comfortably.
@@ -324,6 +336,21 @@ pub(crate) async fn show_logs(app: AppHandle) -> Res<()> {
             std::fs::OpenOptions::new().create(true).append(true).open(&f).map_err(err)?;
         }
         app.opener().reveal_item_in_dir(&f).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Settings › Show data folder (J12-18): Siftshot's own data on this computer (downloaded
+/// components, caches, logs), never the photos. The README lists what each folder holds.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn show_data_folder(app: AppHandle) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let d = siftshot::components::root();
+        let d = d.parent().map(Path::to_path_buf).unwrap_or(d);
+        std::fs::create_dir_all(&d).map_err(err)?;
+        app.opener().open_path(d.display().to_string(), None::<&str>).map_err(err)
     })
     .await
     .map_err(err)?

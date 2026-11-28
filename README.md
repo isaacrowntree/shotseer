@@ -145,6 +145,16 @@ Drag Siftshot from Applications to the Bin; its login item goes with it. If you 
 | `~/Library/Logs/Siftshot` | the log (`Siftshot.log`, one rotated copy; also in Console.app) | yes |
 | `~/Library/LaunchAgents/Siftshot.plist` | only from versions before 0.2 ("Open at login"); newer ones remove it themselves | yes |
 
+### Removing Siftshot from Windows
+
+Settings › Apps › Installed apps › Siftshot › Uninstall removes the app, its Start menu entry and its start-with-Windows entry. What's left is Siftshot's own data, never your photos (your library folders and their `.siftshot` index stay where they are). Settings › Show data folder opens it:
+
+| Folder | What | Safe to delete |
+|---|---|---|
+| `%APPDATA%\siftshot` | settings | yes (settings are lost) |
+| `%LOCALAPPDATA%\siftshot` | downloaded components (ffmpeg, AI runtime and model, face models, lens profiles), thumbnails and caches, `logs\` (`Siftshot.log`, crash reports) | yes |
+| `%LOCALAPPDATA%\io.github.siftshot` | the window's web storage (WebView2) | yes |
+
 ## Installer, updates, components
 
 Siftshot installs and updates itself with [Velopack](https://velopack.io): a one-click per-user installer (no wizard, no admin) on Windows, a DMG on macOS once notarised builds exist (a copy built with `./build-mac.sh` updates with `git pull && ./build-mac.sh` instead). It checks once a day, offers what's new, and applies small delta updates on restart. Heavy dependencies aren't bundled: on first run (or Settings › Updates & components) it downloads the **latest** of each, skipping anything already on the computer:
@@ -154,7 +164,8 @@ Siftshot installs and updates itself with [Velopack](https://velopack.io): a one
 | ffmpeg | BtbN LGPL build | native Apple Silicon build (osxexperts.net, GPL) |
 | AI runtime | ONNX Runtime from PyPI (+ NVIDIA CUDA/cuDNN/cuBLAS on NVIDIA) | MLX, built in |
 | AI model | onnx-community SigLIP 2 (fp16) | Google's SigLIP 2 weights (vision half, one range request) |
-| Face models | OpenCV YuNet (MIT) + MediaPipe Face Mesh (Apache-2.0), ~6 MB | not needed yet (Apple Vision planned) |
+| Face models | OpenCV YuNet (MIT) + MediaPipe Face Mesh (Apache-2.0), ~6 MB | Apple Vision, built into macOS |
+| Lens profiles | lensfun database (CC BY-SA 3.0), ~5 MB | same |
 
 Policy: always the latest, no backwards compatibility, degrade gracefully when something is missing. Decisions and their measurements are in [docs/adr](docs/adr/README.md); the research behind culling, looks and levelling is in [docs/research](docs/research/README.md).
 

@@ -91,7 +91,13 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
     let window =
         SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().separator().bring_all_to_front().build()?;
     // The other shortcuts are the app's own (app/frontend/src/lib/keys.ts); ⌘/ lists them all.
-    let help = SubmenuBuilder::new(app, "Help").item(&item("shortcuts", "Keyboard Shortcuts", "Cmd+/")?).build()?;
+    // stream ONBOARD (J12-04): Report a Problem… and Show Logs.
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&item("shortcuts", "Keyboard Shortcuts", "Cmd+/")?)
+        .separator()
+        .item(&plain("report-problem", "Report a Problem…")?)
+        .item(&plain("show-logs", "Show Logs")?)
+        .build()?;
     // Tell macOS which menus these are: it lists open windows in Window, and adds menu search to Help.
     window.set_as_windows_menu_for_nsapp()?;
     help.set_as_help_menu_for_nsapp()?;
@@ -124,6 +130,8 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             "back",
             "forward",
             "shortcuts",
+            "report-problem",
+            "show-logs",
         ];
         if UI.contains(&id) {
             show_main(app);
@@ -284,10 +292,11 @@ static WINDOW_SHOWN: AtomicBool = AtomicBool::new(false);
 /// May the card watcher look inside volumes yet? Reading a card's folders is what makes macOS ask
 /// for *Removable Volumes*; a prompt from an app with no window is confusing. So: once the window
 /// has been shown, or straight away when this library has imported before (the user has already
-/// answered).
+/// answered). Not during the first-run setup either: the prompt would land on top of it, and a
+/// refusal's note would hide behind the sheet (stream ONBOARD, J1-10; the setup says it will ask).
 pub(crate) fn may_read_cards() -> bool {
     static IMPORTED_BEFORE: OnceLock<bool> = OnceLock::new();
-    WINDOW_SHOWN.load(Ordering::SeqCst)
+    (WINDOW_SHOWN.load(Ordering::SeqCst) && Settings::path().exists())
         || *IMPORTED_BEFORE.get_or_init(|| {
             let s = Settings::load();
             [s.photos.dest, s.videos.dest]

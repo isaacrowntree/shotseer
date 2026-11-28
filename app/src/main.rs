@@ -92,6 +92,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             updates::components_remove,
             updates::components_later,
             restart_app,
+            settings::first_close_answer,
             settings::inspect_library,
             settings::lightroom_libraries,
             settings::export_settings,
@@ -99,6 +100,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             logging::problem_report,
             logging::open_problem_report,
             logging::show_logs,
+            logging::show_data_folder,
             logging::crash_seen,
             save_settings,
             set_autostart,
@@ -273,7 +275,11 @@ fn main() {
             TrayIconBuilder::with_id("main")
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))
-                .tooltip(if update::pending() == Default::default() { "Siftshot: waiting for a camera card" } else { "Siftshot: updates available" })
+                .tooltip(if update::pending() == Default::default() {
+                    "Siftshot: waiting for a camera card"
+                } else {
+                    "Siftshot: updates available"
+                })
                 .menu(&menu)
                 // macOS: a menu bar extra opens its menu on click. Windows: click opens the window, right-click the menu.
                 .show_menu_on_left_click(cfg!(target_os = "macos"))
@@ -334,6 +340,10 @@ fn main() {
             // Closing the window keeps siftshot in the tray, watching for cards.
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
+                // The first time, the window stays and says so (stream ONBOARD, J1-07).
+                if settings::first_close(w.app_handle()) {
+                    return;
+                }
                 let _ = w.hide();
                 window_hidden(w.app_handle()); // macOS: out of the Dock and ⌘Tab until shown again
             }

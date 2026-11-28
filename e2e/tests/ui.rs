@@ -260,9 +260,8 @@ async fn components_health(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#components [data-component=test-stall] [data-act=install]')", 20, TRUE).await;
     // A download that stalls gives up after the stall timeout with a sentence and Try again.
     s.click("#components [data-component=test-stall] [data-act=install]").await;
-    let p = s
-        .wait_js("document.querySelector('#components [data-component=test-stall] .problem')?.textContent", 30, Value::is_string)
-        .await;
+    let p =
+        s.wait_js("document.querySelector('#components [data-component=test-stall] .problem')?.textContent", 30, Value::is_string).await;
     assert!(p.as_str().unwrap().starts_with("The download stopped"), "{p}");
     assert!(!p.as_str().unwrap().contains("http"), "no raw error in the sentence: {p}");
     s.wait_js("!!document.querySelector('#components-retry')", 5, TRUE).await;
@@ -274,7 +273,8 @@ async fn components_health(c: &mut Ctx) {
     s.wait_js("!document.querySelector('#components')", 5, TRUE).await;
     s.press("Escape").await; // and Settings: the window is free
     s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
-    s.wait_js("document.querySelector('#health-download')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Downloading"))).await;
+    s.wait_js("document.querySelector('#health-download')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Downloading")))
+        .await;
     s.click("#health-download .x").await;
     s.wait_js("document.querySelector('#toast')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("cancelled"))).await;
     s.wait_js("!document.querySelector('#health-download')", 10, TRUE).await;

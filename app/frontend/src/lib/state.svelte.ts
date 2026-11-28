@@ -67,6 +67,8 @@ export class AppState {
   bootError = $state<string | null>(null);
   /** stream ONBOARD (J12-04): the Report a Problem sheet. */
   reportOpen = $state(false);
+  /** stream ONBOARD (J1-07): the first close's explanation (where the icon is), else null. */
+  stillRunning = $state<string | null>(null);
   private listening = false;
 
   // ---------- boot ----------
@@ -113,6 +115,7 @@ export class AppState {
     // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
     // event or is waiting at startup (take_pending_open).
     events.openPath.listen(({ payload: p }) => { commands.ackOpen(p).catch(() => {}); this.openOnce(p); });
+    events.firstClose.listen(({ payload: hint }) => (this.stillRunning = hint));
     events.aiProgress.listen(({ payload: p }) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
     // stream ONBOARD (J12-09): an unreachable library is read again when the window comes back to the
     // front and every few seconds while it's unreachable, so a drive that wakes or returns shows up.

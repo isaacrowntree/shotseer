@@ -101,10 +101,49 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<()> {
 #[specta::specta]
 pub(crate) fn set_autostart(app: AppHandle, on: bool) -> Res<bool> {
     if let Some(f) = test_autostart_file() {
-        if on { std::fs::write(&f, "on").map_err(err)? } else { let _ = std::fs::remove_file(&f); }
+        if on {
+            std::fs::write(&f, "on").map_err(err)?
+        } else {
+            let _ = std::fs::remove_file(&f);
+        }
         return Ok(on);
     }
     crate::platform::set_login_item(&app, on) // stream MAC
+}
+
+// ---------- the first close (stream ONBOARD, J1-07) ----------
+
+/// Marks that the user has been told closing the window leaves Siftshot running (beside the settings,
+/// so a test instance's scratch settings folder holds it too).
+fn closed_once_file() -> PathBuf {
+    Settings::path().with_file_name("closed-once")
+}
+
+/// Explain the close? Only after setup (a settings file) and never once answered.
+fn explain_close(settings: &Path) -> bool {
+    settings.exists() && !settings.with_file_name("closed-once").exists()
+}
+
+/// The window is closing: the first time ever, keep it open and say what closing does (the icon keeps
+/// watching for cards; how to quit) instead of vanishing silently. True when the UI was asked.
+pub(crate) fn first_close(app: &AppHandle) -> bool {
+    if !explain_close(&Settings::path()) {
+        return false;
+    }
+    FirstCloseEvent(tray_hint().into()).emit(app).is_ok()
+}
+
+/// The answer to the first close: hide the window (Siftshot keeps running) or quit. Not asked again.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn first_close_answer(app: AppHandle, quit: bool) {
+    let _ = std::fs::write(closed_once_file(), chrono::Local::now().to_rfc3339());
+    if quit {
+        app.exit(0); // an import still running finishes its file first (on_exit_requested)
+    } else if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+        crate::platform::window_hidden(&app);
+    }
 }
 
 // ---------- first run: adopting a folder, Lightroom's folders (stream ONBOARD, J1-02) ----------
@@ -151,7 +190,14 @@ pub(crate) fn adopt_settings(theirs: Settings, here: &Settings) -> Settings {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn export_settings(app: AppHandle) -> Res<Option<String>> {
-    let Some(p) = app.dialog().file().set_title("Save Siftshot's settings").set_file_name("Siftshot settings.json").add_filter("Settings", &["json"]).blocking_save_file() else {
+    let Some(p) = app
+        .dialog()
+        .file()
+        .set_title("Save Siftshot's settings")
+        .set_file_name("Siftshot settings.json")
+        .add_filter("Settings", &["json"])
+        .blocking_save_file()
+    else {
         return Ok(None);
     };
     leave_cards();
@@ -160,26 +206,38 @@ pub(crate) async fn export_settings(app: AppHandle) -> Res<Option<String>> {
     Ok(Some(p.display().to_string()))
 }
 
-/// Use settings saved on another computer (an open dialog asks for the file). Returns them, saved.
+/// Use settings saved on another computer (an open dialog asks for the file). Returns them for the
+/// first-run steps to show; they're saved when the user finishes there.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn import_settings(app: AppHandle) -> Res<Option<Settings>> {
-    let Some(p) = app.dialog().file().set_title("Use settings from another computer").add_filter("Settings", &["json"]).blocking_pick_file() else {
+    let Some(p) =
+        app.dialog().file().set_title("Use settings from another computer").add_filter("Settings", &["json"]).blocking_pick_file()
+    else {
         return Ok(None);
     };
     leave_cards();
     let p = p.into_path().map_err(err)?;
     let text = std::fs::read_to_string(&p).map_err(|e| format!("Siftshot can't read {}. {e}", p.display()))?;
     let theirs: Settings = serde_json::from_str(&text).map_err(|e| format!("{} isn't a Siftshot settings file. ({e})", p.display()))?;
-    let s = adopt_settings(theirs, &Settings::load());
-    s.save().map_err(err)?;
-    crate::tether::apply_tether(&app);
-    Ok(Some(s))
+    Ok(Some(adopt_settings(theirs, &Settings::load())))
 }
 
 #[cfg(test)]
 mod onboard_tests {
     use super::*;
+
+    /// J1-07: the first close (after setup) explains that Siftshot keeps running; once answered, never again.
+    #[test]
+    fn the_first_close_is_explained_once() {
+        let d = tempfile::tempdir().unwrap();
+        let settings = d.path().join("settings.json");
+        assert!(!explain_close(&settings), "during first-run setup the window just closes");
+        std::fs::write(&settings, "{}").unwrap();
+        assert!(explain_close(&settings));
+        std::fs::write(d.path().join("closed-once"), "").unwrap();
+        assert!(!explain_close(&settings), "answered once: not asked again");
+    }
 
     /// J1-01: the default library is a Siftshot folder inside Pictures / Videos on every OS.
     #[test]

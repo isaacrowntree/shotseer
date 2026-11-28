@@ -51,19 +51,29 @@ export const commands = {
 	 */
 	componentsLater: (options?: InvokeOptions) => __TAURI_INVOKE<void>("components_later", undefined, options),
 	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restart_app", undefined, options),
+	/**  The answer to the first close: hide the window (Siftshot keeps running) or quit. Not asked again. */
+	firstCloseAnswer: (quit: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("first_close_answer", { quit }, options),
 	/**  What's in a folder someone picked as their library (photos, clips, years, layout, camera folders). */
 	inspectLibrary: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryFound_Serialize>("inspect_library", { path }, options),
 	/**  Lightroom Classic catalogs on this computer and the photo folders they point at. */
 	lightroomLibraries: (options?: InvokeOptions) => __TAURI_INVOKE<LightroomLibrary[]>("lightroom_libraries", undefined, options),
 	/**  Save this computer's settings to a file (a save dialog asks where). */
 	exportSettings: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("export_settings", undefined, options),
-	/**  Use settings saved on another computer (an open dialog asks for the file). Returns them, saved. */
+	/**
+	 *  Use settings saved on another computer (an open dialog asks for the file). Returns them for the
+	 *  first-run steps to show; they're saved when the user finishes there.
+	 */
 	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize | null>("import_settings", undefined, options),
 	problemReport: (options?: InvokeOptions) => __TAURI_INVOKE<ProblemReport_Serialize>("problem_report", undefined, options),
 	/**  Open the prefilled issue in the user's browser (they submit it there, or not). */
 	openProblemReport: (what: string, logs: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_problem_report", { what, logs }, options),
 	/**  Show the log file in Finder / File Explorer (Help › Show Logs). */
 	showLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_logs", undefined, options),
+	/**
+	 *  Settings › Show data folder (J12-18): Siftshot's own data on this computer (downloaded
+	 *  components, caches, logs), never the photos. The README lists what each folder holds.
+	 */
+	showDataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("show_data_folder", undefined, options),
 	/**  The user has seen (reported or dismissed) the newest crash report. */
 	crashSeen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("crash_seen", undefined, options),
 	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
@@ -178,6 +188,7 @@ export const events = {
 	cullFaces: makeEvent<CullFacesEvent, CullFacesEvent>("cull-faces"),
 	dustProgress: makeEvent<DustProgressEvent, DustProgressEvent>("dust-progress"),
 	exportProgress: makeEvent<ExportProgressEvent, ExportProgressEvent>("export-progress"),
+	firstClose: makeEvent<FirstCloseEvent, FirstCloseEvent>("first-close"),
 	importDone: makeEvent<ImportDoneEvent_Serialize, ImportDoneEvent_Deserialize>("import-done"),
 	importProgress: makeEvent<ImportProgressEvent, ImportProgressEvent>("import-progress"),
 	mainFound: makeEvent<MainFoundEvent, MainFoundEvent>("main-found"),
@@ -755,6 +766,12 @@ export type FileDto = {
 	kind: string,
 	size: number,
 };
+
+/**
+ *  stream ONBOARD (J1-07): the window's first close: say that Siftshot keeps running (the text
+ *  says where its icon is) and ask whether to hide or quit.
+ */
+export type FirstCloseEvent = string;
 
 /**  A main library seen on the network. */
 export type Found = {

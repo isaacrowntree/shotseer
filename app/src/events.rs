@@ -69,4 +69,7 @@ events! {
     "updates-available" => UpdatesAvailableEvent(siftshot::api::Available);
     "components-progress" => ComponentsProgressEvent(ComponentProgress);
     "components-done" => ComponentsDoneEvent(ComponentsDone);
+    /// stream ONBOARD (J1-07): the window's first close: say that Siftshot keeps running (the text
+    /// says where its icon is) and ask whether to hide or quit.
+    "first-close" => FirstCloseEvent(String);
 }

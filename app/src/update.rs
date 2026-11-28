@@ -65,7 +65,10 @@ pub fn describe(a: &mut AppUpdate) {
     } else if let Some(v) = &a.available {
         ("available", Some(format!("Siftshot {v} is ready to download.")))
     } else if a.error.is_some() {
-        ("check-failed", Some("Couldn't check for a new version of Siftshot: you may be offline. This version keeps working; Try again later.".into()))
+        (
+            "check-failed",
+            Some("Couldn't check for a new version of Siftshot: you may be offline. This version keeps working; Try again later.".into()),
+        )
     } else if a.installed {
         ("up-to-date", None)
     } else if cfg!(target_os = "macos") && !cfg!(debug_assertions) {
@@ -118,7 +121,8 @@ fn check_app_reach() -> (AppUpdate, Option<UpdateInfo>, Reach) {
 
 /// A self-built copy: its own version, nothing offered, no feed contacted.
 fn self_built_status() -> AppUpdate {
-    let mut a = AppUpdate { current: env!("CARGO_PKG_VERSION").to_string(), installed: installed(), self_built: true, ..Default::default() };
+    let mut a =
+        AppUpdate { current: env!("CARGO_PKG_VERSION").to_string(), installed: installed(), self_built: true, ..Default::default() };
     describe(&mut a);
     a
 }
@@ -137,7 +141,8 @@ pub fn install_app(app: &AppHandle) -> Result<(), String> {
         return Err(SELF_BUILT_NOTE.into());
     }
     let um = manager().ok_or("This copy of Siftshot wasn't installed by its installer, so it can't update itself.")?;
-    let failed = |e: velopack::Error| format!("The update didn't download. Siftshot is unchanged: check your connection, then Try again.\n\n{e}");
+    let failed =
+        |e: velopack::Error| format!("The update didn't download. Siftshot is unchanged: check your connection, then Try again.\n\n{e}");
     let info = match um.check_for_updates().map_err(failed)? {
         UpdateCheck::UpdateAvailable(i) => i,
         _ => return Err("Siftshot is already up to date.".into()),

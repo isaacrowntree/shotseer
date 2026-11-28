@@ -58,7 +58,11 @@ pub(crate) async fn library_day(path: String) -> Res<Vec<Shot>> {
 /// A day's shots with your marks; an error (never an empty day) when its folder can't be read.
 pub(crate) fn shots_of(dir: &Path) -> Res<Vec<Shot>> {
     std::fs::read_dir(dir).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound { format!("Siftshot can't read {}. Is its drive connected? ({e})", dir.display()) } else { unreadable(dir, &e) }
+        if e.kind() == std::io::ErrorKind::NotFound {
+            format!("Siftshot can't read {}. Is its drive connected? ({e})", dir.display())
+        } else {
+            unreadable(dir, &e)
+        }
     })?;
     Ok(siftshot::browse::shots_in(dir))
 }

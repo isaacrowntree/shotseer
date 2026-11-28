@@ -168,7 +168,8 @@ pub(crate) fn refresh_tray(app: &AppHandle) {
     let _ = tray.set_icon(tray_icon_now(app));
     let _ = tray.set_icon_as_template(cfg!(target_os = "macos"));
     let w = update::pending();
-    let tip = if w.app.is_some() || !w.components.is_empty() { "Siftshot: updates available" } else { "Siftshot: waiting for a camera card" };
+    let tip =
+        if w.app.is_some() || !w.components.is_empty() { "Siftshot: updates available" } else { "Siftshot: waiting for a camera card" };
     let _ = tray.set_tooltip(Some(tip));
 }
 

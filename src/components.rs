@@ -229,8 +229,7 @@ impl Status {
     }
 }
 
-const WITHOUT_FFMPEG: &str =
-    "Without it: clips your system can play still play; others (10-bit 4:2:2, HEVC on some PCs) and clip thumbnails don't. Import, culling and Lightroom sidecars work.";
+const WITHOUT_FFMPEG: &str = "Without it: clips your system can play still play; others (10-bit 4:2:2, HEVC on some PCs) and clip thumbnails don't. Import, culling and Lightroom sidecars work.";
 const WITHOUT_AI: &str =
     "Without it: no search by words, tags or suggestions from your taste. Import, culling, stars and Lightroom sidecars all work.";
 const WITHOUT_FACES: &str = "Without it: no closed-eyes or soft-face checks while culling. Everything else works.";
@@ -586,8 +585,13 @@ impl Problem {
         let kind = kind_of(e);
         let (sentence, todo) = match kind {
             "offline" if checking => ("Couldn't reach the download site.", "Check your internet connection, then Try again."),
-            "offline" => ("The download couldn't reach its site.", "Check your internet connection, then Try again. What was installed still works."),
-            "stalled" => ("The download stopped: no data arrived for a while.", "Check your connection, then Try again. What was installed still works."),
+            "offline" => {
+                ("The download couldn't reach its site.", "Check your internet connection, then Try again. What was installed still works.")
+            }
+            "stalled" => (
+                "The download stopped: no data arrived for a while.",
+                "Check your connection, then Try again. What was installed still works.",
+            ),
             "cancelled" => ("Cancelled.", "Nothing was changed. Install it whenever you like."),
             "space" => ("The disk is full.", "Free some space, then Try again. What was installed still works."),
             "denied" => (
@@ -1183,7 +1187,8 @@ fn ffmpeg_row() -> Status {
     let latest = if cfg!(windows) {
         ffmpeg_latest().map(|(ver, _date, url, size, sha256)| {
             // BtbN rebuilds each release branch nightly: the version is what counts, not the build date.
-            let plan = Plan::Zips { zips: vec![Zip { url, sha256, size: Some(size) }], keep: vec!["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"] };
+            let plan =
+                Plan::Zips { zips: vec![Zip { url, sha256, size: Some(size) }], keep: vec!["ffmpeg.exe", "ffprobe.exe", "LICENSE.txt"] };
             (ver, size, plan)
         })
     } else if cfg!(target_os = "macos") {
@@ -1205,7 +1210,9 @@ fn ffmpeg_row() -> Status {
         Ok((ver, size, plan)) => {
             let want = vparse(&ver);
             let sys = which("ffmpeg").and_then(|p| ffmpeg_version(&p).map(|v| (p, v)));
-            if s.installed.is_none() && sys.as_ref().is_some_and(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want[..2.min(want.len())]).is_ge()) {
+            if s.installed.is_none()
+                && sys.as_ref().is_some_and(|(_, v)| vcmp(&[v.0 as u64, v.1 as u64], &want[..2.min(want.len())]).is_ge())
+            {
                 let (p, v) = sys.unwrap();
                 s.action = "system";
                 s.latest = Some(ver);
@@ -1221,7 +1228,8 @@ fn ffmpeg_row() -> Status {
 
 /// On a Mac the model runs on MLX, which is built into Siftshot: nothing to download or remove.
 fn mlx_row() -> Status {
-    let mut s = Status::row(RUNTIME, "AI engine (MLX)", "Apple's MLX, built into Siftshot: runs the AI on the Apple silicon GPU", WITHOUT_AI);
+    let mut s =
+        Status::row(RUNTIME, "AI engine (MLX)", "Apple's MLX, built into Siftshot: runs the AI on the Apple silicon GPU", WITHOUT_AI);
     s.installed = Some("built in".into());
     s.built_in = true;
     s.folder = None;
@@ -1249,7 +1257,11 @@ fn runtime_row(nvidia: bool) -> Status {
             }
             let latest = wheels.iter().map(|w| format!("{} {}", w.name, w.version)).collect::<Vec<_>>().join(", ");
             let size = wheels.iter().map(|w| w.size).sum();
-            s.offer(latest, size, Plan::Wheels(wheels.into_iter().map(|w| (w.url, format!("{}-{}", w.name, w.version), w.sha256)).collect()));
+            s.offer(
+                latest,
+                size,
+                Plan::Wheels(wheels.into_iter().map(|w| (w.url, format!("{}-{}", w.name, w.version), w.sha256)).collect()),
+            );
         }
         Err(e) => s.failed(&e),
     }
@@ -1418,7 +1430,12 @@ fn newest_yunet(paths: &[&str]) -> Option<String> {
 /// download). The ONNX face models are only the fallback where Vision can't run.
 fn mac_faces() -> Status {
     let vision = crate::faces::Engine::load_vision().is_some();
-    let mut s = Status::row(FACES, "Face checks (Apple Vision)", "Built into macOS: finds faces for culling (closed eyes, soft faces, looking down)", WITHOUT_FACES);
+    let mut s = Status::row(
+        FACES,
+        "Face checks (Apple Vision)",
+        "Built into macOS: finds faces for culling (closed eyes, soft faces, looking down)",
+        WITHOUT_FACES,
+    );
     s.built_in = true;
     s.folder = None;
     s.installed = vision.then(|| "built in".into());
@@ -1429,7 +1446,12 @@ fn mac_faces() -> Status {
 
 /// The face models: three small files, each checked against its Hugging Face LFS sha256.
 fn face_models() -> Status {
-    let mut s = Status::row(FACES, "Face models", "Finds faces for culling: closed eyes and soft faces (YuNet, MediaPipe Face Mesh)", WITHOUT_FACES);
+    let mut s = Status::row(
+        FACES,
+        "Face models",
+        "Finds faces for culling: closed eyes and soft faces (YuNet, MediaPipe Face Mesh)",
+        WITHOUT_FACES,
+    );
     s.needs = Some(RUNTIME);
     let r = (|| -> Result<(String, u64, Vec<FileDl>)> {
         let tree = |repo: &str, dir: &str| get_json(&format!("https://huggingface.co/api/models/{repo}/tree/main{dir}"));

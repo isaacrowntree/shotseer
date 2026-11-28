@@ -78,6 +78,7 @@
         <div class="row"><span class="hint">Moving to a new computer? Save your settings here, then choose "Use the settings you saved there" when Siftshot first opens on the new one. Your library comes with its folder.</span>
           <span class="acts"><button class="btn" type="button" id="export-settings" onclick={() => commands.exportSettings().then((p) => p && app.showToast(`Saved to ${p}`)).catch((e) => app.showToast(String(e), true))}>Save settings to a file…</button>
           <button class="btn" type="button" onclick={() => commands.showLogs().catch((e) => app.showToast(String(e), true))}>Show logs</button>
+          <button class="btn" type="button" title="Siftshot's own data: downloads, caches, logs. Never your photos." onclick={() => commands.showDataFolder().catch((e) => app.showToast(String(e), true))}>Show data folder</button>
           <button class="btn" type="button" onclick={() => (app.reportOpen = true)}>Report a problem…</button></span></div>
         <!-- Acknowledgements (stream OSS): the licences the binaries owe; the full texts ship beside the app. -->
         <span class="hint" id="set-licences">Siftshot is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/siftshot/licenses.html.</span>
