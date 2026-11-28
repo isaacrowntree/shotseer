@@ -681,6 +681,10 @@ pub fn serve_bound_with(
             };
             match accepted {
                 Ok((stream, peer)) => {
+                    // Closed with a reset when the receiver stops, not a FIN: a camera that keeps its end
+                    // open would otherwise leave this side holding the port (FIN_WAIT_2), and listening on
+                    // it again (Tether's Start, or a port changed back) fails with "address in use".
+                    let _ = socket2::SockRef::from(&stream).set_linger(Some(Duration::ZERO));
                     let host = stream.local_addr().map(|a| a.ip()).unwrap_or(peer.ip());
                     let presence = Arc::new(Presence {
                         ip: peer.ip(),

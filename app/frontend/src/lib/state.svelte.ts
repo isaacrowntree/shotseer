@@ -44,6 +44,9 @@ export interface ImportState {
   ejected: string | null;
   /** Groups of other files on the card you said you don't need ("proxy", "ext:WAV"). */
   accepted: string[];
+  /** A leftover group was ticked after the import finished: the next preview that lands (whichever
+   *  call it is) brings the done panel's verdict up to date. */
+  verdictFollows?: boolean;
   /** Ticks changed since the preview or the last import (a choice worth keeping when card B goes in). */
   touched: boolean;
   /** Copy speed (bytes/s), time left (s) and a stall (nothing copied for a while), while copying. */
@@ -515,6 +518,9 @@ export class AppState {
       if (seq !== this.previewSeq || this.imp !== imp) return;
       imp.preview = p;
       imp.error = null;
+      // Every preview carries the accepted groups as they were when it was asked for, and only the
+      // newest lands: so the done verdict follows from here, never from a call another superseded.
+      if (imp.verdictFollows && imp.done) { imp.done = { ...imp.done, verdict: p.verdict }; imp.verdictFollows = false; }
       const newIds = p.days.flatMap((d) => d.shots).filter((x) => x.status === "new").map((x) => x.id);
       if (!imp.sel) imp.sel = new Set(newIds);
       else for (const id of newIds) if (!imp.seenNew.has(id)) imp.sel.add(id);
@@ -534,9 +540,10 @@ export class AppState {
     const imp = this.imp;
     if (!imp) return;
     imp.accepted = on ? [...new Set([...imp.accepted, key])] : imp.accepted.filter((k) => k !== key);
+    // A finished import's verdict follows the choice too, from the preview that lands (loadPreview):
+    // copying `imp.preview` here would take a stale one when the import's own rescan superseded this call.
+    if (imp.done) imp.verdictFollows = true;
     await this.loadPreview(false);
-    // A finished import's verdict follows the choice too.
-    if (imp.done && imp.preview && this.imp === imp) imp.done = { ...imp.done, verdict: imp.preview.verdict };
   }
   /** "Leave it out": a file that won't copy (damaged on the card) stays there by your choice and
    *  stops holding the card back (J2-13). Its shot is unticked when nothing else of it is new. */

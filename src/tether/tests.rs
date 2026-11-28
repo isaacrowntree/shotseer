@@ -375,11 +375,18 @@ fn stopping_frees_the_port() {
     control.stop();
     done.join().unwrap().unwrap();
     assert!(open.try_cmd("NOOP").is_none_or(|r| !r.starts_with("200")), "connections end with the receiver");
-    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok(), "port {port} is free again");
+    let again = std::net::TcpListener::bind(("127.0.0.1", port));
+    assert!(again.is_ok(), "port {port} is free again: {:?}; holders: {}", again.err(), holders(port));
     // Stopping when nothing is serving doesn't stop the next receiver.
     control.stop();
     let (port, _) = server_with(&dir.path().join("s2"), control.clone());
     login(port);
+}
+
+/// Who has `port` open (lsof), for a failure message.
+fn holders(port: u16) -> String {
+    std::process::Command::new("lsof").args(["-nP", &format!("-iTCP:{port}")]).output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
 }
 
 /// A server like [`server`] that reports its [`FtpEvent`]s, with its own stall limit.
