@@ -44,6 +44,8 @@ pub(super) async fn recovery(mut c: &mut Ctx) {
 async fn first_run(c: &mut Ctx) {
     let s = &c.s;
     s.wait_js("document.querySelector('#first-run')?.open", 20, TRUE).await;
+    // The fade-in done. Stuck at exactly "0" means the animation is still pending, which it stays until
+    // the page renders a frame: the timeout's page report (visibility, frames drawn) says why not.
     s.wait_js("getComputedStyle(document.querySelector('#first-run')).opacity", 5, |v| v == &json!("1")).await;
     let welcome = s.js("return document.querySelector('#first-run .body')?.textContent").await;
     let welcome = welcome.as_str().unwrap_or_default();
