@@ -233,12 +233,8 @@ fn camera_address_skips_vpns_and_virtual_adapters() {
     use std::net::{IpAddr, Ipv4Addr};
     let ip = |a, b, c, d| IpAddr::V4(Ipv4Addr::new(a, b, c, d));
     // This Mac on 2026-11-27: a VPN (utun4) was the default route, so the old routing trick chose 172.16.0.2.
-    let mac = vec![
-        ("lo0", ip(127, 0, 0, 1)),
-        ("utun4", ip(172, 16, 0, 2)),
-        ("en0", ip(10, 10, 3, 172)),
-        ("en0", "fe80::1".parse().unwrap()),
-    ];
+    let mac =
+        vec![("lo0", ip(127, 0, 0, 1)), ("utun4", ip(172, 16, 0, 2)), ("en0", ip(10, 10, 3, 172)), ("en0", "fe80::1".parse().unwrap())];
     assert_eq!(reachable(mac), vec![("en0".into(), "10.10.3.172".into(), AddressKind::Network)]);
     // Windows friendly names: Wi-Fi and Ethernet kept, VPN / Hyper-V / WSL / Tailscale out.
     let win = vec![

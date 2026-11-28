@@ -467,11 +467,7 @@ mod tests {
         t.set_failed(Some("can't listen on port 2121: Address already in use".into()));
         assert!(matches!(t.status(now).state, TetherState::Failed { .. }));
         assert_eq!(t.status(now).ftp_problem, None);
-        t.usb(&UsbStatus {
-            available: true,
-            error: None,
-            cameras: vec![UsbCamera { name: "Nikon Z 8".into(), received: 2, error: None }],
-        });
+        t.usb(&UsbStatus { available: true, error: None, cameras: vec![UsbCamera { name: "Nikon Z 8".into(), received: 2, error: None }] });
         let st = t.status(now);
         assert_eq!(st.state, TetherState::Connected { via: vec!["Nikon Z 8 on USB".into()] });
         assert!(st.ftp_problem.is_some_and(|p| p.contains("2121")));
