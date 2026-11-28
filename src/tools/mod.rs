@@ -49,7 +49,7 @@ pub const KNOWN: &[Known] = &[Known {
     exe: "clean-backdrop",
     repo: "https://github.com/isaacrowntree/clean-backdrop",
     // clean-backdrop main: contract v1, Mac route, localhost-only web UI.
-    rev: "b6a3144a1f304b5eb138dc40f9cb683a3b64190c",
+    rev: "b00f9560d1c0ad411bb8e87e128671a5fc4bfd2c",
     nvidia_extra: Some("cuda"),
     python: "3.12",
     size: 250_000_000,
