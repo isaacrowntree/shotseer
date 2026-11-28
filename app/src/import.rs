@@ -126,6 +126,19 @@ pub(crate) fn eject_note(macos: bool, holder: Option<&str>, verified: bool) -> S
     }
 }
 
+/// Test hook for the UI test (only under `SIFTSHOT_TEST_INSTANCE`): while the file named by
+/// `SIFTSHOT_TEST_IMPORT_PAUSE` exists, each file that lands waits the milliseconds written in it,
+/// so a step can leave the page, cancel or watch progress mid-import, deterministically.
+fn test_pause() -> Option<plan::Landed> {
+    std::env::var_os("SIFTSHOT_TEST_INSTANCE")?;
+    let file = PathBuf::from(std::env::var_os("SIFTSHOT_TEST_IMPORT_PAUSE")?);
+    Some(Box::new(move |_| {
+        if let Some(ms) = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse::<u64>().ok()) {
+            std::thread::sleep(Duration::from_millis(ms.min(60_000)));
+        }
+    }))
+}
+
 /// Set once the app is quitting: no new import starts.
 static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -205,7 +218,7 @@ pub(crate) fn start_import(
         return Err("A different card is in the reader now. Siftshot opens it on its own page; import from there.".into());
     }
     // Claim the one import/merge slot atomically (two clicks, or an import racing a merge).
-    let progress = Arc::new(Progress::default());
+    let progress = Arc::new(Progress { landed: test_pause(), ..Default::default() });
     {
         let mut slot = state.progress.lock().unwrap_or_else(|p| p.into_inner());
         if QUITTING.load(Ordering::SeqCst) {

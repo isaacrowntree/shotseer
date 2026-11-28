@@ -9,6 +9,8 @@ export type {
 export type {
   Collection_Serialize as Collection, Query_Serialize as CollectionQuery, DupGroup, Iptc_Serialize as Iptc, LensUse_Serialize as LensUse, OfflineDay_Serialize as OfflineDay, OfflineLibrary_Serialize as OfflineLibrary, OfflineShot_Serialize as OfflineShot, PhotoInfo_Serialize as PhotoInfo,
 } from "./bindings";
+// stream SAFE-CARD: what's left on a card, the graded verdict, the days an import filled.
+export type { ImportedDay, LeftoverGroup, Verdict, VerdictLevel } from "./bindings";
 import type { LibDay_Serialize as LibDayWire, Edit_Serialize as Edit } from "./bindings";
 
 /** A library day; `outside` marks days the UI adds from folders outside the library. */

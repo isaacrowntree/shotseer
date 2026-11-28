@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { app } from "../lib/state.svelte";
-  import { fmtN } from "../lib/format";
+  import { app, sameCard, shotsWords } from "../lib/state.svelte";
+  import { fmtBytes, fmtN } from "../lib/format";
   import Panel from "./Panel.svelte";
   import NavItem from "./NavItem.svelte";
   import DateTree from "./DateTree.svelte";
@@ -20,7 +20,7 @@
     <Panel id="devices" title="Devices">
       <ul id="cards" class="nav-list">
         {#each app.cards.length > 1 ? [app.allCards()!, ...app.cards] : app.cards as c (c.root)}
-          {@const n = app.imp && app.imp.card.root === c.root && app.imp.preview ? app.imp.preview.new_shots : 0}
+          {@const n = app.imp && sameCard(app.imp.card, c) && app.imp.preview && !app.imp.removed ? app.imp.preview.new_shots : 0}
           <li>
             <NavItem icon="card" current={v.kind === "import" && v.root === c.root} onclick={() => app.openImport(c)} attrs={{ "data-card": c.root }}>
               {c.label}
@@ -30,6 +30,26 @@
         {:else}
           <li class="nav-empty">Insert a camera card to import</li>
         {/each}
+        <!-- Stream SAFE-CARD: the copy's progress from any view (J2-12), then the last import (J2-11). -->
+        {#if app.running?.progress}
+          {@const r = app.running}
+          {@const pr = r.progress!}
+          <li class="importing" id="sidebar-import">
+            <button type="button" onclick={() => app.openImport(r.card)} title={`Back to ${r.card.label}`}>
+              <span>Importing {fmtN(pr.files_done)} / {fmtN(pr.files_total)} files{r.speed?.left != null ? ` · ${Math.max(1, Math.round(r.speed.left / 60))} min left` : ""}</span>
+              <span class="bar" class:stalled={r.speed?.stalled}><i style:width={`${pr.bytes_total ? (100 * pr.bytes_done) / pr.bytes_total : 0}%`}></i></span>
+            </button>
+          </li>
+        {:else if app.lastImport}
+          {@const l = app.lastImport}
+          <li class="importing last" id="sidebar-last-import">
+            <button type="button" onclick={() => (app.cards.some((c) => sameCard(c, l.card)) ? app.openImport(l.card) : app.showImported(l.done))}
+              title={l.done.verdict.text}>
+              <span>Last import: {shotsWords(l.done.photos, l.done.clips)}{l.done.bytes ? ` · ${fmtBytes(l.done.bytes)}` : ""}</span>
+              <span class="sub {l.done.verdict.level}">{l.done.stopped ? "Stopped early" : l.done.verdict.level === "Safe" ? `${l.card.label}: safe to format` : l.done.verdict.level === "OneCopy" ? `${l.card.label}: one copy only` : `${l.card.label}: not safe to format`}</span>
+            </button>
+          </li>
+        {/if}
       </ul>
     </Panel>
 
@@ -84,6 +104,14 @@
   .nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .nav-list > li { min-width: 0; position: relative; }
   .pill { position: absolute; right: 8px; top: 8px; background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; font-size: var(--step--1); pointer-events: none; }
+  .importing button { display: grid; gap: 4px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--muted); font-size: var(--step--1); text-align: left; cursor: default; border-radius: 6px; }
+  .importing button:hover { background: var(--raised); color: var(--fg); }
+  .importing .bar { height: 3px; border-radius: 99px; background: var(--well); overflow: hidden; }
+  .importing .bar i { display: block; height: 100%; background: var(--accent); }
+  .importing .bar.stalled i { background: var(--danger, oklch(0.65 0.2 25)); }
+  .importing .sub { color: var(--danger, oklch(0.65 0.2 25)); }
+  .importing .sub.Safe { color: var(--muted); }
+  .importing .sub.OneCopy { color: var(--warn, oklch(0.78 0.15 75)); }
   .nav-empty { padding: 6px 8px; color: var(--faint); font-size: var(--step--1); }
   .search input { width: 100%; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); margin: 2px 0 6px; }
   .search input:focus { outline: none; border-color: var(--accent); }

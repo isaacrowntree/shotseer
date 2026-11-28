@@ -14,10 +14,15 @@
 <dialog id="confirm" class="sheet" bind:this={dlg} oncancel={() => (app.confirm = null)}>
   <form method="dialog" onsubmit={(e) => { e.preventDefault(); close((e.submitter as HTMLButtonElement)?.value === "go"); }}>
     <header><h1>{c.title}</h1><p>{c.body}</p></header>
-    <div class="body">
-      <ul>{#each c.items as it (it.k)}<li><span class="k">{it.k}</span>{#each it.v as v (v)}<span class="v"><bdi>{v}</bdi></span>{/each}</li>{/each}</ul>
-    </div>
-    <footer><button class="btn" value="cancel" type="submit">Cancel</button><button class="btn primary" value="go" type="submit">{c.go}</button></footer>
+    {#if c.items.length || c.note}
+      <div class="body">
+        {#if c.items.length}<ul>{#each c.items as it (it.k)}<li><span class="k">{it.k}</span>{#each it.v as v (v)}<span class="v"><bdi>{v}</bdi></span>{/each}</li>{/each}</ul>{/if}
+        {#if c.note}<p class="note" id="confirm-note">{c.note}</p>{/if}
+      </div>
+    {/if}
+    <!-- The action is the default button (Mac HIG) when asked (J2-19); Esc still cancels. -->
+    <!-- svelte-ignore a11y_autofocus -->
+    <footer><button class="btn" value="cancel" type="submit">Cancel</button><button class="btn primary" value="go" type="submit" autofocus={c.focusGo}>{c.go}</button></footer>
   </form>
 </dialog>
 
@@ -31,6 +36,7 @@
   ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
   li { display: grid; gap: 2px; padding: 10px 12px; background: var(--well); border-radius: 8px; min-width: 0; }
   .k { font-weight: 600; }
+  .note { margin-top: 12px; color: var(--fg); font-weight: 600; }
   .v { font: 400 var(--step--1) var(--font-mono); color: var(--muted); direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v bdi { direction: ltr; }
   footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
