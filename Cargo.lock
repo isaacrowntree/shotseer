@@ -5953,6 +5953,7 @@ dependencies = [
  "dispatch2",
  "fast_image_resize",
  "fs4",
+ "half",
  "if-addrs",
  "image",
  "jpeg-decoder",
@@ -6045,6 +6046,7 @@ name = "siftshot-e2e"
 version = "0.1.5"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",
  "fantoccini",

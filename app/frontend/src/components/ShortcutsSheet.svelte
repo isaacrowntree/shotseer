@@ -1,14 +1,13 @@
 <script lang="ts">
   // Ctrl/⌘+/: every shortcut, grouped like Lightroom's module shortcuts. Non-modal: keys keep
-  // working underneath; Esc or the shortcut again closes it.
+  // working underneath; Esc (App's "escape": after any open dialog) or the shortcut again closes it.
   import { app } from "../lib/state.svelte";
   import { SCOPES, SHORTCUTS, keysOf } from "../lib/keys";
   import { platform } from "../lib/format";
   const mac = platform === "mac";
+  // Shown with Alt/⌥ while single-key shortcuts are off (Settings), so it reads the setting each time it opens.
   const groups = SCOPES.map((s) => ({ ...s, rows: SHORTCUTS.filter((x) => x.scope === s.id) }));
 </script>
-
-<svelte:window onkeydowncapture={(e) => { if (e.key === "Escape") { app.helpOpen = false; e.preventDefault(); e.stopPropagation(); } }} />
 
 <div id="shortcuts" class="shortcuts" role="dialog" aria-modal="false" aria-label="Keyboard shortcuts">
   <header>

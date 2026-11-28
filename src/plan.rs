@@ -171,7 +171,217 @@ pub struct Progress {
     pub bytes_done: AtomicU64,
     pub bytes_total: AtomicU64,
     pub current: Mutex<String>,
+    /// Stop after the file being copied.
     pub cancel: AtomicBool,
+    /// Stop now, mid-file: the file being copied is abandoned (its hidden part file deleted,
+    /// nothing reaches the ledger). Only for quitting when the current file would take too long.
+    pub abort: AtomicBool,
+    /// Called with each file's library path once it has landed (copied, recorded, backed up).
+    pub landed: Option<Landed>,
+}
+
+/// See [`Progress::landed`].
+pub type Landed = Box<dyn Fn(&Path) + Send + Sync>;
+
+impl Progress {
+    /// The app is quitting (its Quit, ⌘Q, Dock › Quit, logout, restart, shutdown): stop after the
+    /// file being copied; if that isn't done within `grace` (a long clip on a slow card), abandon
+    /// it cleanly. Waits until `finished()` (the run is over) or `limit`; returns `finished()`.
+    pub fn stop_for_exit(&self, grace: std::time::Duration, limit: std::time::Duration, finished: impl Fn() -> bool) -> bool {
+        let t = std::time::Instant::now();
+        self.cancel.store(true, Ordering::Relaxed);
+        while !finished() && t.elapsed() < limit {
+            if t.elapsed() >= grace {
+                self.abort.store(true, Ordering::Relaxed);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        finished()
+    }
+}
+
+/// Which drive a failed operation was on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drive {
+    /// The card (or folder) being imported from.
+    Card,
+    /// The library drive (Photos or Videos destination).
+    Library,
+    /// The backup drive.
+    Backup,
+}
+
+/// Why a file failed, in the user's terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub enum Cause {
+    CardRemoved,
+    LibraryFull,
+    LibraryRemoved,
+    BackupFull,
+    BackupRemoved,
+    /// Anything else (a damaged file, a name clash, a permission): this file only.
+    Other,
+}
+
+impl Cause {
+    /// The cause as a plain sentence (what happened, then what to do).
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Cause::CardRemoved => "The card was removed. Insert it again to copy the rest.",
+            Cause::LibraryFull => "The photos drive is full. Free some space or choose another folder, then import again.",
+            Cause::LibraryRemoved => "The photos drive was disconnected. Connect it again, then import again.",
+            Cause::BackupFull => "The backup drive is full. Free some space or choose another backup folder, then import again.",
+            Cause::BackupRemoved => "The backup drive was disconnected. Connect it again, then import again.",
+            Cause::Other => "This file couldn't be copied. Import again to retry it.",
+        }
+    }
+    /// Affects every file after it too (stop the import rather than fail them one by one).
+    fn drive_wide(self) -> bool {
+        self != Cause::Other
+    }
+}
+
+/// Classify a failed read or write by its `io::ErrorKind` and whether its drive has gone (a
+/// pulled card or unplugged drive shows as all sorts of kinds: not found, I/O error, device not
+/// configured; its folder no longer existing is what's certain).
+pub fn cause_of(kind: std::io::ErrorKind, drive: Drive, drive_gone: bool) -> Cause {
+    use std::io::ErrorKind as K;
+    let full = matches!(kind, K::StorageFull | K::QuotaExceeded | K::FileTooLarge);
+    match drive {
+        _ if full && drive == Drive::Library => Cause::LibraryFull,
+        _ if full && drive == Drive::Backup => Cause::BackupFull,
+        Drive::Card if drive_gone => Cause::CardRemoved,
+        Drive::Library if drive_gone => Cause::LibraryRemoved,
+        Drive::Backup if drive_gone => Cause::BackupRemoved,
+        _ => Cause::Other,
+    }
+}
+
+/// Which end of a copy an error came from (attached as context, read back by `classify`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Source,
+    Dest,
+}
+
+impl std::fmt::Display for End {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            End::Source => "reading",
+            End::Dest => "writing",
+        })
+    }
+}
+
+/// The copy was abandoned mid-file (`Progress::abort`).
+#[derive(Debug)]
+struct Aborted;
+
+impl std::fmt::Display for Aborted {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("stopped for quitting")
+    }
+}
+
+impl std::error::Error for Aborted {}
+
+/// Classify a copy's error: `from` is the drive it reads, `to` the one it writes; `gone` says
+/// whether a drive's folder has disappeared.
+fn classify(e: &anyhow::Error, from: Drive, to: Drive, gone: impl Fn(Drive) -> bool) -> Cause {
+    let drive = match e.downcast_ref::<End>() {
+        Some(End::Source) => from,
+        _ => to,
+    };
+    let kind = e.downcast_ref::<std::io::Error>().map(|e| e.kind()).unwrap_or(std::io::ErrorKind::Other);
+    cause_of(kind, drive, gone(drive))
+}
+
+/// What happened to a file that didn't make it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub enum Stage {
+    /// Not in the library: only on the card.
+    NotCopied,
+    /// In the library, but its backup copy wasn't made.
+    BackupFailed,
+}
+
+#[derive(Debug, Clone)]
+pub struct Failure {
+    /// The file on the card.
+    pub item: Item,
+    pub stage: Stage,
+    pub cause: Cause,
+    /// The raw error.
+    pub detail: String,
+}
+
+/// The import stopped by itself: every file after this would fail the same way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stopped {
+    pub cause: Cause,
+    /// Files that landed before it stopped, and how many there were to copy.
+    pub done: usize,
+    pub total: usize,
+}
+
+impl Stopped {
+    /// "The card was removed after 412 of 2,000 files. Insert it again to copy the rest."
+    pub fn sentence(&self) -> String {
+        let (done, total) = (thousands(self.done), thousands(self.total));
+        match self.cause {
+            Cause::CardRemoved => format!("The card was removed after {done} of {total} files. Insert it again to copy the rest."),
+            Cause::LibraryFull => format!(
+                "The photos drive is full: {done} of {total} files copied. Free some space or choose another folder, then import again to copy the rest."
+            ),
+            Cause::LibraryRemoved => format!(
+                "The photos drive was disconnected after {done} of {total} files. Connect it again, then import again to copy the rest."
+            ),
+            Cause::BackupFull => format!(
+                "The backup drive is full: {done} of {total} files copied. Free some space or choose another backup folder, then import again to copy the rest."
+            ),
+            Cause::BackupRemoved => format!(
+                "The backup drive was disconnected after {done} of {total} files. Connect it again, then import again to copy the rest."
+            ),
+            Cause::Other => format!("The import stopped after {done} of {total} files. Import again to copy the rest."),
+        }
+    }
+}
+
+/// 2000 → "2,000".
+pub fn thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Errors of one drive-wide cause in a row before an import stops (a pulled card or an unplugged
+/// drive stops at once: its folder is gone).
+const STOP_AFTER: usize = 3;
+
+/// The stop rule: failures of one drive-wide cause in a row.
+#[derive(Default)]
+struct Streak(Option<(Cause, usize)>);
+
+impl Streak {
+    /// A file failed for `cause`: stop now?
+    fn failed(&mut self, cause: Cause) -> bool {
+        let n = match self.0 {
+            Some((was, n)) if was == cause => n + 1,
+            _ => 1,
+        };
+        self.0 = Some((cause, n));
+        let removed = matches!(cause, Cause::CardRemoved | Cause::LibraryRemoved | Cause::BackupRemoved);
+        cause.drive_wide() && (removed || n >= STOP_AFTER)
+    }
+    fn landed(&mut self) {
+        self.0 = None;
+    }
 }
 
 pub fn render_layout(layout: &str, day: NaiveDateTime) -> PathBuf {
@@ -388,8 +598,17 @@ pub struct Outcome {
     /// Copies (and backups) re-read and checksum-matched.
     pub verified: usize,
     pub backed_up: usize,
+    /// Every failure as (path, raw error): the file on the card, or the backup copy that failed.
     pub errors: Vec<(PathBuf, String)>,
+    /// The same failures, with what they mean (same order as `errors`).
+    pub failures: Vec<Failure>,
     pub cancelled: bool,
+    /// Stopped by itself after repeated errors of one cause (card removed, drive full…).
+    pub stopped: Option<Stopped>,
+    /// Copies never tried (cancelled or stopped).
+    pub untried: Vec<Copy>,
+    /// What the plan left on the card (not ticked, stream off, companions off) or found in the library.
+    pub skipped: Vec<(Item, Skip)>,
     /// Every file that landed: (from, to). Used for Lightroom relinking and undo logs.
     pub moves: Vec<(PathBuf, PathBuf)>,
 }
@@ -397,11 +616,40 @@ pub struct Outcome {
 /// Carry out a plan. Files are written to a hidden temp name, size-checked,
 /// timestamped, then renamed into place — a crash never leaves a half file
 /// under the real name, and re-running simply resumes.
+///
+/// Stops early when cancelled (after the current file), aborted (`Progress::abort`, mid-file,
+/// cleanly), or when errors show the whole drive is affected: the card or a drive is gone, or
+/// [`STOP_AFTER`] files in a row failed for one drive-wide cause (see [`Outcome::stopped`]).
 pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
     progress.files_total.store(plan.copies.len() as u64, Ordering::Relaxed);
     progress.bytes_total.store(plan.copies.iter().map(|c| c.item.size).sum(), Ordering::Relaxed);
-    let mut out = Outcome { copied: 0, bytes: 0, verified: 0, backed_up: 0, errors: vec![], cancelled: false, moves: vec![] };
+    let mut out = Outcome {
+        copied: 0,
+        bytes: 0,
+        verified: 0,
+        backed_up: 0,
+        errors: vec![],
+        failures: vec![],
+        cancelled: false,
+        stopped: None,
+        untried: vec![],
+        skipped: std::mem::take(&mut plan.skipped),
+        moves: vec![],
+    };
     let verify = plan.verify;
+    let total = plan.copies.iter().filter(|c| !c.backup_only).count();
+    // Each drive's folder: one that was there at the start and no longer is has gone with its
+    // drive (an unplugged disk). It's never created again (that would fill the system disk with
+    // what was meant for the drive); a folder that's new for this import is created as usual.
+    let roots: HashMap<Stream, (PathBuf, Option<PathBuf>)> =
+        plan.summary.iter().filter_map(|(s, sum)| Some((*s, (sum.dest.clone()?, sum.backup.clone())))).collect();
+    let existed: HashSet<PathBuf> =
+        roots.values().flat_map(|(d, b)| std::iter::once(d.clone()).chain(b.clone())).filter(|p| p.is_dir()).collect();
+    let vanished = |p: &Path| existed.contains(p) && !p.is_dir();
+    let missing = |p: &Path| -> anyhow::Error {
+        anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} is no longer there", p.display())))
+            .context(End::Dest)
+    };
     // Read ahead: the next files come off the card while this one is written and flushed.
     let (tx, rx) = std::sync::mpsc::sync_channel::<Option<Prefetched>>(2);
     let ahead: Vec<(PathBuf, u64)> = plan.copies.iter().map(|c| (c.item.path.clone(), c.item.size)).collect();
@@ -413,70 +661,116 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
             }
         }
     });
-    for c in &plan.copies {
-        if progress.cancel.load(Ordering::Relaxed) {
+    let copies = std::mem::take(&mut plan.copies);
+    let mut streak = Streak::default();
+    let mut next = 0;
+    while next < copies.len() {
+        let c = &copies[next];
+        if progress.cancel.load(Ordering::Relaxed) || progress.abort.load(Ordering::Relaxed) {
             out.cancelled = true;
             break;
         }
+        next += 1;
         let pre = rx.recv().ok().flatten();
         *progress.current.lock().unwrap() = c.item.name.clone();
+        let (dest, backup_root) = roots.get(&c.stream).cloned().unwrap_or_default();
+        let gone = |d: Drive| match d {
+            Drive::Card => c.item.path.parent().is_none_or(|p| !p.is_dir()),
+            Drive::Library => vanished(&dest),
+            Drive::Backup => backup_root.as_deref().is_some_and(vanished),
+        };
+        let backup = |target: &Path, b: &Path| match &backup_root {
+            Some(root) if vanished(root) => Err(missing(root)),
+            _ => backup_copy(target, b, c.item.size, verify, &progress.abort),
+        };
+        // What went wrong with this file, if anything (a backup failure doesn't undo the copy).
+        let mut failed: Option<(Stage, Cause, PathBuf, anyhow::Error)> = None;
         if c.backup_only {
             // Repair a missing backup from the library copy.
             if let Some(b) = &c.backup {
-                match backup_copy(&c.target, b, c.item.size, verify) {
+                match backup(&c.target, b) {
                     Ok(v) => {
                         out.backed_up += 1;
                         out.verified += v as usize;
                     }
-                    Err(e) => out.errors.push((b.clone(), format!("backup: {e:#}"))),
+                    Err(e) => failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, gone), b.clone(), e)),
                 }
             }
-            progress.files_done.fetch_add(1, Ordering::Relaxed);
-            progress.bytes_done.fetch_add(c.item.size, Ordering::Relaxed);
-            continue;
-        }
-        let lib = plan.libs.get_mut(&c.stream).unwrap();
-        let log = plan.move_log.clone();
-        match transfer(&c.item, &c.target, plan.mode, verify, pre).and_then(|v| {
-            // Moves are logged the moment they land (before anything else can fail), for undo,
-            // with the ledger key, so undo can take the file back out of the ledger too.
-            if let Some(l) = &log {
-                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(l)?;
-                let line = format!("{}\t{}\t{}\n", c.item.path.display(), c.target.display(), c.item.ledger_key());
-                std::io::Write::write_all(&mut f, line.as_bytes())?;
-                f.sync_data()?;
-            }
-            lib.record(&c.item.ledger_key(), &c.target, c.item.size)?;
-            Ok(v)
-        }) {
-            Ok(verified) => {
-                out.verified += verified as usize;
-                out.moves.push((c.item.path.clone(), c.target.clone()));
-                if let Some(b) = &c.backup {
-                    *progress.current.lock().unwrap() = format!("{} (backup)", c.item.name);
-                    match backup_copy(&c.target, b, c.item.size, verify) {
-                        Ok(v) => {
-                            out.backed_up += 1;
-                            out.verified += v as usize;
+        } else {
+            let lib = plan.libs.get_mut(&c.stream).unwrap();
+            let log = plan.move_log.clone();
+            let landed =
+                if vanished(&dest) { Err(missing(&dest)) } else { transfer(&c.item, &c.target, plan.mode, verify, pre, &progress.abort) };
+            match landed.and_then(|v| {
+                // Moves are logged the moment they land (before anything else can fail), for undo,
+                // with the ledger key, so undo can take the file back out of the ledger too.
+                if let Some(l) = &log {
+                    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(l)?;
+                    let line = format!("{}\t{}\t{}\n", c.item.path.display(), c.target.display(), c.item.ledger_key());
+                    std::io::Write::write_all(&mut f, line.as_bytes())?;
+                    f.sync_data()?;
+                }
+                lib.record(&c.item.ledger_key(), &c.target, c.item.size)?;
+                Ok(v)
+            }) {
+                Ok(verified) => {
+                    out.verified += verified as usize;
+                    out.moves.push((c.item.path.clone(), c.target.clone()));
+                    if let Some(b) = &c.backup {
+                        *progress.current.lock().unwrap() = format!("{} (backup)", c.item.name);
+                        match backup(&c.target, b) {
+                            Ok(v) => {
+                                out.backed_up += 1;
+                                out.verified += v as usize;
+                            }
+                            Err(e) => failed = Some((Stage::BackupFailed, classify(&e, Drive::Library, Drive::Backup, gone), b.clone(), e)),
                         }
-                        Err(e) => out.errors.push((b.clone(), format!("backup: {e:#}"))),
                     }
+                    if c.item.kind == Kind::Video
+                        && let Some(th) = crate::preview::sony_clip_thumbnail(&c.item.path)
+                    {
+                        let dst = Library::thumb_path(&lib.root, &c.target);
+                        let _ = std::fs::create_dir_all(dst.parent().unwrap());
+                        let _ = std::fs::copy(th, dst);
+                    }
+                    out.copied += 1;
+                    out.bytes += c.item.size;
                 }
-                if c.item.kind == Kind::Video
-                    && let Some(th) = crate::preview::sony_clip_thumbnail(&c.item.path)
-                {
-                    let dst = Library::thumb_path(&lib.root, &c.target);
-                    let _ = std::fs::create_dir_all(dst.parent().unwrap());
-                    let _ = std::fs::copy(th, dst);
+                Err(e) => {
+                    let cause = classify(&e, Drive::Card, Drive::Library, gone);
+                    failed = Some((Stage::NotCopied, cause, c.item.path.clone(), e));
                 }
-                out.copied += 1;
-                out.bytes += c.item.size;
             }
-            Err(e) => out.errors.push((c.item.path.clone(), format!("{e:#}"))),
         }
         progress.files_done.fetch_add(1, Ordering::Relaxed);
         progress.bytes_done.fetch_add(c.item.size, Ordering::Relaxed);
+        match failed {
+            // Quitting: this file was abandoned cleanly; it's untried, not failed.
+            Some((_, _, _, e)) if e.downcast_ref::<Aborted>().is_some() => {
+                out.cancelled = true;
+                next -= 1;
+                break;
+            }
+            Some((stage, cause, path, e)) => {
+                let detail = format!("{e:#}");
+                out.errors.push((path, if stage == Stage::BackupFailed { format!("backup: {detail}") } else { detail.clone() }));
+                out.failures.push(Failure { item: c.item.clone(), stage, cause, detail });
+                // The same drive-wide cause again: after a few in a row (or at once when the drive
+                // is gone), every file left would fail the same way.
+                if streak.failed(cause) {
+                    out.stopped = Some(Stopped { cause, done: out.copied, total });
+                    break;
+                }
+            }
+            None => {
+                streak.landed();
+                if let Some(f) = &progress.landed {
+                    f(&c.target);
+                }
+            }
+        }
     }
+    out.untried = copies.into_iter().skip(next).collect();
     drop(rx);
     let _ = reader.join();
     for l in plan.libs.values_mut() {
@@ -502,10 +796,10 @@ fn read_hashed(src: &Path) -> Result<Prefetched> {
 
 /// Copy `src` to `dst`, returning the BLAKE3 of what was read. Reading and writing overlap:
 /// one thread reads the card while this one hashes and writes.
-fn copy_hashed(src: &Path, dst: &Path) -> Result<String> {
+fn copy_hashed(src: &Path, dst: &Path, abort: &AtomicBool) -> Result<String> {
     use std::io::{Read, Write};
-    let mut r = std::fs::File::open(src).with_context(|| format!("opening {}", src.display()))?;
-    let mut w = std::fs::File::create(dst)?;
+    let mut r = std::fs::File::open(src).context(End::Source)?;
+    let mut w = std::fs::File::create(dst).context(End::Dest)?;
     let mut h = blake3::Hasher::new();
     let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<u8>>>(3);
     std::thread::scope(|s| -> Result<()> {
@@ -537,12 +831,15 @@ fn copy_hashed(src: &Path, dst: &Path) -> Result<String> {
         let rx = rx; // owned here, so it's dropped (unblocking the reader) whatever happens below
         let written = (|| -> Result<()> {
             for chunk in rx.iter() {
-                let chunk = chunk?;
+                if abort.load(Ordering::Relaxed) {
+                    return Err(Aborted.into());
+                }
+                let chunk = chunk.context(End::Source)?;
                 if chunk.is_empty() {
                     break;
                 }
                 h.update(&chunk);
-                w.write_all(&chunk)?;
+                w.write_all(&chunk).context(End::Dest)?;
             }
             Ok(())
         })();
@@ -550,7 +847,7 @@ fn copy_hashed(src: &Path, dst: &Path) -> Result<String> {
         drop(rx);
         written
     })?;
-    w.sync_all()?;
+    w.sync_all().context(End::Dest)?;
     Ok(h.finalize().to_hex().to_string())
 }
 
@@ -563,6 +860,7 @@ fn write_verified(
     mtime: std::time::SystemTime,
     verify: bool,
     pre: Option<Prefetched>,
+    abort: &AtomicBool,
 ) -> Result<bool> {
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
@@ -578,6 +876,9 @@ fn write_verified(
         }
     }
     let mut guard = PartFile(Some(&tmp));
+    if abort.load(Ordering::Relaxed) {
+        return Err(Aborted.into());
+    }
     let hash = match pre {
         Some(p) => {
             let mut f = std::fs::File::create(&tmp)?;
@@ -585,7 +886,7 @@ fn write_verified(
             f.sync_all()?;
             p.hash
         }
-        None => copy_hashed(src, &tmp)?,
+        None => copy_hashed(src, &tmp, abort)?,
     };
     let got = std::fs::metadata(&tmp)?.len();
     if got != size {
@@ -619,7 +920,7 @@ fn backup_matches(lib: &mut Library, primary: &Path, backup: &Path) -> bool {
 }
 
 /// Mirror a freshly imported file to the backup drive (read from the primary copy, not the card).
-fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool) -> Result<bool> {
+fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool, abort: &AtomicBool) -> Result<bool> {
     if let Ok(md) = std::fs::metadata(backup) {
         // Same size isn't enough (uncompressed RAWs are all one size): same content, or refuse.
         if md.len() == size && crate::library::hash_file(backup)? == crate::library::hash_file(primary)? {
@@ -627,13 +928,13 @@ fn backup_copy(primary: &Path, backup: &Path, size: u64, verify: bool) -> Result
         }
         bail!("{} already exists with different content", backup.display());
     }
-    let mtime = std::fs::metadata(primary)?.modified()?;
-    write_verified(primary, backup, size, mtime, verify, None)
+    let mtime = std::fs::metadata(primary).context(End::Source)?.modified()?;
+    write_verified(primary, backup, size, mtime, verify, None, abort)
 }
 
 use crate::segments::folder_safe;
 
-fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>) -> Result<bool> {
+fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Prefetched>, abort: &AtomicBool) -> Result<bool> {
     let dir = target.parent().unwrap();
     std::fs::create_dir_all(dir)?;
     if target.exists() {
@@ -642,10 +943,10 @@ fn transfer(item: &Item, target: &Path, mode: Mode, verify: bool, pre: Option<Pr
     if mode == Mode::Move && std::fs::rename(&item.path, target).is_ok() {
         return Ok(false);
     }
-    let verified = write_verified(&item.path, target, item.size, item.mtime, verify, pre)
+    let verified = write_verified(&item.path, target, item.size, item.mtime, verify, pre, abort)
         .with_context(|| format!("copying {}", item.path.display()))?;
     if mode == Mode::Move {
-        std::fs::remove_file(&item.path)?;
+        std::fs::remove_file(&item.path).context(End::Source)?;
     }
     Ok(verified)
 }
@@ -733,12 +1034,13 @@ mod copy_tests {
         let data: Vec<u8> = (0..21_000_037u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
         std::fs::write(&src, &data).unwrap();
         let want = blake3::hash(&data).to_hex().to_string();
-        assert_eq!(copy_hashed(&src, &d.path().join("a")).unwrap(), want);
+        let no = AtomicBool::new(false);
+        assert_eq!(copy_hashed(&src, &d.path().join("a"), &no).unwrap(), want);
         assert_eq!(std::fs::read(d.path().join("a")).unwrap(), data);
         let pre = read_hashed(&src).unwrap();
         assert_eq!(pre.hash, want);
         let t = std::time::SystemTime::now();
-        assert!(write_verified(&src, &d.path().join("b"), data.len() as u64, t, true, Some(pre)).unwrap());
+        assert!(write_verified(&src, &d.path().join("b"), data.len() as u64, t, true, Some(pre), &no).unwrap());
         assert_eq!(std::fs::read(d.path().join("b")).unwrap(), data);
     }
 
@@ -747,14 +1049,15 @@ mod copy_tests {
         let d = tempfile::tempdir().unwrap();
         let out = d.path().join("out");
         // A read error once the part file exists (a folder opens, then can't be read as a file).
+        let no = AtomicBool::new(false);
         let unreadable = d.path().join("folder");
         std::fs::create_dir(&unreadable).unwrap();
         let t = std::time::SystemTime::now();
-        assert!(write_verified(&unreadable, &out.join("a.ARW"), 10, t, true, None).is_err());
+        assert!(write_verified(&unreadable, &out.join("a.ARW"), 10, t, true, None, &no).is_err());
         // A size mismatch.
         let src = d.path().join("src.ARW");
         std::fs::write(&src, b"twelve bytes").unwrap();
-        assert!(write_verified(&src, &out.join("b.ARW"), 99, t, true, None).is_err());
+        assert!(write_verified(&src, &out.join("b.ARW"), 99, t, true, None, &no).is_err());
         let left: Vec<_> = std::fs::read_dir(&out).unwrap().flatten().map(|e| e.file_name()).collect();
         assert!(left.is_empty(), "left behind: {left:?}");
     }
@@ -769,5 +1072,225 @@ mod copy_tests {
         };
         assert!(s.has_work());
         assert!(!s.fits());
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+    use crate::config::Settings;
+    use crate::testkit::Card;
+    use std::io::ErrorKind as K;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn causes_by_error_kind() {
+        assert_eq!(cause_of(K::StorageFull, Drive::Library, false), Cause::LibraryFull);
+        assert_eq!(cause_of(K::QuotaExceeded, Drive::Library, false), Cause::LibraryFull);
+        assert_eq!(cause_of(K::StorageFull, Drive::Backup, false), Cause::BackupFull);
+        assert_eq!(cause_of(K::NotFound, Drive::Card, true), Cause::CardRemoved);
+        assert_eq!(cause_of(K::Other, Drive::Card, true), Cause::CardRemoved, "a pulled card gives all sorts of kinds");
+        assert_eq!(cause_of(K::NotFound, Drive::Library, true), Cause::LibraryRemoved);
+        assert_eq!(cause_of(K::NotFound, Drive::Backup, true), Cause::BackupRemoved);
+        // One file missing or unreadable while its drive is still there: that file only.
+        assert_eq!(cause_of(K::NotFound, Drive::Card, false), Cause::Other);
+        assert_eq!(cause_of(K::PermissionDenied, Drive::Library, false), Cause::Other);
+        assert_eq!(cause_of(K::InvalidData, Drive::Card, false), Cause::Other);
+        // Which end of a copy failed decides the drive.
+        let full = || anyhow::Error::new(std::io::Error::from(K::StorageFull));
+        let read = anyhow::Error::new(std::io::Error::from(K::NotFound)).context(End::Source).context("copying x");
+        assert_eq!(classify(&full().context(End::Dest), Drive::Card, Drive::Library, |_| false), Cause::LibraryFull);
+        assert_eq!(classify(&full().context(End::Dest), Drive::Library, Drive::Backup, |_| false), Cause::BackupFull);
+        assert_eq!(classify(&read, Drive::Card, Drive::Library, |d| d == Drive::Card), Cause::CardRemoved);
+        assert_eq!(classify(&read, Drive::Card, Drive::Library, |d| d == Drive::Library), Cause::Other);
+    }
+
+    #[test]
+    fn stops_after_repeated_errors_of_one_cause() {
+        let mut s = Streak::default();
+        assert!(!s.failed(Cause::LibraryFull));
+        assert!(!s.failed(Cause::LibraryFull));
+        assert!(s.failed(Cause::LibraryFull), "the third in a row");
+        let mut s = Streak::default();
+        assert!(!s.failed(Cause::LibraryFull));
+        s.landed(); // a smaller file fitted: not full for everything
+        assert!(!s.failed(Cause::LibraryFull));
+        assert!(!s.failed(Cause::BackupFull), "another cause starts over");
+        assert!(s.failed(Cause::CardRemoved), "a removed card stops at once");
+        let mut s = Streak::default();
+        assert!((0..100).all(|_| !s.failed(Cause::Other)), "per-file errors never stop the import");
+        assert_eq!(
+            Stopped { cause: Cause::CardRemoved, done: 412, total: 2000 }.sentence(),
+            "The card was removed after 412 of 2,000 files. Insert it again to copy the rest."
+        );
+        assert!(Stopped { cause: Cause::LibraryFull, done: 3, total: 9 }.sentence().starts_with("The photos drive is full"));
+    }
+
+    fn settings(photos: &Path, backup: Option<&Path>) -> Settings {
+        let mut s = Settings::default();
+        s.photos.dest = Some(photos.to_path_buf());
+        s.photos.backup = backup.map(Path::to_path_buf);
+        s.videos.enabled = false;
+        s
+    }
+
+    fn card(root: &Path, n: usize) -> Card {
+        let c = Card::new(root);
+        for i in 0..n {
+            c.shot(&format!("DSC{:05}", i + 1), &format!("2026:11:08 12:{:02}:{:02}", i / 60, i % 60), false, &format!("p{i}"));
+        }
+        c
+    }
+
+    /// Files under `root` (not the library's own folder), and any hidden part files anywhere.
+    fn files(root: &Path) -> (usize, Vec<PathBuf>) {
+        let all: Vec<PathBuf> =
+            walkdir::WalkDir::new(root).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
+        let parts = all.iter().filter(|p| p.to_string_lossy().contains("siftshot-part")).cloned().collect();
+        (all.iter().filter(|p| !p.components().any(|c| c.as_os_str() == ".siftshot")).count(), parts)
+    }
+
+    fn in_ledger(card: &Path, s: &Settings) -> usize {
+        let p = build(card, &PlanOptions::from_settings(s)).unwrap();
+        p.skipped.iter().filter(|(_, k)| *k == Skip::AlreadyImported).count()
+    }
+
+    /// A hook for `Progress::landed` that runs `f` once, when the `n`th file lands.
+    fn on_nth(n: usize, f: impl Fn() + Send + Sync + 'static) -> Option<Landed> {
+        let seen = AtomicUsize::new(0);
+        Some(Box::new(move |_| {
+            if seen.fetch_add(1, Ordering::SeqCst) + 1 == n {
+                f()
+            }
+        }))
+    }
+
+    #[test]
+    fn card_removed_mid_import_stops_cleanly_with_the_right_counts() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("card");
+        let c = card(&root, 20);
+        let photos = t.path().join("Photos");
+        let s = settings(&photos, None);
+        let plan = build(&c.root, &PlanOptions::from_settings(&s)).unwrap();
+        assert_eq!(plan.copies.len(), 20);
+        // The card is pulled once two files have landed.
+        let (from, to) = (root.clone(), t.path().join("pulled"));
+        let progress = Progress { landed: on_nth(2, move || std::fs::rename(&from, &to).unwrap()), ..Default::default() };
+        let out = execute(plan, &progress);
+        let stopped = out.stopped.clone().expect("stopped by itself");
+        assert_eq!(stopped.cause, Cause::CardRemoved);
+        assert_eq!((stopped.done, stopped.total), (out.copied, 20));
+        // Files read ahead before the pull still land; the first one that can't be read stops it.
+        assert!((2..20).contains(&out.copied), "copied {}", out.copied);
+        assert_eq!(out.failures.len(), 1, "one error, not one per file left: {:?}", out.errors);
+        assert_eq!((out.failures[0].stage, out.failures[0].cause), (Stage::NotCopied, Cause::CardRemoved));
+        assert_eq!(out.untried.len(), 20 - out.copied - 1);
+        assert!(!out.cancelled);
+        // What landed is whole and in the ledger; nothing half-written anywhere.
+        let (n, parts) = files(&photos);
+        assert_eq!(n, out.copied);
+        assert!(parts.is_empty(), "{parts:?}");
+        std::fs::rename(t.path().join("pulled"), &root).unwrap(); // reinserted
+        assert_eq!(in_ledger(&root, &s), out.copied);
+        // The verdict says what's left on the card.
+        let v = crate::browse::verdict(&out.skipped, &out.untried, &out.failures, true);
+        assert!(!v.safe);
+        assert_eq!(v.text, format!("Not safe to format: 1 photo failed to copy, {} photos not copied.", 20 - out.copied - 1));
+    }
+
+    #[test]
+    fn backup_drive_unplugged_stops_and_is_never_recreated() {
+        let t = tempfile::tempdir().unwrap();
+        let c = card(&t.path().join("card"), 10);
+        let (photos, backup) = (t.path().join("Photos"), t.path().join("Backup"));
+        std::fs::create_dir(&backup).unwrap();
+        let s = settings(&photos, Some(&backup));
+        let plan = build(&c.root, &PlanOptions::from_settings(&s)).unwrap();
+        let (from, to) = (backup.clone(), t.path().join("unplugged"));
+        let progress = Progress { landed: on_nth(3, move || std::fs::rename(&from, &to).unwrap()), ..Default::default() };
+        let out = execute(plan, &progress);
+        assert_eq!(out.stopped.as_ref().map(|s| (s.cause, s.done, s.total)), Some((Cause::BackupRemoved, 4, 10)));
+        // The fourth file reached the library; its backup didn't.
+        assert_eq!((out.copied, out.backed_up), (4, 3));
+        assert_eq!(out.failures.iter().map(|f| (f.stage, f.cause)).collect::<Vec<_>>(), vec![(Stage::BackupFailed, Cause::BackupRemoved)]);
+        assert!(!backup.exists(), "the backup folder isn't made again on the system disk");
+        let v = crate::browse::verdict(&out.skipped, &out.untried, &out.failures, true);
+        assert_eq!(v.text, "Not safe to format: 6 photos not copied, 1 photo not backed up.");
+    }
+
+    #[test]
+    fn quitting_mid_import_finishes_the_current_file_and_leaves_no_part_file() {
+        let t = tempfile::tempdir().unwrap();
+        let c = card(&t.path().join("card"), 12);
+        let photos = t.path().join("Photos");
+        let s = settings(&photos, None);
+        let plan = build(&c.root, &PlanOptions::from_settings(&s)).unwrap();
+        // The quit arrives while the first file is being finished: the hook holds that file's
+        // end until the quit has asked the import to stop.
+        let (asked_tx, asked_rx) = std::sync::mpsc::channel::<()>();
+        let asked_tx = Mutex::new(asked_tx);
+        let progress = Arc::new_cyclic(|me: &std::sync::Weak<Progress>| {
+            let me = me.clone();
+            Progress {
+                landed: on_nth(1, move || {
+                    let _ = asked_tx.lock().unwrap().send(());
+                    let p = me.upgrade().unwrap();
+                    while !p.cancel.load(Ordering::SeqCst) {
+                        std::thread::yield_now();
+                    }
+                }),
+                ..Default::default()
+            }
+        });
+        let p2 = progress.clone();
+        let worker = std::thread::spawn(move || execute(plan, &p2));
+        asked_rx.recv().unwrap();
+        let done = progress.stop_for_exit(std::time::Duration::from_secs(30), std::time::Duration::from_secs(60), || worker.is_finished());
+        assert!(done, "the import ended before the app does");
+        let out = worker.join().unwrap();
+        assert!(out.cancelled && out.stopped.is_none());
+        assert_eq!((out.copied, out.untried.len(), out.failures.len()), (1, 11, 0));
+        assert!(!progress.abort.load(Ordering::SeqCst), "the file finished within the grace time: nothing abandoned");
+        let (n, parts) = files(&photos);
+        assert_eq!((n, parts), (1, vec![]));
+        assert_eq!(in_ledger(&c.root, &s), 1);
+    }
+
+    #[test]
+    fn quitting_abandons_a_long_file_cleanly() {
+        let t = tempfile::tempdir().unwrap();
+        let c = card(&t.path().join("card"), 6);
+        let photos = t.path().join("Photos");
+        let s = settings(&photos, None);
+        let plan = build(&c.root, &PlanOptions::from_settings(&s)).unwrap();
+        // Past the grace time the quit abandons the copy in progress (here: the next one).
+        let progress = Arc::new_cyclic(|me: &std::sync::Weak<Progress>| {
+            let me = me.clone();
+            Progress { landed: on_nth(2, move || me.upgrade().unwrap().abort.store(true, Ordering::SeqCst)), ..Default::default() }
+        });
+        let out = execute(plan, &progress);
+        assert!(out.cancelled);
+        assert_eq!((out.copied, out.untried.len(), out.failures.len()), (2, 4, 0));
+        assert_eq!(files(&photos), (2, vec![]));
+        // Mid-file (a streamed clip): the part file goes, the target never appears.
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("C0001.MP4");
+        std::fs::write(&src, vec![7u8; 9 << 20]).unwrap();
+        let target = d.path().join("out").join("C0001.MP4");
+        let abort = AtomicBool::new(true);
+        let e = write_verified(&src, &target, 9 << 20, std::time::SystemTime::now(), true, None, &abort).unwrap_err();
+        assert!(e.downcast_ref::<Aborted>().is_some(), "{e:#}");
+        assert_eq!(std::fs::read_dir(d.path().join("out")).unwrap().count(), 0);
+        let e = copy_hashed(&src, &d.path().join("part"), &abort).unwrap_err();
+        assert!(e.downcast_ref::<Aborted>().is_some(), "{e:#}");
+        // And stop_for_exit raises the abort only after the grace time.
+        let p = Progress::default();
+        assert!(!p.stop_for_exit(std::time::Duration::from_millis(50), std::time::Duration::from_millis(200), || false));
+        assert!(p.cancel.load(Ordering::SeqCst) && p.abort.load(Ordering::SeqCst));
+        let p = Progress::default();
+        assert!(p.stop_for_exit(std::time::Duration::from_secs(5), std::time::Duration::from_secs(10), || true));
+        assert!(!p.abort.load(Ordering::SeqCst));
     }
 }

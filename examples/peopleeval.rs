@@ -62,7 +62,7 @@ fn images(root: &Path, limit: Option<usize>) -> Vec<(String, PathBuf)> {
 /// The face nearest the picture's centre (LFW centres the named person).
 fn centre_face(engine: &siftshot::faces::Engine, p: &Path) -> Option<image::RgbImage> {
     let img = image::open(p).ok()?.to_rgb8();
-    let found = people::find(engine, &img);
+    let found = people::find(engine, &img).ok()?;
     let d = |f: &people::Found| (f.rect[0] + f.rect[2] / 2.0 - 0.5).powi(2) + (f.rect[1] + f.rect[3] / 2.0 - 0.5).powi(2);
     let f = found.into_iter().min_by(|a, b| d(a).total_cmp(&d(b)))?;
     // As stored: through the JPEG crop.
@@ -278,7 +278,7 @@ fn main() {
                 .par_iter()
                 .filter_map(|(rel, p)| {
                     let img = image::open(p).ok()?.to_rgb8();
-                    let (vf, of) = (v.identity_faces(&img), o.identity_faces(&img));
+                    let (vf, of) = (v.identity_faces(&img).ok()?, o.identity_faces(&img).ok()?);
                     let mut out = vec![];
                     for f in &vf {
                         let lm = f.landmarks.as_ref().filter(|l| l.len() == 76)?;
@@ -304,7 +304,7 @@ fn main() {
             let engine = siftshot::faces::Engine::load().expect("no face detector");
             for (rel, p) in images(Path::new(&a[1]), None).into_iter().step_by(40).take(60) {
                 let img = image::open(&p).unwrap().to_rgb8();
-                let raw = engine.identity_faces(&img);
+                let raw = engine.identity_faces(&img).unwrap_or_default();
                 let desc: Vec<String> = raw
                     .iter()
                     .map(|f| {
@@ -321,11 +321,16 @@ fn main() {
                     })
                     .collect();
                 if let Some(out) = arg(&a, "--save") {
-                    for (k, f) in people::find(&engine, &img).iter().enumerate() {
+                    for (k, f) in people::find(&engine, &img).unwrap_or_default().iter().enumerate() {
                         f.crop.save(Path::new(&out).join(format!("{}_{k}.png", rel.replace('/', "_")))).unwrap();
                     }
                 }
-                println!("{rel}: {} found, {} kept; {}", raw.len(), people::find(&engine, &img).len(), desc.join(" | "));
+                println!(
+                    "{rel}: {} found, {} kept; {}",
+                    raw.len(),
+                    people::find(&engine, &img).map(|f| f.len()).unwrap_or(0),
+                    desc.join(" | ")
+                );
             }
         }
         Some("parity") => parity(Path::new(&a[1]), a.get(2).and_then(|n| n.parse().ok()).unwrap_or(500), &a),

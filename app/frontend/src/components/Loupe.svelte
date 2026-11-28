@@ -8,6 +8,7 @@
   import VideoPlayer from "./VideoPlayer.svelte";
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
+  import { marks as markStore } from "../lib/marks.svelte";
   import { commands, type LensReport } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
   import { LABEL_COLORS, fmtBytes, fmtN, kbd, stars, store } from "../lib/format";
@@ -57,7 +58,9 @@
   /** \ : the photo as it was before its edit. */
   let before = $state(false);
   const gpu = $derived(developing && editable && !glFailed && glShot === shot && !before);
-  const marks = $derived(v.marks?.(shot.id));
+  /** Library shots carry your marks (a card's shots in the import view don't). */
+  const markable = $derived(!shot.status);
+  const marks = $derived(markable ? markStore.of(shot) : null);
   $effect(() => {
     if (!canvas) { gl?.dispose(); gl = null; return; }
     try { gl = new GlDevelop(canvas); } catch { glFailed = true; gl = null; }
@@ -69,22 +72,26 @@
   let pendingSave: { path: string; edit: Edit } | null = null;
   /** Each photo's settings as last saved, so a save can be undone (Ctrl/⌘+Z). */
   const saved = new Map<string, Edit>();
-  function flushSave() {
+  /** Save the pending edit now; resolves once it is stored (or failed: the toast says so). */
+  let lastSave: Promise<void> = Promise.resolve();
+  function flushSave(): Promise<void> {
     clearTimeout(saveTimer);
     const p = pendingSave;
     pendingSave = null;
-    if (!p) return;
+    if (!p) return lastSave;
     const was = saved.get(p.path) ?? { ...NO_EDIT };
     saved.set(p.path, p.edit);
-    commands.saveEdit(p.path, p.edit).catch((e) => app.showToast(`Couldn't save the edit: ${e}`, true));
-    undo.push(`edit (${p.path.split(/[\\/]/).pop()})`, async () => {
-      await commands.saveEdit(p.path, was);
-      saved.set(p.path, was);
+    lastSave = commands.saveEdit(p.path, p.edit).then(() => {}, (e) => app.showToast(`Couldn't save the edit: ${e}`, true));
+    const put = (e: Edit) => async () => {
+      await commands.saveEdit(p.path, e);
+      saved.set(p.path, e);
       // Still on that photo with its settings loaded: show it.
       if (app.viewer && editFor && editFor.view === p.path && shot === editFor) {
-        edit = { ...was }; crop = was.crop ?? [0, 0, 1, 1]; queueRender();
+        edit = { ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender();
       }
-    });
+    };
+    undo.push(`edit (${p.path.split(/[\\/]/).pop()})`, put(was), put(p.edit));
+    return lastSave;
   }
   /** A crop being drawn is kept (like Lightroom) when you step, close or leave Develop. */
   function commitCrop() {
@@ -120,6 +127,7 @@
         try { gl.setImage(im); gl.setLens(null); glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
         // Lens correction table for this photo (lib/glens.ts); none until it arrives.
         commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); queueRender(); } }).catch(() => {});
+        dustShow(s);
       };
     }
     if (untrack(() => editFor) !== s) {
@@ -132,6 +140,34 @@
       }).catch((e) => { if (shot === s) app.showToast(`Couldn't read the edit: ${e}`, true); });
     } else untrack(queueRender);
   });
+  // ---- Dust (stream DUST, named hunk): "Remove dust" and "Visualize spots". The preview needs the
+  // photo's orientation to place the edit's spots (they are in sensor coordinates).
+  let dustViz = $state(false), dustBusy = $state(false);
+  function dustShow(s: Shot) {
+    commands.exif(s.view).then((m) => { if (gl && shot === s) { gl.orientation = m?.orientation ?? 1; queueRender(); } }).catch(() => {});
+    if (gl) { gl.viz = dustViz; gl.marks = []; }
+    if (dustViz) commands.dustPhoto(s.view).then((d) => { if (gl && shot === s) { gl.orientation = d.orientation; gl.marks = d.specks; queueRender(); } })
+      .catch((e) => app.showToast(`Couldn't find dust: ${e}`, true));
+  }
+  function toggleDustViz() { dustViz = !dustViz; dustShow(shot); queueRender(); }
+  async function removeDust() {
+    flushSave();
+    const s = shot, was = saved.get(s.view) ?? { ...NO_EDIT };
+    dustBusy = true;
+    try {
+      const e = await commands.removeDust(s.view);
+      saved.set(s.view, e);
+      if (shot === s) { edit = { ...NO_EDIT, ...e }; queueRender(); }
+      const n = (e.spots ?? []).filter((x) => x.auto).length;
+      app.showToast(n ? `Removed ${n} dust spot${n === 1 ? "" : "s"}` : "No dust found on this photo");
+      undo.push(`remove dust (${s.name})`, async () => {
+        await commands.saveEdit(s.view, was);
+        saved.set(s.view, was);
+        if (app.viewer && shot === s) { edit = { ...was }; queueRender(); }
+      });
+    } catch (e) { app.showToast(`Couldn't remove dust: ${e}`, true); } finally { dustBusy = false; }
+  }
+  // ---- end Dust
   function queueRender() {
     if (gl && glShot === shot) {
       cancelAnimationFrame(frame);
@@ -160,16 +196,25 @@
     if (!developing) { flushSave(); devSrc = null; before = false; }
   }
   export function toggleCrop() {
+    if (!editable) { clipNote(); return; }
     if (!developing) toggleDevelop();
     if (cropping) commitCrop();
     else { crop = edit.crop ?? [0, 0, 1, 1]; cropShot = shot; cropping = true; }
     queueRender();
   }
-  export function leaveTools() {
-    if (cropping) { toggleCrop(); return true; }
-    if (developing) { toggleDevelop(); return true; }
-    return false;
+  /** Esc: out of crop, then out of Edit (one per press); E (`all`): straight back to the plain loupe. */
+  export function leaveTools(all = false) {
+    let left = false;
+    if (cropping) { toggleCrop(); left = true; if (!all) return true; }
+    if (developing) { toggleDevelop(); left = true; }
+    return left;
   }
+  /** D: Edit on (never off: Lightroom's D doesn't toggle). */
+  export function setDevelop(on: boolean) {
+    if (!editable) { clipNote(); return; }
+    if (developing !== on) toggleDevelop();
+  }
+  const clipNote = () => app.showToast("Clips can't be edited here: Edit, crop and export are for photos.");
   function setAspect(a: string) {
     aspect = a;
     if (!cropping) toggleCrop();
@@ -210,10 +255,15 @@
     changed({ ...edit, angle: a });
     ruler = false;
   }
+  /** Export exactly what's on screen: a crop being drawn is kept and the edit saved first (R5). */
   async function exportThis() {
+    if (exporting) return;
     exporting = true;
+    const s = shot;
     try {
-      const [out] = await commands.exportPhotos([shot.view], 92);
+      commitCrop();
+      await flushSave();
+      const [out] = await commands.exportPhotos([s.view], 92);
       app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => commands.reveal(out)]);
     } catch (e) { app.showToast(String(e), true); }
     exporting = false;
@@ -226,7 +276,10 @@
     const big = new Image();
     big.src = thumbUrl(s.kind === "video" ? s.thumb : s.view, 2560);
     big.onload = () => { if (shot === s && !zoomed) src = big.src; };
-    for (const n of [1, -1]) {
+    // stream H: no prefetch while a key is held (the frames go by faster than they decode); the server keeps only
+    // the loupe's newest requests, so the frame you stop on comes first. Same URL as the frame, so the
+    // WebView reuses the bytes.
+    if (!held) for (const n of [1, -1]) {
       const o = v.list[(v.index + n + v.list.length) % v.list.length];
       if (o) new Image().src = thumbUrl(o.kind === "video" ? o.thumb : o.view, 2560);
     }
@@ -241,7 +294,8 @@
     if (el && strip) strip.scrollLeft = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
   });
 
-  export function step(d: number) { go(v.index + d); }
+  let held = false; // stream H: the step came from a repeating key
+  export function step(d: number, repeat = false) { held = repeat; go(v.index + d); }
   function go(i: number) { commitCrop(); flushSave(); v.index = (i + v.list.length) % v.list.length; }
   /** Back to the grid, keeping a crop being drawn. */
   export function close() { commitCrop(); flushSave(); app.viewer = null; }
@@ -281,12 +335,15 @@
   }
   onMount(() => bind({
     zoom: () => { if (developing || shot.kind === "video") return false; zoom(); },
-    before: () => { if (!developing || !editable) return false; before = !before; if (!before) queueRender(); },
+    "zoom-space": () => { if (developing || shot.kind === "video") return false; zoom(); },
+    before: () => { if (!editable) { clipNote(); return; } if (!developing) return false; before = !before; if (!before) queueRender(); },
+    reset: () => { if (!developing || !editable || !editLoaded) return false; crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); },
     "copy-settings": () => { copySettings().catch((e) => app.showToast(String(e), true)); },
     "paste-settings": () => { pasteSettings().catch((e) => app.showToast(String(e), true)); },
-    export: () => { if (!editable || exporting) return false; flushSave(); exportThis(); },
+    export: () => { if (!editable) { app.showToast("Clips can't be exported here: only photos."); return; } if (exporting) return false; exportThis(); },
     // A pending edit is saved first, so Ctrl/⌘+Z takes back the latest change (App does the undo).
     undo: () => { commitCrop(); flushSave(); return false; },
+    redo: () => { commitCrop(); flushSave(); return false; },
   }));
   const exif = $derived(meta ? [
     meta.model && ["", meta.model], meta.lens && ["", meta.lens], meta.focal && ["", `${Math.round(meta.focal)} mm`],
@@ -299,7 +356,7 @@
 
 <svelte:window onresize={measure} />
 
-<section id="viewer" class="viewer" class:dev={developing && editable && app.panels} aria-label="Photo">
+<section id="viewer" class="viewer" class:dev={developing && editable && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">
     <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>{kbd("grid")}</kbd></button>
     <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}</span>
@@ -310,7 +367,9 @@
     </span>{/if}
     {#if before}<span class="before" id="viewer-before">Before</span>{/if}
     <span class="spacer"></span>
-    {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
+    {#if developing && editable && !glFailed}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
+      <button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}
+        {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
@@ -332,7 +391,8 @@
     {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
-    {#if shot.kind !== "video"}<KeyHints class="hint" items={[developing ? "before" : "zoom", ...(v.marks ? ["pick", "rate", "label"] : []), "help"]} />{/if}
+    {#if shot.kind !== "video"}<KeyHints class="hint" items={["prev", "next", developing ? "before" : "zoom", ...(markable ? ["pick", "reject", "unflag", "rate", "label"] : []), "grid", "help"]} />{/if}
+    {#if shot.kind === "video"}<KeyHints class="hint" items={["video-play", "video-back", "video-forward", "video-skip-forward", ...(markable ? ["rate", "pick", "reject"] : []), "help"]} />{/if}
     <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>Show in folder</button>
   </footer>
   {#if developing && editable && app.panels}
@@ -354,6 +414,7 @@
   .viewer.dev { grid-template-columns: minmax(0, 1fr) 300px; }
   .viewer.dev > :global(.develop) { grid-column: 2; grid-row: 1 / -1; }
   .viewer.dev > :not(:global(.develop)) { grid-column: 1; }
+  .viewer:focus { outline: none; }
   .viewer { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; background: oklch(0.17 0.002 260); color: oklch(0.94 0 0); }
   .bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid oklch(1 0 0 / 0.07); }
   .bar .name { font: 600 var(--step-1) var(--font-display); white-space: pre; }

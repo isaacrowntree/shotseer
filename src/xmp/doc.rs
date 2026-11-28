@@ -147,6 +147,13 @@ impl Elem {
         }
     }
 
+    /// The element as it reads in the file (children included).
+    pub fn to_xml(&self) -> String {
+        let mut s = String::new();
+        self.write(&mut s);
+        s
+    }
+
     fn write(&self, out: &mut String) {
         match &self.raw_start {
             Some(r) => out.push_str(r),

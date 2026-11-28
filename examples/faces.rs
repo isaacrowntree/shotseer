@@ -30,7 +30,7 @@ fn main() {
     let t = Instant::now();
     let mut faces = 0;
     for (p, img) in &imgs {
-        faces += engine.analyse(p, img).faces.len();
+        faces += engine.analyse(p, img).map(|s| s.faces.len()).unwrap_or(0);
     }
     let one = t.elapsed().as_secs_f32() / imgs.len() as f32;
     let t = Instant::now();

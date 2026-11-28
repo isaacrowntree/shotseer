@@ -3,9 +3,14 @@
 
 use crate::prelude::*;
 
-/// Eject the volume at `root` the way Finder does.
-pub(crate) fn eject_volume(root: &Path) -> bool {
-    std::process::Command::new("diskutil").arg("eject").arg(root).status().is_ok_and(|s| s.success())
+/// Eject the volume at `root` the way Finder does: through DiskArbitration, which names the app
+/// that refused (`diskutil eject` when the Apple routes are off).
+pub(crate) fn eject_volume(root: &Path) -> Result<(), EjectRefused> {
+    if !siftshot::apple::enabled() {
+        let ok = std::process::Command::new("diskutil").arg("eject").arg(root).status().is_ok_and(|s| s.success());
+        return if ok { Ok(()) } else { Err(EjectRefused::default()) };
+    }
+    siftshot::apple::volumes::eject(root).map_err(|r| EjectRefused { holder: r.holder })
 }
 
 pub(crate) fn unregister_explorer_menu() {}

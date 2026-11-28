@@ -2,8 +2,9 @@
 
 use crate::prelude::*;
 
-pub(crate) fn eject_volume(root: &Path) -> bool {
-    std::process::Command::new("gio").args(["mount", "-e"]).arg(root).status().is_ok_and(|s| s.success())
+pub(crate) fn eject_volume(root: &Path) -> Result<(), EjectRefused> {
+    let ok = std::process::Command::new("gio").args(["mount", "-e"]).arg(root).status().is_ok_and(|s| s.success());
+    if ok { Ok(()) } else { Err(EjectRefused::default()) }
 }
 
 pub(crate) fn unregister_explorer_menu() {}

@@ -4,8 +4,9 @@ import { clone, store } from "./format";
 import { SyncFeature } from "./sync.svelte";
 import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
+import { marks } from "./marks.svelte";
 import type {
-  AppInfo, AppUpdate, Batch, CardInfo, Cull, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
+  AppInfo, AppUpdate, Batch, CardInfo, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
 
 export type View =
@@ -43,8 +44,8 @@ export class AppState {
   /** The import that's copying right now (may not be the one on screen). */
   running: ImportState | null = null;
   tidy = new TidyFeature(this);
-  /** The loupe; `marks` (a library day) gives a shot's flag, stars and label. */
-  viewer = $state<{ list: Shot[]; index: number; marks?: (id: string) => Cull | undefined } | null>(null);
+  /** The loupe: the list it steps through and where it is (marks come from lib/marks.svelte.ts). */
+  viewer = $state<{ list: Shot[]; index: number } | null>(null);
   /** Tab: side panels shown. */
   panels = $state(true);
   /** Ctrl/⌘+/: the shortcuts overlay. */
@@ -56,7 +57,12 @@ export class AppState {
   toast = $state<null | { msg: string; err: boolean; action?: [string, () => void] }>(null);
   tile = $state<number>(store.get("tile", 168));
   ai = $state<{ available: boolean; indexed: number; progress: [number, number] | null }>({ available: false, indexed: 0, progress: null });
+  /** Each library's last good day list is kept while its folder can't be reached: the reason, else null (R16). */
+  libError = $state<{ photos: string | null; videos: string | null }>({ photos: null, videos: null });
+  /** Days read successfully this session (a failed read is never cached). */
   dayCache = new Map<string, Shot[]>();
+  /** A library day changed on disk (a tethered batch landed in it): the day view on it reloads in place. */
+  dayChanged = $state<{ path: string; n: number } | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   // ---------- boot ----------
@@ -188,18 +194,31 @@ export class AppState {
     await this.refreshLibraries();
     const v = this.view;
     if (v.kind === "library" && v.day && b.days.includes(v.day.rel)) {
+      // The same page stays (scroll, filter, bursts, selection): its day reloads in place (R7).
       const fresh = this.lib[v.stream].find((d) => d.path === v.day!.path);
-      if (fresh) this.view = { ...v, day: fresh };
+      if (fresh) { v.day.shots = fresh.shots; v.day.cover = fresh.cover; }
+      this.dayChanged = { path: v.day.path, n: (this.dayChanged?.n ?? 0) + 1 };
       return;
     }
     const day = this.lib.photos.find((d) => d.rel === b.days[b.days.length - 1]);
     this.showToast(`${b.imported} new from the camera`, false, day ? ["Show", () => this.showDay("photos", day)] : undefined);
   }
+  private libSeq = { photos: 0, videos: 0 };
   async refreshLibraries() {
-    for (const s of ["photos", "videos"] as Stream[]) {
+    await Promise.all((["photos", "videos"] as Stream[]).map(async (s) => {
       const dest = this.settings?.[s]?.dest;
-      this.lib[s] = dest ? await commands.libraryDays(dest).catch(() => []) : [];
-    }
+      const seq = ++this.libSeq[s];
+      if (!dest) { this.lib[s] = []; this.libError[s] = null; return; }
+      try {
+        const days = await commands.libraryDays(dest);
+        if (seq !== this.libSeq[s] || this.settings?.[s]?.dest !== dest) return; // a newer refresh answers
+        this.lib[s] = days;
+        this.libError[s] = null;
+      } catch (e) {
+        // Unreachable (a drive asleep or unplugged): keep the days we last saw (R16).
+        if (seq === this.libSeq[s]) this.libError[s] = String(e);
+      }
+    }));
     this.tidy.find();
   }
   showLibrary(stream: Stream) {
@@ -222,9 +241,16 @@ export class AppState {
     this.hideToast();
     this.navigate({ kind: "library", stream, month });
   }
+  private daySeq = new Map<string, number>();
+  /** A day's shots from disk (with your marks). Throws when the folder can't be read: a failure is
+   *  never cached, so the day reads again next time (R16). */
   async loadDay(path: string): Promise<Shot[]> {
-    const shots = await commands.libraryDay(path).catch((e) => { this.showToast(String(e), true); return [] as Shot[]; });
-    this.dayCache.set(path, shots);
+    const seq = (this.daySeq.get(path) ?? 0) + 1;
+    this.daySeq.set(path, seq);
+    const stamp = marks.stamp();
+    const shots = await commands.libraryDay(path);
+    marks.settle(shots, stamp);
+    if (this.daySeq.get(path) === seq) this.dayCache.set(path, shots); // only the newest read is kept
     return shots;
   }
 
@@ -251,7 +277,8 @@ export class AppState {
     if (!day) day = { name: dir.split(/[\\/]/).pop() || dir, path: dir, rel: "", year: "", shots: 0, cover: null, outside: true };
     this.showDay(stream, day);
     if (isFile) {
-      const shots = this.dayCache.get(day.path) || (await this.loadDay(day.path));
+      let shots = this.dayCache.get(day.path);
+      if (!shots) try { shots = await this.loadDay(day.path); } catch { return; } // the day view says why
       const i = shots.findIndex((s) => s.files.some((f) => norm(f.path) === norm(path)));
       if (i >= 0) this.viewer = { list: shots, index: i };
     }
@@ -391,9 +418,10 @@ export class AppState {
     const imp = this.running?.card.root === d.root ? this.running : this.imp?.card.root === d.root ? this.imp : null;
     this.running = null;
     if (imp) { imp.progress = null; imp.done = d; }
+    const trouble = d.stopped ?? (d.failures.length ? `${d.failures.length.toLocaleString()} didn't make it: see the list.` : "");
     this.showToast(
-      d.errors.length ? `Imported ${d.copied.toLocaleString()} files. ${d.errors.length} failed.` : `Imported ${d.copied.toLocaleString()} files.`,
-      !!d.errors.length,
+      `Imported ${d.copied.toLocaleString()} ${d.copied === 1 ? "file" : "files"}.${trouble ? ` ${trouble}` : ""}`,
+      !!trouble,
       d.folders.length ? ["Open folder", () => commands.openPath(d.folders[0])] : undefined,
     );
     await this.refreshLibraries();

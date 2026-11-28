@@ -42,11 +42,41 @@ pub struct DoneDto {
     pub verified: usize,
     pub backed_up: usize,
     pub ejected: bool,
-    /// Set when an eject was asked for but Windows refused it.
+    /// Set when an eject was asked for but the system refused it: what happened and what to do.
     pub eject_note: Option<String>,
     pub cancelled: bool,
-    pub errors: Vec<(String, String)>,
+    /// Why the import ended early by itself, in a sentence ("The card was removed after 412 of
+    /// 2,000 files. Insert it again to copy the rest.").
+    pub stopped: Option<String>,
+    /// Every file that didn't make it (the UI groups them: not copied / copied, backup failed).
+    pub failures: Vec<FailedFile>,
+    /// Safe to format the card now, or what's still only on it.
+    pub verdict: crate::browse::Verdict,
     pub folders: Vec<String>,
+}
+
+#[derive(Serialize, Clone, specta::Type)]
+pub struct FailedFile {
+    /// The file on the card.
+    pub path: String,
+    pub name: String,
+    pub stage: crate::plan::Stage,
+    /// What happened and what to do, in a sentence.
+    pub reason: String,
+    /// The raw error.
+    pub detail: String,
+}
+
+impl From<&crate::plan::Failure> for FailedFile {
+    fn from(f: &crate::plan::Failure) -> Self {
+        FailedFile {
+            path: f.item.path.display().to_string(),
+            name: f.item.name.clone(),
+            stage: f.stage,
+            reason: f.cause.sentence().into(),
+            detail: f.detail.clone(),
+        }
+    }
 }
 
 #[derive(Serialize, specta::Type)]
@@ -73,6 +103,7 @@ pub struct ComponentsDone {
 
 #[derive(Serialize, specta::Type)]
 #[serde(rename = "Cull")]
+/// A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here.
 pub struct CullDto {
     pub id: String,
     pub stack: Option<usize>,
@@ -84,17 +115,9 @@ pub struct CullDto {
     pub eyes_closed: bool,
     /// A main subject's face is soft although the frame is sharp.
     pub soft_face: bool,
-    pub pick: bool,
+    /// Suggested pick (never counted as a Pick: that's only your flag).
+    pub suggested: bool,
     pub reasons: Vec<String>,
-    /// Your own flag: "pick" | "reject" (overrides the suggestion).
-    pub flag: Option<String>,
-    /// Your stars, 0 (none) to 5.
-    pub rating: u8,
-    /// Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple".
-    pub label: Option<String>,
-    /// You have exported this shot before.
-    pub exported: bool,
-    pub path: String,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -109,6 +132,8 @@ pub struct AiStatus {
 pub struct SearchResult {
     pub tag: Option<String>,
     pub shots: Vec<Shot>,
+    /// Ranked by the phrase itself (SigLIP 2 text encoder), not a tag.
+    pub by_text: bool,
 }
 
 #[derive(Serialize, Clone, Default, specta::Type)]

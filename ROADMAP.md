@@ -19,11 +19,17 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 - [ ] Culling gaps (see [faces.md](docs/research/faces.md#culling-gaps-and-plan-nov-2026)): near-duplicates across the whole shoot, per-person coverage, smiles, exposure reasons, panning vs blur.
 
 ## Dust
-- [ ] Removal in the edit: divide specks out in linear light, heal fallback; both `develop.rs` and `gldevelop.ts`; "Remove dust" per photo / per day.
-- [ ] "Visualize spots" overlay and a Dust filter in the day view.
-- [ ] Aperture model per speck (predict faint wide blobs at f/1.8–2.8 from narrow-aperture maps).
-- [ ] Body map across days (specks appearing/disappearing; seed sparse days).
-- [ ] Specks → `crs:RetouchAreas` in the XMP writer so Lightroom gets the dust fixes.
+- [x] Removal in the edit: specks divided out in linear light (heal for opaque ones on smooth areas), in both `develop.rs` (`dust::remove`) and `gldevelop.ts` (`gldust.ts`), parity-checked; "Remove dust" per photo / per day (library, Tauri commands, `siftshot dust --remove`).
+- [x] "Visualize spots" view (WebGL) and a Dust filter in the day view (minimal; Streams D/E style them).
+- [x] Aperture model per speck (predicts faint wide blobs at f/1.8–2.8; skips those too faint to matter).
+- [x] Body map across days (seeds sparse days; specks appearing/gone).
+- [x] Specks → `crs:RetouchAreas` in the XMP writer.
+- [ ] **Try it on real days** at several apertures: `siftshot dust <day> --sheet <dir>`, then tune ([dust/README.md](docs/research/dust/README.md)).
+- [ ] Windows: WIC scaled JPEG decode for the dust pass (macOS uses ImageIO's hardware decode).
+- [x] Hairs: found as lines and taken out as chains of dabs (EVAL #17; #16 still missed).
+- [ ] Texture false positives that pass the 3-scene vote (EVAL day A 78.5 %, 89.5 %): removal no longer harms (the in-photo check), detection still reports them.
+- [ ] Days of wide apertures (EVAL day B, 4 / 17): seed from narrow-aperture days of the body.
+- [ ] UI e2e: "Remove dust" on a fixture photo + GPU-vs-export parity with spots (Stream T).
 
 ## Straighten
 - [ ] "Auto" button in the develop panel: `autoStraighten` returns `{ angle, confidence, source }`; set the edit's angle to `angle` (it is measured on the photo as shot, so it replaces the angle, it doesn't add), "Already level" at 0, "No horizon found" when `angle` is null. ([README.md#horizon](docs/research/README.md))
@@ -54,7 +60,7 @@ under [docs/research](docs/research/README.md). Ideas and help are welcome: see 
 
 ## Bigger items, later
 - [ ] True raw develop for Sony ARW (edits/exports now use the embedded JPEG).
-- [ ] Search by any phrase (SigLIP 2 text encoder; ONNX on Windows, MLX on Mac).
+- [x] Search by any phrase (SigLIP 2 text encoder; ONNX on Windows, MLX on Mac). Stream LIB, with find similar, near-duplicates, smart collections, keywords/IPTC and offline browsing.
 - [ ] HLG/HDR video previews tone-mapped.
 - [ ] Phone/GoPro clip times in DST.
 - [ ] Notarise the Mac app (Developer ID; the signing and notarise path is ready, ADR 0013). Until then Mac users build their own with `./build-mac.sh`.

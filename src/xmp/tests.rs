@@ -288,3 +288,215 @@ fn ratings_and_labels_follow_the_flag_rules() {
     let m = run(Some(&lr_changed), &w(Some(5), None), Force::default());
     assert!(m.xml.is_none() && m.kept == ["rating: Lightroom's (2 stars)"], "{m:?}");
 }
+
+// ---------- dust spots → crs:RetouchAreas ----------
+
+/// The ACR sample in docs/research/dust/lightroom-retouch-areas.md (§1): X 0.290216, Y 0.190122,
+/// SizeX 0.005845, SourceX 0.260958, OffsetY 0.189526, written the way ACR 17 writes heal circles.
+#[test]
+fn retouch_areas_carry_the_documented_values() {
+    let s = LrSpot { x: 0.290216, y: 0.190122, size: 0.005845, source_x: 0.260958, source_y: 0.189526, feather: 0.0 };
+    let xml = retouch_xml(&[s], "crs", "rdf", "   ");
+    for want in [
+        "crs:SpotType=\"heal\"",
+        "crs:SourceState=\"sourceSetExplicitly\"",
+        "crs:Method=\"gaussian\"",
+        "crs:SourceX=\"0.260958\"",
+        "crs:OffsetY=\"0.189526\"",
+        "crs:Opacity=\"1\"",
+        "crs:Feather=\"0\"",
+        "crs:What=\"Mask/Ellipse\"",
+        "crs:X=\"0.290216\"",
+        "crs:Y=\"0.190122\"",
+        "crs:SizeX=\"0.005845\"",
+        "crs:SizeY=\"0.005845\"",
+        "crs:CenterValue=\"1\"",
+        "crs:PerimeterValue=\"0\"",
+    ] {
+        assert!(xml.contains(want), "{want} missing:\n{xml}");
+    }
+    // Structure readers expect: RetouchAreas > Seq > li > Description (+ Masks > Seq > li).
+    let e = doc::fragment(&xml).unwrap();
+    let seq = e.child_elems().next().unwrap().1;
+    let li = seq.child_elems().next().unwrap().1;
+    let desc = li.child_elems().next().unwrap().1;
+    assert_eq!((seq.name.as_str(), li.name.as_str(), desc.name.as_str()), ("rdf:Seq", "rdf:li", "rdf:Description"));
+    let mask = desc.child_elems().next().unwrap().1.child_elems().next().unwrap().1.child_elems().next().unwrap().1;
+    assert_eq!(mask.attr("crs:X").unwrap().value(), "0.290216");
+}
+
+#[test]
+fn dust_spots_map_to_lightroom_spots_in_sensor_space() {
+    use crate::dust::{Heal, Spot};
+    // A 3:2 sensor: x, y carry over; a heal offset of the long edge becomes a fraction of each axis.
+    let healed = Spot {
+        x: 0.290216,
+        y: 0.190122,
+        r: 0.002,
+        hard: 1.0,
+        depth: 0.9,
+        heal: Some(Heal { dx: -0.029258, dy: -0.000397, reach: 1.4, gain: [0.0; 3], grad: [0.0; 2] }),
+        auto: true,
+    };
+    let s = lr_spots(&[healed], 1.5)[0];
+    assert_eq!((s.x, s.y), (0.290216f32 as f64, 0.190122f32 as f64));
+    assert!((s.source_x - 0.260958).abs() < 1e-6 && (s.source_y - 0.189526).abs() < 2e-6, "{s:?}");
+    // Radius covers the speck out to < 0.5 % of light: ln(1/0.1)/0.005 → 2.89 half-depth radii.
+    assert!((s.size - 0.002 * ((-(0.1f64).ln()) / 0.005).log2().sqrt()).abs() < 1e-6, "{s:?}");
+    // A faint speck still gets 1.2 radii; no heal source: beside it, towards the centre.
+    let faint = Spot { x: 0.8, y: 0.3, r: 0.004, depth: 0.004, ..Default::default() };
+    let f = lr_spots(&[faint], 1.5)[0];
+    assert!((f.size - 0.0048).abs() < 1e-6 && f.source_x < f.x && f.source_y == f.y, "{f:?}");
+    // Portrait-stored image (2:3): the long edge is the height.
+    let p = lr_spots(&[Spot { heal: Some(Heal { dx: 0.0, dy: 0.01, reach: 1.0, ..Default::default() }), ..healed }], 2.0 / 3.0)[0];
+    assert!((p.source_y - (healed.y as f64 + 0.01)).abs() < 1e-6, "{p:?}");
+}
+
+#[test]
+fn dust_spots_are_written_once_and_lightrooms_own_spots_are_kept() {
+    use crate::dust::Spot;
+    let spots = vec![Spot { x: 0.3, y: 0.2, r: 0.003, depth: 0.1, ..Default::default() }];
+    let w = Want { edit: Edit { spots: spots.clone(), ..Default::default() }, frame: Some((1.5, 1)), ..Default::default() };
+    let m = run(Some(LR), &w, Force::default());
+    let out = m.xml.unwrap();
+    assert!(m.changes.iter().any(|c| c == "dust spots (1)"), "{:?}", m.changes);
+    assert!(out.contains("<crs:RetouchAreas>") && out.contains("siftshot:Retouch="), "{out}");
+    assert!(Doc::parse(&out).is_ok());
+    // Same again: nothing to write.
+    assert!(run(Some(&out), &w, Force::default()).xml.is_none());
+    // Moved in siftshot: replaced.
+    let w2 = Want { edit: Edit { spots: vec![Spot { x: 0.31, ..spots[0] }], ..Default::default() }, ..w.clone() };
+    let moved = run(Some(&out), &w2, Force::default()).xml.unwrap();
+    assert!(moved.contains("crs:X=\"0.31\"") && moved.matches("<crs:RetouchAreas>").count() == 1);
+    // Edited in Lightroom since: Lightroom's stay, even after a newer change in siftshot.
+    let lr_edit = moved.replace("crs:X=\"0.31\"", "crs:X=\"0.5\"");
+    let m = run(Some(&lr_edit), &w, Force { develop: true, ..Default::default() });
+    assert!(m.xml.as_deref().is_none_or(|x| x.contains("crs:X=\"0.5\"")), "{m:?}");
+    assert!(m.kept.iter().any(|k| k.contains("Lightroom's spot removal")), "{:?}", m.kept);
+    // Spots taken out in siftshot: ours go.
+    let cleared = run(Some(&moved), &Want { frame: Some((1.5, 1)), ..Default::default() }, Force { develop: true, ..Default::default() });
+    let c = cleared.xml.unwrap();
+    assert!(!c.contains("RetouchAreas") && !c.contains("siftshot:Retouch"), "{c}");
+}
+
+// ---------- keywords and IPTC ----------
+
+fn kw(k: &[&str]) -> Want {
+    Want { keywords: Some(k.iter().map(|s| s.to_string()).collect()), ..Default::default() }
+}
+
+fn bags(xml: &str) -> (Vec<String>, Vec<String>) {
+    let d = Doc::parse(xml).unwrap();
+    (bag(&d, NS_LR, "hierarchicalSubject"), bag(&d, NS_DC, "subject"))
+}
+
+fn sv(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn keywords_are_written_the_way_lightroom_writes_them() {
+    // Lightroom keeps the whole path in lr:hierarchicalSubject and the keyword itself in dc:subject
+    // (the fixture: `Places|Sydney` → `Sydney`).
+    let out = run(None, &kw(&["Places|Australia|Sydney", " beach ", "Events | Wedding;Reception"]), Force::default()).xml.unwrap();
+    let (h, s) = bags(&out);
+    assert_eq!(h, sv(&["Events|Wedding Reception", "Places|Australia|Sydney", "beach"]));
+    assert_eq!(s, sv(&["Wedding Reception", "Sydney", "beach"]));
+    assert!(out.contains("<lr:hierarchicalSubject>\n    <rdf:Bag>\n     <rdf:li>Events|Wedding Reception</rdf:li>"), "{out}");
+    // Re-running changes nothing.
+    assert!(run(Some(&out), &kw(&["Places|Australia|Sydney", "beach", "Events|Wedding Reception"]), Force::default()).xml.is_none());
+}
+
+#[test]
+fn keywords_merge_with_lightroom_and_only_siftshots_go_again() {
+    let base = LR.to_string();
+    // Lightroom has Places|Sydney (+ flat Sydney, beach). siftshot adds one, and also wants Lightroom's.
+    let added = run(Some(&base), &kw(&["Places|Sydney", "Events|Wedding"]), Force::default());
+    assert_eq!(added.changes, ["keywords (+Events|Wedding)"]);
+    let x = added.xml.unwrap();
+    assert_eq!(bags(&x), (sv(&["Places|Sydney", "Events|Wedding"]), sv(&["Sydney", "beach", "Wedding"])));
+    // Removed in siftshot: only what siftshot wrote goes; Lightroom's Places|Sydney stays even when dropped.
+    let y = run(Some(&x), &kw(&[]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&y), (sv(&["Places|Sydney"]), sv(&["Sydney", "beach"])));
+    // And the sidecar is Lightroom's again, byte for byte, but for the date and siftshot's namespace.
+    let expect = LR.replace("xmp:MetadataDate=\"2026-07-05T22:30:55+10:00\"", &format!("xmp:MetadataDate=\"{NOW}\"")).replace(
+        "    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n",
+        &format!("    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n    xmlns:siftshot=\"{NS_SIFT}\"\n"),
+    );
+    assert_eq!(y, expect);
+}
+
+#[test]
+fn a_keyword_lightroom_removed_stays_removed_unless_just_edited() {
+    let x = run(Some(LR), &kw(&["Events|Wedding"]), Force::default()).xml.unwrap();
+    // Lightroom takes it out (hierarchical and flat).
+    let lr_removed = x.replace("     <rdf:li>Events|Wedding</rdf:li>\n", "").replace("     <rdf:li>Wedding</rdf:li>\n", "");
+    assert_eq!(bags(&lr_removed).0, sv(&["Places|Sydney"]));
+    let m = run(Some(&lr_removed), &kw(&["Events|Wedding"]), Force::default());
+    assert!(m.changes.is_empty() && m.kept == ["keyword Events|Wedding: removed in Lightroom"], "{m:?}");
+    let back = run(Some(&lr_removed), &kw(&["Events|Wedding"]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&back).0, sv(&["Places|Sydney", "Events|Wedding"]));
+}
+
+#[test]
+fn a_shared_leaf_stays_while_another_path_ends_in_it() {
+    let x = run(None, &kw(&["Places|Sydney", "Bands|Sydney"]), Force::default()).xml.unwrap();
+    assert_eq!(bags(&x).1, sv(&["Sydney"]));
+    let y = run(Some(&x), &kw(&["Bands|Sydney"]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&y), (sv(&["Bands|Sydney"]), sv(&["Sydney"])));
+}
+
+fn iptc_want(i: crate::library::Iptc) -> Want {
+    Want { iptc: i, ..Default::default() }
+}
+
+#[test]
+fn iptc_fields_land_in_lightrooms_properties() {
+    let i = crate::library::Iptc {
+        title: Some("Fiesta & friends".into()),
+        caption: Some("First dance".into()),
+        headline: Some("Fiesta del Sol".into()),
+        creator: Some("Isaac".into()),
+        copyright: Some("© 2026 Isaac".into()),
+        location: Some("Town Hall".into()),
+        city: Some("Sydney".into()),
+        state: Some("NSW".into()),
+        country: Some("Australia".into()),
+    };
+    let out = run(None, &iptc_want(i.clone()), Force::default()).xml.unwrap();
+    // The forms the IPTC Photo Metadata standard gives (and Lightroom writes): language
+    // alternatives for title, caption and copyright, an ordered list of creators, simple text else.
+    for s in [
+        "<dc:title>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">Fiesta &amp; friends</rdf:li>\n    </rdf:Alt>\n   </dc:title>",
+        "<dc:description>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">First dance</rdf:li>",
+        "<dc:creator>\n    <rdf:Seq>\n     <rdf:li>Isaac</rdf:li>\n    </rdf:Seq>\n   </dc:creator>",
+        "<dc:rights>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">© 2026 Isaac</rdf:li>",
+        "photoshop:Headline=\"Fiesta del Sol\"",
+        "xmlns:Iptc4xmpCore=\"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/\"",
+        "Iptc4xmpCore:Location=\"Town Hall\"",
+        "photoshop:City=\"Sydney\"",
+        "photoshop:State=\"NSW\"",
+        "photoshop:Country=\"Australia\"",
+    ] {
+        assert!(out.contains(s), "missing {s:?} in\n{out}");
+    }
+    let d = Doc::parse(&out).unwrap();
+    assert_eq!(get_form(&d, NS_DC, "title", Form::Alt).as_deref(), Some("Fiesta & friends"));
+    assert!(run(Some(&out), &iptc_want(i), Force::default()).xml.is_none(), "idempotent");
+}
+
+#[test]
+fn lightrooms_title_wins_and_other_languages_survive() {
+    let with_fr = LR.replace(
+        "     <rdf:li xml:lang=\"x-default\">Bondi &amp; the &lt;baths&gt;</rdf:li>\n",
+        "     <rdf:li xml:lang=\"x-default\">Bondi &amp; the &lt;baths&gt;</rdf:li>\n     <rdf:li xml:lang=\"fr\">Bondi et les bains</rdf:li>\n",
+    );
+    let want = iptc_want(crate::library::Iptc { title: Some("Icebergs".into()), ..Default::default() });
+    let m = run(Some(&with_fr), &want, Force::default());
+    assert!(m.xml.is_none() && m.kept[0].starts_with("title: Lightroom's"), "{m:?}");
+    let out = run(Some(&with_fr), &want, Force { iptc: true, ..Default::default() }).xml.unwrap();
+    assert!(out.contains("<rdf:li xml:lang=\"x-default\">Icebergs</rdf:li>\n     <rdf:li xml:lang=\"fr\">Bondi et les bains</rdf:li>"));
+    // Cleared in siftshot: siftshot's value goes, the property with it (Lightroom clears by removing).
+    let cleared = run(Some(&out), &Want::default(), Force { iptc: true, ..Default::default() }).xml.unwrap();
+    assert!(!cleared.contains("Icebergs") && !cleared.contains("siftshot:Title"));
+}

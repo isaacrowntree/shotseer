@@ -25,11 +25,25 @@ fn days(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-pub fn run_dust(dir: &Path, json: bool, state: Option<&Path>, no_save: bool) -> Result<()> {
+pub fn run_dust(dir: &Path, json: bool, state: Option<&Path>, no_save: bool, remove: bool, sheet: Option<&Path>) -> Result<()> {
     let mut all = vec![];
     for day in days(dir) {
         let started = std::time::Instant::now();
         let d = dust::day(&day, state, !no_save)?;
+        if let Some(out) = sheet {
+            let name = day.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let index = dust::report::sheet(&day, state, &out.join(name))?;
+            eprintln!("sheet: {}", index.display());
+        }
+        if remove {
+            let done = dust::fix::remove_day(&day, state, &|_, _| {})?;
+            let spots: usize = done.iter().map(|r| r.spots).sum();
+            eprintln!(
+                "removed {spots} spots from {} photos ({} healed)",
+                done.iter().filter(|r| r.spots > 0).count(),
+                done.iter().map(|r| r.healed).sum::<usize>()
+            );
+        }
         if !json {
             println!("{} ({:.1}s)", day.display(), started.elapsed().as_secs_f32());
             for b in &d.bodies {

@@ -3,7 +3,7 @@
 //! the focused element as a real keyboard and mouse would.
 
 use crate::keys::Key;
-use fantoccini::actions::{InputSource, KeyAction, KeyActions, MOUSE_BUTTON_LEFT, MouseActions, PointerAction};
+use fantoccini::actions::{Actions, InputSource, KeyAction, KeyActions, MOUSE_BUTTON_LEFT, MouseActions, PointerAction};
 use fantoccini::key::Key as K;
 use fantoccini::{Client, ClientBuilder, Locator};
 use serde_json::{Value, json};
@@ -56,6 +56,34 @@ impl WebDriver {
             self.c.perform_actions(m).await.unwrap_or_else(|e| panic!("click {css}: {e:?}"));
             let _ = self.c.release_actions().await;
         }
+    }
+
+    /// A click with modifier keys held (Shift-click, Ctrl-click): one action chain, the keys pressed
+    /// in the tick before the button goes down and released after it comes up.
+    pub async fn click_with(&self, css: &str, k: &Key) {
+        let el = self.find(css).await;
+        let mods = modifiers(k);
+        let tick = Duration::from_millis(10);
+        let mut keys = KeyActions::new("keyboard".into());
+        for m in &mods {
+            keys = keys.then(KeyAction::Down { value: *m });
+        }
+        let mut mouse = MouseActions::new("mouse".into());
+        for _ in &mods {
+            mouse = mouse.pause(tick);
+        }
+        mouse = mouse
+            .then(PointerAction::MoveToElement { element: el, duration: None, x: 0.0, y: 0.0 })
+            .then(PointerAction::Down { button: MOUSE_BUTTON_LEFT })
+            .then(PointerAction::Up { button: MOUSE_BUTTON_LEFT });
+        for _ in 0..3 {
+            keys = keys.pause(tick);
+        }
+        for m in mods.iter().rev() {
+            keys = keys.then(KeyAction::Up { value: *m });
+        }
+        self.c.perform_actions(Actions::from(keys).and(mouse)).await.unwrap_or_else(|e| panic!("click {css} with {k:?}: {e:?}"));
+        let _ = self.c.release_actions().await;
     }
 
     pub async fn double_click(&self, css: &str) {

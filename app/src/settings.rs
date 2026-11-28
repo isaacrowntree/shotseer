@@ -49,6 +49,7 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<()> {
         settings.tether.password = Settings::load().tether.password;
     }
     settings.save().map_err(err)?;
+    crate::thumbs::apply_settings(&settings);
     crate::tether::apply_tether(&app);
     crate::people::spawn_people(app); // stream PEOPLE: starts finding faces once switched on
     Ok(())

@@ -16,6 +16,8 @@ pub mod api;
 pub mod apple;
 pub mod browse;
 pub mod card;
+pub mod catalog;
+pub mod collections;
 pub mod components;
 pub mod config;
 pub mod cull;
@@ -42,6 +44,7 @@ pub mod segments;
 pub mod sync;
 pub mod testkit;
 pub mod tether;
+pub mod thumbs;
 pub mod video;
 pub mod xmp;
 

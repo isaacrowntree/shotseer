@@ -7,6 +7,7 @@ mod develop;
 #[cfg(feature = "e2e")]
 mod e2e_bridge;
 mod events;
+mod find;
 mod import;
 mod lens;
 mod library;
@@ -98,6 +99,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             preview_import,
             start_import,
             cancel_import,
+            save_import_log,
             library_days,
             library_day,
             find_old_imports,
@@ -107,12 +109,25 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             take_pending_open,
             ack_open,
             cull_day,
+            cull_cancel,
             set_flag,
             set_rating,
             set_label,
             ai_status,
             shot_tags,
             search_tag,
+            find::search_any,
+            find::find_similar,
+            find::near_duplicates,
+            find::collections_list,
+            find::collection_save,
+            find::collection_remove,
+            find::collection_shots,
+            find::photo_info,
+            find::edit_keywords,
+            find::set_iptc,
+            find::offline_libraries,
+            find::offline_day,
             develop_preview,
             get_edit,
             save_edit,
@@ -122,6 +137,12 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             lens_correction,
             library_lenses,
             perf::perf_marks,
+            develop::dust_photo,
+            develop::remove_dust,
+            develop::remove_dust_day,
+            develop::dust_day,
+            develop::dust_body_maps,
+            thumbs::thumbs_leave,
             people::people_status,
             people::people_setup,
             people::people_list,
@@ -324,6 +345,15 @@ fn main() {
         .build(perf::context(tauri::generate_context!()))
         .expect("error while building siftshot")
         .run(move |_app, _event| {
+            // Quitting mid-import lets the file being copied finish (no half file, a correct ledger):
+            // Siftshot's own Quit and app.exit arrive as ExitRequested (held while it finishes);
+            // macOS's terminate (⌘Q, Dock › Quit, logout, restart) and Windows' session end arrive
+            // only as Exit, just before the process ends, so that one waits right there.
+            match &_event {
+                tauri::RunEvent::ExitRequested { api, .. } => on_exit_requested(_app, api),
+                tauri::RunEvent::Exit => finish_for_exit(_app),
+                _ => {}
+            }
             // stream MAC: once launched, the Finder service and Dock menu, then show the window
             // (macOS keeps it hidden until here) unless started hidden or as a login item.
             #[cfg(target_os = "macos")]

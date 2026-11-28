@@ -1,7 +1,7 @@
 # cargo-deny: licences, advisories, banned crates and sources for every dependency.
 # Run by `cargo xtask check` (when cargo-deny is installed) and by CI. https://embarkstudios.github.io/cargo-deny/
 #
-# Siftshot ships as MIT binaries, so every licence below must allow closed or open redistribution with at most
+# Siftshot ships as MIT OR Apache-2.0 binaries, so every licence below must allow closed or open redistribution with at most
 # a notice. Copyleft beyond MPL-2.0's file-level terms is not allowed (CONTRIBUTING.md › Licence). The notices
 # the allowed licences ask for are collected into THIRD_PARTY_NOTICES.md by `cargo xtask notices`.
 
@@ -45,7 +45,7 @@ allow = [
 confidence-threshold = 0.9
 
 [licenses.private]
-# The workspace's own crates are MIT (or unpublished tooling); they're not dependencies.
+# The workspace's own crates are MIT OR Apache-2.0 (or unpublished tooling); they're not dependencies.
 ignore = true
 
 [bans]

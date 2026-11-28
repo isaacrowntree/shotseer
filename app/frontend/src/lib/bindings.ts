@@ -52,6 +52,8 @@ export const commands = {
 	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan }, options),
 	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames }, options),
 	cancelImport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_import", undefined, options),
+	/**  Save an import's list of failed files where the user picks. */
+	saveImportLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_import_log", { text }, options),
 	libraryDays: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LibDay_Serialize[]>("library_days", { root }, options),
 	libraryDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("library_day", { path }, options),
 	findOldImports: (options?: InvokeOptions) => __TAURI_INVOKE<OldImports_Serialize>("find_old_imports", undefined, options),
@@ -62,6 +64,8 @@ export const commands = {
 	/**  The UI opened `path` from an "open-path" event: it's no longer pending. */
 	ackOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("ack_open", { path }, options),
 	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
+	/**  Stop analysing a day (the day view was left). */
+	cullCancel: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cull_cancel", { path }, options),
 	/**  Runs on the writer thread (see [`serial_writes`]). */
 	setFlag: (path: string, flag: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_flag", { path, flag }, options),
 	/**  0–5 stars (0 removes them). Runs on the writer thread. */
@@ -72,6 +76,23 @@ export const commands = {
 	shotTags: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<TagScore[]>("shot_tags", { path }, options),
 	/**  Find shots by tag across the whole library ("surfing", "sunset", "salsa"). */
 	searchTag: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<SearchResult_Serialize>("search_tag", { query }, options),
+	/**  Search the library by any phrase (SigLIP 2's text encoder); without it, by the tag the words name. */
+	searchAny: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<SearchResult_Serialize>("search_any", { query }, options),
+	/**  Shots that look like this one, most alike first. */
+	findSimilar: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("find_similar", { path }, options),
+	/**  Near-duplicates across the library, each group with the shot to keep. */
+	nearDuplicates: (options?: InvokeOptions) => __TAURI_INVOKE<DupGroup[]>("near_duplicates", undefined, options),
+	collectionsList: (options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize[]>("collections_list", undefined, options),
+	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_save", { collection }, options),
+	collectionRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("collection_remove", { id }, options),
+	/**  The shots matching a (saved or unsaved) query. */
+	collectionShots: (query: Query_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("collection_shots", { query }, options),
+	photoInfo: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PhotoInfo_Serialize>("photo_info", { path }, options),
+	/**  Add and remove keywords on photos (written to their Lightroom sidecars when that's on). */
+	editKeywords: (paths: string[], add: string[], remove: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("edit_keywords", { paths, add, remove }, options),
+	setIptc: (path: string, iptc: Iptc_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_iptc", { path, iptc }, options),
+	offlineLibraries: (options?: InvokeOptions) => __TAURI_INVOKE<OfflineLibrary_Serialize[]>("offline_libraries", undefined, options),
+	offlineDay: (id: string, day: string, options?: InvokeOptions) => __TAURI_INVOKE<OfflineShot_Serialize[]>("offline_day", { id, day }, options),
 	/**  Render an edit for the live preview (decoded once per photo, ~1600 px), as a data URL. */
 	developPreview: (path: string, edit: Edit_Deserialize, max: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("develop_preview", { path, edit, max }, options),
 	getEdit: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Edit_Serialize>("get_edit", { path }, options),
@@ -95,6 +116,24 @@ export const commands = {
 	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
 	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
 	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
+	/**
+	 *  The day's dust specks on one photo for the "Visualize spots" overlay, and its orientation
+	 *  (the preview places the edit's sensor-coordinate spots with it).
+	 */
+	dustPhoto: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<PhotoDust>("dust_photo", { path }, options),
+	/**
+	 *  "Remove dust" on one photo: measure the day's specks in it and save them in its edit
+	 *  (spots placed by hand stay). Returns the edit as saved.
+	 */
+	removeDust: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Edit_Serialize>("remove_dust", { path }, options),
+	/**  "Remove dust" on every photo of a day folder; `dust-progress` (done, total) as it goes. */
+	removeDustDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<Removed[]>("remove_dust_day", { day }, options),
+	/**  The day's dust for the Dust filter: photos showing specks (analysed once, then cached). */
+	dustDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<DaySummary>("dust_day", { day }, options),
+	/**  Every camera body's dust across the library's analysed days (appearing / gone specks). */
+	dustBodyMaps: (library: string, options?: InvokeOptions) => __TAURI_INVOKE<BodyMap_Serialize[]>("dust_body_maps", { library }, options),
+	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
+	thumbsLeave: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("thumbs_leave", { dir }, options),
 	peopleStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_status", undefined, options),
 	/**
 	 *  Switch People on or off, with the answer to "Do you use siftshot for paid or commercial
@@ -138,6 +177,7 @@ export const events = {
 	componentsDone: makeEvent<ComponentsDoneEvent_Serialize, ComponentsDoneEvent_Deserialize>("components-done"),
 	componentsProgress: makeEvent<ComponentsProgressEvent, ComponentsProgressEvent>("components-progress"),
 	cullFaces: makeEvent<CullFacesEvent, CullFacesEvent>("cull-faces"),
+	dustProgress: makeEvent<DustProgressEvent, DustProgressEvent>("dust-progress"),
 	exportProgress: makeEvent<ExportProgressEvent, ExportProgressEvent>("export-progress"),
 	importDone: makeEvent<ImportDoneEvent_Serialize, ImportDoneEvent_Deserialize>("import-done"),
 	importProgress: makeEvent<ImportProgressEvent, ImportProgressEvent>("import-progress"),
@@ -154,6 +194,7 @@ export const events = {
 	syncServer: makeEvent<SyncServerEvent, SyncServerEvent>("sync-server"),
 	tetherBatch: makeEvent<TetherBatchEvent_Serialize, TetherBatchEvent_Deserialize>("tether-batch"),
 	tetherReceived: makeEvent<TetherReceivedEvent, TetherReceivedEvent>("tether-received"),
+	tetherStatus: makeEvent<TetherStatusEvent_Serialize, TetherStatusEvent_Deserialize>("tether-status"),
 	tetherUsb: makeEvent<TetherUsbEvent_Serialize, TetherUsbEvent_Deserialize>("tether-usb"),
 	toast: makeEvent<ToastEvent, ToastEvent>("toast"),
 	updatesAvailable: makeEvent<UpdatesAvailableEvent_Serialize, UpdatesAvailableEvent_Deserialize>("updates-available"),
@@ -177,6 +218,43 @@ export type AiStatus_Serialize = {
 	indexed: number,
 	models_dir: string,
 	taste: [number, number] | null,
+};
+
+/**  A speck's aperture model (radii as fractions of the long edge). */
+export type Aperture = Aperture_Serialize | Aperture_Deserialize;
+
+/**  A speck's aperture model (radii as fractions of the long edge). */
+export type Aperture_Deserialize = {
+	/**  Size of the dust itself. */
+	a0: number,
+	/**  Blur at f/1 (radius × N). */
+	k: number,
+	/**  `A·r²`: log darkening × radius², the same at every aperture. */
+	mass: number,
+	/**  Hardness seen at narrow apertures (wide ones soften towards a Gaussian). */
+	hard: number,
+	/**
+	 *  The narrowest aperture it was seen at: beyond it the dust's own size decides the shape,
+	 *  which the wider ones can't tell (a guess, so not predicted: `sure_at`).
+	 */
+	n_hi?: number,
+};
+
+/**  A speck's aperture model (radii as fractions of the long edge). */
+export type Aperture_Serialize = {
+	/**  Size of the dust itself. */
+	a0: number,
+	/**  Blur at f/1 (radius × N). */
+	k: number,
+	/**  `A·r²`: log darkening × radius², the same at every aperture. */
+	mass: number,
+	/**  Hardness seen at narrow apertures (wide ones soften towards a Gaussian). */
+	hard: number,
+	/**
+	 *  The narrowest aperture it was seen at: beyond it the dust's own size decides the shape,
+	 *  which the wider ones can't tell (a guess, so not predicted: `sure_at`).
+	 */
+	n_hi: number,
 };
 
 export type AppInfo = AppInfo_Serialize | AppInfo_Deserialize;
@@ -258,6 +336,13 @@ export type Batch_Deserialize = {
 	errors: string[],
 	/**  The segment they were filed into (`None`: the day folder itself). */
 	segment?: Segment_Deserialize | null,
+	/**  Where each filed file is now (full paths). */
+	paths: string[],
+	/**
+	 *  Shots (a RAW and its JPEG count once) now in the folder this batch went into: the segment,
+	 *  or the day folder. `None` when nothing was filed.
+	 */
+	in_segment?: number | null,
 };
 
 /**  What the importer did with one batch of uploads. */
@@ -271,6 +356,60 @@ export type Batch_Serialize = {
 	errors: string[],
 	/**  The segment they were filed into (`None`: the day folder itself). */
 	segment: Segment_Serialize | null,
+	/**  Where each filed file is now (full paths). */
+	paths: string[],
+	/**
+	 *  Shots (a RAW and its JPEG count once) now in the folder this batch went into: the segment,
+	 *  or the day folder. `None` when nothing was filed.
+	 */
+	in_segment: number | null,
+};
+
+export type BodyMap = BodyMap_Serialize | BodyMap_Deserialize;
+
+export type BodyMap_Deserialize = {
+	body: string,
+	days: string[],
+	specks: BodySpeck_Deserialize[],
+	changes: Change[],
+};
+
+export type BodyMap_Serialize = {
+	body: string,
+	days: string[],
+	specks: BodySpeck_Serialize[],
+	changes: Change[],
+};
+
+/**  One speck of a body, across days. */
+export type BodySpeck = BodySpeck_Serialize | BodySpeck_Deserialize;
+
+/**  One speck of a body, across days. */
+export type BodySpeck_Deserialize = {
+	/**  Sensor fractions; radius of the long edge (at the narrowest apertures seen). */
+	x: number,
+	y: number,
+	r: number,
+	depth: number,
+	aperture?: Aperture_Deserialize | null,
+	/**  Day folder names (sorted) where it was found. */
+	days: string[],
+	/**  Days where it was looked for, measurable, and not there. */
+	absent: string[],
+};
+
+/**  One speck of a body, across days. */
+export type BodySpeck_Serialize = {
+	/**  Sensor fractions; radius of the long edge (at the narrowest apertures seen). */
+	x: number,
+	y: number,
+	r: number,
+	depth: number,
+	aperture: Aperture_Serialize | null,
+	/**  Day folder names (sorted) where it was found. */
+	days: string[],
+	/**  Days where it was looked for, measurable, and not there. */
+	absent: string[],
 };
 
 export type CardInfo = {
@@ -301,6 +440,29 @@ export type CardsBlockedEvent_Serialize = string | null;
 
 /**  The cards present now (the card watcher, on every change). */
 export type CardsEvent = CardInfo[];
+
+/**  What changed on a day. */
+export type Change = {
+	day: string,
+	/**  "appeared" or "gone". */
+	kind: string,
+	x: number,
+	y: number,
+};
+
+export type Collection = Collection_Serialize | Collection_Deserialize;
+
+export type Collection_Deserialize = {
+	id: string,
+	name: string,
+	query: Query_Deserialize,
+};
+
+export type Collection_Serialize = {
+	id: string,
+	name: string,
+	query: Query_Serialize,
+};
 
 export type ComponentProgress = {
 	id: string,
@@ -364,11 +526,13 @@ export type ComponentsDone_Serialize = {
 
 export type ComponentsProgressEvent = ComponentProgress;
 
+/**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull = Cull_Serialize | Cull_Deserialize;
 
 /**  A day's face checks finished in the background (the day's folder). */
 export type CullFacesEvent = string;
 
+/**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull_Deserialize = {
 	id: string,
 	stack?: number | null,
@@ -380,19 +544,12 @@ export type Cull_Deserialize = {
 	eyes_closed: boolean,
 	/**  A main subject's face is soft although the frame is sharp. */
 	soft_face: boolean,
-	pick: boolean,
+	/**  Suggested pick (never counted as a Pick: that's only your flag). */
+	suggested: boolean,
 	reasons: string[],
-	/**  Your own flag: "pick" | "reject" (overrides the suggestion). */
-	flag?: string | null,
-	/**  Your stars, 0 (none) to 5. */
-	rating: number,
-	/**  Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
-	label?: string | null,
-	/**  You have exported this shot before. */
-	exported: boolean,
-	path: string,
 };
 
+/**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull_Serialize = {
 	id: string,
 	stack: number | null,
@@ -404,17 +561,9 @@ export type Cull_Serialize = {
 	eyes_closed: boolean,
 	/**  A main subject's face is soft although the frame is sharp. */
 	soft_face: boolean,
-	pick: boolean,
+	/**  Suggested pick (never counted as a Pick: that's only your flag). */
+	suggested: boolean,
 	reasons: string[],
-	/**  Your own flag: "pick" | "reject" (overrides the suggestion). */
-	flag: string | null,
-	/**  Your stars, 0 (none) to 5. */
-	rating: number,
-	/**  Your colour label: "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
-	label: string | null,
-	/**  You have exported this shot before. */
-	exported: boolean,
-	path: string,
 };
 
 export type DayGroup = DayGroup_Serialize | DayGroup_Deserialize;
@@ -445,6 +594,14 @@ export type DayGroup_Serialize = {
 	video_folder_exists: boolean,
 };
 
+/**  A day's dust for the day view's Dust filter: the photos where a speck shows. */
+export type DaySummary = {
+	/**  Specks found (all bodies). */
+	specks: number,
+	/**  File names of the photos showing at least one, with how many. */
+	photos: ([string, number])[],
+};
+
 export type DumpSummary = {
 	path: string,
 	originals: number,
@@ -453,6 +610,19 @@ export type DumpSummary = {
 	duplicates: number,
 	videos_left: number,
 };
+
+/**  A group of near-duplicate shots. */
+export type DupGroup = {
+	/**  Each shot as its file (library-relative), in time order. */
+	members: string[],
+	/**  The one to keep (index into `members`). */
+	best: number,
+	/**  How alike the least-alike linked pair is (cosine). */
+	similarity: number,
+};
+
+/**  Photos done by "Remove dust" on a day, of how many. */
+export type DustProgressEvent = [number, number];
 
 export type Edit = Edit_Serialize | Edit_Deserialize;
 
@@ -473,6 +643,8 @@ export type Edit_Deserialize = {
 	saturation?: number,
 	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
 	lens?: LensMode,
+	/**  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else. */
+	spots?: Spot_Deserialize[],
 };
 
 export type Edit_Serialize = {
@@ -492,6 +664,8 @@ export type Edit_Serialize = {
 	saturation: number,
 	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
 	lens?: LensMode,
+	/**  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else. */
+	spots?: Spot_Serialize[],
 };
 
 /**  Photos exported so far, of how many. */
@@ -503,6 +677,17 @@ export type FaceCard = {
 	/**  The photo it's in (absolute path). */
 	photo: string,
 	image: string,
+};
+
+export type FailedFile = {
+	/**  The file on the card. */
+	path: string,
+	name: string,
+	stage: Stage,
+	/**  What happened and what to do, in a sentence. */
+	reason: string,
+	/**  The raw error. */
+	detail: string,
 };
 
 export type FileDto = {
@@ -517,6 +702,35 @@ export type Found = {
 	id: string,
 	name: string,
 	addr: string,
+};
+
+/**  The healed core: where the source patch is and how it is matched to the target. */
+export type Heal = Heal_Serialize | Heal_Deserialize;
+
+/**  The healed core: where the source patch is and how it is matched to the target. */
+export type Heal_Deserialize = {
+	/**  Source offset from the centre, fractions of the long edge (sensor axes). */
+	dx?: number,
+	dy?: number,
+	/**  Healed out to `reach` radii, feathered to 1.5 × `reach`. */
+	reach?: number,
+	/**  Per channel (R, G, B) log gain from source to target at the centre… */
+	gain?: [number, number, number],
+	/**  …and its slope per radius along the sensor's x and y (a sky gradient). */
+	grad?: [number, number],
+};
+
+/**  The healed core: where the source patch is and how it is matched to the target. */
+export type Heal_Serialize = {
+	/**  Source offset from the centre, fractions of the long edge (sensor axes). */
+	dx: number,
+	dy: number,
+	/**  Healed out to `reach` radii, feathered to 1.5 × `reach`. */
+	reach: number,
+	/**  Per channel (R, G, B) log gain from source to target at the centre… */
+	gain: [number, number, number],
+	/**  …and its slope per radius along the sensor's x and y (a sky gradient). */
+	grad: [number, number],
 };
 
 export type ImportDone = ImportDone_Serialize | ImportDone_Deserialize;
@@ -534,10 +748,18 @@ export type ImportDone_Deserialize = {
 	verified: number,
 	backed_up: number,
 	ejected: boolean,
-	/**  Set when an eject was asked for but Windows refused it. */
+	/**  Set when an eject was asked for but the system refused it: what happened and what to do. */
 	eject_note?: string | null,
 	cancelled: boolean,
-	errors: ([string, string])[],
+	/**
+	 *  Why the import ended early by itself, in a sentence ("The card was removed after 412 of
+	 *  2,000 files. Insert it again to copy the rest.").
+	 */
+	stopped?: string | null,
+	/**  Every file that didn't make it (the UI groups them: not copied / copied, backup failed). */
+	failures: FailedFile[],
+	/**  Safe to format the card now, or what's still only on it. */
+	verdict: Verdict,
 	folders: string[],
 };
 
@@ -548,10 +770,18 @@ export type ImportDone_Serialize = {
 	verified: number,
 	backed_up: number,
 	ejected: boolean,
-	/**  Set when an eject was asked for but Windows refused it. */
+	/**  Set when an eject was asked for but the system refused it: what happened and what to do. */
 	eject_note: string | null,
 	cancelled: boolean,
-	errors: ([string, string])[],
+	/**
+	 *  Why the import ended early by itself, in a sentence ("The card was removed after 412 of
+	 *  2,000 files. Insert it again to copy the rest.").
+	 */
+	stopped: string | null,
+	/**  Every file that didn't make it (the UI groups them: not copied / copied, backup failed). */
+	failures: FailedFile[],
+	/**  Safe to format the card now, or what's still only on it. */
+	verdict: Verdict,
 	folders: string[],
 };
 
@@ -559,6 +789,8 @@ export type ImportPreview = ImportPreview_Serialize | ImportPreview_Deserialize;
 
 export type ImportPreview_Deserialize = {
 	card: CardInfo,
+	/**  Could the card be formatted now (everything on it already in the library)? */
+	verdict: Verdict,
 	days: DayGroup_Deserialize[],
 	photos: StreamSum_Deserialize,
 	videos: StreamSum_Deserialize,
@@ -568,6 +800,8 @@ export type ImportPreview_Deserialize = {
 
 export type ImportPreview_Serialize = {
 	card: CardInfo,
+	/**  Could the card be formatted now (everything on it already in the library)? */
+	verdict: Verdict,
 	days: DayGroup_Serialize[],
 	photos: StreamSum_Serialize,
 	videos: StreamSum_Serialize,
@@ -576,6 +810,37 @@ export type ImportPreview_Serialize = {
 };
 
 export type ImportProgressEvent = Progress;
+
+/**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
+export type Iptc = Iptc_Serialize | Iptc_Deserialize;
+
+/**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
+export type Iptc_Deserialize = {
+	title?: string | null,
+	caption?: string | null,
+	headline?: string | null,
+	creator?: string | null,
+	copyright?: string | null,
+	/**  Sublocation ("Bondi Beach"). */
+	location?: string | null,
+	city?: string | null,
+	state?: string | null,
+	country?: string | null,
+};
+
+/**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
+export type Iptc_Serialize = {
+	title?: string,
+	caption?: string,
+	headline?: string,
+	creator?: string,
+	copyright?: string,
+	/**  Sublocation ("Bondi Beach"). */
+	location?: string,
+	city?: string,
+	state?: string,
+	country?: string,
+};
 
 /**  What a travel machine does with its copies once the main library has them (verified). */
 export type Keep = 
@@ -867,6 +1132,91 @@ export type Meta_Serialize = {
 
 export type Model = "arcface" | "sface";
 
+/**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
+export type OfflineDay = OfflineDay_Serialize | OfflineDay_Deserialize;
+
+/**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
+export type OfflineDay_Deserialize = {
+	name: string,
+	rel: string,
+	/**  Where it was (not reachable now). */
+	path: string,
+	year: string,
+	shots: number,
+	/**  The cover's file (`rel`), for [`thumb_key`]. */
+	cover?: string | null,
+};
+
+/**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
+export type OfflineDay_Serialize = {
+	name: string,
+	rel: string,
+	/**  Where it was (not reachable now). */
+	path: string,
+	year: string,
+	shots: number,
+	/**  The cover's file (`rel`), for [`thumb_key`]. */
+	cover: string | null,
+};
+
+/**  A library that isn't plugged in, browsable from its catalog. */
+export type OfflineLibrary = OfflineLibrary_Serialize | OfflineLibrary_Deserialize;
+
+/**  A library that isn't plugged in, browsable from its catalog. */
+export type OfflineLibrary_Deserialize = {
+	id: string,
+	root: string,
+	/**  When it was last seen (RFC 3339). */
+	seen: string,
+	days: OfflineDay_Deserialize[],
+};
+
+/**  A library that isn't plugged in, browsable from its catalog. */
+export type OfflineLibrary_Serialize = {
+	id: string,
+	root: string,
+	/**  When it was last seen (RFC 3339). */
+	seen: string,
+	days: OfflineDay_Serialize[],
+};
+
+/**  A shot of an offline library: its files' records and the thumbnail cache key of the first. */
+export type OfflineShot = OfflineShot_Serialize | OfflineShot_Deserialize;
+
+/**  A shot of an offline library: its files' records and the thumbnail cache key of the first. */
+export type OfflineShot_Deserialize = {
+	id: string,
+	files: string[],
+	kind: string,
+	taken: string,
+	camera?: string | null,
+	lens?: string | null,
+	/**
+	 *  Where the thumbnail was (absolute path when last seen), with size and mtime: the thumbnail
+	 *  server finds its cached JPEG from these without touching the drive.
+	 */
+	thumb_path: string,
+	thumb_size: number,
+	thumb_mtime: number,
+};
+
+/**  A shot of an offline library: its files' records and the thumbnail cache key of the first. */
+export type OfflineShot_Serialize = {
+	id: string,
+	files: string[],
+	kind: string,
+	taken: string,
+	camera: string | null,
+	lens: string | null,
+	/**
+	 *  Where the thumbnail was (absolute path when last seen), with size and mtime: the thumbnail
+	 *  server finds its cached JPEG from these without touching the drive.
+	 */
+	thumb_path: string,
+	thumb_size: number,
+	thumb_mtime: number,
+};
+
 export type OldImports = OldImports_Serialize | OldImports_Deserialize;
 
 export type OldImports_Deserialize = {
@@ -1070,6 +1420,27 @@ export type Person_Serialize = {
 	cover: number | null,
 };
 
+export type PhotoDust = {
+	/**  EXIF orientation: what the preview needs to place the edit's (sensor) spots. */
+	orientation: number,
+	specks: ViewSpeck[],
+};
+
+/**  A photo's keywords and IPTC fields. */
+export type PhotoInfo = PhotoInfo_Serialize | PhotoInfo_Deserialize;
+
+/**  A photo's keywords and IPTC fields. */
+export type PhotoInfo_Deserialize = {
+	keywords: string[],
+	iptc: Iptc_Deserialize,
+};
+
+/**  A photo's keywords and IPTC fields. */
+export type PhotoInfo_Serialize = {
+	keywords: string[],
+	iptc: Iptc_Serialize,
+};
+
 /**  The player's view of a clip: how to play it and where from. */
 export type PlayerSource = PlayerSource_Serialize | PlayerSource_Deserialize;
 
@@ -1157,6 +1528,61 @@ export type Progress = {
 	current: string,
 };
 
+export type Query = Query_Serialize | Query_Deserialize;
+
+export type Query_Deserialize = {
+	/**  "pick", "reject" or "none" (unflagged); any of them. */
+	flags?: string[],
+	/**  At least this many stars (1–5). */
+	min_stars?: number | null,
+	/**  Lightroom label names, or "none"; any of them. */
+	labels?: string[],
+	/**  Shot on or after this day (`YYYY-MM-DD`). */
+	from?: string | null,
+	/**  Shot on or before this day (`YYYY-MM-DD`). */
+	to?: string | null,
+	/**  Camera models; any of them. */
+	cameras?: string[],
+	/**  Lens names; any of them. */
+	lenses?: string[],
+	/**  Part of the folder path (a day or segment name: "Fiesta"), any case. */
+	folder?: string | null,
+	/**  A phrase ("kids on the beach at sunset"). */
+	text?: string | null,
+	/**  Everyone named must be in the photo. */
+	people?: string[],
+};
+
+export type Query_Serialize = {
+	/**  "pick", "reject" or "none" (unflagged); any of them. */
+	flags: string[],
+	/**  At least this many stars (1–5). */
+	min_stars: number | null,
+	/**  Lightroom label names, or "none"; any of them. */
+	labels: string[],
+	/**  Shot on or after this day (`YYYY-MM-DD`). */
+	from: string | null,
+	/**  Shot on or before this day (`YYYY-MM-DD`). */
+	to: string | null,
+	/**  Camera models; any of them. */
+	cameras: string[],
+	/**  Lens names; any of them. */
+	lenses: string[],
+	/**  Part of the folder path (a day or segment name: "Fiesta"), any case. */
+	folder: string | null,
+	/**  A phrase ("kids on the beach at sunset"). */
+	text: string | null,
+	/**  Everyone named must be in the photo. */
+	people: string[],
+};
+
+/**  One photo done. */
+export type Removed = {
+	photo: string,
+	spots: number,
+	healed: number,
+};
+
 /**  What this computer is in a main-library + travel-machine setup. */
 export type Role = 
 /**  Just this computer. */
@@ -1171,11 +1597,15 @@ export type SearchResult = SearchResult_Serialize | SearchResult_Deserialize;
 export type SearchResult_Deserialize = {
 	tag?: string | null,
 	shots: Shot_Deserialize[],
+	/**  Ranked by the phrase itself (SigLIP 2 text encoder), not a tag. */
+	by_text: boolean,
 };
 
 export type SearchResult_Serialize = {
 	tag: string | null,
 	shots: Shot_Serialize[],
+	/**  Ranked by the phrase itself (SigLIP 2 text encoder), not a tag. */
+	by_text: boolean,
 };
 
 /**  How a [`Segment`] is sent: its fields plus its folder name. */
@@ -1228,6 +1658,13 @@ export type Settings_Deserialize = {
 	xmp?: XmpSettings_Deserialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether?: TetherSettings_Deserialize,
+	/**  Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`). */
+	thumb_cache_mb?: number,
+	/**
+	 *  Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
+	 *  input and stray key presses can't flag or rate by accident).
+	 */
+	single_key_shortcuts?: boolean,
 	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
 	people?: PeopleSettings_Deserialize,
 };
@@ -1256,6 +1693,13 @@ export type Settings_Serialize = {
 	xmp: XmpSettings_Serialize,
 	/**  Shots sent straight from the camera over FTP while shooting (see `tether`). */
 	tether: TetherSettings_Serialize,
+	/**  Disk space the thumbnail cache may use, MB (least recently used thumbnails go first; see `thumbs`). */
+	thumb_cache_mb: number,
+	/**
+	 *  Lightroom's one-key shortcuts (P, X, 0–5, G…). Off, they need Alt/⌥ too (WCAG 2.1.4: speech
+	 *  input and stray key presses can't flag or rate by accident).
+	 */
+	single_key_shortcuts: boolean,
 	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
 	people: PeopleSettings_Serialize,
 };
@@ -1289,6 +1733,18 @@ export type Shot_Deserialize = {
 	new_bytes: number,
 	/**  Library view: the segment of its day this shot is in (`None`: the day folder itself). */
 	segment?: Segment_Deserialize | null,
+	/**
+	 *  Library view: your flag, "pick" | "reject" (`None`: unflagged). Marks travel with the shot (ADR
+	 *  0010), so every view can show and change them without waiting for an analysis. They are stored
+	 *  for the file in `thumb` (the RAW, else the JPEG; the clip).
+	 */
+	flag?: string | null,
+	/**  Library view: your stars, 0 (none) to 5. */
+	rating: number,
+	/**  Library view: your colour label, "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
+	label?: string | null,
+	/**  Library view: you have exported this shot before. */
+	exported: boolean,
 };
 
 export type Shot_Serialize = {
@@ -1315,7 +1771,63 @@ export type Shot_Serialize = {
 	new_bytes: number,
 	/**  Library view: the segment of its day this shot is in (`None`: the day folder itself). */
 	segment: Segment_Serialize | null,
+	/**
+	 *  Library view: your flag, "pick" | "reject" (`None`: unflagged). Marks travel with the shot (ADR
+	 *  0010), so every view can show and change them without waiting for an analysis. They are stored
+	 *  for the file in `thumb` (the RAW, else the JPEG; the clip).
+	 */
+	flag: string | null,
+	/**  Library view: your stars, 0 (none) to 5. */
+	rating: number,
+	/**  Library view: your colour label, "Red" | "Yellow" | "Green" | "Blue" | "Purple". */
+	label: string | null,
+	/**  Library view: you have exported this shot before. */
+	exported: boolean,
 };
+
+/**  One dust spot to take out, in sensor coordinates. */
+export type Spot = Spot_Serialize | Spot_Deserialize;
+
+/**  One dust spot to take out, in sensor coordinates. */
+export type Spot_Deserialize = {
+	/**  Centre, fractions of the sensor's width and height (unoriented frame). */
+	x?: number,
+	y?: number,
+	/**  Radius where it takes half its depth, fraction of the long edge. */
+	r?: number,
+	/**  Edge hardness of the profile: 1 Gaussian, higher a flatter disc. */
+	hard?: number,
+	/**  Share of light taken at the centre (0…0.98). */
+	depth?: number,
+	/**  Heal the core from a nearby patch (opaque specks, hairs), or divide only. */
+	heal?: Heal_Deserialize | null,
+	/**  Placed by "Remove dust" (replaced when it runs again), not by hand. */
+	auto?: boolean,
+};
+
+/**  One dust spot to take out, in sensor coordinates. */
+export type Spot_Serialize = {
+	/**  Centre, fractions of the sensor's width and height (unoriented frame). */
+	x: number,
+	y: number,
+	/**  Radius where it takes half its depth, fraction of the long edge. */
+	r: number,
+	/**  Edge hardness of the profile: 1 Gaussian, higher a flatter disc. */
+	hard: number,
+	/**  Share of light taken at the centre (0…0.98). */
+	depth: number,
+	/**  Heal the core from a nearby patch (opaque specks, hairs), or divide only. */
+	heal: Heal_Serialize | null,
+	/**  Placed by "Remove dust" (replaced when it runs again), not by hand. */
+	auto: boolean,
+};
+
+/**  What happened to a file that didn't make it. */
+export type Stage = 
+/**  Not in the library: only on the card. */
+"NotCopied" | 
+/**  In the library, but its backup copy wasn't made. */
+"BackupFailed";
 
 /**  Scrub thumbnails: one sprite of up to 100 frames (10 × 10) spread over the clip. */
 export type Storyboard = {
@@ -1462,6 +1974,10 @@ export type TetherInfo_Deserialize = {
 	password: string,
 	/**  Listening and switched on. */
 	running: boolean,
+	/**  Switched on (the tether bar shows, even when receiving failed). */
+	enabled: boolean,
+	/**  What the tether bar says. */
+	status: TetherStatus_Deserialize,
 	/**  Why it isn't (port taken, no library…). */
 	error?: string | null,
 	/**  The segment new shots go into, and its day folder (library-relative). */
@@ -1480,6 +1996,10 @@ export type TetherInfo_Serialize = {
 	password: string,
 	/**  Listening and switched on. */
 	running: boolean,
+	/**  Switched on (the tether bar shows, even when receiving failed). */
+	enabled: boolean,
+	/**  What the tether bar says. */
+	status: TetherStatus_Serialize,
 	/**  Why it isn't (port taken, no library…). */
 	error: string | null,
 	/**  The segment new shots go into, and its day folder (library-relative). */
@@ -1542,6 +2062,60 @@ export type TetherSettings_Serialize = {
 	segment: Segment_Serialize | null,
 	/**  The day folder `segment` belongs to (library-relative): a new day starts numbering afresh. */
 	segment_day: string | null,
+};
+
+/**  Where the status is now (the bar's main words). */
+export type TetherState = 
+/**  Tethering is switched off. */
+{ state: "off" } | 
+/**  Listening; no camera has logged in (and none is on USB). */
+{ state: "waiting" } | 
+/**  Cameras connected now: FTP addresses and USB models (`"10.0.0.5"`, `"ILCE-7M5 on USB"`). */
+{ state: "connected"; via: string[] } | 
+/**  A camera tried a wrong user name or password (and none has logged in since). */
+{ state: "login-refused"; address: string } | 
+/**  Too many wrong passwords from `address`: refused until `until_ms` (milliseconds since 1970). */
+{ state: "locked"; address: string; until_ms: number } | 
+/**  Not receiving, or the last shot failed: the reason in a sentence. */
+{ state: "failed"; reason: string };
+
+/**  The tether bar's whole status. */
+export type TetherStatus = TetherStatus_Serialize | TetherStatus_Deserialize;
+
+/**
+ *  What the tether bar says changed: a camera logged in or out, a login was refused or locked
+ *  out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+ */
+export type TetherStatusEvent = TetherStatusEvent_Serialize | TetherStatusEvent_Deserialize;
+
+/**
+ *  What the tether bar says changed: a camera logged in or out, a login was refused or locked
+ *  out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+ */
+export type TetherStatusEvent_Deserialize = TetherStatus_Deserialize;
+
+/**
+ *  What the tether bar says changed: a camera logged in or out, a login was refused or locked
+ *  out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+ */
+export type TetherStatusEvent_Serialize = TetherStatus_Serialize;
+
+/**  The tether bar's whole status. */
+export type TetherStatus_Deserialize = {
+	state: TetherState,
+	/**  When the last shot arrived (milliseconds since 1970), over FTP or USB. */
+	last_shot_ms?: number | null,
+	/**  Shots in the folder the last batch was filed into (the current segment, or the day). */
+	in_segment?: number | null,
+};
+
+/**  The tether bar's whole status. */
+export type TetherStatus_Serialize = {
+	state: TetherState,
+	/**  When the last shot arrived (milliseconds since 1970), over FTP or USB. */
+	last_shot_ms: number | null,
+	/**  Shots in the folder the last batch was filed into (the current segment, or the day). */
+	in_segment: number | null,
 };
 
 /**  Cameras on USB changed (plugged in or out, a shot received or failed). */
@@ -1628,6 +2202,17 @@ export type UsbStatus_Serialize = {
 	cameras: UsbCamera_Serialize[],
 };
 
+/**  Is the card safe to format, and if not, what's only on it. */
+export type Verdict = {
+	/**  Every photo and clip on the card is in the library (and on its backup drive, when one is set). */
+	safe: boolean,
+	/**
+	 *  One line: "Safe to format: every photo and clip is in your library." / "Not safe to format:
+	 *  1 photo not ticked, 3 clips not backed up."
+	 */
+	text: string,
+};
+
 /**  What the player needs to know about a clip. */
 export type VideoInfo = VideoInfo_Serialize | VideoInfo_Deserialize;
 
@@ -1663,6 +2248,19 @@ export type VideoInfo_Serialize = {
 	mime: string | null,
 	/**  Chroma or codec no browser engine decodes (4:2:2, 4:4:4, ProRes…): play the live preview stream. */
 	needs_preview: boolean,
+};
+
+/**
+ *  A speck as one photo shows it, for the "Visualize spots" overlay: upright fractions, radius of
+ *  the long edge (at this photo's aperture).
+ */
+export type ViewSpeck = {
+	x: number,
+	y: number,
+	r: number,
+	depth: number,
+	/**  Confirmed in this very photo (else predicted from the day's map). */
+	seen: boolean,
 };
 
 /**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */

@@ -2,12 +2,16 @@
 
 use crate::*;
 
-pub fn components(install: bool) -> Result<()> {
+pub fn components(install: bool, only: Option<String>) -> Result<()> {
     use siftshot::components as c;
     // Finish installs that were waiting for a restart (or undo interrupted ones) before reporting.
     c::recover_all();
     println!("NVIDIA GPU: {}\nChecking for the latest versions…", if c::has_nvidia() { "yes" } else { "no" });
-    let rows = c::check();
+    let mut rows = c::check();
+    if let Some(o) = &only {
+        rows.retain(|r| r.id == o.as_str());
+        anyhow::ensure!(!rows.is_empty(), "no component {o:?}");
+    }
     for r in &rows {
         println!(
             "\n{} [{}]\n  installed: {}\n  latest:    {}\n  download:  {}{}",

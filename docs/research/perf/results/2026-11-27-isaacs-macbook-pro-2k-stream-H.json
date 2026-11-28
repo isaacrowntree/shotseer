@@ -1,0 +1,466 @@
+{
+  "ai": false,
+  "app_runs": [],
+  "app_skipped": "screen locked: 0 of 6 app runs done",
+  "benches": {
+    "bench": {
+      "bench": "bench",
+      "files": 300,
+      "load_avg_after": 15.96,
+      "peak_rss_mb": 4764.30336,
+      "results": [
+        {
+          "item": "blake3 hash MB/s",
+          "value": 15616.328429421164
+        },
+        {
+          "item": "read meta",
+          "ms": {
+            "max": 0.14958300000000002,
+            "mean": 0.029378812499999997,
+            "min": 0.022166,
+            "n": 32,
+            "p50": 0.024916,
+            "p95": 0.03875
+          },
+          "per_s": 77855.50640854625
+        },
+        {
+          "item": "extract embedded preview",
+          "ms": {
+            "max": 0.374417,
+            "mean": 0.13823706250000004,
+            "min": 0.018292,
+            "n": 32,
+            "p50": 0.195292,
+            "p95": 0.26416599999999996
+          },
+          "per_s": 16592.805636022982
+        },
+        {
+          "item": "thumbnail 400",
+          "ms": {
+            "max": 47.735792,
+            "mean": 44.84450249999999,
+            "min": 37.050417,
+            "n": 32,
+            "p50": 45.463875,
+            "p95": 47.23325
+          },
+          "per_s": 180.190853647412
+        },
+        {
+          "item": "decode 1024",
+          "ms": {
+            "max": 54.707375,
+            "mean": 49.06053403125001,
+            "min": 40.739167,
+            "n": 32,
+            "p50": 49.689792,
+            "p95": 52.690083
+          },
+          "per_s": 138.00287262363562
+        },
+        {
+          "item": "decode 1024 from full-size",
+          "ms": {
+            "max": 51.675542,
+            "mean": 48.7748580625,
+            "min": 40.98575,
+            "n": 32,
+            "p50": 49.502458,
+            "p95": 51.252041
+          },
+          "per_s": 132.3852684714576
+        },
+        {
+          "item": "decode 2400 (develop)",
+          "ms": {
+            "max": 76.914334,
+            "mean": 67.36836978125001,
+            "min": 58.748666,
+            "n": 32,
+            "p50": 67.54312499999999,
+            "p95": 71.55562499999999
+          },
+          "per_s": 66.3201054290716
+        },
+        {
+          "item": "cull measure",
+          "ms": {
+            "max": 55.150125,
+            "mean": 52.71269781250001,
+            "min": 45.37,
+            "n": 32,
+            "p50": 53.135375,
+            "p95": 55.027709
+          },
+          "per_s": 119.79923445294204
+        },
+        {
+          "item": "develop geometry+tone ms",
+          "value": 17.3463
+        },
+        {
+          "item": "develop jpeg encode ms",
+          "value": 17.7597083
+        },
+        {
+          "item": "AI inference batch 1 /s",
+          "value": 21.70405302842756
+        },
+        {
+          "item": "AI inference batch 4 /s",
+          "value": 22.335723372066035
+        },
+        {
+          "item": "AI inference batch 16 /s",
+          "value": 22.337711292062085
+        },
+        {
+          "item": "AI inference batch 32 /s",
+          "value": 22.31324214001337
+        },
+        {
+          "item": "AI embed (pipelined) /s",
+          "value": 21.783780936282515
+        },
+        {
+          "item": "AI backend",
+          "value": "MLX (Apple GPU)"
+        }
+      ],
+      "threads": 12
+    }
+  },
+  "cold": "disk image reattached before every run; the host may still cache the image's blocks",
+  "commit": "8524517",
+  "date": "2026-11-27",
+  "dirty": false,
+  "fixture": {
+    "big_day": "2026-03-01",
+    "card_shots": 2000,
+    "library_shots": 3000,
+    "px": "7008x4672",
+    "raw_mb": 24
+  },
+  "host": "isaacs-macbook-pro",
+  "machine": {
+    "cores": 12,
+    "cpu": "Apple M3 Pro",
+    "mem_gb": 38.654705664,
+    "os": "macOS 27.2.1"
+  },
+  "metrics": {
+    "T13_ai_per_s": {
+      "n": 1,
+      "value": 21.783780936282515
+    },
+    "cull_measure_p95_ms": {
+      "n": 1,
+      "value": 55.027709
+    },
+    "thumb400_p95_ms": {
+      "n": 1,
+      "value": 47.23325
+    },
+    "thumb400_per_s": {
+      "n": 1,
+      "value": 180.190853647412
+    }
+  },
+  "runs": 3,
+  "size": "2k",
+  "verdicts": [
+    {
+      "id": "T1",
+      "max": 500.0,
+      "metric": "T1_card_listed_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Card insert → card listed"
+    },
+    {
+      "id": "T2",
+      "max": 300.0,
+      "metric": "T2_first_thumb_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "First thumbnail after the card is listed"
+    },
+    {
+      "id": "T3",
+      "max": 1000.0,
+      "metric": "T3_viewport_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Visible viewport filled"
+    },
+    {
+      "id": "T4",
+      "max": 10000.0,
+      "metric": "T4_grid_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Grid fully thumbnailed (paged through)"
+    },
+    {
+      "id": "T4b",
+      "max": null,
+      "metric": "T4_thumbs_per_s",
+      "min": 200.0,
+      "status": "not measured",
+      "unit": "/s",
+      "value": null,
+      "what": "Thumbnails per second while paging"
+    },
+    {
+      "id": "T5",
+      "max": null,
+      "metric": "T5_copy_ratio",
+      "min": 0.9,
+      "status": "not measured",
+      "unit": "×",
+      "value": null,
+      "what": "Import vs raw reader, verify off"
+    },
+    {
+      "id": "T5v",
+      "max": null,
+      "metric": "T5_verify_ratio",
+      "min": 0.85,
+      "status": "not measured",
+      "unit": "×",
+      "value": null,
+      "what": "Import vs raw reader, verify on"
+    },
+    {
+      "id": "T5b",
+      "max": 0.1,
+      "metric": "T5_backup_cost",
+      "min": null,
+      "status": "not measured",
+      "unit": "share",
+      "value": null,
+      "what": "Cost of a second destination"
+    },
+    {
+      "id": "T6",
+      "max": 50.0,
+      "metric": "T6_loupe_next_p95_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Loupe next, p95 (≤10/s)"
+    },
+    {
+      "id": "T6c",
+      "max": 150.0,
+      "metric": "T6_loupe_cold_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Loupe cold first open"
+    },
+    {
+      "id": "T7",
+      "max": 250.0,
+      "metric": "T7_zoom_p95_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Zoom to 100%, p95"
+    },
+    {
+      "id": "T8",
+      "max": 1000.0,
+      "metric": "T8_day_interactive_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "3,000-shot day interactive"
+    },
+    {
+      "id": "T8m",
+      "max": 16.0,
+      "metric": "T8_mark_p95_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Mark cost (held Shift+P), p95"
+    },
+    {
+      "id": "T9",
+      "max": 5.0,
+      "metric": "T9_scroll_janky_pct",
+      "min": null,
+      "status": "not measured",
+      "unit": "%",
+      "value": null,
+      "what": "Scroll: frames over 16.7 ms"
+    },
+    {
+      "id": "T10",
+      "max": 10.0,
+      "metric": "T10_cull_ms_per_shot",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Classical cull per shot, all cores"
+    },
+    {
+      "id": "T11",
+      "max": 30.0,
+      "metric": "T11_cull_s_per_1000",
+      "min": null,
+      "status": "not measured",
+      "unit": "s",
+      "value": null,
+      "what": "Full cull per 1,000 shots (faces where available)"
+    },
+    {
+      "id": "T12",
+      "max": 10.0,
+      "metric": "T12_faces_ms_per_shot",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Faces per shot"
+    },
+    {
+      "id": "T13",
+      "max": null,
+      "metric": "T13_ai_per_s",
+      "min": 40.0,
+      "status": "over",
+      "unit": "/s",
+      "value": 21.783780936282515,
+      "what": "AI index throughput"
+    },
+    {
+      "id": "T14",
+      "max": 200.0,
+      "metric": "T14_search_p95_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Tag search over 50k, p95"
+    },
+    {
+      "id": "T14m",
+      "max": 50.0,
+      "metric": "T14_search_spike_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory added by a search"
+    },
+    {
+      "id": "T15",
+      "max": 250.0,
+      "metric": "T15_mem_idle_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory idle, library open (app + webview)"
+    },
+    {
+      "id": "T16",
+      "max": 500.0,
+      "metric": "T16_mem_day_peak_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory peak, 3k day + loupe"
+    },
+    {
+      "id": "T17",
+      "max": 600.0,
+      "metric": "T17_mem_browse_peak_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory peak, 10k library browsed"
+    },
+    {
+      "id": "T18",
+      "max": 800.0,
+      "metric": "T18_mem_browse_peak_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Memory peak, 50k library browsed"
+    },
+    {
+      "id": "T19",
+      "max": 2048.0,
+      "metric": "T19_thumb_cache_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Thumbnail cache after the day run"
+    },
+    {
+      "id": "T19c",
+      "max": 100.0,
+      "metric": "T19_cull_cache_mb",
+      "min": null,
+      "status": "not measured",
+      "unit": "MB",
+      "value": null,
+      "what": "Cull cache size"
+    },
+    {
+      "id": "T20",
+      "max": 150.0,
+      "metric": "T20_video_frame_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "Video first frame, 4K HEVC 4:2:2"
+    },
+    {
+      "id": "T21",
+      "max": 1000.0,
+      "metric": "T21_start_ms",
+      "min": null,
+      "status": "not measured",
+      "unit": "ms",
+      "value": null,
+      "what": "App start → interactive"
+    },
+    {
+      "id": "T22",
+      "max": 0.0,
+      "metric": "T22_axe_violations",
+      "min": null,
+      "status": "not measured",
+      "unit": "",
+      "value": null,
+      "what": "Accessibility: serious/critical axe violations (stream F)"
+    }
+  ]
+}

@@ -66,7 +66,7 @@ test and CLI.
 
 ## Licence
 
-siftshot is MIT. By contributing you agree your work ships under that licence.
+siftshot is dual-licensed under MIT OR Apache-2.0. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in siftshot by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
 Please don't paste code from a source with an incompatible licence; in particular, nothing under a
 non-commercial or source-available licence can go into siftshot, however small. That includes model weights

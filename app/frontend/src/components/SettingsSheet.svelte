@@ -49,6 +49,12 @@
             {#each Array.from({ length: 9 }, (_, i) => i) as i (i)}<option value={i}>{i === 0 ? "Midnight" : `${i}:00 am`}</option>{/each}
           </select>
           <span class="hint">Shots before this time go in the previous day's folder, so a late night stays together.</span></div>
+        <!-- stream H: thumbnail cache cap -->
+        <div class="row"><label for="set-thumbs">Thumbnails may use up to</label>
+          <select id="set-thumbs" bind:value={work.thumb_cache_mb}>
+            {#each [512, 1024, 2048, 5120, 10240, 20480] as mb (mb)}<option value={mb}>{mb < 1024 ? `${mb} MB` : `${mb / 1024} GB`}</option>{/each}
+          </select>
+          <span class="hint">of disk space. The least recently viewed go first; they're made again when needed.</span></div>
         <label class="check"><input type="checkbox" id="set-confirm" bind:checked={work.confirm} />Ask before importing</label>
         <label class="check"><input type="checkbox" id="set-verify" bind:checked={work.verify} />Verify every copy (re-read and compare checksums)</label>
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>
@@ -72,6 +78,8 @@
               if nothing arrives, use their FTP transfer above.</span></div>
           {/if}
         {/if}
+        <!-- stream A2 (named hunk): WCAG 2.1.4, single-key shortcuts can be switched off. -->
+        <label class="check"><input type="checkbox" id="set-single-keys" bind:checked={work.single_key_shortcuts} />Single-key shortcuts (P, X, 0–5, G…; off: hold {platform === "mac" ? "⌥" : "Alt"} with them)</label>
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
         {#if app.info?.autostart_note}<span class="hint" id="autostart-note">{app.info.autostart_note}</span>{/if}
         <div class="row"><button class="btn" type="button" id="open-components" onclick={() => app.comp.show()}>Updates & components…</button>

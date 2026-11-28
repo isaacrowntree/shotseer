@@ -66,3 +66,125 @@ pub fn wait(seen: &mut u64, limit: Duration) {
 pub fn events() -> u64 {
     *EVENTS.0.lock().unwrap_or_else(|p| p.into_inner())
 }
+
+/// Why macOS refused to eject a volume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// DiskArbitration's status (`kDAReturnBusy` when something has a file open on it).
+    pub status: i32,
+    /// The process that said no, when DiskArbitration names it.
+    pub pid: Option<i32>,
+    /// That process in words: an app's name ("Photos"), "Spotlight" for its indexers, else the
+    /// program's name.
+    pub holder: Option<String>,
+}
+
+/// Eject the disk holding the volume mounted at `volume` (every volume on it, then the disk), as
+/// Finder's Eject does. On refusal, says who refused when DiskArbitration knows (it names the
+/// process, as `diskutil` prints "dissented by PID n"). Spotlight indexing a fresh card is the
+/// usual refusal and lets go within seconds, so a refusal by Spotlight is retried once after 3 s.
+pub fn eject(volume: &std::path::Path) -> Result<(), Refusal> {
+    match eject_once(volume) {
+        Err(r) if r.holder.as_deref() == Some("Spotlight") => {
+            std::thread::sleep(Duration::from_secs(3));
+            eject_once(volume)
+        }
+        r => r,
+    }
+}
+
+/// DiskArbitration has no answer (or isn't available).
+const NO_ANSWER: i32 = -1;
+
+fn eject_once(volume: &std::path::Path) -> Result<(), Refusal> {
+    use objc2_core_foundation::CFURL;
+    use objc2_disk_arbitration::kDADiskUnmountOptionWhole;
+    let refused = |status| Refusal { status, pid: None, holder: None };
+    if !super::enabled() {
+        return Err(refused(NO_ANSWER));
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Option<(i32, Option<i32>)>>();
+    // SAFETY: the session and its queue outlive both requests (we wait for the answers below, and
+    // a late callback after a timeout only finds a closed channel: the context box is leaked for
+    // that case rather than freed under it).
+    unsafe {
+        let Some(session) = DASession::new(None) else { return Err(refused(NO_ANSWER)) };
+        let queue = dispatch2::DispatchQueue::new("io.github.siftshot.eject", dispatch2::DispatchQueueAttr::SERIAL);
+        session.set_dispatch_queue(Some(&queue));
+        let Some(url) = CFURL::from_directory_path(volume) else { return Err(refused(NO_ANSWER)) };
+        let Some(disk) = DADisk::from_volume_path(None, &session, &url) else { return Err(refused(NO_ANSWER)) };
+        let whole = disk.whole_disk().unwrap_or(disk);
+        let ctx = Box::into_raw(Box::new(tx)).cast::<c_void>();
+        let wait = || rx.recv_timeout(Duration::from_secs(30)).unwrap_or(Some((NO_ANSWER, None)));
+        whole.unmount(kDADiskUnmountOptionWhole, Some(answered), ctx);
+        let unmounted = wait();
+        let done = match unmounted {
+            None => {
+                whole.eject(0, Some(answered), ctx);
+                wait()
+            }
+            r => r,
+        };
+        session.set_dispatch_queue(None);
+        if done != Some((NO_ANSWER, None)) {
+            drop(Box::from_raw(ctx.cast::<std::sync::mpsc::Sender<Option<(i32, Option<i32>)>>>()));
+        }
+        match done {
+            None => Ok(()),
+            Some((status, pid)) => Err(Refusal { status, pid, holder: pid.and_then(process_name) }),
+        }
+    }
+}
+
+/// DiskArbitration's answer to an unmount or eject: `None` = done, else the dissent's status and
+/// the refusing process.
+unsafe extern "C-unwind" fn answered(_d: NonNull<DADisk>, dissenter: *const objc2_disk_arbitration::DADissenter, ctx: *mut c_void) {
+    // SAFETY: ctx is the Sender boxed in `eject_once`, alive until its answers are in.
+    let tx = unsafe { &*ctx.cast::<std::sync::mpsc::Sender<Option<(i32, Option<i32>)>>>() };
+    // SAFETY: DiskArbitration hands a valid dissenter or null.
+    let answer = unsafe { dissenter.as_ref() }.map(|d| (unsafe { d.status() }, dissenter_pid(d)));
+    let _ = tx.send(answer);
+}
+
+/// The refusing process: a dissenter is a dictionary, and DiskArbitration records the process
+/// that dissented under "DAProcessID" (what `diskutil` prints as "dissented by PID n").
+fn dissenter_pid(d: &objc2_disk_arbitration::DADissenter) -> Option<i32> {
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType};
+    // SAFETY: DADissenter is a CFDictionary (toll-free; DADissenter.c), only read here.
+    let dict: &CFDictionary<CFString, CFType> = unsafe { &*(d as *const objc2_disk_arbitration::DADissenter).cast() };
+    let key = CFString::from_static_str("DAProcessID");
+    dict.get(&key)?.downcast::<CFNumber>().ok()?.as_i32().filter(|p| *p > 0)
+}
+
+/// A process in words: the app bundle it runs from ("Photos", "Adobe Lightroom Classic"),
+/// "Spotlight" for its indexers, else its program name.
+pub fn process_name(pid: i32) -> Option<String> {
+    let mut buf = vec![0u8; 4 * libc::PATH_MAX as usize];
+    // SAFETY: the buffer is as long as we say.
+    let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    let path = (n > 0).then(|| String::from_utf8_lossy(&buf[..n as usize]).into_owned());
+    let program = path.as_deref().and_then(|p| p.rsplit('/').next()).map(str::to_string).or_else(|| {
+        let mut b = [0u8; 256];
+        // SAFETY: as above.
+        let n = unsafe { libc::proc_name(pid, b.as_mut_ptr().cast(), b.len() as u32) };
+        (n > 0).then(|| String::from_utf8_lossy(&b[..n as usize]).into_owned())
+    })?;
+    Some(holder_name(path.as_deref(), &program))
+}
+
+/// What to call the program at `path` (named `program`) in a sentence.
+pub fn holder_name(path: Option<&str>, program: &str) -> String {
+    if matches!(program, "mds" | "mds_stores" | "mdworker" | "mdworker_shared" | "mdsync" | "corespotlightd") {
+        return "Spotlight".into();
+    }
+    // Background helpers of apps people know.
+    match program {
+        "photolibraryd" | "photoanalysisd" | "mediaanalysisd" => return "Photos".into(),
+        "ptpcamerad" | "icdd" | "Image Capture Extension" => return "Image Capture".into(),
+        _ => {}
+    }
+    // The outermost app bundle ("…/Adobe Lightroom Classic.app/Contents/…" → "Adobe Lightroom Classic").
+    path.and_then(|p| p.split('/').find(|c| c.ends_with(".app")))
+        .map(|app| app.trim_end_matches(".app").to_string())
+        .unwrap_or_else(|| program.to_string())
+}

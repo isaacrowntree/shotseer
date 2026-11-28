@@ -10,7 +10,7 @@
 //! A step that reproduces an open bug runs under `xfail!(c, "R13", step, recover)`.
 
 use serde_json::{Value, json};
-use siftshot_e2e::{Session, step, xfail};
+use siftshot_e2e::{Session, step};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -39,6 +39,10 @@ async fn ui() {
         ("SIFTSHOT_DEFAULT_VIDEOS", route.app(&["Videos"])),
         ("SIFTSHOT_DEFAULT_PHOTOS_BACKUP", route.app(&["Backup", "Photos"])),
         ("SIFTSHOT_DUMP_ROOTS", route.app(&["Old"])),
+        // Analysis takes at least this long per photo on a day's first visit: R9's step marks mid-analysis.
+        ("SIFTSHOT_TEST_CULL_DELAY_MS", "2500".to_string()),
+        // Stream C1: FTP on a loopback port the OS picks, with this login, while the Settings switch is on.
+        ("SIFTSHOT_TEST_TETHER", format!("0:camera:{TETHER_PASSWORD}")),
     ];
     let s = Session::launch(route, &env).await;
     let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws };
@@ -52,16 +56,35 @@ async fn ui() {
     step!(c, grid_arrow_keys);
     step!(c, loupe);
     step!(c, develop_open);
-    xfail!(c, "R11", slider_focus_keeps_shortcuts, recover_r11);
+    step!(c, slider_focus_keeps_shortcuts);
     step!(c, develop_export);
     step!(c, crop_and_straighten);
     step!(c, gpu_matches_export);
     step!(c, zoom_and_back);
     step!(c, deep_link);
     step!(c, video);
+    step!(c, video_digits_rate_the_clip);
+    step!(c, rate_a_clip);
+    step!(c, mark_during_slow_analysis);
+    step!(c, picks_filter_counts_flags_only);
+    step!(c, next_day_resets_filter);
+    step!(c, automatic_verdict_is_not_a_reject);
+    step!(c, unreadable_day_is_not_cached);
+    step!(c, tether_batch_keeps_scroll_and_marks);
+    step!(c, mark_from_month_view);
+    step!(c, export_right_after_a_drag);
     step!(c, ai_search);
     step!(c, people_opt_in);
-    xfail!(c, "R13", click_selects_then_p, recover_r13);
+    step!(c, click_selects_then_p);
+    step!(c, shift_click_range_then_p);
+    step!(c, select_all_and_none);
+    step!(c, pick_sets_never_toggles);
+    step!(c, filtered_flagging_keeps_selection);
+    step!(c, tab_leaves_the_grid);
+    step!(c, loupe_space_and_enter);
+    step!(c, lightroom_view_keys);
+    step!(c, esc_order_and_single_key_switch);
+    step!(c, tether_bar);
     step!(c, light_theme_and_layout);
     step!(c, accessibility_report);
     step!(c, tidy_up);
@@ -233,6 +256,11 @@ async fn import_run(c: &mut Ctx) {
     assert!(done.as_str().unwrap().starts_with("36"), "36 files: 30 photos + 3 clips + 3 XML, got {done}");
     let hint = s.js("return document.querySelector('#ins-foot .summary .hint').textContent").await;
     assert!(hint.as_str().unwrap().contains("checksums verified") && hint.as_str().unwrap().contains("30 backed up"), "{hint}");
+    // R1/R4: the done state says whether the card can be formatted, and what's only on it: the
+    // photo left unticked above.
+    let verdict = s.js("return document.querySelector('#ins-foot #import-verdict')?.textContent").await;
+    assert_eq!(verdict, json!("Not safe to format: 1 photo not ticked."));
+    assert_eq!(s.js("return !!document.querySelector('#import-failures')").await, json!(false), "nothing failed");
     let run = s.run();
     assert_eq!(count_files(&run.join("Photos")), 30);
     assert_eq!(count_files(&run.join("Backup").join("Photos")), 30, "backup mirrors the photos");
@@ -348,7 +376,8 @@ async fn develop_open(c: &mut Ctx) {
     s.shot("07c-develop").await;
 }
 
-/// R11: a focused slider keeps its own keys (arrows) and every other shortcut still works (`\` = before).
+/// R11: a focused slider keeps its own keys (arrows) and every other shortcut still works (`\` = before,
+/// Esc); after a drag too (the slider lets go of focus on pointerup).
 async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     let s = &c.s;
     let exposure = tag(
@@ -374,15 +403,11 @@ async fn slider_focus_keeps_shortcuts(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#viewer-before')", 3, TRUE).await;
     s.press("\\").await;
     s.wait_js("!document.querySelector('#viewer-before')", 3, TRUE).await;
-}
-
-async fn recover_r11(c: &mut Ctx) {
-    let s = &c.s;
-    s.js("document.activeElement?.blur?.(); return 1").await;
-    if s.js("return !!document.querySelector('#viewer-before')").await == json!(true) {
-        s.press("\\").await;
-    }
-    s.wait_js("!!document.querySelector('.develop') && !document.querySelector('#viewer-before')", 5, TRUE).await;
+    // Esc after the drag leaves Edit (Esc order: zoom, then crop or Edit, then the loupe); D brings it back.
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 3, TRUE).await;
+    s.press("d").await;
+    s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
 }
 
 /// Export writes a JPEG with the camera's metadata.
@@ -425,7 +450,7 @@ async fn crop_and_straighten(c: &mut Ctx) {
     println!("crop square diff: {square}");
 }
 
-/// The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure); D closes develop.
+/// The GPU preview matches the Rust renderer that exports use (straighten + crop + exposure); E closes develop.
 async fn gpu_matches_export(c: &mut Ctx) {
     let s = &c.s;
     // The straightened, square edit is saved (the parity check reads it back).
@@ -449,7 +474,7 @@ async fn gpu_matches_export(c: &mut Ctx) {
             && parity["angle"].as_f64().is_some_and(|a| a < -2.9),
         "GPU preview matches the export renderer: {parity}"
     );
-    s.press("d").await;
+    s.press("e").await; // E: the plain loupe (D never toggles, D4)
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
 }
 
@@ -497,7 +522,7 @@ async fn deep_link(c: &mut Ctx) {
 }
 
 /// An H.264 clip plays natively; Sony-style 10-bit 4:2:2 HEVC through the live preview stream (ffmpeg →
-/// fragmented MP4 → Media Source); "5" jumps to 50%; hovering the timeline shows a thumbnail and the time.
+/// fragmented MP4 → Media Source); L skips 5 s on; hovering the timeline shows a thumbnail and the time.
 async fn video(c: &mut Ctx) {
     let s = &c.s;
     let videos: Vec<PathBuf> =
@@ -524,8 +549,8 @@ async fn video(c: &mut Ctx) {
             assert_eq!(badge, json!(p), "{clip}: native playback vs preview stream");
         }
         let preview = badge == json!(true);
-        // Jump to 50% with the "5" key, as on YouTube: playback continues from there.
-        s.press_on(".player", "5").await;
+        // L: 5 s on, as on YouTube; playback continues from there.
+        s.press_on(".player", "l").await;
         s.wait_js("document.querySelector('.player video').currentTime", 30, |v| v.as_f64().unwrap_or(0.0) > 3.3).await;
         s.hover(".player .bar", (0.5, 0.5)).await;
         s.wait_js("document.querySelector('.player .peek .when')?.textContent", 10, |v| v.as_str().is_some_and(|s| s.contains(':'))).await;
@@ -534,6 +559,270 @@ async fn video(c: &mut Ctx) {
         s.press("g").await;
         s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
     }
+}
+
+// ---------- marks, cull and the day view's data (stream A1: R5–R7, R9, R15, R16, R18–R21) ----------
+
+/// The photo library's year folder, here.
+fn photos_year(c: &Ctx) -> PathBuf {
+    c.s.run().join("Photos").join(&c.year)
+}
+
+/// A new day folder in the photo library holding copies of the card's first `n` RAW+JPEG pairs (a
+/// first visit analyses them afresh). Returns its library-relative path (`2026/<folder>`).
+fn add_day(c: &Ctx, folder: &str, n: usize) -> String {
+    let dir = photos_year(c).join(folder);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dcim = c.s.route.card_src().join("DCIM").join("100MSDCF");
+    let mut arws: Vec<PathBuf> =
+        std::fs::read_dir(&dcim).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ARW")).collect();
+    arws.sort();
+    for a in arws.iter().take(n) {
+        for f in [a.clone(), a.with_extension("JPG")] {
+            std::fs::copy(&f, dir.join(f.file_name().unwrap())).unwrap();
+        }
+    }
+    format!("{}/{folder}", c.year)
+}
+
+/// Tell the app files landed in `days`, as the tether receiver does after filing a camera's upload.
+async fn tether_batch(s: &Session, imported: usize, days: &[&str]) {
+    let b = json!({ "imported": imported, "days": days, "skipped": 0, "errors": [], "segment": null });
+    s.js(&format!("window.__TAURI__.event.emit('tether-batch', {b}); return 1")).await;
+}
+
+/// R19: a clip takes stars in the grid like a photo (marks no longer need an analysis).
+async fn rate_a_clip(c: &mut Ctx) {
+    let s = &c.s;
+    let state = s.run().join("Videos").join(".siftshot");
+    s.wait_js("document.querySelectorAll('#main .tile .video-mark').length", 10, |v| v.as_u64().unwrap_or(0) > 0).await;
+    let clip = tag(s, "document.querySelector('#main .tile .video-mark').closest('.tile')", "clip").await;
+    s.press_on(&clip, "3").await;
+    s.wait_js(&format!("document.querySelector('{clip} .badge.stars')?.textContent"), 5, |v| v == &json!("★★★")).await;
+    wait_for(5, || std::fs::read_to_string(state.join("ratings.json")).unwrap_or_default().contains(": 3")).await;
+    s.press("0").await;
+    s.wait_js(&format!("!document.querySelector('{clip} .badge.stars')"), 5, TRUE).await;
+}
+
+/// R9: P flags a photo at once while the day is still being analysed, and the analysis arriving
+/// afterwards keeps it.
+async fn mark_during_slow_analysis(c: &mut Ctx) {
+    let s = &c.s;
+    let rel = add_day(c, &format!("{}-09 Slow analysis", &c.day[..7]), 16);
+    tether_batch(s, 32, &[&rel]).await;
+    s.wait_js("document.querySelector('#toast button')?.textContent", 10, |v| v == &json!("Show")).await;
+    s.click("#toast button").await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64() == Some(16)).await;
+    let analysing = "document.querySelector('#main .toolbar').textContent.includes('Analysing')";
+    s.wait_js(analysing, 5, TRUE).await;
+    s.press_on("#main .tile", "p").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 3, TRUE).await;
+    assert_eq!(s.js(&format!("return {analysing}")).await, json!(true), "the flag showed while the day was still being analysed");
+    s.shot("12-mark-while-analysing").await;
+    s.wait_js(&format!("!{analysing}"), 90, TRUE).await;
+    assert_eq!(
+        s.js("return document.querySelector('#main .tile').classList.contains('flag-pick')").await,
+        json!(true),
+        "the analysis kept the flag"
+    );
+}
+
+/// R6 (D3): Picks counts and shows your P flags only, never the suggestions.
+async fn picks_filter_counts_flags_only(c: &mut Ctx) {
+    let s = &c.s;
+    let suggested = s.js("return document.querySelectorAll('#main .tile .chip.sug').length").await;
+    assert!(suggested.as_u64().unwrap_or(0) >= 3, "the analysis suggests picks here (else this step proves nothing): {suggested}");
+    s.press_on("#main .tile:nth-child(2)", "p").await;
+    s.wait_js("document.querySelector('#day-counts').textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("2 picks"))).await;
+    s.click("#main [data-filter=picks]").await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 5, |v| v.as_u64() == Some(2)).await;
+    s.shot("13-picks-filter").await;
+}
+
+/// R15: the next day opens with every shot shown (the filter, bursts and selection start afresh).
+async fn next_day_resets_filter(c: &mut Ctx) {
+    let s = &c.s;
+    let fiesta =
+        tag(s, "[...document.querySelectorAll('.tree button.day')].find(b => b.dataset.day.endsWith('Fiesta del Sol'))", "tree-fiesta")
+            .await;
+    s.click(&fiesta).await;
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Fiesta"))).await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 10, |v| v.as_u64() == Some(15)).await;
+    let all = s.js("return document.querySelector('#main [data-filter=all]').getAttribute('aria-pressed')").await;
+    assert_eq!(all, json!("true"), "the new day shows All");
+}
+
+/// R20 (D3): an automatic verdict (here a black frame: Misfire) is a chip and a "Suggested rejects"
+/// filter, never a dimmed reject; X and U act on it like on any photo.
+async fn automatic_verdict_is_not_a_reject(c: &mut Ctx) {
+    let s = &c.s;
+    let rel = add_day(c, &format!("{}-10 Misfire", &c.day[..7]), 2);
+    // A black frame, drawn by the page and written into the day.
+    let url = s.js("const k = document.createElement('canvas'); k.width = 1600; k.height = 1200; const g = k.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 1600, 1200); return k.toDataURL('image/jpeg', 0.9)").await;
+    use base64::Engine as _;
+    let jpg = base64::engine::general_purpose::STANDARD.decode(url.as_str().unwrap().split(',').nth(1).unwrap()).unwrap();
+    std::fs::write(photos_year(c).join(rel.split('/').nth(1).unwrap()).join("BLACK0001.JPG"), jpg).unwrap();
+    tether_batch(s, 5, &[&rel]).await;
+    s.wait_js("document.querySelector('#toast button')?.textContent", 10, |v| v == &json!("Show")).await;
+    s.click("#toast button").await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64() == Some(3)).await;
+    s.wait_js("!document.querySelector('#main .toolbar').textContent.includes('Analysing')", 60, TRUE).await;
+    let black = tag(
+        s,
+        "[...document.querySelectorAll('#main .tile')].find(t => [...t.querySelectorAll('.chip')].some(x => x.textContent === 'Misfire'))",
+        "misfire",
+    )
+    .await;
+    let look = format!(
+        "(() => {{ const t = document.querySelector('{black}'); return [t.classList.contains('rejected'), getComputedStyle(t.querySelector('img')).opacity]; }})()"
+    );
+    s.wait_js(&look, 5, |v| v == &json!([false, "1"])).await;
+    s.shot("14-misfire-chip").await;
+    s.click("#main [data-filter=suggested]").await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 5, |v| v.as_u64() == Some(1)).await;
+    s.click("#main [data-filter=all]").await;
+    s.press_on(&black, "x").await;
+    s.wait_js(&format!("document.querySelector('{black}').classList.contains('rejected')"), 5, TRUE).await;
+    s.press("u").await;
+    s.wait_js(&look, 5, |v| v == &json!([false, "1"])).await;
+}
+
+/// R16: a day whose folder can't be read says so (not an empty day), and reads again once it's back.
+async fn unreadable_day_is_not_cached(c: &mut Ctx) {
+    let s = &c.s;
+    let dir = photos_year(c).join(format!("{}-10 Misfire", &c.day[..7]));
+    let away = s.run().join("Misfire-away");
+    s.click("#main .toolbar .btn.ghost").await; // All days
+    s.wait_js("document.querySelectorAll('.day-card').length", 10, |v| v.as_u64().unwrap_or(0) >= 3).await;
+    std::fs::rename(&dir, &away).unwrap();
+    let card = tag(s, "[...document.querySelectorAll('.day-card')].find(b => b.textContent.includes('Misfire'))", "misfire-card").await;
+    s.click(&card).await;
+    let msg = s.wait_js("document.querySelector('#day-error')?.textContent", 10, Value::is_string).await;
+    println!("  unreadable day: {msg}");
+    s.shot("15-unreadable-day").await;
+    std::fs::rename(&away, &dir).unwrap();
+    s.click("#day-error .btn").await; // Try again
+    s.wait_js("document.querySelectorAll('#main .tile').length", 10, |v| v.as_u64() == Some(3)).await;
+}
+
+/// R7 (+R21): a tethered batch into the open day adds its shots in place: the scroll position, your
+/// marks and the tile size stay; at the bottom, the view follows the new shots.
+async fn tether_batch_keeps_scroll_and_marks(c: &mut Ctx) {
+    let s = &c.s;
+    let fiesta =
+        tag(s, "[...document.querySelectorAll('.tree button.day')].find(b => b.dataset.day.endsWith('Fiesta del Sol'))", "tree-fiesta")
+            .await;
+    s.click(&fiesta).await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 10, |v| v.as_u64() == Some(15)).await;
+    for _ in 0..8 {
+        s.press("=").await; // biggest tiles: the day scrolls
+    }
+    s.wait_js("(() => { const m = document.querySelector('#main'); return m.scrollHeight - m.clientHeight; })()", 5, |v| {
+        v.as_f64().unwrap_or(0.0) > 300.0
+    })
+    .await;
+    s.press_on("#main .tile:nth-child(2)", "p").await;
+    s.wait_js("document.querySelector('#main .tile:nth-child(2)').classList.contains('flag-pick')", 5, TRUE).await;
+    let top = s.js("const m = document.querySelector('#main'); m.scrollTo(0, Math.round((m.scrollHeight - m.clientHeight) / 2)); return m.scrollTop").await;
+    let dir = photos_year(c).join(format!("{} Fiesta del Sol", c.day));
+    let rel = format!("{}/{} Fiesta del Sol", c.year, c.day);
+    let add = |name: &str| {
+        let last = walk_files(&dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "ARW")).max().unwrap();
+        for ext in ["ARW", "JPG"] {
+            std::fs::copy(last.with_extension(ext), dir.join(format!("{name}.{ext}"))).unwrap();
+        }
+    };
+    add("DSC99901");
+    tether_batch(s, 2, &[&rel]).await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64() == Some(16)).await;
+    let after = s.js("return document.querySelector('#main').scrollTop").await;
+    assert!((after.as_f64().unwrap() - top.as_f64().unwrap()).abs() < 2.0, "scroll kept: {top} → {after}");
+    assert_eq!(
+        s.js("return document.querySelector('#main .tile:nth-child(2)').classList.contains('flag-pick')").await,
+        json!(true),
+        "marks kept"
+    );
+    // At the bottom: the new shot comes into view.
+    s.js("const m = document.querySelector('#main'); m.scrollTo(0, m.scrollHeight); return 1").await;
+    add("DSC99902");
+    tether_batch(s, 2, &[&rel]).await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64() == Some(17)).await;
+    s.wait_js("(() => { const m = document.querySelector('#main'); return m.scrollHeight - m.clientHeight - m.scrollTop; })()", 5, |v| {
+        v.as_f64().unwrap_or(99.0) < 4.0
+    })
+    .await;
+    s.shot("16-tether-batch").await;
+    s.press_on("#main .tile:nth-child(2)", "u").await;
+    for _ in 0..8 {
+        s.press("-").await;
+    }
+}
+
+/// R18: the loupe opened from a month can flag a photo.
+async fn mark_from_month_view(c: &mut Ctx) {
+    let s = &c.s;
+    let month = format!(".tree summary[data-month=\"{}\"] .ml", &c.day[..7]);
+    s.click(&month).await;
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("November"))).await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.press_on("#main .tile", "Enter").await;
+    s.wait_js("!!document.querySelector('#viewer')", 10, TRUE).await;
+    let flags = s.run().join("Photos").join(".siftshot").join("flags.json");
+    let picks = || std::fs::read_to_string(&flags).unwrap_or_default().matches("\"pick\"").count();
+    let had = picks();
+    s.press("p").await;
+    s.wait_js("!!document.querySelector('#viewer-marks .flag.pick')", 5, TRUE).await;
+    wait_for(5, || picks() == had + 1).await;
+    s.press("p").await; // again: still a pick (Lightroom: P sets, U clears)
+    s.press("u").await;
+    s.wait_js("!document.querySelector('#viewer-marks .flag')", 5, TRUE).await;
+}
+
+/// R5: Export right after dragging a slider exports the photo as dragged (the save is awaited).
+async fn export_right_after_a_drag(c: &mut Ctx) {
+    let s = &c.s;
+    s.press("d").await;
+    s.wait_js(
+        "!!document.querySelector('#viewer-canvas') && [...document.querySelectorAll('.develop .slider input')].every(i => !i.disabled)",
+        20,
+        TRUE,
+    )
+    .await;
+    let exposure = tag(
+        s,
+        "[...document.querySelectorAll('.develop .slider input')].find(i => i.closest('label').textContent.includes('Exposure'))",
+        "exposure-r5",
+    )
+    .await;
+    let view = s.js("return document.querySelector('#viewer-canvas').dataset.path").await;
+    let before = s.js(&format!("return (await window.__TAURI__.core.invoke('get_edit', {{path: {view}}})).exposure")).await;
+    let ex_dir = s.run().join("Exports");
+    let jpgs = || walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect::<Vec<_>>();
+    let had = jpgs();
+    s.drag(&exposure, (0.5, 0.5), (60.0, 0.0)).await;
+    s.click(".develop footer .btn.primary").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 60, |v| v.as_str().is_some_and(|t| t.starts_with("Exported"))).await;
+    let out = jpgs().into_iter().filter(|p| !had.contains(p)).max_by_key(|p| std::fs::metadata(p).unwrap().modified().unwrap());
+    let out = out.unwrap_or_else(|| jpgs().into_iter().max_by_key(|p| std::fs::metadata(p).unwrap().modified().unwrap()).unwrap());
+    let rel: Vec<String> = out.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let out_app = s.app(&rel.iter().map(String::as_str).collect::<Vec<_>>());
+    // Mean brightness of the export, of the photo as saved now, and as it was before the drag.
+    let r = s
+        .js(&format!(
+            "const inv = window.__TAURI__.core.invoke; const mean = async (path, edit) => {{ const url = await inv('develop_preview', {{path, edit, max: 400}}); const im = new Image(); im.src = url; await im.decode(); const k = document.createElement('canvas'); k.width = 64; k.height = Math.max(1, Math.round(64 * im.naturalHeight / im.naturalWidth)); const g = k.getContext('2d'); g.drawImage(im, 0, 0, k.width, k.height); const d = g.getImageData(0, 0, k.width, k.height).data; let t = 0; for (let i = 0; i < d.length; i += 4) t += d[i] + d[i + 1] + d[i + 2]; return t / (d.length / 4 * 3); }}; \
+             const saved = await inv('get_edit', {{path: {view}}}); const ex = await mean({out}, await inv('get_edit', {{path: {out}}})); \
+             return {{ex, now: await mean({view}, saved), old: await mean({view}, {{...saved, exposure: {before}}}), exposure: saved.exposure}}",
+            out = json!(out_app)
+        ))
+        .await;
+    println!("  export after a drag: {r}");
+    let (ex, now, old) = (r["ex"].as_f64().unwrap(), r["now"].as_f64().unwrap(), r["old"].as_f64().unwrap());
+    assert!((now - old).abs() > 6.0, "the drag changed the photo: {r}");
+    assert!((ex - now).abs() < (ex - old).abs(), "the export has the dragged exposure, not the one before: {r}");
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
 }
 
 /// Local AI: search the (auto-indexed) library by tag. Needs real photos (`cargo xtask e2e <card-dir>`).
@@ -633,15 +922,232 @@ async fn click_selects_then_p(c: &mut Ctx) {
     s.press("u").await;
 }
 
-async fn recover_r13(c: &mut Ctx) {
+// ---------- selection, focus and keys (stream A2: D1, D4, R10–R14, M8, M23, M24) ----------
+
+/// The indices of the day's tiles for which `test` (a JS function of a tile) holds.
+fn tiles_where(test: &str) -> String {
+    format!("[...document.querySelectorAll('#main .tile')].map((t, i) => ({test})(t) ? i : -1).filter(i => i >= 0)")
+}
+const SELECTED: &str = "t => t.getAttribute('aria-selected') === 'true'";
+const PICKED: &str = "t => t.classList.contains('flag-pick')";
+
+/// R19 in the player (D4): 0–5 rate a clip even while the player has focus (seeking is J/L, Shift+←/→,
+/// Home/End: no digits, so Shift+0–5 stay "rate and go on").
+async fn video_digits_rate_the_clip(c: &mut Ctx) {
     let s = &c.s;
-    for _ in 0..3 {
-        if s.js("return !!document.querySelector('#viewer')").await != json!(true) {
-            break;
-        }
-        s.press("Escape").await;
-    }
+    let clip = walk_files(&s.run().join("Videos"))
+        .into_iter()
+        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
+        .expect("C2039.MP4 imported");
+    let rel: Vec<String> = clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
+    s.wait_js("!!document.querySelector('#viewer .player video') && document.querySelector('.player video').duration > 0", 20, TRUE).await;
+    let state = s.run().join("Videos").join(".siftshot");
+    s.press_on(".player", "3").await;
+    s.wait_js("document.querySelector('#viewer-marks .stars')?.textContent", 5, |v| v == &json!("★★★")).await;
+    wait_for(5, || std::fs::read_to_string(state.join("ratings.json")).unwrap_or_default().contains(": 3")).await;
+    s.press("Shift+ArrowRight").await;
+    s.wait_js("(() => { const v = document.querySelector('.player video'); return v.currentTime / v.duration; })()", 10, |v| {
+        v.as_f64().is_some_and(|f| f > 0.4)
+    })
+    .await;
+    s.press("0").await;
+    s.wait_js("!document.querySelector('#viewer-marks .stars')", 5, TRUE).await;
+    s.press("g").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+}
+
+/// D1: Shift-click selects a range, Mod-click (Ctrl; ⌘ on the Mac, where Ctrl-click is the context menu)
+/// adds one; P flags the whole selection; one Mod+Z takes it all back, redo (⇧⌘Z / Ctrl+Y, M8) puts it
+/// back; U clears them all.
+async fn shift_click_range_then_p(c: &mut Ctx) {
+    let s = &c.s;
+    let a = tag(s, "document.querySelectorAll('#main .tile')[0]", "d1-a").await;
+    let d = tag(s, "document.querySelectorAll('#main .tile')[3]", "d1-d").await;
+    let f = tag(s, "document.querySelectorAll('#main .tile')[5]", "d1-f").await;
+    s.click(&a).await;
+    s.click_with("Shift", &d).await;
+    s.click_with("Mod", &f).await;
+    let (sel, picks) = (tiles_where(SELECTED), tiles_where(PICKED));
+    s.wait_js(&sel, 3, |v| v == &json!([0, 1, 2, 3, 5])).await;
+    assert_eq!(s.js("return !!document.querySelector('#viewer')").await, json!(false), "clicks select; they don't open the loupe");
+    s.press("p").await;
+    s.wait_js(&picks, 5, |v| v == &json!([0, 1, 2, 3, 5])).await;
+    s.shot("17-range-picked").await;
+    s.press("Mod+z").await;
+    s.wait_js(&picks, 5, |v| v == &json!([])).await;
+    s.press(if s.route.platform == siftshot_e2e::Platform::Mac { "Mod+Shift+z" } else { "Ctrl+y" }).await;
+    s.wait_js(&picks, 5, |v| v == &json!([0, 1, 2, 3, 5])).await;
+    s.press("u").await;
+    s.wait_js(&picks, 5, |v| v == &json!([])).await;
+}
+
+/// D1 + M24: Mod+A selects every shot shown, Mod+D (Lightroom's Select None) none.
+async fn select_all_and_none(c: &mut Ctx) {
+    let s = &c.s;
+    let n = s.js("return document.querySelectorAll('#main .tile').length").await.as_u64().unwrap();
+    s.press_on("#main .tile", "Mod+a").await;
+    let sel = tiles_where(SELECTED);
+    s.wait_js(&format!("{sel}.length"), 3, |v| v.as_u64() == Some(n)).await;
+    s.press("Mod+d").await;
+    s.wait_js(&format!("{sel}.length"), 3, |v| v.as_u64() == Some(0)).await;
+}
+
+/// J3-05 / J3-08 (Lightroom): P sets the flag, pressing it again keeps it (U clears); X on several photos
+/// rejects them all and one Mod+Z restores every one; the toast says what happened and offers Undo.
+async fn pick_sets_never_toggles(c: &mut Ctx) {
+    let s = &c.s;
+    let rejected = tiles_where("t => t.classList.contains('rejected')");
+    s.click("#main .tile").await; // (after Select None, a click selects again)
+    s.press("p").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, TRUE).await;
+    s.press("p").await;
+    s.press("x").await; // a later key shows that the second P was handled
+    s.wait_js(&rejected, 5, |v| v == &json!([0])).await;
+    s.press("x").await;
+    assert_eq!(s.js(&format!("return {rejected}")).await, json!([0]), "X again keeps the reject");
+    s.press("u").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([])).await;
+    // Several at once: one step to undo.
+    s.click_with("Shift", "#main .tile:nth-child(4)").await;
+    s.press("x").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([0, 1, 2, 3])).await;
+    let toast = s
+        .wait_js("document.querySelector('#toast')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("Rejected 4 photos")))
+        .await;
+    assert!(toast.as_str().unwrap().contains("Undo"), "the toast offers Undo: {toast}");
+    s.press("Mod+z").await;
+    s.wait_js(&rejected, 5, |v| v == &json!([])).await;
+}
+
+/// R14: with a filter on, flagging a shot hides it and the selection moves on to the next one, so the
+/// next key acts there.
+async fn filtered_flagging_keeps_selection(c: &mut Ctx) {
+    let s = &c.s;
+    let count = "document.querySelectorAll('#main .tile').length";
+    let all = s.js(&format!("return {count}")).await; // (All collapses bursts; the other filters don't)
+    s.click("#main [data-filter=unflagged]").await;
+    let n = s.wait_js(count, 5, |v| v.as_u64().unwrap_or(0) > 3).await.as_u64().unwrap();
+    s.click("#main .tile").await;
+    s.press("p").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(n - 1)).await;
+    s.press("p").await;
+    s.wait_js(count, 3, |v| v.as_u64() == Some(n - 2)).await;
+    s.wait_js(&tiles_where(SELECTED), 3, |v| v == &json!([0])).await;
+    // Under Picks, U takes them back out one after the other.
+    s.click("#main [data-filter=picks]").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(2)).await;
+    s.press_on("#main .tile", "u").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(1)).await;
+    s.press("u").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(0)).await;
+    s.click("#main [data-filter=all]").await;
+    s.wait_js(count, 5, |v| v == &all).await;
+}
+
+/// R12: Tab moves focus on out of the grid (one tab stop: roving tabindex); it never hides the panels.
+async fn tab_leaves_the_grid(c: &mut Ctx) {
+    let s = &c.s;
+    s.press_on("#main .tile", "Tab").await;
+    let r = s.js("const a = document.activeElement; return [!!a?.closest?.('.tile'), document.querySelector('.sidebar').getBoundingClientRect().width > 100]").await;
+    assert_eq!(r, json!([false, true]), "[focus still on a tile, sidebar shown]");
+}
+
+/// R10: in the loupe, focus is inside the viewer and the grid behind it is inert: Enter doesn't reopen
+/// the shot the grid had, Space zooms (Lightroom), Tab never reaches the hidden tiles; leaving the loupe
+/// puts focus back on the shot it showed.
+async fn loupe_space_and_enter(c: &mut Ctx) {
+    let s = &c.s;
+    let title = "document.querySelector('#viewer-title')?.textContent";
+    let fourth = tag(s, "document.querySelectorAll('#main .tile')[3]", "r10-tile").await;
+    s.press_on(&fourth, "Enter").await;
+    s.wait_js(title, 10, |v| v.as_str().is_some_and(|t| t.contains("4 of"))).await;
+    s.press("ArrowRight").await;
+    s.wait_js(title, 5, |v| v.as_str().is_some_and(|t| t.contains("5 of"))).await;
+    s.press("Enter").await;
+    s.press("Space").await;
+    s.wait_js("!!document.querySelector('.viewer-stage.zoomed')", 5, TRUE).await;
+    let t = s.js(&format!("return {title}")).await;
+    assert!(t.as_str().is_some_and(|t| t.contains("5 of")), "Enter in the loupe reopened another shot: {t}");
+    s.press("Escape").await;
+    s.wait_js("!!document.querySelector('#viewer') && !document.querySelector('.viewer-stage.zoomed')", 5, TRUE).await;
+    s.press("Tab").await;
+    assert_eq!(s.js("return !!document.activeElement?.closest?.('#main')").await, json!(false), "Tab went into the hidden grid");
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let back = s.js("return [...document.querySelectorAll('#main .tile')].indexOf(document.activeElement)").await;
+    assert_eq!(back, json!(4), "focus returns to the shot the loupe showed");
+}
+
+/// D4: Home/End select the first/last shot; Backspace isn't Back; E opens the loupe, D Edit, D again
+/// stays in Edit (no toggling), E back to the plain loupe, G the grid; F7 hides and shows the sidebar.
+async fn lightroom_view_keys(c: &mut Ctx) {
+    let s = &c.s;
+    let sel = tiles_where(SELECTED);
+    let n = s.js("return document.querySelectorAll('#main .tile').length").await.as_u64().unwrap();
+    s.press_on("#main .tile", "End").await;
+    s.wait_js(&sel, 3, |v| v == &json!([n - 1])).await;
+    s.press("Home").await;
+    s.wait_js(&sel, 3, |v| v == &json!([0])).await;
+    s.press("Backspace").await;
+    s.press("e").await;
+    s.wait_js("document.querySelector('#viewer-title')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("1 of"))).await;
+    s.press("d").await;
+    s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
+    s.press("d").await;
+    assert_eq!(s.js("return !!document.querySelector('.develop')").await, json!(true), "D again keeps Edit open");
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 5, TRUE).await;
+    s.press("g").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let sidebar = "document.querySelector('.sidebar').getBoundingClientRect().width > 100";
+    s.press("F7").await;
+    s.wait_js(sidebar, 3, |v| v == &json!(false)).await;
+    s.press("F7").await;
+    s.wait_js(sidebar, 3, TRUE).await;
+}
+
+/// D4: Esc closes an open dialog before the shortcuts overlay. WCAG 2.1.4: with Settings → "Single-key
+/// shortcuts" off, P does nothing and Alt+P (⌥P) flags; switched on again afterwards.
+async fn esc_order_and_single_key_switch(c: &mut Ctx) {
+    let s = &c.s;
+    s.press_on("#main .tile", "Mod+/").await;
+    s.wait_js("!!document.querySelector('#shortcuts')", 5, TRUE).await;
+    s.press("Mod+,").await;
+    s.wait_js("!!document.querySelector('#settings')?.open", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#settings') && !!document.querySelector('#shortcuts')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#shortcuts')", 5, TRUE).await;
+    set_single_keys(c, false).await;
+    let s = &c.s;
+    s.press_on("#main .tile", "p").await;
+    assert_eq!(s.js("return document.querySelector('#main .tile').classList.contains('flag-pick')").await, json!(false), "plain P is off");
+    s.press("Alt+p").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, TRUE).await;
+    s.press("Alt+u").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, |v| v == &json!(false)).await;
+    set_single_keys(c, true).await;
+    let s = &c.s;
+    s.press_on("#main .tile", "p").await;
+    s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, TRUE).await;
+    s.press("u").await;
+}
+
+/// Settings → "Single-key shortcuts" on or off, saved.
+async fn set_single_keys(c: &mut Ctx, on: bool) {
+    let s = &c.s;
+    s.press_on("#main .tile", "Mod+,").await;
+    s.wait_js("!!document.querySelector('#settings')?.open", 5, TRUE).await;
+    if s.js("return document.querySelector('#set-single-keys').checked").await != json!(on) {
+        s.click("#set-single-keys").await;
+    }
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
+    let file = s.run().join("settings.json");
+    let want = format!("\"single_key_shortcuts\": {on}");
+    wait_for(5, || std::fs::read_to_string(&file).unwrap_or_default().contains(&want)).await;
 }
 
 /// The light theme renders; no sideways scrolling in the panes; no "null" toast.
@@ -700,4 +1206,143 @@ async fn pull_card(c: &mut Ctx) {
     s.click("#libraries li:nth-child(2) button").await;
     s.wait_js("document.querySelectorAll('.day-card img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.shot("09-videos-no-card").await;
+}
+
+// ---------- tethering (Stream C1) ----------
+
+const TETHER_PASSWORD: &str = "e2e-secret";
+
+/// A camera's FTP transfer, as the camera drives it (std sockets: loopback only).
+struct Camera {
+    r: std::io::BufReader<std::net::TcpStream>,
+    w: std::net::TcpStream,
+}
+
+impl Camera {
+    fn connect(port: u16) -> Camera {
+        let s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("the app's FTP receiver");
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let mut c = Camera { r: std::io::BufReader::new(s.try_clone().unwrap()), w: s };
+        assert!(c.line().starts_with("220"));
+        c
+    }
+    fn line(&mut self) -> String {
+        let mut l = String::new();
+        std::io::BufRead::read_line(&mut self.r, &mut l).unwrap();
+        l
+    }
+    fn cmd(&mut self, cmd: &str) -> String {
+        std::io::Write::write_all(&mut self.w, format!("{cmd}\r\n").as_bytes()).unwrap();
+        self.line()
+    }
+    fn stor(&mut self, name: &str, body: &[u8]) {
+        let r = self.cmd("EPSV");
+        assert!(r.starts_with("229"), "{r}");
+        let port: u16 = r.split("|||").nth(1).unwrap().trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap();
+        let mut d = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let r = self.cmd(&format!("STOR {name}"));
+        assert!(r.starts_with("150"), "{r}");
+        std::io::Write::write_all(&mut d, body).unwrap();
+        drop(d);
+        let r = self.line();
+        assert!(r.starts_with("226"), "{r}");
+    }
+}
+
+/// A card ARW as if just taken: every EXIF time in it set to now (so it's filed into today's segment).
+fn shot_taken_now(arw: &Path) -> Vec<u8> {
+    let mut b = std::fs::read(arw).unwrap();
+    let now = chrono::Local::now().format("%Y:%m:%d %H:%M:%S").to_string();
+    let is_time = |w: &[u8]| {
+        w.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 | 13 | 16 => *c == b':',
+            10 => *c == b' ',
+            _ => c.is_ascii_digit(),
+        })
+    };
+    let mut found = 0;
+    for i in 0..b.len().saturating_sub(19) {
+        if is_time(&b[i..i + 19]) {
+            b[i..i + 19].copy_from_slice(now.as_bytes());
+            found += 1;
+        }
+    }
+    assert!(found > 0, "no EXIF time in {}", arw.display());
+    b
+}
+
+async fn tether_state(s: &Session, want: &str) -> String {
+    s.wait_js("document.querySelector('#tether-status')?.dataset.state", 20, |v| v == &json!(want)).await;
+    s.js("return document.querySelector('#tether-status').textContent").await.as_str().unwrap_or_default().trim().to_string()
+}
+
+async fn switch_tethering(s: &Session) {
+    s.press("Mod+,").await;
+    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.click("#set-tether").await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
+    // "Settings saved" sits over the bar for a moment: wait until it's gone before clicking there.
+    s.wait_js("document.querySelector('#toast').hidden", 10, TRUE).await;
+}
+
+/// D6 and R8: switching tethering on shows the bar ("Waiting for camera" with the address), a wrong
+/// password shows "Login refused" in red with Open Settings, the camera's login "Connected"; a segment
+/// name being typed survives a batch of shots arriving (R8), then Enter names the folder.
+async fn tether_bar(c: &mut Ctx) {
+    let s = &c.s;
+    switch_tethering(s).await;
+    let waiting = tether_state(s, "waiting").await;
+    assert!(waiting.starts_with("Waiting for camera"), "{waiting}");
+    let port: u16 = waiting.rsplit(':').next().unwrap().trim().parse().unwrap_or_else(|_| panic!("the bar shows the port: {waiting}"));
+    s.shot("12-tether-waiting").await;
+
+    let mut cam = Camera::connect(port);
+    cam.cmd("USER camera");
+    assert!(cam.cmd("PASS not-it").starts_with("530"));
+    let refused = tether_state(s, "login-refused").await;
+    assert!(refused.contains("Login refused") && refused.contains("127.0.0.1"), "{refused}");
+    s.wait_js("!!document.querySelector('.tether-bar.failed #tether-settings')", 5, TRUE).await;
+    drop(cam);
+
+    let mut cam = Camera::connect(port);
+    cam.cmd("USER camera");
+    assert!(cam.cmd(&format!("PASS {TETHER_PASSWORD}")).starts_with("230"));
+    let connected = tether_state(s, "connected").await;
+    assert_eq!(connected, "Connected · 127.0.0.1");
+    s.wait_js("!document.querySelector('.tether-bar.failed, #tether-settings')", 5, TRUE).await;
+    assert!(cam.cmd("TYPE I").starts_with("200"));
+
+    // R8: type a segment's name, and while the field still has it, a shot arrives and is filed.
+    s.click("#new-segment").await;
+    let name = ".tether-bar input[aria-label^='Name of segment']";
+    s.wait_js(&format!("!!document.querySelector(\"{name}\")"), 10, TRUE).await;
+    s.click(name).await;
+    for k in ["V", "o", "w", "s"] {
+        s.press(k).await;
+    }
+    s.wait_js(&format!("document.querySelector(\"{name}\").value"), 5, |v| v == &json!("Vows")).await;
+    cam.stor("E2E00001.ARW", &shot_taken_now(&c.arws[0]));
+    s.wait_js("document.querySelector('#tether-last')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.contains("(1 in this segment)")))
+        .await;
+    let kept = s.js(&format!("const i = document.querySelector(\"{name}\"); return [i.value, document.activeElement === i]")).await;
+    assert_eq!(kept, json!(["Vows", true]), "the name being typed survives a batch (R8)");
+    s.shot("13-tether-connected").await;
+    s.press("Enter").await;
+    let photos = s.run().join("Photos");
+    wait_for(15, || {
+        walk_files(&photos).iter().any(|p| {
+            p.file_name().is_some_and(|n| n == "E2E00001.ARW") && p.parent().and_then(|d| d.file_name()).is_some_and(|d| d == "01 Vows")
+        })
+    })
+    .await;
+
+    // The camera leaves: waiting again, with the last shot still shown.
+    assert!(cam.cmd("QUIT").starts_with("221"));
+    tether_state(s, "waiting").await;
+    s.wait_js("document.querySelector('#tether-last')?.textContent.startsWith('Last shot')", 5, TRUE).await;
+
+    // Switched off: no bar.
+    switch_tethering(s).await;
+    s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
 }

@@ -41,6 +41,8 @@ events! {
     "merge-done" => MergeDoneEvent(MergeDone);
     /// Photos exported so far, of how many.
     "export-progress" => ExportProgressEvent(usize, usize);
+    /// Photos done by "Remove dust" on a day, of how many.
+    "dust-progress" => DustProgressEvent(usize, usize);
     /// Shots indexed so far, of how many; (0, 0) when the indexer stops.
     "ai-progress" => AiProgressEvent(usize, usize);
     /// People: photos looked at so far, of how many; (0, 0) when the run stops.
@@ -55,6 +57,9 @@ events! {
     "tether-received" => TetherReceivedEvent(String);
     /// Cameras on USB changed (plugged in or out, a shot received or failed).
     "tether-usb" => TetherUsbEvent(siftshot::tether::usb::UsbStatus);
+    /// What the tether bar says changed: a camera logged in or out, a login was refused or locked
+    /// out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+    "tether-status" => TetherStatusEvent(siftshot::tether::TetherStatus);
     /// Main library: what the sync server did.
     "sync-server" => SyncServerEvent(siftshot::sync::ServerEvent);
     "sync-error" => SyncErrorEvent(String);

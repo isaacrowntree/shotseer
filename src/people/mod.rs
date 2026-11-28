@@ -60,11 +60,12 @@ pub struct Found {
 }
 
 /// The faces in a decoded photo worth recognising (big enough, confident, not in profile),
-/// each cut out as the aligned crop.
-pub fn find(engine: &crate::faces::Engine, img: &RgbImage) -> Vec<Found> {
+/// each cut out as the aligned crop. An engine that fails (Vision out of resources) is an error,
+/// not "no faces": the photo is looked at again next run.
+pub fn find(engine: &crate::faces::Engine, img: &RgbImage) -> Result<Vec<Found>> {
     let (iw, ih) = (img.width() as f32, img.height() as f32);
-    engine
-        .identity_faces(img)
+    Ok(engine
+        .identity_faces(img)?
         .into_iter()
         .filter_map(|f| {
             let p = f.pts5?;
@@ -78,7 +79,7 @@ pub fn find(engine: &crate::faces::Engine, img: &RgbImage) -> Vec<Found> {
             let crop = align::crop(img, &p)?;
             Some(Found { rect: [f.rect[0] / iw, f.rect[1] / ih, f.rect[2] / iw, f.rect[3] / ih], eye_px, score: f.score, crop })
         })
-        .collect()
+        .collect())
 }
 
 /// A crop as stored (JPEG, quality 95), and back: vectors are always made from the stored crop,
@@ -162,15 +163,28 @@ pub fn index_with(
         // A few photos at a time: a full-size decode of a 60 MP JPEG is ~180 MB before it's shrunk.
         let per = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
         for chunk in todo.chunks(per) {
-            let found: Vec<(PathBuf, Vec<Found>)> = chunk
+            let found: Vec<(PathBuf, Result<Vec<Found>>)> = chunk
                 .par_iter()
                 .map(|p| {
-                    // A decoder that panics on one odd file must not stop the run.
+                    // A decoder that panics on one odd file must not stop the run; an undecodable
+                    // photo has no faces (looked at again once it changes).
                     let img = std::panic::catch_unwind(|| crate::preview::decode(p, DECODE)).ok().flatten();
-                    (p.clone(), img.map(|i| find(&engine, &i)).unwrap_or_default())
+                    (p.clone(), img.map(|i| find(&engine, &i)).unwrap_or_else(|| Ok(vec![])))
                 })
                 .collect();
             for (p, faces) in found {
+                done += 1;
+                let faces = match faces {
+                    Ok(f) => f,
+                    Err(e) => {
+                        // Not recorded as done: tried again next run.
+                        eprintln!("siftshot: people: {}: {e:#}", p.display());
+                        if !progress(done, todo.len()) {
+                            return Ok(report);
+                        }
+                        continue;
+                    }
+                };
                 let jpegs: Vec<Vec<u8>> = faces.iter().map(|f| encode_crop(&f.crop)).collect();
                 let crops: Vec<RgbImage> = jpegs.iter().filter_map(|j| decode_crop(j)).collect();
                 if crops.len() != jpegs.len() {
@@ -185,7 +199,6 @@ pub fn index_with(
                     .collect();
                 report.faces += rows.len() as u32;
                 store.put_photo(&p, &detector, &rec.key, rows)?;
-                done += 1;
                 report.photos += 1;
                 if !progress(done, todo.len()) {
                     return Ok(report);
