@@ -1156,7 +1156,10 @@ fn ffmpeg_latest() -> Result<(String, String, String, u64, Option<String>)> {
 /// What's installed, what's newest, and what to do — one row per component. Needs the internet.
 pub fn check() -> Vec<Status> {
     let mut rows = check_rows();
-    rows.extend(people_rows(&crate::config::Settings::load().people));
+    // The test feed is the whole list: a test never asks the real download sites.
+    if test_feed().is_none() {
+        rows.extend(people_rows(&crate::config::Settings::load().people));
+    }
     for s in &mut rows {
         if pending(s.id).is_some_and(|v| s.latest.as_ref() == Some(&v)) {
             s.note = Some("Downloaded: restart Siftshot to finish installing".into());
