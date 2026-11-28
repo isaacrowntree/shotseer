@@ -89,6 +89,8 @@ pub struct TetherSettings {
     /// Run the receiver whenever siftshot is running.
     pub enabled: bool,
     /// Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore).
+    /// Off until asked for (M17): while on, siftshot holds every camera plugged in open, which
+    /// keeps Lightroom's or Capture One's tethering, Photos and Image Capture from it.
     pub usb: bool,
     /// The port the camera connects to (the camera's FTP server settings: Port).
     pub port: u16,
@@ -104,7 +106,7 @@ pub struct TetherSettings {
 
 impl Default for TetherSettings {
     fn default() -> Self {
-        Self { enabled: false, usb: true, port: 2121, user: "camera".into(), password: String::new(), segment: None, segment_day: None }
+        Self { enabled: false, usb: false, port: 2121, user: "camera".into(), password: String::new(), segment: None, segment_day: None }
     }
 }
 

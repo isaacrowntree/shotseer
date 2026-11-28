@@ -1,23 +1,41 @@
-//! What the tether bar says (decision D6): Off, Waiting for camera, Connected (its address or USB
-//! model), Login refused, Locked, Failed: reason, plus when the last shot arrived and how many are in
-//! the current segment. Built only from real signals: libunftp's presence events (login, logout,
-//! connection closed), [`super::Auth`]'s refusals and lockouts, the listening port's bind error, a
-//! stalled upload, and the USB receiver's status. [`Tracker`] folds them; it never guesses.
+//! What the tether bar says (decision D6): Off, Paused, Waiting for camera, a camera logging in,
+//! Connected (its address or USB model), a USB camera that hasn't sent a shot yet, Wrong password /
+//! Unknown user, Locked, Gave up before logging in, Out of reach, Failed: reason; plus when the last
+//! shot arrived, how many are in the current segment, and whether filing is keeping up. Built only
+//! from real signals: the receiver's accepted connections and libunftp's presence events (login,
+//! logout, connection closed), [`super::Auth`]'s refusals and lockouts, the listening port's bind
+//! error, a stalled upload, the importer's batches and the USB receiver's status. [`Tracker`] folds
+//! them; it never guesses.
 
 use super::usb::UsbStatus;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// Why a login was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// The right user name with a wrong password.
+    WrongPassword,
+    /// A user name siftshot doesn't expect (what the camera sent).
+    UnknownUser(String),
+}
+
 /// What the FTP receiver reports as it happens (see [`super::serve_bound_with`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FtpEvent {
+    /// A camera at `camera` opened a connection to this computer's address `host`.
+    Opened { camera: IpAddr, host: IpAddr },
     /// A camera logged in from this address (libunftp's `PresenceEvent::LoggedIn`).
     LoggedIn(IpAddr),
     /// A logged-in camera left: QUIT, the connection closed or timed out.
     LoggedOut(IpAddr),
+    /// A connection that never logged in closed; `tried`: it sent a login (refused) first. One
+    /// that closes without even trying is a camera that gave up before logging in, which is what a
+    /// camera set to a secure protocol (FTPS, refused here) does.
+    Closed { camera: IpAddr, tried: bool },
     /// A wrong user name or password from this address.
-    Refused(IpAddr),
+    Refused(IpAddr, Refusal),
     /// Too many wrong passwords: this address is turned away for this long.
     Locked(IpAddr, Duration),
     /// An upload from this address stopped arriving and was failed.
@@ -30,16 +48,38 @@ pub enum FtpEvent {
 pub enum TetherState {
     /// Tethering is switched off.
     Off,
+    /// Paused from the tether bar: cameras are turned away until resumed.
+    Paused,
     /// Listening; no camera has logged in (and none is on USB).
     Waiting,
+    /// A camera at `address` is connected and hasn't logged in yet.
+    Trying { address: String },
     /// Cameras connected now: FTP addresses and USB models (`"10.0.0.5"`, `"ILCE-7M5 on USB"`).
     Connected { via: Vec<String> },
-    /// A camera tried a wrong user name or password (and none has logged in since).
-    LoginRefused { address: String },
+    /// Only USB cameras, and none has sent a shot yet: whether this body sends over USB at all is
+    /// only known once a test shot arrives (Sony, Canon and Fujifilm may not).
+    UsbNoShotYet { cameras: Vec<String> },
+    /// A camera tried a wrong login (and none has logged in since). `user`: the user name it sent
+    /// when that was the wrong part (`None`: the password was).
+    LoginRefused { address: String, user: Option<String> },
     /// Too many wrong passwords from `address`: refused until `until_ms` (milliseconds since 1970).
     Locked { address: String, until_ms: f64 },
-    /// Not receiving, or the last shot failed: the reason in a sentence.
+    /// A camera connected and closed again without logging in (and none has logged in since).
+    GaveUp { address: String },
+    /// A shot from `address` stopped mid-transfer: the camera likely walked out of range (it sends
+    /// the shot again when it's back).
+    OutOfReach { address: String },
+    /// Not receiving: the reason in a sentence.
     Failed { reason: String },
+}
+
+/// Shots the importer couldn't file.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct Filing {
+    /// Files waiting in staging.
+    pub waiting: u32,
+    /// The first error of the last batch, in a sentence.
+    pub reason: String,
 }
 
 /// The tether bar's whole status.
@@ -50,27 +90,51 @@ pub struct TetherStatus {
     pub last_shot_ms: Option<f64>,
     /// Shots in the folder the last batch was filed into (the current segment, or the day).
     pub in_segment: Option<u32>,
+    /// The importer is falling behind: shots arrived but couldn't be filed.
+    pub filing: Option<Filing>,
+    /// Files left out since tethering was switched on (already in the library, or left out by the
+    /// import rules: JPEGs when RAW only); kept in staging's `left-out` folder.
+    pub left_out: u32,
+    /// FTP isn't receiving while a USB camera is (the state then shows the USB camera).
+    pub ftp_problem: Option<String>,
 }
 
 /// Folds the receiver's signals into a [`TetherStatus`].
 #[derive(Debug, Default)]
 pub struct Tracker {
     on: bool,
-    /// The port couldn't be opened (or no library): nothing can arrive.
+    paused: bool,
+    /// The port couldn't be opened (or no library): nothing can arrive over FTP.
     failed: Option<String>,
     /// Logged-in sessions per address (a camera may hold more than one).
     sessions: HashMap<IpAddr, u32>,
-    refused: Option<IpAddr>,
+    /// Open connections that haven't logged in, per address.
+    trying: HashMap<IpAddr, u32>,
+    refused: Option<(IpAddr, Refusal)>,
     locked: Option<(IpAddr, SystemTime)>,
-    /// The last upload failed (stalled, or a USB download): cleared by the next shot or login.
-    upload_failed: Option<String>,
+    gave_up: Option<IpAddr>,
+    /// The last upload stalled: cleared by the next shot or login.
+    out_of_reach: Option<IpAddr>,
     usb: UsbStatus,
     last_shot: Option<SystemTime>,
     in_segment: Option<u32>,
+    filing: Option<Filing>,
+    left_out: u32,
+    /// This computer's address the last camera connected to.
+    host: Option<IpAddr>,
 }
 
 fn ms(t: SystemTime) -> f64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
+}
+
+fn down(m: &mut HashMap<IpAddr, u32>, ip: &IpAddr) {
+    if let Some(n) = m.get_mut(ip) {
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            m.remove(ip);
+        }
+    }
 }
 
 impl Tracker {
@@ -78,50 +142,79 @@ impl Tracker {
     pub fn set_on(&mut self, on: bool) {
         self.on = on;
         if !on {
+            self.paused = false;
             self.sessions.clear();
-            self.refused = None;
-            self.locked = None;
-            self.upload_failed = None;
+            self.trying.clear();
+            self.left_out = 0;
+            self.forget_login_problems();
+            self.out_of_reach = None;
         }
+    }
+    /// Paused (cameras turned away) or resumed from the tether bar.
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
     }
     /// Listening started (`None`) or failed with the reason (`tether::bind`'s error, no library).
     pub fn set_failed(&mut self, reason: Option<String>) {
         self.failed = reason;
     }
+    /// Lockouts were lifted ("Let the camera try again") or the login changed in Settings: past
+    /// refusals no longer say anything.
+    pub fn forget_login_problems(&mut self) {
+        self.refused = None;
+        self.locked = None;
+        self.gave_up = None;
+    }
     pub fn ftp(&mut self, e: &FtpEvent, now: SystemTime) {
         match e {
-            FtpEvent::LoggedIn(ip) => {
-                *self.sessions.entry(*ip).or_default() += 1;
-                self.refused = None;
-                self.locked = None;
-                self.upload_failed = None;
+            FtpEvent::Opened { camera, host } => {
+                *self.trying.entry(*camera).or_default() += 1;
+                self.host = Some(*host);
             }
-            FtpEvent::LoggedOut(ip) => {
-                if let Some(n) = self.sessions.get_mut(ip) {
-                    *n -= 1;
-                    if *n == 0 {
-                        self.sessions.remove(ip);
-                    }
+            FtpEvent::LoggedIn(ip) => {
+                down(&mut self.trying, ip);
+                *self.sessions.entry(*ip).or_default() += 1;
+                self.forget_login_problems();
+                self.out_of_reach = None;
+            }
+            FtpEvent::LoggedOut(ip) => down(&mut self.sessions, ip),
+            FtpEvent::Closed { camera, tried } => {
+                down(&mut self.trying, camera);
+                if !tried {
+                    self.gave_up = Some(*camera);
                 }
             }
-            FtpEvent::Refused(ip) => self.refused = Some(*ip),
-            FtpEvent::Locked(ip, d) => {
-                self.refused = Some(*ip);
-                self.locked = Some((*ip, now + *d));
+            FtpEvent::Refused(ip, why) => {
+                self.refused = Some((*ip, why.clone()));
+                self.gave_up = None;
             }
-            FtpEvent::Stalled(ip, why) => self.upload_failed = Some(format!("a shot from {ip} stopped arriving ({why})")),
+            FtpEvent::Locked(ip, d) => {
+                if self.refused.as_ref().is_none_or(|(r, _)| r != ip) {
+                    self.refused = Some((*ip, Refusal::WrongPassword));
+                }
+                self.locked = Some((*ip, now + *d));
+                self.gave_up = None;
+            }
+            FtpEvent::Stalled(ip, _) => self.out_of_reach = Some(*ip),
         }
     }
     /// A shot arrived (FTP or USB).
     pub fn received(&mut self, now: SystemTime) {
         self.last_shot = Some(now);
-        self.upload_failed = None;
+        self.out_of_reach = None;
     }
-    /// The importer filed a batch: how many shots its folder now holds.
-    pub fn filed(&mut self, in_segment: Option<u32>) {
-        if in_segment.is_some() {
-            self.in_segment = in_segment;
+    /// The importer filed a batch: how many shots its folder now holds, what it left out, and
+    /// whether anything is left waiting because filing failed.
+    pub fn filed(&mut self, b: &super::Batch) {
+        if b.in_segment.is_some() {
+            self.in_segment = b.in_segment;
         }
+        self.left_out += b.skipped as u32;
+        self.filing = match b.errors.first() {
+            Some(e) => Some(Filing { waiting: b.waiting as u32, reason: e.clone() }),
+            None if b.waiting == 0 => None,
+            None => self.filing.take(),
+        };
     }
     /// A new segment started (or segments ended): nothing in it yet.
     pub fn segment_changed(&mut self) {
@@ -135,16 +228,34 @@ impl Tracker {
     pub fn lock_ends(&self) -> Option<SystemTime> {
         self.locked.map(|(_, t)| t)
     }
+    /// This computer's address the last camera connected to.
+    pub fn camera_used(&self) -> Option<IpAddr> {
+        self.host
+    }
 
     pub fn status(&self, now: SystemTime) -> TetherStatus {
-        TetherStatus { state: self.state(now), last_shot_ms: self.last_shot.map(ms), in_segment: self.in_segment }
+        let usb_works = !self.usb.cameras.is_empty();
+        TetherStatus {
+            state: self.state(now),
+            last_shot_ms: self.last_shot.map(ms),
+            in_segment: self.in_segment,
+            filing: if self.on { self.filing.clone() } else { None },
+            left_out: self.left_out,
+            ftp_problem: self.failed.clone().filter(|_| self.on && usb_works),
+        }
     }
 
     fn state(&self, now: SystemTime) -> TetherState {
         if !self.on {
             return TetherState::Off;
         }
-        if let Some(r) = &self.failed {
+        if self.paused {
+            return TetherState::Paused;
+        }
+        let usb_works = !self.usb.cameras.is_empty();
+        if let Some(r) = &self.failed
+            && !usb_works
+        {
             return TetherState::Failed { reason: r.clone() };
         }
         if let Some((ip, until)) = self.locked
@@ -152,19 +263,36 @@ impl Tracker {
         {
             return TetherState::Locked { address: ip.to_string(), until_ms: ms(until) };
         }
-        if let Some(ip) = self.refused {
-            return TetherState::LoginRefused { address: ip.to_string() };
+        if let Some((ip, why)) = &self.refused {
+            let user = match why {
+                Refusal::WrongPassword => None,
+                Refusal::UnknownUser(u) => Some(u.clone()),
+            };
+            return TetherState::LoginRefused { address: ip.to_string(), user };
         }
-        let usb_error = self.usb.cameras.iter().find_map(|c| c.error.as_ref().map(|e| format!("{} on USB: {e}", c.name)));
-        if let Some(r) = self.upload_failed.clone().or(usb_error) {
+        if let Some(ip) = self.gave_up {
+            return TetherState::GaveUp { address: ip.to_string() };
+        }
+        if let Some(ip) = self.out_of_reach {
+            return TetherState::OutOfReach { address: ip.to_string() };
+        }
+        if let Some(r) = self.usb.cameras.iter().find_map(|c| c.error.as_ref().map(|e| format!("{} on USB: {e}", c.name))) {
             return TetherState::Failed { reason: r };
         }
         let mut ips: Vec<&IpAddr> = self.sessions.keys().collect();
         ips.sort();
+        if ips.is_empty() && usb_works && self.usb.cameras.iter().all(|c| c.received == 0) {
+            return TetherState::UsbNoShotYet { cameras: self.usb.cameras.iter().map(|c| c.name.clone()).collect() };
+        }
         let via: Vec<String> =
             ips.into_iter().map(|ip| ip.to_string()).chain(self.usb.cameras.iter().map(|c| format!("{} on USB", c.name))).collect();
         if !via.is_empty() {
             return TetherState::Connected { via };
+        }
+        let mut trying: Vec<&IpAddr> = self.trying.keys().collect();
+        trying.sort();
+        if let Some(ip) = trying.first() {
+            return TetherState::Trying { address: ip.to_string() };
         }
         TetherState::Waiting
     }
@@ -177,6 +305,19 @@ mod tests {
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
+    }
+
+    fn batch(in_segment: Option<u32>, skipped: usize, errors: &[&str], waiting: usize) -> crate::tether::Batch {
+        crate::tether::Batch {
+            imported: 0,
+            days: vec![],
+            skipped,
+            errors: errors.iter().map(|e| e.to_string()).collect(),
+            segment: None,
+            paths: vec![],
+            in_segment,
+            waiting,
+        }
     }
 
     #[test]
@@ -197,48 +338,138 @@ mod tests {
         assert_eq!(t.status(t0).state, TetherState::Waiting);
 
         t.received(t0);
-        t.filed(Some(4));
+        t.filed(&batch(Some(4), 0, &[], 0));
         let st = t.status(t0);
         assert_eq!((st.last_shot_ms, st.in_segment), (Some(1_800_000_000_000.0), Some(4)));
         t.segment_changed();
         assert_eq!(t.status(t0).in_segment, None);
 
-        t.ftp(&FtpEvent::Refused(ip("10.0.0.7")), t0);
-        assert_eq!(t.status(t0).state, TetherState::LoginRefused { address: "10.0.0.7".into() });
+        t.ftp(&FtpEvent::Refused(ip("10.0.0.7"), Refusal::WrongPassword), t0);
+        assert_eq!(t.status(t0).state, TetherState::LoginRefused { address: "10.0.0.7".into(), user: None });
         t.ftp(&FtpEvent::Locked(ip("10.0.0.7"), Duration::from_secs(300)), t0);
         let until = 1_800_000_300_000.0;
         assert_eq!(t.status(t0).state, TetherState::Locked { address: "10.0.0.7".into(), until_ms: until });
         // The lockout ends by itself; the refusal stays until someone logs in.
-        assert_eq!(t.status(t0 + Duration::from_secs(301)).state, TetherState::LoginRefused { address: "10.0.0.7".into() });
+        assert_eq!(t.status(t0 + Duration::from_secs(301)).state, TetherState::LoginRefused { address: "10.0.0.7".into(), user: None });
         t.ftp(&FtpEvent::LoggedIn(ip("10.0.0.5")), t0);
         assert!(matches!(t.status(t0).state, TetherState::Connected { .. }));
-
-        t.ftp(&FtpEvent::Stalled(ip("10.0.0.5"), "the camera sent nothing for 30 s".into()), t0);
-        let TetherState::Failed { reason } = t.status(t0).state else { panic!("a stalled shot fails") };
-        assert!(reason.contains("10.0.0.5") && reason.contains("30 s"), "{reason}");
-        t.received(t0);
-        assert!(matches!(t.status(t0).state, TetherState::Connected { .. }), "the next shot clears it");
 
         // The port couldn't be opened: nothing else matters.
         t.set_failed(Some("can't listen on port 2121: Address already in use".into()));
         assert!(matches!(t.status(t0).state, TetherState::Failed { reason } if reason.contains("in use")));
         t.set_failed(None);
+        // Paused from the bar.
+        t.set_paused(true);
+        assert_eq!(t.status(t0).state, TetherState::Paused);
+        t.set_paused(false);
         t.set_on(false);
         assert_eq!(t.status(t0).state, TetherState::Off);
         t.set_on(true);
         assert_eq!(t.status(t0).state, TetherState::Waiting, "switching off forgets sessions and refusals");
     }
 
+    /// J7-08: the bar says which half of the login is wrong, and "Let the camera try again" clears it.
     #[test]
-    fn usb_cameras_count_as_connected() {
+    fn refusals_say_which_part_and_can_be_cleared() {
         let now = SystemTime::now();
         let mut t = Tracker::default();
         t.set_on(true);
-        let cam = |error: Option<&str>| UsbCamera { name: "ILCE-7M5".into(), received: 0, error: error.map(str::to_string) };
-        t.usb(&UsbStatus { available: true, error: None, cameras: vec![cam(None)] });
+        t.ftp(&FtpEvent::Refused(ip("10.0.0.7"), Refusal::UnknownUser("ftpuser".into())), now);
+        assert_eq!(t.status(now).state, TetherState::LoginRefused { address: "10.0.0.7".into(), user: Some("ftpuser".into()) });
+        t.ftp(&FtpEvent::Locked(ip("10.0.0.7"), Duration::from_secs(300)), now);
+        assert!(matches!(t.status(now).state, TetherState::Locked { .. }));
+        assert!(t.lock_ends().is_some());
+        t.forget_login_problems();
+        assert_eq!(t.status(now).state, TetherState::Waiting);
+        assert_eq!(t.lock_ends(), None);
+    }
+
+    /// J7-03: a camera connecting shows as logging in; one that closes without trying a login (a
+    /// camera set to a secure protocol) is reported as giving up, until a camera logs in.
+    #[test]
+    fn connections_before_login_are_reported() {
+        let now = SystemTime::now();
+        let (cam, host) = (ip("192.168.1.23"), ip("192.168.1.10"));
+        let mut t = Tracker::default();
+        t.set_on(true);
+        t.ftp(&FtpEvent::Opened { camera: cam, host }, now);
+        assert_eq!(t.status(now).state, TetherState::Trying { address: "192.168.1.23".into() });
+        assert_eq!(t.camera_used(), Some(host));
+        t.ftp(&FtpEvent::Closed { camera: cam, tried: false }, now);
+        assert_eq!(t.status(now).state, TetherState::GaveUp { address: "192.168.1.23".into() });
+        // Still giving up while it reconnects (no flicker), until it logs in.
+        t.ftp(&FtpEvent::Opened { camera: cam, host }, now);
+        assert!(matches!(t.status(now).state, TetherState::GaveUp { .. }));
+        t.ftp(&FtpEvent::LoggedIn(cam), now);
+        assert_eq!(t.status(now).state, TetherState::Connected { via: vec!["192.168.1.23".into()] });
+        t.ftp(&FtpEvent::LoggedOut(cam), now);
+        assert_eq!(t.status(now).state, TetherState::Waiting, "the logged-in connection is no longer trying");
+        // A refused login that then closes isn't "gave up": the refusal says more.
+        t.ftp(&FtpEvent::Opened { camera: cam, host }, now);
+        t.ftp(&FtpEvent::Refused(cam, Refusal::WrongPassword), now);
+        t.ftp(&FtpEvent::Closed { camera: cam, tried: true }, now);
+        assert!(matches!(t.status(now).state, TetherState::LoginRefused { .. }));
+    }
+
+    /// J7-10: a stalled shot is "out of reach" (the camera resends it), not "Failed".
+    #[test]
+    fn a_stalled_shot_is_out_of_reach_until_the_next_one() {
+        let now = SystemTime::now();
+        let mut t = Tracker::default();
+        t.set_on(true);
+        t.ftp(&FtpEvent::LoggedIn(ip("10.0.0.5")), now);
+        t.ftp(&FtpEvent::Stalled(ip("10.0.0.5"), "the camera sent nothing for 30 s".into()), now);
+        assert_eq!(t.status(now).state, TetherState::OutOfReach { address: "10.0.0.5".into() });
+        t.received(now);
+        assert!(matches!(t.status(now).state, TetherState::Connected { .. }), "the next shot clears it");
+    }
+
+    /// J7-09: filing that falls behind shows on the bar, and what was left out is counted.
+    #[test]
+    fn filing_problems_and_left_out_files_are_reported() {
+        let now = SystemTime::now();
+        let mut t = Tracker::default();
+        t.set_on(true);
+        t.filed(&batch(None, 0, &["not enough free space in the library"], 12));
+        assert_eq!(t.status(now).filing, Some(Filing { waiting: 12, reason: "not enough free space in the library".into() }));
+        t.filed(&batch(Some(3), 2, &[], 0));
+        let st = t.status(now);
+        assert_eq!((st.filing, st.left_out, st.in_segment), (None, 2, Some(3)));
+        t.filed(&batch(Some(4), 1, &[], 0));
+        assert_eq!(t.status(now).left_out, 3);
+        t.set_on(false);
+        t.set_on(true);
+        assert_eq!(t.status(now).left_out, 0);
+    }
+
+    #[test]
+    fn usb_cameras_count_as_connected_once_a_shot_arrived() {
+        let now = SystemTime::now();
+        let mut t = Tracker::default();
+        t.set_on(true);
+        let cam = |received: u32, error: Option<&str>| UsbCamera { name: "ILCE-7M5".into(), received, error: error.map(str::to_string) };
+        // J7-04: plugged in, nothing sent yet: not "Connected" until a test shot proves it.
+        t.usb(&UsbStatus { available: true, error: None, cameras: vec![cam(0, None)] });
+        assert_eq!(t.status(now).state, TetherState::UsbNoShotYet { cameras: vec!["ILCE-7M5".into()] });
+        t.usb(&UsbStatus { available: true, error: None, cameras: vec![cam(1, None)] });
         t.ftp(&FtpEvent::LoggedIn(ip("10.0.0.5")), now);
         assert_eq!(t.status(now).state, TetherState::Connected { via: vec!["10.0.0.5".into(), "ILCE-7M5 on USB".into()] });
-        t.usb(&UsbStatus { available: true, error: None, cameras: vec![cam(Some("the device was disconnected"))] });
+        t.usb(&UsbStatus { available: true, error: None, cameras: vec![cam(1, Some("the device was disconnected"))] });
         assert_eq!(t.status(now).state, TetherState::Failed { reason: "ILCE-7M5 on USB: the device was disconnected".into() });
+    }
+
+    /// FTP can't listen but a USB camera is receiving: the bar stays on the USB camera and notes FTP.
+    #[test]
+    fn usb_keeps_the_bar_when_ftp_fails() {
+        let now = SystemTime::now();
+        let mut t = Tracker::default();
+        t.set_on(true);
+        t.set_failed(Some("can't listen on port 2121: Address already in use".into()));
+        assert!(matches!(t.status(now).state, TetherState::Failed { .. }));
+        assert_eq!(t.status(now).ftp_problem, None);
+        t.usb(&UsbStatus { available: true, error: None, cameras: vec![UsbCamera { name: "Nikon Z 8".into(), received: 2, error: None }] });
+        let st = t.status(now);
+        assert_eq!(st.state, TetherState::Connected { via: vec!["Nikon Z 8 on USB".into()] });
+        assert!(st.ftp_problem.is_some_and(|p| p.contains("2121")));
     }
 }

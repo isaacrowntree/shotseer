@@ -22,3 +22,4 @@
 | [0018](0018-people.md) | People: ArcFace by default, SFace for commercial use and as the fallback; local, opt-in, incremental clustering | Accepted, 2026-11-27 |
 | [0019](0019-scope-from-lightcraft-and-lightroom.md) | What Siftshot takes from LightCraft and Lightroom (basics, copy/paste settings, history, stacks, map, export extras, CLI catalog import) and leaves to them (colour science, curves, masks, heal, virtual copies, print) | Accepted, 2026-11-28 |
 | [0020](0020-per-photo-state-registry.md) | Per-photo state: one registry of stores; moves outside Siftshot re-attach by exact content identity; edits travel in sidecars | Accepted, 2026-11-28 |
+| [0021](0021-siftshot-as-a-front-end-for-tools.md) | Siftshot as the desktop front end for the owner's tools (CLI contract, tools as components) and publishing to Nexxara | Accepted, 2026-11-28 |

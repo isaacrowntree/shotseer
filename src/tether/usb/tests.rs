@@ -254,8 +254,9 @@ fn raw_jpeg_pairs_go_through_the_importer() {
     assert!(!day.join("DSC_0001_1.NEF").exists());
 }
 
-/// The tether bar's status from the USB receiver: the camera's model while it's plugged in, its
-/// failed download in red, back to waiting when it's unplugged.
+/// The tether bar's status from the USB receiver: the camera's model while it's plugged in (asking
+/// for a test shot until one arrives: J7-04), its failed download in red, back to waiting when it's
+/// unplugged.
 #[test]
 fn usb_status_drives_the_tether_bar() {
     use crate::tether::{TetherState, Tracker};
@@ -269,7 +270,10 @@ fn usb_status_drives_the_tether_bar() {
     };
     assert_eq!(state(&mut t, r.settle()), TetherState::Waiting);
     r.connect("usb1", "ILCE-7M5");
-    assert_eq!(state(&mut t, r.settle()), TetherState::Connected { via: vec!["ILCE-7M5 on USB".into()] });
+    assert_eq!(state(&mut t, r.settle()), TetherState::UsbNoShotYet { cameras: vec!["ILCE-7M5".into()] });
+    r.cam.add("h0", Some("DSC00000.ARW"), &[6u8; 4096]);
+    r.added("usb1", "h0");
+    assert_eq!(state(&mut t, r.settle()), TetherState::Connected { via: vec!["ILCE-7M5 on USB".into()] }, "proved by a shot");
     r.cam.add("h1", Some("DSC00001.ARW"), &[7u8; 4096]);
     r.cam.unplug.lock().unwrap().insert("h1".into());
     r.added("usb1", "h1");
@@ -277,4 +281,18 @@ fn usb_status_drives_the_tether_bar() {
     assert!(reason.starts_with("ILCE-7M5 on USB:") && reason.contains("disconnected"), "{reason}");
     r.send(UsbEvent::Disconnected { device: "usb1".into() });
     assert_eq!(state(&mut t, r.settle()), TetherState::Waiting);
+}
+
+/// M17: iPhones, iPads and iPods present themselves as cameras on both platforms; they're never opened.
+#[test]
+fn phones_and_tablets_are_never_opened() {
+    assert!(not_a_camera(Some(APPLE_USB_VENDOR), None, Some("Camera"), "Isaac's camera"));
+    assert!(not_a_camera(None, None, Some("iPhone"), "Isaac's phone"));
+    assert!(not_a_camera(None, None, Some("iPad"), "Studio"));
+    assert!(not_a_camera(None, Some("Apple Inc."), None, "Apple iPhone"));
+    assert!(not_a_camera(None, None, None, "Isaac's iPhone"));
+    // Cameras are opened.
+    assert!(!not_a_camera(Some(0x054C), None, Some("Camera"), "ILCE-7M4")); // Sony
+    assert!(!not_a_camera(None, Some("Nikon"), None, "Z 8"));
+    assert!(!not_a_camera(Some(0x04A9), Some("Canon Inc."), Some("Camera"), "Canon EOS R5"));
 }

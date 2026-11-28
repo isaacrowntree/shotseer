@@ -84,6 +84,12 @@ export const commands = {
 	tetherNameSegment: (name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Segment_Serialize>("tether_name_segment", { name, place }, options),
 	/**  Back to the plain day folder. */
 	tetherEndSegments: (options?: InvokeOptions) => __TAURI_INVOKE<null>("tether_end_segments", undefined, options),
+	/**  A new password for the camera, made to be typed with its dial ("kmrt-vbza"). Settings saves it. */
+	tetherNewPassword: (options?: InvokeOptions) => __TAURI_INVOKE<string>("tether_new_password", undefined, options),
+	/**  "Let the camera try again": lift every wrong-password lockout now (J7-08). */
+	tetherUnlock: (options?: InvokeOptions) => __TAURI_INVOKE<void>("tether_unlock", undefined, options),
+	/**  Pause receiving from the tether bar (cameras are turned away; tethering stays on), or resume. */
+	tetherPause: (paused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("tether_pause", { paused }, options),
 	/**  Name (or rename) segment `number` of a library day. Keeps the tethered shoot pointing at it. */
 	segmentRename: (day: string, number: number, name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("segment_rename", { day, number, name, place }, options),
 	/**  Past tidy-ups of the library, newest first, each with Undo (read from the merge logs). */
@@ -304,6 +310,21 @@ export const events = {
 };
 
 /* Types */
+/**  How a camera reaches one of this computer's addresses. */
+export type AddressKind = 
+/**  Wi-Fi or Ethernet through a router or hotspot (the usual case). */
+"network" | 
+/**
+ *  A network this computer shares itself: macOS Internet Sharing's `bridge…` adapter (also
+ *  used by virtual machines, so it comes after real networks).
+ */
+"sharing" | 
+/**
+ *  A self-assigned 169.254.x.x address: a camera cabled straight to this computer with no
+ *  router; the camera needs a fixed address in the same range.
+ */
+"direct-cable";
+
 /**  Shots indexed so far, of how many; (0, 0) when the indexer stops. */
 export type AiProgressEvent = [number, number];
 
@@ -486,6 +507,11 @@ export type Batch_Deserialize = {
 	 *  or the day folder. `None` when nothing was filed.
 	 */
 	in_segment?: number | null,
+	/**
+	 *  Files still waiting in staging after this batch (not filed because of `errors`; they're
+	 *  tried again with the next batch).
+	 */
+	waiting: number,
 };
 
 /**  What the importer did with one batch of uploads. */
@@ -506,6 +532,11 @@ export type Batch_Serialize = {
 	 *  or the day folder. `None` when nothing was filed.
 	 */
 	in_segment: number | null,
+	/**
+	 *  Files still waiting in staging after this batch (not filed because of `errors`; they're
+	 *  tried again with the next batch).
+	 */
+	waiting: number,
 };
 
 export type BodyMap = BodyMap_Serialize | BodyMap_Deserialize;
@@ -888,6 +919,14 @@ export type FileDto = {
 	size: number,
 };
 
+/**  Shots the importer couldn't file. */
+export type Filing = {
+	/**  Files waiting in staging. */
+	waiting: number,
+	/**  The first error of the last batch, in a sentence. */
+	reason: string,
+};
+
 /**
  *  stream ONBOARD (J1-07): the window's first close: say that Siftshot keeps running (the text
  *  says where its icon is) and ask whether to hide or quit.
@@ -941,6 +980,13 @@ export type Heal_Serialize = {
 	gain: [number, number, number],
 	/**  …and its slope per radius along the sensor's x and y (a sky gradient). */
 	grad: [number, number],
+};
+
+/**  One address the camera's "Host Name" could be, with its adapter's name ("en0", "Wi-Fi"). */
+export type HostAddress = {
+	adapter: string,
+	ip: string,
+	kind: AddressKind,
 };
 
 export type ImportDone = ImportDone_Serialize | ImportDone_Deserialize;
@@ -2594,10 +2640,14 @@ export type TetherInfo = TetherInfo_Serialize | TetherInfo_Deserialize;
 export type TetherInfo_Deserialize = {
 	/**  This computer's address on the network (the camera's "Host Name"). */
 	host?: string | null,
+	/**  Every address the camera could use, best first, with adapter names. */
+	addresses: HostAddress[],
+	/**  The address the last camera connected to (one of `addresses`). */
+	camera_used?: string | null,
 	port: number,
 	user: string,
 	password: string,
-	/**  Listening and switched on. */
+	/**  Receiving (FTP listening, or USB with FTP failed), switched on and not paused: segments work. */
 	running: boolean,
 	/**  Switched on (the tether bar shows, even when receiving failed). */
 	enabled: boolean,
@@ -2616,10 +2666,14 @@ export type TetherInfo_Deserialize = {
 export type TetherInfo_Serialize = {
 	/**  This computer's address on the network (the camera's "Host Name"). */
 	host: string | null,
+	/**  Every address the camera could use, best first, with adapter names. */
+	addresses: HostAddress[],
+	/**  The address the last camera connected to (one of `addresses`). */
+	camera_used: string | null,
 	port: number,
 	user: string,
 	password: string,
-	/**  Listening and switched on. */
+	/**  Receiving (FTP listening, or USB with FTP failed), switched on and not paused: segments work. */
 	running: boolean,
 	/**  Switched on (the tether bar shows, even when receiving failed). */
 	enabled: boolean,
@@ -2650,7 +2704,11 @@ export type TetherSettings = TetherSettings_Serialize | TetherSettings_Deseriali
 export type TetherSettings_Deserialize = {
 	/**  Run the receiver whenever siftshot is running. */
 	enabled?: boolean,
-	/**  Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore). */
+	/**
+	 *  Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore).
+	 *  Off until asked for (M17): while on, siftshot holds every camera plugged in open, which
+	 *  keeps Lightroom's or Capture One's tethering, Photos and Image Capture from it.
+	 */
 	usb?: boolean,
 	/**  The port the camera connects to (the camera's FTP server settings: Port). */
 	port?: number,
@@ -2673,7 +2731,11 @@ export type TetherSettings_Deserialize = {
 export type TetherSettings_Serialize = {
 	/**  Run the receiver whenever siftshot is running. */
 	enabled: boolean,
-	/**  Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore). */
+	/**
+	 *  Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore).
+	 *  Off until asked for (M17): while on, siftshot holds every camera plugged in open, which
+	 *  keeps Lightroom's or Capture One's tethering, Photos and Image Capture from it.
+	 */
 	usb: boolean,
 	/**  The port the camera connects to (the camera's FTP server settings: Port). */
 	port: number,
@@ -2690,18 +2752,74 @@ export type TetherSettings_Serialize = {
 };
 
 /**  Where the status is now (the bar's main words). */
-export type TetherState = 
+export type TetherState = TetherState_Serialize | TetherState_Deserialize;
+
+/**  Where the status is now (the bar's main words). */
+export type TetherState_Deserialize = 
 /**  Tethering is switched off. */
 { state: "off" } | 
+/**  Paused from the tether bar: cameras are turned away until resumed. */
+{ state: "paused" } | 
 /**  Listening; no camera has logged in (and none is on USB). */
 { state: "waiting" } | 
+/**  A camera at `address` is connected and hasn't logged in yet. */
+{ state: "trying"; address: string } | 
 /**  Cameras connected now: FTP addresses and USB models (`"10.0.0.5"`, `"ILCE-7M5 on USB"`). */
 { state: "connected"; via: string[] } | 
-/**  A camera tried a wrong user name or password (and none has logged in since). */
-{ state: "login-refused"; address: string } | 
+/**
+ *  Only USB cameras, and none has sent a shot yet: whether this body sends over USB at all is
+ *  only known once a test shot arrives (Sony, Canon and Fujifilm may not).
+ */
+{ state: "usb-no-shot-yet"; cameras: string[] } | 
+/**
+ *  A camera tried a wrong login (and none has logged in since). `user`: the user name it sent
+ *  when that was the wrong part (`None`: the password was).
+ */
+{ state: "login-refused"; address: string; user?: string | null } | 
 /**  Too many wrong passwords from `address`: refused until `until_ms` (milliseconds since 1970). */
 { state: "locked"; address: string; until_ms: number } | 
-/**  Not receiving, or the last shot failed: the reason in a sentence. */
+/**  A camera connected and closed again without logging in (and none has logged in since). */
+{ state: "gave-up"; address: string } | 
+/**
+ *  A shot from `address` stopped mid-transfer: the camera likely walked out of range (it sends
+ *  the shot again when it's back).
+ */
+{ state: "out-of-reach"; address: string } | 
+/**  Not receiving: the reason in a sentence. */
+{ state: "failed"; reason: string };
+
+/**  Where the status is now (the bar's main words). */
+export type TetherState_Serialize = 
+/**  Tethering is switched off. */
+{ state: "off" } | 
+/**  Paused from the tether bar: cameras are turned away until resumed. */
+{ state: "paused" } | 
+/**  Listening; no camera has logged in (and none is on USB). */
+{ state: "waiting" } | 
+/**  A camera at `address` is connected and hasn't logged in yet. */
+{ state: "trying"; address: string } | 
+/**  Cameras connected now: FTP addresses and USB models (`"10.0.0.5"`, `"ILCE-7M5 on USB"`). */
+{ state: "connected"; via: string[] } | 
+/**
+ *  Only USB cameras, and none has sent a shot yet: whether this body sends over USB at all is
+ *  only known once a test shot arrives (Sony, Canon and Fujifilm may not).
+ */
+{ state: "usb-no-shot-yet"; cameras: string[] } | 
+/**
+ *  A camera tried a wrong login (and none has logged in since). `user`: the user name it sent
+ *  when that was the wrong part (`None`: the password was).
+ */
+{ state: "login-refused"; address: string; user: string | null } | 
+/**  Too many wrong passwords from `address`: refused until `until_ms` (milliseconds since 1970). */
+{ state: "locked"; address: string; until_ms: number } | 
+/**  A camera connected and closed again without logging in (and none has logged in since). */
+{ state: "gave-up"; address: string } | 
+/**
+ *  A shot from `address` stopped mid-transfer: the camera likely walked out of range (it sends
+ *  the shot again when it's back).
+ */
+{ state: "out-of-reach"; address: string } | 
+/**  Not receiving: the reason in a sentence. */
 { state: "failed"; reason: string };
 
 /**  The tether bar's whole status. */
@@ -2727,20 +2845,38 @@ export type TetherStatusEvent_Serialize = TetherStatus_Serialize;
 
 /**  The tether bar's whole status. */
 export type TetherStatus_Deserialize = {
-	state: TetherState,
+	state: TetherState_Deserialize,
 	/**  When the last shot arrived (milliseconds since 1970), over FTP or USB. */
 	last_shot_ms?: number | null,
 	/**  Shots in the folder the last batch was filed into (the current segment, or the day). */
 	in_segment?: number | null,
+	/**  The importer is falling behind: shots arrived but couldn't be filed. */
+	filing?: Filing | null,
+	/**
+	 *  Files left out since tethering was switched on (already in the library, or left out by the
+	 *  import rules: JPEGs when RAW only); kept in staging's `left-out` folder.
+	 */
+	left_out: number,
+	/**  FTP isn't receiving while a USB camera is (the state then shows the USB camera). */
+	ftp_problem?: string | null,
 };
 
 /**  The tether bar's whole status. */
 export type TetherStatus_Serialize = {
-	state: TetherState,
+	state: TetherState_Serialize,
 	/**  When the last shot arrived (milliseconds since 1970), over FTP or USB. */
 	last_shot_ms: number | null,
 	/**  Shots in the folder the last batch was filed into (the current segment, or the day). */
 	in_segment: number | null,
+	/**  The importer is falling behind: shots arrived but couldn't be filed. */
+	filing: Filing | null,
+	/**
+	 *  Files left out since tethering was switched on (already in the library, or left out by the
+	 *  import rules: JPEGs when RAW only); kept in staging's `left-out` folder.
+	 */
+	left_out: number,
+	/**  FTP isn't receiving while a USB camera is (the state then shows the USB camera). */
+	ftp_problem: string | null,
 };
 
 /**  Cameras on USB changed (plugged in or out, a shot received or failed). */

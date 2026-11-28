@@ -33,7 +33,7 @@ better or that need hard colour science.
 - Tone curve (round-tripped untouched in sidecars).
 - Local adjustments and masks, heal/clone beyond dust, sharpening/noise reduction as develop tools, virtual copies,
   named snapshots, presets for develop tools beyond the basics, print and book.
-- Plugins/extensions and docking layouts: not now.
+- In-process plugins and docking layouts: not now. (Out-of-process tools through a CLI contract: yes, ADR 0021.)
 
 **Handoff, both directions:** Lightroom via `crs:`, `xmpDM:pick`, ratings, labels, keywords, IPTC (ADR 0005, J6-02);
 LightCraft reads `crs:`, ratings, labels and keywords and keeps flags in `lc:flag`, so Siftshot also writes and reads

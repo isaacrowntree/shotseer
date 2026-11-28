@@ -15,7 +15,7 @@
 pub mod status;
 pub mod usb;
 
-pub use status::{FtpEvent, TetherState, TetherStatus, Tracker};
+pub use status::{FtpEvent, Refusal, TetherState, TetherStatus, Tracker};
 
 use crate::config::{Settings, TetherSettings};
 use crate::plan::{self, Mode, PlanOptions, Progress, Skip};
@@ -25,7 +25,7 @@ use std::io::Write;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::Duration;
 
 /// Wrong passwords allowed (per user and address) before that login is locked for a while.
@@ -47,23 +47,62 @@ pub fn staging_dir(settings: &Settings) -> Option<PathBuf> {
 /// Fill in a password the first time; returns true if the settings changed (save them).
 pub fn ensure_password(t: &mut TetherSettings) -> bool {
     if t.password.is_empty() {
-        t.password = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
+        t.password = new_password();
         return true;
     }
     false
 }
 
-/// This computer's address on the local network, for the camera's "Host Name" setting: the best
-/// of [`local_ips`]. A VPN or other tunnel is never chosen while a real network is up (the camera
-/// can't reach a tunnel's address); without any real network, the route to the internet decides.
-pub fn local_ip() -> Option<IpAddr> {
-    local_ips().first().map(|(_, ip)| *ip).or_else(routed_ip)
+/// Letters a camera's dial can reach quickly that can't be misread: lowercase, without l, i, o
+/// (1, l and I; 0 and o).
+const PASSWORD_LETTERS: &[u8] = b"abcdefghjkmnpqrstuvwxyz";
+
+/// A password made to be typed on a camera: 8 lowercase letters in two groups ("kmrt-vbza"),
+/// ~36 bits, enough for a login that locks after [`MAX_LOGIN_TRIES`] wrong tries.
+pub fn new_password() -> String {
+    // A v4 UUID's random bytes (6 and 8 carry its version and variant bits).
+    let bytes = *uuid::Uuid::new_v4().as_bytes();
+    let mut s = String::with_capacity(9);
+    for (i, b) in [0, 1, 2, 3, 4, 5, 7, 9].map(|k| bytes[k]).iter().enumerate() {
+        if i == 4 {
+            s.push('-');
+        }
+        s.push(PASSWORD_LETTERS[*b as usize % PASSWORD_LETTERS.len()] as char);
+    }
+    s
 }
 
-/// Every IPv4 address a camera on the local network could reach, best first, with its adapter's
-/// name ("en0", "Wi-Fi", "Ethernet"). Tunnels, VPNs, virtual switches and link-local addresses are
-/// left out.
-pub fn local_ips() -> Vec<(String, IpAddr)> {
+/// This computer's address on the local network, for the camera's "Host Name" setting: the best
+/// of [`host_addresses`]. A VPN or other tunnel is never chosen while a real network is up (the
+/// camera can't reach a tunnel's address); without any real network, the route to the internet decides.
+pub fn local_ip() -> Option<IpAddr> {
+    host_addresses().first().and_then(|a| a.ip.parse().ok()).or_else(routed_ip)
+}
+
+/// How a camera reaches one of this computer's addresses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum AddressKind {
+    /// Wi-Fi or Ethernet through a router or hotspot (the usual case).
+    Network,
+    /// A network this computer shares itself: macOS Internet Sharing's `bridge…` adapter (also
+    /// used by virtual machines, so it comes after real networks).
+    Sharing,
+    /// A self-assigned 169.254.x.x address: a camera cabled straight to this computer with no
+    /// router; the camera needs a fixed address in the same range.
+    DirectCable,
+}
+
+/// One address the camera's "Host Name" could be, with its adapter's name ("en0", "Wi-Fi").
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct HostAddress {
+    pub adapter: String,
+    pub ip: String,
+    pub kind: AddressKind,
+}
+
+/// Every IPv4 address a camera could reach, best first (see [`camera_reachable`]).
+pub fn host_addresses() -> Vec<HostAddress> {
     let all = if_addrs::get_if_addrs().unwrap_or_default().into_iter().map(|i| (i.name, i.addr.ip())).collect::<Vec<_>>();
     camera_reachable(all)
 }
@@ -79,7 +118,7 @@ fn routed_ip() -> Option<IpAddr> {
 /// Tunnels and virtual adapters, by interface name (macOS/Linux) or adapter friendly name (Windows).
 fn virtual_adapter(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    const PREFIXES: [&str; 21] = [
+    const PREFIXES: [&str; 20] = [
         "utun",
         "tun",
         "tap",
@@ -92,7 +131,6 @@ fn virtual_adapter(name: &str) -> bool {
         "llw",
         "anpi",
         "ap1",
-        "bridge",
         "docker",
         "br-",
         "veth",
@@ -106,20 +144,34 @@ fn virtual_adapter(name: &str) -> bool {
     PREFIXES.iter().any(|p| n.starts_with(p)) || WORDS.iter().any(|w| n.contains(w))
 }
 
-/// Pure part of [`local_ips`]: keep IPv4 addresses a camera can reach, physical adapters first,
-/// private (RFC 1918) ranges before others, then by name for a stable order.
-fn camera_reachable(all: Vec<(String, IpAddr)>) -> Vec<(String, IpAddr)> {
-    let mut v: Vec<(String, IpAddr)> = all
+/// Pure part of [`host_addresses`]: keep IPv4 addresses a camera can reach, real networks first
+/// (private RFC 1918 ranges before others), then macOS Internet Sharing bridges, then self-assigned
+/// link-local addresses (a camera cabled straight in); by name within each for a stable order.
+fn camera_reachable(all: Vec<(String, IpAddr)>) -> Vec<HostAddress> {
+    let mut v: Vec<(AddressKind, bool, String, std::net::Ipv4Addr)> = all
         .into_iter()
-        .filter(|(name, ip)| match ip {
-            IpAddr::V4(v4) => !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified() && !virtual_adapter(name),
-            IpAddr::V6(_) => false,
+        .filter_map(|(name, ip)| {
+            let IpAddr::V4(v4) = ip else { return None };
+            if v4.is_loopback() || v4.is_unspecified() || virtual_adapter(&name) {
+                return None;
+            }
+            let kind = if v4.is_link_local() {
+                AddressKind::DirectCable
+            } else if name.to_ascii_lowercase().starts_with("bridge") {
+                // Internet Sharing hands out private addresses; anything else on a bridge isn't for a camera.
+                if !v4.is_private() {
+                    return None;
+                }
+                AddressKind::Sharing
+            } else {
+                AddressKind::Network
+            };
+            Some((kind, !v4.is_private(), name, v4))
         })
         .collect();
-    let private = |ip: &IpAddr| matches!(ip, IpAddr::V4(v4) if v4.is_private());
-    v.sort_by(|a, b| private(&b.1).cmp(&private(&a.1)).then_with(|| a.0.cmp(&b.0)).then_with(|| a.1.cmp(&b.1)));
+    v.sort();
     v.dedup();
-    v
+    v.into_iter().map(|(kind, _, adapter, ip)| HostAddress { adapter, ip: ip.to_string(), kind }).collect()
 }
 
 /// What the app's Settings sheet shows for setting up the camera.
@@ -127,10 +179,14 @@ fn camera_reachable(all: Vec<(String, IpAddr)>) -> Vec<(String, IpAddr)> {
 pub struct TetherInfo {
     /// This computer's address on the network (the camera's "Host Name").
     pub host: Option<String>,
+    /// Every address the camera could use, best first, with adapter names.
+    pub addresses: Vec<HostAddress>,
+    /// The address the last camera connected to (one of `addresses`).
+    pub camera_used: Option<String>,
     pub port: u16,
     pub user: String,
     pub password: String,
-    /// Listening and switched on.
+    /// Receiving (FTP listening, or USB with FTP failed), switched on and not paused: segments work.
     pub running: bool,
     /// Switched on (the tether bar shows, even when receiving failed).
     pub enabled: bool,
@@ -162,6 +218,9 @@ pub struct Batch {
     /// Shots (a RAW and its JPEG count once) now in the folder this batch went into: the segment,
     /// or the day folder. `None` when nothing was filed.
     pub in_segment: Option<u32>,
+    /// Files still waiting in staging after this batch (not filed because of `errors`; they're
+    /// tried again with the next batch).
+    pub waiting: usize,
 }
 
 /// Imports whatever is in `staging` whenever uploads pause. Send a path per finished upload.
@@ -344,6 +403,7 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
         segment: settings.tether.segment.clone(),
         paths: vec![],
         in_segment: None,
+        waiting: 0,
     };
     let filed_path = staging.join(FILED_RAWS);
     let filed: std::collections::HashSet<String> =
@@ -367,6 +427,7 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
         Ok(p) => p,
         Err(e) => {
             b.errors.push(format!("{e:#}"));
+            b.waiting = waiting(staging);
             return b;
         }
     };
@@ -380,6 +441,7 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
     if !plan.copies.is_empty() {
         if !plan.fits() {
             b.errors.push("not enough free space in the library".into());
+            b.waiting = waiting(staging);
             return b;
         }
         let roots: Vec<PathBuf> = [&settings.photos.dest, &settings.videos.dest].into_iter().flatten().cloned().collect();
@@ -415,7 +477,15 @@ pub fn import_staged(staging: &Path, settings: &Settings) -> Batch {
     for p in &left_out {
         set_aside(staging, p);
     }
+    b.waiting = waiting(staging);
     b
+}
+
+/// Files waiting in staging to be filed (hidden files and the `left-out` folder aren't).
+fn waiting(staging: &Path) -> usize {
+    std::fs::read_dir(staging)
+        .map(|r| r.flatten().filter(|e| e.path().is_file() && !e.file_name().to_string_lossy().starts_with('.')).count())
+        .unwrap_or(0)
 }
 
 /// Shots in a folder: photos and clips, a RAW and its JPEG twin once (by file name stem).
@@ -443,20 +513,81 @@ fn set_aside(staging: &Path, p: &Path) {
     }
 }
 
-/// Serve forever on `t.port`. `on_upload` gets each finished file in `staging`.
-pub fn serve(t: &TetherSettings, staging: &Path, on_upload: impl Fn(PathBuf) + Send + Sync + 'static) -> Result<()> {
-    serve_listener_on(t, staging, Arc::new(AtomicBool::new(true)), on_upload)
+/// What the app changes on a running receiver, applied at once: the camera login (Settings saved),
+/// the on/off switch, the wrong-password lockouts ("Let the camera try again"), and stopping it
+/// (a new port). Clones share the same receiver.
+#[derive(Clone)]
+pub struct Control(Arc<ControlState>);
+
+struct ControlState {
+    on: AtomicBool,
+    /// User name and password.
+    login: RwLock<(String, String)>,
+    /// Wrong passwords per (user, address).
+    failures: Mutex<HashMap<(String, IpAddr), Failures>>,
+    lockout: Duration,
+    /// Bumped to stop the receivers serving with this control.
+    stop: tokio::sync::watch::Sender<u64>,
 }
 
-/// [`serve`] on `t.port`, turning cameras away while `on` is false (the app's switch: the port stays
-/// bound so switching back on needs no restart).
-pub fn serve_listener_on(
-    t: &TetherSettings,
-    staging: &Path,
-    on: Arc<AtomicBool>,
-    on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
-) -> Result<()> {
-    serve_on(SocketAddr::from(([0, 0, 0, 0], t.port)), t, staging, on, STALL, on_upload)
+impl std::fmt::Debug for Control {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Control").field("user", &self.user()).field("on", &self.is_on()).finish_non_exhaustive()
+    }
+}
+
+impl Control {
+    /// Switched on, with this login.
+    pub fn new(user: &str, password: &str) -> Control {
+        Control::with_lockout(user, password, LOCKOUT)
+    }
+    fn with_lockout(user: &str, password: &str, lockout: Duration) -> Control {
+        Control(Arc::new(ControlState {
+            on: AtomicBool::new(true),
+            login: RwLock::new((user.to_string(), password.to_string())),
+            failures: Mutex::new(HashMap::new()),
+            lockout,
+            stop: tokio::sync::watch::Sender::new(0),
+        }))
+    }
+    /// Turn cameras away (false) or let them in again; the port stays bound either way.
+    pub fn set_on(&self, on: bool) {
+        self.0.on.store(on, Ordering::Relaxed);
+    }
+    pub fn is_on(&self) -> bool {
+        self.0.on.load(Ordering::Relaxed)
+    }
+    /// The login cameras must use from the next login on (a camera already logged in carries on).
+    /// Returns whether it changed. A change forgets every wrong try and lockout: the camera is about
+    /// to be set up again, and its tries with the old login say nothing about the new one.
+    pub fn set_login(&self, user: &str, password: &str) -> bool {
+        let mut l = self.0.login.write().unwrap_or_else(|p| p.into_inner());
+        if l.0 == user && l.1 == password {
+            return false;
+        }
+        *l = (user.to_string(), password.to_string());
+        drop(l);
+        self.unlock();
+        true
+    }
+    /// The user name cameras must log in with.
+    pub fn user(&self) -> String {
+        self.0.login.read().unwrap_or_else(|p| p.into_inner()).0.clone()
+    }
+    /// Forget wrong passwords and lockouts: every camera may try again now.
+    pub fn unlock(&self) {
+        self.0.failures.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+    /// Stop the receiver serving with this control: it stops accepting, drops its connections and
+    /// returns (its port is free again once `serve…` has returned).
+    pub fn stop(&self) {
+        self.0.stop.send_modify(|g| *g += 1);
+    }
+}
+
+/// Serve forever on `t.port` with `t`'s login. `on_upload` gets each finished file in `staging`.
+pub fn serve(t: &TetherSettings, staging: &Path, on_upload: impl Fn(PathBuf) + Send + Sync + 'static) -> Result<()> {
+    serve_on(SocketAddr::from(([0, 0, 0, 0], t.port)), &Control::new(&t.user, &t.password), staging, STALL, on_upload)
 }
 
 /// The FTP server itself is [libunftp](https://github.com/bolcom/libunftp) (Apache-2.0) with its
@@ -465,16 +596,12 @@ pub fn serve_listener_on(
 /// whatever a dropped connection left in `.incoming` is cleared at the next start.
 pub fn serve_on(
     addr: SocketAddr,
-    t: &TetherSettings,
+    control: &Control,
     staging: &Path,
-    on: Arc<AtomicBool>,
     stall: Duration,
     on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
 ) -> Result<()> {
-    if t.password.is_empty() {
-        return Err(anyhow!("no FTP password set"));
-    }
-    serve_bound(bind(addr)?, t, staging, on, stall, on_upload)
+    serve_bound(bind(addr)?, control, staging, stall, on_upload)
 }
 
 /// Bind the camera's FTP port now, so a port that's taken is reported straight away with the
@@ -484,66 +611,55 @@ pub fn bind(addr: SocketAddr) -> Result<std::net::TcpListener> {
 }
 
 /// [`serve_on`] with a listener that's already bound: siftshot accepts each camera connection and
-/// hands it to libunftp. (The wrong-password lockout lives in [`Auth`], so it holds across a
-/// camera's reconnections.)
+/// hands it to libunftp. (The wrong-password lockout lives in [`Control`], so it holds across a
+/// camera's reconnections.) Returns when `control` is stopped.
 pub fn serve_bound(
     listener: std::net::TcpListener,
-    t: &TetherSettings,
+    control: &Control,
     staging: &Path,
-    on: Arc<AtomicBool>,
     stall: Duration,
     on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
 ) -> Result<()> {
-    serve_bound_with(listener, t, staging, on, stall, on_upload, |_| {})
+    serve_bound_with(listener, control, staging, stall, on_upload, |_| {})
 }
 
 /// What a connection reports for the tether bar's status.
 type Events = Arc<dyn Fn(FtpEvent) + Send + Sync>;
 
-/// [`serve_bound`], reporting what cameras do ([`FtpEvent`]: logins and logouts from libunftp's
-/// presence events, refused logins and lockouts from [`Auth`], stalled uploads) to `on_event`.
+/// [`serve_bound`], reporting what cameras do ([`FtpEvent`]: connections opened and closed, logins
+/// and logouts from libunftp's presence events, refused logins and lockouts from [`Auth`], stalled
+/// uploads) to `on_event`.
 #[expect(
     clippy::expect_used,
     reason = "libunftp builds a filesystem per connection without a Result; the incoming folder is created above, so `new` (which only stores the path) can't fail"
 )]
 pub fn serve_bound_with(
     listener: std::net::TcpListener,
-    t: &TetherSettings,
+    control: &Control,
     staging: &Path,
-    on: Arc<AtomicBool>,
     stall: Duration,
     on_upload: impl Fn(PathBuf) + Send + Sync + 'static,
     on_event: impl Fn(FtpEvent) + Send + Sync + 'static,
 ) -> Result<()> {
     let events: Events = Arc::new(on_event);
-    if t.password.is_empty() {
-        return Err(anyhow!("no FTP password set"));
-    }
     let incoming = staging.join(INCOMING);
     let _ = std::fs::remove_dir_all(&incoming); // partial uploads from last time
     std::fs::create_dir_all(&incoming)?;
-    let auth = Arc::new(Auth {
-        user: t.user.clone(),
-        password: t.password.clone(),
-        on,
-        failures: Mutex::new(HashMap::new()),
-        lockout: LOCKOUT,
-        events: events.clone(),
-    });
+    let auth = Arc::new(Auth { control: control.clone(), events: events.clone() });
     let arrivals = Arc::new(Arrivals {
         incoming: incoming.clone(),
         staging: staging.to_path_buf(),
         on_upload: Arc::new(on_upload),
         moved: Mutex::new(HashMap::new()),
     });
-    // One libunftp server per connection (its `service`), all sharing the authenticator and the
+    // One libunftp server per connection (its `service`), all sharing the login check and the
     // arrivals; each knows its camera's address for the status.
     let server = move |presence: Arc<Presence>| {
         let root = incoming.clone();
         let p2 = presence.clone();
         libunftp::ServerBuilder::with_authenticator(
             Box::new(move || CameraFs(unftp_sbe_fs::Filesystem::new(root.clone()).expect("the incoming folder exists"), stall, p2.clone())),
-            auth.clone(),
+            Arc::new(ConnAuth(auth.clone(), presence.clone())),
         )
         .greeting("siftshot ready")
         .idle_session_timeout(IDLE.as_secs())
@@ -553,30 +669,49 @@ pub fn serve_bound_with(
         .notify_presence(PresenceRef(presence))
         .build()
     };
+    let mut stopped = control.0.stop.subscribe();
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
-    rt.block_on(async move {
+    let r = rt.block_on(async move {
         listener.set_nonblocking(true)?;
         let listener = tokio::net::TcpListener::from_std(listener)?;
         loop {
-            match listener.accept().await {
+            let accepted = tokio::select! {
+                a = listener.accept() => a,
+                _ = stopped.changed() => return Ok(()),
+            };
+            match accepted {
                 Ok((stream, peer)) => {
-                    let presence = Arc::new(Presence { ip: peer.ip(), logged_in: AtomicBool::new(false), events: events.clone() });
+                    let host = stream.local_addr().map(|a| a.ip()).unwrap_or(peer.ip());
+                    let presence = Arc::new(Presence {
+                        ip: peer.ip(),
+                        logged_in: AtomicBool::new(false),
+                        ever: AtomicBool::new(false),
+                        tried: AtomicBool::new(false),
+                        events: events.clone(),
+                    });
+                    (events)(FtpEvent::Opened { camera: peer.ip(), host });
                     match server(presence.clone()) {
                         Ok(s) => {
                             tokio::spawn(async move {
                                 let _ = s.service(stream).await;
                                 // However the connection ended (libunftp reports most as a logout).
-                                presence.left();
+                                presence.closed();
                             });
                         }
-                        Err(e) => tracing::warn!("siftshot: FTP server: {e}"),
+                        Err(e) => {
+                            tracing::warn!("siftshot: FTP server: {e}");
+                            presence.closed();
+                        }
                     }
                 }
                 // A connection that failed before it was accepted: keep serving the others.
                 Err(e) => tracing::warn!("siftshot: FTP accept: {e}"),
             }
         }
-    })
+    });
+    // Connections still open end with the receiver (a camera reconnects for its next shot).
+    rt.shutdown_timeout(Duration::from_secs(2));
+    r
 }
 
 /// The camera's view of `.incoming`: libunftp's filesystem back-end, except that changing into a
@@ -695,21 +830,17 @@ const LOCKOUT: Duration = Duration::from_secs(300);
 /// Wrong passwords so far, and when a lockout ends.
 type Failures = (u32, Option<std::time::Instant>);
 
-/// The camera's login: the one user name and password from Settings, and only while switched on.
+/// The camera's login: the user name and password in [`Control`] (read at every login, so a change
+/// in Settings applies to the running receiver), and only while switched on.
 struct Auth {
-    user: String,
-    password: String,
-    on: Arc<AtomicBool>,
-    /// Wrong passwords per (user, address).
-    failures: Mutex<HashMap<(String, std::net::IpAddr), Failures>>,
-    lockout: Duration,
+    control: Control,
     /// Refusals and lockouts, for the status.
     events: Events,
 }
 
 impl std::fmt::Debug for Auth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Auth").field("user", &self.user).finish_non_exhaustive()
+        f.debug_struct("Auth").field("control", &self.control).finish_non_exhaustive()
     }
 }
 
@@ -723,11 +854,12 @@ impl Auth {
         ip: std::net::IpAddr,
     ) -> std::result::Result<(), unftp_core::auth::AuthenticationError> {
         use unftp_core::auth::AuthenticationError as E;
-        if !self.on.load(Ordering::Relaxed) {
+        let c = &self.control.0;
+        if !c.on.load(Ordering::Relaxed) {
             return Err(E::IpDisallowed);
         }
         let key = (username.to_string(), ip);
-        let mut f = self.failures.lock().unwrap_or_else(|p| p.into_inner());
+        let mut f = c.failures.lock().unwrap_or_else(|p| p.into_inner());
         let now = std::time::Instant::now();
         if let Some((_, Some(until))) = f.get(&key) {
             if now < *until {
@@ -736,7 +868,12 @@ impl Auth {
             }
             f.remove(&key);
         }
-        let ok = same(username, &self.user) && password.is_some_and(|p| same(p, &self.password));
+        let (user_ok, ok) = {
+            let l = c.login.read().unwrap_or_else(|p| p.into_inner());
+            let user_ok = same(username, &l.0);
+            // No password set: nobody gets in.
+            (user_ok, user_ok && !l.1.is_empty() && password.is_some_and(|p| same(p, &l.1)))
+        };
         if ok {
             f.remove(&key);
             return Ok(());
@@ -744,23 +881,31 @@ impl Auth {
         let e = f.entry(key).or_insert((0, None));
         e.0 += 1;
         if e.0 >= MAX_LOGIN_TRIES {
-            *e = (0, Some(now + self.lockout));
-            (self.events)(FtpEvent::Locked(ip, self.lockout));
+            *e = (0, Some(now + c.lockout));
+            (self.events)(FtpEvent::Locked(ip, c.lockout));
         } else {
-            (self.events)(FtpEvent::Refused(ip));
+            let why = if user_ok { Refusal::WrongPassword } else { Refusal::UnknownUser(username.chars().take(64).collect()) };
+            (self.events)(FtpEvent::Refused(ip, why));
         }
-        Err(if same(username, &self.user) { E::BadPassword } else { E::BadUser })
+        Err(if user_ok { E::BadPassword } else { E::BadUser })
     }
 }
 
+/// [`Auth`] for one connection: also notes that its camera tried to log in (a connection that
+/// closes without trying is a camera that gave up first, see [`FtpEvent::Closed`]).
+#[derive(Debug)]
+struct ConnAuth(Arc<Auth>, Arc<Presence>);
+
 #[async_trait::async_trait]
-impl unftp_core::auth::Authenticator for Auth {
+impl unftp_core::auth::Authenticator for ConnAuth {
     async fn authenticate(
         &self,
         username: &str,
         creds: &unftp_core::auth::Credentials,
     ) -> std::result::Result<unftp_core::auth::Principal, unftp_core::auth::AuthenticationError> {
-        self.check(username, creds.password.as_deref(), creds.source_ip)
+        self.1.tried.store(true, Ordering::SeqCst);
+        self.0
+            .check(username, creds.password.as_deref(), creds.source_ip)
             .map(|()| unftp_core::auth::Principal { username: username.to_string() })
     }
 }
@@ -770,6 +915,10 @@ impl unftp_core::auth::Authenticator for Auth {
 struct Presence {
     ip: std::net::IpAddr,
     logged_in: AtomicBool,
+    /// Logged in at some point.
+    ever: AtomicBool,
+    /// Sent a user name and password (right or wrong).
+    tried: AtomicBool,
     events: Events,
 }
 
@@ -777,6 +926,13 @@ impl Presence {
     fn left(&self) {
         if self.logged_in.swap(false, Ordering::SeqCst) {
             (self.events)(FtpEvent::LoggedOut(self.ip));
+        }
+    }
+    /// The connection ended.
+    fn closed(&self) {
+        self.left();
+        if !self.ever.load(Ordering::SeqCst) {
+            (self.events)(FtpEvent::Closed { camera: self.ip, tried: self.tried.load(Ordering::SeqCst) });
         }
     }
 }
@@ -797,6 +953,7 @@ impl libunftp::notification::PresenceListener for PresenceRef {
         use libunftp::notification::PresenceEvent;
         match e {
             PresenceEvent::LoggedIn => {
+                self.0.ever.store(true, Ordering::SeqCst);
                 if !self.0.logged_in.swap(true, Ordering::SeqCst) {
                     (self.0.events)(FtpEvent::LoggedIn(self.0.ip));
                 }
