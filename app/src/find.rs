@@ -450,7 +450,8 @@ pub(crate) fn read_text_in_photos() {
         Ok(c) => c,
         Err(e) => return tracing::warn!("siftshot: text in photos not read: {e:#}"),
     };
-    let rels: Vec<String> = cat.shots().into_iter().filter_map(|(_, f)| f.iter().find(|r| r.kind != "video").map(|r| r.rel.clone())).collect();
+    let rels: Vec<String> =
+        cat.shots().into_iter().filter_map(|(_, f)| f.iter().find(|r| r.kind != "video").map(|r| r.rel.clone())).collect();
     match siftshot::ocr::index(&lib, &rels, reader.as_ref(), &|| false) {
         Ok(n) if n > 0 => tracing::info!("siftshot: read the text in {n} photos"),
         Ok(_) => {}

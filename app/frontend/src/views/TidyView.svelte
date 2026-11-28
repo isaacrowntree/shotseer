@@ -24,7 +24,7 @@
   function confirmMerge() {
     const s = m!;
     app.confirm = {
-      title: `Move ${fmtN(s.originals + s.exports)} files into your library?`,
+      title: `Move ${fmtN(s.originals + s.exports)} photos into your library?`,
       body: [
         s.moved_in_place ? `${fmtN(s.moved_in_place)} photos move within the same drive (renamed into day folders: nothing is copied or deleted).` : "",
         crossLine(s),
@@ -38,15 +38,15 @@
         { k: `${fmtN(s.exports)} exports`, v: [s.exports_root] },
         ...(s.lightroom ? [{ k: `Lightroom: ${fmtN(s.lightroom_tracked)} photos relinked`, v: [s.lightroom] }] : []),
       ],
-      go: "Move files",
+      go: "Move photos",
       onGo: () => app.tidy.start(),
     };
   }
   $effect(() => perfMark("view:tidy")); // perf trace (lib/perf.ts)
 </script>
 
-<!-- SAFE-DATA hunk: plan wording, Add a folder, Stop, result, Past tidy-ups (G owns the view's polish later). -->
-<div class="toolbar"><h1>Tidy up</h1><span class="meta">{o.dumps.length ? `${plural(o.dumps.length, "camera folder")} found` : "No camera folders found"}</span><span class="spacer"></span>
+<!-- SAFE-DATA hunk: plan wording, Add a folder, Stop, result, Past tidy-ups; stream G: the polish (J9-08, J9-10, J9-15). -->
+<div class="toolbar"><h1>Tidy up</h1><span class="meta" id="tidy-meta">{t.done && !t.done.failed ? `Done: ${plural(t.done.moved, "file")} moved into ${plural(t.done.days.length, "day")}` : o.dumps.length ? `${plural(o.dumps.length, "camera folder")} found` : "No camera folders found"}</span><span class="spacer"></span>
   <button class="btn" type="button" id="tidy-add" disabled={busy} onclick={() => app.tidy.addFolder()}>Add a folder…</button></div>
 <div class="tidy">
   {#if !t.done}
@@ -125,15 +125,19 @@
             {#if d.relinked != null}<li>{fmtN(d.relinked)} Lightroom photos relinked.</li>{/if}
           </ul>
           {#if d.errors.length}
-            <details class="why"><summary>{fmtN(d.errors.length)} left where they were</summary>
-              <ul class="mono">{#each d.errors.slice(0, 200) as [f, why] (f)}<li>{f}: {why}</li>{/each}</ul></details>
+            <details class="why"><summary>{fmtN(d.errors.length)} left where they were{d.errors[0] ? ` (${d.errors[0][1]}${d.errors.length > 1 ? ", …" : ""})` : ""}</summary>
+              <ul class="mono">{#each d.errors.slice(0, 200) as [f, why] (f)}<li>{f}: {why}</li>{/each}</ul>
+              <button class="btn ghost small" type="button" onclick={() => navigator.clipboard.writeText(d.errors.map(([f, why]) => `${f}\t${why}`).join("\n")).then(() => app.showToast(`Copied the list of ${d.errors.length}`)).catch((e) => app.showToast(String(e), true))}>Copy list</button></details>
           {/if}</div>
       {/if}
-      {#if d.log}<div class="btns"><button class="btn" type="button" onclick={() => commands.openPath(o.library!)}>Open library folder</button><button class="btn ghost" type="button" onclick={() => app.tidy.confirmUndo({ log: d.log!, files: d.moved + d.exports_moved, when: "just now", catalog: t.lightroom })}>Undo tidy-up</button></div>{/if}
+      {#if d.log}<div class="btns">
+        <!-- stream G (J9-10): see the photos where they are now, in Siftshot. -->
+        {#if d.days.length}<button class="btn primary" type="button" id="tidy-show" onclick={async () => { await app.refreshLibraries(); const day = app.lib.photos.find((x) => x.rel === d.days[0]); if (day) app.showDay("photos", day); else app.showLibrary("photos"); }}>Show in library</button>{/if}
+        <button class="btn" type="button" onclick={() => commands.openPath(o.library!)}>Open library folder</button><button class="btn ghost" type="button" onclick={() => app.tidy.confirmUndo({ log: d.log!, files: d.moved + d.exports_moved, when: "just now", catalog: t.lightroom })}>Undo tidy-up</button></div>{/if}
     {:else}
       <div class="btns">
         <button class={`btn${m && !t.loading ? "" : " primary"}`} type="button" disabled={t.loading || !(t.picked.size || t.named.length) || !o.library} onclick={() => app.tidy.plan()}>{m ? "Check again" : "Check what would move"}</button>
-        {#if m && !t.loading}<button class="btn primary" type="button" id="merge-btn" disabled={m.lightroom_open || !(m.originals + m.exports)} onclick={confirmMerge}>Move {fmtN(m.originals + m.exports)} files</button>{/if}
+        {#if m && !t.loading}<button class="btn primary" type="button" id="merge-btn" disabled={m.lightroom_open || !(m.originals + m.exports)} onclick={confirmMerge}>Move {fmtN(m.originals + m.exports)} photos</button>{/if}
       </div>
     {/if}
   </div>

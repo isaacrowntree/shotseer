@@ -170,7 +170,8 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn digits(text: &str, scale: u32) -> image::RgbImage {
         // Segments a–g as (x, y, w, h) in a 6×10 cell.
-        const SEG: [(u32, u32, u32, u32); 7] = [(1, 0, 4, 1), (5, 1, 1, 4), (5, 5, 1, 4), (1, 9, 4, 1), (0, 5, 1, 4), (0, 1, 1, 4), (1, 4, 4, 1)];
+        const SEG: [(u32, u32, u32, u32); 7] =
+            [(1, 0, 4, 1), (5, 1, 1, 4), (5, 5, 1, 4), (1, 9, 4, 1), (0, 5, 1, 4), (0, 1, 1, 4), (1, 4, 4, 1)];
         let on = |c: char| -> &'static [usize] {
             match c {
                 '0' => &[0, 1, 2, 3, 4, 5],

@@ -79,6 +79,11 @@ async fn tidy_up(c: &mut Ctx) {
     let merged = s.wait_js("document.querySelector('#tidy-foot .summary .big')?.textContent", 60, Value::is_string).await;
     s.shot("11-tidy-done").await;
     assert!(merged.as_str().unwrap().starts_with('3'), "2 RAWs + 1 xmp merged: {merged}");
+    // Stream G (J9-10): the header says what happened (not "No camera folders found"), and the
+    // photos can be seen where they are now.
+    let meta = s.js("return document.querySelector('#tidy-meta').textContent").await;
+    assert!(meta.as_str().unwrap().starts_with("Done: 3 files moved into"), "{meta}");
+    assert_eq!(s.js("return !!document.querySelector('#tidy-show')").await, json!(true), "Show in library");
     let moved = c.old.join(format!("OLD_{}", c.arws.last().unwrap().file_name().unwrap().to_string_lossy()));
     assert!(!moved.exists(), "{} moved into the library", moved.display());
     // J9-01: the tidy-up is listed (from its log) with Undo, even after leaving the screen.

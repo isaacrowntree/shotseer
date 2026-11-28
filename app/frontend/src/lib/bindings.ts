@@ -196,6 +196,11 @@ export const commands = {
 	 *  the library when the AI has indexed it. Nothing is changed.
 	 */
 	duplicates: (places: string[], options?: InvokeOptions) => __TAURI_INVOKE<Duplicates_Serialize>("duplicates", { places }, options),
+	/**
+	 *  Stream G (G-X6): how the photo looks as a picture (Apple's aesthetics, macOS 15+), apart from
+	 *  the technical checks; None where the cull has no such score (other systems, not analysed yet).
+	 */
+	aestheticHint: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AestheticHint | null>("aesthetic_hint", { path }, options),
 	collectionsList: (options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize[]>("collections_list", undefined, options),
 	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_save", { collection }, options),
 	collectionRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("collection_remove", { id }, options),
@@ -433,6 +438,19 @@ export type AddressKind =
  *  router; the camera needs a fixed address in the same range.
  */
 "direct-cable";
+
+/**
+ *  How a picture looks to Apple's aesthetics model, as a hint beside the technical checks (sharp,
+ *  eyes open), never mixed into them: a well-made photo can be soft, a sharp one dull.
+ */
+export type AestheticHint = {
+	/**  "striking" | "pleasing" | "ordinary" | "weak" */
+	level: string,
+	/**  The hint in words, with its reason. */
+	words: string,
+	/**  The model's own score, -1..1. */
+	score: number,
+};
 
 /**  Shots indexed so far, of how many; (0, 0) when the indexer stops. */
 export type AiProgressEvent = [number, number];
