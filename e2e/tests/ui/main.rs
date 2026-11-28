@@ -20,6 +20,7 @@ mod look;
 mod marks;
 mod media;
 mod onboard;
+mod publish;
 mod selection;
 mod tether;
 mod tools;
@@ -43,6 +44,8 @@ struct Ctx {
     /// stream ONBOARD: the local download site the components list comes from, and its feed file.
     site: Site,
     feed: PathBuf,
+    /// Stream PUBLISH: the fake Nexxara the Publish sheet signs in to and uploads to (loopback).
+    nexxara: siftshot::publish::fake::FakeNexxara,
 }
 
 use siftshot::testkit::downloads::{OFFLINE, Serve, Site, write_feed};
@@ -73,6 +76,7 @@ async fn ui() {
     let feed = route.run.join("components-feed.json");
     write_feed(&feed, &feed_rows(&site));
     let card_b = second_card(&route.dir, &route.card_src());
+    let nexxara = siftshot::publish::fake::FakeNexxara::start();
     // Insert the fixture card (removed again when the test ends, however it ends).
     route.mount_card();
     tools::tools_file(&route);
@@ -99,9 +103,12 @@ async fn ui() {
         ("SIFTSHOT_TEST_IMPORT_PAUSE", route.app(&["import-pause"])),
         // Stream TOOLS: the fake tool (the CLI's hidden `tools fake`), never a real tool or the network.
         ("SIFTSHOT_TEST_TOOLS", route.app(&["tools.json"])),
+        // Stream PUBLISH: Nexxara is the fake on loopback; the sign-in goes to a scratch file, never the keychain.
+        ("SIFTSHOT_TEST_NEXXARA", nexxara.url.clone()),
+        ("SIFTSHOT_TEST_KEYCHAIN", route.app(&["publish-secrets.json"])),
     ];
     let s = Session::launch(route, &env).await;
-    let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, card_b, site, feed };
+    let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, card_b, site, feed, nexxara };
 
     // The areas in run order (each area's steps are in its own file, tests/ui/<area>.rs).
     onboard::start(&mut c).await;
@@ -118,6 +125,7 @@ async fn ui() {
     data::steps(&mut c).await;
     card::steps(&mut c).await;
     tools::steps(&mut c).await;
+    publish::steps(&mut c).await;
     onboard::recovery(&mut c).await;
     c.s.finish().await;
 }

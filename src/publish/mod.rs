@@ -204,7 +204,7 @@ pub struct Prepared {
 
 /// How one photo ended up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "lowercase", rename = "PublishState")]
 pub enum State {
     Pending,
     /// Uploaded and confirmed (or already there).
@@ -306,6 +306,7 @@ pub fn unfinished_jobs(dir: &Path) -> Vec<Job> {
 
 /// What a job is doing, for a progress bar.
 #[derive(Debug, Clone, Default, Serialize, specta::Type)]
+#[serde(rename = "PublishProgress")]
 pub struct Progress {
     pub job: String,
     /// Photos finished (done or failed) of the job's total.
@@ -322,6 +323,7 @@ pub struct Progress {
 
 /// One photo's result as a job reports it.
 #[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename = "PublishFileResult")]
 pub struct FileResult {
     pub photo: String,
     pub ok: bool,
@@ -333,6 +335,7 @@ pub struct FileResult {
 
 /// How a job ended (this run of it).
 #[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename = "PublishReport")]
 pub struct Report {
     pub job: String,
     pub sent: u32,

@@ -1,0 +1,55 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-publish-nexxara-upload 1  "upload " 
+.SH NAME
+siftshot\-publish\-nexxara\-upload \- Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable
+.SH SYNOPSIS
+\fBsiftshot publish nexxara upload\fR [\fB\-\-edition\fR] [\fB\-\-server\fR] [\fB\-\-picks\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-resume\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
+.SH DESCRIPTION
+Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable
+.SH OPTIONS
+.TP
+\fB\-\-edition\fR \fI<ID>\fR
+The gallery\*(Aqs id (from `destinations`)
+.TP
+\fB\-\-server\fR \fI<URL>\fR
+Nexxara\*(Aqs address (default: Settings, else production)
+.TP
+\fB\-\-picks\fR \fI<DIR>\fR
+Also the photos picked under this folder (a day, a segment or a library)
+.TP
+\fB\-\-send\fR \fI<SEND>\fR [default: original]
+What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)
+.TP
+\fB\-\-no\-time\fR
+Don\*(Aqt send the capture time
+.TP
+\fB\-\-no\-keywords\fR
+Don\*(Aqt send keywords
+.TP
+\fB\-\-share\-names\fR
+Send the names of the people in each photo (People; off unless asked for)
+.TP
+\fB\-\-no\-quality\fR
+Don\*(Aqt send quality scores
+.TP
+\fB\-\-no\-faces\fR
+Don\*(Aqt send face counts and boxes
+.TP
+\fB\-\-no\-captions\fR
+Don\*(Aqt send titles and captions
+.TP
+\fB\-\-no\-ai\fR
+Don\*(Aqt let Nexxara\*(Aqs AI describe what Siftshot didn\*(Aqt send
+.TP
+\fB\-\-resume\fR \fI<JOB>\fR
+Carry on with an interrupted upload (its id from `jobs` or the end of the run)
+.TP
+\fB\-\-json\fR
+Progress and the report as JSON lines
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fIFILES\fR]
+

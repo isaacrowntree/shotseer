@@ -72,6 +72,14 @@
       <a class="chip" href="#siftshot-tools-install">siftshot tools install</a>
       <a class="chip" href="#siftshot-tools-run">siftshot tools run</a>
       <a class="chip" href="#siftshot-tools-check">siftshot tools check</a>
+      <a class="chip" href="#siftshot-publish">siftshot publish</a>
+      <a class="chip" href="#siftshot-publish-nexxara">siftshot publish nexxara</a>
+      <a class="chip" href="#siftshot-publish-nexxara-signin">siftshot publish nexxara signin</a>
+      <a class="chip" href="#siftshot-publish-nexxara-signout">siftshot publish nexxara signout</a>
+      <a class="chip" href="#siftshot-publish-nexxara-status">siftshot publish nexxara status</a>
+      <a class="chip" href="#siftshot-publish-nexxara-destinations">siftshot publish nexxara destinations</a>
+      <a class="chip" href="#siftshot-publish-nexxara-upload">siftshot publish nexxara upload</a>
+      <a class="chip" href="#siftshot-publish-nexxara-jobs">siftshot publish nexxara jobs</a>
       <a class="chip" href="#siftshot-people">siftshot people</a>
       <a class="chip" href="#siftshot-people-setup">siftshot people setup</a>
       <a class="chip" href="#siftshot-people-index">siftshot people index</a>
@@ -116,6 +124,7 @@
       <li><a href="#siftshot-components"><code>components</code></a> Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model</li>
       <li><a href="#siftshot-info"><code>info</code></a> Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with</li>
       <li><a href="#siftshot-tools"><code>tools</code></a> External tools that follow Siftshot's tool contract (clean-backdrop, …): list, describe, install, run, check</li>
+      <li><a href="#siftshot-publish"><code>publish</code></a> Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)</li>
       <li><a href="#siftshot-people"><code>people</code></a> People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)</li>
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
     </ul>
@@ -767,6 +776,139 @@
       <dd></dd>
       <dt><code>--json</code></dt>
       <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish">
+    <h2><a href="#siftshot-publish">siftshot publish</a></h2>
+    <p>Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)</p>
+    <pre class="usage">siftshot publish &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-publish-nexxara"><code>nexxara</code></a> Nexxara: event galleries (https://nexxara.media unless --server or Settings say otherwise)</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara">
+    <h2><a href="#siftshot-publish-nexxara">siftshot publish nexxara</a></h2>
+    <p>Nexxara: event galleries (https://nexxara.media unless --server or Settings say otherwise)</p>
+    <pre class="usage">siftshot publish nexxara [OPTIONS] &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-publish-nexxara-signin"><code>signin</code></a> Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain</li>
+      <li><a href="#siftshot-publish-nexxara-signout"><code>signout</code></a> Forget the sign-in on this computer (revoke it in your Nexxara profile's Connected apps)</li>
+      <li><a href="#siftshot-publish-nexxara-status"><code>status</code></a> Who you're signed in as</li>
+      <li><a href="#siftshot-publish-nexxara-destinations"><code>destinations</code></a> The galleries (company › event › edition) you can upload to</li>
+      <li><a href="#siftshot-publish-nexxara-upload"><code>upload</code></a> Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable</li>
+      <li><a href="#siftshot-publish-nexxara-jobs"><code>jobs</code></a> Uploads that didn't finish (to --resume)</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-signin">
+    <h2><a href="#siftshot-publish-nexxara-signin">siftshot publish nexxara signin</a></h2>
+    <p>Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain</p>
+    <pre class="usage">siftshot publish nexxara signin [OPTIONS]</pre>
+    <dl>
+      <dt><code>--no-browser</code></dt>
+      <dd>Only print the address; don't open a browser</dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-signout">
+    <h2><a href="#siftshot-publish-nexxara-signout">siftshot publish nexxara signout</a></h2>
+    <p>Forget the sign-in on this computer (revoke it in your Nexxara profile's Connected apps)</p>
+    <pre class="usage">siftshot publish nexxara signout [OPTIONS]</pre>
+    <dl>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-status">
+    <h2><a href="#siftshot-publish-nexxara-status">siftshot publish nexxara status</a></h2>
+    <p>Who you're signed in as</p>
+    <pre class="usage">siftshot publish nexxara status [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-destinations">
+    <h2><a href="#siftshot-publish-nexxara-destinations">siftshot publish nexxara destinations</a></h2>
+    <p>The galleries (company › event › edition) you can upload to</p>
+    <pre class="usage">siftshot publish nexxara destinations [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-upload">
+    <h2><a href="#siftshot-publish-nexxara-upload">siftshot publish nexxara upload</a></h2>
+    <p>Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable</p>
+    <pre class="usage">siftshot publish nexxara upload [OPTIONS] [FILES]...</pre>
+    <dl>
+      <dt><code>--edition &lt;ID&gt;</code></dt>
+      <dd>The gallery's id (from `destinations`)</dd>
+      <dt><code>--picks &lt;DIR&gt;</code></dt>
+      <dd>Also the photos picked under this folder (a day, a segment or a library)</dd>
+      <dt><code>--send &lt;SEND&gt;</code></dt>
+      <dd>What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px) <span class="muted">(default: <code>original</code>)</span></dd>
+      <dt><code>--no-time</code></dt>
+      <dd>Don't send the capture time</dd>
+      <dt><code>--no-keywords</code></dt>
+      <dd>Don't send keywords</dd>
+      <dt><code>--share-names</code></dt>
+      <dd>Send the names of the people in each photo (People; off unless asked for)</dd>
+      <dt><code>--no-quality</code></dt>
+      <dd>Don't send quality scores</dd>
+      <dt><code>--no-faces</code></dt>
+      <dd>Don't send face counts and boxes</dd>
+      <dt><code>--no-captions</code></dt>
+      <dd>Don't send titles and captions</dd>
+      <dt><code>--no-ai</code></dt>
+      <dd>Don't let Nexxara's AI describe what Siftshot didn't send</dd>
+      <dt><code>--resume &lt;JOB&gt;</code></dt>
+      <dd>Carry on with an interrupted upload (its id from `jobs` or the end of the run)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Progress and the report as JSON lines</dd>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-jobs">
+    <h2><a href="#siftshot-publish-nexxara-jobs">siftshot publish nexxara jobs</a></h2>
+    <p>Uploads that didn't finish (to --resume)</p>
+    <pre class="usage">siftshot publish nexxara jobs [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>

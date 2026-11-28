@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { commands, events } from "../lib/bindings";
-  import type { Account, Destination, Progress, Report, SendAs, Share, PublishJobInfo } from "../lib/bindings";
+  import type { Account, Destination, PublishProgress as Progress, PublishReport as Report, SendAs, Share, PublishJobInfo } from "../lib/bindings";
   import { plural } from "../lib/format";
 
   const src = app.publishOpen!;

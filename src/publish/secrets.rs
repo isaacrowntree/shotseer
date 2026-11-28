@@ -18,7 +18,7 @@ pub const SERVICE: &str = "Siftshot";
 
 /// Where a secret ended up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "lowercase", rename = "SecretStored")]
 pub enum Stored {
     /// The OS keychain.
     Keychain,
