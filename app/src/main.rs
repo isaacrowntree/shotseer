@@ -179,7 +179,7 @@ fn main() {
             specta.mount_events(app);
             media::start();
             update::spawn_checker(app.handle().clone());
-            // Installs from before the PATH hook existed get siftshot-cli on PATH too (idempotent).
+            // Every start puts the CLI folder on PATH (idempotent; takes an older install's app folder off).
             #[cfg(windows)]
             if update::installed() {
                 cli_on_path(true);

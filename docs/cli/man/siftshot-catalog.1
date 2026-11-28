@@ -4,16 +4,19 @@
 .SH NAME
 siftshot\-catalog \- Refresh the library\*(Aqs catalog (kept off the drive, for browsing it unplugged), or with \-\-offline list the libraries that aren\*(Aqt plugged in
 .SH SYNOPSIS
-\fBsiftshot catalog\fR [\fB\-\-library\fR] [\fB\-\-offline\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBsiftshot catalog\fR [\fB\-\-library\fR] [\fB\-\-offline\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Refresh the library\*(Aqs catalog (kept off the drive, for browsing it unplugged), or with \-\-offline list the libraries that aren\*(Aqt plugged in
 .SH OPTIONS
 .TP
 \fB\-\-library\fR \fI<LIBRARY>\fR
-
+The library (default: the photo library in Settings)
 .TP
 \fB\-\-offline\fR
-
+List the catalogued libraries that aren\*(Aqt plugged in, instead
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

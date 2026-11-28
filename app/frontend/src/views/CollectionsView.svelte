@@ -17,7 +17,7 @@
   import type { Collection, CollectionQuery, LensUse, OfflineLibrary, OfflineShot, Shot } from "../lib/types";
   let { open: opening = null }: { open?: string | null } = $props();
 
-  const EMPTY: CollectionQuery = { flags: [], min_stars: null, labels: [], from: null, to: null, months: [], cameras: [], lenses: [], focal: null, folder: null, keywords: [], words: null, text: null, people: [], sharp: false };
+  const EMPTY: CollectionQuery = { flags: [], min_stars: null, labels: [], from: null, to: null, months: [], cameras: [], lenses: [], focal: null, folder: null, keywords: [], words: null, text: null, people: [], sharp: false, list: null };
   const LABELS = Object.keys(LABEL_COLORS);
 
   let saved = $state<Collection[]>([]);

@@ -40,7 +40,7 @@ pub fn corrected(item: &crate::media::Item, o: &Offsets) -> i64 {
 }
 
 /// What [`line_up`] did.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, schemars::JsonSchema)]
 pub struct LinedUp {
     /// The body whose clock moved.
     pub body: String,
@@ -53,6 +53,18 @@ pub struct LinedUp {
 /// `reference` and `other` show the same moment: move `other`'s body clock so both read the same
 /// time. The reference body's own offset stays (so several bodies can be lined up to one).
 pub fn line_up(lib: &Path, reference: &Path, other: &Path) -> Result<LinedUp> {
+    let (l, o) = work_out(lib, reference, other)?;
+    save(lib, &o)?;
+    Ok(l)
+}
+
+/// What [`line_up`] would do, changing nothing.
+pub fn line_up_preview(lib: &Path, reference: &Path, other: &Path) -> Result<LinedUp> {
+    work_out(lib, reference, other).map(|(l, _)| l)
+}
+
+/// The line-up and the offsets it leaves.
+fn work_out(lib: &Path, reference: &Path, other: &Path) -> Result<(LinedUp, Offsets)> {
     let item = |p: &Path| crate::media::Item::from_path(p).with_context(|| format!("{} isn't a photo", p.display()));
     let (a, b) = (item(reference)?, item(other)?);
     let body = |i: &crate::media::Item| i.body.clone().with_context(|| format!("{} doesn't say which camera took it", i.path.display()));
@@ -64,8 +76,7 @@ pub fn line_up(lib: &Path, reference: &Path, other: &Path) -> Result<LinedUp> {
     let off = want - raw;
     o.entry(ba.clone()).or_insert(0);
     o.insert(bb.clone(), off);
-    save(lib, &o)?;
-    Ok(LinedUp { body: bb, offset_ms: off as f64, with: ba })
+    Ok((LinedUp { body: bb, offset_ms: off as f64, with: ba }, o))
 }
 
 /// Forget every body's offset.

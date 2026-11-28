@@ -606,8 +606,23 @@ pub fn serve_on(
 
 /// Bind the camera's FTP port now, so a port that's taken is reported straight away with the
 /// OS's reason (and port 0 gets a free port, see [`std::net::TcpListener::local_addr`]).
+///
+/// "Address in use" is tried again for up to a second: a receiver that was just stopped on this port
+/// (Tether's Start after a stop, a port changed back) has closed its listener and connections, but
+/// macOS can still refuse the port for a millisecond or so after those closes on a busy machine
+/// (`stopping_frees_the_port` met it about once in 150 runs with the tether tests side by side; the
+/// port was free again within 1 ms). A port another program holds is still reported, a second later.
 pub fn bind(addr: SocketAddr) -> Result<std::net::TcpListener> {
-    std::net::TcpListener::bind(addr).map_err(|e| anyhow!("can't listen on port {}: {e}", addr.port()))
+    let t0 = std::time::Instant::now();
+    loop {
+        match std::net::TcpListener::bind(addr) {
+            Ok(l) => return Ok(l),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && addr.port() != 0 && t0.elapsed() < Duration::from_secs(1) => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => return Err(anyhow!("can't listen on port {}: {e}", addr.port())),
+        }
+    }
 }
 
 /// [`serve_on`] with a listener that's already bound: siftshot accepts each camera connection and

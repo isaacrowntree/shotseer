@@ -4,49 +4,55 @@
 .SH NAME
 siftshot\-keywords \- Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars
 .SH SYNOPSIS
-\fBsiftshot keywords\fR [\fB\-\-add\fR] [\fB\-\-remove\fR] [\fB\-\-clear\fR] [\fB\-\-title\fR] [\fB\-\-caption\fR] [\fB\-\-headline\fR] [\fB\-\-creator\fR] [\fB\-\-copyright\fR] [\fB\-\-location\fR] [\fB\-\-city\fR] [\fB\-\-state\fR] [\fB\-\-country\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
+\fBsiftshot keywords\fR [\fB\-\-add\fR] [\fB\-\-remove\fR] [\fB\-\-clear\fR] [\fB\-\-title\fR] [\fB\-\-caption\fR] [\fB\-\-headline\fR] [\fB\-\-creator\fR] [\fB\-\-copyright\fR] [\fB\-\-location\fR] [\fB\-\-city\fR] [\fB\-\-state\fR] [\fB\-\-country\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
 .SH DESCRIPTION
 Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars
 .SH OPTIONS
 .TP
 \fB\-\-add\fR \fI<ADD>\fR
-
+Add this keyword (repeatable; "Places|Sydney" for a hierarchy)
 .TP
 \fB\-\-remove\fR \fI<REMOVE>\fR
-
+Remove this keyword (repeatable; any case)
 .TP
 \fB\-\-clear\fR
 Remove every keyword first
 .TP
 \fB\-\-title\fR \fI<TITLE>\fR
-
+IPTC title ("" clears it)
 .TP
 \fB\-\-caption\fR \fI<CAPTION>\fR
-
+Caption / description ("" clears it)
 .TP
 \fB\-\-headline\fR \fI<HEADLINE>\fR
-
+Headline ("" clears it)
 .TP
 \fB\-\-creator\fR \fI<CREATOR>\fR
-
+Creator ("" clears it)
 .TP
 \fB\-\-copyright\fR \fI<COPYRIGHT>\fR
-
+Copyright notice ("" clears it)
 .TP
 \fB\-\-location\fR \fI<LOCATION>\fR
-Sublocation (IPTC Location)
+Sublocation (IPTC Location; "" clears it)
 .TP
 \fB\-\-city\fR \fI<CITY>\fR
-
+City ("" clears it)
 .TP
 \fB\-\-state\fR \fI<STATE>\fR
-
+State or province ("" clears it)
 .TP
 \fB\-\-country\fR \fI<COUNTRY>\fR
-
+Country ("" clears it)
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Show what each photo would have; change nothing
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
 [\fIFILES\fR]
-
+The photos (in a Siftshot library)

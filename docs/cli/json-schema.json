@@ -1,0 +1,4070 @@
+{
+  "catalog": {
+    "$defs": {
+      "OfflineOut": {
+        "properties": {
+          "days": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_seen": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "root",
+          "last_seen",
+          "days",
+          "files"
+        ],
+        "type": "object"
+      },
+      "ReattachOut": {
+        "properties": {
+          "ambiguous": {
+            "description": "Left alone: the same content is in more than one file.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "from_sidecars": {
+            "description": "Photos that took their marks and edit from their own sidecar.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "moved": {
+            "description": "State carried (or that would be) from the old path to the new one (library-relative).",
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "unknown": {
+            "description": "Photos with edits or marks that are missing and were never seen moving.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "moved",
+          "ambiguous",
+          "unknown",
+          "from_sidecars",
+          "errors"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "files": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "library": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "offline": {
+        "description": "--offline: the catalogued libraries that aren't plugged in.",
+        "items": {
+          "$ref": "#/$defs/OfflineOut"
+        },
+        "type": "array"
+      },
+      "reattached": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ReattachOut"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "shots": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "files",
+      "shots",
+      "offline"
+    ],
+    "title": "CatalogOut",
+    "type": "object"
+  },
+  "clocks list": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`clocks list --json`: each body's offset.",
+    "properties": {
+      "library": {
+        "type": "string"
+      },
+      "offsets": {
+        "additionalProperties": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "description": "Body (make, model, #serial) → milliseconds added to its times.",
+        "type": "object"
+      }
+    },
+    "required": [
+      "library",
+      "offsets"
+    ],
+    "title": "ClocksOut",
+    "type": "object"
+  },
+  "clocks match": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`clocks match --json`: the body moved and its offset now.",
+    "properties": {
+      "body": {
+        "description": "The body whose clock moved.",
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "library": {
+        "type": "string"
+      },
+      "offset_ms": {
+        "description": "Its offset now (ms, added to its times; f64 on the wire).",
+        "format": "double",
+        "type": "number"
+      },
+      "with": {
+        "description": "The body it was lined up with.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "library",
+      "dry_run",
+      "body",
+      "offset_ms",
+      "with"
+    ],
+    "title": "ClockMatchOut",
+    "type": "object"
+  },
+  "clocks reset": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`clocks reset --json`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "forgotten": {
+        "additionalProperties": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "description": "The offsets forgotten (or, on a dry run, that would be).",
+        "type": "object"
+      },
+      "library": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "library",
+      "dry_run",
+      "forgotten"
+    ],
+    "title": "ClockResetOut",
+    "type": "object"
+  },
+  "collections add": {
+    "$defs": {
+      "CollectionOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "query": {
+            "description": "Its query (flags, stars, labels, dates, camera, lens, keywords, words, text, people, sharp,\n`list` for a hand-picked collection)."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "query"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "collection": {
+        "$ref": "#/$defs/CollectionOut"
+      },
+      "dry_run": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "collection",
+      "dry_run"
+    ],
+    "title": "CollectionChangeOut",
+    "type": "object"
+  },
+  "collections list": {
+    "$defs": {
+      "CollectionOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "query": {
+            "description": "Its query (flags, stars, labels, dates, camera, lens, keywords, words, text, people, sharp,\n`list` for a hand-picked collection)."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "query"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "collections": {
+        "items": {
+          "$ref": "#/$defs/CollectionOut"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "collections"
+    ],
+    "title": "CollectionsOut",
+    "type": "object"
+  },
+  "collections remove": {
+    "$defs": {
+      "CollectionOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "query": {
+            "description": "Its query (flags, stars, labels, dates, camera, lens, keywords, words, text, people, sharp,\n`list` for a hand-picked collection)."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "query"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "collection": {
+        "$ref": "#/$defs/CollectionOut"
+      },
+      "dry_run": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "collection",
+      "dry_run"
+    ],
+    "title": "CollectionChangeOut",
+    "type": "object"
+  },
+  "collections show": {
+    "$defs": {
+      "CollectionOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "query": {
+            "description": "Its query (flags, stars, labels, dates, camera, lens, keywords, words, text, people, sharp,\n`list` for a hand-picked collection)."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "query"
+        ],
+        "type": "object"
+      },
+      "ShotHit": {
+        "description": "One result: a shot (its files, raw first), when it was taken, and how it matched.",
+        "properties": {
+          "band": {
+            "description": "\"Match\" (filters and words), \"Looks\" (looks like the phrase), \"More\" (might match).",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "score": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "taken": {
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it matched (which filter or word, where).",
+            "items": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "taken",
+          "band",
+          "why"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "collection": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CollectionOut"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "photos": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "shots": {
+        "items": {
+          "$ref": "#/$defs/ShotHit"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "photos",
+      "shots"
+    ],
+    "title": "ShowOut",
+    "type": "object"
+  },
+  "completions": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "script": {
+        "type": "string"
+      },
+      "shell": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "shell",
+      "script"
+    ],
+    "title": "CompletionsOut",
+    "type": "object"
+  },
+  "components": {
+    "$defs": {
+      "InstallOut": {
+        "properties": {
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "installed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "restart": {
+            "description": "Downloaded; swapped in when siftshot next starts (in use now).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "installed",
+          "restart",
+          "errors"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "components": {
+        "description": "Each component as the Settings sheet shows it (id, title, installed, latest, size, action, note, problem…).",
+        "items": true,
+        "type": "array"
+      },
+      "install": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/InstallOut"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "With --install: what happened."
+      },
+      "nvidia": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "nvidia",
+      "components"
+    ],
+    "title": "ComponentsOut",
+    "type": "object"
+  },
+  "config": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`config`: the settings file and its contents, with secrets left out (J14-12).",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "settings": {
+        "description": "The settings as saved, minus the tether password and sync keys (\"(hidden)\")."
+      }
+    },
+    "required": [
+      "path",
+      "settings"
+    ],
+    "title": "ConfigOut",
+    "type": "object"
+  },
+  "coverage": {
+    "$defs": {
+      "Covered": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "description": "In words: \"covered by DSC09812\", \"eyes closed in all 3 photos\".",
+            "type": "string"
+          },
+          "photos": {
+            "description": "Photos of the day they're in.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "shot": {
+            "description": "The best frame for them: the keeper, else the candidate, else a frame they're in.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/$defs/Status"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "photos",
+          "note"
+        ],
+        "type": "object"
+      },
+      "Status": {
+        "description": "Where a person stands in a shoot.",
+        "oneOf": [
+          {
+            "const": "covered",
+            "description": "A pick of yours has them sharp with their eyes open.",
+            "type": "string"
+          },
+          {
+            "const": "not_picked",
+            "description": "A frame has them sharp with eyes open, but you haven't picked it (nor rejected it).",
+            "type": "string"
+          },
+          {
+            "const": "no_good_frame",
+            "description": "They appear, but never sharp with their eyes open (blinking, soft, or only in rejects).",
+            "type": "string"
+          },
+          {
+            "const": "not_seen",
+            "description": "Not in any photo yet (as far as People has looked).",
+            "type": "string"
+          },
+          {
+            "const": "unknown",
+            "description": "People has nobody of that name: can't be checked.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`coverage --json`: who's covered on a day.",
+    "properties": {
+      "day": {
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "people": {
+        "description": "Each name on the list, in its order (empty: the day has no list).",
+        "items": {
+          "$ref": "#/$defs/Covered"
+        },
+        "type": "array"
+      },
+      "saved": {
+        "description": "`--names` was kept as the day's list (false on a dry run).",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "day",
+      "saved",
+      "dry_run",
+      "people"
+    ],
+    "title": "CoverageOut",
+    "type": "object"
+  },
+  "cull": {
+    "$defs": {
+      "MarksOut": {
+        "properties": {
+          "flag": {
+            "description": "\"pick\", \"reject\" or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "Red, Yellow, Green, Blue, Purple or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stars": {
+            "description": "1–5, or null.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ShotOut": {
+        "properties": {
+          "marks": {
+            "$ref": "#/$defs/MarksOut",
+            "description": "Your own flag, stars and label (never set by the cull)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "signals": {
+            "description": "The measurements behind the verdict (sharpness, exposure, faces…; for tuning, may grow)."
+          },
+          "verdict": {
+            "$ref": "#/$defs/VerdictOut"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "verdict",
+          "marks",
+          "signals"
+        ],
+        "type": "object"
+      },
+      "StackOut": {
+        "properties": {
+          "best": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "\"burst\" or \"bracket\".",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "members",
+          "best"
+        ],
+        "type": "object"
+      },
+      "VerdictOut": {
+        "properties": {
+          "blurry": {
+            "type": "boolean"
+          },
+          "eyes_closed": {
+            "type": "boolean"
+          },
+          "misfire": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "score": {
+            "description": "0–1 within its stack/day, for sorting.",
+            "format": "float",
+            "type": "number"
+          },
+          "soft_face": {
+            "type": "boolean"
+          },
+          "stack": {
+            "description": "Index into `stacks`.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "suggested": {
+            "description": "Suggested: a stack's best or a good single shot. A suggestion, not a pick.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "suggested",
+          "blurry",
+          "misfire",
+          "eyes_closed",
+          "soft_face",
+          "score",
+          "reasons"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`cull --json`: the cull's suggestions in the app's words (Suggested, never \"Pick\"), beside the\nmarks you set yourself.",
+    "properties": {
+      "shots": {
+        "description": "Every shot (a RAW+JPEG pair is one shot, by its primary file), in time order.",
+        "items": {
+          "$ref": "#/$defs/ShotOut"
+        },
+        "type": "array"
+      },
+      "stacks": {
+        "description": "Bursts and brackets, by shot name, with the suggested best.",
+        "items": {
+          "$ref": "#/$defs/StackOut"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "shots",
+      "stacks"
+    ],
+    "title": "CullOut",
+    "type": "object"
+  },
+  "duplicates": {
+    "$defs": {
+      "ExactGroup": {
+        "description": "One photo or clip found in two or more places.",
+        "properties": {
+          "files": {
+            "description": "Every copy (absolute paths), the suggested keeper first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keep": {
+            "description": "Why the first is the one to keep.",
+            "type": "string"
+          },
+          "size": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size",
+          "files",
+          "keep"
+        ],
+        "type": "object"
+      },
+      "NearGroup": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keep": {
+            "description": "Index into `files` of the one to keep (the best by the cull's score).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "similarity": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "files",
+          "keep",
+          "similarity"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "exact": {
+        "description": "Exact copies by content, the suggested keeper first.",
+        "items": {
+          "$ref": "#/$defs/ExactGroup"
+        },
+        "type": "array"
+      },
+      "near": {
+        "description": "With --near: look-alikes taken close together.",
+        "items": {
+          "$ref": "#/$defs/NearGroup"
+        },
+        "type": "array"
+      },
+      "places": {
+        "description": "Where it looked.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "places",
+      "exact",
+      "near"
+    ],
+    "title": "DuplicatesOut",
+    "type": "object"
+  },
+  "dust": {
+    "$defs": {
+      "RemovedOut": {
+        "properties": {
+          "healed": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "photo": {
+            "type": "string"
+          },
+          "spots": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "photo",
+          "spots",
+          "healed"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "days": {
+        "description": "Per day: each camera body's specks (sensor position, radius, depth) and the photos they show in.",
+        "items": true,
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "removed": {
+        "description": "With --remove: the photos whose edits got (or would get) dust spots.",
+        "items": {
+          "$ref": "#/$defs/RemovedOut"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "days",
+      "dry_run"
+    ],
+    "title": "DustOut",
+    "type": "object"
+  },
+  "error": {
+    "$defs": {
+      "ErrorBody": {
+        "properties": {
+          "code": {
+            "description": "One of the codes in the table below; stable across versions.",
+            "type": "string"
+          },
+          "exit": {
+            "description": "The process's exit status.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "hint": {
+            "description": "What to do about it, when there's something to do.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "The sentence a person would read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "exit"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "The error object printed on stderr under `--json`.",
+    "properties": {
+      "error": {
+        "$ref": "#/$defs/ErrorBody"
+      },
+      "schema": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "schema",
+      "error"
+    ],
+    "title": "ErrorOut",
+    "type": "object"
+  },
+  "exports-reorg": {
+    "$defs": {
+      "MoveOut": {
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "ShootOut": {
+        "properties": {
+          "files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "files"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "day_renames": {
+        "description": "With --name-days: library day folders renamed after their shoot.",
+        "items": {
+          "$ref": "#/$defs/MoveOut"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "failed": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "left": {
+        "description": "Left where they are (no date / not photos).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "moved": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "moves": {
+        "description": "Every file that moves (or would).",
+        "items": {
+          "$ref": "#/$defs/MoveOut"
+        },
+        "type": "array"
+      },
+      "relinked": {
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "shoots": {
+        "items": {
+          "$ref": "#/$defs/ShootOut"
+        },
+        "type": "array"
+      },
+      "undo_log": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "dry_run",
+      "shoots",
+      "moves",
+      "day_renames",
+      "left",
+      "moved",
+      "failed"
+    ],
+    "title": "ReorgOut",
+    "type": "object"
+  },
+  "import": {
+    "$defs": {
+      "CopyOut": {
+        "properties": {
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "FailedOut": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "error"
+        ],
+        "type": "object"
+      },
+      "ImportResult": {
+        "properties": {
+          "backed_up": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cancelled": {
+            "type": "boolean"
+          },
+          "copied": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/$defs/FailedOut"
+            },
+            "type": "array"
+          },
+          "verified": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "copied",
+          "bytes",
+          "verified",
+          "backed_up",
+          "failed",
+          "cancelled"
+        ],
+        "type": "object"
+      },
+      "SkipOut": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "same_as": {
+            "description": "For duplicates: the library file with the same content.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "why"
+        ],
+        "type": "object"
+      },
+      "StreamOut": {
+        "properties": {
+          "days": {
+            "description": "Day folders that receive files (relative to dest).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "found": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "free_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "new_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new_files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stream",
+          "found",
+          "new_files",
+          "new_bytes",
+          "skipped",
+          "days"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`import` / `organize` under `--json`: the plan, and (unless a dry run) what happened.",
+    "properties": {
+      "copies": {
+        "description": "Every file that would be (dry run) or was planned to be copied/moved.",
+        "items": {
+          "$ref": "#/$defs/CopyOut"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "mode": {
+        "description": "\"copy\" (import) or \"move\" (organize).",
+        "type": "string"
+      },
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ImportResult"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "After a real run: what was done."
+      },
+      "saved_settings": {
+        "description": "Whether --save stored --photos/--videos/switches as the app's settings.",
+        "type": "boolean"
+      },
+      "skipped": {
+        "description": "Files left alone and why: already_imported, duplicate, companion_off, stream_off, not_selected, gone.",
+        "items": {
+          "$ref": "#/$defs/SkipOut"
+        },
+        "type": "array"
+      },
+      "source": {
+        "type": "string"
+      },
+      "streams": {
+        "description": "Per stream (\"photos\", \"videos\"): where it goes and how much is new.",
+        "items": {
+          "$ref": "#/$defs/StreamOut"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "source",
+      "mode",
+      "dry_run",
+      "streams",
+      "copies",
+      "skipped",
+      "saved_settings"
+    ],
+    "title": "ImportOut",
+    "type": "object"
+  },
+  "index": {
+    "$defs": {
+      "TagsOut": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "format": "float",
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "tags"
+        ],
+        "type": "object"
+      },
+      "TasteOut": {
+        "properties": {
+          "baseline": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "picks": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "precision": {
+            "description": "With --exports: share of its top suggestions on held-out days that were your picks (and at random).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "trained_on": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trained_on",
+          "picks"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "backend": {
+        "type": "string"
+      },
+      "embedded": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "seconds": {
+        "format": "float",
+        "type": "number"
+      },
+      "tags": {
+        "description": "--tag: each file's tags with their probability.",
+        "items": {
+          "$ref": "#/$defs/TagsOut"
+        },
+        "type": "array"
+      },
+      "taste": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/TasteOut"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The taste model, when it was (re)trained this run."
+      }
+    },
+    "required": [
+      "embedded",
+      "backend",
+      "seconds",
+      "tags"
+    ],
+    "title": "IndexOut",
+    "type": "object"
+  },
+  "info": {
+    "$defs": {
+      "FileInfo": {
+        "properties": {
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "description": "\"photo\", \"raw\", \"video\"… (null: not a media file).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lens": {
+            "description": "The lens and its correction."
+          },
+          "meta": {
+            "description": "Camera metadata (camera, lens, exposure…)."
+          },
+          "path": {
+            "type": "string"
+          },
+          "preview": {
+            "description": "\"jpeg\", \"jxl\" or \"rgb\", the embedded preview.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taken_exact": {
+            "description": "The shot time came from the file's metadata (false: from the file's own time).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "taken_exact",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "FolderInfo": {
+        "properties": {
+          "lenses": {
+            "items": true,
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "lenses"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "files": {
+        "items": {
+          "$ref": "#/$defs/FileInfo"
+        },
+        "type": "array"
+      },
+      "folders": {
+        "description": "For each folder given: the lenses its photos were shot with.",
+        "items": {
+          "$ref": "#/$defs/FolderInfo"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "files",
+      "folders"
+    ],
+    "title": "InfoOut",
+    "type": "object"
+  },
+  "keywords": {
+    "$defs": {
+      "PhotoMeta": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "iptc": {
+            "description": "Its IPTC fields now (or would have)."
+          },
+          "keywords": {
+            "description": "The keywords it has now (or would have).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "keywords",
+          "iptc"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "photos": {
+        "items": {
+          "$ref": "#/$defs/PhotoMeta"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "dry_run",
+      "photos"
+    ],
+    "title": "KeywordsOut",
+    "type": "object"
+  },
+  "lightroom import": {
+    "$defs": {
+      "ChangeOut": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "lightroom": true,
+          "photo": {
+            "type": "string"
+          },
+          "siftshot": true
+        },
+        "required": [
+          "photo",
+          "kind",
+          "siftshot",
+          "lightroom"
+        ],
+        "type": "object"
+      },
+      "CollectionOut": {
+        "properties": {
+          "action": {
+            "description": "new, updated, same or skipped.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "missing": {
+            "description": "Its photos the library doesn't have.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photos": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "id",
+          "photos",
+          "missing",
+          "action"
+        ],
+        "type": "object"
+      },
+      "FolderOut": {
+        "properties": {
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lightroom": {
+            "type": "string"
+          },
+          "photos": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lightroom",
+          "photos"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "catalog": {
+        "type": "string"
+      },
+      "changes": {
+        "description": "Values taken from Lightroom (or that would be): photo (library-relative), kind (flag, stars,\nlabel, keywords, iptc), Siftshot's value before, Lightroom's.",
+        "items": {
+          "$ref": "#/$defs/ChangeOut"
+        },
+        "type": "array"
+      },
+      "collections": {
+        "items": {
+          "$ref": "#/$defs/CollectionOut"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "folders": {
+        "description": "Each catalog folder and the library folder its photos were found in (null: none found).",
+        "items": {
+          "$ref": "#/$defs/FolderOut"
+        },
+        "type": "array"
+      },
+      "kept": {
+        "description": "Values Siftshot changed after Lightroom last touched the photo: kept as they are.",
+        "items": {
+          "$ref": "#/$defs/ChangeOut"
+        },
+        "type": "array"
+      },
+      "library": {
+        "type": "string"
+      },
+      "matched": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "not_in_library": {
+        "description": "Catalog photos the library doesn't have (Lightroom's paths). Nothing is copied: import them first.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "notes": {
+        "description": "Parts of the catalog that couldn't be read (left out, the rest imported).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "photos": {
+        "description": "Photos in the catalog (virtual copies aside), and of those found in the library.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "read_a_copy": {
+        "description": "Lightroom had the catalog open, so a private copy was read.",
+        "type": "boolean"
+      },
+      "unknown_labels": {
+        "description": "Lightroom label names Siftshot doesn't use (a custom label set): left out.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "virtual_copies": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "catalog",
+      "library",
+      "dry_run",
+      "read_a_copy",
+      "photos",
+      "matched",
+      "not_in_library",
+      "folders",
+      "changes",
+      "kept",
+      "collections",
+      "virtual_copies",
+      "unknown_labels",
+      "notes"
+    ],
+    "title": "ImportOut",
+    "type": "object"
+  },
+  "mark": {
+    "$defs": {
+      "MarkedOut": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "flag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stars": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "photos": {
+        "description": "Each photo's marks after (or, on a dry run, as they would be).",
+        "items": {
+          "$ref": "#/$defs/MarkedOut"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "dry_run",
+      "photos"
+    ],
+    "title": "MarkOut",
+    "type": "object"
+  },
+  "merge": {
+    "$defs": {
+      "CopyOut": {
+        "properties": {
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "FailedOut": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "error"
+        ],
+        "type": "object"
+      },
+      "MergeResult": {
+        "properties": {
+          "catalog_backup": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exports_moved": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/$defs/FailedOut"
+            },
+            "type": "array"
+          },
+          "moved": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "relinked": {
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "undo_log": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "moved",
+          "exports_moved",
+          "undo_log",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "UndoOut": {
+        "properties": {
+          "failed": {
+            "items": {
+              "$ref": "#/$defs/FailedOut"
+            },
+            "type": "array"
+          },
+          "moved_back": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "moved_back",
+          "failed"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`merge --json`: the plan (every move), and after a real run what happened; `undo` for --undo.",
+    "properties": {
+      "already_organised": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "days": {
+        "description": "Library day folders that receive originals.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "dumps": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "duplicates": {
+        "description": "Exact duplicates left where they are.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "export_bytes": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "export_files": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "exports": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "library": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "lightroom_tracked": {
+        "description": "With --lightroom: how many of the moving files the catalog has (relinked on a real run).",
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "moves": {
+        "items": {
+          "$ref": "#/$defs/CopyOut"
+        },
+        "type": "array"
+      },
+      "original_bytes": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "originals": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MergeResult"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "undo": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/UndoOut"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "videos_left": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "dumps",
+      "dry_run",
+      "originals",
+      "original_bytes",
+      "days",
+      "export_files",
+      "export_bytes",
+      "duplicates",
+      "already_organised",
+      "videos_left",
+      "moves"
+    ],
+    "title": "MergeOut",
+    "type": "object"
+  },
+  "organize": {
+    "$defs": {
+      "CopyOut": {
+        "properties": {
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "FailedOut": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "error"
+        ],
+        "type": "object"
+      },
+      "ImportResult": {
+        "properties": {
+          "backed_up": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cancelled": {
+            "type": "boolean"
+          },
+          "copied": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/$defs/FailedOut"
+            },
+            "type": "array"
+          },
+          "verified": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "copied",
+          "bytes",
+          "verified",
+          "backed_up",
+          "failed",
+          "cancelled"
+        ],
+        "type": "object"
+      },
+      "SkipOut": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "same_as": {
+            "description": "For duplicates: the library file with the same content.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "why"
+        ],
+        "type": "object"
+      },
+      "StreamOut": {
+        "properties": {
+          "days": {
+            "description": "Day folders that receive files (relative to dest).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "found": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "free_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "new_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new_files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stream",
+          "found",
+          "new_files",
+          "new_bytes",
+          "skipped",
+          "days"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`import` / `organize` under `--json`: the plan, and (unless a dry run) what happened.",
+    "properties": {
+      "copies": {
+        "description": "Every file that would be (dry run) or was planned to be copied/moved.",
+        "items": {
+          "$ref": "#/$defs/CopyOut"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "mode": {
+        "description": "\"copy\" (import) or \"move\" (organize).",
+        "type": "string"
+      },
+      "result": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ImportResult"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "After a real run: what was done."
+      },
+      "saved_settings": {
+        "description": "Whether --save stored --photos/--videos/switches as the app's settings.",
+        "type": "boolean"
+      },
+      "skipped": {
+        "description": "Files left alone and why: already_imported, duplicate, companion_off, stream_off, not_selected, gone.",
+        "items": {
+          "$ref": "#/$defs/SkipOut"
+        },
+        "type": "array"
+      },
+      "source": {
+        "type": "string"
+      },
+      "streams": {
+        "description": "Per stream (\"photos\", \"videos\"): where it goes and how much is new.",
+        "items": {
+          "$ref": "#/$defs/StreamOut"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "source",
+      "mode",
+      "dry_run",
+      "streams",
+      "copies",
+      "skipped",
+      "saved_settings"
+    ],
+    "title": "ImportOut",
+    "type": "object"
+  },
+  "people forget": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`name`, `merge`, `forget`: who changed (or would).",
+    "properties": {
+      "all": {
+        "description": "forget --all.",
+        "type": "boolean"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "faces": {
+        "description": "forget: faces removed (or that would be).",
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "others": {
+        "description": "merge: the people folded into `person`; forget: who was forgotten.",
+        "items": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "person": {
+        "description": "The person kept or changed.",
+        "format": "int64",
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "others",
+      "all",
+      "dry_run"
+    ],
+    "title": "ChangeOut",
+    "type": "object"
+  },
+  "people index": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "backend": {
+        "type": "string"
+      },
+      "faces": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "model": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "note": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "persons": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "photos": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "reembedded": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "photos",
+      "faces",
+      "reembedded",
+      "persons",
+      "backend"
+    ],
+    "title": "IndexOut",
+    "type": "object"
+  },
+  "people list": {
+    "$defs": {
+      "PersonOut": {
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photos": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "photos",
+          "hidden"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "people": {
+        "items": {
+          "$ref": "#/$defs/PersonOut"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "people"
+    ],
+    "title": "PeopleOut",
+    "type": "object"
+  },
+  "people merge": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`name`, `merge`, `forget`: who changed (or would).",
+    "properties": {
+      "all": {
+        "description": "forget --all.",
+        "type": "boolean"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "faces": {
+        "description": "forget: faces removed (or that would be).",
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "others": {
+        "description": "merge: the people folded into `person`; forget: who was forgotten.",
+        "items": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "person": {
+        "description": "The person kept or changed.",
+        "format": "int64",
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "others",
+      "all",
+      "dry_run"
+    ],
+    "title": "ChangeOut",
+    "type": "object"
+  },
+  "people name": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`name`, `merge`, `forget`: who changed (or would).",
+    "properties": {
+      "all": {
+        "description": "forget --all.",
+        "type": "boolean"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "faces": {
+        "description": "forget: faces removed (or that would be).",
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "others": {
+        "description": "merge: the people folded into `person`; forget: who was forgotten.",
+        "items": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "person": {
+        "description": "The person kept or changed.",
+        "format": "int64",
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "others",
+      "all",
+      "dry_run"
+    ],
+    "title": "ChangeOut",
+    "type": "object"
+  },
+  "people setup": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "commercial": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "model": {
+        "description": "The identity model People uses (\"ArcFace\", \"SFace\").",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "enabled",
+      "dry_run"
+    ],
+    "title": "SetupOut",
+    "type": "object"
+  },
+  "picks": {
+    "$defs": {
+      "ShootPicks": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "exports": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "shoot": {
+            "type": "string"
+          },
+          "traced": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shoot",
+          "exports",
+          "traced",
+          "days"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "exports": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "record": {
+        "description": "Where the export record was saved (null on a dry run).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "shoots": {
+        "description": "Per shoot (the export folder): exports, traced to an original, and the library days they came from.",
+        "items": {
+          "$ref": "#/$defs/ShootPicks"
+        },
+        "type": "array"
+      },
+      "traced": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "exports",
+      "traced",
+      "dry_run",
+      "shoots"
+    ],
+    "title": "PicksOut",
+    "type": "object"
+  },
+  "profile export": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`profile reset|export|import|learn --json`: what changed, and the profile after it.",
+    "properties": {
+      "done": {
+        "description": "What was done (or, on a dry run, would be), in words.",
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "keep_share": {
+        "description": "The share of a day it keeps (None: the default 15%).",
+        "format": "float",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "learned": {
+        "description": "It has learned something (enough picks): suggestions follow it.",
+        "type": "boolean"
+      },
+      "learning": {
+        "description": "Learns from this library's picks (off for an imported profile, until switched on).",
+        "type": "boolean"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      },
+      "picks": {
+        "description": "Picks and shots it learned from.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "since_ms": {
+        "description": "Learns only from flags set since (unix ms, f64 on the wire): after a reset.",
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "trained_on": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "dry_run",
+      "done",
+      "path",
+      "learned",
+      "picks",
+      "trained_on",
+      "learning"
+    ],
+    "title": "ProfileChangeOut",
+    "type": "object"
+  },
+  "profile import": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`profile reset|export|import|learn --json`: what changed, and the profile after it.",
+    "properties": {
+      "done": {
+        "description": "What was done (or, on a dry run, would be), in words.",
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "keep_share": {
+        "description": "The share of a day it keeps (None: the default 15%).",
+        "format": "float",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "learned": {
+        "description": "It has learned something (enough picks): suggestions follow it.",
+        "type": "boolean"
+      },
+      "learning": {
+        "description": "Learns from this library's picks (off for an imported profile, until switched on).",
+        "type": "boolean"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      },
+      "picks": {
+        "description": "Picks and shots it learned from.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "since_ms": {
+        "description": "Learns only from flags set since (unix ms, f64 on the wire): after a reset.",
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "trained_on": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "dry_run",
+      "done",
+      "path",
+      "learned",
+      "picks",
+      "trained_on",
+      "learning"
+    ],
+    "title": "ProfileChangeOut",
+    "type": "object"
+  },
+  "profile learn": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`profile reset|export|import|learn --json`: what changed, and the profile after it.",
+    "properties": {
+      "done": {
+        "description": "What was done (or, on a dry run, would be), in words.",
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "keep_share": {
+        "description": "The share of a day it keeps (None: the default 15%).",
+        "format": "float",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "learned": {
+        "description": "It has learned something (enough picks): suggestions follow it.",
+        "type": "boolean"
+      },
+      "learning": {
+        "description": "Learns from this library's picks (off for an imported profile, until switched on).",
+        "type": "boolean"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      },
+      "picks": {
+        "description": "Picks and shots it learned from.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "since_ms": {
+        "description": "Learns only from flags set since (unix ms, f64 on the wire): after a reset.",
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "trained_on": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "dry_run",
+      "done",
+      "path",
+      "learned",
+      "picks",
+      "trained_on",
+      "learning"
+    ],
+    "title": "ProfileChangeOut",
+    "type": "object"
+  },
+  "profile reset": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`profile reset|export|import|learn --json`: what changed, and the profile after it.",
+    "properties": {
+      "done": {
+        "description": "What was done (or, on a dry run, would be), in words.",
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "keep_share": {
+        "description": "The share of a day it keeps (None: the default 15%).",
+        "format": "float",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "learned": {
+        "description": "It has learned something (enough picks): suggestions follow it.",
+        "type": "boolean"
+      },
+      "learning": {
+        "description": "Learns from this library's picks (off for an imported profile, until switched on).",
+        "type": "boolean"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      },
+      "picks": {
+        "description": "Picks and shots it learned from.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "since_ms": {
+        "description": "Learns only from flags set since (unix ms, f64 on the wire): after a reset.",
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "trained_on": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "dry_run",
+      "done",
+      "path",
+      "learned",
+      "picks",
+      "trained_on",
+      "learning"
+    ],
+    "title": "ProfileChangeOut",
+    "type": "object"
+  },
+  "profile show": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "What the profile is, as Settings and the CLI show it.",
+    "properties": {
+      "from": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "keep_share": {
+        "description": "The share of a day it keeps (None: the default 15%).",
+        "format": "float",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "learned": {
+        "description": "It has learned something (enough picks): suggestions follow it.",
+        "type": "boolean"
+      },
+      "learning": {
+        "description": "Learns from this library's picks (off for an imported profile, until switched on).",
+        "type": "boolean"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      },
+      "picks": {
+        "description": "Picks and shots it learned from.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "since_ms": {
+        "description": "Learns only from flags set since (unix ms, f64 on the wire): after a reset.",
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "trained_on": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "path",
+      "learned",
+      "picks",
+      "trained_on",
+      "learning"
+    ],
+    "title": "ProfileInfo",
+    "type": "object"
+  },
+  "publish nexxara destinations": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`publish nexxara destinations`: the galleries you may upload to.",
+    "properties": {
+      "destinations": {
+        "description": "`{ \"id\", \"group\", \"subgroup\", \"name\", \"date\", \"protected\" }` each.",
+        "items": true,
+        "type": "array"
+      }
+    },
+    "required": [
+      "destinations"
+    ],
+    "title": "PublishDestinations",
+    "type": "object"
+  },
+  "publish nexxara jobs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`publish nexxara jobs`: uploads that didn't finish.",
+    "properties": {
+      "jobs": {
+        "items": true,
+        "type": "array"
+      }
+    },
+    "required": [
+      "jobs"
+    ],
+    "title": "PublishJobs",
+    "type": "object"
+  },
+  "publish nexxara signin": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`publish nexxara signin` lines: `code` (`userCode`, `verificationUri`, `verificationUriComplete`,\n`expiresIn`), then `signed_in` (`account`).",
+    "properties": {
+      "account": true,
+      "event": {
+        "type": "string"
+      },
+      "userCode": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "verificationUriComplete": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "event"
+    ],
+    "title": "PublishSigninEvent",
+    "type": "object"
+  },
+  "publish nexxara signout": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`publish nexxara signout`.",
+    "properties": {
+      "server": {
+        "type": "string"
+      },
+      "signed_out": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "server",
+      "signed_out"
+    ],
+    "title": "PublishSignout",
+    "type": "object"
+  },
+  "publish nexxara status": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`publish nexxara status`: the server and the account signed in (null: not signed in).",
+    "properties": {
+      "account": {
+        "description": "`{ \"email\", \"name\", \"stored\": \"keychain\" | \"file\" }` or null."
+      },
+      "server": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "server"
+    ],
+    "title": "PublishStatus",
+    "type": "object"
+  },
+  "publish nexxara upload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`publish nexxara upload` lines: `progress` (`progress`: done, total, failed, stage…) then `end`\n(`report`: sent, duplicates, failed, results per photo, job id, url).",
+    "properties": {
+      "event": {
+        "type": "string"
+      },
+      "progress": true,
+      "report": true
+    },
+    "required": [
+      "event"
+    ],
+    "title": "PublishUploadEvent",
+    "type": "object"
+  },
+  "reattach": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "ambiguous": {
+        "description": "Left alone: the same content is in more than one file.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "errors": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "from_sidecars": {
+        "description": "Photos that took their marks and edit from their own sidecar.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "moved": {
+        "description": "State carried (or that would be) from the old path to the new one (library-relative).",
+        "items": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "unknown": {
+        "description": "Photos with edits or marks that are missing and were never seen moving.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "dry_run",
+      "moved",
+      "ambiguous",
+      "unknown",
+      "from_sidecars",
+      "errors"
+    ],
+    "title": "ReattachOut",
+    "type": "object"
+  },
+  "search": {
+    "$defs": {
+      "ShotHit": {
+        "description": "One result: a shot (its files, raw first), when it was taken, and how it matched.",
+        "properties": {
+          "band": {
+            "description": "\"Match\" (filters and words), \"Looks\" (looks like the phrase), \"More\" (might match).",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "score": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "taken": {
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it matched (which filter or word, where).",
+            "items": true,
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "taken",
+          "band",
+          "why"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "analysed": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "matches": {
+        "description": "All matches (results holds at most --limit of them).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "photos": {
+        "description": "Photos in the library, and of those analysed by the AI.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "query": {
+        "description": "The query as read: the filters it became (the same object `collections add` saves)."
+      },
+      "results": {
+        "items": {
+          "$ref": "#/$defs/ShotHit"
+        },
+        "type": "array"
+      },
+      "understood": {
+        "description": "Each part of the phrase that was understood, as the app's chips show it.",
+        "items": true,
+        "type": "array"
+      }
+    },
+    "required": [
+      "query",
+      "understood",
+      "photos",
+      "analysed",
+      "matches",
+      "results"
+    ],
+    "title": "SearchOut",
+    "type": "object"
+  },
+  "segment list": {
+    "$defs": {
+      "SegmentOut": {
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "number": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "shots": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "folder",
+          "shots"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "day": {
+        "type": "string"
+      },
+      "segments": {
+        "items": {
+          "$ref": "#/$defs/SegmentOut"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "day",
+      "segments"
+    ],
+    "title": "SegmentsOut",
+    "type": "object"
+  },
+  "segment rename": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "from",
+      "to",
+      "dry_run"
+    ],
+    "title": "RenameOut",
+    "type": "object"
+  },
+  "similar": {
+    "$defs": {
+      "NearGroup": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keep": {
+            "description": "Index into `files` of the one to keep (the best by the cull's score).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "similarity": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "files",
+          "keep",
+          "similarity"
+        ],
+        "type": "object"
+      },
+      "Scored": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "score": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "file",
+          "score"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "groups": {
+        "description": "With --duplicates: groups of near-duplicates, each with the one to keep.",
+        "items": {
+          "$ref": "#/$defs/NearGroup"
+        },
+        "type": "array"
+      },
+      "photo": {
+        "description": "Without --duplicates: the photo matched against.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "similar": {
+        "description": "Shots like it, best first (cosine score 0–1).",
+        "items": {
+          "$ref": "#/$defs/Scored"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "similar",
+      "groups"
+    ],
+    "title": "SimilarOut",
+    "type": "object"
+  },
+  "stack": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`stack --json`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "photos": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "stack": {
+        "description": "The new stack's id (null on a dry run).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "top": {
+        "description": "The photo that stands for it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "dry_run",
+      "top",
+      "photos"
+    ],
+    "title": "StackChangeOut",
+    "type": "object"
+  },
+  "stats": {
+    "$defs": {
+      "Use": {
+        "description": "Photos with one camera, lens or focal length.",
+        "properties": {
+          "keep_rate": {
+            "description": "Picks among the photos you flagged (None: none flagged).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "photos": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "picks": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rejects": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "photos",
+          "picks",
+          "rejects"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "cameras": {
+        "items": {
+          "$ref": "#/$defs/Use"
+        },
+        "type": "array"
+      },
+      "clips": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "first": {
+        "description": "Shot dates (`YYYY-MM-DD`), first and last.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "focal_lengths": {
+        "description": "\"85 mm\", most used first.",
+        "items": {
+          "$ref": "#/$defs/Use"
+        },
+        "type": "array"
+      },
+      "keep_rate": {
+        "format": "float",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "last": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "lenses": {
+        "items": {
+          "$ref": "#/$defs/Use"
+        },
+        "type": "array"
+      },
+      "photos": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "picks": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "rejects": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "photos",
+      "clips",
+      "picks",
+      "rejects",
+      "cameras",
+      "lenses",
+      "focal_lengths"
+    ],
+    "title": "Stats",
+    "type": "object"
+  },
+  "sync pair": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "addr": {
+        "type": "string"
+      },
+      "paired_with": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "paired_with",
+      "addr"
+    ],
+    "title": "PairOut",
+    "type": "object"
+  },
+  "sync push": {
+    "$defs": {
+      "FailedFile": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "error"
+        ],
+        "type": "object"
+      },
+      "FreedOut": {
+        "properties": {
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "changed_here": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_on_main": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "bytes",
+          "changed_here",
+          "not_on_main"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "bytes_sent": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "failed": {
+        "items": {
+          "$ref": "#/$defs/FailedFile"
+        },
+        "type": "array"
+      },
+      "freed": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FreedOut"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "kept_main": {
+        "description": "Values the main library kept because its change was newer: (path, kind).",
+        "items": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "main": {
+        "type": "string"
+      },
+      "on_main": {
+        "description": "Files the main library now has (sent this time or already there).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "remaining": {
+        "description": "Not tried because the send stopped.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "sent": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "stopped": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "then": {
+        "description": "What was freed here afterwards (\"free\", \"recent\", \"keep\" or null when nothing was chosen).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "total": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "main",
+      "total",
+      "on_main",
+      "sent",
+      "bytes_sent",
+      "failed",
+      "remaining",
+      "kept_main"
+    ],
+    "title": "PushOut",
+    "type": "object"
+  },
+  "sync role": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "marks_libraries": {
+        "description": "Main only: library folders marked as the main library's (or that would be).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "role": {
+        "type": "string"
+      },
+      "was": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "role",
+      "was",
+      "dry_run",
+      "marks_libraries"
+    ],
+    "title": "RoleOut",
+    "type": "object"
+  },
+  "sync serve": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`sync serve --json`, one per line: \"listening\" (with the pairing code), then the server's events.",
+    "properties": {
+      "code": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "detail": {
+        "description": "The server's own event (pairing, receiving…), as the app gets it."
+      },
+      "event": {
+        "type": "string"
+      },
+      "port": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "event"
+    ],
+    "title": "ServeEvent",
+    "type": "object"
+  },
+  "sync status": {
+    "$defs": {
+      "PeerOut": {
+        "properties": {
+          "addr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "device_id": {
+        "type": "string"
+      },
+      "device_name": {
+        "type": "string"
+      },
+      "on_network": {
+        "description": "Main libraries answering on this network right now.",
+        "items": {
+          "$ref": "#/$defs/PeerOut"
+        },
+        "type": "array"
+      },
+      "paired": {
+        "description": "Paired computers (their keys are never shown).",
+        "items": {
+          "$ref": "#/$defs/PeerOut"
+        },
+        "type": "array"
+      },
+      "role": {
+        "description": "\"main\", \"travel\" or \"none\".",
+        "type": "string"
+      }
+    },
+    "required": [
+      "device_name",
+      "device_id",
+      "role",
+      "paired",
+      "on_network"
+    ],
+    "title": "StatusOut",
+    "type": "object"
+  },
+  "tether": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "One line of `tether --json`: \"ready\" (where the camera connects; never the password), \"received\",\n\"filed\", \"segment\", \"usb\", \"error\".",
+    "properties": {
+      "days": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "event": {
+        "type": "string"
+      },
+      "file": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "filed": {
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "host": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "message": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "port": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "user": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "event"
+    ],
+    "title": "TetherEvent",
+    "type": "object"
+  },
+  "tools check": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`tools check --json`: the conformance report.",
+    "properties": {
+      "check": true
+    },
+    "required": [
+      "check"
+    ],
+    "title": "CheckOut",
+    "type": "object"
+  },
+  "tools describe": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`tools describe --json`: the tool's own describe document (docs/tools/contract.md §1) under `describe`.",
+    "properties": {
+      "describe": true
+    },
+    "required": [
+      "describe"
+    ],
+    "title": "DescribeOut",
+    "type": "object"
+  },
+  "tools install": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "One line of `tools install --json`: \"progress\" (stage, message, or the models' download), then \"end\".",
+    "properties": {
+      "bytes": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "event": {
+        "type": "string"
+      },
+      "installed": {
+        "description": "end: the installed tool's command.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "message": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "stage": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "total_bytes": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "event"
+    ],
+    "title": "InstallEvent",
+    "type": "object"
+  },
+  "tools list": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`tools list --json`.",
+    "properties": {
+      "tools": {
+        "description": "Each tool: id, source (null: not installed), command, name, version, hardware, cant_run_here; or for\ntools Siftshot can install: id, name, installed false, summary.",
+        "items": true,
+        "type": "array"
+      }
+    },
+    "required": [
+      "tools"
+    ],
+    "title": "ToolsOut",
+    "type": "object"
+  },
+  "tools run": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`tools run` lines: the tool contract's own events, passed through as the tool prints them\n(docs/tools/contract.md §2: `start`, `progress`, `result`, `error`, `end`).",
+    "properties": {
+      "event": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "event"
+    ],
+    "title": "ToolEvent",
+    "type": "object"
+  },
+  "unstack": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`unstack --json`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "photos": {
+        "description": "The photos now (or, on a dry run, that would be) on their own.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "dry_run",
+      "photos"
+    ],
+    "title": "UnstackOut",
+    "type": "object"
+  },
+  "watch": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "One line of `watch --json`.",
+    "properties": {
+      "card": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "copied": {
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "error": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "event": {
+        "description": "\"waiting\", \"card\", \"imported\" or \"error\".",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event"
+    ],
+    "title": "WatchEvent",
+    "type": "object"
+  },
+  "xmp": {
+    "$defs": {
+      "SidecarOut": {
+        "properties": {
+          "action": {
+            "description": "\"create\" or \"update\".",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kept": {
+            "description": "Values left as they are (Lightroom's is newer, or couldn't carry over).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sidecar": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sidecar",
+          "action",
+          "changes",
+          "kept"
+        ],
+        "type": "object"
+      },
+      "SkippedOut": {
+        "properties": {
+          "photo": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "photo",
+          "why"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "created": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "failed": {
+        "description": "Photos whose sidecar couldn't be read or written.",
+        "items": {
+          "$ref": "#/$defs/SkippedOut"
+        },
+        "type": "array"
+      },
+      "in_lightroom": {
+        "description": "Photos getting a new sidecar that Lightroom's catalog already has (save their metadata there first).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "sidecars": {
+        "description": "Each sidecar created or updated (or that would be): the photo-relative path and what changed.",
+        "items": {
+          "$ref": "#/$defs/SidecarOut"
+        },
+        "type": "array"
+      },
+      "skipped": {
+        "description": "Photos left alone and why.",
+        "items": {
+          "$ref": "#/$defs/SkippedOut"
+        },
+        "type": "array"
+      },
+      "updated": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "dry_run",
+      "sidecars",
+      "skipped",
+      "failed",
+      "created",
+      "updated",
+      "in_lightroom"
+    ],
+    "title": "XmpOut",
+    "type": "object"
+  }
+}

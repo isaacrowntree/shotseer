@@ -7,7 +7,7 @@ use super::*;
 use std::collections::HashSet;
 
 /// What the profile is, as Settings and the CLI show it.
-#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type, schemars::JsonSchema)]
 pub struct ProfileInfo {
     /// The file.
     pub path: String,
@@ -50,22 +50,33 @@ pub fn reset(library: &Path) -> Result<()> {
 
 /// Copy the profile to `dest` (another machine, a second shooter).
 pub fn export(library: &Path, dest: &Path) -> Result<()> {
-    let t = Taste::load_profile(library).filter(Taste::usable).context("No profile to export yet: it needs about 20 picks first.")?;
+    let t = exportable(library)?;
     std::fs::write(dest, serde_json::to_vec_pretty(&t)?)?;
     Ok(())
 }
 
+/// The profile [`export`] would write (an error when there's none yet).
+pub fn exportable(library: &Path) -> Result<Taste> {
+    Taste::load_profile(library).filter(Taste::usable).context("No profile to export yet: it needs about 20 picks first.")
+}
+
 /// Use the profile in `src` here. It stays as it is (learning off) until you switch learning on.
 pub fn import(library: &Path, src: &Path) -> Result<ProfileInfo> {
-    let mut t: Taste =
-        serde_json::from_slice(&std::fs::read(src)?).with_context(|| format!("{} isn't a culling profile", src.display()))?;
-    anyhow::ensure!(t.usable(), "{} has no learned profile in it", src.display());
+    let mut t = read(src)?;
     t.learn = false;
     t.inputs = String::new();
     t.since_ms = None;
     t.from = Some(format!("imported from {}", src.file_name().unwrap_or_default().to_string_lossy()));
     t.save(library)?;
     Ok(info(library))
+}
+
+/// The learned profile in `src` (what [`import`] would use; an error when it isn't one).
+pub fn read(src: &Path) -> Result<Taste> {
+    let t: Taste = serde_json::from_slice(&std::fs::read(src).with_context(|| format!("can't read {}", src.display()))?)
+        .with_context(|| format!("{} isn't a culling profile", src.display()))?;
+    anyhow::ensure!(t.usable(), "{} has no learned profile in it", src.display());
+    Ok(t)
 }
 
 /// Learn from this library's picks again (on), or keep the profile as it is (off).

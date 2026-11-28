@@ -4,19 +4,22 @@
 .SH NAME
 siftshot\-profile\-export \- Save the profile to FILE
 .SH SYNOPSIS
-\fBsiftshot profile export\fR [\fB\-\-library\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
+\fBsiftshot profile export\fR [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-\-library\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Save the profile to FILE
 .SH OPTIONS
 .TP
-\fB\-\-library\fR \fI<LIBRARY>\fR
-
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Check there\*(Aqs a profile to save; write nothing
 .TP
 \fB\-\-json\fR
-
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the photo library in Settings)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
 <\fIFILE\fR>
-
+The file to write

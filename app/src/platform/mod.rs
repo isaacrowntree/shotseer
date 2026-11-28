@@ -25,6 +25,27 @@ pub(crate) use macos::*;
 #[cfg(windows)]
 pub(crate) use windows::*;
 
+/// The install's folder for the command line (`<install>\bin\siftshot.exe` on Windows; xtask's
+/// `WIN_CLI_DIR`). Only it goes on PATH: the install folder itself holds `Siftshot.exe`, which
+/// Windows would run for `siftshot` (J14-01).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) const CLI_DIR: &str = "bin";
+
+/// The user's PATH with the CLI folder of the app in `app_dir` added (or removed), and the app
+/// folder itself never on it (an older install put it there). Entries compare without case, as
+/// Windows does; everything else stays as it was, in order.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn path_with_cli(cur: &str, app_dir: &str, add: bool) -> String {
+    let app = app_dir.trim_end_matches(['\\', '/']);
+    let cli = format!("{app}\\{CLI_DIR}");
+    let same = |p: &str, q: &str| p.trim_end_matches(['\\', '/']).eq_ignore_ascii_case(q);
+    let mut parts: Vec<&str> = cur.split(';').filter(|p| !p.is_empty() && !same(p, app) && !same(p, &cli)).collect();
+    if add {
+        parts.push(&cli);
+    }
+    parts.join(";")
+}
+
 /// Set while ejecting, so the card watcher doesn't mistake the vanishing card for a removal.
 pub(crate) static EJECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -124,4 +145,17 @@ pub(crate) fn set_login_item(app: &AppHandle, on: bool) -> Result<bool, String> 
     let al = app.autolaunch();
     if on { al.enable() } else { al.disable() }.map_err(err)?;
     al.is_enabled().map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_cli_folder_goes_on_path_and_the_app_folder_comes_off() {
+        let app = r"C:\Users\a\AppData\Local\SiftshotApp\current";
+        let cur = r"C:\Windows;C:\USERS\A\APPDATA\LOCAL\SIFTSHOTAPP\CURRENT\;%USERPROFILE%\bin";
+        let added = super::path_with_cli(cur, app, true);
+        assert_eq!(added, r"C:\Windows;%USERPROFILE%\bin;C:\Users\a\AppData\Local\SiftshotApp\current\bin");
+        assert_eq!(super::path_with_cli(&added, app, true), added, "idempotent");
+        assert_eq!(super::path_with_cli(&added, app, false), r"C:\Windows;%USERPROFILE%\bin");
+    }
 }

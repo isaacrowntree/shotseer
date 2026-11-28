@@ -4,29 +4,29 @@
 .SH NAME
 siftshot\-profile \- Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account
 .SH SYNOPSIS
-\fBsiftshot profile\fR [\fB\-\-library\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIsubcommands\fR]
+\fBsiftshot profile\fR [\fB\-\-library\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
 .SH DESCRIPTION
 Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account
 .SH OPTIONS
 .TP
 \fB\-\-library\fR \fI<LIBRARY>\fR
-
-.TP
-\fB\-\-json\fR
-
+The library (default: the photo library in Settings)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .SH SUBCOMMANDS
 .TP
+siftshot\-profile\-show(1)
+Show the profile: its file, what it learned from, whether it\*(Aqs learning
+.TP
 siftshot\-profile\-reset(1)
-Forget what it learned: it learns again only from picks made from now on
+Forget what it learned: it learns again only from picks made from now on. Asks first
 .TP
 siftshot\-profile\-export(1)
 Save the profile to FILE
 .TP
 siftshot\-profile\-import(1)
-Use the profile in FILE (it stays as it is until learning is switched on)
+Use the profile in FILE instead of this library\*(Aqs (it stays as it is until learning is switched on). Asks first
 .TP
 siftshot\-profile\-learn(1)
 Learn from this library\*(Aqs picks (on) or keep the profile as it is (off)

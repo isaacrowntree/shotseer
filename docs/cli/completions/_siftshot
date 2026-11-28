@@ -15,8 +15,8 @@ _siftshot() {
 
     local context curcontext="$curcontext" state line
     _arguments "${_arguments_options[@]}" : \
-'-h[Print help]' \
-'--help[Print help]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
 '-V[Print version]' \
 '--version[Print version]' \
 ":: :_siftshot_commands" \
@@ -30,41 +30,45 @@ _siftshot() {
         case $line[1] in
             (import)
 _arguments "${_arguments_options[@]}" : \
-'--photos=[Photo library folder]:DIR:_files' \
-'--videos=[Video library folder]:DIR:_files' \
+'--photos=[Photo library folder for this run (--save keeps it as the app'\''s)]:DIR:_files' \
+'--videos=[Video library folder for this run (--save keeps it as the app'\''s)]:DIR:_files' \
 '*--video-event=[Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders]:[DATE=]NAME:_default' \
 '--no-photos[Skip photos this time]' \
 '--no-videos[Skip videos this time]' \
-'(--jpeg)--raw-only[RAW only\: leave camera JPEGs that have a RAW twin (remembered)]' \
-'--jpeg[Keep camera JPEGs next to RAWs (remembered)]' \
-'--no-sidecars[Don'\''t copy Sony video XML sidecars (remembered)]' \
+'(--jpeg)--raw-only[RAW only\: leave camera JPEGs that have a RAW twin]' \
+'--jpeg[Keep camera JPEGs next to RAWs]' \
+'--no-sidecars[Don'\''t copy Sony video XML sidecars]' \
+'--save[Remember --photos, --videos and the RAW/JPEG/sidecar switches as the app'\''s settings]' \
 '-n[Show what would happen; change nothing]' \
 '--dry-run[Show what would happen; change nothing]' \
-'-y[Don'\''t ask "are you sure?"]' \
-'--yes[Don'\''t ask "are you sure?"]' \
+'-y[Don'\''t ask "are you sure?" (needed without a terminal when Settings asks to confirm)]' \
+'--yes[Don'\''t ask "are you sure?" (needed without a terminal when Settings asks to confirm)]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::source:_files' \
+'::source -- The card or folder to import from (default\: the one camera card inserted):_files' \
 && ret=0
 ;;
 (organize)
 _arguments "${_arguments_options[@]}" : \
-'--photos=[Photo library folder]:DIR:_files' \
-'--videos=[Video library folder]:DIR:_files' \
+'--photos=[Photo library folder for this run (--save keeps it as the app'\''s)]:DIR:_files' \
+'--videos=[Video library folder for this run (--save keeps it as the app'\''s)]:DIR:_files' \
 '*--video-event=[Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders]:[DATE=]NAME:_default' \
 '--recursive[Also take files from subfolders (off by default so curated folders stay put)]' \
 '--no-photos[Skip photos this time]' \
 '--no-videos[Skip videos this time]' \
-'(--jpeg)--raw-only[RAW only\: leave camera JPEGs that have a RAW twin (remembered)]' \
-'--jpeg[Keep camera JPEGs next to RAWs (remembered)]' \
-'--no-sidecars[Don'\''t copy Sony video XML sidecars (remembered)]' \
-'-n[]' \
-'--dry-run[]' \
-'-y[]' \
-'--yes[]' \
+'(--jpeg)--raw-only[RAW only\: leave camera JPEGs that have a RAW twin]' \
+'--jpeg[Keep camera JPEGs next to RAWs]' \
+'--no-sidecars[Don'\''t copy Sony video XML sidecars]' \
+'--save[Remember --photos, --videos and the RAW/JPEG/sidecar switches as the app'\''s settings]' \
+'-n[Show what would move; change nothing]' \
+'--dry-run[Show what would move; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':source:_files' \
+':source -- The folder to move photos and videos out of:_files' \
 && ret=0
 ;;
 (merge)
@@ -78,52 +82,60 @@ _arguments "${_arguments_options[@]}" : \
 '--lightroom=[Lightroom Classic catalog (.lrcat) to keep in sync]:LRCAT:_files' \
 '--undo=[Undo a merge using its log]:LOG:_files' \
 '--verbose[List every planned move]' \
-'-n[]' \
-'--dry-run[]' \
-'-y[]' \
-'--yes[]' \
+'-n[Show the plan; change nothing]' \
+'--dry-run[Show the plan; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (cull)
 _arguments "${_arguments_options[@]}" : \
-'--json[Print the full report as JSON]' \
 '--no-faces[Skip the face checks (closed eyes, soft faces)]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':dir:_files' \
+':dir -- A day folder (or any folder of photos):_files' \
 && ret=0
 ;;
 (coverage)
 _arguments "${_arguments_options[@]}" : \
 '--names=[The names, comma-separated or one per line ("Ann, Ben, Grandma")]:NAMES:_default' \
 '--save[Keep --names as the day'\''s list]' \
-'--json[]' \
+'-n[With --save\: check the names, keep nothing]' \
+'--dry-run[With --save\: check the names, keep nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':day:_files' \
+':day -- A library day folder:_files' \
 && ret=0
 ;;
 (stack)
 _arguments "${_arguments_options[@]}" : \
-'--top=[]:TOP:_files' \
+'--top=[The photo that stands for the stack (default\: the first)]:FILE:_files' \
+'-n[Say what would be stacked; change nothing]' \
+'--dry-run[Say what would be stacked; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'*::files:_files' \
+'*::files -- The photos (two or more, in one library):_files' \
 && ret=0
 ;;
 (unstack)
 _arguments "${_arguments_options[@]}" : \
+'-n[Say what would be unstacked; change nothing]' \
+'--dry-run[Say what would be unstacked; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'*::files:_files' \
+'*::files -- The photos (in one library):_files' \
 && ret=0
 ;;
 (clocks)
 _arguments "${_arguments_options[@]}" : \
-'--library=[The library (default\: the one the first photo is in, else the configured one)]:LIBRARY:_files' \
-'--json[]' \
+'--library=[The library (default\: the one the first photo is in, else the photo library in Settings)]:LIBRARY:_files' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_siftshot__subcmd__clocks_commands" \
@@ -136,20 +148,34 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:siftshot-clocks-command-$line[1]:"
         case $line[1] in
-            (match)
+            (list)
 _arguments "${_arguments_options[@]}" : \
-'--library=[The library (default\: the one the first photo is in, else the configured one)]:LIBRARY:_files' \
-'--json[]' \
+'--library=[The library (default\: the one the first photo is in, else the photo library in Settings)]:LIBRARY:_files' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':reference:_files' \
-':other:_files' \
+&& ret=0
+;;
+(match)
+_arguments "${_arguments_options[@]}" : \
+'--library=[The library (default\: the one the first photo is in, else the photo library in Settings)]:LIBRARY:_files' \
+'-n[Work out the offset; keep nothing]' \
+'--dry-run[Work out the offset; keep nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':reference -- A photo from the body whose clock is right:_files' \
+':other -- A photo of the same moment from the body to move:_files' \
 && ret=0
 ;;
 (reset)
 _arguments "${_arguments_options[@]}" : \
-'--library=[The library (default\: the one the first photo is in, else the configured one)]:LIBRARY:_files' \
-'--json[]' \
+'--library=[The library (default\: the one the first photo is in, else the photo library in Settings)]:LIBRARY:_files' \
+'-n[Say what would be forgotten; change nothing]' \
+'--dry-run[Say what would be forgotten; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -166,7 +192,11 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:siftshot-clocks-help-command-$line[1]:"
         case $line[1] in
-            (match)
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(match)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -188,8 +218,7 @@ esac
 ;;
 (profile)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--json[]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_siftshot__subcmd__profile_commands" \
@@ -202,39 +231,59 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:siftshot-profile-command-$line[1]:"
         case $line[1] in
-            (reset)
+            (show)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--json[]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(reset)
+_arguments "${_arguments_options[@]}" : \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'-n[Say what would be forgotten; change nothing]' \
+'--dry-run[Say what would be forgotten; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (export)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--json[]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'-n[Check there'\''s a profile to save; write nothing]' \
+'--dry-run[Check there'\''s a profile to save; write nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':file:_files' \
+':file -- The file to write:_files' \
 && ret=0
 ;;
 (import)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--json[]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'-n[Check the file; change nothing]' \
+'--dry-run[Check the file; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':file:_files' \
+':file -- A profile saved by `siftshot profile export`:_files' \
 && ret=0
 ;;
 (learn)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--json[]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'-n[Say what would change; change nothing]' \
+'--dry-run[Say what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':on:(on off)' \
+':on -- on or off:(on off)' \
 && ret=0
 ;;
 (help)
@@ -249,7 +298,11 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:siftshot-profile-help-command-$line[1]:"
         case $line[1] in
-            (reset)
+            (show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reset)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -281,48 +334,56 @@ esac
 _arguments "${_arguments_options[@]}" : \
 '--state=[Keep the cache in this folder instead of the library'\''s .siftshot]:DIR:_files' \
 '--sheet=[Write an HTML sheet of every speck before and after removal into DIR (saves nothing)]:DIR:_files' \
-'--json[Print the full result (every speck in every photo) as JSON]' \
 '--no-save[Write no cache]' \
-'--remove[Take the dust out\: save each photo'\''s spots in its edit (spots placed by hand stay)]' \
+'--remove[Take the dust out\: save each photo'\''s spots in its edit (spots placed by hand stay). Asks first]' \
+'-n[With --remove\: say how many spots would go into which photos; change no edit]' \
+'--dry-run[With --remove\: say how many spots would go into which photos; change no edit]' \
+'-y[With --remove\: don'\''t ask]' \
+'--yes[With --remove\: don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':dir:_files' \
+':dir -- A day folder or a library:_files' \
 && ret=0
 ;;
 (picks)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--exports=[]:EXPORTS:_files' \
-'--json=[Write the full match list as JSON to this file]:JSON:_files' \
+'--library=[The photo library]:LIBRARY:_files' \
+'--exports=[The exports folder]:EXPORTS:_files' \
+'--out=[Also write the full match list as JSON to this file]:FILE:_files' \
+'-n[Report only; don'\''t save the export record]' \
+'--dry-run[Report only; don'\''t save the export record]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (search)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'-n+[At most this many]:N:_default' \
-'--json[Print the query as read and the results as JSON (for scripts and agents)]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'--limit=[At most this many results]:LIMIT:_default' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'*::phrase:_default' \
+'*::phrase -- What to look for, in words:_default' \
 && ret=0
 ;;
 (similar)
 _arguments "${_arguments_options[@]}" : \
-'-n+[]:N:_default' \
-'--library=[]:LIBRARY:_files' \
+'--limit=[At most this many results]:LIMIT:_default' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
 '--window=[Duplicates\: compare shots taken at most this many seconds apart]:WINDOW:_default' \
 '--min=[Duplicates\: how alike (cosine, 0–1)]:MIN:_default' \
-'--duplicates[]' \
+'--duplicates[Near-duplicates across the library instead of shots like FILE]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::file:_files' \
+'::file -- The photo to match (not needed with --duplicates):_files' \
 && ret=0
 ;;
 (collections)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
 '-h[Print help]' \
 '--help[Print help]' \
 ":: :_siftshot__subcmd__collections_commands" \
@@ -337,59 +398,67 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (list)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (add)
 _arguments "${_arguments_options[@]}" : \
-'*--flag=[pick, reject or none (repeat for any of them)]:FLAGS:_default' \
-'--stars=[At least this many stars]:STARS:_default' \
-'*--label=[Red, Yellow, Green, Blue, Purple or none]:LABELS:_default' \
+'*--flag=[Flag\: pick, reject or none (repeat for any of them)]:FLAGS:(pick reject none)' \
+'--stars=[At least this many stars (1–5)]:STARS:_default' \
+'*--label=[Colour label (repeat for any of them)]:LABELS:(red yellow green blue purple none)' \
 '--from=[Shot on or after (YYYY-MM-DD)]:FROM:_default' \
 '--to=[Shot on or before (YYYY-MM-DD)]:TO:_default' \
-'*--camera=[]:CAMERAS:_default' \
-'*--lens=[]:LENSES:_default' \
+'*--camera=[Camera model (repeat for any of them)]:CAMERAS:_default' \
+'*--lens=[Lens name (repeat for any of them; "Unknown lens" for photos without one)]:LENSES:_default' \
 '--folder=[Part of the folder name]:FOLDER:_default' \
 '*--keyword=[Keywords, any of them (a parent takes its children\: "Places" matches "Places|Sydney")]:KEYWORDS:_default' \
 '--words=[Words to find in day/segment names, file names, keywords, captions, places and text in the picture]:WORDS:_default' \
 '--text=[A phrase the picture should look like ("kids on the beach"; the AI)]:TEXT:_default' \
-'*--person=[A person id (face identities)]:PEOPLE:_default' \
-'--library=[]:LIBRARY:_files' \
+'*--person=[A person, by number (\`people list\`) or name; everyone named must be in the photo]:PEOPLE:_default' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
 '--sharp[Only photos the cull found sharp]' \
+'-n[Show what would be saved; save nothing]' \
+'--dry-run[Show what would be saved; save nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name:_default' \
+':name -- Its name:_default' \
 && ret=0
 ;;
 (show)
 _arguments "${_arguments_options[@]}" : \
-'*--flag=[pick, reject or none (repeat for any of them)]:FLAGS:_default' \
-'--stars=[At least this many stars]:STARS:_default' \
-'*--label=[Red, Yellow, Green, Blue, Purple or none]:LABELS:_default' \
+'*--flag=[Flag\: pick, reject or none (repeat for any of them)]:FLAGS:(pick reject none)' \
+'--stars=[At least this many stars (1–5)]:STARS:_default' \
+'*--label=[Colour label (repeat for any of them)]:LABELS:(red yellow green blue purple none)' \
 '--from=[Shot on or after (YYYY-MM-DD)]:FROM:_default' \
 '--to=[Shot on or before (YYYY-MM-DD)]:TO:_default' \
-'*--camera=[]:CAMERAS:_default' \
-'*--lens=[]:LENSES:_default' \
+'*--camera=[Camera model (repeat for any of them)]:CAMERAS:_default' \
+'*--lens=[Lens name (repeat for any of them; "Unknown lens" for photos without one)]:LENSES:_default' \
 '--folder=[Part of the folder name]:FOLDER:_default' \
 '*--keyword=[Keywords, any of them (a parent takes its children\: "Places" matches "Places|Sydney")]:KEYWORDS:_default' \
 '--words=[Words to find in day/segment names, file names, keywords, captions, places and text in the picture]:WORDS:_default' \
 '--text=[A phrase the picture should look like ("kids on the beach"; the AI)]:TEXT:_default' \
-'*--person=[A person id (face identities)]:PEOPLE:_default' \
-'--library=[]:LIBRARY:_files' \
+'*--person=[A person, by number (\`people list\`) or name; everyone named must be in the photo]:PEOPLE:_default' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
 '--sharp[Only photos the cull found sharp]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::name:_default' \
+'::name -- A saved collection'\''s name or id (none\: the query given by the flags):_default' \
 && ret=0
 ;;
 (remove)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'-n[Say which would go; delete nothing]' \
+'--dry-run[Say which would go; delete nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name:_default' \
+':name -- The collection'\''s name or id:_default' \
 && ret=0
 ;;
 (help)
@@ -434,9 +503,9 @@ esac
 ;;
 (duplicates)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--near[]' \
-'--json[]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'--near[Also look-alikes taken close together (needs the AI index)]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '*::places -- More places to look (cards, old drives, folders):_files' \
@@ -444,16 +513,17 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (stats)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--json[Print JSON (for scripts and agents)]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (catalog)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--offline[]' \
+'--library=[The library (default\: the photo library in Settings)]:LIBRARY:_files' \
+'--offline[List the catalogued libraries that aren'\''t plugged in, instead]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -461,28 +531,54 @@ _arguments "${_arguments_options[@]}" : \
 (reattach)
 _arguments "${_arguments_options[@]}" : \
 '--library=[The library (default\: the saved photo library)]:LIBRARY:_files' \
+'-n[Show what would be reattached; change nothing]' \
 '--dry-run[Show what would be reattached; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (keywords)
 _arguments "${_arguments_options[@]}" : \
-'*--add=[]:ADD:_default' \
-'*--remove=[]:REMOVE:_default' \
-'--title=[]:TITLE:_default' \
-'--caption=[]:CAPTION:_default' \
-'--headline=[]:HEADLINE:_default' \
-'--creator=[]:CREATOR:_default' \
-'--copyright=[]:COPYRIGHT:_default' \
-'--location=[Sublocation (IPTC Location)]:LOCATION:_default' \
-'--city=[]:CITY:_default' \
-'--state=[]:STATE:_default' \
-'--country=[]:COUNTRY:_default' \
+'*--add=[Add this keyword (repeatable; "Places|Sydney" for a hierarchy)]:ADD:_default' \
+'*--remove=[Remove this keyword (repeatable; any case)]:REMOVE:_default' \
+'--title=[IPTC title ("" clears it)]:TITLE:_default' \
+'--caption=[Caption / description ("" clears it)]:CAPTION:_default' \
+'--headline=[Headline ("" clears it)]:HEADLINE:_default' \
+'--creator=[Creator ("" clears it)]:CREATOR:_default' \
+'--copyright=[Copyright notice ("" clears it)]:COPYRIGHT:_default' \
+'--location=[Sublocation (IPTC Location; "" clears it)]:LOCATION:_default' \
+'--city=[City ("" clears it)]:CITY:_default' \
+'--state=[State or province ("" clears it)]:STATE:_default' \
+'--country=[Country ("" clears it)]:COUNTRY:_default' \
 '--clear[Remove every keyword first]' \
+'-n[Show what each photo would have; change nothing]' \
+'--dry-run[Show what each photo would have; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'*::files:_files' \
+'*::files -- The photos (in a Siftshot library):_files' \
+&& ret=0
+;;
+(mark)
+_arguments "${_arguments_options[@]}" : \
+'--flag=[pick, reject or none (clears it)]:FLAG:(pick reject none)' \
+'--stars=[0 (clears) to 5 stars]:STARS:_default' \
+'--label=[Red, Yellow, Green, Blue, Purple or none (clears it)]:LABEL:(red yellow green blue purple none)' \
+'-n[Show what would change; change nothing]' \
+'--dry-run[Show what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files -- The photos (in a Siftshot library):_files' \
+&& ret=0
+;;
+(completions)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':shell:(bash elvish fish powershell zsh)' \
 && ret=0
 ;;
 (index)
@@ -490,28 +586,33 @@ _arguments "${_arguments_options[@]}" : \
 '--exports=[Exports folder\: your exported photos are your picks]:EXPORTS:_files' \
 '--limit=[Embed at most this many new shots this run]:LIMIT:_default' \
 '*--tag=[Print tags for these files afterwards]:FILE:_files' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':library:_files' \
+':library -- The photo library:_files' \
 && ret=0
 ;;
 (exports-reorg)
 _arguments "${_arguments_options[@]}" : \
-'--exports=[]:EXPORTS:_files' \
-'--library=[]:LIBRARY:_files' \
-'--lightroom=[]:LRCAT:_files' \
+'--exports=[The exports folder]:EXPORTS:_files' \
+'--library=[The photo library]:LIBRARY:_files' \
+'--lightroom=[Lightroom Classic catalog (.lrcat) to keep in sync]:LRCAT:_files' \
 '--name-days[Also rename unnamed library day folders after their shoot ("2025-06-06 Afro Kiz Festival")]' \
-'--verbose[]' \
-'-n[]' \
-'--dry-run[]' \
-'-y[]' \
-'--yes[]' \
+'--verbose[List every planned move]' \
+'-n[Show the plan; change nothing]' \
+'--dry-run[Show the plan; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (watch)
 _arguments "${_arguments_options[@]}" : \
+'-y[Import each new card without asking]' \
+'--yes[Import each new card without asking]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -520,6 +621,8 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--port=[Port for the camera to connect to (saved; default 2121)]:PORT:_default' \
 '--no-usb[FTP only this time\: leave cameras on USB alone (\`"usb"\: false\` under \`tether\` in the settings does it for good)]' \
+'--show-password[Print the FTP password (shown by default only on a terminal, never in --json)]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 && ret=0
@@ -540,19 +643,23 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (list)
 _arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':day:_files' \
+':day -- A library day folder:_files' \
 && ret=0
 ;;
 (rename)
 _arguments "${_arguments_options[@]}" : \
-'--name=[]:NAME:_default' \
-'--place=[]:PLACE:_default' \
+'--name=[Its name ("Portraits")]:NAME:_default' \
+'--place=[Its place ("Botanic Garden")]:PLACE:_default' \
+'-n[Show the new folder name; rename nothing]' \
+'--dry-run[Show the new folder name; rename nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':day:_files' \
-':number:_default' \
+':day -- A library day folder:_files' \
+':number -- The segment'\''s number:_default' \
 && ret=0
 ;;
 (help)
@@ -589,6 +696,7 @@ esac
 ;;
 (config)
 _arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -609,36 +717,47 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (status)
 _arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (role)
 _arguments "${_arguments_options[@]}" : \
-'-h[Print help]' \
-'--help[Print help]' \
-':role:_default' \
+'-n[Show what would change; change nothing]' \
+'--dry-run[Show what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
+':role:((main\:"Holds the one library; travel machines send to it"
+travel\:"Imports while away; sends to the main library when back home"
+none\:"Neither (just this computer)"))' \
 && ret=0
 ;;
 (serve)
 _arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (pair)
 _arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':code:_default' \
-'::addr:_default' \
+':code -- The 6-digit code the main library shows:_default' \
+'::addr -- The main library'\''s host\:port (default\: find it on the network):_default' \
 && ret=0
 ;;
 (push)
 _arguments "${_arguments_options[@]}" : \
-'--then=[Free this machine'\''s copies once verified\: "free", "recent" (keep 30 days) or "keep"]:THEN:_default' \
-'-h[Print help]' \
-'--help[Print help]' \
+'--then=[Then free this machine'\''s verified copies\: free, recent, or keep. Without it, a terminal is asked; with no terminal nothing is freed]:THEN:((free\:"Free every copy the main library has verified"
+recent\:"Keep the most recent days (Settings › Sync "keep days"), free older ones"
+keep\:"Keep everything"))' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
 && ret=0
 ;;
 (help)
@@ -687,17 +806,19 @@ esac
 ;;
 (components)
 _arguments "${_arguments_options[@]}" : \
-'--only=[Only this component (e.g. ai-model)]:ONLY:_default' \
-'--install[]' \
+'--only=[Only this component (an id from the list\: ffmpeg, ai-runtime, ai-model, lensfun, face-models, …)]:ID:_default' \
+'--install[Download and install what'\''s missing or out of date]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (info)
 _arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'*::files:_files' \
+'*::files -- Photos, clips or folders:_files' \
 && ret=0
 ;;
 (tools)
@@ -716,14 +837,14 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (list)
 _arguments "${_arguments_options[@]}" : \
-'--json[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
 ;;
 (describe)
 _arguments "${_arguments_options[@]}" : \
-'--json[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':tool -- A tool id (clean-backdrop) or the path of a tool'\''s program:_default' \
@@ -733,10 +854,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--from=[Install from this local checkout or git URL instead of the pinned revision]:PATH|URL:_default' \
 '--no-prepare[Don'\''t download the tool'\''s models now (the first run will)]' \
-'--json[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':tool:_default' \
+':tool -- A known tool'\''s id (siftshot tools list):_default' \
 && ret=0
 ;;
 (run)
@@ -746,19 +867,19 @@ _arguments "${_arguments_options[@]}" : \
 '--preset=[Start from one of the tool'\''s presets]:PRESET:_default' \
 '--out=[Write outputs into this folder instead of next to the inputs]:DIR:_files' \
 '--preview[A small output in a temporary folder, for a before/after look]' \
-'--json[The tool'\''s JSON lines on stdout]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':tool:_default' \
-'*::inputs:_files' \
+':tool -- A tool id or the path of a tool'\''s program:_default' \
+'*::inputs -- Photos to run it on:_files' \
 && ret=0
 ;;
 (check)
 _arguments "${_arguments_options[@]}" : \
-'--json[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':tool:_default' \
+':tool -- A tool id or the path of a tool'\''s program:_default' \
 && ret=0
 ;;
 (fake)
@@ -849,7 +970,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
 '--no-browser[Only print the address; don'\''t open a browser]' \
-'--json[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -857,6 +978,7 @@ _arguments "${_arguments_options[@]}" : \
 (signout)
 _arguments "${_arguments_options[@]}" : \
 '--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -864,7 +986,7 @@ _arguments "${_arguments_options[@]}" : \
 (status)
 _arguments "${_arguments_options[@]}" : \
 '--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
-'--json[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -872,7 +994,7 @@ _arguments "${_arguments_options[@]}" : \
 (destinations)
 _arguments "${_arguments_options[@]}" : \
 '--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
-'--json[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -881,7 +1003,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--edition=[The gallery'\''s id (from \`destinations\`)]:ID:_default' \
 '--picks=[Also the photos picked under this folder (a day, a segment or a library)]:DIR:_files' \
-'--send=[What goes\: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)]:SEND:_default' \
+'--send=[What goes\: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)]:SEND:(original full web)' \
 '--resume=[Carry on with an interrupted upload (its id from \`jobs\` or the end of the run)]:JOB:_default' \
 '--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
 '--no-time[Don'\''t send the capture time]' \
@@ -891,16 +1013,16 @@ _arguments "${_arguments_options[@]}" : \
 '--no-faces[Don'\''t send face counts and boxes]' \
 '--no-captions[Don'\''t send titles and captions]' \
 '--no-ai[Don'\''t let Nexxara'\''s AI describe what Siftshot didn'\''t send]' \
-'--json[Progress and the report as JSON lines]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'*::files:_files' \
+'*::files -- Photos to upload:_files' \
 && ret=0
 ;;
 (jobs)
 _arguments "${_arguments_options[@]}" : \
 '--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
-'--json[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -1033,15 +1155,21 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (setup)
 _arguments "${_arguments_options[@]}" : \
-'--commercial=[Do you use siftshot for paid or commercial work? yes or no]:yes|no:_default' \
+'--commercial=[Do you use siftshot for paid or commercial work?]:COMMERCIAL:(yes no)' \
+'-y[Accept ArcFace'\''s licence terms without asking (they'\''re printed either way)]' \
+'--yes[Accept ArcFace'\''s licence terms without asking (they'\''re printed either way)]' \
+'-n[Show what would change; change nothing]' \
+'--dry-run[Show what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':state -- on or off:_default' \
+':state -- on or off:(on off)' \
 && ret=0
 ;;
 (index)
 _arguments "${_arguments_options[@]}" : \
 '--limit=[At most this many photos this run]:LIMIT:_default' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '::library -- The photo library (default\: the saved one):_files' \
@@ -1050,37 +1178,47 @@ _arguments "${_arguments_options[@]}" : \
 (list)
 _arguments "${_arguments_options[@]}" : \
 '--all[Also list hidden people]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::library:_files' \
+'::library -- The photo library (default\: the saved one):_files' \
 && ret=0
 ;;
 (name)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
+'--library=[The photo library (default\: the saved one)]:LIBRARY:_files' \
+'-n[Show what would change; change nothing]' \
+'--dry-run[Show what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':person:_default' \
-':name:_default' \
+':person -- The person\: #number from `list`, or their name:_default' \
+':name -- The new name ("" clears it):_default' \
 && ret=0
 ;;
 (merge)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
+'--library=[The photo library (default\: the saved one)]:LIBRARY:_files' \
+'-n[Show what would change; change nothing]' \
+'--dry-run[Show what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'*::persons:_default' \
+'*::persons -- Two or more people (#number or name); the first one keeps its name:_default' \
 && ret=0
 ;;
 (forget)
 _arguments "${_arguments_options[@]}" : \
-'--library=[]:LIBRARY:_files' \
-'--all[]' \
+'--library=[The photo library (default\: the saved one)]:LIBRARY:_files' \
+'--all[Every face, vector, crop and name of the library (and People off)]' \
 '-y[Don'\''t ask "are you sure?"]' \
 '--yes[Don'\''t ask "are you sure?"]' \
+'-n[Show what would be forgotten; change nothing]' \
+'--dry-run[Show what would be forgotten; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::person:_default' \
+'::person -- The person (#number or name):_default' \
 && ret=0
 ;;
 (help)
@@ -1136,10 +1274,66 @@ _arguments "${_arguments_options[@]}" : \
 '--ai-tags[Also write AI tags as keywords under "siftshot" (default\: the saved setting)]' \
 '-n[List exactly which sidecars would be created or changed; write nothing]' \
 '--dry-run[List exactly which sidecars would be created or changed; write nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':dir:_files' \
+':dir -- A library or a folder in one:_files' \
 && ret=0
+;;
+(lightroom)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__lightroom_commands" \
+"*::: :->lightroom" \
+&& ret=0
+
+    case $state in
+    (lightroom)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-lightroom-command-$line[1]:"
+        case $line[1] in
+            (import)
+_arguments "${_arguments_options[@]}" : \
+'--into=[The library the photos are in (default\: the photo library in Settings)]:LIBRARY:_files' \
+'-n[Report what would change; change nothing]' \
+'--dry-run[Report what would change; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':catalog -- The catalog (.lrcat):_files' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__lightroom__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-lightroom-help-command-$line[1]:"
+        case $line[1] in
+            (import)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
 ;;
 (help)
 _arguments "${_arguments_options[@]}" : \
@@ -1193,7 +1387,11 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:siftshot-help-clocks-command-$line[1]:"
         case $line[1] in
-            (match)
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(match)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1217,7 +1415,11 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:siftshot-help-profile-command-$line[1]:"
         case $line[1] in
-            (reset)
+            (show)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reset)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1302,6 +1504,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (keywords)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(mark)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(completions)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1533,6 +1743,26 @@ esac
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(lightroom)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__lightroom_commands" \
+"*::: :->lightroom" \
+&& ret=0
+
+    case $state in
+    (lightroom)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-lightroom-command-$line[1]:"
+        case $line[1] in
+            (import)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1549,38 +1779,41 @@ esac
 (( $+functions[_siftshot_commands] )) ||
 _siftshot_commands() {
     local commands; commands=(
-'import:Import a card (auto-detected if SOURCE is omitted) or any folder' \
+'import:Import a card (auto-detected if SOURCE is omitted) or any folder. --photos/--videos and the RAW/JPEG/sidecar switches apply to this run only; --save remembers them as the app'\''s settings' \
 'organize:Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported' \
 'merge:Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves' \
-'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks' \
+'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks (suggestions only\: your own flags, stars and labels are listed beside them)' \
 'coverage:Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People'\''s names, the cull'\''s eyes and focus, your picks). DAY is a library day folder; without --names, its saved list' \
 'stack:Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in' \
 'unstack:Take photos out of their stacks (yours, a burst, a tool'\''s); they stay out of automatic stacks' \
-'clocks:Camera clocks\: line up a second body from one moment both saw, so bursts and culling work across cameras. \`clocks LIBRARY\` lists the offsets' \
+'clocks:Camera clocks\: line up a second body from one moment both saw, so bursts and culling work across cameras' \
 'profile:Your culling profile (the taste model suggestions follow)\: show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account' \
 'dust:Find sensor dust\: per camera body, specks that stay put across a day'\''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library'\''s .siftshot' \
-'picks:Trace exports back to their originals (your picks) and report per shoot / per day' \
+'picks:Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from' \
 'search:Search the library as the app'\''s search box does\: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)' \
 'similar:Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep' \
-'collections:Smart collections\: saved queries over flags, stars, labels, dates, camera, lens, text, people' \
+'collections:Collections\: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand-picked lists (Lightroom'\''s collections arrive as those)' \
 'duplicates:The same photo in several places\: exact copies (by content) across the library, every other catalogued library that'\''s plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only\: nothing is ever deleted' \
 'stats:What the library was shot with and what was kept\: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo' \
 'catalog:Refresh the library'\''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren'\''t plugged in' \
 'reattach:Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and \`catalog\` do this by themselves' \
 'keywords:Keywords (hierarchical\: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars' \
+'mark:Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app)\: a flag, stars, a colour label. The cull'\''s suggestions are never marks; this is how a script acts on them' \
+'completions:Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g. \`siftshot completions zsh > ~/.zfunc/_siftshot\`' \
 'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
 'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
 'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
 'tether:Receive shots from the camera as you take them and file them like a card import\: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
-'config:Show the saved presets and where they live' \
+'config:Show the saved settings and where they live (passwords and keys left out)' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
-'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
+'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes' \
 'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
 'tools:External tools that follow Siftshot'\''s tool contract (clean-backdrop, …)\: list, describe, install, run, check' \
 'publish:Publish photos to a website\: Nexxara galleries (sign in, list galleries, upload picks with their metadata)' \
 'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
+'lightroom:Lightroom Classic\: bring a catalog'\''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot commands' commands "$@"
@@ -1593,8 +1826,9 @@ _siftshot__subcmd__catalog_commands() {
 (( $+functions[_siftshot__subcmd__clocks_commands] )) ||
 _siftshot__subcmd__clocks_commands() {
     local commands; commands=(
+'list:List each body'\''s offset' \
 'match:REFERENCE and OTHER show the same moment from two bodies\: OTHER'\''s body clock is moved to match' \
-'reset:Forget every offset' \
+'reset:Forget every offset (each camera'\''s times as it wrote them). Asks first' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot clocks commands' commands "$@"
@@ -1602,8 +1836,9 @@ _siftshot__subcmd__clocks_commands() {
 (( $+functions[_siftshot__subcmd__clocks__subcmd__help_commands] )) ||
 _siftshot__subcmd__clocks__subcmd__help_commands() {
     local commands; commands=(
+'list:List each body'\''s offset' \
 'match:REFERENCE and OTHER show the same moment from two bodies\: OTHER'\''s body clock is moved to match' \
-'reset:Forget every offset' \
+'reset:Forget every offset (each camera'\''s times as it wrote them). Asks first' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot clocks help commands' commands "$@"
@@ -1612,6 +1847,11 @@ _siftshot__subcmd__clocks__subcmd__help_commands() {
 _siftshot__subcmd__clocks__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot clocks help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks__subcmd__help__subcmd__list_commands] )) ||
+_siftshot__subcmd__clocks__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot clocks help list commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__clocks__subcmd__help__subcmd__match_commands] )) ||
 _siftshot__subcmd__clocks__subcmd__help__subcmd__match_commands() {
@@ -1622,6 +1862,11 @@ _siftshot__subcmd__clocks__subcmd__help__subcmd__match_commands() {
 _siftshot__subcmd__clocks__subcmd__help__subcmd__reset_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot clocks help reset commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks__subcmd__list_commands] )) ||
+_siftshot__subcmd__clocks__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot clocks list commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__clocks__subcmd__match_commands] )) ||
 _siftshot__subcmd__clocks__subcmd__match_commands() {
@@ -1700,6 +1945,11 @@ _siftshot__subcmd__collections__subcmd__show_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot collections show commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__completions_commands] )) ||
+_siftshot__subcmd__completions_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot completions commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__components_commands] )) ||
 _siftshot__subcmd__components_commands() {
     local commands; commands=()
@@ -1738,38 +1988,41 @@ _siftshot__subcmd__exports-reorg_commands() {
 (( $+functions[_siftshot__subcmd__help_commands] )) ||
 _siftshot__subcmd__help_commands() {
     local commands; commands=(
-'import:Import a card (auto-detected if SOURCE is omitted) or any folder' \
+'import:Import a card (auto-detected if SOURCE is omitted) or any folder. --photos/--videos and the RAW/JPEG/sidecar switches apply to this run only; --save remembers them as the app'\''s settings' \
 'organize:Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported' \
 'merge:Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves' \
-'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks' \
+'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks (suggestions only\: your own flags, stars and labels are listed beside them)' \
 'coverage:Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People'\''s names, the cull'\''s eyes and focus, your picks). DAY is a library day folder; without --names, its saved list' \
 'stack:Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in' \
 'unstack:Take photos out of their stacks (yours, a burst, a tool'\''s); they stay out of automatic stacks' \
-'clocks:Camera clocks\: line up a second body from one moment both saw, so bursts and culling work across cameras. \`clocks LIBRARY\` lists the offsets' \
+'clocks:Camera clocks\: line up a second body from one moment both saw, so bursts and culling work across cameras' \
 'profile:Your culling profile (the taste model suggestions follow)\: show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account' \
 'dust:Find sensor dust\: per camera body, specks that stay put across a day'\''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library'\''s .siftshot' \
-'picks:Trace exports back to their originals (your picks) and report per shoot / per day' \
+'picks:Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from' \
 'search:Search the library as the app'\''s search box does\: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)' \
 'similar:Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep' \
-'collections:Smart collections\: saved queries over flags, stars, labels, dates, camera, lens, text, people' \
+'collections:Collections\: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand-picked lists (Lightroom'\''s collections arrive as those)' \
 'duplicates:The same photo in several places\: exact copies (by content) across the library, every other catalogued library that'\''s plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only\: nothing is ever deleted' \
 'stats:What the library was shot with and what was kept\: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo' \
 'catalog:Refresh the library'\''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren'\''t plugged in' \
 'reattach:Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and \`catalog\` do this by themselves' \
 'keywords:Keywords (hierarchical\: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars' \
+'mark:Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app)\: a flag, stars, a colour label. The cull'\''s suggestions are never marks; this is how a script acts on them' \
+'completions:Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g. \`siftshot completions zsh > ~/.zfunc/_siftshot\`' \
 'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
 'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
 'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
 'tether:Receive shots from the camera as you take them and file them like a card import\: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
-'config:Show the saved presets and where they live' \
+'config:Show the saved settings and where they live (passwords and keys left out)' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
-'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
+'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes' \
 'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
 'tools:External tools that follow Siftshot'\''s tool contract (clean-backdrop, …)\: list, describe, install, run, check' \
 'publish:Publish photos to a website\: Nexxara galleries (sign in, list galleries, upload picks with their metadata)' \
 'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
+'lightroom:Lightroom Classic\: bring a catalog'\''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot help commands' commands "$@"
@@ -1782,10 +2035,16 @@ _siftshot__subcmd__help__subcmd__catalog_commands() {
 (( $+functions[_siftshot__subcmd__help__subcmd__clocks_commands] )) ||
 _siftshot__subcmd__help__subcmd__clocks_commands() {
     local commands; commands=(
+'list:List each body'\''s offset' \
 'match:REFERENCE and OTHER show the same moment from two bodies\: OTHER'\''s body clock is moved to match' \
-'reset:Forget every offset' \
+'reset:Forget every offset (each camera'\''s times as it wrote them). Asks first' \
     )
     _describe -t commands 'siftshot help clocks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__clocks__subcmd__list_commands] )) ||
+_siftshot__subcmd__help__subcmd__clocks__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help clocks list commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__clocks__subcmd__match_commands] )) ||
 _siftshot__subcmd__help__subcmd__clocks__subcmd__match_commands() {
@@ -1826,6 +2085,11 @@ _siftshot__subcmd__help__subcmd__collections__subcmd__remove_commands() {
 _siftshot__subcmd__help__subcmd__collections__subcmd__show_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help collections show commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__completions_commands] )) ||
+_siftshot__subcmd__help__subcmd__completions_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help completions commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__components_commands] )) ||
 _siftshot__subcmd__help__subcmd__components_commands() {
@@ -1887,6 +2151,23 @@ _siftshot__subcmd__help__subcmd__keywords_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help keywords commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__help__subcmd__lightroom_commands] )) ||
+_siftshot__subcmd__help__subcmd__lightroom_commands() {
+    local commands; commands=(
+'import:Read a Lightroom Classic catalog (.lrcat) and give its photos'\'' marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom'\''s last change to that photo is kept, and said so. The catalog is opened read-only; while Lightroom has it open, a copy is read' \
+    )
+    _describe -t commands 'siftshot help lightroom commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__lightroom__subcmd__import_commands] )) ||
+_siftshot__subcmd__help__subcmd__lightroom__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help lightroom import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mark_commands] )) ||
+_siftshot__subcmd__help__subcmd__mark_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mark commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__help__subcmd__merge_commands] )) ||
 _siftshot__subcmd__help__subcmd__merge_commands() {
     local commands; commands=()
@@ -1947,9 +2228,10 @@ _siftshot__subcmd__help__subcmd__picks_commands() {
 (( $+functions[_siftshot__subcmd__help__subcmd__profile_commands] )) ||
 _siftshot__subcmd__help__subcmd__profile_commands() {
     local commands; commands=(
-'reset:Forget what it learned\: it learns again only from picks made from now on' \
+'show:Show the profile\: its file, what it learned from, whether it'\''s learning' \
+'reset:Forget what it learned\: it learns again only from picks made from now on. Asks first' \
 'export:Save the profile to FILE' \
-'import:Use the profile in FILE (it stays as it is until learning is switched on)' \
+'import:Use the profile in FILE instead of this library'\''s (it stays as it is until learning is switched on). Asks first' \
 'learn:Learn from this library'\''s picks (on) or keep the profile as it is (off)' \
     )
     _describe -t commands 'siftshot help profile commands' commands "$@"
@@ -1973,6 +2255,11 @@ _siftshot__subcmd__help__subcmd__profile__subcmd__learn_commands() {
 _siftshot__subcmd__help__subcmd__profile__subcmd__reset_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help profile reset commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__profile__subcmd__show_commands] )) ||
+_siftshot__subcmd__help__subcmd__profile__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help profile show commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__publish_commands] )) ||
 _siftshot__subcmd__help__subcmd__publish_commands() {
@@ -2072,7 +2359,7 @@ _siftshot__subcmd__help__subcmd__sync_commands() {
 'status:Show this computer'\''s role, its main library / travel machines, and main libraries on the network' \
 'role:Make this computer the main library (others send to it) or a travel machine, or neither' \
 'serve:Main library\: serve travel machines (and show a pairing code) until Ctrl+C' \
-'pair:Travel machine\: pair with a main library using the code it shows. ADDR is host\:port, or blank to find it' \
+'pair:Travel machine\: pair with a main library using the code it shows' \
 'push:Travel machine\: send everything new to the main library, then (if you say so) free the space' \
     )
     _describe -t commands 'siftshot help sync commands' commands "$@"
@@ -2184,6 +2471,42 @@ _siftshot__subcmd__keywords_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot keywords commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__lightroom_commands] )) ||
+_siftshot__subcmd__lightroom_commands() {
+    local commands; commands=(
+'import:Read a Lightroom Classic catalog (.lrcat) and give its photos'\'' marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom'\''s last change to that photo is kept, and said so. The catalog is opened read-only; while Lightroom has it open, a copy is read' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot lightroom commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__lightroom__subcmd__help_commands] )) ||
+_siftshot__subcmd__lightroom__subcmd__help_commands() {
+    local commands; commands=(
+'import:Read a Lightroom Classic catalog (.lrcat) and give its photos'\'' marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom'\''s last change to that photo is kept, and said so. The catalog is opened read-only; while Lightroom has it open, a copy is read' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot lightroom help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__lightroom__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__lightroom__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot lightroom help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__lightroom__subcmd__help__subcmd__import_commands] )) ||
+_siftshot__subcmd__lightroom__subcmd__help__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot lightroom help import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__lightroom__subcmd__import_commands] )) ||
+_siftshot__subcmd__lightroom__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot lightroom import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mark_commands] )) ||
+_siftshot__subcmd__mark_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mark commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__merge_commands] )) ||
 _siftshot__subcmd__merge_commands() {
     local commands; commands=()
@@ -2293,9 +2616,10 @@ _siftshot__subcmd__picks_commands() {
 (( $+functions[_siftshot__subcmd__profile_commands] )) ||
 _siftshot__subcmd__profile_commands() {
     local commands; commands=(
-'reset:Forget what it learned\: it learns again only from picks made from now on' \
+'show:Show the profile\: its file, what it learned from, whether it'\''s learning' \
+'reset:Forget what it learned\: it learns again only from picks made from now on. Asks first' \
 'export:Save the profile to FILE' \
-'import:Use the profile in FILE (it stays as it is until learning is switched on)' \
+'import:Use the profile in FILE instead of this library'\''s (it stays as it is until learning is switched on). Asks first' \
 'learn:Learn from this library'\''s picks (on) or keep the profile as it is (off)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2309,9 +2633,10 @@ _siftshot__subcmd__profile__subcmd__export_commands() {
 (( $+functions[_siftshot__subcmd__profile__subcmd__help_commands] )) ||
 _siftshot__subcmd__profile__subcmd__help_commands() {
     local commands; commands=(
-'reset:Forget what it learned\: it learns again only from picks made from now on' \
+'show:Show the profile\: its file, what it learned from, whether it'\''s learning' \
+'reset:Forget what it learned\: it learns again only from picks made from now on. Asks first' \
 'export:Save the profile to FILE' \
-'import:Use the profile in FILE (it stays as it is until learning is switched on)' \
+'import:Use the profile in FILE instead of this library'\''s (it stays as it is until learning is switched on). Asks first' \
 'learn:Learn from this library'\''s picks (on) or keep the profile as it is (off)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2342,6 +2667,11 @@ _siftshot__subcmd__profile__subcmd__help__subcmd__reset_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot profile help reset commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__profile__subcmd__help__subcmd__show_commands] )) ||
+_siftshot__subcmd__profile__subcmd__help__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile help show commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__profile__subcmd__import_commands] )) ||
 _siftshot__subcmd__profile__subcmd__import_commands() {
     local commands; commands=()
@@ -2356,6 +2686,11 @@ _siftshot__subcmd__profile__subcmd__learn_commands() {
 _siftshot__subcmd__profile__subcmd__reset_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot profile reset commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__show_commands] )) ||
+_siftshot__subcmd__profile__subcmd__show_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile show commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish_commands] )) ||
 _siftshot__subcmd__publish_commands() {
@@ -2585,7 +2920,7 @@ _siftshot__subcmd__sync_commands() {
 'status:Show this computer'\''s role, its main library / travel machines, and main libraries on the network' \
 'role:Make this computer the main library (others send to it) or a travel machine, or neither' \
 'serve:Main library\: serve travel machines (and show a pairing code) until Ctrl+C' \
-'pair:Travel machine\: pair with a main library using the code it shows. ADDR is host\:port, or blank to find it' \
+'pair:Travel machine\: pair with a main library using the code it shows' \
 'push:Travel machine\: send everything new to the main library, then (if you say so) free the space' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2597,7 +2932,7 @@ _siftshot__subcmd__sync__subcmd__help_commands() {
 'status:Show this computer'\''s role, its main library / travel machines, and main libraries on the network' \
 'role:Make this computer the main library (others send to it) or a travel machine, or neither' \
 'serve:Main library\: serve travel machines (and show a pairing code) until Ctrl+C' \
-'pair:Travel machine\: pair with a main library using the code it shows. ADDR is host\:port, or blank to find it' \
+'pair:Travel machine\: pair with a main library using the code it shows' \
 'push:Travel machine\: send everything new to the main library, then (if you say so) free the space' \
 'help:Print this message or the help of the given subcommand(s)' \
     )

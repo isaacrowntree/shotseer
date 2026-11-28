@@ -2,6 +2,8 @@
 
 pub mod ai;
 pub mod components;
+#[cfg(test)]
+mod contract;
 pub mod cull;
 #[cfg(test)]
 mod docs;
@@ -9,6 +11,8 @@ pub mod dust;
 pub mod find;
 pub mod import;
 pub mod info;
+pub mod lightroom;
+pub mod out;
 pub mod people;
 pub mod publish;
 pub mod sync;

@@ -143,7 +143,7 @@ siftshot index <library>                        # local AI: embed, tag, learn yo
 siftshot info DSC00012.ARW                      # what siftshot reads from a file
 ```
 
-On Windows the installer puts it on your PATH as `siftshot-cli`; on macOS use Siftshot › Install Command Line Tool (or `./build-mac.sh --cli`).
+On Windows the installer puts it on your PATH as `siftshot` (its own folder, `SiftshotApp\current\bin`); on macOS use Siftshot › Install Command Line Tool (or `./build-mac.sh --cli`). Every command takes `--json` and has documented exit codes, for scripts and agents: [docs/cli/json.md](docs/cli/json.md).
 
 ### First launch on macOS
 

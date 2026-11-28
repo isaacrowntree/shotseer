@@ -2,24 +2,23 @@
 //! cli-docs`): man pages and shell completions in `docs/cli/`, the reference page `site/cli.html`.
 //! `cargo xtask check` and CI fail if what's committed differs.
 
-use crate::Cli;
-use clap::{Arg, Command, CommandFactory};
+use clap::{Arg, Command};
 use clap_complete::Shell;
 use std::fmt::Write as _;
 use std::path::Path;
 
 #[test]
 fn cli_docs() {
-    let mut cmd = Cli::command();
+    let mut cmd = crate::command();
     cmd.build();
     let man = Path::new("docs/cli/man");
     let _ = std::fs::remove_dir_all(man); // so a removed command's page goes too
     std::fs::create_dir_all(man).unwrap();
-    clap_mangen::generate_to(Cli::command(), man).unwrap();
+    clap_mangen::generate_to(crate::command(), man).unwrap();
     let completions = Path::new("docs/cli/completions");
     std::fs::create_dir_all(completions).unwrap();
     for shell in [Shell::Bash, Shell::Zsh, Shell::Fish, Shell::PowerShell] {
-        clap_complete::generate_to(shell, &mut Cli::command(), "siftshot", completions).unwrap();
+        clap_complete::generate_to(shell, &mut crate::command(), "siftshot", completions).unwrap();
     }
     std::fs::write("site/cli.html", html(&cmd)).unwrap();
 }
@@ -157,7 +156,7 @@ const TEMPLATE: &str = r##"<!doctype html>
   <section class="cli-head">
     <p class="kicker">Command line · siftshot {version}</p>
     <h1>The <span class="grad">siftshot</span> command</h1>
-    <p class="lede">Everything the app does with cards and folders, from a terminal. Installed with the app: on Windows the installer puts it on your PATH as <code>siftshot-cli</code>; on a Mac, Siftshot ▸ Install Command Line Tool… adds <code>siftshot</code>. Man pages and shell completions are in the source, under <code>docs/cli</code>.</p>
+    <p class="lede">Everything the app does with cards and folders, from a terminal. Installed with the app as <code>siftshot</code>: on Windows the installer puts its own folder (<code>SiftshotApp\current\bin</code>) on your PATH; on a Mac, Siftshot ▸ Install Command Line Tool… adds it. Every command takes <code>--json</code> for scripts and agents, with documented exit codes (<a href="https://github.com/isaacrowntree/siftshot/blob/main/docs/cli/json.md">the JSON contract</a>). Man pages and shell completions are in the source, under <code>docs/cli</code>.</p>
     <nav class="chips">
 {toc}
     </nav>

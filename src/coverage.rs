@@ -65,7 +65,7 @@ pub fn set_list(lib: &Path, day: &Path, names: &[String]) -> Result<()> {
 }
 
 /// Where a person stands in a shoot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     /// A pick of yours has them sharp with their eyes open.
@@ -80,7 +80,7 @@ pub enum Status {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type, schemars::JsonSchema)]
 pub struct Covered {
     pub name: String,
     pub status: Status,

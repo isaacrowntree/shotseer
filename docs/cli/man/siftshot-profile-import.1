@@ -2,21 +2,27 @@
 .el .ds Aq '
 .TH siftshot-profile-import 1  "import " 
 .SH NAME
-siftshot\-profile\-import \- Use the profile in FILE (it stays as it is until learning is switched on)
+siftshot\-profile\-import \- Use the profile in FILE instead of this library\*(Aqs (it stays as it is until learning is switched on). Asks first
 .SH SYNOPSIS
-\fBsiftshot profile import\fR [\fB\-\-library\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
+\fBsiftshot profile import\fR [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-\-library\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
-Use the profile in FILE (it stays as it is until learning is switched on)
+Use the profile in FILE instead of this library\*(Aqs (it stays as it is until learning is switched on). Asks first
 .SH OPTIONS
 .TP
-\fB\-\-library\fR \fI<LIBRARY>\fR
-
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Check the file; change nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask "are you sure?"
 .TP
 \fB\-\-json\fR
-
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-\-library\fR \fI<LIBRARY>\fR
+The library (default: the photo library in Settings)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
 <\fIFILE\fR>
-
+A profile saved by `siftshot profile export`

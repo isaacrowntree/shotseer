@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-coverage \- Who must appear in a shoot and who has no sharp, eyes\-open keeper yet (People\*(Aqs names, the cull\*(Aqs eyes and focus, your picks). DAY is a library day folder; without \-\-names, its saved list
 .SH SYNOPSIS
-\fBsiftshot coverage\fR [\fB\-\-names\fR] [\fB\-\-save\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDAY\fR> 
+\fBsiftshot coverage\fR [\fB\-\-names\fR] [\fB\-\-save\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDAY\fR> 
 .SH DESCRIPTION
 Who must appear in a shoot and who has no sharp, eyes\-open keeper yet (People\*(Aqs names, the cull\*(Aqs eyes and focus, your picks). DAY is a library day folder; without \-\-names, its saved list
 .SH OPTIONS
@@ -15,11 +15,14 @@ The names, comma\-separated or one per line ("Ann, Ben, Grandma")
 \fB\-\-save\fR
 Keep \-\-names as the day\*(Aqs list
 .TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+With \-\-save: check the names, keep nothing
+.TP
 \fB\-\-json\fR
-
+Print the result as JSON (docs/cli/json.md); messages go to stderr
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
 <\fIDAY\fR>
-
+A library day folder

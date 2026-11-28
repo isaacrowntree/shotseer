@@ -21,76 +21,83 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
 
     $completions = @(switch ($command) {
         'siftshot' {
-            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
-            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
             [CompletionResult]::new('-V', '-V ', [CompletionResultType]::ParameterName, 'Print version')
             [CompletionResult]::new('--version', '--version', [CompletionResultType]::ParameterName, 'Print version')
-            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Import a card (auto-detected if SOURCE is omitted) or any folder')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Import a card (auto-detected if SOURCE is omitted) or any folder. --photos/--videos and the RAW/JPEG/sidecar switches apply to this run only; --save remembers them as the app''s settings')
             [CompletionResult]::new('organize', 'organize', [CompletionResultType]::ParameterValue, 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported')
             [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves')
-            [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
+            [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks (suggestions only: your own flags, stars and labels are listed beside them)')
             [CompletionResult]::new('coverage', 'coverage', [CompletionResultType]::ParameterValue, 'Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People''s names, the cull''s eyes and focus, your picks). DAY is a library day folder; without --names, its saved list')
             [CompletionResult]::new('stack', 'stack', [CompletionResultType]::ParameterValue, 'Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in')
             [CompletionResult]::new('unstack', 'unstack', [CompletionResultType]::ParameterValue, 'Take photos out of their stacks (yours, a burst, a tool''s); they stay out of automatic stacks')
-            [CompletionResult]::new('clocks', 'clocks', [CompletionResultType]::ParameterValue, 'Camera clocks: line up a second body from one moment both saw, so bursts and culling work across cameras. `clocks LIBRARY` lists the offsets')
+            [CompletionResult]::new('clocks', 'clocks', [CompletionResultType]::ParameterValue, 'Camera clocks: line up a second body from one moment both saw, so bursts and culling work across cameras')
             [CompletionResult]::new('profile', 'profile', [CompletionResultType]::ParameterValue, 'Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account')
             [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
-            [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
+            [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from')
             [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Search the library as the app''s search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)')
             [CompletionResult]::new('similar', 'similar', [CompletionResultType]::ParameterValue, 'Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep')
-            [CompletionResult]::new('collections', 'collections', [CompletionResultType]::ParameterValue, 'Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people')
+            [CompletionResult]::new('collections', 'collections', [CompletionResultType]::ParameterValue, 'Collections: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand-picked lists (Lightroom''s collections arrive as those)')
             [CompletionResult]::new('duplicates', 'duplicates', [CompletionResultType]::ParameterValue, 'The same photo in several places: exact copies (by content) across the library, every other catalogued library that''s plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted')
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'What the library was shot with and what was kept: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo')
             [CompletionResult]::new('catalog', 'catalog', [CompletionResultType]::ParameterValue, 'Refresh the library''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren''t plugged in')
             [CompletionResult]::new('reattach', 'reattach', [CompletionResultType]::ParameterValue, 'Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves')
             [CompletionResult]::new('keywords', 'keywords', [CompletionResultType]::ParameterValue, 'Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars')
+            [CompletionResult]::new('mark', 'mark', [CompletionResultType]::ParameterValue, 'Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app): a flag, stars, a colour label. The cull''s suggestions are never marks; this is how a script acts on them')
+            [CompletionResult]::new('completions', 'completions', [CompletionResultType]::ParameterValue, 'Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g. `siftshot completions zsh > ~/.zfunc/_siftshot`')
             [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos')
             [CompletionResult]::new('exports-reorg', 'exports-reorg', [CompletionResultType]::ParameterValue, 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync')
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
-            [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved presets and where they live')
+            [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
-            [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
+            [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
             [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
             [CompletionResult]::new('publish', 'publish', [CompletionResultType]::ParameterValue, 'Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)')
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
+            [CompletionResult]::new('lightroom', 'lightroom', [CompletionResultType]::ParameterValue, 'Lightroom Classic: bring a catalog''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
         'siftshot;import' {
-            [CompletionResult]::new('--photos', '--photos', [CompletionResultType]::ParameterName, 'Photo library folder')
-            [CompletionResult]::new('--videos', '--videos', [CompletionResultType]::ParameterName, 'Video library folder')
+            [CompletionResult]::new('--photos', '--photos', [CompletionResultType]::ParameterName, 'Photo library folder for this run (--save keeps it as the app''s)')
+            [CompletionResult]::new('--videos', '--videos', [CompletionResultType]::ParameterName, 'Video library folder for this run (--save keeps it as the app''s)')
             [CompletionResult]::new('--video-event', '--video-event', [CompletionResultType]::ParameterName, 'Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders')
             [CompletionResult]::new('--no-photos', '--no-photos', [CompletionResultType]::ParameterName, 'Skip photos this time')
             [CompletionResult]::new('--no-videos', '--no-videos', [CompletionResultType]::ParameterName, 'Skip videos this time')
-            [CompletionResult]::new('--raw-only', '--raw-only', [CompletionResultType]::ParameterName, 'RAW only: leave camera JPEGs that have a RAW twin (remembered)')
-            [CompletionResult]::new('--jpeg', '--jpeg', [CompletionResultType]::ParameterName, 'Keep camera JPEGs next to RAWs (remembered)')
-            [CompletionResult]::new('--no-sidecars', '--no-sidecars', [CompletionResultType]::ParameterName, 'Don''t copy Sony video XML sidecars (remembered)')
+            [CompletionResult]::new('--raw-only', '--raw-only', [CompletionResultType]::ParameterName, 'RAW only: leave camera JPEGs that have a RAW twin')
+            [CompletionResult]::new('--jpeg', '--jpeg', [CompletionResultType]::ParameterName, 'Keep camera JPEGs next to RAWs')
+            [CompletionResult]::new('--no-sidecars', '--no-sidecars', [CompletionResultType]::ParameterName, 'Don''t copy Sony video XML sidecars')
+            [CompletionResult]::new('--save', '--save', [CompletionResultType]::ParameterName, 'Remember --photos, --videos and the RAW/JPEG/sidecar switches as the app''s settings')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would happen; change nothing')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would happen; change nothing')
-            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
-            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?" (needed without a terminal when Settings asks to confirm)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?" (needed without a terminal when Settings asks to confirm)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;organize' {
-            [CompletionResult]::new('--photos', '--photos', [CompletionResultType]::ParameterName, 'Photo library folder')
-            [CompletionResult]::new('--videos', '--videos', [CompletionResultType]::ParameterName, 'Video library folder')
+            [CompletionResult]::new('--photos', '--photos', [CompletionResultType]::ParameterName, 'Photo library folder for this run (--save keeps it as the app''s)')
+            [CompletionResult]::new('--videos', '--videos', [CompletionResultType]::ParameterName, 'Video library folder for this run (--save keeps it as the app''s)')
             [CompletionResult]::new('--video-event', '--video-event', [CompletionResultType]::ParameterName, 'Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay" → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix "YYYY-MM-DD=" to name one day only (repeatable). Photos keep plain dated folders')
             [CompletionResult]::new('--recursive', '--recursive', [CompletionResultType]::ParameterName, 'Also take files from subfolders (off by default so curated folders stay put)')
             [CompletionResult]::new('--no-photos', '--no-photos', [CompletionResultType]::ParameterName, 'Skip photos this time')
             [CompletionResult]::new('--no-videos', '--no-videos', [CompletionResultType]::ParameterName, 'Skip videos this time')
-            [CompletionResult]::new('--raw-only', '--raw-only', [CompletionResultType]::ParameterName, 'RAW only: leave camera JPEGs that have a RAW twin (remembered)')
-            [CompletionResult]::new('--jpeg', '--jpeg', [CompletionResultType]::ParameterName, 'Keep camera JPEGs next to RAWs (remembered)')
-            [CompletionResult]::new('--no-sidecars', '--no-sidecars', [CompletionResultType]::ParameterName, 'Don''t copy Sony video XML sidecars (remembered)')
-            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'n')
-            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'dry-run')
-            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'y')
-            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'yes')
+            [CompletionResult]::new('--raw-only', '--raw-only', [CompletionResultType]::ParameterName, 'RAW only: leave camera JPEGs that have a RAW twin')
+            [CompletionResult]::new('--jpeg', '--jpeg', [CompletionResultType]::ParameterName, 'Keep camera JPEGs next to RAWs')
+            [CompletionResult]::new('--no-sidecars', '--no-sidecars', [CompletionResultType]::ParameterName, 'Don''t copy Sony video XML sidecars')
+            [CompletionResult]::new('--save', '--save', [CompletionResultType]::ParameterName, 'Remember --photos, --videos and the RAW/JPEG/sidecar switches as the app''s settings')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would move; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would move; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -105,17 +112,18 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--lightroom', '--lightroom', [CompletionResultType]::ParameterName, 'Lightroom Classic catalog (.lrcat) to keep in sync')
             [CompletionResult]::new('--undo', '--undo', [CompletionResultType]::ParameterName, 'Undo a merge using its log')
             [CompletionResult]::new('--verbose', '--verbose', [CompletionResultType]::ParameterName, 'List every planned move')
-            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'n')
-            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'dry-run')
-            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'y')
-            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'yes')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the plan; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show the plan; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;cull' {
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the full report as JSON')
             [CompletionResult]::new('--no-faces', '--no-faces', [CompletionResultType]::ParameterName, 'Skip the face checks (closed eyes, soft faces)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -123,50 +131,75 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;coverage' {
             [CompletionResult]::new('--names', '--names', [CompletionResultType]::ParameterName, 'The names, comma-separated or one per line ("Ann, Ben, Grandma")')
             [CompletionResult]::new('--save', '--save', [CompletionResultType]::ParameterName, 'Keep --names as the day''s list')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'With --save: check the names, keep nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'With --save: check the names, keep nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;stack' {
-            [CompletionResult]::new('--top', '--top', [CompletionResultType]::ParameterName, 'top')
+            [CompletionResult]::new('--top', '--top', [CompletionResultType]::ParameterName, 'The photo that stands for the stack (default: the first)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be stacked; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be stacked; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;unstack' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be unstacked; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be unstacked; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;clocks' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the configured one)')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the photo library in Settings)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List each body''s offset')
             [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'REFERENCE and OTHER show the same moment from two bodies: OTHER''s body clock is moved to match')
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset (each camera''s times as it wrote them). Asks first')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
+        'siftshot;clocks;list' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the photo library in Settings)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'siftshot;clocks;match' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the configured one)')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the photo library in Settings)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Work out the offset; keep nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Work out the offset; keep nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;clocks;reset' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the configured one)')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the photo library in Settings)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be forgotten; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be forgotten; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;clocks;help' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List each body''s offset')
             [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'REFERENCE and OTHER show the same moment from two bodies: OTHER''s body clock is moved to match')
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset (each camera''s times as it wrote them). Asks first')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;clocks;help;list' {
             break
         }
         'siftshot;clocks;help;match' {
@@ -179,51 +212,74 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;profile' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Show the profile: its file, what it learned from, whether it''s learning')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on. Asks first')
             [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Save the profile to FILE')
-            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE (it stays as it is until learning is switched on)')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE instead of this library''s (it stays as it is until learning is switched on). Asks first')
             [CompletionResult]::new('learn', 'learn', [CompletionResultType]::ParameterValue, 'Learn from this library''s picks (on) or keep the profile as it is (off)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
+        'siftshot;profile;show' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'siftshot;profile;reset' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be forgotten; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be forgotten; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;profile;export' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Check there''s a profile to save; write nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Check there''s a profile to save; write nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;profile;import' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Check the file; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Check the file; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;profile;learn' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;profile;help' {
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Show the profile: its file, what it learned from, whether it''s learning')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on. Asks first')
             [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Save the profile to FILE')
-            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE (it stays as it is until learning is switched on)')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE instead of this library''s (it stays as it is until learning is switched on). Asks first')
             [CompletionResult]::new('learn', 'learn', [CompletionResultType]::ParameterValue, 'Learn from this library''s picks (on) or keep the profile as it is (off)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;profile;help;show' {
             break
         }
         'siftshot;profile;help;reset' {
@@ -244,41 +300,49 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;dust' {
             [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'Keep the cache in this folder instead of the library''s .siftshot')
             [CompletionResult]::new('--sheet', '--sheet', [CompletionResultType]::ParameterName, 'Write an HTML sheet of every speck before and after removal into DIR (saves nothing)')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the full result (every speck in every photo) as JSON')
             [CompletionResult]::new('--no-save', '--no-save', [CompletionResultType]::ParameterName, 'Write no cache')
-            [CompletionResult]::new('--remove', '--remove', [CompletionResultType]::ParameterName, 'Take the dust out: save each photo''s spots in its edit (spots placed by hand stay)')
+            [CompletionResult]::new('--remove', '--remove', [CompletionResultType]::ParameterName, 'Take the dust out: save each photo''s spots in its edit (spots placed by hand stay). Asks first')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'With --remove: say how many spots would go into which photos; change no edit')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'With --remove: say how many spots would go into which photos; change no edit')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'With --remove: don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'With --remove: don''t ask')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;picks' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'exports')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Write the full match list as JSON to this file')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The photo library')
+            [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'The exports folder')
+            [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'Also write the full match list as JSON to this file')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Report only; don''t save the export record')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Report only; don''t save the export record')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;search' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'At most this many')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the query as read and the results as JSON (for scripts and agents)')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'At most this many results')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;similar' {
-            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'n')
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'At most this many results')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
             [CompletionResult]::new('--window', '--window', [CompletionResultType]::ParameterName, 'Duplicates: compare shots taken at most this many seconds apart')
             [CompletionResult]::new('--min', '--min', [CompletionResultType]::ParameterName, 'Duplicates: how alike (cosine, 0–1)')
-            [CompletionResult]::new('--duplicates', '--duplicates', [CompletionResultType]::ParameterName, 'duplicates')
+            [CompletionResult]::new('--duplicates', '--duplicates', [CompletionResultType]::ParameterName, 'Near-duplicates across the library instead of shots like FILE')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;collections' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List saved collections')
@@ -289,51 +353,59 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;collections;list' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;collections;add' {
-            [CompletionResult]::new('--flag', '--flag', [CompletionResultType]::ParameterName, 'pick, reject or none (repeat for any of them)')
-            [CompletionResult]::new('--stars', '--stars', [CompletionResultType]::ParameterName, 'At least this many stars')
-            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Red, Yellow, Green, Blue, Purple or none')
+            [CompletionResult]::new('--flag', '--flag', [CompletionResultType]::ParameterName, 'Flag: pick, reject or none (repeat for any of them)')
+            [CompletionResult]::new('--stars', '--stars', [CompletionResultType]::ParameterName, 'At least this many stars (1–5)')
+            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Colour label (repeat for any of them)')
             [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Shot on or after (YYYY-MM-DD)')
             [CompletionResult]::new('--to', '--to', [CompletionResultType]::ParameterName, 'Shot on or before (YYYY-MM-DD)')
-            [CompletionResult]::new('--camera', '--camera', [CompletionResultType]::ParameterName, 'camera')
-            [CompletionResult]::new('--lens', '--lens', [CompletionResultType]::ParameterName, 'lens')
+            [CompletionResult]::new('--camera', '--camera', [CompletionResultType]::ParameterName, 'Camera model (repeat for any of them)')
+            [CompletionResult]::new('--lens', '--lens', [CompletionResultType]::ParameterName, 'Lens name (repeat for any of them; "Unknown lens" for photos without one)')
             [CompletionResult]::new('--folder', '--folder', [CompletionResultType]::ParameterName, 'Part of the folder name')
             [CompletionResult]::new('--keyword', '--keyword', [CompletionResultType]::ParameterName, 'Keywords, any of them (a parent takes its children: "Places" matches "Places|Sydney")')
             [CompletionResult]::new('--words', '--words', [CompletionResultType]::ParameterName, 'Words to find in day/segment names, file names, keywords, captions, places and text in the picture')
             [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A phrase the picture should look like ("kids on the beach"; the AI)')
-            [CompletionResult]::new('--person', '--person', [CompletionResultType]::ParameterName, 'A person id (face identities)')
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--person', '--person', [CompletionResultType]::ParameterName, 'A person, by number (`people list`) or name; everyone named must be in the photo')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
             [CompletionResult]::new('--sharp', '--sharp', [CompletionResultType]::ParameterName, 'Only photos the cull found sharp')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would be saved; save nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would be saved; save nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;collections;show' {
-            [CompletionResult]::new('--flag', '--flag', [CompletionResultType]::ParameterName, 'pick, reject or none (repeat for any of them)')
-            [CompletionResult]::new('--stars', '--stars', [CompletionResultType]::ParameterName, 'At least this many stars')
-            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Red, Yellow, Green, Blue, Purple or none')
+            [CompletionResult]::new('--flag', '--flag', [CompletionResultType]::ParameterName, 'Flag: pick, reject or none (repeat for any of them)')
+            [CompletionResult]::new('--stars', '--stars', [CompletionResultType]::ParameterName, 'At least this many stars (1–5)')
+            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Colour label (repeat for any of them)')
             [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Shot on or after (YYYY-MM-DD)')
             [CompletionResult]::new('--to', '--to', [CompletionResultType]::ParameterName, 'Shot on or before (YYYY-MM-DD)')
-            [CompletionResult]::new('--camera', '--camera', [CompletionResultType]::ParameterName, 'camera')
-            [CompletionResult]::new('--lens', '--lens', [CompletionResultType]::ParameterName, 'lens')
+            [CompletionResult]::new('--camera', '--camera', [CompletionResultType]::ParameterName, 'Camera model (repeat for any of them)')
+            [CompletionResult]::new('--lens', '--lens', [CompletionResultType]::ParameterName, 'Lens name (repeat for any of them; "Unknown lens" for photos without one)')
             [CompletionResult]::new('--folder', '--folder', [CompletionResultType]::ParameterName, 'Part of the folder name')
             [CompletionResult]::new('--keyword', '--keyword', [CompletionResultType]::ParameterName, 'Keywords, any of them (a parent takes its children: "Places" matches "Places|Sydney")')
             [CompletionResult]::new('--words', '--words', [CompletionResultType]::ParameterName, 'Words to find in day/segment names, file names, keywords, captions, places and text in the picture')
             [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A phrase the picture should look like ("kids on the beach"; the AI)')
-            [CompletionResult]::new('--person', '--person', [CompletionResultType]::ParameterName, 'A person id (face identities)')
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--person', '--person', [CompletionResultType]::ParameterName, 'A person, by number (`people list`) or name; everyone named must be in the photo')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
             [CompletionResult]::new('--sharp', '--sharp', [CompletionResultType]::ParameterName, 'Only photos the cull found sharp')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;collections;remove' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say which would go; delete nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say which would go; delete nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -362,47 +434,70 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;duplicates' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--near', '--near', [CompletionResultType]::ParameterName, 'near')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('--near', '--near', [CompletionResultType]::ParameterName, 'Also look-alikes taken close together (needs the AI index)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;stats' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print JSON (for scripts and agents)')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;catalog' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--offline', '--offline', [CompletionResultType]::ParameterName, 'offline')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the photo library in Settings)')
+            [CompletionResult]::new('--offline', '--offline', [CompletionResultType]::ParameterName, 'List the catalogued libraries that aren''t plugged in, instead')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;reattach' {
             [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the saved photo library)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would be reattached; change nothing')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would be reattached; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;keywords' {
-            [CompletionResult]::new('--add', '--add', [CompletionResultType]::ParameterName, 'add')
-            [CompletionResult]::new('--remove', '--remove', [CompletionResultType]::ParameterName, 'remove')
-            [CompletionResult]::new('--title', '--title', [CompletionResultType]::ParameterName, 'title')
-            [CompletionResult]::new('--caption', '--caption', [CompletionResultType]::ParameterName, 'caption')
-            [CompletionResult]::new('--headline', '--headline', [CompletionResultType]::ParameterName, 'headline')
-            [CompletionResult]::new('--creator', '--creator', [CompletionResultType]::ParameterName, 'creator')
-            [CompletionResult]::new('--copyright', '--copyright', [CompletionResultType]::ParameterName, 'copyright')
-            [CompletionResult]::new('--location', '--location', [CompletionResultType]::ParameterName, 'Sublocation (IPTC Location)')
-            [CompletionResult]::new('--city', '--city', [CompletionResultType]::ParameterName, 'city')
-            [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'state')
-            [CompletionResult]::new('--country', '--country', [CompletionResultType]::ParameterName, 'country')
+            [CompletionResult]::new('--add', '--add', [CompletionResultType]::ParameterName, 'Add this keyword (repeatable; "Places|Sydney" for a hierarchy)')
+            [CompletionResult]::new('--remove', '--remove', [CompletionResultType]::ParameterName, 'Remove this keyword (repeatable; any case)')
+            [CompletionResult]::new('--title', '--title', [CompletionResultType]::ParameterName, 'IPTC title ("" clears it)')
+            [CompletionResult]::new('--caption', '--caption', [CompletionResultType]::ParameterName, 'Caption / description ("" clears it)')
+            [CompletionResult]::new('--headline', '--headline', [CompletionResultType]::ParameterName, 'Headline ("" clears it)')
+            [CompletionResult]::new('--creator', '--creator', [CompletionResultType]::ParameterName, 'Creator ("" clears it)')
+            [CompletionResult]::new('--copyright', '--copyright', [CompletionResultType]::ParameterName, 'Copyright notice ("" clears it)')
+            [CompletionResult]::new('--location', '--location', [CompletionResultType]::ParameterName, 'Sublocation (IPTC Location; "" clears it)')
+            [CompletionResult]::new('--city', '--city', [CompletionResultType]::ParameterName, 'City ("" clears it)')
+            [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'State or province ("" clears it)')
+            [CompletionResult]::new('--country', '--country', [CompletionResultType]::ParameterName, 'Country ("" clears it)')
             [CompletionResult]::new('--clear', '--clear', [CompletionResultType]::ParameterName, 'Remove every keyword first')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what each photo would have; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what each photo would have; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mark' {
+            [CompletionResult]::new('--flag', '--flag', [CompletionResultType]::ParameterName, 'pick, reject or none (clears it)')
+            [CompletionResult]::new('--stars', '--stars', [CompletionResultType]::ParameterName, '0 (clears) to 5 stars')
+            [CompletionResult]::new('--label', '--label', [CompletionResultType]::ParameterName, 'Red, Yellow, Green, Blue, Purple or none (clears it)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;completions' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -411,25 +506,30 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'Exports folder: your exported photos are your picks')
             [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Embed at most this many new shots this run')
             [CompletionResult]::new('--tag', '--tag', [CompletionResultType]::ParameterName, 'Print tags for these files afterwards')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;exports-reorg' {
-            [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'exports')
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--lightroom', '--lightroom', [CompletionResultType]::ParameterName, 'lightroom')
+            [CompletionResult]::new('--exports', '--exports', [CompletionResultType]::ParameterName, 'The exports folder')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The photo library')
+            [CompletionResult]::new('--lightroom', '--lightroom', [CompletionResultType]::ParameterName, 'Lightroom Classic catalog (.lrcat) to keep in sync')
             [CompletionResult]::new('--name-days', '--name-days', [CompletionResultType]::ParameterName, 'Also rename unnamed library day folders after their shoot ("2025-06-06 Afro Kiz Festival")')
-            [CompletionResult]::new('--verbose', '--verbose', [CompletionResultType]::ParameterName, 'verbose')
-            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'n')
-            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'dry-run')
-            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'y')
-            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'yes')
+            [CompletionResult]::new('--verbose', '--verbose', [CompletionResultType]::ParameterName, 'List every planned move')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the plan; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show the plan; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;watch' {
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Import each new card without asking')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Import each new card without asking')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -437,6 +537,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;tether' {
             [CompletionResult]::new('--port', '--port', [CompletionResultType]::ParameterName, 'Port for the camera to connect to (saved; default 2121)')
             [CompletionResult]::new('--no-usb', '--no-usb', [CompletionResultType]::ParameterName, 'FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good)')
+            [CompletionResult]::new('--show-password', '--show-password', [CompletionResultType]::ParameterName, 'Print the FTP password (shown by default only on a terminal, never in --json)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
             break
@@ -450,13 +552,17 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;segment;list' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;segment;rename' {
-            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'name')
-            [CompletionResult]::new('--place', '--place', [CompletionResultType]::ParameterName, 'place')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'Its name ("Portraits")')
+            [CompletionResult]::new('--place', '--place', [CompletionResultType]::ParameterName, 'Its place ("Botanic Garden")')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the new folder name; rename nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show the new folder name; rename nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -477,6 +583,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;config' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -487,42 +594,49 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show this computer''s role, its main library / travel machines, and main libraries on the network')
             [CompletionResult]::new('role', 'role', [CompletionResultType]::ParameterValue, 'Make this computer the main library (others send to it) or a travel machine, or neither')
             [CompletionResult]::new('serve', 'serve', [CompletionResultType]::ParameterValue, 'Main library: serve travel machines (and show a pairing code) until Ctrl+C')
-            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows')
             [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Travel machine: send everything new to the main library, then (if you say so) free the space')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
         'siftshot;sync;status' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;sync;role' {
-            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
-            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
             break
         }
         'siftshot;sync;serve' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;sync;pair' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;sync;push' {
-            [CompletionResult]::new('--then', '--then', [CompletionResultType]::ParameterName, 'Free this machine''s copies once verified: "free", "recent" (keep 30 days) or "keep"')
-            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
-            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--then', '--then', [CompletionResultType]::ParameterName, 'Then free this machine''s verified copies: free, recent, or keep. Without it, a terminal is asked; with no terminal nothing is freed')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
             break
         }
         'siftshot;sync;help' {
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show this computer''s role, its main library / travel machines, and main libraries on the network')
             [CompletionResult]::new('role', 'role', [CompletionResultType]::ParameterValue, 'Make this computer the main library (others send to it) or a travel machine, or neither')
             [CompletionResult]::new('serve', 'serve', [CompletionResultType]::ParameterValue, 'Main library: serve travel machines (and show a pairing code) until Ctrl+C')
-            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows')
             [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Travel machine: send everything new to the main library, then (if you say so) free the space')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -546,13 +660,15 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;components' {
-            [CompletionResult]::new('--only', '--only', [CompletionResultType]::ParameterName, 'Only this component (e.g. ai-model)')
-            [CompletionResult]::new('--install', '--install', [CompletionResultType]::ParameterName, 'install')
+            [CompletionResult]::new('--only', '--only', [CompletionResultType]::ParameterName, 'Only this component (an id from the list: ffmpeg, ai-runtime, ai-model, lensfun, face-models, …)')
+            [CompletionResult]::new('--install', '--install', [CompletionResultType]::ParameterName, 'Download and install what''s missing or out of date')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;info' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -570,13 +686,13 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;tools;list' {
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;tools;describe' {
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -584,7 +700,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;tools;install' {
             [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Install from this local checkout or git URL instead of the pinned revision')
             [CompletionResult]::new('--no-prepare', '--no-prepare', [CompletionResultType]::ParameterName, 'Don''t download the tool''s models now (the first run will)')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -595,13 +711,13 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--preset', '--preset', [CompletionResultType]::ParameterName, 'Start from one of the tool''s presets')
             [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'Write outputs into this folder instead of next to the inputs')
             [CompletionResult]::new('--preview', '--preview', [CompletionResultType]::ParameterName, 'A small output in a temporary folder, for a before/after look')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'The tool''s JSON lines on stdout')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;tools;check' {
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -665,27 +781,28 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;publish;nexxara;signin' {
             [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
             [CompletionResult]::new('--no-browser', '--no-browser', [CompletionResultType]::ParameterName, 'Only print the address; don''t open a browser')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;publish;nexxara;signout' {
             [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;publish;nexxara;status' {
             [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;publish;nexxara;destinations' {
             [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -703,14 +820,14 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--no-faces', '--no-faces', [CompletionResultType]::ParameterName, 'Don''t send face counts and boxes')
             [CompletionResult]::new('--no-captions', '--no-captions', [CompletionResultType]::ParameterName, 'Don''t send titles and captions')
             [CompletionResult]::new('--no-ai', '--no-ai', [CompletionResultType]::ParameterName, 'Don''t let Nexxara''s AI describe what Siftshot didn''t send')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Progress and the report as JSON lines')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;publish;nexxara;jobs' {
             [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
-            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -794,40 +911,56 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;people;setup' {
-            [CompletionResult]::new('--commercial', '--commercial', [CompletionResultType]::ParameterName, 'Do you use siftshot for paid or commercial work? yes or no')
+            [CompletionResult]::new('--commercial', '--commercial', [CompletionResultType]::ParameterName, 'Do you use siftshot for paid or commercial work?')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Accept ArcFace''s licence terms without asking (they''re printed either way)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Accept ArcFace''s licence terms without asking (they''re printed either way)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;people;index' {
             [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'At most this many photos this run')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;people;list' {
             [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Also list hidden people')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;people;name' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The photo library (default: the saved one)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;people;merge' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The photo library (default: the saved one)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;people;forget' {
-            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
-            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'all')
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The photo library (default: the saved one)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Every face, vector, crop and name of the library (and People off)')
             [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
             [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would be forgotten; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would be forgotten; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -867,43 +1000,76 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--ai-tags', '--ai-tags', [CompletionResultType]::ParameterName, 'Also write AI tags as keywords under "siftshot" (default: the saved setting)')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'List exactly which sidecars would be created or changed; write nothing')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'List exactly which sidecars would be created or changed; write nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'siftshot;lightroom' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Read a Lightroom Classic catalog (.lrcat) and give its photos'' marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom''s last change to that photo is kept, and said so. The catalog is opened read-only; while Lightroom has it open, a copy is read')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;lightroom;import' {
+            [CompletionResult]::new('--into', '--into', [CompletionResultType]::ParameterName, 'The library the photos are in (default: the photo library in Settings)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Report what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Report what would change; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;lightroom;help' {
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Read a Lightroom Classic catalog (.lrcat) and give its photos'' marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom''s last change to that photo is kept, and said so. The catalog is opened read-only; while Lightroom has it open, a copy is read')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;lightroom;help;import' {
+            break
+        }
+        'siftshot;lightroom;help;help' {
+            break
+        }
         'siftshot;help' {
-            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Import a card (auto-detected if SOURCE is omitted) or any folder')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Import a card (auto-detected if SOURCE is omitted) or any folder. --photos/--videos and the RAW/JPEG/sidecar switches apply to this run only; --save remembers them as the app''s settings')
             [CompletionResult]::new('organize', 'organize', [CompletionResultType]::ParameterValue, 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported')
             [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves')
-            [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
+            [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks (suggestions only: your own flags, stars and labels are listed beside them)')
             [CompletionResult]::new('coverage', 'coverage', [CompletionResultType]::ParameterValue, 'Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People''s names, the cull''s eyes and focus, your picks). DAY is a library day folder; without --names, its saved list')
             [CompletionResult]::new('stack', 'stack', [CompletionResultType]::ParameterValue, 'Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in')
             [CompletionResult]::new('unstack', 'unstack', [CompletionResultType]::ParameterValue, 'Take photos out of their stacks (yours, a burst, a tool''s); they stay out of automatic stacks')
-            [CompletionResult]::new('clocks', 'clocks', [CompletionResultType]::ParameterValue, 'Camera clocks: line up a second body from one moment both saw, so bursts and culling work across cameras. `clocks LIBRARY` lists the offsets')
+            [CompletionResult]::new('clocks', 'clocks', [CompletionResultType]::ParameterValue, 'Camera clocks: line up a second body from one moment both saw, so bursts and culling work across cameras')
             [CompletionResult]::new('profile', 'profile', [CompletionResultType]::ParameterValue, 'Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account')
             [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
-            [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
+            [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from')
             [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Search the library as the app''s search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)')
             [CompletionResult]::new('similar', 'similar', [CompletionResultType]::ParameterValue, 'Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep')
-            [CompletionResult]::new('collections', 'collections', [CompletionResultType]::ParameterValue, 'Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people')
+            [CompletionResult]::new('collections', 'collections', [CompletionResultType]::ParameterValue, 'Collections: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand-picked lists (Lightroom''s collections arrive as those)')
             [CompletionResult]::new('duplicates', 'duplicates', [CompletionResultType]::ParameterValue, 'The same photo in several places: exact copies (by content) across the library, every other catalogued library that''s plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted')
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'What the library was shot with and what was kept: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo')
             [CompletionResult]::new('catalog', 'catalog', [CompletionResultType]::ParameterValue, 'Refresh the library''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren''t plugged in')
             [CompletionResult]::new('reattach', 'reattach', [CompletionResultType]::ParameterValue, 'Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves')
             [CompletionResult]::new('keywords', 'keywords', [CompletionResultType]::ParameterValue, 'Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars')
+            [CompletionResult]::new('mark', 'mark', [CompletionResultType]::ParameterValue, 'Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app): a flag, stars, a colour label. The cull''s suggestions are never marks; this is how a script acts on them')
+            [CompletionResult]::new('completions', 'completions', [CompletionResultType]::ParameterValue, 'Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g. `siftshot completions zsh > ~/.zfunc/_siftshot`')
             [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos')
             [CompletionResult]::new('exports-reorg', 'exports-reorg', [CompletionResultType]::ParameterValue, 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync')
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
-            [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved presets and where they live')
+            [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
-            [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
+            [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
             [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
             [CompletionResult]::new('publish', 'publish', [CompletionResultType]::ParameterValue, 'Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)')
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
+            [CompletionResult]::new('lightroom', 'lightroom', [CompletionResultType]::ParameterValue, 'Lightroom Classic: bring a catalog''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -929,8 +1095,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;clocks' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List each body''s offset')
             [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'REFERENCE and OTHER show the same moment from two bodies: OTHER''s body clock is moved to match')
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset (each camera''s times as it wrote them). Asks first')
+            break
+        }
+        'siftshot;help;clocks;list' {
             break
         }
         'siftshot;help;clocks;match' {
@@ -940,10 +1110,14 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;profile' {
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Show the profile: its file, what it learned from, whether it''s learning')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on. Asks first')
             [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Save the profile to FILE')
-            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE (it stays as it is until learning is switched on)')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE instead of this library''s (it stays as it is until learning is switched on). Asks first')
             [CompletionResult]::new('learn', 'learn', [CompletionResultType]::ParameterValue, 'Learn from this library''s picks (on) or keep the profile as it is (off)')
+            break
+        }
+        'siftshot;help;profile;show' {
             break
         }
         'siftshot;help;profile;reset' {
@@ -1004,6 +1178,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;help;keywords' {
             break
         }
+        'siftshot;help;mark' {
+            break
+        }
+        'siftshot;help;completions' {
+            break
+        }
         'siftshot;help;index' {
             break
         }
@@ -1034,7 +1214,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show this computer''s role, its main library / travel machines, and main libraries on the network')
             [CompletionResult]::new('role', 'role', [CompletionResultType]::ParameterValue, 'Make this computer the main library (others send to it) or a travel machine, or neither')
             [CompletionResult]::new('serve', 'serve', [CompletionResultType]::ParameterValue, 'Main library: serve travel machines (and show a pairing code) until Ctrl+C')
-            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Travel machine: pair with a main library using the code it shows')
             [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Travel machine: send everything new to the main library, then (if you say so) free the space')
             break
         }
@@ -1145,6 +1325,13 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;xmp' {
+            break
+        }
+        'siftshot;help;lightroom' {
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Read a Lightroom Classic catalog (.lrcat) and give its photos'' marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom''s last change to that photo is kept, and said so. The catalog is opened read-only; while Lightroom has it open, a copy is read')
+            break
+        }
+        'siftshot;help;lightroom;import' {
             break
         }
         'siftshot;help;help' {

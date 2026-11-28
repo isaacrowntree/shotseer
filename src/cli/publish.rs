@@ -27,16 +27,16 @@ fn open_browser(url: &str) {
     }
 }
 
-pub fn signin(server_url: Option<String>, no_browser: bool, json: bool) -> Result<()> {
+pub fn signin(server_url: Option<String>, no_browser: bool) -> Result<()> {
+    let json = out::json();
     let s = server(server_url);
     let p = nexxara(&s)?;
     let code = p.begin_sign_in(&publish::client_name())?;
     if json {
-        println!(
-            "{}",
-            serde_json::json!({ "event": "code", "userCode": code.user_code, "verificationUri": code.verification_uri, "verificationUriComplete": code.verification_uri_complete, "expiresIn": code.expires_in })
+        out::event(
+            "code",
+            &serde_json::json!({ "userCode": code.user_code, "verificationUri": code.verification_uri, "verificationUriComplete": code.verification_uri_complete, "expiresIn": code.expires_in }),
         );
-        std::io::stdout().flush().ok();
     } else {
         println!("To let Siftshot upload to {}, approve this code there while signed in:", s);
         println!();
@@ -52,7 +52,7 @@ pub fn signin(server_url: Option<String>, no_browser: bool, json: bool) -> Resul
     cli::tools::ctrlc_like(move || c2.cancel());
     let acc = p.finish_sign_in(&code, &cancel)?;
     if json {
-        println!("{}", serde_json::json!({ "event": "signed_in", "account": acc }));
+        out::event("signed_in", &serde_json::json!({ "account": acc }));
     } else {
         println!(
             "Signed in as {} ({}). The token is in {}.",
@@ -65,16 +65,20 @@ pub fn signin(server_url: Option<String>, no_browser: bool, json: bool) -> Resul
 }
 
 pub fn signout(server_url: Option<String>) -> Result<()> {
-    nexxara(&server(server_url))?.sign_out()?;
-    println!("Signed out here. To revoke the sign-in itself, use Connected apps in your Nexxara profile.");
+    let s = server(server_url);
+    nexxara(&s)?.sign_out()?;
+    say!("Signed out here. To revoke the sign-in itself, use Connected apps in your Nexxara profile.");
+    if out::json() {
+        out::emit("publish nexxara signout", &serde_json::json!({ "server": s, "signed_out": true }))?;
+    }
     Ok(())
 }
 
-pub fn status(server_url: Option<String>, json: bool) -> Result<()> {
+pub fn status(server_url: Option<String>) -> Result<()> {
     let s = server(server_url);
     let acc = nexxara(&s)?.account()?;
-    if json {
-        println!("{}", serde_json::json!({ "server": s, "account": acc }));
+    if out::json() {
+        out::emit("publish nexxara status", &serde_json::json!({ "server": s, "account": acc }))?;
     } else {
         match acc {
             Some(a) => println!("Signed in to {s} as {} ({}).", a.name.as_deref().unwrap_or(&a.email), a.email),
@@ -84,11 +88,10 @@ pub fn status(server_url: Option<String>, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn destinations(server_url: Option<String>, json: bool) -> Result<()> {
+pub fn destinations(server_url: Option<String>) -> Result<()> {
     let d = nexxara(&server(server_url))?.destinations()?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&d)?);
-        return Ok(());
+    if out::json() {
+        return out::emit("publish nexxara destinations", &serde_json::json!({ "destinations": d }));
     }
     if d.is_empty() {
         println!("There's no gallery you can upload to.");
@@ -133,22 +136,24 @@ pub fn upload(
     send: String,
     share: Share,
     resume: Option<String>,
-    json: bool,
 ) -> Result<()> {
+    let json = out::json();
     let jobs = publish::jobs_dir();
     let mut job = match resume {
         Some(id) => publish::load_job(&jobs, &id)?,
         None => {
             let s = server(server_url.clone());
             let p = nexxara(&s)?;
-            let Some(ed) = edition else { bail!("say which gallery: --edition <id> (siftshot publish nexxara destinations)") };
+            let Some(ed) = edition else {
+                return Err(fail(Code::Usage, "say which gallery: --edition <id> (siftshot publish nexxara destinations)"));
+            };
             let send = SendAs::parse(&send).ok_or_else(|| anyhow::anyhow!("--send takes original, full or web"))?;
             let mut photos: Vec<PathBuf> = files.iter().map(|f| f.canonicalize().unwrap_or_else(|_| f.clone())).collect();
             if let Some(d) = picks {
                 photos.extend(picks_in(&d.canonicalize().unwrap_or(d))?);
             }
             if photos.is_empty() {
-                bail!("nothing to publish: name photos, or --picks <folder>");
+                return Err(fail(Code::Usage, "nothing to publish: name photos, or --picks <folder>"));
             }
             let dest = p.destinations()?.into_iter().find(|d| d.id == ed).ok_or_else(|| {
                 anyhow::anyhow!("you can't upload to a gallery {ed:?} (siftshot publish nexxara destinations lists the ones you can)")
@@ -167,10 +172,9 @@ pub fn upload(
         &jobs,
         &mut |pr: &Progress| {
             if json {
-                let line = serde_json::json!({ "event": "progress", "progress": pr }).to_string();
+                let line = serde_json::json!({ "progress": pr }).to_string();
                 if line != last {
-                    println!("{line}");
-                    std::io::stdout().flush().ok();
+                    out::event("progress", &serde_json::json!({ "progress": pr }));
                     last = line;
                 }
             } else if pr.stage.is_empty() {
@@ -185,24 +189,21 @@ pub fn upload(
         &cancel,
     );
     print_report(&rep, json)?;
-    let code = if rep.cancelled {
-        130
-    } else if rep.problem.is_some() {
-        2
-    } else if rep.failed > 0 {
-        1
-    } else {
-        0
-    };
-    if code != 0 {
-        std::process::exit(code);
+    if rep.cancelled {
+        return Err(fail_hint(Code::Cancelled, "Stopped.", format!("Resume with: siftshot publish nexxara upload --resume {}", rep.job)));
+    }
+    if let Some(p) = &rep.problem {
+        return Err(fail(Code::NotSignedIn, format!("Nexxara ended the upload: {p}")));
+    }
+    if rep.failed > 0 {
+        return Err(fail(Code::PartlyFailed, format!("{} photos failed (resume to retry them)", rep.failed)));
     }
     Ok(())
 }
 
 fn print_report(rep: &Report, json: bool) -> Result<()> {
     if json {
-        println!("{}", serde_json::json!({ "event": "end", "report": rep }));
+        out::event("end", &serde_json::json!({ "report": rep }));
         return Ok(());
     }
     for r in &rep.results {
@@ -226,11 +227,10 @@ fn print_report(rep: &Report, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn jobs(json: bool) -> Result<()> {
+pub fn jobs() -> Result<()> {
     let v = publish::unfinished_jobs(&publish::jobs_dir());
-    if json {
-        println!("{}", serde_json::to_string_pretty(&v)?);
-        return Ok(());
+    if out::json() {
+        return out::emit("publish nexxara jobs", &serde_json::json!({ "jobs": v }));
     }
     if v.is_empty() {
         println!("No unfinished publishing.");

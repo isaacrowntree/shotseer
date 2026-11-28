@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-people\-list \- List the people found, most photographed first
 .SH SYNOPSIS
-\fBsiftshot people list\fR [\fB\-\-all\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fILIBRARY\fR] 
+\fBsiftshot people list\fR [\fB\-\-all\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fILIBRARY\fR] 
 .SH DESCRIPTION
 List the people found, most photographed first
 .SH OPTIONS
@@ -12,8 +12,11 @@ List the people found, most photographed first
 \fB\-\-all\fR
 Also list hidden people
 .TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
 [\fILIBRARY\fR]
-
+The photo library (default: the saved one)

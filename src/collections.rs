@@ -70,6 +70,9 @@ pub struct Query {
     pub people: Vec<PersonId>,
     /// Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis.
     pub sharp: bool,
+    /// Only the photos put in this hand-picked list (a collection made of chosen photos, as
+    /// Lightroom's collections are): its id in `collection-photos.json` ([`set_list`]).
+    pub list: Option<String>,
 }
 
 /// The lens filter's name for photos without lens data.
@@ -119,6 +122,9 @@ pub fn remove(library: &Path, id: &str) -> Result<bool> {
         return Ok(false);
     }
     save(library, &all)?;
+    if load_lists(library).contains_key(id) {
+        set_list(library, id, &[])?;
+    }
     Ok(true)
 }
 
@@ -160,13 +166,15 @@ impl Marks {
 }
 
 /// What the user (or Lightroom, or the picture itself) wrote about each photo, by library-relative
-/// path: what `words` and `keywords` search.
+/// path: what `words` and `keywords` search; and the hand-picked lists (`list`).
 #[derive(Default)]
 pub struct Meta {
     pub keywords: HashMap<String, Vec<String>>,
     pub iptc: HashMap<String, crate::library::Iptc>,
     /// Text read in the picture (race bibs, signs, name cards).
     pub text_in: HashMap<String, String>,
+    /// Hand-picked lists: list id → photos.
+    pub lists: HashMap<String, HashSet<String>>,
 }
 
 impl Meta {
@@ -175,7 +183,83 @@ impl Meta {
             keywords: crate::library::load_keywords(library),
             iptc: crate::library::load_iptc(library),
             text_in: crate::ocr::load(library),
+            lists: load_lists(library).into_iter().map(|(k, v)| (k, v.into_iter().collect())).collect(),
         }
+    }
+}
+
+// ---------- hand-picked lists (a registered per-photo store, ADR 0020) ----------
+
+/// Hand-picked collections' photos: list id → library-relative paths, in the order given.
+pub const LISTS: &str = "collection-photos.json";
+
+type Lists = std::collections::BTreeMap<String, Vec<String>>;
+
+/// Every hand-picked list of a library.
+pub fn load_lists(library: &Path) -> Lists {
+    std::fs::read(library.join(crate::library::STATE_DIR).join(LISTS))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_lists(library: &Path, l: &Lists) -> Result<()> {
+    crate::photo_state::save(&library.join(crate::library::STATE_DIR).join(LISTS), &serde_json::to_vec_pretty(l)?)
+}
+
+/// Set (replace) the photos of list `id`; an empty list removes it.
+pub fn set_list(library: &Path, id: &str, photos: &[String]) -> Result<()> {
+    let mut l = load_lists(library);
+    if photos.is_empty() {
+        l.remove(id);
+    } else {
+        let mut seen = HashSet::new();
+        l.insert(id.to_string(), photos.iter().filter(|p| seen.insert(p.as_str())).cloned().collect());
+    }
+    save_lists(library, &l)
+}
+
+/// The store behind hand-picked lists: follows renames and moves, and drops photos that left.
+pub struct ListStore;
+
+impl crate::photo_state::PhotoStore for ListStore {
+    fn name(&self) -> &'static str {
+        "collection-lists"
+    }
+    fn entries(&self) -> &'static [&'static str] {
+        &[LISTS]
+    }
+    fn user_state(&self) -> bool {
+        true
+    }
+    fn travels(&self) -> crate::photo_state::Travels {
+        crate::photo_state::Travels::Never("belongs to this library's collections, which don't travel")
+    }
+    fn keys(&self, lib: &Path) -> std::collections::BTreeSet<crate::relpath::RelPath> {
+        load_lists(lib).values().flatten().filter_map(|k| crate::relpath::RelPath::parse(k).ok()).collect()
+    }
+    fn rekey(&self, lib: &Path, moves: &crate::photo_state::Moves) -> Result<()> {
+        let mut l = load_lists(lib);
+        let mut changed = false;
+        for v in l.values_mut() {
+            for p in v.iter_mut() {
+                if let Some(n) = moves.map_str(p) {
+                    *p = n;
+                    changed = true;
+                }
+            }
+        }
+        if changed { save_lists(lib, &l) } else { Ok(()) }
+    }
+    fn forget(&self, lib: &Path, rels: &[crate::relpath::RelPath]) -> Result<()> {
+        let gone: HashSet<&str> = rels.iter().map(|r| r.as_str()).collect();
+        let mut l = load_lists(lib);
+        let before: usize = l.values().map(Vec::len).sum();
+        for v in l.values_mut() {
+            v.retain(|p| !gone.contains(p.as_str()));
+        }
+        l.retain(|_, v| !v.is_empty());
+        if l.values().map(Vec::len).sum::<usize>() != before { save_lists(lib, &l) } else { Ok(()) }
     }
 }
 
@@ -392,6 +476,11 @@ pub fn evaluate(cat: &Catalog, src: &Sources, q: &Query) -> Result<Vec<Found>> {
             if !ok {
                 continue;
             }
+        }
+        if let Some(id) = &q.list
+            && !src.meta.lists.get(id).is_some_and(|set| files.iter().any(|r| set.contains(&r.rel)))
+        {
+            continue;
         }
         let day = &files[0].taken[..10.min(files[0].taken.len())];
         if q.from.as_deref().is_some_and(|f| day < f) || q.to.as_deref().is_some_and(|t| day > t) {
@@ -707,5 +796,36 @@ mod tests {
         );
         assert!(remove(d.path(), &c.id).unwrap());
         assert!(load(d.path()).is_empty());
+    }
+
+    /// A hand-picked list (Lightroom's static collections): only its photos match, and the list
+    /// follows renames and drops photos that leave, through the registry (ADR 0020).
+    #[test]
+    fn hand_picked_lists_match_their_photos_and_follow_moves() {
+        use crate::photo_state::PhotoStore;
+        let t = tempfile::tempdir().unwrap();
+        let lib = t.path();
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        set_list(lib, "best", &["2026/2026-11-20/C.JPG".into(), "2026/2026-11-08 Fiesta/A.JPG".into(), "2026/2026-11-20/C.JPG".into()])
+            .unwrap();
+        assert_eq!(load_lists(lib)["best"].len(), 2, "no photo twice");
+        let meta = Meta::load(lib);
+        let q = Query { list: Some("best".into()), ..Default::default() };
+        let src = Sources { marks: &Marks::default(), meta: &meta, text: &no_text, people: &NoPeople, sharp: &no_sharp };
+        assert_eq!(ids(&evaluate(&cat(), &src, &q).unwrap()), ["A.ARW", "C.JPG"], "a shot matches by any of its files");
+        let none = Query { list: Some("other".into()), ..Default::default() };
+        assert!(evaluate(&cat(), &src, &none).unwrap().is_empty(), "an unknown list matches nothing");
+        let moves = crate::photo_state::Moves::folder(
+            crate::relpath::RelPath::parse("2026/2026-11-20").unwrap(),
+            crate::relpath::RelPath::parse("2026/2026-11-20 Beach").unwrap(),
+        );
+        ListStore.rekey(lib, &moves).unwrap();
+        assert_eq!(load_lists(lib)["best"][0], "2026/2026-11-20 Beach/C.JPG");
+        ListStore.forget(lib, &[crate::relpath::RelPath::parse("2026/2026-11-20 Beach/C.JPG").unwrap()]).unwrap();
+        assert_eq!(load_lists(lib)["best"], ["2026/2026-11-08 Fiesta/A.JPG"]);
+        // Removing the collection drops its list.
+        let c = put(lib, Collection { id: "best".into(), name: "Best".into(), query: q }).unwrap();
+        remove(lib, &c.id).unwrap();
+        assert!(!load_lists(lib).contains_key("best"));
     }
 }

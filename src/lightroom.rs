@@ -9,6 +9,8 @@
 //! Safety: refuses to run while Lightroom has the catalog open (`.lrcat.lock`),
 //! backs the catalog up first, and verifies every relinked path afterwards.
 
+pub mod import;
+
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;

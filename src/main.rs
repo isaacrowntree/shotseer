@@ -1,18 +1,44 @@
 //! `siftshot` command line. The desktop app (tray, import view, library) is
-//! the `Siftshot` binary in `app/`.
+//! the `Siftshot` binary in `app/`. The contract with scripts and agents (JSON, exit codes,
+//! prompts) is `cli::out`, documented in docs/cli/json.md.
 
 mod cli;
 
 use anyhow::{Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+use cli::out::{self, Code, fail, fail_hint, say};
 use siftshot::plan::{self, Mode, PlanOptions, Progress, human_bytes};
 use siftshot::{Settings, card};
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
+/// The long help's tail: the contract (docs/cli/json.md), generated from `cli::out` so the
+/// exit codes and error codes are written down once.
+fn after_help() -> String {
+    let mut h = String::from(
+        "Every command takes --json: stdout is then one JSON object (\"schema\": 1), or one per line for commands \
+         that run until stopped; messages go to stderr, and an error is a JSON object there with a stable \"code\" \
+         (docs/cli/json.md). Never asks without a terminal: a command that would ask refuses (exit 4) unless given \
+         --yes. Commands that change files, records or settings take --dry-run.\n\nEXIT STATUS\n",
+    );
+    for e in out::Exit::ALL {
+        h += &format!("  {:<4} {}\n", e.code(), e.meaning());
+    }
+    h += "\nERROR CODES (error.code under --json)\n";
+    for c in Code::ALL {
+        h += &format!("  {:<19} exit {}: {}\n", c.as_str(), c.exit().code(), c.meaning());
+    }
+    h += "\nENVIRONMENT\n  SIFTSHOT_CONFIG    settings file to use instead of the app's (scripts and tests: keeps the app's own settings out of it)\n  SIFTSHOT_CATALOGS  folder for library catalogs (default: the app's data folder)\n  SIFTSHOT_LOG       debug, info (default), warn, error or off: the library's messages on stderr";
+    h
+}
+
 #[derive(Parser)]
-#[command(name = "siftshot", version, about = "Idempotent camera-card importer: photos and videos into dated folders, never twice.")]
+#[command(
+    name = "siftshot",
+    version,
+    about = "Idempotent camera-card importer: photos and videos into dated folders, never twice.",
+    arg_required_else_help = true
+)]
 pub(crate) struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,
@@ -20,29 +46,34 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Cmd {
-    /// Import a card (auto-detected if SOURCE is omitted) or any folder.
+    /// Import a card (auto-detected if SOURCE is omitted) or any folder. --photos/--videos and the
+    /// RAW/JPEG/sidecar switches apply to this run only; --save remembers them as the app's settings.
     Import {
+        /// The card or folder to import from (default: the one camera card inserted).
         source: Option<PathBuf>,
         #[command(flatten)]
         o: Overrides,
         /// Show what would happen; change nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
-        /// Don't ask "are you sure?".
+        /// Don't ask "are you sure?" (needed without a terminal when Settings asks to confirm).
         #[arg(long, short = 'y')]
         yes: bool,
     },
     /// Move an existing folder (e.g. an old DCIM dump) into the dated library layout.
     /// Duplicates already in the library are left where they are and reported.
     Organize {
+        /// The folder to move photos and videos out of.
         source: PathBuf,
         /// Also take files from subfolders (off by default so curated folders stay put).
         #[arg(long)]
         recursive: bool,
         #[command(flatten)]
         o: Overrides,
+        /// Show what would move; change nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
+        /// Don't ask "are you sure?".
         #[arg(long, short = 'y')]
         yes: bool,
     },
@@ -77,17 +108,18 @@ pub(crate) enum Cmd {
         /// List every planned move.
         #[arg(long)]
         verbose: bool,
+        /// Show the plan; change nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
+        /// Don't ask "are you sure?".
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks.
+    /// Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder;
+    /// suggest picks (suggestions only: your own flags, stars and labels are listed beside them).
     Cull {
+        /// A day folder (or any folder of photos).
         dir: PathBuf,
-        /// Print the full report as JSON.
-        #[arg(long)]
-        json: bool,
         /// Skip the face checks (closed eyes, soft faces).
         #[arg(long)]
         no_faces: bool,
@@ -95,103 +127,124 @@ pub(crate) enum Cmd {
     /// Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People's names, the
     /// cull's eyes and focus, your picks). DAY is a library day folder; without --names, its saved list.
     Coverage {
+        /// A library day folder.
         day: PathBuf,
         /// The names, comma-separated or one per line ("Ann, Ben, Grandma").
         #[arg(long)]
         names: Option<String>,
         /// Keep --names as the day's list.
-        #[arg(long)]
+        #[arg(long, requires = "names")]
         save: bool,
-        #[arg(long)]
-        json: bool,
+        /// With --save: check the names, keep nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
     /// Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in.
     Stack {
+        /// The photos (two or more, in one library).
         #[arg(required = true, num_args = 2..)]
         files: Vec<PathBuf>,
-        #[arg(long)]
+        /// The photo that stands for the stack (default: the first).
+        #[arg(long, value_name = "FILE")]
         top: Option<PathBuf>,
+        /// Say what would be stacked; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
     /// Take photos out of their stacks (yours, a burst, a tool's); they stay out of automatic stacks.
     Unstack {
+        /// The photos (in one library).
         #[arg(required = true)]
         files: Vec<PathBuf>,
+        /// Say what would be unstacked; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
     /// Camera clocks: line up a second body from one moment both saw, so bursts and culling work
-    /// across cameras. `clocks LIBRARY` lists the offsets.
+    /// across cameras.
     Clocks {
         #[command(subcommand)]
-        cmd: Option<ClocksCmd>,
-        /// The library (default: the one the first photo is in, else the configured one).
+        cmd: ClocksCmd,
+        /// The library (default: the one the first photo is in, else the photo library in Settings).
         #[arg(long, global = true)]
         library: Option<PathBuf>,
-        #[arg(long, global = true)]
-        json: bool,
     },
     /// Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file
     /// or use one from another computer or a second shooter. One file, no account.
     Profile {
         #[command(subcommand)]
-        cmd: Option<ProfileCmd>,
+        cmd: ProfileCmd,
+        /// The library (default: the photo library in Settings).
         #[arg(long, global = true)]
         library: Option<PathBuf>,
-        #[arg(long, global = true)]
-        json: bool,
     },
     /// Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only).
     /// DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot.
     Dust {
+        /// A day folder or a library.
         dir: PathBuf,
-        /// Print the full result (every speck in every photo) as JSON.
-        #[arg(long)]
-        json: bool,
         /// Keep the cache in this folder instead of the library's .siftshot.
         #[arg(long, value_name = "DIR")]
         state: Option<PathBuf>,
         /// Write no cache.
         #[arg(long)]
         no_save: bool,
-        /// Take the dust out: save each photo's spots in its edit (spots placed by hand stay).
+        /// Take the dust out: save each photo's spots in its edit (spots placed by hand stay). Asks first.
         #[arg(long)]
         remove: bool,
+        /// With --remove: say how many spots would go into which photos; change no edit.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// With --remove: don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
         /// Write an HTML sheet of every speck before and after removal into DIR (saves nothing).
         #[arg(long, value_name = "DIR")]
         sheet: Option<PathBuf>,
     },
-    /// Trace exports back to their originals (your picks) and report per shoot / per day.
+    /// Trace exports back to their originals (your picks), report per shoot / per day, and save the
+    /// export record the taste model learns from.
     Picks {
+        /// The photo library.
         #[arg(long)]
         library: PathBuf,
+        /// The exports folder.
         #[arg(long)]
         exports: PathBuf,
-        /// Write the full match list as JSON to this file.
-        #[arg(long)]
-        json: Option<PathBuf>,
+        /// Also write the full match list as JSON to this file.
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
+        /// Report only; don't save the export record.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
     /// Search the library as the app's search box does: "sharp picks of Anna at the beach, 85mm, 2025"
     /// is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and
     /// words, found in names, keywords, captions, places and text in the picture, then by what the
     /// pictures look like (the AI, when installed).
     Search {
+        /// What to look for, in words.
         #[arg(required = true)]
         phrase: Vec<String>,
+        /// The library (default: the photo library in Settings).
         #[arg(long)]
         library: Option<PathBuf>,
-        /// At most this many.
-        #[arg(short = 'n', default_value_t = 50)]
-        n: usize,
-        /// Print the query as read and the results as JSON (for scripts and agents).
-        #[arg(long)]
-        json: bool,
+        /// At most this many results.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
     },
     /// Shots that look like a photo, or with --duplicates near-duplicates across the library
     /// (alike and taken close together), each group with the one to keep.
     Similar {
+        /// The photo to match (not needed with --duplicates).
         file: Option<PathBuf>,
-        #[arg(short = 'n', default_value_t = 30)]
-        n: usize,
+        /// At most this many results.
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+        /// Near-duplicates across the library instead of shots like FILE.
         #[arg(long)]
         duplicates: bool,
+        /// The library (default: the photo library in Settings).
         #[arg(long)]
         library: Option<PathBuf>,
         /// Duplicates: compare shots taken at most this many seconds apart.
@@ -201,10 +254,12 @@ pub(crate) enum Cmd {
         #[arg(long, default_value_t = 0.95)]
         min: f32,
     },
-    /// Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people.
+    /// Collections: saved queries over flags, stars, labels, dates, camera, lens, text, people, and
+    /// hand-picked lists (Lightroom's collections arrive as those).
     Collections {
         #[command(subcommand)]
         cmd: cli::find::CollectionsCmd,
+        /// The library (default: the photo library in Settings).
         #[arg(long, global = true)]
         library: Option<PathBuf>,
     },
@@ -215,27 +270,27 @@ pub(crate) enum Cmd {
     Duplicates {
         /// More places to look (cards, old drives, folders).
         places: Vec<PathBuf>,
+        /// The library (default: the photo library in Settings).
         #[arg(long)]
         library: Option<PathBuf>,
+        /// Also look-alikes taken close together (needs the AI index).
         #[arg(long)]
         near: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// What the library was shot with and what was kept: cameras, lenses and focal lengths by photo
     /// count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo.
     Stats {
+        /// The library (default: the photo library in Settings).
         #[arg(long)]
         library: Option<PathBuf>,
-        /// Print JSON (for scripts and agents).
-        #[arg(long)]
-        json: bool,
     },
     /// Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with
     /// --offline list the libraries that aren't plugged in.
     Catalog {
+        /// The library (default: the photo library in Settings).
         #[arg(long)]
         library: Option<PathBuf>,
+        /// List the catalogued libraries that aren't plugged in, instead.
         #[arg(long)]
         offline: bool,
     },
@@ -247,14 +302,17 @@ pub(crate) enum Cmd {
         #[arg(long)]
         library: Option<PathBuf>,
         /// Show what would be reattached; change nothing.
-        #[arg(long)]
+        #[arg(long, short = 'n')]
         dry_run: bool,
     },
     /// Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars.
     Keywords {
+        /// The photos (in a Siftshot library).
         files: Vec<PathBuf>,
+        /// Add this keyword (repeatable; "Places|Sydney" for a hierarchy).
         #[arg(long)]
         add: Vec<String>,
+        /// Remove this keyword (repeatable; any case).
         #[arg(long)]
         remove: Vec<String>,
         /// Remove every keyword first.
@@ -262,9 +320,38 @@ pub(crate) enum Cmd {
         clear: bool,
         #[command(flatten)]
         iptc: cli::find::IptcArgs,
+        /// Show what each photo would have; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Set your own marks on photos (what P/X, 0–5 and the colour keys do in the app): a flag, stars,
+    /// a colour label. The cull's suggestions are never marks; this is how a script acts on them.
+    Mark {
+        /// The photos (in a Siftshot library).
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// pick, reject or none (clears it).
+        #[arg(long, value_enum)]
+        flag: Option<cli::find::FlagArg>,
+        /// 0 (clears) to 5 stars.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=5))]
+        stars: Option<u8>,
+        /// Red, Yellow, Green, Blue, Purple or none (clears it).
+        #[arg(long, value_enum)]
+        label: Option<cli::find::LabelArg>,
+        /// Show what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Print a shell completion script (bash, zsh, fish, powershell) to stdout, e.g.
+    /// `siftshot completions zsh > ~/.zfunc/_siftshot`.
+    Completions {
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
     },
     /// Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos.
     Index {
+        /// The photo library.
         library: PathBuf,
         /// Exports folder: your exported photos are your picks.
         #[arg(long)]
@@ -279,24 +366,34 @@ pub(crate) enum Cmd {
     /// File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name
     /// library days after the shoots exported from them. Lightroom is kept in sync.
     ExportsReorg {
+        /// The exports folder.
         #[arg(long)]
         exports: PathBuf,
+        /// The photo library.
         #[arg(long)]
         library: PathBuf,
         /// Also rename unnamed library day folders after their shoot ("2025-06-06 Afro Kiz Festival").
         #[arg(long)]
         name_days: bool,
+        /// Lightroom Classic catalog (.lrcat) to keep in sync.
         #[arg(long, value_name = "LRCAT")]
         lightroom: Option<PathBuf>,
+        /// List every planned move.
         #[arg(long)]
         verbose: bool,
+        /// Show the plan; change nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
+        /// Don't ask "are you sure?".
         #[arg(long, short = 'y')]
         yes: bool,
     },
     /// Wait for a camera card in the terminal and offer to import it (what the tray does).
-    Watch,
+    Watch {
+        /// Import each new card without asking.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
     /// Receive shots from the camera as you take them and file them like a card import: its FTP
     /// transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS).
     ///
@@ -310,30 +407,38 @@ pub(crate) enum Cmd {
         /// FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good).
         #[arg(long)]
         no_usb: bool,
+        /// Print the FTP password (shown by default only on a terminal, never in --json).
+        #[arg(long)]
+        show_password: bool,
     },
     /// A day's segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later.
     Segment {
         #[command(subcommand)]
         cmd: SegmentCmd,
     },
-    /// Show the saved presets and where they live.
+    /// Show the saved settings and where they live (passwords and keys left out).
     Config,
     /// Main library ⇄ travel machine over the home network (see `siftshot sync --help`).
     Sync {
         #[command(subcommand)]
         cmd: SyncCmd,
     },
-    /// Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model.
+    /// Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model,
+    /// lens profiles, face and People models and uv. Without --install nothing changes.
     Components {
+        /// Download and install what's missing or out of date.
         #[arg(long)]
         install: bool,
-        /// Only this component (e.g. ai-model).
-        #[arg(long)]
+        /// Only this component (an id from the list: ffmpeg, ai-runtime, ai-model, lensfun, face-models, …).
+        #[arg(long, value_name = "ID")]
         only: Option<String>,
     },
     /// Show what siftshot reads from files: kind, shot time and where it came from, the lens and its
     /// correction; for a folder, the lenses its photos were shot with.
-    Info { files: Vec<PathBuf> },
+    Info {
+        /// Photos, clips or folders.
+        files: Vec<PathBuf>,
+    },
     /// External tools that follow Siftshot's tool contract (clean-backdrop, …): list, describe, install, run, check.
     Tools {
         #[command(subcommand)]
@@ -351,6 +456,7 @@ pub(crate) enum Cmd {
     },
     /// Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one).
     Xmp {
+        /// A library or a folder in one.
         dir: PathBuf,
         /// Also write AI tags as keywords under "siftshot" (default: the saved setting).
         #[arg(long)]
@@ -359,29 +465,102 @@ pub(crate) enum Cmd {
         #[arg(long, short = 'n')]
         dry_run: bool,
     },
-}
-
-#[derive(Subcommand)]
-pub enum ProfileCmd {
-    /// Forget what it learned: it learns again only from picks made from now on.
-    Reset,
-    /// Save the profile to FILE.
-    Export { file: PathBuf },
-    /// Use the profile in FILE (it stays as it is until learning is switched on).
-    Import { file: PathBuf },
-    /// Learn from this library's picks (on) or keep the profile as it is (off).
-    Learn {
-        #[arg(value_parser = ["on", "off"])]
-        on: String,
+    /// Lightroom Classic: bring a catalog's folders, collections, flags, stars, labels, keywords and
+    /// captions into a Siftshot library (the catalog is only read, never changed).
+    Lightroom {
+        #[command(subcommand)]
+        cmd: LightroomCmd,
     },
 }
 
 #[derive(Subcommand)]
-pub enum ClocksCmd {
+pub(crate) enum LightroomCmd {
+    /// Read a Lightroom Classic catalog (.lrcat) and give its photos' marks, keywords, captions and
+    /// collections to the same photos in a Siftshot library. Photos are found where they are (or
+    /// by their folders under the library); none is moved or copied. A mark changed in Siftshot
+    /// after Lightroom's last change to that photo is kept, and said so. The catalog is opened
+    /// read-only; while Lightroom has it open, a copy is read.
+    Import {
+        /// The catalog (.lrcat).
+        catalog: PathBuf,
+        /// The library the photos are in (default: the photo library in Settings).
+        #[arg(long, value_name = "LIBRARY")]
+        into: Option<PathBuf>,
+        /// Report what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ProfileCmd {
+    /// Show the profile: its file, what it learned from, whether it's learning.
+    Show,
+    /// Forget what it learned: it learns again only from picks made from now on. Asks first.
+    Reset {
+        /// Say what would be forgotten; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Save the profile to FILE.
+    Export {
+        /// The file to write.
+        file: PathBuf,
+        /// Check there's a profile to save; write nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Use the profile in FILE instead of this library's (it stays as it is until learning is
+    /// switched on). Asks first.
+    Import {
+        /// A profile saved by `siftshot profile export`.
+        file: PathBuf,
+        /// Check the file; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Learn from this library's picks (on) or keep the profile as it is (off).
+    Learn {
+        /// on or off.
+        on: OnOff,
+        /// Say what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ClocksCmd {
+    /// List each body's offset.
+    List,
     /// REFERENCE and OTHER show the same moment from two bodies: OTHER's body clock is moved to match.
-    Match { reference: PathBuf, other: PathBuf },
-    /// Forget every offset.
-    Reset,
+    Match {
+        /// A photo from the body whose clock is right.
+        reference: PathBuf,
+        /// A photo of the same moment from the body to move.
+        other: PathBuf,
+        /// Work out the offset; keep nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Forget every offset (each camera's times as it wrote them). Asks first.
+    Reset {
+        /// Say what would be forgotten; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -403,21 +582,13 @@ pub(crate) enum NexxaraCmd {
         /// Only print the address; don't open a browser.
         #[arg(long)]
         no_browser: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Forget the sign-in on this computer (revoke it in your Nexxara profile's Connected apps).
     Signout,
     /// Who you're signed in as.
-    Status {
-        #[arg(long)]
-        json: bool,
-    },
+    Status,
     /// The galleries (company › event › edition) you can upload to.
-    Destinations {
-        #[arg(long)]
-        json: bool,
-    },
+    Destinations,
     /// Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable.
     Upload {
         /// The gallery's id (from `destinations`).
@@ -427,7 +598,7 @@ pub(crate) enum NexxaraCmd {
         #[arg(long, value_name = "DIR")]
         picks: Option<PathBuf>,
         /// What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px).
-        #[arg(long, default_value = "original")]
+        #[arg(long, default_value = "original", value_parser = ["original", "full", "web"])]
         send: String,
         /// Don't send the capture time.
         #[arg(long)]
@@ -453,34 +624,25 @@ pub(crate) enum NexxaraCmd {
         /// Carry on with an interrupted upload (its id from `jobs` or the end of the run).
         #[arg(long, value_name = "JOB")]
         resume: Option<String>,
-        /// Progress and the report as JSON lines.
-        #[arg(long)]
-        json: bool,
+        /// Photos to upload.
         files: Vec<PathBuf>,
     },
     /// Uploads that didn't finish (to --resume).
-    Jobs {
-        #[arg(long)]
-        json: bool,
-    },
+    Jobs,
 }
 
 #[derive(Subcommand)]
 pub(crate) enum ToolsCmd {
     /// Tools that can run here, and the ones Siftshot can install.
-    List {
-        #[arg(long)]
-        json: bool,
-    },
+    List,
     /// What a tool takes, its parameters and presets, and what hardware it can use here.
     Describe {
         /// A tool id (clean-backdrop) or the path of a tool's program.
         tool: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Install (or update) a known tool through the uv component, then download its models.
     Install {
+        /// A known tool's id (siftshot tools list).
         tool: String,
         /// Install from this local checkout or git URL instead of the pinned revision.
         #[arg(long, value_name = "PATH|URL")]
@@ -488,11 +650,10 @@ pub(crate) enum ToolsCmd {
         /// Don't download the tool's models now (the first run will).
         #[arg(long)]
         no_prepare: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Run a tool over photos; outputs are new files next to them, recorded against their originals.
     Run {
+        /// A tool id or the path of a tool's program.
         tool: String,
         /// Parameters as a JSON object file.
         #[arg(long, value_name = "FILE")]
@@ -509,17 +670,14 @@ pub(crate) enum ToolsCmd {
         /// Write outputs into this folder instead of next to the inputs.
         #[arg(long, value_name = "DIR")]
         out: Option<PathBuf>,
-        /// The tool's JSON lines on stdout.
-        #[arg(long)]
-        json: bool,
+        /// Photos to run it on.
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
     },
     /// The tool contract's conformance check: describe, a preview, a run, a cancel.
     Check {
+        /// A tool id or the path of a tool's program.
         tool: String,
-        #[arg(long)]
-        json: bool,
     },
     /// Siftshot's own test tool (follows the contract; for tests).
     #[command(hide = true)]
@@ -532,16 +690,38 @@ pub(crate) enum ToolsCmd {
 #[derive(Subcommand)]
 pub enum SegmentCmd {
     /// List a day's segments.
-    List { day: PathBuf },
+    List {
+        /// A library day folder.
+        day: PathBuf,
+    },
     /// Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync.
     Rename {
+        /// A library day folder.
         day: PathBuf,
+        /// The segment's number.
         number: u32,
+        /// Its name ("Portraits").
         #[arg(long)]
         name: Option<String>,
+        /// Its place ("Botanic Garden").
         #[arg(long)]
         place: Option<String>,
+        /// Show the new folder name; rename nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum OnOff {
+    On,
+    Off,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum YesNo {
+    Yes,
+    No,
 }
 
 #[derive(Subcommand)]
@@ -550,10 +730,17 @@ pub(crate) enum PeopleCmd {
     /// ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off.
     Setup {
         /// on or off.
-        state: String,
-        /// Do you use siftshot for paid or commercial work? yes or no.
-        #[arg(long, value_name = "yes|no")]
-        commercial: Option<String>,
+        #[arg(value_enum)]
+        state: OnOff,
+        /// Do you use siftshot for paid or commercial work?
+        #[arg(long, value_enum)]
+        commercial: Option<YesNo>,
+        /// Accept ArcFace's licence terms without asking (they're printed either way).
+        #[arg(long, short = 'y')]
+        yes: bool,
+        /// Show what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
     /// Find and group the faces in photos not looked at yet (the app does this in the background).
     Index {
@@ -565,6 +752,7 @@ pub(crate) enum PeopleCmd {
     },
     /// List the people found, most photographed first.
     List {
+        /// The photo library (default: the saved one).
         library: Option<PathBuf>,
         /// Also list hidden people.
         #[arg(long)]
@@ -572,56 +760,106 @@ pub(crate) enum PeopleCmd {
     },
     /// Name a person (by number from `list`, or their current name); an empty name clears it.
     Name {
+        /// The person: #number from `list`, or their name.
         person: String,
+        /// The new name ("" clears it).
         name: String,
+        /// The photo library (default: the saved one).
         #[arg(long)]
         library: Option<PathBuf>,
+        /// Show what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
     /// Merge people who are the same person into the first one named.
     Merge {
+        /// Two or more people (#number or name); the first one keeps its name.
         persons: Vec<String>,
+        /// The photo library (default: the saved one).
         #[arg(long)]
         library: Option<PathBuf>,
+        /// Show what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
     /// Forget one person (their name, grouping and faces), or with --all every face, vector, crop
     /// and name of the library.
     Forget {
+        /// The person (#number or name).
         person: Option<String>,
+        /// Every face, vector, crop and name of the library (and People off).
         #[arg(long)]
         all: bool,
+        /// The photo library (default: the saved one).
         #[arg(long)]
         library: Option<PathBuf>,
         /// Don't ask "are you sure?".
         #[arg(long, short = 'y')]
         yes: bool,
+        /// Show what would be forgotten; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
 }
 
-/// Per-run overrides. Destination and on/off choices are remembered for next time.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum RoleArg {
+    /// Holds the one library; travel machines send to it.
+    Main,
+    /// Imports while away; sends to the main library when back home.
+    Travel,
+    /// Neither (just this computer).
+    #[value(alias = "standalone")]
+    None,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ThenArg {
+    /// Free every copy the main library has verified.
+    Free,
+    /// Keep the most recent days (Settings › Sync "keep days"), free older ones.
+    Recent,
+    /// Keep everything.
+    #[value(alias = "all")]
+    Keep,
+}
+
 #[derive(Subcommand)]
 pub(crate) enum SyncCmd {
     /// Show this computer's role, its main library / travel machines, and main libraries on the network.
     Status,
     /// Make this computer the main library (others send to it) or a travel machine, or neither.
-    Role { role: String },
+    Role {
+        #[arg(value_enum)]
+        role: RoleArg,
+        /// Show what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
     /// Main library: serve travel machines (and show a pairing code) until Ctrl+C.
     Serve,
-    /// Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it.
-    Pair { code: String, addr: Option<String> },
+    /// Travel machine: pair with a main library using the code it shows.
+    Pair {
+        /// The 6-digit code the main library shows.
+        code: String,
+        /// The main library's host:port (default: find it on the network).
+        addr: Option<String>,
+    },
     /// Travel machine: send everything new to the main library, then (if you say so) free the space.
     Push {
-        /// Free this machine's copies once verified: "free", "recent" (keep 30 days) or "keep".
-        #[arg(long, default_value = "ask")]
-        then: String,
+        /// Then free this machine's verified copies: free, recent, or keep. Without it, a terminal
+        /// is asked; with no terminal nothing is freed.
+        #[arg(long, value_enum)]
+        then: Option<ThenArg>,
     },
 }
 
 #[derive(clap::Args, Default)]
 pub(crate) struct Overrides {
-    /// Photo library folder.
+    /// Photo library folder for this run (--save keeps it as the app's).
     #[arg(long, value_name = "DIR")]
     photos: Option<PathBuf>,
-    /// Video library folder.
+    /// Video library folder for this run (--save keeps it as the app's).
     #[arg(long, value_name = "DIR")]
     videos: Option<PathBuf>,
     /// Skip photos this time.
@@ -630,13 +868,13 @@ pub(crate) struct Overrides {
     /// Skip videos this time.
     #[arg(long)]
     no_videos: bool,
-    /// RAW only: leave camera JPEGs that have a RAW twin (remembered).
+    /// RAW only: leave camera JPEGs that have a RAW twin.
     #[arg(long, conflicts_with = "jpeg")]
     raw_only: bool,
-    /// Keep camera JPEGs next to RAWs (remembered).
+    /// Keep camera JPEGs next to RAWs.
     #[arg(long)]
     jpeg: bool,
-    /// Don't copy Sony video XML sidecars (remembered).
+    /// Don't copy Sony video XML sidecars.
     #[arg(long)]
     no_sidecars: bool,
     /// Name the new video day folders after the event, e.g. "Beach Wedding - Byron Bay"
@@ -644,9 +882,13 @@ pub(crate) struct Overrides {
     /// day only (repeatable). Photos keep plain dated folders.
     #[arg(long = "video-event", value_name = "[DATE=]NAME")]
     video_events: Vec<String>,
+    /// Remember --photos, --videos and the RAW/JPEG/sidecar switches as the app's settings.
+    #[arg(long)]
+    save: bool,
 }
 
 impl Overrides {
+    /// The switches that --save remembers (otherwise they apply to this run only).
     fn apply(&self, s: &mut Settings) {
         if let Some(p) = &self.photos {
             s.photos.dest = Some(p.clone());
@@ -666,7 +908,7 @@ impl Overrides {
             s.videos.keep_companions = false;
         }
     }
-    /// One-off switches that are not remembered.
+    /// One-off switches that are never remembered.
     fn one_off(&self, o: &mut PlanOptions) {
         if self.no_photos {
             o.photos = None;
@@ -684,6 +926,58 @@ impl Overrides {
     }
 }
 
+/// The command line as clap sees it: the derive's commands, plus `--json` on every command that
+/// does something (one flag, one meaning, docs/cli/json.md; `cli::contract` lists each one's shape).
+pub(crate) fn command() -> clap::Command {
+    fn add_json(c: clap::Command) -> clap::Command {
+        let c = c.mut_subcommands(add_json);
+        if c.has_subcommands() || c.is_hide_set() || c.get_arguments().any(|a| a.get_id() == "json") {
+            return c;
+        }
+        c.arg(
+            clap::Arg::new("json")
+                .long("json")
+                .action(clap::ArgAction::SetTrue)
+                .help("Print the result as JSON (docs/cli/json.md); messages go to stderr"),
+        )
+    }
+    use clap::CommandFactory;
+    add_json(Cli::command()).after_long_help(after_help())
+}
+
+/// Parse the arguments: help and version as clap prints them, anything else that fails is a usage
+/// error (exit 2; a JSON error under --json).
+fn parse() -> Cli {
+    use clap::FromArgMatches;
+    use clap::error::ErrorKind;
+    let r = command().try_get_matches().and_then(|m| {
+        let mut leaf = &m;
+        while let Some((_, sub)) = leaf.subcommand() {
+            leaf = sub;
+        }
+        out::set_json(leaf.try_get_one::<bool>("json").ok().flatten().copied().unwrap_or(false));
+        Cli::from_arg_matches(&m)
+    });
+    match r {
+        Ok(c) => c,
+        Err(e) => {
+            let code = match e.kind() {
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+                    if e.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand { 2 } else { 0 }
+                }
+                _ => 2,
+            };
+            if code == 2 && out::json() {
+                let msg = e.to_string();
+                let first = msg.lines().next().unwrap_or("bad arguments").trim_start_matches("error: ").to_string();
+                std::process::exit(out::report(&fail_hint(Code::Usage, first, "See --help.")));
+            }
+            let _ = e.print();
+            std::process::exit(code);
+        }
+    }
+}
+
 fn main() {
     // The library's warnings, on stderr as plain lines (as before it used `tracing`).
     let level = std::env::var("SIFTSHOT_LOG").ok().and_then(|l| l.parse().ok()).unwrap_or(tracing_subscriber::filter::LevelFilter::INFO);
@@ -695,30 +989,45 @@ fn main() {
         .with_level(false)
         .with_max_level(level)
         .try_init();
-    let cli = Cli::parse();
-    let r = match cli.cmd {
-        None => cli::import::watch(),
-        Some(Cmd::Watch) => cli::import::watch(),
-        Some(Cmd::Tether { port, no_usb }) => cli::tether::run(port, no_usb),
-        Some(Cmd::Segment { cmd }) => cli::tether::segment(cmd),
-        Some(Cmd::Components { install, only }) => cli::components::components(install, only),
-        Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
-        Some(Cmd::People { cmd }) => cli::people::run(cmd),
-        Some(Cmd::Tools { cmd }) => match cmd {
-            ToolsCmd::List { json } => cli::tools::list(json),
-            ToolsCmd::Describe { tool, json } => cli::tools::describe(&tool, json),
-            ToolsCmd::Install { tool, from, no_prepare, json } => cli::tools::install(&tool, from, no_prepare, json),
-            ToolsCmd::Run { tool, params, set, preset, preview, out, json, inputs } => {
-                cli::tools::run(&tool, params, set, preset, preview, out, json, inputs)
+    // Before parsing, so even a usage error comes out as JSON (parse() then reads the real flag).
+    out::set_json(std::env::args_os().skip(1).take_while(|a| a != "--").any(|a| a == "--json"));
+    let Some(cmd) = parse().cmd else {
+        // `arg_required_else_help` prints help for a bare `siftshot`; this is the belt to its braces.
+        std::process::exit(out::report(&fail_hint(Code::Usage, "no command given", "See siftshot --help.")));
+    };
+    let r = run(cmd);
+    out::end_progress();
+    if let Err(e) = r {
+        std::process::exit(out::report(&e));
+    }
+}
+
+fn run(cmd: Cmd) -> Result<()> {
+    match cmd {
+        Cmd::Watch { yes, .. } => cli::import::watch(yes),
+        Cmd::Tether { port, no_usb, show_password, .. } => cli::tether::run(port, no_usb, show_password),
+        Cmd::Segment { cmd } => cli::tether::segment(cmd),
+        Cmd::Components { install, only, .. } => cli::components::components(install, only),
+        Cmd::Sync { cmd } => cli::sync::sync_cmd(cmd),
+        Cmd::People { cmd } => cli::people::run(cmd),
+        Cmd::Lightroom { cmd: LightroomCmd::Import { catalog, into, dry_run, yes, .. } } => {
+            cli::lightroom::import(&catalog, into, dry_run, yes)
+        }
+        Cmd::Tools { cmd } => match cmd {
+            ToolsCmd::List => cli::tools::list(),
+            ToolsCmd::Describe { tool, .. } => cli::tools::describe(&tool),
+            ToolsCmd::Install { tool, from, no_prepare, .. } => cli::tools::install(&tool, from, no_prepare),
+            ToolsCmd::Run { tool, params, set, preset, preview, out, inputs, .. } => {
+                cli::tools::run(&tool, params, set, preset, preview, out, inputs)
             }
-            ToolsCmd::Check { tool, json } => cli::tools::check(&tool, json),
+            ToolsCmd::Check { tool, .. } => cli::tools::check(&tool),
             ToolsCmd::Fake { args } => cli::tools::fake(args),
         },
-        Some(Cmd::Publish { to: PublishTo::Nexxara { server, cmd } }) => match cmd {
-            NexxaraCmd::Signin { no_browser, json } => cli::publish::signin(server, no_browser, json),
+        Cmd::Publish { to: PublishTo::Nexxara { server, cmd } } => match cmd {
+            NexxaraCmd::Signin { no_browser, .. } => cli::publish::signin(server, no_browser),
             NexxaraCmd::Signout => cli::publish::signout(server),
-            NexxaraCmd::Status { json } => cli::publish::status(server, json),
-            NexxaraCmd::Destinations { json } => cli::publish::destinations(server, json),
+            NexxaraCmd::Status => cli::publish::status(server),
+            NexxaraCmd::Destinations => cli::publish::destinations(server),
             NexxaraCmd::Upload {
                 edition,
                 picks,
@@ -731,8 +1040,8 @@ fn main() {
                 no_captions,
                 no_ai,
                 resume,
-                json,
                 files,
+                ..
             } => {
                 let share = siftshot::publish::Share {
                     capture_time: !no_time,
@@ -743,64 +1052,45 @@ fn main() {
                     captions: !no_captions,
                     ai: !no_ai,
                 };
-                cli::publish::upload(server, edition, picks, files, send, share, resume, json)
+                cli::publish::upload(server, edition, picks, files, send, share, resume)
             }
-            NexxaraCmd::Jobs { json } => cli::publish::jobs(json),
+            NexxaraCmd::Jobs => cli::publish::jobs(),
         },
-        Some(Cmd::Config) => serde_json::to_string_pretty(&Settings::load())
-            .map_err(Into::into)
-            .map(|json| println!("{}\n{json}", Settings::path().display())),
-        Some(Cmd::Info { files }) => cli::info::info(files),
-        Some(Cmd::Xmp { dir, ai_tags, dry_run }) => cli::xmp::run(&dir, ai_tags, dry_run),
-        Some(Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes }) => {
+        Cmd::Config => cli::import::config(),
+        Cmd::Info { files, .. } => cli::info::info(files),
+        Cmd::Xmp { dir, ai_tags, dry_run, .. } => cli::xmp::run(&dir, ai_tags, dry_run),
+        Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes, .. } => {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }
-        Some(Cmd::Cull { dir, json, no_faces }) => cli::cull::run_cull(&dir, json, !no_faces),
-        Some(Cmd::Coverage { day, names, save, json }) => cli::cull::coverage(&day, names, save, json),
-        Some(Cmd::Stack { files, top }) => cli::cull::stack(&files, top.as_deref()),
-        Some(Cmd::Unstack { files }) => cli::cull::unstack(&files),
-        Some(Cmd::Clocks { cmd, library, json }) => cli::cull::clocks(cmd, library, json),
-        Some(Cmd::Profile { cmd, library, json }) => cli::cull::profile(cmd, library, json),
-        Some(Cmd::Dust { dir, json, state, no_save, remove, sheet }) => {
-            cli::dust::run_dust(&dir, json, state.as_deref(), no_save, remove, sheet.as_deref())
+        Cmd::Cull { dir, no_faces, .. } => cli::cull::run_cull(&dir, !no_faces),
+        Cmd::Coverage { day, names, save, dry_run, .. } => cli::cull::coverage(&day, names, save, dry_run),
+        Cmd::Stack { files, top, dry_run, .. } => cli::cull::stack(&files, top.as_deref(), dry_run),
+        Cmd::Unstack { files, dry_run, .. } => cli::cull::unstack(&files, dry_run),
+        Cmd::Clocks { cmd, library } => cli::cull::clocks(cmd, library),
+        Cmd::Profile { cmd, library } => cli::cull::profile(cmd, library),
+        Cmd::Dust { dir, state, no_save, remove, dry_run, yes, sheet, .. } => {
+            cli::dust::run_dust(&dir, state.as_deref(), no_save, remove, dry_run, yes, sheet.as_deref())
         }
-        Some(Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes }) => {
+        Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes, .. } => {
             cli::tidy::run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
         }
-        Some(Cmd::Search { phrase, library, n, json }) => cli::find::search(phrase, library, n, json),
-        Some(Cmd::Similar { file, n, duplicates, library, window, min }) => cli::find::similar(file, n, duplicates, library, window, min),
-        Some(Cmd::Collections { cmd, library }) => cli::find::collections(cmd, library),
-        Some(Cmd::Catalog { library, offline }) => cli::find::catalog(library, offline),
-        Some(Cmd::Stats { library, json }) => cli::find::stats(library, json),
-        Some(Cmd::Duplicates { places, library, near, json }) => cli::find::duplicates(places, library, near, json),
-        Some(Cmd::Reattach { library, dry_run }) => cli::find::reattach(library, dry_run),
-        Some(Cmd::Keywords { files, add, remove, clear, iptc }) => cli::find::keywords(files, add, remove, clear, iptc),
-        Some(Cmd::Index { library, exports, limit, tag }) => cli::ai::index(library, exports, limit, tag),
-        Some(Cmd::Picks { library, exports, json }) => cli::ai::picks(library, exports, json),
-        Some(Cmd::Import { source, o, dry_run, yes }) => cli::import::run_import(source, o, dry_run, yes, Mode::Copy, true),
-        Some(Cmd::Organize { source, recursive, o, dry_run, yes }) => {
-            cli::import::run_import(Some(source), o, dry_run, yes, Mode::Move, recursive)
+        Cmd::Search { phrase, library, limit, .. } => cli::find::search(phrase, library, limit),
+        Cmd::Similar { file, limit, duplicates, library, window, min, .. } => {
+            cli::find::similar(file, limit, duplicates, library, window, min)
         }
-    };
-    if let Err(e) = r {
-        eprintln!("error: {e:#}");
-        std::process::exit(1);
+        Cmd::Collections { cmd, library } => cli::find::collections(cmd, library),
+        Cmd::Catalog { library, offline, .. } => cli::find::catalog(library, offline),
+        Cmd::Stats { library, .. } => cli::find::stats(library),
+        Cmd::Duplicates { places, library, near, .. } => cli::find::duplicates(places, library, near),
+        Cmd::Reattach { library, dry_run, .. } => cli::find::reattach(library, dry_run),
+        Cmd::Keywords { files, add, remove, clear, iptc, dry_run, .. } => cli::find::keywords(files, add, remove, clear, iptc, dry_run),
+        Cmd::Mark { files, flag, stars, label, dry_run } => cli::find::mark(files, flag, stars, label, dry_run),
+        Cmd::Completions { shell } => cli::find::completions(shell),
+        Cmd::Index { library, exports, limit, tag, .. } => cli::ai::index(library, exports, limit, tag),
+        Cmd::Picks { library, exports, out, dry_run, .. } => cli::ai::picks(library, exports, out, dry_run),
+        Cmd::Import { source, o, dry_run, yes, .. } => cli::import::run_import(source, o, dry_run, yes, Mode::Copy, true).map(|_| ()),
+        Cmd::Organize { source, recursive, o, dry_run, yes, .. } => {
+            cli::import::run_import(Some(source), o, dry_run, yes, Mode::Move, recursive).map(|_| ())
+        }
     }
-}
-
-pub(crate) fn ask(q: &str) -> bool {
-    print!("{q} [y/N] ");
-    std::io::stdout().flush().ok();
-    let mut s = String::new();
-    std::io::stdin().read_line(&mut s).ok();
-    matches!(s.trim().to_lowercase().as_str(), "y" | "yes")
-}
-
-pub(crate) fn ask_path(q: &str) -> Option<PathBuf> {
-    print!("{q} (blank = skip): ");
-    std::io::stdout().flush().ok();
-    let mut s = String::new();
-    std::io::stdin().read_line(&mut s).ok();
-    let t = s.trim();
-    (!t.is_empty()).then(|| PathBuf::from(t))
 }

@@ -501,6 +501,15 @@ fn package(ver: Option<String>) -> Result<()> {
     if cfg!(target_os = "macos") { package_mac(&v) } else { package_windows(&v) }
 }
 
+/// The CLI's own folder in the Windows install, the one put on PATH (`app/src/platform`'s `CLI_DIR`).
+const WIN_CLI_DIR: &str = "bin";
+
+/// What goes where in the Windows install folder: (built file, path in the pack). The CLI is
+/// `siftshot.exe`, the same name as on every other OS, in its own folder: beside `Siftshot.exe` it
+/// would be the same file name (Windows paths ignore case), and with the app folder on PATH typing
+/// `siftshot` started the GUI (J14-01). Only `bin\` goes on PATH.
+const WIN_PACK: [(&str, &str); 2] = [("siftshot.exe", "bin/siftshot.exe"), ("Siftshot.exe", "Siftshot.exe")];
+
 /// Windows (natively or from WSL): Velopack Setup.exe + update feed in target/velopack/Releases.
 /// Install id SiftshotApp: "Siftshot" is the data folder's name on case-insensitive Windows (ADR 0002).
 fn package_windows(v: &str) -> Result<()> {
@@ -509,13 +518,14 @@ fn package_windows(v: &str) -> Result<()> {
     ui()?;
     let tgt: &[&str] = if cross { &["--target", WIN] } else { &[] };
     run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]).args(tgt))?;
-    // Never leave siftshot.exe beside Siftshot.exe: Windows paths ignore case.
     let pack = root().join("target/velopack/pack");
     let _ = std::fs::remove_dir_all(&pack);
-    std::fs::create_dir_all(&pack)?;
-    std::fs::rename(rel.join("siftshot.exe"), pack.join("siftshot-cli.exe"))?;
+    std::fs::create_dir_all(pack.join(WIN_CLI_DIR))?;
+    // Out of target\release before the app is built: there siftshot.exe and Siftshot.exe are one file.
+    let [(cli, cli_to), (app, app_to)] = WIN_PACK;
+    std::fs::rename(rel.join(cli), pack.join(cli_to))?;
     run(cargo().args(["build", "-q", "--release", "-p", "siftshot-app"]).args(tgt))?;
-    std::fs::copy(rel.join("Siftshot.exe"), pack.join("Siftshot.exe")).context("Siftshot.exe")?;
+    std::fs::copy(rel.join(app), pack.join(app_to)).context("Siftshot.exe")?;
     oss::ship(&pack)?; // LICENSE + THIRD_PARTY_NOTICES.md beside the app
     refuse_test_bridge(&pack.join("Siftshot.exe"))?;
     // Only some toolchains emit the loader (others link it in).
@@ -1402,6 +1412,20 @@ mod mac_signing_tests {
 
 #[cfg(test)]
 mod tests {
+    /// J14-01: no two files of the Windows install differ only by case in one folder, the CLI is
+    /// `siftshot.exe` in the folder that goes on PATH, and that folder holds nothing else.
+    #[test]
+    fn the_windows_cli_has_its_own_folder_and_name() {
+        let mut seen = std::collections::HashSet::new();
+        for (_, packed) in super::WIN_PACK {
+            assert!(seen.insert(packed.to_lowercase()), "{packed} clashes with another file on Windows");
+        }
+        let on_path: Vec<&str> =
+            super::WIN_PACK.iter().map(|(_, p)| *p).filter(|p| p.rsplit_once('/').map(|(d, _)| d) == Some(super::WIN_CLI_DIR)).collect();
+        assert_eq!(on_path, ["bin/siftshot.exe"], "only the CLI is in the PATH folder");
+        assert!(super::WIN_PACK.iter().any(|(_, p)| *p == "Siftshot.exe"), "the app stays at the top (Velopack's mainExe)");
+    }
+
     #[test]
     fn unsafe_needs_a_safety_comment() {
         let src = "fn a() {\n    // SAFETY: fine.\n    unsafe { x() };\n    unsafe { y() };\n    // SAFETY: an attribute may sit between.\n    #[allow(deprecated)]\n    let v = unsafe { z() };\n    let w = foo(unsafe { q() }); // SAFETY: same line\n}\nunsafe impl Send for T {}\nunsafe fn f() {}\nlet not_unsafe_block = 1;\n";

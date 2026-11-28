@@ -20,6 +20,18 @@ Also the photos picked under this folder (a day, a segment or a library)
 .TP
 \fB\-\-send\fR \fI<SEND>\fR [default: original]
 What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+original
+.IP \(bu 2
+full
+.IP \(bu 2
+web
+.RE
 .TP
 \fB\-\-no\-time\fR
 Don\*(Aqt send the capture time
@@ -46,10 +58,10 @@ Don\*(Aqt let Nexxara\*(Aqs AI describe what Siftshot didn\*(Aqt send
 Carry on with an interrupted upload (its id from `jobs` or the end of the run)
 .TP
 \fB\-\-json\fR
-Progress and the report as JSON lines
+Print the result as JSON (docs/cli/json.md); messages go to stderr
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
 [\fIFILES\fR]
-
+Photos to upload
