@@ -52,7 +52,25 @@ pub struct DoneDto {
     pub failures: Vec<FailedFile>,
     /// Safe to format the card now, or what's still only on it.
     pub verdict: crate::browse::Verdict,
-    pub folders: Vec<String>,
+    /// Every day folder that received files (photos first, then clips): "Show in library" opens them all.
+    pub days: Vec<ImportedDay>,
+    /// Shots copied, in the user's units (D10): photos (a RAW with its JPEG twin is one) and clips.
+    pub photos: usize,
+    pub clips: usize,
+}
+
+/// A day folder an import put files into.
+#[derive(Serialize, Clone, specta::Type)]
+pub struct ImportedDay {
+    #[specta(type = crate::sync::Stream)]
+    pub stream: &'static str,
+    /// The folder (absolute) and its name ("2026-11-08 Fiesta del Sol").
+    pub path: String,
+    pub name: String,
+    /// Its path relative to the library (as the library's day list has it).
+    pub rel: String,
+    /// Shots that landed in it.
+    pub shots: usize,
 }
 
 #[derive(Serialize, Clone, specta::Type)]
@@ -73,7 +91,7 @@ impl From<&crate::plan::Failure> for FailedFile {
             path: f.item.path.display().to_string(),
             name: f.item.name.clone(),
             stage: f.stage,
-            reason: f.cause.sentence().into(),
+            reason: f.cause.sentence(&f.drive),
             detail: f.detail.clone(),
         }
     }

@@ -23,12 +23,15 @@ struct Ctx {
     /// The old camera dump for Tidy up, and the card's ARWs it was made from.
     old: PathBuf,
     arws: Vec<PathBuf>,
+    /// Stream SAFE-CARD: a second card's fixture folder (one photo, a voice memo, a proxy clip).
+    card_b: PathBuf,
 }
 
 #[tokio::test]
 async fn ui() {
     let Some(mut route) = siftshot_e2e::prepare() else { return };
     let (old, arws) = old_dump(&route.run, &route.card_src());
+    let card_b = second_card(&route.dir, &route.card_src());
     // Insert the fixture card (removed again when the test ends, however it ends).
     route.mount_card();
     // Fresh, isolated state: no settings file → first-run sheet; only the test card is seen.
@@ -43,9 +46,11 @@ async fn ui() {
         ("SIFTSHOT_TEST_CULL_DELAY_MS", "2500".to_string()),
         // Stream C1: FTP on a loopback port the OS picks, with this login, while the Settings switch is on.
         ("SIFTSHOT_TEST_TETHER", format!("0:camera:{TETHER_PASSWORD}")),
+        // Stream SAFE-CARD: while this file exists, each file an import lands waits its milliseconds.
+        ("SIFTSHOT_TEST_IMPORT_PAUSE", route.app(&["import-pause"])),
     ];
     let s = Session::launch(route, &env).await;
-    let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws };
+    let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, card_b };
 
     step!(c, first_run);
     step!(c, import_preview);
@@ -88,6 +93,9 @@ async fn ui() {
     step!(c, light_theme_and_layout);
     step!(c, accessibility_report);
     step!(c, tidy_up);
+    step!(c, card_removed_and_reinserted);
+    step!(c, second_card_same_slot);
+    step!(c, first_card_back);
     step!(c, pull_card);
     c.s.finish().await;
 }
@@ -117,6 +125,25 @@ fn old_dump(run: &Path, card: &Path) -> (PathBuf, Vec<PathBuf>) {
     )
     .unwrap();
     (old, arws)
+}
+
+/// Stream SAFE-CARD: card B, for the same reader slot: one photo the library hasn't seen (a copy of
+/// card A's first RAW+JPEG with extra bytes), a voice memo and a Sony proxy clip, which Siftshot
+/// doesn't import and the format verdict must count.
+fn second_card(dir: &Path, card_a: &Path) -> PathBuf {
+    let b = dir.join("card-b");
+    let _ = std::fs::remove_dir_all(&b);
+    let dcim = b.join("DCIM").join("100MSDCF");
+    std::fs::create_dir_all(&dcim).unwrap();
+    std::fs::create_dir_all(b.join("PRIVATE").join("M4ROOT").join("SUB")).unwrap();
+    for ext in ["ARW", "JPG"] {
+        let mut bytes = std::fs::read(card_a.join("DCIM").join("100MSDCF").join(format!("DSC09810.{ext}"))).unwrap();
+        bytes.extend(b"card-b");
+        std::fs::write(dcim.join(format!("DSC09900.{ext}")), bytes).unwrap();
+    }
+    std::fs::write(dcim.join("DSC09900.WAV"), vec![0u8; 48_000]).unwrap();
+    std::fs::write(b.join("PRIVATE").join("M4ROOT").join("SUB").join("C0001S03.MP4"), vec![1u8; 64_000]).unwrap();
+    b
 }
 
 fn walk_files(root: &Path) -> Vec<PathBuf> {
@@ -201,7 +228,7 @@ async fn import_preview(c: &mut Ctx) {
         s.wait_js("document.querySelector('#import-btn')?.textContent", 60, |v| v.as_str().is_some_and(|s| s.starts_with("Import "))).await;
     println!("import button: {label}");
     let meta = s.js("return document.querySelector('#main .toolbar .meta')?.textContent").await;
-    assert_eq!(meta, json!("19 shots · 19 new"), "16 RAW+JPEG pairs + 3 clips");
+    assert_eq!(meta, json!("16 photos and 3 clips · 16 photos and 3 clips new"), "16 RAW+JPEG pairs + 3 clips (D10 units)");
     // Everything on the card is new: every photo, plus each clip and its XML (not the THMBNL thumbnails).
     let to_import: Vec<PathBuf> = walk_files(&s.route.card_src())
         .into_iter()
@@ -211,7 +238,8 @@ async fn import_preview(c: &mut Ctx) {
     let bytes: u64 = to_import.iter().map(|p| std::fs::metadata(p).unwrap().len()).sum();
     let size =
         if bytes >= 1_000_000_000 { format!("{:.1} GB", bytes as f64 / 1e9) } else { format!("{} MB", (bytes as f64 / 1e6).round()) };
-    assert_eq!(label, json!(format!("Import {} files · {size}", to_import.len())));
+    assert_eq!(to_import.len(), 38, "32 photo files + 3 clips + 3 XML");
+    assert_eq!(label, json!(format!("Import 16 photos and 3 clips · {size}")));
 
     // Untick one photo (a RAW+JPEG pair) with X on the focused tile: totals drop by two files. (Clicking its
     // tick box isn't possible on WebKit, macOS and Linux: the box sits inside the tile's <button>, so a click
@@ -219,8 +247,10 @@ async fn import_preview(c: &mut Ctx) {
     let hit = s.js("const p = document.querySelector('section.day:nth-of-type(2) .tile .pick'), r = p.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === p").await;
     println!("  tick box receives a click at its centre: {hit}");
     s.press_on("section.day:nth-of-type(2) .tile", "x").await;
-    s.wait_js("document.querySelector('#import-btn').textContent", 5, |v| v.as_str().is_some_and(|s| s.starts_with("Import 36 files")))
-        .await;
+    s.wait_js("document.querySelector('#import-btn').textContent", 5, |v| {
+        v.as_str().is_some_and(|s| s.starts_with("Import 15 photos and 3 clips"))
+    })
+    .await;
     // Name the first photo day's shoot (typed into the field).
     let day = s.js("return document.querySelector('section.day:nth-of-type(2) .shoot-name').id.slice(5)").await;
     c.day = day.as_str().unwrap().to_string();
@@ -253,9 +283,16 @@ async fn import_run(c: &mut Ctx) {
     }
     let done = s.wait_js("document.querySelector('#ins-foot .summary .big')?.textContent", 120, Value::is_string).await;
     s.shot("04-done").await;
-    assert!(done.as_str().unwrap().starts_with("36"), "36 files: 30 photos + 3 clips + 3 XML, got {done}");
+    assert_eq!(done, json!("15 photos and 3 clips imported"), "in photos and clips (D10)");
     let hint = s.js("return document.querySelector('#ins-foot .summary .hint').textContent").await;
-    assert!(hint.as_str().unwrap().contains("checksums verified") && hint.as_str().unwrap().contains("30 backed up"), "{hint}");
+    let hint = hint.as_str().unwrap();
+    assert!(hint.starts_with("36 files, ") && hint.contains("checksums verified") && hint.contains("30 backed up"), "{hint}");
+    // Every day the import filled is listed, each opening in the library (J2-11): one photo day, one clip day.
+    let days = s.js("return [...document.querySelectorAll('#imported-days li button')].map(b => b.textContent)").await;
+    assert_eq!(days.as_array().map(Vec::len), Some(2), "{days}");
+    // The Import button is back for what's left (J2-02): the unticked photo.
+    let again = s.wait_js("document.querySelector('#import-btn')?.textContent", 30, Value::is_string).await;
+    assert_eq!(again, json!("No shots ticked"), "the button stays, for the photo you left unticked");
     // R1/R4: the done state says whether the card can be formatted, and what's only on it: the
     // photo left unticked above.
     let verdict = s.js("return document.querySelector('#ins-foot #import-verdict')?.textContent").await;
@@ -272,7 +309,13 @@ async fn import_run(c: &mut Ctx) {
 
 /// Idempotent: the same card now has only the unticked shot new.
 async fn import_again_nothing_new(c: &mut Ctx) {
-    c.s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("19 shots · 1 new")).await;
+    c.s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("16 photos and 3 clips · 1 photo new"))
+        .await;
+    // B2: a dimmed tile says why it isn't new.
+    let chips = c.s.js("return [...document.querySelectorAll('#main .tile.dim .chip.reason')].map(x => x.textContent)").await;
+    let chips = chips.as_array().unwrap();
+    assert_eq!(chips.len(), 18, "every imported photo and clip: {chips:?}");
+    assert!(chips.iter().all(|x| x == "In library"), "{chips:?}");
 }
 
 /// Library: day cards → a day, culled, every burst frame shown (S).
@@ -1196,6 +1239,150 @@ async fn tidy_up(c: &mut Ctx) {
     s.click("#tidy-foot .btn.ghost").await; // Undo
     s.wait_js("document.querySelector('#toast')?.textContent", 30, |v| v.as_str().is_some_and(|s| s.contains("back"))).await;
     assert_eq!(std::fs::read_dir(&c.old).unwrap().flatten().filter(|e| e.path().is_file()).count(), 3, "undo put the dump back");
+}
+
+// ---------- offload a card safely (stream SAFE-CARD) ----------
+
+/// The import page of the card in the reader (opened from Devices).
+async fn open_card_page(s: &Session) {
+    s.wait_js("!!document.querySelector('#cards [data-card]')", 20, TRUE).await;
+    s.click("#cards [data-card]").await;
+    s.wait_js("!!document.querySelector('#ins-foot')", 10, TRUE).await;
+}
+
+/// J2-01, J2-02, J2-03: the card is pulled while its page is up: the page says so, Import goes and
+/// no verdict is shown (a pulled card never reads "Safe to format"). Put back, the same card is
+/// read again in place and Import returns for what's left.
+async fn card_removed_and_reinserted(c: &mut Ctx) {
+    open_card_page(&c.s).await;
+    let s = &c.s;
+    s.wait_js(
+        "!!document.querySelector('#import-btn') && !document.querySelector('#import-btn').textContent.startsWith('Checking')",
+        30,
+        TRUE,
+    )
+    .await;
+    c.s.route.pull_card();
+    let s = &c.s;
+    let said = s.wait_js("document.querySelector('#card-removed')?.textContent", 15, Value::is_string).await;
+    assert_eq!(said, json!("The card was taken out. Insert it again to continue."));
+    assert_eq!(s.js("return !!document.querySelector('#import-btn')").await, json!(false), "no Import for a card that's gone");
+    assert_eq!(
+        s.js("return document.querySelector('#import-verdict')?.textContent ?? null").await,
+        Value::Null,
+        "no verdict for a pulled card"
+    );
+    assert_eq!(s.js("return document.querySelector('#verdict-chip')?.textContent ?? null").await, Value::Null, "nor a chip");
+    assert_eq!(s.js("return !!document.querySelector('#removed-banner')").await, json!(true));
+    s.shot("20-card-removed").await;
+    let card = c.s.route.card_src();
+    c.s.route.insert_card(&card);
+    let s = &c.s;
+    // Read again in place: the same page, the same card, Import back.
+    s.wait_js("!document.querySelector('#card-removed')", 15, TRUE).await;
+    // Card A's page (its photos and clips; later steps put some of its photos in the library, so what's new varies).
+    let label = s.route.card_label();
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 30, |v| v == &json!(label)).await;
+    s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| {
+        v.as_str().is_some_and(|t| t.starts_with("16 photos and 3 clips · "))
+    })
+    .await;
+    s.wait_js("!!document.querySelector('#import-btn')", 10, TRUE).await;
+    let v = s.wait_js("document.querySelector('#import-verdict')?.textContent", 10, Value::is_string).await;
+    println!("  card A back: {v}");
+}
+
+/// J2-01, J2-04, J2-07, J2-10, J2-12, B2 cancel: card B in the same slot is its own page (never A's
+/// verdict); its voice memo and proxy are listed and hold it back until you say you don't need
+/// them; progress shows in the sidebar from another view; Cancel asks, then stops after the file;
+/// Import returns; Eject is in the window.
+async fn second_card_same_slot(c: &mut Ctx) {
+    c.s.route.pull_card();
+    c.s.wait_js("!!document.querySelector('#card-removed')", 15, TRUE).await;
+    let b = c.card_b.clone();
+    c.s.route.insert_card(&b);
+    let s = &c.s;
+    s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("1 photo · 1 photo new")).await;
+    assert_eq!(s.js("return !!document.querySelector('#card-removed')").await, json!(false), "a fresh page for card B");
+    let groups = s.js("return [...document.querySelectorAll('#leftovers .left-group')].map(g => g.dataset.group)").await;
+    assert_eq!(groups, json!(["audio", "proxy"]), "the voice memo and the proxy are listed");
+    let v = s.js("return document.querySelector('#import-verdict').textContent").await;
+    assert_eq!(v, json!("Not safe to format: 1 photo not imported yet, 1 audio file and 1 proxy clip left on the card."));
+    s.shot("21-card-b").await;
+
+    // Import with a pause per file: leave the page, follow it in the sidebar, come back, cancel.
+    let pause = s.run().join("import-pause");
+    std::fs::write(&pause, "4000").unwrap();
+    s.click("#import-btn").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    let note = s.js("return document.querySelector('#confirm-note')?.textContent").await;
+    assert_eq!(note, json!("Stays only on the card: 2 other files."), "the confirm sheet says what stays behind (J2-19)");
+    assert_eq!(s.js("return document.activeElement?.value").await, json!("go"), "Import is the default button");
+    s.press("Enter").await;
+    s.wait_js("!!document.querySelector('#ins-foot .progress')", 10, TRUE).await;
+    s.click("#libraries [data-lib=photos]").await;
+    let row = s.wait_js("document.querySelector('#sidebar-import')?.textContent", 10, Value::is_string).await;
+    assert!(row.as_str().unwrap().contains("Importing"), "{row}");
+    s.shot("22-sidebar-progress").await;
+    s.click("#sidebar-import button").await;
+    s.wait_js("!!document.querySelector('#cancel-import')", 10, TRUE).await;
+    s.click("#cancel-import").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
+    let stopping = s.wait_js("document.querySelector('#cancel-import')?.textContent", 5, Value::is_string).await;
+    assert_eq!(stopping, json!("Stopping after this file…"));
+    std::fs::remove_file(&pause).unwrap();
+    let v = s
+        .wait_js("document.querySelector('#import-verdict')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.contains("not copied")))
+        .await;
+    assert!(v.as_str().unwrap().starts_with("Not safe to format: 1 photo not copied"), "{v}");
+    // Import is back for the rest (J2-02).
+    s.wait_js("document.querySelector('#import-btn')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.starts_with("Import"))).await;
+    s.click("#import-btn").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
+    let v = s
+        .wait_js("document.querySelector('#import-verdict')?.textContent", 30, |v| {
+            v.as_str().is_some_and(|t| t == "Not safe to format: 1 audio file and 1 proxy clip left on the card.")
+        })
+        .await;
+    println!("  card B imported: {v}");
+    // "I don't need these", each group: then it's safe (photos have a backup by default).
+    for g in ["audio", "proxy"] {
+        let tick = tag(s, &format!("document.querySelector('#leftovers [data-group={g}] input')"), &format!("accept-{g}")).await;
+        s.click(&tick).await;
+    }
+    let v = s
+        .wait_js("document.querySelector('#import-verdict')?.textContent", 15, |v| v.as_str().is_some_and(|t| t.starts_with("Safe")))
+        .await;
+    assert_eq!(v, json!("Safe to format: 2 copies of every photo (library and backup). Files you don't need stay on the card."));
+    let last = s.js("return document.querySelector('#sidebar-last-import')?.textContent").await;
+    assert!(last.as_str().is_some_and(|t| t.contains("Last import: 1 photo")), "{last}");
+    s.shot("23-card-b-safe").await;
+    // Eject from the window: a sentence either way (a folder standing in for a card can't be
+    // ejected on Linux; the button and its answer are what's tested).
+    s.click("#eject-btn").await;
+    let said = s.wait_js("document.querySelector('#toast')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.contains("eject"))).await;
+    assert!(said.as_str().unwrap().contains(&s.route.card_label()), "{said}");
+}
+
+/// J2-01: card A back in the slot card B just left is card A again (its own page, its own verdict).
+async fn first_card_back(c: &mut Ctx) {
+    c.s.route.pull_card();
+    c.s.wait_js("!!document.querySelector('#card-removed')", 15, TRUE).await;
+    let a = c.s.route.card_src();
+    c.s.route.insert_card(&a);
+    let s = &c.s;
+    // Card A's page (its photos and clips; later steps put some of its photos in the library, so what's new varies).
+    let label = s.route.card_label();
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 30, |v| v == &json!(label)).await;
+    s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| {
+        v.as_str().is_some_and(|t| t.starts_with("16 photos and 3 clips · "))
+    })
+    .await;
+    assert_eq!(s.js("return !!document.querySelector('#leftovers')").await, json!(false), "card B's other files aren't card A's");
+    let v = s.wait_js("document.querySelector('#import-verdict')?.textContent", 10, Value::is_string).await;
+    assert!(!v.as_str().unwrap().contains("audio"), "card A's own verdict, not card B's: {v}");
 }
 
 /// Pull the card: the sidebar says so and the library still browses.

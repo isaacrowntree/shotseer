@@ -278,6 +278,12 @@ stands on its own and satisfies every job. **Data-safety findings come before an
   proxies, LRF listed) and is graded by copies and verification, shown before and after; drive checks before
   importing (unplugged library, per-disk space); Import returns after a done import; Eject in the window; import
   progress in the sidebar; Last import; then B2's list.
+  Done on stream-SAFECARD: J2-01…J2-10, J2-12…J2-16, J2-18, J2-19, J11-10 (listed in the verdict); B2's counts,
+  label, ticked-selection space check, cancel confirmation, speed/time left/stall, reason chips, confirm sheet days,
+  Show in library, D8 attention, backup hint, M15 tip. Left: a real "Last import" view across days (J2-11 has
+  per-day links and the sidebar row; needs LIB collections), new-count pills on every card row (J2-07), reasons
+  linking to filters (J2-05), proxies as an import option (J11-10), segments at import / renaming ADR (J2-17 has
+  the hint), G7 true re-read verification, G8 parallel backup.
 - **SAFE-DATA** (owns `src/sync.rs`, `app/src/sync.rs`, `src/tidy*`/`app/src/tidy.rs`, `src/xmp`, `src/lightroom.rs`,
   `src/segments.rs` rename, `app/src/library.rs` rename command; UI as named hunks in SyncView/TidyView, which G owns
   later): J8, J9, J10-01…03, J6, J5-02.

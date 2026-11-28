@@ -1,7 +1,8 @@
 <script lang="ts">
   import { mark as perfMark } from "../lib/perf";
   import { app } from "../lib/state.svelte";
-  import { chipPath, dayName, fmtN, plural, shortPath } from "../lib/format";
+  import { chipPath, dayName, fmtBytes, fmtN, platform, plural, shortPath, store } from "../lib/format";
+  import { shotsWords } from "../lib/state.svelte";
   import Tile from "../components/Tile.svelte";
   import Grid from "../components/Grid.svelte";
   import Zoom from "../components/Zoom.svelte";
@@ -11,6 +12,26 @@
   const imp = $derived(app.imp!);
   const p = $derived(imp.preview);
   const keep = (s: Shot) => imp.filter === "all" || (imp.filter === "new" ? s.status === "new" : s.status !== "new");
+  // Stream SAFE-CARD: photos and clips, never "shots" or files (D10).
+  const count = (shots: Shot[]) => shotsWords(shots.filter((x) => x.stream === "photos").length, shots.filter((x) => x.stream === "videos").length);
+  const all = $derived(p ? p.days.flatMap((d) => d.shots) : []);
+  const fresh = $derived(all.filter((x) => x.status === "new"));
+  const gone = $derived(all.filter((x) => x.status === "gone").length);
+  const verdict = $derived(imp.done?.verdict ?? p?.verdict ?? null);
+  // M15: on a Mac, Photos or Image Capture may open on every card; say how to stop that, once.
+  let tipGone = $state(store.get("tip-photos-autoopen", false));
+  const tip = $derived(platform === "mac" && !tipGone);
+  // J2-18: shots after midnight that belong to the day before (the day starts at 4 am, say).
+  const rolled = (day: string, shots: Shot[]) => shots.filter((x) => x.taken.slice(0, 10) !== day).length;
+  const startHour = $derived(app.settings?.day_starts_at_hour ?? 0);
+  // B2: why a dimmed tile isn't new, on the tile.
+  const REASONS: Record<string, { text: string; title: string }> = {
+    imported: { text: "In library", title: "Imported before: it's in your library" },
+    duplicate: { text: "Duplicate", title: "The same photo or clip is already in your library (another name or card)" },
+    gone: { text: "Deleted from library", title: "Imported before, then deleted from your library: tick it to import it again" },
+    off: { text: "Not importing", title: "Its stream (Photos or Videos) is switched off for this import" },
+    companion: { text: "Left on card", title: "A companion file you chose not to import (RAW only, no XML)" },
+  };
   const sections = $derived.by(() => {
     if (!p) return [];
     const out: { day: string; shots: Shot[]; newIds: string[]; folder: string; exists: boolean; targets: string[]; video: string; videoExists: boolean }[] = [];
@@ -18,7 +39,7 @@
       const shots = d.shots.filter(keep);
       if (!shots.length) continue;
       const targets = [...new Set(shots.filter((s) => s.target).map((s) => s.target!))];
-      out.push({ day: d.day, shots, newIds: shots.filter((s) => s.status === "new").map((s) => s.id), folder: d.folder || "", exists: d.folder_exists, targets, video: d.video_folder || "", videoExists: d.video_folder_exists });
+      out.push({ day: d.day, shots, newIds: shots.filter((s) => s.status === "new" || s.status === "gone").map((s) => s.id), folder: d.folder || "", exists: d.folder_exists, targets, video: d.video_folder || "", videoExists: d.video_folder_exists });
     }
     return out;
   });
@@ -31,7 +52,8 @@
 
 <div class="toolbar">
   <h1>{p?.card.label ?? imp.card.label}</h1>
-  {#if p}<span class="meta num">{fmtN(p.total_shots)} shots · {fmtN(p.new_shots)} new</span>{/if}
+  {#if p}<span class="meta num">{count(all)} · {fresh.length ? `${count(fresh)} new` : "nothing new"}</span>{/if}
+  {#if verdict && !imp.removed}<span class="chip-verdict {verdict.level}" id="verdict-chip" title={verdict.text}>{verdict.level === "Safe" ? "Safe to format" : verdict.level === "OneCopy" ? "One copy only" : verdict.level === "Empty" ? "Empty card" : "Not safe to format"}</span>{/if}
   {#if flows.length}
     <span class="flow"><span class="arrow" aria-hidden="true">→</span>
       {#each flows as st (st)}
@@ -46,6 +68,13 @@
   <Zoom />
 </div>
 
+{#if imp.removed}
+  <p class="banner" role="status" id="removed-banner">{imp.ejected ?? "The card was taken out. Insert it again to continue; what's below is how it looked."}</p>
+{/if}
+{#if tip && p}
+  <p class="banner tip" id="autoopen-tip">If Photos or Image Capture opens whenever you insert a card: open Image Capture, select the card, and set "Connecting this device opens" to "No application".
+    <button class="btn ghost" type="button" onclick={() => { tipGone = true; store.set("tip-photos-autoopen", true); }}>Got it</button></p>
+{/if}
 {#if p && imp.error}
   <p class="banner-err" role="alert">Couldn't refresh this card: {imp.error}. What's shown may be out of date.</p>
 {/if}
@@ -56,8 +85,8 @@
     <div class="loading"><div class="spinner"></div>Reading the card…</div>
   {/if}
 {:else if !sections.length}
-  <div class="empty"><h2>{imp.filter === "new" ? "Nothing new on this card" : "Nothing to show"}</h2>
-    <p id="import-verdict">{imp.filter !== "new" ? "Try another filter." : p.verdict.safe ? "Every photo and clip on this card is in your library. It's safe to format it in the camera." : p.verdict.text}</p></div>
+  <div class="empty"><h2>{!all.length ? "Nothing on this card to import" : imp.filter === "new" ? "Nothing new on this card" : "Nothing to show"}</h2>
+    <p>{!all.length || imp.filter === "new" ? p.verdict.text : "Try another filter."}</p></div>
 {:else}
   <div class="days">
     {#each sections as sec (sec.day)}
@@ -71,7 +100,10 @@
               onkeydown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); app.setDay(sec.newIds, nSel !== sec.newIds.length); } }}></span>
           {/if}
           <h2>{dayName(sec.day).date}</h2>
-          <span class="meta">{plural(sec.shots.length, "shot")}{sec.newIds.length && sec.newIds.length !== sec.shots.length ? ` · ${fmtN(sec.newIds.length)} new` : ""}{!sec.newIds.length ? " · already in library" : ""}</span>
+          <span class="meta">{count(sec.shots)}{sec.newIds.length && sec.newIds.length !== sec.shots.length ? ` · ${fmtN(sec.newIds.length)} new` : ""}{!sec.newIds.length ? " · already in library" : ""}{sec.shots.some((x) => x.status === "gone") ? ` · ${fmtN(sec.shots.filter((x) => x.status === "gone").length)} deleted from your library since (tick to import again)` : ""}</span>
+          {#if rolled(sec.day, sec.shots)}
+            <span class="meta rolled">Includes {plural(rolled(sec.day, sec.shots), "shot")} after midnight (the day starts at {startHour}:00 · Settings)</span>
+          {/if}
           {#if sec.newIds.length && (sec.folder || sec.video)}
             <div class="dests">
               {#if sec.folder}
@@ -82,6 +114,7 @@
                     <input class="shoot-name" type="text" id={`name-${sec.day}`} placeholder="Name (optional)" maxlength="80" spellcheck="false"
                       aria-label={`Photo folder name for ${sec.day}`} bind:value={imp.names[sec.day]} />
                     <span class="dest-chip"><b>→ </b><span class="chip-path">{chipPath(sec.folder, imp.names[sec.day])}</span></span>
+                    <span class="hint">Split it into segments (01 Ceremony…) later, from the day in your library.</span>
                   {/if}
                 </div>
               {/if}
@@ -102,16 +135,40 @@
         </header>
         <Grid select label={`Shots on ${sec.day}`}>
           {#each sec.shots as s (s.id)}
-            <Tile shot={s} {sel} dim={s.status !== "new"}
-              pick={s.status === "new" ? { on: imp.sel?.has(s.id) ?? false, toggle: () => app.toggleShot(s.id) } : null} />
+            <Tile shot={s} {sel} dim={s.status !== "new"} reason={REASONS[s.status] ?? null}
+              pick={s.status === "new" || s.status === "gone" ? { on: imp.sel?.has(s.id) ?? false, toggle: () => app.toggleShot(s.id) } : null} />
           {/each}
         </Grid>
       </section>
     {/each}
   </div>
 {/if}
+{#if p && p.leftovers.length}
+  <!-- Everything else on the card (J2-04, J11-10): formatting deletes these too. -->
+  <section class="leftovers" id="leftovers" aria-labelledby="leftovers-h">
+    <h2 id="leftovers-h">On the card but not imported</h2>
+    <p class="meta">Siftshot doesn't import these. Formatting the card deletes them: copy them yourself, or tick "I don't need these".</p>
+    {#each p.leftovers as g (g.key)}
+      <details class="left-group" data-group={g.key}>
+        <summary><b>{g.label}</b> <span class="meta num">{g.key === "unreadable" ? plural(g.files, "item") : `${plural(g.files, "file")} · ${fmtBytes(g.bytes)}`}</span>
+          <label class="check"><input type="checkbox" checked={g.accepted} disabled={!!imp.progress || imp.removed} onchange={(e) => app.acceptLeftovers(g.key, (e.currentTarget as HTMLInputElement).checked)} />I don't need these</label></summary>
+        <ul>{#each g.paths as f (f)}<li>{f}</li>{/each}{#if g.files > g.paths.length}<li>…and {fmtN(g.files - g.paths.length)} more</li>{/if}</ul>
+      </details>
+    {/each}
+  </section>
+{/if}
 
 <style>
+  .banner { margin: 0 24px 8px; padding: 8px 12px; border-radius: 8px; background: var(--well); font-weight: 600; }
+  .banner.tip { font-weight: 400; color: var(--muted); display: flex; gap: 12px; align-items: center; }
+  .chip-verdict { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); white-space: nowrap; }
+  .chip-verdict.Safe { color: var(--fg); }
+  .chip-verdict.OneCopy { color: var(--warn, oklch(0.78 0.15 75)); }
+  .chip-verdict.Empty { color: var(--muted); }
+  .leftovers { padding: 0 24px 48px; display: grid; gap: 8px; }
+  .leftovers h2 { margin-top: 8px; }
+  .left-group summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; cursor: default; }
+  .left-group ul { margin: 4px 0; padding-left: 18px; font: 400 var(--step--1) var(--font-mono); color: var(--muted); max-height: 30vh; overflow: auto; }
   .banner-err { margin: 0 24px 8px; padding: 8px 12px; border-radius: 8px; background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); }
   .days { padding: 4px 24px 48px; }
   .day { content-visibility: auto; contain-intrinsic-size: auto 600px; }

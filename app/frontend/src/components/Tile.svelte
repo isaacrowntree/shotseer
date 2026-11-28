@@ -13,7 +13,8 @@
     sel?: Selection | null;
     dim?: boolean;
     /** Why a dimmed tile is dimmed ("Already in your library"), shown on it (Stream B2). */
-    reason?: string | null;
+    /** Why a dimmed import tile isn't new ("In library", "Duplicate"…). */
+    reason?: { text: string; title: string } | null;
     pick?: { on: boolean; toggle: () => void } | null;
     /** Your flag, stars and label (library shots; lib/marks.svelte.ts). */
     marks?: Marks | null;
@@ -70,7 +71,7 @@
     {#if marks?.label}<span class="badge label" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
     {#if marks?.rating}<span class="badge stars" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}</span>
   <span class="name">{shot.name}</span>
-  {#if dim && reason}<span class="reason">{reason}</span>{/if}
+  {#if reason}<span class="cull"><span class="chip reason" title={reason.title}>{reason.text}</span></span>{/if}
   {#if marks || verdict}
     <span class="cull">
       {#if marks?.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>
@@ -142,7 +143,6 @@
     position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; border-radius: 5px;
     background: oklch(0.15 0 0 / 0.55); border: 1.5px solid oklch(1 0 0 / 0.85); display: grid; place-items: center; cursor: default;
   }
-  .reason { position: absolute; left: 5px; top: 5px; font: 600 0.6875rem/1 var(--font-ui); padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); }
   .pick[data-on="true"] { background: var(--accent); border-color: var(--accent); }
   .pick[data-on="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--accent-ink); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
 </style>

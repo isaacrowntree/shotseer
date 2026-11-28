@@ -1,8 +1,8 @@
 <script lang="ts">
-  // The live preset for this import, and the import button / progress / result.
-  import { app } from "../lib/state.svelte";
+  // The live preset for this import, and the import button / progress / result / format verdict.
+  import { app, shotsWords } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
-  import { fmtBytes, fmtN, plural } from "../lib/format";
+  import { chipPath, dayName, fmtBytes, fmtN, platform, plural } from "../lib/format";
   import type { FailedFile, ImportDone } from "../lib/types";
   import StreamPreset from "./StreamPreset.svelte";
 
@@ -11,21 +11,47 @@
   const busy = $derived(!!imp.progress);
   const reload = () => app.loadPreview(false);
   const totals = $derived(app.selectedTotals());
-  const n = $derived(totals.photos.files + totals.videos.files);
+  const n = $derived(totals.photos.shots + totals.videos.shots);
   const bytes = $derived(totals.photos.bytes + totals.videos.bytes);
-  const short = $derived((["photos", "videos"] as const).filter((s) => p && imp.work[s].enabled && !p[s].fits));
+  const blocked = $derived(app.importBlocked());
+  // Counts in photos and clips (D10); after an import, what's left.
+  const what = $derived(shotsWords(totals.photos.shots, totals.videos.shots));
   const label = $derived(imp.loading ? "Checking what's new…" : !n ? (p && p.new_shots ? "No shots ticked" : "Nothing new to import")
-    : short.length ? `Not enough space for ${short.join(" and ")}` : `Import ${fmtN(n)} files · ${fmtBytes(bytes)}`);
+    : `${imp.done ? (imp.done.failures.length ? "Retry: import " : "Import the other ") : "Import "}${what} · ${fmtBytes(bytes)}`);
+  // The verdict: the import's own right after it (it knows what was verified), else the card's now.
+  const verdict = $derived(imp.done?.verdict ?? p?.verdict ?? null);
+  // The preset is changed only when asked (J2-16): the box shows when this import's choices differ.
+  const differs = $derived(!!app.settings && JSON.stringify($state.snapshot(imp.work)) !== JSON.stringify($state.snapshot(app.settings)));
+  const fmtLeft = (s: number) => (s < 60 ? "under a minute left" : s < 3600 ? `${Math.round(s / 60)} min left` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min left`);
+  const finder = platform === "mac" ? "Finder" : platform === "windows" ? "File Explorer" : "the file manager";
 
   function confirmImport() {
     if (!app.settings!.confirm) return app.runImport();
-    const items = (["photos", "videos"] as const).filter((st) => imp.work[st].enabled && totals[st].files).map((st) => ({
-      k: `${st === "photos" ? "Photos" : "Videos"}: ${plural(totals[st].shots, st === "photos" ? "shot" : "clip")} · ${plural(totals[st].files, "file")} · ${fmtBytes(totals[st].bytes)}`,
-      v: [p![st].dest!, ...(imp.work[st].backup ? [`Backup: ${imp.work[st].backup}`] : [])],
-    }));
+    const ticked = (st: "photos" | "videos") => p!.days.flatMap((d) => d.shots.filter((x) => x.stream === st && imp.sel?.has(x.id) && (x.status === "new" || x.status === "gone")).map(() => d));
+    const items = (["photos", "videos"] as const).filter((st) => imp.work[st].enabled && totals[st].shots).map((st) => {
+      // The day folders these shots land in (with the names typed), so a wrong folder shows before copying.
+      const days = [...new Set(ticked(st))];
+      const folders = days.map((d) => st === "photos" ? (d.folder_exists ? d.folder : chipPath(d.folder ?? "", imp.names[d.day])) : (d.video_folder_exists ? d.video_folder : chipPath(d.video_folder ?? "", imp.videoNames[d.day]))).filter(Boolean) as string[];
+      return {
+        k: `${st === "photos" ? "Photos" : "Videos"}: ${shotsWords(st === "photos" ? totals[st].shots : 0, st === "videos" ? totals[st].shots : 0)} · ${fmtBytes(totals[st].bytes)}`,
+        v: [...folders.map((f) => `${p![st].dest}/${f}`), ...(imp.work[st].backup ? [`Backup: ${imp.work[st].backup}`] : [])],
+      };
+    });
+    const blank = p!.days.filter((d) => d.video_folder && !d.video_folder_exists && !(imp.videoNames[d.day] ?? "").trim() && d.shots.some((x) => x.stream === "videos" && imp.sel?.has(x.id)));
+    if (blank.length) items.push({ k: "Clips without an event name (dated folder only)", v: blank.map((d) => dayName(d.day).date) });
     const after = [imp.work.verify ? "Every copy is re-read and checksum-verified." : "Copies are size-checked (verification is off).",
       imp.work.eject ? "The card is ejected when everything has copied cleanly." : ""].filter(Boolean).join(" ");
-    app.confirm = { title: `Import from ${imp.card.label}?`, body: `Files are copied. The card isn't changed. ${after}`, items, go: "Import", onGo: () => app.runImport() };
+    // What stays behind (J2-19).
+    const all = p!.days.flatMap((d) => d.shots).filter((x) => x.status === "new" && imp.work[x.stream].enabled);
+    const left = all.filter((x) => !imp.sel?.has(x.id));
+    const lp = left.filter((x) => x.stream === "photos").length, lc = left.length - lp;
+    const others = p!.leftovers.filter((g) => !g.accepted).reduce((a, g) => a + g.files, 0);
+    const stays = [left.length ? `${shotsWords(lp, lc)} not ticked` : "", others ? plural(others, "other file") : ""].filter(Boolean);
+    app.confirm = {
+      title: `Import from ${imp.card.label}?`, body: `Files are copied. The card isn't changed. ${after}`, items, go: "Import", focusGo: true,
+      note: stays.length ? `Stays only on the card: ${stays.join(", ")}.` : "Everything new on the card is copied.",
+      onGo: () => app.runImport(),
+    };
   }
 
   // Failed files, grouped: not copied (only on the card) / copied, backup failed; within each, by reason.
@@ -64,8 +90,7 @@
 
 <aside id="inspector" class="inspector chrome" aria-label="Import settings">
   <div class="scroll">
-    <StreamPreset stream="photos" preset={imp.work.photos} sum={p?.photos ?? null} {busy} changed={reload} />
-    <StreamPreset stream="videos" preset={imp.work.videos} sum={p?.videos ?? null} {busy} changed={reload} />
+    <!-- Verify and Eject first: they decide how safe the card is afterwards (J2-15). -->
     <section class="group">
       <h2>After copying</h2>
       <div class="switch-row"><label for="imp-verify"><span>Verify every copy</span><span class="hint">Re-reads each file and compares checksums with the card.</span></label>
@@ -73,6 +98,8 @@
       <div class="switch-row"><label for="imp-eject"><span>Eject the card</span><span class="hint">Only after everything copied and verified cleanly.</span></label>
         <span class="switch"><input id="imp-eject" type="checkbox" bind:checked={imp.work.eject} disabled={busy} /></span></div>
     </section>
+    <StreamPreset stream="photos" preset={imp.work.photos} sum={p?.photos ?? null} {busy} changed={reload} />
+    <StreamPreset stream="videos" preset={imp.work.videos} sum={p?.videos ?? null} {busy} changed={reload} />
   </div>
   <div class="foot" id="ins-foot">
     {#if imp.progress}
@@ -80,42 +107,68 @@
       {@const pct = pr.bytes_total ? (pr.bytes_done / pr.bytes_total) * 100 : 0}
       <div class="progress">
         <div class="t"><b>Importing</b><span>{fmtN(pr.files_done)} / {fmtN(pr.files_total)} files</span></div>
-        <div class="bar"><i style:width={`${pct.toFixed(1)}%`}></i></div>
+        <div class="bar" role="progressbar" aria-label="Import" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.floor(pct)}><i style:width={`${pct.toFixed(1)}%`}></i></div>
         <div class="t"><span>{fmtBytes(pr.bytes_done)} of {fmtBytes(pr.bytes_total)}</span><span>{Math.floor(pct)}%</span></div>
+        {#if imp.speed}
+          <div class="t num" id="import-speed"><span>{imp.speed.rate ? `${(imp.speed.rate / 1e6).toFixed(0)} MB/s` : ""}</span><span>{imp.speed.left != null ? fmtLeft(imp.speed.left) : ""}</span></div>
+          {#if imp.speed.stalled}<p class="stopped" role="alert" id="import-stalled">Nothing has copied for a while. The card reader or a drive may be stuck: check the cable, or cancel and import again.</p>{/if}
+        {/if}
         <div class="cur">{pr.current}</div>
       </div>
-      <button class="btn" type="button" onclick={() => commands.cancelImport()}>Cancel import</button>
-    {:else if imp.done}
-      {@const d = imp.done}
-      <div class="summary">
-        <div class="big num">{fmtN(d.copied)}<small>{d.copied === 1 ? " file imported" : " files imported"}</small></div>
-        <p class="verdict" class:safe={d.verdict.safe} id="import-verdict">{d.verdict.text}</p>
-        {#if d.stopped}<p class="stopped" role="alert">{d.stopped}</p>{/if}
-        <div class="hint num">{[fmtBytes(d.bytes), d.verified ? `${fmtN(d.verified)} checksums verified` : "", d.backed_up ? `${fmtN(d.backed_up)} backed up` : "",
-          d.ejected ? "card ejected, safe to remove" : "", d.cancelled ? "cancelled" : ""].filter(Boolean).join(" · ")}</div>
-        {#if d.eject_note}<p class="note" id="eject-note">{d.eject_note}</p>{/if}
-      </div>
-      {#if d.failures.length}
-        <details class="failures" id="import-failures">
-          <summary>{plural(d.failures.length, "file")} didn't make it</summary>
-          {#each groups(d) as g (g.stage)}
-            <h3>{g.title} <span class="num">({fmtN(g.count)})</span></h3>
-            {#each g.reasons as [reason, files] (reason)}
-              <p class="reason">{reason}</p>
-              <ul>{#each files as f (f.path)}<li title={`${f.path}\n${f.detail}`}>{f.name}</li>{/each}</ul>
-            {/each}
-          {/each}
-          <div class="row">
-            <button class="btn" type="button" onclick={() => copyList(d)}>Copy list</button>
-            <button class="btn" type="button" onclick={() => saveLog(d)}>Save log…</button>
-          </div>
-        </details>
-      {/if}
-      {#if d.folders.length}<button class="btn" type="button" onclick={() => commands.openPath(d.folders[0])}>Open folder</button>{/if}
+      <button class="btn" type="button" id="cancel-import" disabled={imp.stopping} onclick={() => app.cancelImport()}>{imp.stopping ? "Stopping after this file…" : "Cancel import"}</button>
     {:else}
-      {#if short.length && !imp.loading}<span class="why">Choose a destination with more room, or switch {short.join(" and ")} off for this import.</span>{/if}
-      <label class="check"><input type="checkbox" id="remember" bind:checked={imp.remember} />Save these choices as my preset</label>
-      <button class="btn primary big" type="button" id="import-btn" disabled={imp.loading || !n || short.length > 0} onclick={confirmImport}>{label}</button>
+      {#if imp.removed}
+        <p class="removed" role="status" id="card-removed">{imp.ejected ?? "The card was taken out. Insert it again to continue."}</p>
+      {/if}
+      {#if imp.done}
+        {@const d = imp.done}
+        <div class="summary">
+          <div class="big num">{shotsWords(d.photos, d.clips)}<small>{" imported"}</small></div>
+          {#if d.stopped}<p class="stopped" role="alert">{d.stopped}</p>{/if}
+          <div class="hint num">{[`${fmtN(d.copied)} files, ${fmtBytes(d.bytes)}`, d.verified ? `${fmtN(d.verified)} checksums verified` : "", d.backed_up ? `${fmtN(d.backed_up)} backed up` : "",
+            d.ejected ? "card ejected, safe to remove" : "", d.cancelled ? "cancelled" : ""].filter(Boolean).join(" · ")}</div>
+          {#if d.eject_note}<p class="note" id="eject-note">{d.eject_note}</p>{/if}
+        </div>
+        {#if d.failures.length}
+          <details class="failures" id="import-failures">
+            <summary>{plural(d.failures.length, "file")} didn't make it</summary>
+            {#each groups(d) as g (g.stage)}
+              <h3>{g.title} <span class="num">({fmtN(g.count)})</span></h3>
+              {#each g.reasons as [reason, files] (reason)}
+                <p class="reason">{reason}</p>
+                <ul>{#each files as f (f.path)}<li>{f.name} <span class="detail">{f.detail}</span>
+                  {#if g.stage === "NotCopied"}
+                    {#if imp.accepted.includes(`file:${f.path}`)}<span class="hint">Left on the card</span>
+                    {:else}<button class="link leave" type="button" title="Leave this file on the card: it stops holding the card back from 'safe to format'" onclick={() => app.leaveOut(f.path)}>Leave it out</button>{/if}
+                  {/if}</li>{/each}</ul>
+              {/each}
+            {/each}
+            <div class="row">
+              <button class="btn" type="button" onclick={() => copyList(d)}>Copy list</button>
+              <button class="btn" type="button" onclick={() => saveLog(d)}>Save log…</button>
+            </div>
+          </details>
+        {/if}
+        {#if d.days.length}
+          <button class="btn" type="button" id="show-imported" onclick={() => app.showImported(d)}>Show in library</button>
+          <!-- Every day this import filled, each opening in the library (J2-11). -->
+          <ul class="days-done" id="imported-days" aria-label="Imported days">
+            {#each d.days as day, i (day.path)}
+              <li><button class="link" type="button" onclick={() => app.showImported(d, i)}>{day.stream === "photos" ? "Photos" : "Videos"} · {day.name}</button><span class="hint num">{plural(day.shots, day.stream === "photos" ? "photo" : "clip")}</span></li>
+            {/each}
+          </ul>
+          <button class="btn ghost" type="button" onclick={() => { for (const day of d.days) commands.openPath(day.path); }}>Show in {finder}</button>
+        {/if}
+      {/if}
+      {#if verdict && !imp.removed}
+        <p class="verdict {verdict.level}" id="import-verdict">{verdict.text}</p>
+      {/if}
+      {#if !imp.removed}
+        {#if blocked && !imp.loading}<span class="why" id="import-blocked">{blocked}</span>{/if}
+        {#if differs}<label class="check"><input type="checkbox" id="remember" bind:checked={imp.remember} />Save these choices as my preset</label>{/if}
+        <button class="btn primary big" type="button" id="import-btn" disabled={imp.loading || !n || !!blocked} onclick={confirmImport}>{label}</button>
+        <button class="btn" type="button" id="eject-btn" onclick={() => app.ejectCard(imp.card)}>Eject {imp.card.label}</button>
+      {/if}
     {/if}
   </div>
 </aside>
@@ -129,8 +182,18 @@
   .switch-row label { display: grid; gap: 1px; }
   .foot { border-top: 1px solid var(--line); padding: 14px 18px 16px; display: grid; gap: 10px; background: var(--panel); }
   .summary p { margin: 0; }
-  .verdict { font-weight: 600; color: var(--danger, oklch(0.65 0.2 25)); }
-  .verdict.safe { color: var(--fg); }
+  .verdict { margin: 0; font-weight: 600; color: var(--danger, oklch(0.65 0.2 25)); }
+  .verdict.Safe { color: var(--fg); }
+  .verdict.OneCopy { color: var(--warn, oklch(0.78 0.15 75)); }
+  .verdict.Empty { color: var(--muted); }
+  .removed { margin: 0; font-weight: 600; }
+  .why { color: var(--danger, oklch(0.65 0.2 25)); font-size: var(--step--1); }
+  .days-done { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 20vh; overflow: auto; }
+  .days-done li { display: flex; justify-content: space-between; gap: 8px; }
+  .link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-align: left; }
+  .link:hover { text-decoration: underline; }
+  .leave { margin-left: 6px; font: inherit; font-family: var(--font-ui); }
+  .failures .detail { color: var(--muted); font-family: var(--font-ui); }
   .stopped { color: var(--danger, oklch(0.65 0.2 25)); }
   .note { color: var(--muted); font-size: var(--step--1); }
   .failures { max-height: 40vh; overflow: auto; display: grid; gap: 6px; }

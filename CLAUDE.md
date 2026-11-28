@@ -9,7 +9,7 @@ Rust workspace, MIT OR Apache-2.0 (ADR 0017), one version (root `Cargo.toml` `[w
 
 | Library module | Job |
 |---|---|
-| `card` | find camera cards (Sony, DJI, GoPro, phones: `find_cards`), scan them |
+| `card` | find camera cards (Sony, DJI, GoPro, phones: `find_cards`), scan them; a card's identity is its volume id (`volume_id`: DiskArbitration UUID / volume serial / fs UUID + root inode), never its mount path; `leftovers`: everything else on the card (proxies, WAV, MXF, unreadable) for the format verdict |
 | `media` | classify files, shot time (EXIF, Sony XML, MP4 `mvhd`) |
 | `library` | content index (BLAKE3), import ledger `imported.tsv`; per-photo `flags.json`, `ratings.json`, `labels.json`, `keywords.json`, `iptc.json` (`PER_PHOTO`: renames, tidy and sync carry them all); `skip_dir` (never walk into Photos libraries) |
 | `plan` | what goes where; `execute` copies + verifies. `video_names` names video day folders |
@@ -80,7 +80,7 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
   (S: by `subst`, a FAT32 image at `/Volumes/SONY_E2E`, a folder). **One run at a time**: `cargo xtask e2e` holds
   `<fixture folder>/.lock` and a second run waits. Steps use real input only (`click`, `press("Mod+z")`, `press_on`,
   `drag`); known bugs run as `xfail!(…, "R13", …)` and a passing one fails the run until its mark is removed.
-  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`, `SIFTSHOT_TEST_NETWORK=1`.
+  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_IMPORT_PAUSE=<file>` (each landed file waits the ms written in it, while it exists), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`, `SIFTSHOT_TEST_NETWORK=1`.
 - `target/` is swept after every build task: cargo keeps a new copy of each changed unit forever (target/ reached 71 GB in a week). Our packages keep the last day's units and the newest 24; dependencies an old variant for 30 days; incremental caches 3 days. Anything removed that was still needed is just rebuilt. A `CARGO_TARGET_DIR` outside the checkout (shared by several worktrees) is never swept automatically, only by an explicit `cargo xtask clean`.
 - The app crate builds for Windows and macOS on the host (no webkit dev packages in WSL; `cargo xtask check` checks it for Windows there) and for Linux inside the e2e/linux container.
 - Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).

@@ -49,11 +49,18 @@ export const commands = {
 	 */
 	openPath: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_path", { path }, options),
 	exif: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Meta_Serialize | null>("exif", { path }, options),
-	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan }, options),
-	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames }, options),
+	/**  `accepted`: the groups of other files on the card you said you don't need ("proxy", "ext:WAV"…). */
+	previewImport: (root: string, settings: Settings_Deserialize, rescan: boolean, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview_Serialize>("preview_import", { root, settings, rescan, accepted }, options),
+	startImport: (root: string, settings: Settings_Deserialize, remember: boolean, selection: string[] | null, dayNames: { [key in string]: string }, videoNames: { [key in string]: string } | null, cardId: string | null, accepted: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("start_import", { root, settings, remember, selection, dayNames, videoNames, cardId, accepted }, options),
 	cancelImport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_import", undefined, options),
 	/**  Save an import's list of failed files where the user picks. */
 	saveImportLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("save_import_log", { text }, options),
+	/**
+	 *  Eject a card from the window (J2-10): every card of `root`, the way Finder / Explorer's Eject
+	 *  does. Ok: what to tell the user. Err: why not, naming the app holding the card when the system
+	 *  says (B1/M5), and what to do.
+	 */
+	ejectCard: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("eject_card", { root }, options),
 	libraryDays: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LibDay_Serialize[]>("library_days", { root }, options),
 	libraryDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("library_day", { path }, options),
 	findOldImports: (options?: InvokeOptions) => __TAURI_INVOKE<OldImports_Serialize>("find_old_imports", undefined, options),
@@ -415,6 +422,11 @@ export type BodySpeck_Serialize = {
 export type CardInfo = {
 	root: string,
 	label: string,
+	/**
+	 *  Which card this is, whatever path it's mounted at ([`card::volume_id`]); several cards:
+	 *  theirs joined with '|'. Empty when the volume can't be identified (it isn't there).
+	 */
+	id: string,
 };
 
 /**  A card was just inserted (or picked in the tray menu). */
@@ -760,7 +772,11 @@ export type ImportDone_Deserialize = {
 	failures: FailedFile[],
 	/**  Safe to format the card now, or what's still only on it. */
 	verdict: Verdict,
-	folders: string[],
+	/**  Every day folder that received files (photos first, then clips): "Show in library" opens them all. */
+	days: ImportedDay[],
+	/**  Shots copied, in the user's units (D10): photos (a RAW with its JPEG twin is one) and clips. */
+	photos: number,
+	clips: number,
 };
 
 export type ImportDone_Serialize = {
@@ -782,7 +798,11 @@ export type ImportDone_Serialize = {
 	failures: FailedFile[],
 	/**  Safe to format the card now, or what's still only on it. */
 	verdict: Verdict,
-	folders: string[],
+	/**  Every day folder that received files (photos first, then clips): "Show in library" opens them all. */
+	days: ImportedDay[],
+	/**  Shots copied, in the user's units (D10): photos (a RAW with its JPEG twin is one) and clips. */
+	photos: number,
+	clips: number,
 };
 
 export type ImportPreview = ImportPreview_Serialize | ImportPreview_Deserialize;
@@ -796,6 +816,10 @@ export type ImportPreview_Deserialize = {
 	videos: StreamSum_Deserialize,
 	new_shots: number,
 	total_shots: number,
+	/**  Everything else on the card: listed under "On the card but not imported". */
+	leftovers: LeftoverGroup[],
+	/**  Why importing can't start, in a sentence: a drive isn't connected, a disk is too full. */
+	problems?: string | null,
 };
 
 export type ImportPreview_Serialize = {
@@ -807,9 +831,25 @@ export type ImportPreview_Serialize = {
 	videos: StreamSum_Serialize,
 	new_shots: number,
 	total_shots: number,
+	/**  Everything else on the card: listed under "On the card but not imported". */
+	leftovers: LeftoverGroup[],
+	/**  Why importing can't start, in a sentence: a drive isn't connected, a disk is too full. */
+	problems: string | null,
 };
 
 export type ImportProgressEvent = Progress;
+
+/**  A day folder an import put files into. */
+export type ImportedDay = {
+	stream: Stream,
+	/**  The folder (absolute) and its name ("2026-11-08 Fiesta del Sol"). */
+	path: string,
+	name: string,
+	/**  Its path relative to the library (as the library's day list has it). */
+	rel: string,
+	/**  Shots that landed in it. */
+	shots: number,
+};
 
 /**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
 export type Iptc = Iptc_Serialize | Iptc_Deserialize;
@@ -850,6 +890,23 @@ export type Keep =
 "recent" | 
 /**  Keep everything (copy only). */
 "all";
+
+/**
+ *  Files on the card an import leaves behind, one group per kind (J2-04, J11-10), as the UI lists
+ *  them under "On the card but not imported".
+ */
+export type LeftoverGroup = {
+	/**  "proxy", "audio", "unreadable", "ext:MXF": what "I don't need these" is remembered by. */
+	key: string,
+	/**  "Proxy clips (the camera's low-res copies)", "Audio files (WAV)", "MXF files", "Couldn't be read". */
+	label: string,
+	files: number,
+	bytes: number,
+	/**  The files (or unreadable folders), the first 200. */
+	paths: string[],
+	/**  You said you don't need these: they don't hold the card back from "safe". */
+	accepted: boolean,
+};
 
 /**  A profile laid out on a particular frame shape: what the renderers apply. */
 export type LensCorrection = {
@@ -1724,7 +1781,10 @@ export type Shot_Deserialize = {
 	size: number,
 	/**  Display aspect ratio guess (refined by the UI once the preview loads). */
 	aspect: number,
-	/**  Import view: "new" | "imported" | "duplicate" | "off" */
+	/**
+	 *  Import view: "new" | "imported" | "duplicate" | "gone" (imported before, deleted from the
+	 *  library since) | "off"
+	 */
 	status: string,
 	/**  Import view: where it will land, relative to its library. */
 	target?: string | null,
@@ -1762,7 +1822,10 @@ export type Shot_Serialize = {
 	size: number,
 	/**  Display aspect ratio guess (refined by the UI once the preview loads). */
 	aspect: number,
-	/**  Import view: "new" | "imported" | "duplicate" | "off" */
+	/**
+	 *  Import view: "new" | "imported" | "duplicate" | "gone" (imported before, deleted from the
+	 *  library since) | "off"
+	 */
 	status: string,
 	/**  Import view: where it will land, relative to its library. */
 	target: string | null,
@@ -1857,6 +1920,14 @@ export type StreamSum_Deserialize = {
 	backup_free_bytes?: number | null,
 	fits: boolean,
 	days: string[],
+	/**  Which disk the destination / backup is on: the UI sums what the ticked shots need per disk. */
+	dest_volume?: string | null,
+	backup_volume?: string | null,
+	/**  The destination / backup drive in words ("photos drive (T7)"). */
+	dest_drive: string,
+	backup_drive: string,
+	/**  Bytes the backup needs beyond mirroring new files: repairs of missing backup copies. */
+	backup_repair_bytes: number,
 };
 
 export type StreamSum_Serialize = {
@@ -1870,6 +1941,14 @@ export type StreamSum_Serialize = {
 	backup_free_bytes: number | null,
 	fits: boolean,
 	days: string[],
+	/**  Which disk the destination / backup is on: the UI sums what the ticked shots need per disk. */
+	dest_volume: string | null,
+	backup_volume: string | null,
+	/**  The destination / backup drive in words ("photos drive (T7)"). */
+	dest_drive: string,
+	backup_drive: string,
+	/**  Bytes the backup needs beyond mirroring new files: repairs of missing backup copies. */
+	backup_repair_bytes: number,
 };
 
 export type SyncDone = SyncDone_Serialize | SyncDone_Deserialize;
@@ -2204,14 +2283,26 @@ export type UsbStatus_Serialize = {
 
 /**  Is the card safe to format, and if not, what's only on it. */
 export type Verdict = {
-	/**  Every photo and clip on the card is in the library (and on its backup drive, when one is set). */
+	/**  Two copies of everything on the card that matters (`level == Safe`). */
 	safe: boolean,
+	level: VerdictLevel,
 	/**
-	 *  One line: "Safe to format: every photo and clip is in your library." / "Not safe to format:
-	 *  1 photo not ticked, 3 clips not backed up."
+	 *  One line: "Safe to format: 2 verified copies of every photo and clip (library and backup)." /
+	 *  "Not safe to format: 1 photo not ticked, 6 proxy clips left on the card."
 	 */
 	text: string,
 };
+
+/**  How safe it is to format the card (J2-06): the grade decides the colour, the text says why. */
+export type VerdictLevel = 
+/**  Two copies of everything (library and backup), verified when the import verified them. */
+"Safe" | 
+/**  Everything is in the library, but only once, or not verified: amber, not "safe". */
+"OneCopy" | 
+/**  Something is still only on the card. */
+"NotSafe" | 
+/**  Nothing on the card. */
+"Empty";
 
 /**  What the player needs to know about a clip. */
 export type VideoInfo = VideoInfo_Serialize | VideoInfo_Deserialize;

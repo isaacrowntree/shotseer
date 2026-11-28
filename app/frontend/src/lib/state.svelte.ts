@@ -1,6 +1,6 @@
 // App-wide state (Svelte 5 runes) and the actions that change it.
 import { commands, events } from "./bindings";
-import { clone, store } from "./format";
+import { clone, fmtBytes, fmtN, store } from "./format";
 import { SyncFeature } from "./sync.svelte";
 import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
@@ -32,7 +32,22 @@ export interface ImportState {
   names: Record<string, string>;
   /** Event names for the day's VIDEO folder ("Beach Wedding - Byron Bay"). */
   videoNames: Record<string, string>;
+  /** Stream SAFE-CARD. The card left the reader (J2-03): the page stays, Import can't run. */
+  removed: boolean;
+  /** Ejected from the window: what was said ("Sony card (S:) ejected. You can take it out."). */
+  ejected: string | null;
+  /** Groups of other files on the card you said you don't need ("proxy", "ext:WAV"). */
+  accepted: string[];
+  /** Ticks changed since the preview or the last import (a choice worth keeping when card B goes in). */
+  touched: boolean;
+  /** Copy speed (bytes/s), time left (s) and a stall (nothing copied for a while), while copying. */
+  speed: { rate: number; left: number | null; stalled: boolean } | null;
+  /** Cancel asked for: the file being copied finishes first. */
+  stopping: boolean;
 }
+
+/** The same physical card (J2-01): by volume id; by mount path only when the id is unknown. */
+export const sameCard = (a: CardInfo, b: CardInfo) => (a.id && b.id ? a.id === b.id : a.root === b.root);
 
 export class AppState {
   info = $state<AppInfo | null>(null);
@@ -42,7 +57,9 @@ export class AppState {
   view = $state<View>({ kind: "library", stream: "photos" });
   imp = $state<ImportState | null>(null);
   /** The import that's copying right now (may not be the one on screen). */
-  running: ImportState | null = null;
+  running = $state<ImportState | null>(null);
+  /** The last finished import, whichever card it was (the sidebar's "Last import", J2-11). */
+  lastImport = $state<{ card: CardInfo; done: ImportDone } | null>(null);
   tidy = new TidyFeature(this);
   /** The loupe: the list it steps through and where it is (marks come from lib/marks.svelte.ts). */
   viewer = $state<{ list: Shot[]; index: number } | null>(null);
@@ -53,7 +70,7 @@ export class AppState {
   settingsOpen = $state<false | "first" | "normal">(false);
   sync = new SyncFeature(this);
   comp = new UpdatesFeature(this);
-  confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void }>(null);
+  confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void; note?: string; focusGo?: boolean }>(null);
   toast = $state<null | { msg: string; err: boolean; action?: [string, () => void] }>(null);
   tile = $state<number>(store.get("tile", 168));
   ai = $state<{ available: boolean; indexed: number; progress: [number, number] | null }>({ available: false, indexed: 0, progress: null });
@@ -76,7 +93,7 @@ export class AppState {
     }
     this.settings = this.info.settings;
     this.cards = this.info.cards;
-    events.cards.listen(({ payload: c }) => (this.cards = c));
+    events.cards.listen(({ payload: c }) => this.onCards(c));
     // A new card: import it together with any other cards already in (one pass, one set of names).
     events.cardInserted.listen(({ payload: c }) => this.onCardInserted(c));
     events.componentsProgress.listen(({ payload: p }) => { this.comp.progress = { ...this.comp.progress, [p.id]: p }; });
@@ -97,7 +114,7 @@ export class AppState {
       const what = [u.app ? `Siftshot ${u.app}` : null, ...u.components].filter(Boolean).join(", ");
       this.showToast(`Updates available: ${what}`, false, ["Review", () => this.comp.show()]);
     });
-    events.importProgress.listen(({ payload: p }) => { if (this.running) this.running.progress = p; });
+    events.importProgress.listen(({ payload: p }) => this.onImportProgress(p));
     events.importDone.listen(({ payload: d }) => this.onImportDone(d));
     events.mergeProgress.listen(({ payload: p }) => { if (this.tidy.job) this.tidy.job.progress = p; });
     events.mergeDone.listen(({ payload: d }) => this.tidy.onDone(d));
@@ -132,7 +149,7 @@ export class AppState {
   }
   /** An import page in the history is only worth returning to while that card's import is still here. */
   private reachable(v: View) {
-    return v.kind !== "import" || this.imp?.card.root === v.root;
+    return v.kind !== "import" || (this.imp?.card.root === v.root && !this.imp.removed);
   }
   back() {
     if (this.viewer) { this.viewer = null; return; }
@@ -287,7 +304,8 @@ export class AppState {
   /** Every inserted card as one import source (null when there's only one). */
   allCards(): CardInfo | null {
     if (this.cards.length < 2) return null;
-    return { root: this.cards.map((c) => c.root).join("|"), label: `All ${this.cards.length} cards` };
+    const id = this.cards.every((c) => c.id) ? this.cards.map((c) => c.id).join("|") : "";
+    return { root: this.cards.map((c) => c.root).join("|"), label: `All ${this.cards.length} cards`, id };
   }
 
   // ---------- menus ----------
@@ -313,25 +331,58 @@ export class AppState {
   }
 
   // ---------- import ----------
-  /** True while the import page holds choices the user made (names, deselected shots) or is copying. */
+  // Stream SAFE-CARD: an import's state belongs to the physical card (its volume id), not the
+  // reader slot: a pulled card stops the page, the same card back rescans, card B is its own page.
+  /** True while the import page holds choices not yet imported (names, unticked shots) or is copying.
+   *  A finished import isn't busy (J2-07), nor is a card that's gone. */
   private importBusy() {
     const imp = this.imp;
     if (!imp) return false;
     if (imp.progress) return true;
+    if (imp.removed) return false;
     const named = Object.values(imp.names).some((v) => v.trim()) || Object.values(imp.videoNames).some((v) => v.trim());
-    return named || (!!imp.sel && imp.sel.size !== imp.seenNew.size);
+    return (named && !imp.done) || imp.touched;
+  }
+  /** Is every card of `card` (one, or "All n cards") in the reader now? */
+  private present(card: CardInfo, cards = this.cards) {
+    if (!card.id) return card.root.split("|").every((r) => cards.some((c) => c.root === r));
+    return card.id.split("|").every((id) => cards.some((c) => c.id === id));
+  }
+  private onCards(cards: CardInfo[]) {
+    this.cards = cards;
+    const imp = this.imp;
+    // A card that leaves while its page is up: the page says so and Import is off (J2-03). A copy
+    // in progress reports the pull itself (B1's stop sentence).
+    if (imp && !imp.progress && !imp.removed && !this.present(imp.card, cards)) {
+      imp.removed = true;
+      this.toast = null;
+    }
   }
   private onCardInserted(c: CardInfo) {
     const card = this.cards.length > 1 ? this.allCards() ?? c : c;
+    const imp = this.imp;
+    // The same card back (after a pull, or "Insert it again to copy the rest"): rescan it in place.
+    if (imp && !imp.progress && (sameCard(imp.card, c) || sameCard(imp.card, card))) {
+      if (imp.removed || imp.ejected) {
+        // Back after a pull: what's on it now decides (the last result stays as "Last import").
+        imp.done = null;
+        imp.removed = false;
+        imp.ejected = null;
+        imp.card = sameCard(imp.card, card) ? card : c;
+      }
+      this.navigate({ kind: "import", root: imp.card.root });
+      this.loadPreview(true);
+      return;
+    }
     // Never throw away an import in progress or one being set up: offer the new card instead.
-    if (this.importBusy() && this.imp?.card.root !== card.root) {
+    if (this.importBusy()) {
       this.showToast(`${c.label} inserted.`, false, ["Import it", () => this.openImport(card)]);
       return;
     }
     this.openImport(card);
   }
   async openImport(card: CardInfo) {
-    if (this.running && this.running.card.root !== card.root) {
+    if (this.running && !sameCard(this.running.card, card)) {
       this.showToast("Another import is copying. Open this card when it finishes.", true);
       if (this.imp === this.running) this.navigate({ kind: "import", root: this.running.card.root });
       return;
@@ -339,10 +390,11 @@ export class AppState {
     this.hideToast();
     this.navigate({ kind: "import", root: card.root });
     // The same card again (sidebar, File → Import, menu): keep its names, picks and progress.
-    if (this.imp && this.imp.card.root === card.root) return;
+    if (this.imp && sameCard(this.imp.card, card) && !this.imp.removed) return;
     this.imp = {
-      card, work: clone(this.settings!), preview: null, remember: true, filter: "all", loading: true,
+      card, work: clone(this.settings!), preview: null, remember: false, filter: "all", loading: true,
       progress: null, done: null, error: null, sel: null, seenNew: new Set(), names: {}, videoNames: {},
+      removed: false, ejected: null, accepted: [], touched: false, speed: null, stopping: false,
     };
     await this.loadPreview(true);
   }
@@ -353,7 +405,7 @@ export class AppState {
     const seq = ++this.previewSeq;
     imp.loading = true;
     try {
-      const p = await commands.previewImport(imp.card.root, $state.snapshot(imp.work) as Settings, rescan);
+      const p = await commands.previewImport(imp.card.root, $state.snapshot(imp.work) as Settings, rescan, [...imp.accepted]);
       if (seq !== this.previewSeq || this.imp !== imp) return;
       imp.preview = p;
       imp.error = null;
@@ -363,9 +415,37 @@ export class AppState {
       imp.sel = new Set(imp.sel); // notify
       imp.seenNew = new Set(newIds);
     } catch (e) {
-      if (seq === this.previewSeq) imp.error = String(e);
+      if (seq === this.previewSeq && this.imp === imp) {
+        // The card went between the look and the answer: that's a removal, not an error.
+        if (!this.present(imp.card)) imp.removed = true;
+        else imp.error = String(e);
+      }
     }
-    imp.loading = false;
+    if (seq === this.previewSeq) imp.loading = false;
+  }
+  /** "I don't need these": a group of other files on the card stops holding it back (J2-04). */
+  async acceptLeftovers(key: string, on: boolean) {
+    const imp = this.imp;
+    if (!imp) return;
+    imp.accepted = on ? [...new Set([...imp.accepted, key])] : imp.accepted.filter((k) => k !== key);
+    await this.loadPreview(false);
+    // A finished import's verdict follows the choice too.
+    if (imp.done && imp.preview && this.imp === imp) imp.done = { ...imp.done, verdict: imp.preview.verdict };
+  }
+  /** "Leave it out": a file that won't copy (damaged on the card) stays there by your choice and
+   *  stops holding the card back (J2-13). Its shot is unticked when nothing else of it is new. */
+  async leaveOut(path: string) {
+    const imp = this.imp;
+    if (!imp) return;
+    imp.accepted = [...new Set([...imp.accepted, `file:${path}`])];
+    const left = new Set(imp.accepted.filter((k) => k.startsWith("file:")).map((k) => k.slice(5)));
+    const shot = imp.preview?.days.flatMap((d) => d.shots).find((x) => x.files.some((f) => f.path === path));
+    if (shot && imp.sel?.has(shot.id) && shot.new_files <= shot.files.filter((f) => left.has(f.path)).length) {
+      const s = new Set(imp.sel);
+      s.delete(shot.id);
+      imp.sel = s;
+    }
+    await this.acceptLeftovers(`file:${path}`, true);
   }
   toggleShot(id: string) {
     const imp = this.imp;
@@ -373,6 +453,7 @@ export class AppState {
     const s = new Set(imp.sel);
     s.has(id) ? s.delete(id) : s.add(id);
     imp.sel = s;
+    imp.touched = true;
   }
   setDay(ids: string[], on: boolean) {
     const imp = this.imp;
@@ -380,52 +461,140 @@ export class AppState {
     const s = new Set(imp.sel);
     for (const id of ids) on ? s.add(id) : s.delete(id);
     imp.sel = s;
+    imp.touched = true;
   }
+  /** Shots that can be ticked: new ones, and ones deleted from the library since (imported again when ticked). */
+  static tickable = (x: Shot) => x.status === "new" || x.status === "gone";
   selectedTotals() {
     const imp = this.imp;
     const out = { photos: { files: 0, bytes: 0, shots: 0 }, videos: { files: 0, bytes: 0, shots: 0 } };
     if (!imp?.preview) return out;
     for (const d of imp.preview.days) for (const x of d.shots) {
-      if (x.status !== "new" || !imp.sel?.has(x.id) || !imp.work[x.stream].enabled) continue;
-      out[x.stream].files += x.new_files;
-      out[x.stream].bytes += x.new_bytes;
+      if (!AppState.tickable(x) || !imp.sel?.has(x.id) || !imp.work[x.stream].enabled) continue;
+      // A shot deleted from the library comes back whole: every file of it.
+      out[x.stream].files += x.status === "gone" ? x.files.length : x.new_files;
+      out[x.stream].bytes += x.status === "gone" ? x.size : x.new_bytes;
       out[x.stream].shots++;
     }
     return out;
   }
+  /** Why Import can't run now, in a sentence (null: it can): the card's gone, a drive isn't
+   *  connected, or a disk can't take what the ticked shots need (summed per disk, J2-09). */
+  importBlocked(): string | null {
+    const imp = this.imp;
+    const p = imp?.preview;
+    if (!imp || !p) return null;
+    if (imp.removed) return imp.ejected ?? "The card was taken out. Insert it again to continue.";
+    if (p.problems && /connected/.test(p.problems)) return p.problems;
+    const t = this.selectedTotals();
+    const disks = new Map<string, { need: number; free: number; who: string[] }>();
+    const add = (vol: string | null, free: number | null, need: number, who: string) => {
+      if (!vol || free == null || !need) return;
+      const d = disks.get(vol) ?? { need: 0, free, who: [] };
+      d.need += need;
+      d.free = Math.min(d.free, free);
+      d.who.push(who);
+      disks.set(vol, d);
+    };
+    for (const st of ["photos", "videos"] as const) {
+      const sum = p[st];
+      if (!imp.work[st].enabled) continue;
+      add(sum.dest_volume, sum.free_bytes, t[st].bytes, sum.dest_drive);
+      if (imp.work[st].backup) add(sum.backup_volume, sum.backup_free_bytes, t[st].bytes + sum.backup_repair_bytes, sum.backup_drive);
+    }
+    const margin = 512 * 1024 * 1024;
+    for (const d of disks.values()) {
+      if (d.need + margin > d.free) {
+        const who = [...new Set(d.who)];
+        return `Not enough space on the ${who.join(" and ")}: these shots need ${fmtBytes(d.need + margin)}, ${fmtBytes(d.free)} is free. Untick some, or choose another folder.`;
+      }
+    }
+    return null;
+  }
   async runImport() {
     const imp = this.imp!;
     try {
-      const allNew = imp.preview!.days.flatMap((d) => d.shots).filter((x) => x.status === "new");
-      const selection = allNew.every((x) => imp.sel!.has(x.id)) ? null : [...imp.sel!];
+      const ticks = imp.preview!.days.flatMap((d) => d.shots).filter(AppState.tickable);
+      const allNew = ticks.filter((x) => x.status === "new");
+      // Everything new and nothing else ticked: no list (the backend takes everything new).
+      const exact = allNew.every((x) => imp.sel!.has(x.id)) && ticks.every((x) => x.status === "new" || !imp.sel!.has(x.id));
+      const selection = exact ? null : [...imp.sel!];
       const dayNames = Object.fromEntries(Object.entries(imp.names).filter(([, v]) => v.trim()));
       // Every day gets an entry (blank = plain date), so a photo folder name never spills onto the videos.
       const videoNames = Object.fromEntries(imp.preview!.days.map((d) => [d.day, (imp.videoNames[d.day] ?? "").trim()]));
       // Running before the call returns: a quick import (or a plan that fails) can report done first.
       imp.progress = { files_done: 0, files_total: 0, bytes_done: 0, bytes_total: 0, current: "Preparing…" };
       imp.done = null;
+      imp.speed = null;
+      imp.stopping = false;
+      this.samples = [];
       this.running = imp;
       try {
-        await commands.startImport(imp.card.root, $state.snapshot(imp.work) as Settings, imp.remember, selection, dayNames, videoNames);
+        await commands.startImport(imp.card.root, $state.snapshot(imp.work) as Settings, imp.remember, selection, dayNames, videoNames,
+          imp.card.id || null, [...imp.accepted]);
       } catch (e) {
         if (this.running === imp) { this.running = null; imp.progress = null; }
         throw e;
       }
+      imp.touched = false;
       if (imp.remember) this.settings = clone($state.snapshot(imp.work) as Settings);
     } catch (e) { this.showToast(String(e), true); }
+  }
+  /** Cancel, after asking: the file being copied finishes first. */
+  cancelImport() {
+    const imp = this.running;
+    if (!imp) return;
+    this.confirm = {
+      title: "Stop this import?", body: "The file being copied finishes, then the import stops. What's copied stays in your library; import again to copy the rest.",
+      items: [], go: "Stop import", focusGo: false,
+      onGo: () => { imp.stopping = true; commands.cancelImport(); },
+    };
+  }
+  /** Progress samples (time, bytes) for speed and time left. */
+  private samples: [number, number][] = [];
+  private onImportProgress(p: Progress) {
+    const imp = this.running;
+    if (!imp) return;
+    imp.progress = p;
+    const now = Date.now();
+    const last = this.samples[this.samples.length - 1];
+    if (!last || last[1] !== p.bytes_done) this.samples.push([now, p.bytes_done]);
+    while (this.samples.length > 2 && now - this.samples[0][0] > 8000) this.samples.shift();
+    const [t0, b0] = this.samples[0];
+    const [t1, b1] = this.samples[this.samples.length - 1];
+    const rate = t1 > t0 ? ((b1 - b0) * 1000) / (t1 - t0) : 0;
+    const stalled = p.files_total > 0 && now - t1 > 20000;
+    imp.speed = { rate, left: rate > 0 ? (p.bytes_total - p.bytes_done) / rate : null, stalled };
   }
   async onImportDone(d: ImportDone) {
     const imp = this.running?.card.root === d.root ? this.running : this.imp?.card.root === d.root ? this.imp : null;
     this.running = null;
-    if (imp) { imp.progress = null; imp.done = d; }
+    if (imp) { imp.progress = null; imp.done = d; imp.speed = null; imp.stopping = false; this.lastImport = { card: imp.card, done: d }; }
     const trouble = d.stopped ?? (d.failures.length ? `${d.failures.length.toLocaleString()} didn't make it: see the list.` : "");
+    const what = shotsWords(d.photos, d.clips);
     this.showToast(
-      `Imported ${d.copied.toLocaleString()} ${d.copied === 1 ? "file" : "files"}.${trouble ? ` ${trouble}` : ""}`,
+      `Imported ${what}.${trouble ? ` ${trouble}` : ""}`,
       !!trouble,
-      d.folders.length ? ["Open folder", () => commands.openPath(d.folders[0])] : undefined,
+      d.days.length ? ["Show in library", () => this.showImported(d)] : undefined,
     );
     await this.refreshLibraries();
-    if (imp && this.imp === imp) { await this.loadPreview(false); imp.done = d; }
+    if (imp && this.imp === imp && !imp.removed) { await this.loadPreview(true); imp.done = d; }
+  }
+  /** Open what an import brought in: its first day in the library (the done panel lists every day). */
+  showImported(d: ImportDone, i = 0) {
+    const day = d.days[i];
+    if (!day) return;
+    const stream = day.stream;
+    const found = this.lib[stream].find((x) => x.path === day.path || x.rel === day.rel);
+    this.showDay(stream, found ?? { name: day.name, path: day.path, rel: day.rel, year: day.rel.slice(0, 4), shots: day.shots, cover: null });
+  }
+  /** Eject a card from the window (J2-10). */
+  async ejectCard(card: CardInfo) {
+    try {
+      const said = await commands.ejectCard(card.root);
+      if (this.imp && sameCard(this.imp.card, card)) { this.imp.ejected = said; this.imp.removed = true; }
+      this.showToast(said);
+    } catch (e) { this.showToast(String(e), true); }
   }
 
   // ---------- settings ----------
@@ -442,6 +611,15 @@ export class AppState {
     if (this.imp && !this.imp.progress && untouched) { this.imp.work = clone(work); if (this.view.kind === "import") this.loadPreview(false); }
     await this.refreshLibraries();
   }
+}
+
+/** Shots in the user's units (D10): "15 photos and 3 clips", "1 photo", "nothing". */
+export function shotsWords(photos: number, clips: number) {
+  const n = (k: number, w: string) => `${fmtN(k)} ${w}${k === 1 ? "" : "s"}`;
+  if (photos && clips) return `${n(photos, "photo")} and ${n(clips, "clip")}`;
+  if (clips) return n(clips, "clip");
+  if (photos) return n(photos, "photo");
+  return "nothing";
 }
 
 export const app = new AppState();
