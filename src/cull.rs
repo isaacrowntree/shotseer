@@ -403,7 +403,8 @@ pub fn analyse_groups(signals: &[Option<Signals>], groups: &[Group], o: &Options
     units.extend(singles.into_iter().map(|i| (vec![i], StackKind::Burst, None)));
 
     // Day-level sharpness reference (median of non-misfires).
-    let mut sharp: Vec<f32> = (0..n).filter(|&i| signals[i].is_some() && !verdicts[i].misfire).map(|i| signals[i].as_ref().unwrap().sharpness).collect();
+    let mut sharp: Vec<f32> =
+        (0..n).filter(|&i| signals[i].is_some() && !verdicts[i].misfire).map(|i| signals[i].as_ref().unwrap().sharpness).collect();
     sharp.sort_by(|a, b| a.total_cmp(b));
     let day_median = sharp.get(sharp.len() / 2).copied().unwrap_or(0.0);
 
@@ -585,7 +586,11 @@ pub struct FrameFaces {
 /// first, then sharpest) and the frames ranked by how many people look good in them (ties by the
 /// burst rank). Empty for stacks without a group.
 fn best_faces(subj: &[Option<Subjects>], g: &[usize], o: &Options, rank: &dyn Fn(usize, usize) -> f32) -> (Vec<BestFace>, Vec<FrameFaces>) {
-    let Some(reference) = g.iter().copied().filter(|&i| subj[i].as_ref().is_some_and(|m| m.faces.len() >= 2)).max_by_key(|&i| subj[i].as_ref().map(|m| m.faces.len()).unwrap_or(0))
+    let Some(reference) = g
+        .iter()
+        .copied()
+        .filter(|&i| subj[i].as_ref().is_some_and(|m| m.faces.len() >= 2))
+        .max_by_key(|&i| subj[i].as_ref().map(|m| m.faces.len()).unwrap_or(0))
     else {
         return (vec![], vec![]);
     };
@@ -601,11 +606,9 @@ fn best_faces(subj: &[Option<Subjects>], g: &[usize], o: &Options, rank: &dyn Fn
     let mut sharpest = vec![0f32; people.len()];
     for (k, row) in seen.iter().enumerate() {
         sharpest[k] = row.iter().flatten().filter_map(|f| f.sharpness).fold(0f32, f32::max);
-        let best = row
-            .iter()
-            .enumerate()
-            .filter_map(|(j, f)| f.map(|f| (j, f)))
-            .max_by(|(_, a), (_, b)| (open(a) == Some(true)).cmp(&(open(b) == Some(true))).then(a.sharpness.unwrap_or(0.0).total_cmp(&b.sharpness.unwrap_or(0.0))));
+        let best = row.iter().enumerate().filter_map(|(j, f)| f.map(|f| (j, f))).max_by(|(_, a), (_, b)| {
+            (open(a) == Some(true)).cmp(&(open(b) == Some(true))).then(a.sharpness.unwrap_or(0.0).total_cmp(&b.sharpness.unwrap_or(0.0)))
+        });
         if let Some((j, f)) = best {
             faces.push(BestFace { subject: k, frame: g[j], x: f.x, y: f.y, w: f.w, h: f.h, open: open(f) });
         }
@@ -902,9 +905,17 @@ mod tests {
     fn every_call_says_why() {
         // E-A4: a burst of three people; frame 0 has two of three blinking, frame 2 a soft face.
         let three = |closed: [f32; 3], sharp: f32| {
-            Some(vec![at(face(0.2, Some(closed[0]), Some(sharp)), 0.1), at(face(0.2, Some(closed[1]), Some(sharp)), 0.4), at(face(0.2, Some(closed[2]), Some(sharp)), 0.7)])
+            Some(vec![
+                at(face(0.2, Some(closed[0]), Some(sharp)), 0.1),
+                at(face(0.2, Some(closed[1]), Some(sharp)), 0.4),
+                at(face(0.2, Some(closed[2]), Some(sharp)), 0.7),
+            ])
         };
-        let s = vec![shot(0, 100.0, three([0.9, 0.9, 0.1], 200.0)), shot(300, 100.0, three([0.1, 0.1, 0.1], 200.0)), shot(600, 100.0, three([0.1, 0.1, 0.1], 40.0))];
+        let s = vec![
+            shot(0, 100.0, three([0.9, 0.9, 0.1], 200.0)),
+            shot(300, 100.0, three([0.1, 0.1, 0.1], 200.0)),
+            shot(600, 100.0, three([0.1, 0.1, 0.1], 40.0)),
+        ];
         let r = analyse(&s, &Options::default());
         assert_eq!(r.stacks[0].best, 1);
         assert_eq!(r.verdicts[0].reasons, ["eyes closed (2 of 3 faces)"]);
@@ -918,7 +929,9 @@ mod tests {
     #[test]
     fn each_persons_best_face_in_a_group_burst() {
         // E-A3: Ann (left) blinks in frame 1; Ben (right) blinks in frame 0 and is sharpest in frame 2.
-        let pair = |ann: (f32, f32), ben: (f32, f32)| Some(vec![at(face(0.2, Some(ann.0), Some(ann.1)), 0.1), at(face(0.2, Some(ben.0), Some(ben.1)), 0.6)]);
+        let pair = |ann: (f32, f32), ben: (f32, f32)| {
+            Some(vec![at(face(0.2, Some(ann.0), Some(ann.1)), 0.1), at(face(0.2, Some(ben.0), Some(ben.1)), 0.6)])
+        };
         let s = vec![
             shot(0, 100.0, pair((0.1, 300.0), (0.9, 300.0))),
             shot(300, 100.0, pair((0.9, 300.0), (0.1, 250.0))),
@@ -931,7 +944,15 @@ mod tests {
         assert_eq!(st.everyone[0], FrameFaces { frame: 2, good: 2, of: 2 }, "only frame 2 has everyone sharp with eyes open");
         assert_eq!(st.everyone.iter().map(|f| f.good).collect::<Vec<_>>(), [2, 1, 1]);
         // One person: not a group shot.
-        assert!(analyse(&[shot(0, 1.0, Some(vec![face(0.2, Some(0.1), Some(1.0))])), shot(10, 1.0, Some(vec![face(0.2, Some(0.1), Some(1.0))]))], &Options::default()).stacks[0].faces.is_empty());
+        assert!(
+            analyse(
+                &[shot(0, 1.0, Some(vec![face(0.2, Some(0.1), Some(1.0))])), shot(10, 1.0, Some(vec![face(0.2, Some(0.1), Some(1.0))]))],
+                &Options::default()
+            )
+            .stacks[0]
+                .faces
+                .is_empty()
+        );
     }
 
     /// A cache in its own file, holding `paths[..cached]` already measured.

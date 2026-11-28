@@ -129,7 +129,12 @@ pub fn stack(files: &[PathBuf], top: Option<&std::path::Path>) -> Result<()> {
 pub fn unstack(files: &[PathBuf]) -> Result<()> {
     let lib = library_of(files)?;
     siftshot::stacks::unstack(&lib, &absolute(files)?)?;
-    println!("{} photo{} on {} own now.", files.len(), if files.len() == 1 { "" } else { "s" }, if files.len() == 1 { "its" } else { "their" });
+    println!(
+        "{} photo{} on {} own now.",
+        files.len(),
+        if files.len() == 1 { "" } else { "s" },
+        if files.len() == 1 { "its" } else { "their" }
+    );
     Ok(())
 }
 
@@ -196,7 +201,11 @@ pub fn profile(cmd: Option<crate::ProfileCmd>, library: Option<PathBuf>, json: b
         } else {
             println!("Nothing learned yet{}.", if i.since_ms.is_some() { " since the reset" } else { "" });
         }
-        println!("Keeps about {}% of a day; learning from your picks: {}", (i.keep_share.unwrap_or(0.15) * 100.0).round(), if i.learning { "on" } else { "off" });
+        println!(
+            "Keeps about {}% of a day; learning from your picks: {}",
+            (i.keep_share.unwrap_or(0.15) * 100.0).round(),
+            if i.learning { "on" } else { "off" }
+        );
     }
     Ok(())
 }

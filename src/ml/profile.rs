@@ -57,7 +57,8 @@ pub fn export(library: &Path, dest: &Path) -> Result<()> {
 
 /// Use the profile in `src` here. It stays as it is (learning off) until you switch learning on.
 pub fn import(library: &Path, src: &Path) -> Result<ProfileInfo> {
-    let mut t: Taste = serde_json::from_slice(&std::fs::read(src)?).with_context(|| format!("{} isn't a culling profile", src.display()))?;
+    let mut t: Taste =
+        serde_json::from_slice(&std::fs::read(src)?).with_context(|| format!("{} isn't a culling profile", src.display()))?;
     anyhow::ensure!(t.usable(), "{} has no learned profile in it", src.display());
     t.learn = false;
     t.inputs = String::new();

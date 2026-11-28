@@ -34,7 +34,8 @@ fn the_cull_cli_stacks_lines_up_clocks_checks_coverage_and_shows_the_profile() {
     photo_in(&day, "A1", &picture(6, 640, 427), &Exif::at("2026:11:08 15:00:00").body("ILCE-7M5", "1"));
     photo_in(&day, "B1", &picture(7, 640, 427), &Exif::at("2026:11:08 14:59:00").body("ILCE-7M4", "2"));
     let p = |n: &str| day.join(format!("{n}.ARW")).display().to_string();
-    let stack_of = |n: &str| siftshot::browse::shots_in(&day).into_iter().find(|s| s.name == n).and_then(|s| s.stack).map(|s| (s.id, s.kind, s.size));
+    let stack_of =
+        |n: &str| siftshot::browse::shots_in(&day).into_iter().find(|s| s.name == n).and_then(|s| s.stack).map(|s| (s.id, s.kind, s.size));
 
     // A burst by shot times; unstack one frame, stack two photos by hand.
     assert_eq!(stack_of("BUR0").map(|s| s.2), Some(3));
@@ -60,7 +61,10 @@ fn the_cull_cli_stacks_lines_up_clocks_checks_coverage_and_shows_the_profile() {
     let (ok, out) = cli(t.path(), &["coverage", &d, "--names", "Ann, Ben", "--save", "--json"]);
     assert!(ok, "{out}");
     let c: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(c.as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap(), x["status"].as_str().unwrap())).collect::<Vec<_>>(), [("Ann", "unknown"), ("Ben", "unknown")]);
+    assert_eq!(
+        c.as_array().unwrap().iter().map(|x| (x["name"].as_str().unwrap(), x["status"].as_str().unwrap())).collect::<Vec<_>>(),
+        [("Ann", "unknown"), ("Ben", "unknown")]
+    );
     assert_eq!(siftshot::coverage::list(&lib, &day), ["Ann", "Ben"]);
     let (ok, out) = cli(t.path(), &["coverage", &d, "--json"]);
     assert!(ok && out.contains("\"Ben\""), "the saved list: {out}");

@@ -144,15 +144,24 @@ pub fn check(names: &[String], known: &[String], photos: &[Photo]) -> Vec<Covere
             groups.entry(g.as_str()).or_default().push(i);
         }
     }
-    let gs: Vec<crate::cull::Group> =
-        groups.into_values().filter(|m| m.len() > 1).map(|members| crate::cull::Group { members, kind: crate::stacks::Kind::Burst, top: None }).collect();
+    let gs: Vec<crate::cull::Group> = groups
+        .into_values()
+        .filter(|m| m.len() > 1)
+        .map(|members| crate::cull::Group { members, kind: crate::stacks::Kind::Burst, top: None })
+        .collect();
     let o = crate::cull::Options::default();
     let report = analyse_groups(&signals, &gs, &o);
     names
         .iter()
         .map(|name| {
             if !known.iter().any(|k| k.eq_ignore_ascii_case(name)) {
-                return Covered { name: name.clone(), status: Status::Unknown, shot: None, photos: 0, note: "People doesn't know anyone by this name yet".into() };
+                return Covered {
+                    name: name.clone(),
+                    status: Status::Unknown,
+                    shot: None,
+                    photos: 0,
+                    note: "People doesn't know anyone by this name yet".into(),
+                };
             }
             let mut seen = vec![];
             let (mut keeper, mut candidate) = (None, None);
@@ -162,7 +171,12 @@ pub fn check(names: &[String], known: &[String], photos: &[Photo]) -> Vec<Covere
                 seen.push(i);
                 let v = &report.verdicts[i];
                 let face = p.signals.as_ref().and_then(|s| s.faces.as_ref()).and_then(|fs| {
-                    fs.faces.iter().map(|f| (iou(rect, &[f.x, f.y, f.w, f.h]), f)).filter(|(o, _)| *o >= 0.3).max_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+                    fs.faces
+                        .iter()
+                        .map(|f| (iou(rect, &[f.x, f.y, f.w, f.h]), f))
+                        .filter(|(o, _)| *o >= 0.3)
+                        .max_by(|a, b| a.0.total_cmp(&b.0))
+                        .map(|x| x.1)
                 });
                 let open = face.and_then(|f| f.closed).is_some_and(|c| c < o.eyes_closed);
                 let sharp = !v.misfire && !v.blurry && !v.soft_face && face.is_some();
@@ -236,7 +250,20 @@ mod tests {
     use crate::faces::{Face, FaceSet};
 
     fn face(x: f32, closed: f32, sharp: f32) -> Face {
-        Face { x, y: 0.3, w: 0.13, h: 0.2, score: 0.9, turn: 0.5, closed: Some(closed), ear: None, sharpness: Some(sharp), eye_px: 60.0, pitch: None, quality: None }
+        Face {
+            x,
+            y: 0.3,
+            w: 0.13,
+            h: 0.2,
+            score: 0.9,
+            turn: 0.5,
+            closed: Some(closed),
+            ear: None,
+            sharpness: Some(sharp),
+            eye_px: 60.0,
+            pitch: None,
+            quality: None,
+        }
     }
 
     fn photo(name: &str, t: i64, faces: Vec<(Face, &str)>, flag: Option<&str>) -> Photo {

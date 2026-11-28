@@ -129,36 +129,37 @@ pub fn tiff_with(exif: &Exif, preview: Option<&[u8]>, payload: &[u8]) -> Vec<u8>
     let ex_off = ifd0_off + ifd_len(ifd0.len());
     let mut data_off = ex_off + ifd_len(ex.len());
     let mut data: Vec<u8> = vec![];
-    let write_ifd = |entries: &[(u16, V)], out: &mut Vec<u8>, data: &mut Vec<u8>, data_off: &mut usize, patch: &dyn Fn(u16) -> Option<u32>| {
-        out.extend((entries.len() as u16).to_le_bytes());
-        for (tag, v) in entries {
-            out.extend(tag.to_le_bytes());
-            let (ty, count, val): (u16, u32, [u8; 4]) = match v {
-                V::Short(x) => (3, 1, [x.to_le_bytes()[0], x.to_le_bytes()[1], 0, 0]),
-                V::Long(x) => (4, 1, patch(*tag).unwrap_or(*x).to_le_bytes()),
-                V::Ascii(b) if b.len() <= 4 => {
-                    let mut v = [0u8; 4];
-                    v[..b.len()].copy_from_slice(b);
-                    (2, b.len() as u32, v)
-                }
-                V::Ascii(b) => {
-                    let at = (*data_off + data.len()) as u32;
-                    data.extend(b);
-                    (2, b.len() as u32, at.to_le_bytes())
-                }
-                V::SRational(n, d) => {
-                    let at = (*data_off + data.len()) as u32;
-                    data.extend(n.to_le_bytes());
-                    data.extend(d.to_le_bytes());
-                    (10, 1, at.to_le_bytes())
-                }
-            };
-            out.extend(ty.to_le_bytes());
-            out.extend(count.to_le_bytes());
-            out.extend(val);
-        }
-        out.extend(0u32.to_le_bytes());
-    };
+    let write_ifd =
+        |entries: &[(u16, V)], out: &mut Vec<u8>, data: &mut Vec<u8>, data_off: &mut usize, patch: &dyn Fn(u16) -> Option<u32>| {
+            out.extend((entries.len() as u16).to_le_bytes());
+            for (tag, v) in entries {
+                out.extend(tag.to_le_bytes());
+                let (ty, count, val): (u16, u32, [u8; 4]) = match v {
+                    V::Short(x) => (3, 1, [x.to_le_bytes()[0], x.to_le_bytes()[1], 0, 0]),
+                    V::Long(x) => (4, 1, patch(*tag).unwrap_or(*x).to_le_bytes()),
+                    V::Ascii(b) if b.len() <= 4 => {
+                        let mut v = [0u8; 4];
+                        v[..b.len()].copy_from_slice(b);
+                        (2, b.len() as u32, v)
+                    }
+                    V::Ascii(b) => {
+                        let at = (*data_off + data.len()) as u32;
+                        data.extend(b);
+                        (2, b.len() as u32, at.to_le_bytes())
+                    }
+                    V::SRational(n, d) => {
+                        let at = (*data_off + data.len()) as u32;
+                        data.extend(n.to_le_bytes());
+                        data.extend(d.to_le_bytes());
+                        (10, 1, at.to_le_bytes())
+                    }
+                };
+                out.extend(ty.to_le_bytes());
+                out.extend(count.to_le_bytes());
+                out.extend(val);
+            }
+            out.extend(0u32.to_le_bytes());
+        };
     // Lay out the data area first to know where the preview goes.
     let mut probe = vec![];
     let mut probe_data = vec![];

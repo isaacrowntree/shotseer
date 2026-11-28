@@ -14,7 +14,7 @@ mod stores;
 #[cfg(test)]
 mod tests;
 
-pub use stores::{AiIndex, ClipThumbs, ExportRecord, HashCache, Identity, Ledger, CoverageLists, People, Records, Stacks, ToolOutputs};
+pub use stores::{AiIndex, ClipThumbs, CoverageLists, ExportRecord, HashCache, Identity, Ledger, People, Records, Stacks, ToolOutputs};
 
 use crate::relpath::RelPath;
 use anyhow::Result;

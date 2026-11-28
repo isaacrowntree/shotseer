@@ -140,10 +140,15 @@ async fn tool_output_next_to_original(c: &mut Ctx) {
     // saying so; S opens the stack and the output is the next shot, with the tool's chip.
     s.press("Escape").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
-    let tile = format!("[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent === {})", json!(original));
+    let tile =
+        format!("[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent === {})", json!(original));
     s.wait_js(&format!("{tile}?.querySelector('.stack')?.textContent"), 20, |v| v == &json!("Edits ×2")).await;
     assert_eq!(
-        s.js(&format!("return [...document.querySelectorAll('#main .tile .name')].some(e => e.textContent === {})", json!(format!("{original}_fake")))).await,
+        s.js(&format!(
+            "return [...document.querySelectorAll('#main .tile .name')].some(e => e.textContent === {})",
+            json!(format!("{original}_fake"))
+        ))
+        .await,
         json!(false),
         "the output is inside the closed stack"
     );

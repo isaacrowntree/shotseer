@@ -133,7 +133,8 @@ pub(crate) fn cull_cancel(path: String) {
 pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
     tauri::async_runtime::spawn_blocking(move || {
         // The day's own shots and stacks (the grid's grouping: the analysis ranks inside it, J3-01).
-        let day: Vec<siftshot::browse::Shot> = siftshot::browse::shots_in(Path::new(&path)).into_iter().filter(|s| s.kind != "video").collect();
+        let day: Vec<siftshot::browse::Shot> =
+            siftshot::browse::shots_in(Path::new(&path)).into_iter().filter(|s| s.kind != "video").collect();
         let items = siftshot::browse::day_items(Path::new(&path));
         let files = shots_from(&items);
         let by_id: std::collections::HashMap<&str, PathBuf> =
@@ -226,7 +227,8 @@ pub(crate) async fn coverage_day(app: AppHandle, day: String) -> Res<siftshot::c
             let keys: Vec<String> = paths.iter().map(|p| siftshot::cull::key_of(p)).collect();
             state.cull_cache.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(siftshot::cull::Cache::load).lookup(&keys)
         };
-        let people = if names.is_empty() { vec![] } else { siftshot::coverage::check_day(&dir, Some(names.clone()), &cached).map_err(err)? };
+        let people =
+            if names.is_empty() { vec![] } else { siftshot::coverage::check_day(&dir, Some(names.clone()), &cached).map_err(err)? };
         Ok(siftshot::coverage::DayCoverage { names, known: siftshot::coverage::known_names(&lib), people })
     })
     .await
@@ -270,14 +272,18 @@ pub(crate) async fn cull_live(app: AppHandle, paths: Vec<String>) -> Res<Vec<sif
         let engine = face_engine();
         let signals = |ps: &[PathBuf]| -> Vec<Option<siftshot::cull::Signals>> {
             let keys: Vec<String> = ps.iter().map(|p| siftshot::cull::key_of(p)).collect();
-            let mut have = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(siftshot::cull::Cache::load).lookup(&keys);
+            let mut have =
+                state.cull_cache.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(siftshot::cull::Cache::load).lookup(&keys);
             // Measured outside the cache's lock: new frames, and frames whose faces aren't in yet.
             let id = engine.map(|e| e.id());
             let todo: Vec<usize> = (0..ps.len())
-                .filter(|&i| have[i].as_ref().is_none_or(|s| id.as_ref().is_some_and(|id| s.faces.as_ref().is_none_or(|f| &f.engine != id))))
+                .filter(|&i| {
+                    have[i].as_ref().is_none_or(|s| id.as_ref().is_some_and(|id| s.faces.as_ref().is_none_or(|f| &f.engine != id)))
+                })
                 .collect();
             use rayon::prelude::*;
-            let fresh: Vec<(usize, Option<siftshot::cull::Signals>)> = todo.par_iter().map(|&i| (i, siftshot::cull::measure_with(&ps[i], engine))).collect();
+            let fresh: Vec<(usize, Option<siftshot::cull::Signals>)> =
+                todo.par_iter().map(|&i| (i, siftshot::cull::measure_with(&ps[i], engine))).collect();
             let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
             let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
             for (i, s) in fresh {
@@ -299,7 +305,11 @@ pub(crate) async fn cull_live(app: AppHandle, paths: Vec<String>) -> Res<Vec<sif
 // ---------- the culling profile (E-A5): a file you can see, reset, move and share ----------
 
 fn photo_library() -> Res<PathBuf> {
-    Settings::load().photos.dest.filter(|d| d.join(siftshot::library::STATE_DIR).is_dir()).ok_or_else(|| "Choose a photo library first.".to_string())
+    Settings::load()
+        .photos
+        .dest
+        .filter(|d| d.join(siftshot::library::STATE_DIR).is_dir())
+        .ok_or_else(|| "Choose a photo library first.".to_string())
 }
 
 #[tauri::command]
@@ -341,8 +351,12 @@ pub(crate) async fn profile_export(app: AppHandle) -> Res<Option<String>> {
 #[specta::specta]
 pub(crate) async fn profile_import(app: AppHandle) -> Res<Option<siftshot::ml::profile::ProfileInfo>> {
     let lib = photo_library()?;
-    let Some(p) =
-        app.dialog().file().set_title("Use a culling profile").add_filter("Culling profile", &["siftshot-profile", "json"]).blocking_pick_file()
+    let Some(p) = app
+        .dialog()
+        .file()
+        .set_title("Use a culling profile")
+        .add_filter("Culling profile", &["siftshot-profile", "json"])
+        .blocking_pick_file()
     else {
         return Ok(None);
     };

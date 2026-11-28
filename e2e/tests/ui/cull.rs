@@ -90,9 +90,15 @@ async fn cull_loupe_steps_through_a_burst(c: &mut Ctx) {
     let s = &c.s;
     let t = tag(s, &tile("BUR1"), "burst").await;
     s.press_on(&t, "Enter").await;
-    s.wait_js("document.querySelector('#viewer-title')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Burst: frame 1 of 4"))).await;
+    s.wait_js("document.querySelector('#viewer-title')?.textContent", 10, |v| {
+        v.as_str().is_some_and(|t| t.contains("Burst: frame 1 of 4"))
+    })
+    .await;
     s.press("ArrowRight").await;
-    s.wait_js("document.querySelector('#viewer-title')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.starts_with("BUR2") && t.contains("frame 2 of 4"))).await;
+    s.wait_js("document.querySelector('#viewer-title')?.textContent", 10, |v| {
+        v.as_str().is_some_and(|t| t.starts_with("BUR2") && t.contains("frame 2 of 4"))
+    })
+    .await;
     s.press("ArrowRight").await;
     let why = s.wait_js("document.querySelector('#viewer-why')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Soft"))).await;
     assert!(why.as_str().unwrap().contains("as sharp as the sharpest frame of its burst"), "the reason, with its number: {why}");
@@ -113,7 +119,12 @@ async fn cull_pick_stands_for_its_burst(c: &mut Ctx) {
     s.wait_js(&format!("document.querySelector('{b2}').classList.contains('flag-pick')"), 5, TRUE).await;
     s.press("s").await; // the focused frame's burst closes
     s.wait_js(TILES, 10, |v| v == &json!(TILES_CLOSED)).await;
-    let shown = s.js(&format!("const t = {}; return t ? [t.classList.contains('flag-pick'), t.querySelector('.stack')?.textContent] : null", tile("BUR2"))).await;
+    let shown = s
+        .js(&format!(
+            "const t = {}; return t ? [t.classList.contains('flag-pick'), t.querySelector('.stack')?.textContent] : null",
+            tile("BUR2")
+        ))
+        .await;
     assert_eq!(shown, json!([true, "×4 · 1 pick"]), "your pick stands for the burst");
     wait_for(5, || flag_of(c, "BUR2").as_deref() == Some("pick")).await;
 }
@@ -150,7 +161,10 @@ async fn cull_compare_keep_only(c: &mut Ctx) {
     let keep = cand().await.as_str().unwrap().rsplit(['/', '\\']).next().unwrap().replace(".ARW", "");
     s.shot("32-compare").await;
     s.press("Shift+p").await;
-    wait_for(5, || (1..=4).all(|i| flag_of(c, &format!("BUR{i}")).as_deref() == Some(if format!("BUR{i}") == keep { "pick" } else { "reject" }))).await;
+    wait_for(5, || {
+        (1..=4).all(|i| flag_of(c, &format!("BUR{i}")).as_deref() == Some(if format!("BUR{i}") == keep { "pick" } else { "reject" }))
+    })
+    .await;
     s.press("Mod+z").await;
     wait_for(5, || (1..=4).all(|i| flag_of(c, &format!("BUR{i}")).as_deref() == if i == 2 { Some("pick") } else { None })).await;
 }
@@ -167,9 +181,15 @@ async fn cull_survey_and_flip(c: &mut Ctx) {
     s.press("c").await;
     s.wait_js("document.querySelectorAll('#compare .pane').length", 5, |v| v == &json!(2)).await;
     s.press("\\").await;
-    s.wait_js("[...document.querySelectorAll('#compare .pane figcaption b')].map(e => e.textContent)", 5, |v| v == &json!(["Select (before)"])).await;
+    s.wait_js("[...document.querySelectorAll('#compare .pane figcaption b')].map(e => e.textContent)", 5, |v| {
+        v == &json!(["Select (before)"])
+    })
+    .await;
     s.press("\\").await;
-    s.wait_js("[...document.querySelectorAll('#compare .pane figcaption b')].map(e => e.textContent)", 5, |v| v == &json!(["Candidate (after)"])).await;
+    s.wait_js("[...document.querySelectorAll('#compare .pane figcaption b')].map(e => e.textContent)", 5, |v| {
+        v == &json!(["Candidate (after)"])
+    })
+    .await;
     s.press("Escape").await;
     s.wait_js("document.querySelectorAll('#compare .pane').length", 5, |v| v == &json!(2)).await;
     s.press("Escape").await;
@@ -199,7 +219,10 @@ async fn cull_stack_by_hand(c: &mut Ctx) {
 async fn cull_reject_suggested_in_one_step(c: &mut Ctx) {
     let s = &c.s;
     s.click("[data-filter=suggested]").await;
-    s.wait_js("document.querySelector('#reject-suggested')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.starts_with("Reject these"))).await;
+    s.wait_js("document.querySelector('#reject-suggested')?.textContent", 10, |v| {
+        v.as_str().is_some_and(|t| t.starts_with("Reject these"))
+    })
+    .await;
     s.click("#reject-suggested").await;
     s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
     s.click("#confirm button[value=go]").await;
@@ -221,7 +244,10 @@ async fn cull_progress_and_day_done(c: &mut Ctx) {
     s.click(&t).await;
     s.press("Mod+a").await;
     s.press("x").await;
-    s.wait_js("document.querySelector('#day-done')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Day done") && t.contains("Lightroom"))).await;
+    s.wait_js("document.querySelector('#day-done')?.textContent", 10, |v| {
+        v.as_str().is_some_and(|t| t.contains("Day done") && t.contains("Lightroom"))
+    })
+    .await;
     s.shot("34-day-done").await;
     s.press("Mod+z").await;
     s.wait_js("document.querySelector('#count-left')?.textContent", 10, |v| v == &json!("8 left")).await;
@@ -237,9 +263,16 @@ async fn cull_coverage_list(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#coverage-names')", 5, TRUE).await;
     s.js("const t = document.querySelector('#coverage-names'); t.value = 'Ann, Zed'; t.dispatchEvent(new Event('input', {bubbles: true})); return 1").await;
     s.click("#coverage-save").await;
-    let rows = s.wait_js("[...document.querySelectorAll('#coverage-list li')].map(e => e.dataset.status + ' ' + e.querySelector('b').textContent)", 10, |v| v.as_array().is_some_and(|a| a.len() == 2)).await;
+    let rows = s
+        .wait_js(
+            "[...document.querySelectorAll('#coverage-list li')].map(e => e.dataset.status + ' ' + e.querySelector('b').textContent)",
+            10,
+            |v| v.as_array().is_some_and(|a| a.len() == 2),
+        )
+        .await;
     assert_eq!(rows, json!(["unknown Ann", "unknown Zed"]));
-    let kept: Value = serde_json::from_str(&std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("coverage.json")).unwrap()).unwrap();
+    let kept: Value =
+        serde_json::from_str(&std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("coverage.json")).unwrap()).unwrap();
     assert!(kept.as_object().unwrap().iter().any(|(k, v)| k.ends_with(DAY) && v == &json!(["Ann", "Zed"])), "{kept}");
     s.click("#coverage-btn").await;
 }
@@ -253,11 +286,17 @@ async fn cull_match_exposure(c: &mut Ctx) {
     s.click(&one).await;
     s.click_with("Mod", &two).await; // ONE1 focused: the reference
     s.click("#match-look").await;
-    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Matched exposure and white balance of 1 photo to ONE1"))).await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| {
+        v.as_str().is_some_and(|t| t.contains("Matched exposure and white balance of 1 photo to ONE1"))
+    })
+    .await;
     let edits = std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("edits.json")).unwrap_or_default();
     assert!(edits.contains("ONE2"), "ONE2 has an edit now: {edits}");
     s.press("Mod+z").await;
-    wait_for(10, || !std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("edits.json")).unwrap_or_default().contains("ONE2")).await;
+    wait_for(10, || {
+        !std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("edits.json")).unwrap_or_default().contains("ONE2")
+    })
+    .await;
 }
 
 /// E-A5: Settings shows the culling profile as a file, with Reset, Save and Use from a file.
@@ -268,7 +307,8 @@ async fn cull_profile_in_settings(c: &mut Ctx) {
     let p = s.wait_js("document.querySelector('#profile')?.textContent", 10, Value::is_string).await;
     assert!(p.as_str().unwrap().contains("taste.json") && p.as_str().unwrap().contains("No account"), "{p}");
     s.click("#profile-reset").await;
-    s.wait_js("document.querySelector('#profile')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Reset: it learns again"))).await;
+    s.wait_js("document.querySelector('#profile')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Reset: it learns again")))
+        .await;
     s.click("#settings button[value=cancel]").await;
     s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
 }

@@ -164,9 +164,9 @@ pub fn assign(
     let mut group: Vec<Option<String>> = vec![None; n];
     let mut kinds: HashMap<String, Kind> = HashMap::new();
     let mut tops: HashMap<String, usize> = HashMap::new();
-    for i in 0..n {
+    for (i, g) in group.iter_mut().enumerate() {
         if let Some((id, top)) = line(i).filter(|(id, _)| id != NONE) {
-            group[i] = Some(id.clone());
+            *g = Some(id.clone());
             kinds.insert(id.clone(), Kind::Manual);
             if *top {
                 tops.insert(id.clone(), i);
@@ -233,8 +233,8 @@ pub fn assign(
     // Order: by time; a stack sits where its top (yours, a tool's original) or first member is,
     // its members by time with each output right after its original.
     let mut members: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for i in 0..n {
-        if let Some(g) = &group[i] {
+    for (i, g) in group.iter().enumerate() {
+        if let Some(g) = g {
             members.entry(g.clone()).or_default().push(i);
         }
     }
@@ -297,7 +297,10 @@ mod tests {
         let ms = [m("a", 0), m("b", 300), m("c", 900), m("d", 5000), m("e", 5600), m("f", 9000)];
         let (order, refs) = assign(&ms, &BTreeMap::new(), &HashMap::new(), false);
         assert_eq!(order, [0, 1, 2, 3, 4, 5]);
-        assert_eq!(kinds(&refs), [Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Burst, 2)), Some((Kind::Burst, 2)), None]);
+        assert_eq!(
+            kinds(&refs),
+            [Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Burst, 2)), Some((Kind::Burst, 2)), None]
+        );
         assert!(refs[0].as_ref().unwrap().top && !refs[1].as_ref().unwrap().top);
         // Two bodies at the same moment stay apart until their clocks are lined up.
         let mut two = vec![m("a", 0), m("b", 200)];
@@ -339,7 +342,10 @@ mod tests {
         let made: HashMap<String, String> = [("o1", "b"), ("o2", "z")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         let (order, refs) = assign(&ms, &BTreeMap::new(), &made, false);
         assert_eq!(order, [0, 1, 2, 3, 4, 5], "each output right after its original");
-        assert_eq!(kinds(&refs), [Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Tool, 2)), Some((Kind::Tool, 2)), None]);
+        assert_eq!(
+            kinds(&refs),
+            [Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Burst, 3)), Some((Kind::Tool, 2)), Some((Kind::Tool, 2)), None]
+        );
         assert!(refs[3].as_ref().unwrap().top, "the original stands for its tool stack");
         // Unstacked output: on its own.
         let mut manual = BTreeMap::new();

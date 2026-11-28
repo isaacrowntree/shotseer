@@ -59,7 +59,17 @@ impl Taste {
             }
             b -= lr * gb / n;
         }
-        Taste { w, b, trained_on: x.len(), picks: y.iter().filter(|v| **v).count(), keep_share: None, inputs: String::new(), learn: true, since_ms: None, from: None }
+        Taste {
+            w,
+            b,
+            trained_on: x.len(),
+            picks: y.iter().filter(|v| **v).count(),
+            keep_share: None,
+            inputs: String::new(),
+            learn: true,
+            since_ms: None,
+            from: None,
+        }
     }
 
     pub fn score(&self, emb: &[f32]) -> f32 {
@@ -224,7 +234,17 @@ mod tests {
         let days = [(100, 5), (200, 10), (40, 0), (60, 60), (80, 8), (300, 24)];
         let s = keep_share(&days).unwrap();
         assert!((s - 0.065).abs() < 1e-4, "{s}"); // shares 0.05, 0.05, 0.10, 0.08 → median 0.065
-        let t = Taste { w: vec![], b: 0.0, trained_on: 0, picks: 0, keep_share: Some(s), inputs: String::new(), learn: true, since_ms: None, from: None };
+        let t = Taste {
+            w: vec![],
+            b: 0.0,
+            trained_on: 0,
+            picks: 0,
+            keep_share: Some(s),
+            inputs: String::new(),
+            learn: true,
+            since_ms: None,
+            from: None,
+        };
         assert_eq!(keep_count(200, Some(&t)), 13);
         assert_eq!(keep_count(3, Some(&t)), 1);
         // Extremes are kept sensible.

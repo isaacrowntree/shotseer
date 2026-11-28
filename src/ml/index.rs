@@ -98,7 +98,11 @@ pub fn train_taste(library: &Path, picked: &std::collections::HashSet<PathBuf>) 
 }
 
 /// [`train_taste`] with the flags to learn from (stream E: a reset profile counts only newer ones).
-pub fn train_taste_with(library: &Path, picked: &std::collections::HashSet<PathBuf>, flags: std::collections::HashMap<String, String>) -> Result<(Taste, f32, f32)> {
+pub fn train_taste_with(
+    library: &Path,
+    picked: &std::collections::HashSet<PathBuf>,
+    flags: std::collections::HashMap<String, String>,
+) -> Result<(Taste, f32, f32)> {
     let store = Store::open(library)?;
     let flag_of = |p: &Path| flags.get(&p.strip_prefix(library).ok()?.to_string_lossy().replace('\\', "/")).cloned();
     let shots = library_shots(library);

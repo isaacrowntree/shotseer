@@ -26,7 +26,21 @@ fn basics(e: &Edit) -> Edit {
 
 /// The frame as the edit's geometry and lens make it, before any tone (what the tone stage sees).
 fn frame(path: &Path, e: &Edit) -> Option<RgbImage> {
-    develop::render(path, &Edit { exposure: 0.0, temp: 0.0, tint: 0.0, contrast: 0.0, highlights: 0.0, shadows: 0.0, vibrance: 0.0, saturation: 0.0, ..e.clone() }, PX)
+    develop::render(
+        path,
+        &Edit {
+            exposure: 0.0,
+            temp: 0.0,
+            tint: 0.0,
+            contrast: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+            vibrance: 0.0,
+            saturation: 0.0,
+            ..e.clone()
+        },
+        PX,
+    )
 }
 
 /// Mean linear R, G, B of the mid-tones (pixels of `mask` neither near black nor clipped).

@@ -101,7 +101,11 @@ mod tests {
         // The same moment from both bodies is one burst now.
         let shots = crate::browse::shots_in(&day);
         let stack = |n: &str| shots.iter().find(|s| s.name == n).unwrap().stack.clone().map(|s| s.id);
-        assert!(stack("A002").is_some() && stack("A002") == stack("B001"), "{:?}", shots.iter().map(|s| (&s.name, &s.stack)).collect::<Vec<_>>());
+        assert!(
+            stack("A002").is_some() && stack("A002") == stack("B001"),
+            "{:?}",
+            shots.iter().map(|s| (&s.name, &s.stack)).collect::<Vec<_>>()
+        );
         reset(root).unwrap();
         assert_eq!(names()[0], "B001");
         assert!(line_up(root, &day.join("A001.ARW"), &day.join("A002.ARW")).is_err(), "two photos of one body can't line it up");

@@ -60,7 +60,8 @@ pub fn verdicts(
     let mut verdicts = report.verdicts;
     let mut close: HashSet<usize> = HashSet::new();
     if let Some((scores, keep)) = taste {
-        let cand: Vec<(usize, f32)> = verdicts.iter().enumerate().filter_map(|(i, v)| scores.get(i).copied().flatten().filter(|_| v.pick).map(|s| (i, s))).collect();
+        let cand: Vec<(usize, f32)> =
+            verdicts.iter().enumerate().filter_map(|(i, v)| scores.get(i).copied().flatten().filter(|_| v.pick).map(|s| (i, s))).collect();
         if !cand.is_empty() {
             let (top, near) = keep_top(&cand, keep);
             for (i, v) in verdicts.iter_mut().enumerate() {
@@ -70,7 +71,9 @@ pub fn verdicts(
             }
             for (i, rank) in near {
                 close.insert(i);
-                verdicts[i].reasons.push(format!("close call: number {rank} of the day's good frames, just below the cut of about {keep} (the share you usually keep)"));
+                verdicts[i].reasons.push(format!(
+                    "close call: number {rank} of the day's good frames, just below the cut of about {keep} (the share you usually keep)"
+                ));
             }
             for &i in &top {
                 verdicts[i].reasons.push(format!("among the day's best {keep} by your taste"));
@@ -102,7 +105,11 @@ pub fn verdicts(
                         open: f.open,
                     })
                     .collect(),
-                frames: st.everyone.iter().map(|e| FrameGood { shot: shots[e.frame].id.clone(), good: e.good as u32, of: e.of as u32 }).collect(),
+                frames: st
+                    .everyone
+                    .iter()
+                    .map(|e| FrameGood { shot: shots[e.frame].id.clone(), good: e.good as u32, of: e.of as u32 })
+                    .collect(),
             });
             CullDto {
                 id: s.id.clone(),
@@ -153,7 +160,8 @@ pub fn live(new: &[std::path::PathBuf], signals: &dyn Fn(&[std::path::PathBuf]) 
         let groups = crate::browse::shots_from(&items);
         let primary: std::collections::HashMap<&str, PathBuf> =
             groups.iter().filter_map(|(id, f)| crate::cull::primary(f).map(|p| (id.as_str(), p))).collect();
-        let picked: Vec<(&crate::browse::Shot, PathBuf)> = shots.iter().filter_map(|s| Some((s, primary.get(s.id.as_str())?.clone()))).collect();
+        let picked: Vec<(&crate::browse::Shot, PathBuf)> =
+            shots.iter().filter_map(|s| Some((s, primary.get(s.id.as_str())?.clone()))).collect();
         let paths: Vec<PathBuf> = picked.iter().map(|(_, p)| p.clone()).collect();
         let day_shots: Vec<DayShot> =
             picked.iter().map(|(s, _)| DayShot { id: s.id.clone(), stack: s.stack.clone(), tool_output: s.made_by.is_some() }).collect();
@@ -163,13 +171,22 @@ pub fn live(new: &[std::path::PathBuf], signals: &dyn Fn(&[std::path::PathBuf]) 
                 continue;
             }
             let mut calls = vec![];
-            for (on, name) in [(c.misfire, "Misfire"), (c.blurry, "Soft"), (c.eyes_closed, "Eyes closed"), (c.soft_face, "Focus missed the face")] {
+            for (on, name) in
+                [(c.misfire, "Misfire"), (c.blurry, "Soft"), (c.eyes_closed, "Eyes closed"), (c.soft_face, "Focus missed the face")]
+            {
                 if on {
                     calls.push(name.to_string());
                 }
             }
-            let bad = |r: &String| ["soft", "eyes closed", "focus missed", "almost black", "blown out", "no detail"].iter().any(|k| r.starts_with(k));
-            out.push(LiveCall { name: s.name.clone(), path: p.display().to_string(), calls, reasons: c.reasons.into_iter().filter(bad).collect() });
+            let bad = |r: &String| {
+                ["soft", "eyes closed", "focus missed", "almost black", "blown out", "no detail"].iter().any(|k| r.starts_with(k))
+            };
+            out.push(LiveCall {
+                name: s.name.clone(),
+                path: p.display().to_string(),
+                calls,
+                reasons: c.reasons.into_iter().filter(bad).collect(),
+            });
         }
     }
     out
@@ -198,14 +215,23 @@ mod tests {
     }
 
     fn shot(id: &str, stack: Option<(&str, Kind, bool, u32)>) -> DayShot {
-        DayShot { id: id.into(), stack: stack.map(|(s, kind, top, size)| StackRef { id: s.into(), kind, top, size, index: 0 }), tool_output: false }
+        DayShot {
+            id: id.into(),
+            stack: stack.map(|(s, kind, top, size)| StackRef { id: s.into(), kind, top, size, index: 0 }),
+            tool_output: false,
+        }
     }
 
     #[test]
     fn the_analysis_uses_the_days_own_stacks() {
         // J3-01: the grid grouped a, b, c as a burst by time; the analysis ranks inside it and adds
         // no stack of its own, however the pictures look.
-        let shots = [shot("a", Some(("s", Kind::Burst, true, 3))), shot("b", Some(("s", Kind::Burst, false, 3))), shot("c", Some(("s", Kind::Burst, false, 3))), shot("d", None)];
+        let shots = [
+            shot("a", Some(("s", Kind::Burst, true, 3))),
+            shot("b", Some(("s", Kind::Burst, false, 3))),
+            shot("c", Some(("s", Kind::Burst, false, 3))),
+            shot("d", None),
+        ];
         let sig = [sig(0, 50.0), sig(200, 100.0), sig(400, 10.0), sig(9000, 80.0)];
         let v = verdicts(&shots, &sig, None, &|_, _| None);
         assert_eq!(v.iter().map(|x| x.best).collect::<Vec<_>>(), [false, true, false, true]);
@@ -226,7 +252,12 @@ mod tests {
         crate::library::library_id(root).unwrap();
         let day = root.join("2026/2026-11-08");
         let frame = |n: &str, ms: u32, blur: f32| {
-            crate::testkit::photo_in(&day, n, &crate::testkit::burst_frame(7, 1200, 800, ms / 50, blur), &crate::testkit::Exif::at("2026:11:08 14:00:00").ms(ms))
+            crate::testkit::photo_in(
+                &day,
+                n,
+                &crate::testkit::burst_frame(7, 1200, 800, ms / 50, blur),
+                &crate::testkit::Exif::at("2026:11:08 14:00:00").ms(ms),
+            )
         };
         frame("DSC1", 0, 0.0);
         frame("DSC2", 150, 0.0);
@@ -237,7 +268,10 @@ mod tests {
         assert_eq!(calls.len(), 1, "{calls:?}");
         assert_eq!(calls[0].name, "DSC4");
         assert_eq!(calls[0].calls, ["Soft"]);
-        assert!(calls[0].reasons[0].starts_with("soft: ") && calls[0].reasons[0].ends_with("as sharp as the sharpest frame of its burst"), "{calls:?}");
+        assert!(
+            calls[0].reasons[0].starts_with("soft: ") && calls[0].reasons[0].ends_with("as sharp as the sharpest frame of its burst"),
+            "{calls:?}"
+        );
         // A sharp frame arriving: nothing to call.
         frame("DSC5", 600, 0.0);
         let calls = live(&[day.join("DSC5.ARW")], &measure);
