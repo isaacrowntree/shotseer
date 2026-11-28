@@ -339,6 +339,16 @@ export const commands = {
 	 *  People is switched off. Photos are untouched.
 	 */
 	peopleForgetAll: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_forget_all", undefined, options),
+	mapPoints: (options?: InvokeOptions) => __TAURI_INVOKE<MapPoints_Serialize>("map_points", undefined, options),
+	/**  Shots for map points (their `files`), in the given order, with your marks. */
+	mapShots: (groups: string[][], options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("map_shots", { groups }, options),
+	/**  Name the places of these photos from their GPS (never over a place they have). */
+	tagPlaces: (paths: string[], dryRun: boolean, options?: InvokeOptions) => __TAURI_INVOKE<TagSummary_Serialize>("tag_places", { paths, dryRun }, options),
+	/**
+	 *  Open a credit's page in the browser: "tiles" (OpenStreetMap's copyright) or "names" (GeoNames).
+	 *  Only these two addresses: the page never names one.
+	 */
+	openMapCredit: (which: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_map_credit", { which }, options),
 	/**  Every tool that can run here (described), then the known ones that aren't installed. */
 	toolsList: (options?: InvokeOptions) => __TAURI_INVOKE<ToolInfo_Serialize[]>("tools_list", undefined, options),
 	/**  A before/after preview of one photo with these parameters, as a data URL. */
@@ -1587,6 +1597,8 @@ export type Iptc_Deserialize = {
 	city?: string | null,
 	state?: string | null,
 	country?: string | null,
+	/**  ISO 3166 country code ("AU"; IPTC Country Code). */
+	country_code?: string | null,
 };
 
 /**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
@@ -1601,6 +1613,8 @@ export type Iptc_Serialize = {
 	city?: string,
 	state?: string,
 	country?: string,
+	/**  ISO 3166 country code ("AU"; IPTC Country Code). */
+	country_code?: string,
 };
 
 /**  What a travel machine does with its copies once the main library has them (verified). */
@@ -1914,6 +1928,96 @@ export type LiveCall = {
 /**  Travel machine: its main library appeared on the network (its name). */
 export type MainFoundEvent = string;
 
+/**  A shot with a location. */
+export type MapPoint = MapPoint_Serialize | MapPoint_Deserialize;
+
+/**  A shot with a location. */
+export type MapPoint_Deserialize = {
+	/**  The shot's files (absolute; raw first): `map_shots` turns a selection into shots. */
+	files: string[],
+	lat: number,
+	lon: number,
+	/**  `YYYY-MM-DDTHH:MM:SS`. */
+	taken: string,
+	/**  "Bondi Beach, New South Wales, Australia" when place names are installed. */
+	place?: string | null,
+};
+
+/**  A shot with a location. */
+export type MapPoint_Serialize = {
+	/**  The shot's files (absolute; raw first): `map_shots` turns a selection into shots. */
+	files: string[],
+	lat: number,
+	lon: number,
+	/**  `YYYY-MM-DDTHH:MM:SS`. */
+	taken: string,
+	/**  "Bondi Beach, New South Wales, Australia" when place names are installed. */
+	place: string | null,
+};
+
+/**  The library on the map. */
+export type MapPoints = MapPoints_Serialize | MapPoints_Deserialize;
+
+/**  The library on the map. */
+export type MapPoints_Deserialize = {
+	points: MapPoint_Deserialize[],
+	/**  Shots in the library, with or without a location. */
+	shots: number,
+	/**  Place names are installed (else none are named, and tagging asks for the download). */
+	names: boolean,
+	/**  Settings › Map tiles is on (else the offline outline only). */
+	tiles: boolean,
+	/**  What the map must show beside the tiles (the tile server's licence), and where it links. */
+	attribution: string,
+	attribution_url: string,
+	/**  GeoNames' credit, shown while names are in use. */
+	names_attribution: string,
+};
+
+/**  The library on the map. */
+export type MapPoints_Serialize = {
+	points: MapPoint_Serialize[],
+	/**  Shots in the library, with or without a location. */
+	shots: number,
+	/**  Place names are installed (else none are named, and tagging asks for the download). */
+	names: boolean,
+	/**  Settings › Map tiles is on (else the offline outline only). */
+	tiles: boolean,
+	/**  What the map must show beside the tiles (the tile server's licence), and where it links. */
+	attribution: string,
+	attribution_url: string,
+	/**  GeoNames' credit, shown while names are in use. */
+	names_attribution: string,
+};
+
+/**
+ *  The map's background (ADR 0022). OpenStreetMap's tiles are on by default (the owner's choice);
+ *  off, the map draws the bundled coastline outline and asks no server for anything.
+ */
+export type MapSettings = MapSettings_Serialize | MapSettings_Deserialize;
+
+/**
+ *  The map's background (ADR 0022). OpenStreetMap's tiles are on by default (the owner's choice);
+ *  off, the map draws the bundled coastline outline and asks no server for anything.
+ */
+export type MapSettings_Deserialize = {
+	/**  Fetch map tiles (only those on screen; kept in a local cache). */
+	tiles?: boolean,
+	/**  The tile server, `{z}/{x}/{y}` filled in (OpenStreetMap's own unless changed; tests point at a local one). */
+	tile_url?: string,
+};
+
+/**
+ *  The map's background (ADR 0022). OpenStreetMap's tiles are on by default (the owner's choice);
+ *  off, the map draws the bundled coastline outline and asks no server for anything.
+ */
+export type MapSettings_Serialize = {
+	/**  Fetch map tiles (only those on screen; kept in a local cache). */
+	tiles: boolean,
+	/**  The tile server, `{z}/{x}/{y}` filled in (OpenStreetMap's own unless changed; tests point at a local one). */
+	tile_url: string,
+};
+
 /**  What matching changed on one photo. */
 export type Matched = Matched_Serialize | Matched_Deserialize;
 
@@ -2118,6 +2222,11 @@ export type Meta_Deserialize = {
 	offset_minutes?: number | null,
 	/**  EXIF BodySerialNumber, when the camera writes it (tells two bodies of one model apart). */
 	serial?: string | null,
+	/**
+	 *  Where it was taken: [latitude, longitude] in degrees (north and east positive), from the EXIF
+	 *  GPS block. A sidecar's location wins over it ([`crate::places::gps_of`]).
+	 */
+	gps?: [number, number] | null,
 };
 
 /**  Camera metadata shown in the viewer (all optional; RAW and JPEG both carry it). */
@@ -2148,6 +2257,11 @@ export type Meta_Serialize = {
 	offset_minutes: number | null,
 	/**  EXIF BodySerialNumber, when the camera writes it (tells two bodies of one model apart). */
 	serial: string | null,
+	/**
+	 *  Where it was taken: [latitude, longitude] in degrees (north and east positive), from the EXIF
+	 *  GPS block. A sidecar's location wins over it ([`crate::places::gps_of`]).
+	 */
+	gps: [number, number] | null,
 };
 
 export type Model = "arcface" | "sface";
@@ -2160,6 +2274,15 @@ export type Naming =
 { kind: "suffix"; text: string } | 
 /**  A name and a number in export order (`Fiesta del Sol-001.jpg`), counting from `start`. */
 { kind: "sequence"; name: string; start: number };
+
+/**  A place a query is about, and how far from it counts. */
+export type Near = {
+	/**  "Lisbon". */
+	name: string,
+	lat: number,
+	lon: number,
+	km: number,
+};
 
 /**  Look-alikes in the library, as shots (marks shown and changed), with the one to keep. */
 export type NearGroup = NearGroup_Serialize | NearGroup_Deserialize;
@@ -2318,6 +2441,19 @@ export type Options_Serialize = {
 	naming: Naming,
 	clash: Clash,
 };
+
+/**  What tagging did (or would do) to one photo. */
+export type Outcome = 
+/**  Its place was written. */
+"tagged" | 
+/**  A dry run: it would be written. */
+"would-tag" | 
+/**  It already has a place (yours, Lightroom's or another app's): left as it is. */
+"has-place" | 
+/**  No location in the file or its sidecar. */
+"no-gps" | 
+/**  No named place within [`TAG_KM`]. */
+"no-place-near";
 
 /**  A paired computer. */
 export type Peer = Peer_Serialize | Peer_Deserialize;
@@ -2542,6 +2678,41 @@ export type PhotoInfo_Deserialize = {
 export type PhotoInfo_Serialize = {
 	keywords: string[],
 	iptc: Iptc_Serialize,
+};
+
+/**  One place of the index, found near a point or by name. */
+export type Place = Place_Serialize | Place_Deserialize;
+
+/**  One place of the index, found near a point or by name. */
+export type Place_Deserialize = {
+	/**  "Lisbon", "Bondi Beach". */
+	name: string,
+	/**  The first-level division ("New South Wales"), when GeoNames names one. */
+	state?: string | null,
+	country: string,
+	/**  ISO 3166-1 alpha-2 ("AU"). */
+	country_code: string,
+	lat: number,
+	lon: number,
+	population: number,
+	/**  How far the point asked about is from it, km (0 for a lookup by name). */
+	km: number,
+};
+
+/**  One place of the index, found near a point or by name. */
+export type Place_Serialize = {
+	/**  "Lisbon", "Bondi Beach". */
+	name: string,
+	/**  The first-level division ("New South Wales"), when GeoNames names one. */
+	state: string | null,
+	country: string,
+	/**  ISO 3166-1 alpha-2 ("AU"). */
+	country_code: string,
+	lat: number,
+	lon: number,
+	population: number,
+	/**  How far the point asked about is from it, km (0 for a lookup by name). */
+	km: number,
 };
 
 /**  The player's view of a clip: how to play it and where from. */
@@ -2951,6 +3122,11 @@ export type Query_Deserialize = {
 	people?: string[],
 	/**  Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis. */
 	sharp?: boolean,
+	/**
+	 *  Taken in or near a place ("in Lisbon", "near Sydney"): within `km` of it by GPS, or with its
+	 *  name in the photo's IPTC place (photos without GPS that someone named).
+	 */
+	near?: Near | null,
 };
 
 export type Query_Serialize = {
@@ -2990,6 +3166,11 @@ export type Query_Serialize = {
 	people: string[],
 	/**  Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis. */
 	sharp: boolean,
+	/**
+	 *  Taken in or near a place ("in Lisbon", "near Sydney"): within `km` of it by GPS, or with its
+	 *  name in the photo's IPTC place (photos without GPS that someone named).
+	 */
+	near: Near | null,
 };
 
 /**  Photos moved or renamed outside Siftshot got their edits back (the quiet note to show). */
@@ -3152,6 +3333,8 @@ export type Settings_Deserialize = {
 	people?: PeopleSettings_Deserialize,
 	/**  Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet. */
 	publish?: PublishSettings_Deserialize,
+	/**  The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only. */
+	map?: MapSettings_Deserialize,
 };
 
 export type Settings_Serialize = {
@@ -3196,6 +3379,8 @@ export type Settings_Serialize = {
 	people: PeopleSettings_Serialize,
 	/**  Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet. */
 	publish: PublishSettings_Serialize,
+	/**  The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only. */
+	map: MapSettings_Serialize,
 };
 
 /**  The metadata the user agreed to send. Names are off unless ticked. */
@@ -3705,6 +3890,55 @@ export type TagScore = {
 	group: string,
 	/**  SigLIP's sigmoid probability that the tag applies. */
 	p: number,
+};
+
+/**  What tagging places did. */
+export type TagSummary = TagSummary_Serialize | TagSummary_Deserialize;
+
+/**  What tagging places did. */
+export type TagSummary_Deserialize = {
+	tagged: number,
+	kept: number,
+	no_gps: number,
+	no_place_near: number,
+	photos: Tagging_Deserialize[],
+};
+
+/**  What tagging places did. */
+export type TagSummary_Serialize = {
+	tagged: number,
+	kept: number,
+	no_gps: number,
+	no_place_near: number,
+	photos: Tagging_Serialize[],
+};
+
+export type Tagging = Tagging_Serialize | Tagging_Deserialize;
+
+export type Tagging_Deserialize = {
+	path: string,
+	outcome: Outcome,
+	/**  The place found from its GPS. */
+	place?: Place_Deserialize | null,
+	/**
+	 *  The place it already had ("Sydney, Australia") and who set it ("Siftshot", "its sidecar",
+	 *  "the photo itself").
+	 */
+	existing?: string | null,
+	existing_from?: string | null,
+};
+
+export type Tagging_Serialize = {
+	path: string,
+	outcome: Outcome,
+	/**  The place found from its GPS. */
+	place: Place_Serialize | null,
+	/**
+	 *  The place it already had ("Sydney, Australia") and who set it ("Siftshot", "its sidecar",
+	 *  "the photo itself").
+	 */
+	existing: string | null,
+	existing_from: string | null,
 };
 
 /**  The tether importer brought in a batch. */

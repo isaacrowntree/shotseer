@@ -30,12 +30,15 @@
   import lCollections from "lucide-static/icons/library-big.svg?raw";
   import fDrive from "@fluentui/svg-icons/icons/hard_drive_20_regular.svg?raw";
   import lDrive from "lucide-static/icons/hard-drive.svg?raw";
+  import fMap from "@fluentui/svg-icons/icons/map_20_regular.svg?raw"; // stream MAP
+  import lMap from "lucide-static/icons/map.svg?raw";
 
   const SETS = {
     photos: [fPhotos, lPhotos], videos: [fVideos, lVideos], card: [fCard, lCard], tidy: [fTidy, lTidy],
     settings: [fSettings, lSettings], back: [fBack, lBack], close: [fClose, lClose], film: [fFilm, lFilm],
     folder: [fFolder, lFolder], calendar: [fCalendar, lCalendar], sync: [fSync, lSync],
     people: [fPeople, lPeople], collections: [fCollections, lCollections], drive: [fDrive, lDrive],
+    map: [fMap, lMap],
   } as const;
   export type IconName = keyof typeof SETS;
   const pick = platform === "windows" ? 0 : 1;

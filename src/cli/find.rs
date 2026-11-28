@@ -370,6 +370,9 @@ pub struct IptcArgs {
     state: Option<String>,
     #[arg(long)]
     country: Option<String>,
+    /// ISO country code ("AU").
+    #[arg(long)]
+    country_code: Option<String>,
 }
 
 pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clear: bool, iptc: IptcArgs) -> Result<()> {
@@ -384,6 +387,7 @@ pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clea
         &iptc.city,
         &iptc.state,
         &iptc.country,
+        &iptc.country_code,
     ]
     .iter()
     .any(|v| v.is_some());
@@ -412,6 +416,7 @@ pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clea
                 (&mut cur.city, &iptc.city),
                 (&mut cur.state, &iptc.state),
                 (&mut cur.country, &iptc.country),
+                (&mut cur.country_code, &iptc.country_code),
             ] {
                 if let Some(v) = v {
                     *field = Some(v.trim().to_string()).filter(|s| !s.is_empty());

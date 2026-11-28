@@ -80,6 +80,24 @@ const COMPONENTS: &[(&str, &str, &str, &str)] = &[
         "Copyright (c) Velopack Ltd.",
     ),
     (
+        "Place names (GeoNames cities1000, admin1 codes, country info)",
+        "download.geonames.org/export/dump",
+        "CC BY 4.0",
+        "Place names from GeoNames (https://www.geonames.org), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Downloaded on request and built into an offline index on the user's computer (ADR 0022); credited on the map.",
+    ),
+    (
+        "Map tiles (OpenStreetMap standard layer)",
+        "tile.openstreetmap.org, fetched for what is on screen and cached locally",
+        "Data: ODbL 1.0, © OpenStreetMap contributors; tiles: CC BY-SA 2.0",
+        "Fetched under the OSMF tile usage policy (ADR 0022) while Settings › Map tiles is on; the map shows \"© OpenStreetMap contributors\", linked to openstreetmap.org/copyright. Not redistributed by Siftshot.",
+    ),
+    (
+        "Land outlines (built in)",
+        "Natural Earth 1:110m land, simplified (app/frontend/src/lib/land.ts)",
+        "Public domain",
+        "Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.",
+    ),
+    (
         "WebView2Loader.dll (Windows, when present)",
         "Microsoft Edge WebView2 SDK",
         "Microsoft WebView2 SDK licence (redistributable)",

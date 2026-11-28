@@ -37,6 +37,7 @@ pub const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 pub const NS_LR: &str = "http://ns.adobe.com/lightroom/1.0/";
 pub const NS_PS: &str = "http://ns.adobe.com/photoshop/1.0/";
 pub const NS_IPTC: &str = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
+pub const NS_EXIF: &str = "http://ns.adobe.com/exif/1.0/";
 /// Siftshot's own bookkeeping: what it last wrote, so it can tell its values from Lightroom's.
 pub const NS_SIFT: &str = "http://siftshot.github.io/ns/1.0/";
 
@@ -1035,7 +1036,7 @@ fn iptc(d: &mut Doc, i: &crate::library::Iptc, force: bool, m: &mut Merged) -> R
     let name = |v: Option<&str>| v.map(|s| format!("{s:?}")).unwrap_or_else(|| "empty".into());
     /// (form, namespace, property, siftshot's marker, what people call it, the value)
     type Field<'a> = (Form, &'static str, &'static str, &'static str, &'static str, &'a Option<String>);
-    let fields: [Field; 9] = [
+    let fields: [Field; 10] = [
         (Form::Alt, NS_DC, "title", "Title", "title", &i.title),
         (Form::Alt, NS_DC, "description", "Caption", "caption", &i.caption),
         (Form::Plain, NS_PS, "Headline", "Headline", "headline", &i.headline),
@@ -1045,6 +1046,7 @@ fn iptc(d: &mut Doc, i: &crate::library::Iptc, force: bool, m: &mut Merged) -> R
         (Form::Plain, NS_PS, "City", "City", "city", &i.city),
         (Form::Plain, NS_PS, "State", "State", "state", &i.state),
         (Form::Plain, NS_PS, "Country", "Country", "country", &i.country),
+        (Form::Plain, NS_IPTC, "CountryCode", "CountryCode", "country code", &i.country_code),
     ];
     for (form, uri, local, marker, what, v) in fields {
         let p = Simple { form, uri, local, marker, what, cleared: None, name };
@@ -1595,12 +1597,40 @@ pub fn carried(xml: &str) -> Carried {
             city: val(Form::Plain, NS_PS, "City"),
             state: val(Form::Plain, NS_PS, "State"),
             country: val(Form::Plain, NS_PS, "Country"),
+            country_code: val(Form::Plain, NS_IPTC, "CountryCode"),
         },
         edit: get(&d, NS_SIFT, "Edit")
             .and_then(|j| serde_json::from_str::<Edit>(&j).ok())
             .map(|e| e.sanitize())
             .filter(|e| !e.is_identity()),
     }
+}
+
+/// Where the photo was taken, as a sidecar says (`exif:GPSLatitude`/`GPSLongitude`, which Lightroom's
+/// Map module writes): [latitude, longitude].
+pub fn gps(xml: &str) -> Option<[f64; 2]> {
+    let d = Doc::parse(xml).ok()?;
+    let lat = parse_gps_coord(&get(&d, NS_EXIF, "GPSLatitude")?)?;
+    let lon = parse_gps_coord(&get(&d, NS_EXIF, "GPSLongitude")?)?;
+    crate::places::valid([lat, lon])
+}
+
+/// An XMP GPS coordinate: "DDD,MM,SSk" or "DDD,MM.mmk" (k: N, S, E or W), as the XMP spec writes them.
+pub fn parse_gps_coord(v: &str) -> Option<f64> {
+    let v = v.trim();
+    let dir = v.chars().last()?.to_ascii_uppercase();
+    let sign = match dir {
+        'N' | 'E' => 1.0,
+        'S' | 'W' => -1.0,
+        _ => return None,
+    };
+    let parts: Vec<f64> = v[..v.len() - 1].split(',').map(|p| p.trim().parse::<f64>()).collect::<Result<_, _>>().ok()?;
+    let deg = match parts.as_slice() {
+        [d, m] => d + m / 60.0,
+        [d, m, s] => d + m / 60.0 + s / 3600.0,
+        _ => return None,
+    };
+    deg.is_finite().then_some(sign * deg)
 }
 
 // ---------- Lightroom's marks read back (J6-01) ----------

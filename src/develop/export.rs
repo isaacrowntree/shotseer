@@ -463,6 +463,7 @@ fn xmp_packet(photo: &Path, inc: Include) -> Option<String> {
             ("photoshop:City", &i.city),
             ("photoshop:State", &i.state),
             ("photoshop:Country", &i.country),
+            ("Iptc4xmpCore:CountryCode", &i.country_code),
         ] {
             if let Some(v) = val(v) {
                 attrs.push(format!("{k}=\"{}\"", esc(&v)));

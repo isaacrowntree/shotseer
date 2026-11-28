@@ -50,6 +50,7 @@ pub mod ocr;
 pub mod people;
 pub mod photo_state;
 pub mod picks;
+pub mod places;
 pub mod plan;
 pub mod preview;
 pub mod publish;

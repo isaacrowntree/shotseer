@@ -479,6 +479,7 @@ _arguments "${_arguments_options[@]}" : \
 '--city=[]:CITY:_default' \
 '--state=[]:STATE:_default' \
 '--country=[]:COUNTRY:_default' \
+'--country-code=[ISO country code ("AU")]:COUNTRY_CODE:_default' \
 '--clear[Remove every keyword first]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1017,6 +1018,107 @@ esac
     ;;
 esac
 ;;
+(places)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__places_commands" \
+"*::: :->places" \
+&& ret=0
+
+    case $state in
+    (places)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-places-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(lookup)
+_arguments "${_arguments_options[@]}" : \
+'--km=[Only places this close, km]:KM:_default' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':lat:_default' \
+':lon:_default' \
+&& ret=0
+;;
+(find)
+_arguments "${_arguments_options[@]}" : \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::name:_default' \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+'-n[Say what would be tagged; write nothing]' \
+'--dry-run[Say what would be tagged; write nothing]' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::paths -- Photos, clips or folders:_files' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__places__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-places-help-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(lookup)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(find)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (people)
 _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
@@ -1489,6 +1591,42 @@ esac
     ;;
 esac
 ;;
+(places)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__places_commands" \
+"*::: :->places" \
+&& ret=0
+
+    case $state in
+    (places)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-places-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(lookup)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(find)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (people)
 _arguments "${_arguments_options[@]}" : \
 ":: :_siftshot__subcmd__help__subcmd__people_commands" \
@@ -1579,6 +1717,7 @@ _siftshot_commands() {
 'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
 'tools:External tools that follow Siftshot'\''s tool contract (clean-backdrop, …)\: list, describe, install, run, check' \
 'publish:Publish photos to a website\: Nexxara galleries (sign in, list galleries, upload picks with their metadata)' \
+'places:Where photos were taken\: place names from GPS, offline (GeoNames), and tagging photos with them' \
 'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -1768,6 +1907,7 @@ _siftshot__subcmd__help_commands() {
 'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
 'tools:External tools that follow Siftshot'\''s tool contract (clean-backdrop, …)\: list, describe, install, run, check' \
 'publish:Publish photos to a website\: Nexxara galleries (sign in, list galleries, upload picks with their metadata)' \
+'places:Where photos were taken\: place names from GPS, offline (GeoNames), and tagging photos with them' \
 'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -1943,6 +2083,42 @@ _siftshot__subcmd__help__subcmd__people__subcmd__setup_commands() {
 _siftshot__subcmd__help__subcmd__picks_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help picks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__places_commands] )) ||
+_siftshot__subcmd__help__subcmd__places_commands() {
+    local commands; commands=(
+'status:Whether place names are installed, which version and how many places' \
+'lookup:The place nearest a latitude and longitude (decimal degrees; south and west negative)' \
+'find:A place by name ("Lisbon", "São Paulo")\: the most populous of that name' \
+'list:Shots with a location and the place nearest each (from the library'\''s catalog)' \
+'tag:Write each photo'\''s place (City, State, Country, Country Code) into the library and its Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced' \
+    )
+    _describe -t commands 'siftshot help places commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__places__subcmd__find_commands] )) ||
+_siftshot__subcmd__help__subcmd__places__subcmd__find_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help places find commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__places__subcmd__list_commands] )) ||
+_siftshot__subcmd__help__subcmd__places__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help places list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__places__subcmd__lookup_commands] )) ||
+_siftshot__subcmd__help__subcmd__places__subcmd__lookup_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help places lookup commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__places__subcmd__status_commands] )) ||
+_siftshot__subcmd__help__subcmd__places__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help places status commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__places__subcmd__tag_commands] )) ||
+_siftshot__subcmd__help__subcmd__places__subcmd__tag_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help places tag commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__profile_commands] )) ||
 _siftshot__subcmd__help__subcmd__profile_commands() {
@@ -2289,6 +2465,85 @@ _siftshot__subcmd__people__subcmd__setup_commands() {
 _siftshot__subcmd__picks_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot picks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places_commands] )) ||
+_siftshot__subcmd__places_commands() {
+    local commands; commands=(
+'status:Whether place names are installed, which version and how many places' \
+'lookup:The place nearest a latitude and longitude (decimal degrees; south and west negative)' \
+'find:A place by name ("Lisbon", "São Paulo")\: the most populous of that name' \
+'list:Shots with a location and the place nearest each (from the library'\''s catalog)' \
+'tag:Write each photo'\''s place (City, State, Country, Country Code) into the library and its Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot places commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__find_commands] )) ||
+_siftshot__subcmd__places__subcmd__find_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places find commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__help_commands] )) ||
+_siftshot__subcmd__places__subcmd__help_commands() {
+    local commands; commands=(
+'status:Whether place names are installed, which version and how many places' \
+'lookup:The place nearest a latitude and longitude (decimal degrees; south and west negative)' \
+'find:A place by name ("Lisbon", "São Paulo")\: the most populous of that name' \
+'list:Shots with a location and the place nearest each (from the library'\''s catalog)' \
+'tag:Write each photo'\''s place (City, State, Country, Country Code) into the library and its Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot places help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__help__subcmd__find_commands] )) ||
+_siftshot__subcmd__places__subcmd__help__subcmd__find_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places help find commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__places__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__help__subcmd__list_commands] )) ||
+_siftshot__subcmd__places__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places help list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__help__subcmd__lookup_commands] )) ||
+_siftshot__subcmd__places__subcmd__help__subcmd__lookup_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places help lookup commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__help__subcmd__status_commands] )) ||
+_siftshot__subcmd__places__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places help status commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__help__subcmd__tag_commands] )) ||
+_siftshot__subcmd__places__subcmd__help__subcmd__tag_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places help tag commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__list_commands] )) ||
+_siftshot__subcmd__places__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__lookup_commands] )) ||
+_siftshot__subcmd__places__subcmd__lookup_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places lookup commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__status_commands] )) ||
+_siftshot__subcmd__places__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places status commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__places__subcmd__tag_commands] )) ||
+_siftshot__subcmd__places__subcmd__tag_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot places tag commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__profile_commands] )) ||
 _siftshot__subcmd__profile_commands() {

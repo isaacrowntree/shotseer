@@ -93,6 +93,12 @@
       <a class="chip" href="#siftshot-publish-nexxara-destinations">siftshot publish nexxara destinations</a>
       <a class="chip" href="#siftshot-publish-nexxara-upload">siftshot publish nexxara upload</a>
       <a class="chip" href="#siftshot-publish-nexxara-jobs">siftshot publish nexxara jobs</a>
+      <a class="chip" href="#siftshot-places">siftshot places</a>
+      <a class="chip" href="#siftshot-places-status">siftshot places status</a>
+      <a class="chip" href="#siftshot-places-lookup">siftshot places lookup</a>
+      <a class="chip" href="#siftshot-places-find">siftshot places find</a>
+      <a class="chip" href="#siftshot-places-list">siftshot places list</a>
+      <a class="chip" href="#siftshot-places-tag">siftshot places tag</a>
       <a class="chip" href="#siftshot-people">siftshot people</a>
       <a class="chip" href="#siftshot-people-setup">siftshot people setup</a>
       <a class="chip" href="#siftshot-people-index">siftshot people index</a>
@@ -145,6 +151,7 @@
       <li><a href="#siftshot-info"><code>info</code></a> Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with</li>
       <li><a href="#siftshot-tools"><code>tools</code></a> External tools that follow Siftshot's tool contract (clean-backdrop, …): list, describe, install, run, check</li>
       <li><a href="#siftshot-publish"><code>publish</code></a> Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)</li>
+      <li><a href="#siftshot-places"><code>places</code></a> Where photos were taken: place names from GPS, offline (GeoNames), and tagging photos with them</li>
       <li><a href="#siftshot-people"><code>people</code></a> People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)</li>
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
     </ul>
@@ -704,6 +711,8 @@
       <dd></dd>
       <dt><code>--country &lt;COUNTRY&gt;</code></dt>
       <dd></dd>
+      <dt><code>--country-code &lt;COUNTRY_CODE&gt;</code></dt>
+      <dd>ISO country code (&quot;AU&quot;)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -1138,6 +1147,91 @@
       <dd></dd>
       <dt><code>--server &lt;URL&gt;</code></dt>
       <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-places">
+    <h2><a href="#siftshot-places">siftshot places</a></h2>
+    <p>Where photos were taken: place names from GPS, offline (GeoNames), and tagging photos with them</p>
+    <pre class="usage">siftshot places &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-places-status"><code>status</code></a> Whether place names are installed, which version and how many places</li>
+      <li><a href="#siftshot-places-lookup"><code>lookup</code></a> The place nearest a latitude and longitude (decimal degrees; south and west negative)</li>
+      <li><a href="#siftshot-places-find"><code>find</code></a> A place by name (&quot;Lisbon&quot;, &quot;São Paulo&quot;): the most populous of that name</li>
+      <li><a href="#siftshot-places-list"><code>list</code></a> Shots with a location and the place nearest each (from the library's catalog)</li>
+      <li><a href="#siftshot-places-tag"><code>tag</code></a> Write each photo's place (City, State, Country, Country Code) into the library and its Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-places-status">
+    <h2><a href="#siftshot-places-status">siftshot places status</a></h2>
+    <p>Whether place names are installed, which version and how many places</p>
+    <pre class="usage">siftshot places status [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-places-lookup">
+    <h2><a href="#siftshot-places-lookup">siftshot places lookup</a></h2>
+    <p>The place nearest a latitude and longitude (decimal degrees; south and west negative)</p>
+    <pre class="usage">siftshot places lookup [OPTIONS] &lt;LAT&gt; &lt;LON&gt;</pre>
+    <dl>
+      <dt><code>&lt;LAT&gt;</code></dt>
+      <dd></dd>
+      <dt><code>&lt;LON&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--km &lt;KM&gt;</code></dt>
+      <dd>Only places this close, km <span class="muted">(default: <code>30</code>)</span></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-places-find">
+    <h2><a href="#siftshot-places-find">siftshot places find</a></h2>
+    <p>A place by name (&quot;Lisbon&quot;, &quot;São Paulo&quot;): the most populous of that name</p>
+    <pre class="usage">siftshot places find [OPTIONS] &lt;NAME&gt;...</pre>
+    <dl>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-places-list">
+    <h2><a href="#siftshot-places-list">siftshot places list</a></h2>
+    <p>Shots with a location and the place nearest each (from the library's catalog)</p>
+    <pre class="usage">siftshot places list [OPTIONS]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-places-tag">
+    <h2><a href="#siftshot-places-tag">siftshot places tag</a></h2>
+    <p>Write each photo's place (City, State, Country, Country Code) into the library and its Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced</p>
+    <pre class="usage">siftshot places tag [OPTIONS] &lt;PATHS&gt;...</pre>
+    <dl>
+      <dt><code>&lt;PATHS&gt;</code></dt>
+      <dd>Photos, clips or folders</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would be tagged; write nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>

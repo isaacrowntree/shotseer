@@ -99,6 +99,8 @@ libunftp = { version = "0.23.1", default-features = false, features = ["ring"] }
 unftp-core = "0.1.1"
 unftp-sbe-fs = "0.4.1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
+# tether: a closed camera connection resets (SO_LINGER 0) instead of holding the port.
+socket2 = "0.6.5"
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 # Logs: the library emits `tracing` events; the CLI and the app choose where they go (stderr / the app's log file).
 tracing = "0.1.44"
@@ -142,6 +144,5 @@ windows-core = "0.62.2" # #[implement] names it
 [dev-dependencies]
 tempfile = "3.27.0"
 proptest = "1.7"
-socket2 = "0.6.5"
 clap_mangen = "0.3"
 clap_complete = "4.6"

@@ -70,6 +70,19 @@ pub struct Query {
     pub people: Vec<PersonId>,
     /// Only photos the cull found sharp (in focus, not a misfire), by the day's own analysis.
     pub sharp: bool,
+    /// Taken in or near a place ("in Lisbon", "near Sydney"): within `km` of it by GPS, or with its
+    /// name in the photo's IPTC place (photos without GPS that someone named).
+    pub near: Option<Near>,
+}
+
+/// A place a query is about, and how far from it counts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct Near {
+    /// "Lisbon".
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub km: f64,
 }
 
 /// The lens filter's name for photos without lens data.
@@ -137,6 +150,10 @@ fn validate(q: &Query) -> Result<()> {
     }
     for m in &q.months {
         anyhow::ensure!((1..=12).contains(m), "months are 1 to 12");
+    }
+    if let Some(n) = &q.near {
+        anyhow::ensure!(crate::places::valid([n.lat, n.lon]).is_some(), "a place needs a latitude and longitude");
+        anyhow::ensure!(n.km > 0.0 && n.km <= 20_000.0, "a distance is more than 0 km");
     }
     Ok(())
 }
@@ -420,6 +437,17 @@ pub fn evaluate(cat: &Catalog, src: &Sources, q: &Query) -> Result<Vec<Found>> {
                 continue;
             }
         }
+        if let Some(n) = &q.near {
+            let name = crate::places::index::fold(&n.name);
+            let named = |i: &crate::library::Iptc| {
+                [&i.location, &i.city, &i.state, &i.country].into_iter().flatten().any(|f| crate::places::index::fold(f).contains(&name))
+            };
+            if !any(&files, &|r| {
+                r.gps.is_some_and(|g| crate::places::distance_km(g, [n.lat, n.lon]) <= n.km) || src.meta.iptc.get(&r.rel).is_some_and(named)
+            }) {
+                continue;
+            }
+        }
         if !q.keywords.is_empty()
             && !any(&files, &|r| {
                 src.meta.keywords.get(&r.rel).is_some_and(|ks| ks.iter().any(|k| q.keywords.iter().any(|w| keyword_under(k, w))))
@@ -488,6 +516,8 @@ mod tests {
             camera: camera.map(Into::into),
             lens: lens.map(Into::into),
             focal: None,
+            gps: None,
+            side: None,
         }
     }
 
@@ -599,6 +629,25 @@ mod tests {
         assert_eq!(k("Places > Sydney"), ["C.JPG"]);
         assert_eq!(k("sydney"), ["C.JPG"]);
         assert!(k("Place").is_empty(), "no partial names");
+    }
+
+    #[test]
+    fn near_a_place_by_gps_or_by_the_place_someone_wrote() {
+        let mut c = cat();
+        c.files.get_mut("2026/2026-11-08 Fiesta/A.ARW").unwrap().gps = Some([38.7139, -9.1394]); // Lisbon, Baixa
+        c.files.get_mut("2026/2026-11-20/C.JPG").unwrap().gps = Some([-33.86, 151.21]); // Sydney
+        let mut meta = Meta::default();
+        meta.iptc.insert("2026/2026-11-08 Fiesta/B.JPG".into(), crate::library::Iptc { city: Some("Lisbon".into()), ..Default::default() });
+        let src = Sources { marks: &Marks::default(), meta: &meta, text: &no_text, people: &NoPeople, sharp: &no_sharp };
+        let near = |name: &str, lat: f64, lon: f64, km: f64| {
+            ids(&evaluate(&c, &src, &Query { near: Some(Near { name: name.into(), lat, lon, km }), ..Default::default() }).unwrap())
+        };
+        assert_eq!(near("Lisbon", 38.71667, -9.13333, 12.0), ["A.ARW", "B.JPG"], "by GPS, and named Lisbon without GPS");
+        assert_eq!(near("Sydney", -33.86785, 151.20732, 25.0), ["C.JPG"]);
+        assert!(near("Porto", 41.15, -8.61, 12.0).is_empty(), "Lisbon is 270 km from Porto");
+        assert_eq!(near("Porto", 41.15, -8.61, 300.0), ["A.ARW"], "but near enough at 300 km");
+        let bad = Query { near: Some(Near { name: "x".into(), lat: 100.0, lon: 0.0, km: 1.0 }), ..Default::default() };
+        assert!(evaluate(&c, &src, &bad).is_err());
     }
 
     fn run_meta(q: Query, meta: &Meta) -> Vec<String> {

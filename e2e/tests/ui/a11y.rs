@@ -17,7 +17,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
 
 /// axe-core (WCAG 2.2 A/AA: contrast, names, roles, nesting, 24 px targets…) over the whole window, in the
 /// dark and the light theme; the violations, or none.
-async fn axe_both_themes(s: &Session, view: &str) -> Vec<String> {
+pub(super) async fn axe_both_themes(s: &Session, view: &str) -> Vec<String> {
     let mut bad = vec![];
     for theme in ["dark", "light"] {
         s.js(&format!("document.documentElement.dataset.theme = '{theme}'; return 1")).await;

@@ -92,6 +92,7 @@
             </NavItem>
           </li>
         {/each}
+        <li><NavItem icon="map" current={v.kind === "map"} onclick={() => app.navigate({ kind: "map" })} attrs={{ "data-map": "1" }}>Map</NavItem></li>
         <li><NavItem icon="people" current={v.kind === "people"} onclick={() => { people.init(); app.navigate({ kind: "people" }); }}
           count={people.status?.enabled && people.visible.length ? fmtN(people.visible.length) : ""} attrs={{ "data-people": "1" }}>People</NavItem></li>
       </ul>

@@ -65,6 +65,28 @@ pub struct Settings {
     pub people: PeopleSettings,
     /// Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet.
     pub publish: PublishSettings,
+    /// The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only.
+    pub map: MapSettings,
+}
+
+/// The map's background (ADR 0022). OpenStreetMap's tiles are on by default (the owner's choice);
+/// off, the map draws the bundled coastline outline and asks no server for anything.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, PartialEq)]
+#[serde(default)]
+pub struct MapSettings {
+    /// Fetch map tiles (only those on screen; kept in a local cache).
+    pub tiles: bool,
+    /// The tile server, `{z}/{x}/{y}` filled in (OpenStreetMap's own unless changed; tests point at a local one).
+    pub tile_url: String,
+}
+
+/// OpenStreetMap's standard tiles (https://operations.osmfoundation.org/policies/tiles/).
+pub const OSM_TILES: &str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+impl Default for MapSettings {
+    fn default() -> Self {
+        MapSettings { tiles: true, tile_url: OSM_TILES.into() }
+    }
 }
 
 /// Publishing (ADR 0021 §3). The sign-in itself is in the OS keychain, never here.
@@ -323,6 +345,7 @@ impl Default for Settings {
             text_scale: 100,
             people: PeopleSettings::default(),
             publish: PublishSettings::default(),
+            map: MapSettings::default(),
         }
     }
 }

@@ -55,6 +55,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
             [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
             [CompletionResult]::new('publish', 'publish', [CompletionResultType]::ParameterValue, 'Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)')
+            [CompletionResult]::new('places', 'places', [CompletionResultType]::ParameterValue, 'Where photos were taken: place names from GPS, offline (GeoNames), and tagging photos with them')
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -402,6 +403,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--city', '--city', [CompletionResultType]::ParameterName, 'city')
             [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'state')
             [CompletionResult]::new('--country', '--country', [CompletionResultType]::ParameterName, 'country')
+            [CompletionResult]::new('--country-code', '--country-code', [CompletionResultType]::ParameterName, 'ISO country code ("AU")')
             [CompletionResult]::new('--clear', '--clear', [CompletionResultType]::ParameterName, 'Remove every keyword first')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -781,6 +783,78 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;publish;help;help' {
             break
         }
+        'siftshot;places' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Whether place names are installed, which version and how many places')
+            [CompletionResult]::new('lookup', 'lookup', [CompletionResultType]::ParameterValue, 'The place nearest a latitude and longitude (decimal degrees; south and west negative)')
+            [CompletionResult]::new('find', 'find', [CompletionResultType]::ParameterValue, 'A place by name ("Lisbon", "São Paulo"): the most populous of that name')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Shots with a location and the place nearest each (from the library''s catalog)')
+            [CompletionResult]::new('tag', 'tag', [CompletionResultType]::ParameterValue, 'Write each photo''s place (City, State, Country, Country Code) into the library and its Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;places;status' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;places;lookup' {
+            [CompletionResult]::new('--km', '--km', [CompletionResultType]::ParameterName, 'Only places this close, km')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;places;find' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;places;list' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;places;tag' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be tagged; write nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be tagged; write nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;places;help' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Whether place names are installed, which version and how many places')
+            [CompletionResult]::new('lookup', 'lookup', [CompletionResultType]::ParameterValue, 'The place nearest a latitude and longitude (decimal degrees; south and west negative)')
+            [CompletionResult]::new('find', 'find', [CompletionResultType]::ParameterValue, 'A place by name ("Lisbon", "São Paulo"): the most populous of that name')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Shots with a location and the place nearest each (from the library''s catalog)')
+            [CompletionResult]::new('tag', 'tag', [CompletionResultType]::ParameterValue, 'Write each photo''s place (City, State, Country, Country Code) into the library and its Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;places;help;status' {
+            break
+        }
+        'siftshot;places;help;lookup' {
+            break
+        }
+        'siftshot;places;help;find' {
+            break
+        }
+        'siftshot;places;help;list' {
+            break
+        }
+        'siftshot;places;help;tag' {
+            break
+        }
+        'siftshot;places;help;help' {
+            break
+        }
         'siftshot;people' {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -902,6 +976,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
             [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
             [CompletionResult]::new('publish', 'publish', [CompletionResultType]::ParameterValue, 'Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)')
+            [CompletionResult]::new('places', 'places', [CompletionResultType]::ParameterValue, 'Where photos were taken: place names from GPS, offline (GeoNames), and tagging photos with them')
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -1115,6 +1190,29 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;publish;nexxara;jobs' {
+            break
+        }
+        'siftshot;help;places' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Whether place names are installed, which version and how many places')
+            [CompletionResult]::new('lookup', 'lookup', [CompletionResultType]::ParameterValue, 'The place nearest a latitude and longitude (decimal degrees; south and west negative)')
+            [CompletionResult]::new('find', 'find', [CompletionResultType]::ParameterValue, 'A place by name ("Lisbon", "São Paulo"): the most populous of that name')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Shots with a location and the place nearest each (from the library''s catalog)')
+            [CompletionResult]::new('tag', 'tag', [CompletionResultType]::ParameterValue, 'Write each photo''s place (City, State, Country, Country Code) into the library and its Lightroom sidecar, from its GPS. A place you, Lightroom or another app set is never replaced')
+            break
+        }
+        'siftshot;help;places;status' {
+            break
+        }
+        'siftshot;help;places;lookup' {
+            break
+        }
+        'siftshot;help;places;find' {
+            break
+        }
+        'siftshot;help;places;list' {
+            break
+        }
+        'siftshot;help;places;tag' {
             break
         }
         'siftshot;help;people' {

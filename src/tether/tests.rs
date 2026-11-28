@@ -385,8 +385,11 @@ fn stopping_frees_the_port() {
 
 /// Who has `port` open (lsof), for a failure message.
 fn holders(port: u16) -> String {
-    std::process::Command::new("lsof").args(["-nP", &format!("-iTCP:{port}")]).output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    std::process::Command::new("lsof")
+        .args(["-nP", &format!("-iTCP:{port}")])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
 }
 
 /// A server like [`server`] that reports its [`FtpEvent`]s, with its own stall limit.

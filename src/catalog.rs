@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Bump when the record changes: catalogs are rebuilt (ADR 0001), the library itself is untouched.
-const VERSION: u32 = 2; // 2: focal length
+const VERSION: u32 = 3; // 2: focal length; 3: where it was taken
 
 /// One file of a shot as the catalog remembers it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +37,13 @@ pub struct Record {
     /// Focal length in mm, as shot (EXIF FocalLength).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focal: Option<f32>,
+    /// Where it was taken, [latitude, longitude]: its sidecar's location (Lightroom's Map module),
+    /// else its own EXIF / clip metadata ([`crate::places::gps_of`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gps: Option<[f64; 2]>,
+    /// Its sidecar's modification time when read (a location set in Lightroom later re-reads it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -108,15 +115,25 @@ impl Catalog {
         anyhow::ensure!(root.join(crate::library::STATE_DIR).is_dir(), "{} isn't a siftshot library (or isn't plugged in)", root.display());
         let id = crate::library::library_id(root)?;
         let old = Self::load_in(dir, &id);
-        let files: Vec<PathBuf> = walkdir::WalkDir::new(root)
+        let all: Vec<PathBuf> = walkdir::WalkDir::new(root)
             .min_depth(1)
             .into_iter()
             .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.') && !crate::library::skip_dir(e))
             .flatten()
             .filter(|e| e.file_type().is_file())
             .map(|e| e.into_path())
-            .filter(|p| crate::media::classify(p).and_then(kind_name).is_some())
             .collect();
+        // Sidecars by folder + stem (any case): a location Lightroom sets there changes the record.
+        let stem_key = |p: &Path| p.with_extension("").to_string_lossy().to_lowercase();
+        let sidecars: HashMap<String, u64> = all
+            .iter()
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp")))
+            .filter_map(|p| {
+                let t = std::fs::metadata(p).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+                Some((stem_key(p), t))
+            })
+            .collect();
+        let files: Vec<PathBuf> = all.into_iter().filter(|p| crate::media::classify(p).and_then(kind_name).is_some()).collect();
         use rayon::prelude::*;
         let recs: Vec<Record> = files
             .par_iter()
@@ -124,7 +141,8 @@ impl Catalog {
                 let rel = p.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
                 let md = std::fs::metadata(p).ok()?;
                 let mtime = md.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
-                if let Some(r) = old.files.get(&rel).filter(|r| r.size == md.len() && r.mtime == mtime) {
+                let side = sidecars.get(&stem_key(p)).copied();
+                if let Some(r) = old.files.get(&rel).filter(|r| r.size == md.len() && r.mtime == mtime && r.side == side) {
                     return Some(r.clone());
                 }
                 let kind = crate::media::classify(p).and_then(kind_name)?;
@@ -148,6 +166,8 @@ impl Catalog {
                     camera,
                     lens,
                     focal,
+                    gps: crate::places::gps_of(p),
+                    side,
                 })
             })
             .collect();
