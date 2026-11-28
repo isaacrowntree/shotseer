@@ -56,8 +56,9 @@ hundreds of photos); profiles, age gaps and low light separate the models more, 
    faces are grouped afresh, and each new group takes over the person (name, cover, hidden) most of its faces
    were in before. The cache key is the model file, its installed version and the alignment rules (ADR 0001: no
    compatibility shims).
-7. **Privacy**: everything is in `<library>/.siftshot/people.db`; sync never sends it (it carries media and the
-   per-photo marks only; names may follow later behind `PeopleSettings::sync_names`, default off). Names reach
+7. **Privacy**: everything is in `<library>/.siftshot/people.db`; sync sends a photo's faces and names only when
+   both computers allow it (`PeopleSettings::sync_names`, default off; ADR 0019). Copying photos into another of
+   the user's libraries brings them, as it brings every other per-photo store. Names reach
    Lightroom only with `xmp_names` (`People|Name`, through the byte-preserving merge, ADR 0005). "Forget all faces"
    deletes the database (and its journal) and switches People off.
 

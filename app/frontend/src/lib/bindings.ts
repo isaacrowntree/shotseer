@@ -248,6 +248,7 @@ export const events = {
 	openPath: makeEvent<OpenPathEvent, OpenPathEvent>("open-path"),
 	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
 	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
+	reattached: makeEvent<ReattachedEvent, ReattachedEvent>("reattached"),
 	syncDone: makeEvent<SyncDoneEvent_Serialize, SyncDoneEvent_Deserialize>("sync-done"),
 	syncError: makeEvent<SyncErrorEvent, SyncErrorEvent>("sync-error"),
 	syncProgress: makeEvent<SyncProgressEvent, SyncProgressEvent>("sync-progress"),
@@ -332,6 +333,8 @@ export type AppInfo_Deserialize = {
 	version: string,
 	/**  ffmpeg or the AI runtime/model isn't installed yet: offer the components setup. */
 	needs_components: boolean,
+	/**  Things to say once, quietly (a library that moved and was followed). */
+	notes: string[],
 };
 
 export type AppInfo_Serialize = {
@@ -347,6 +350,8 @@ export type AppInfo_Serialize = {
 	version: string,
 	/**  ffmpeg or the AI runtime/model isn't installed yet: offer the components setup. */
 	needs_components: boolean,
+	/**  Things to say once, quietly (a library that moved and was followed). */
+	notes: string[],
 };
 
 export type AppUpdate = AppUpdate_Serialize | AppUpdate_Deserialize;
@@ -1556,8 +1561,8 @@ export type PeopleSettings_Deserialize = {
 	/**  Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default. */
 	xmp_names?: boolean,
 	/**
-	 *  Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
-	 *  reserved: sync doesn't carry people yet.
+	 *  Let sync carry faces (boxes, crops, vectors) and person names between the owner's computers
+	 *  (`photo_state::Carry::sync`; both computers must allow it). Off by default.
 	 */
 	sync_names?: boolean,
 };
@@ -1579,8 +1584,8 @@ export type PeopleSettings_Serialize = {
 	/**  Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default. */
 	xmp_names: boolean,
 	/**
-	 *  Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
-	 *  reserved: sync doesn't carry people yet.
+	 *  Let sync carry faces (boxes, crops, vectors) and person names between the owner's computers
+	 *  (`photo_state::Carry::sync`; both computers must allow it). Off by default.
 	 */
 	sync_names: boolean,
 };
@@ -1836,6 +1841,9 @@ export type Query_Serialize = {
 	/**  Everyone named must be in the photo. */
 	people: string[],
 };
+
+/**  Photos moved or renamed outside Siftshot got their edits back (the quiet note to show). */
+export type ReattachedEvent = string;
 
 /**  One photo done. */
 export type Removed = {

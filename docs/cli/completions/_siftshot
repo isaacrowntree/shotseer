@@ -251,6 +251,14 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(reattach)
+_arguments "${_arguments_options[@]}" : \
+'--library=[The library (default\: the saved photo library)]:LIBRARY:_files' \
+'--dry-run[Show what would be reattached; change nothing]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (keywords)
 _arguments "${_arguments_options[@]}" : \
 '*--add=[]:ADD:_default' \
@@ -689,6 +697,10 @@ esac
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(reattach)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (keywords)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -851,6 +863,7 @@ _siftshot_commands() {
 'similar:Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep' \
 'collections:Smart collections\: saved queries over flags, stars, labels, dates, camera, lens, text, people' \
 'catalog:Refresh the library'\''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren'\''t plugged in' \
+'reattach:Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and \`catalog\` do this by themselves' \
 'keywords:Keywords (hierarchical\: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars' \
 'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
 'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
@@ -977,6 +990,7 @@ _siftshot__subcmd__help_commands() {
 'similar:Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep' \
 'collections:Smart collections\: saved queries over flags, stars, labels, dates, camera, lens, text, people' \
 'catalog:Refresh the library'\''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren'\''t plugged in' \
+'reattach:Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and \`catalog\` do this by themselves' \
 'keywords:Keywords (hierarchical\: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars' \
 'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
 'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
@@ -1134,6 +1148,11 @@ _siftshot__subcmd__help__subcmd__people__subcmd__setup_commands() {
 _siftshot__subcmd__help__subcmd__picks_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help picks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__reattach_commands] )) ||
+_siftshot__subcmd__help__subcmd__reattach_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help reattach commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__search_commands] )) ||
 _siftshot__subcmd__help__subcmd__search_commands() {
@@ -1339,6 +1358,11 @@ _siftshot__subcmd__people__subcmd__setup_commands() {
 _siftshot__subcmd__picks_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot picks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__reattach_commands] )) ||
+_siftshot__subcmd__reattach_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot reattach commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__search_commands] )) ||
 _siftshot__subcmd__search_commands() {

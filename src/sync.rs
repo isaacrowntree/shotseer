@@ -18,7 +18,7 @@
 //! | `POST /v2/prove` | `{}` | [`ProveReply`]: the main library's storage ids |
 //! | `POST /v2/have` | [`HaveRequest`]: stream + (hash, size) list | for each: the main library's path, or null |
 //! | `PUT /v2/file?stream&rel&hash&size&mtime` | file bytes | [`FileReply`]: where it landed |
-//! | `POST /v2/meta` | [`Meta`]: each photo's whole record (`records`: flags, stars, labels, keywords, IPTC, edit, with change times and clears) keyed by main-library paths | [`MetaReply`]: what was kept because the main library's change is newer |
+//! | `POST /v2/meta` | [`Meta`]: each photo's whole record (`records`: flags, stars, labels, keywords, IPTC, edit, with change times and clears) keyed by main-library paths, and `state`: every other registered per-photo store that travels (`photo_state`: AI index, clip thumbnails, faces and names when both computers allow) | [`MetaReply`]: what was kept because the main library's change is newer |
 //! | `POST /v2/verify` | [`VerifyRequest`]: files and their current records | for each: re-read from disk now, ok? and does the main library hold that record (or newer)? |
 //!
 //! Pairing is a PAKE (SPAKE2 over Ed25519, keyed by the code): someone watching the exchange

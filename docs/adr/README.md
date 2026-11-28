@@ -20,3 +20,4 @@
 | [0017](0017-dual-licence.md) | Siftshot is dual-licensed MIT OR Apache-2.0 | Accepted, 2026-11-27 |
 | [0016](0016-lens-correction.md) | Lens correction: the file's own data first, lensfun as a downloaded component, never twice | Proposed, 2026-11-27 |
 | [0018](0018-people.md) | People: ArcFace by default, SFace for commercial use and as the fallback; local, opt-in, incremental clustering | Accepted, 2026-11-27 |
+| [0019](0019-per-photo-state-registry.md) | Per-photo state: one registry of stores; moves outside Siftshot re-attach by exact content identity; edits travel in sidecars | Accepted, 2026-11-28 |
