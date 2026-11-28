@@ -115,6 +115,21 @@ Still open: the texture false positive itself is still reported (78.5 %, 89.5 % 
 hair #16, day B's faint wide blobs, ordinary specks' median (1.07 vs 1.00 at c0: some
 predictions in texture are now refused).
 
+## Backgrounds at the frame's edge (detector v4, Nov 2026)
+The background under each photo (and the stack's wide surround) was the mean of the smooth pixels
+under a Gaussian window. Where the frame cuts that window off, the mean of a gradient sits at the
+window's centroid, so a sky darkening towards an edge left a dark band there in every photo: in the
+synthetic days (`synth::scene`, brighter to the right and down) about 120 of ~150 stack candidates
+lay along the top and left edges, each fitted in every photo. Now, within the 3r blocks where the
+window is cut off, a plane fitted to the same weighted pixels takes over from the mean (normalised
+convolution of order 1, `masked_gauss_coarse`); in the open nothing changes. Candidates in the
+synthetic days: 127 → 27, 160 → 29, 180 → 22, 148 → 17, 133 → 8, 274 → 145, none along an
+edge. `gradients_and_vignetting_leave_no_edge_candidates`: 184 edge candidates → 0 with gradients
+and 30 % corner vignetting; with 60 % (−1.3 EV, uncorrected and wide open) 400 → ~20 remain (a
+quadric fit removed those too, but its block-to-block noise raised the stack's noise along the
+edges of real photos and cost a speck on day B). Stream EVAL's days A, B and both clean twins
+(54 photos): the same specks found and the same false positives as v3.
+
 ## Aperture model and body map
 `dust::Aperture` per speck from its hits: `r(N)² = a0² + (k/N)²` (a line in 1/N²), `A·r²`
 conserved; with one aperture only, `k` defaults to 0.022 (1.5 mm of filter over 36 mm, which the

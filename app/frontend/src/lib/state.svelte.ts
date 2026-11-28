@@ -67,7 +67,7 @@ export class AppState {
   panels = $state(true);
   /** Ctrl/⌘+/: the shortcuts overlay. */
   helpOpen = $state(false);
-  settingsOpen = $state<false | "first" | "normal">(false);
+  settingsOpen = $state<false | "first" | "normal" | "tether">(false);
   sync = new SyncFeature(this);
   comp = new UpdatesFeature(this);
   confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void; note?: string; focusGo?: boolean; cancel?: string; onCancel?: () => void }>(null);
@@ -220,7 +220,9 @@ export class AppState {
     if (!this.tether?.running) return;
     try {
       // The place usually stays the same from one part of a shoot to the next.
-      await commands.tetherNewSegment(null, this.tether.segment?.place ?? null);
+      const seg = await commands.tetherNewSegment(null, this.tether.segment?.place ?? null);
+      // Space means "new segment" while tethered: say what it did (J7-17).
+      if (seg) this.showToast(`Segment ${String(seg.number).padStart(2, "0")} started`);
     } catch (e) { this.showToast(String(e), true); }
     await this.refreshTether();
   }

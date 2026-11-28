@@ -3,6 +3,7 @@
   import { clone, fmtBytes, platform } from "../lib/format";
   import StreamPreset from "./StreamPreset.svelte";
   import PeopleSetup from "./PeopleSetup.svelte"; // stream PEOPLE
+  import TetherSetup from "./TetherSetup.svelte"; // stream C2
   import { people } from "../lib/people.svelte";
   import type { Settings, TetherInfo } from "../lib/types";
   import { commands } from "../lib/bindings";
@@ -12,6 +13,8 @@
   let autostart = $state(app.info!.autostart);
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
+  // Opened from the tether bar: straight to the camera's values (J7-05).
+  $effect(() => { if (app.settingsOpen === "tether") queueMicrotask(() => { const q = (a: string, b: string) => document.querySelector<HTMLElement>(a) ?? document.querySelector<HTMLElement>(b); q("#set-tether-section", "#set-tether")?.scrollIntoView({ block: "start" }); q("#set-tether-password", "#set-tether")?.focus(); }); });
   let tether = $state<TetherInfo | null>(null);
   const usb = $derived(app.tether?.usb ?? tether?.usb ?? null);
   const refreshTether = () => commands.tetherInfo().then((t) => (tether = t)).catch(() => {});
@@ -89,12 +92,10 @@
         <span class="hint">Suggestions from the local AI, kept under the keyword "siftshot" so you can filter or delete them in Lightroom in one go.</span>
         <label class="check"><input type="checkbox" id="set-tether" bind:checked={work.tether.enabled} />Receive shots from the camera as I take them (FTP transfer, or the camera on USB)</label>
         {#if work.tether.enabled}
-          <div class="row tether"><span class="hint">On the camera: MENU → Network → Transfer/Remote → FTP Transfer Func. → Server Setting.
-            Host Name <b class="mono">{tether?.host ?? "this computer's address"}</b>, Port <b class="mono">{work.tether.port}</b>,
-            User <b class="mono">{work.tether.user}</b>{#if tether?.password}, Password <b class="mono">{tether.password}</b>{:else} (the password appears after Save){/if}.
-            Secure Protocol Off, Passive Mode On, then FTP Function On and Auto FTP Transfer On. Set the transfer to RAW only if you don't keep JPEGs.
-            {#if tether?.error}<br /><b>Not receiving: {tether.error}</b>{/if}</span></div>
+          <!-- stream C2: the camera's values, applied on Save without a restart -->
+          <TetherSetup value={work.tether} info={tether} saved={app.settings?.tether ?? work.tether} />
           <label class="check"><input type="checkbox" id="set-tether-usb" bind:checked={work.tether.usb} />Also receive from a camera plugged in over USB</label>
+          <span class="hint">Siftshot then keeps each camera plugged in open (never an iPhone or iPad), so Lightroom's or Capture One's tethering and Photos can't use it while this is on.</span>
           {#if work.tether.usb}
             <div class="row tether"><span class="hint">
               {#if usb?.cameras.length}<b>{usb.cameras.map((c) => c.name).join(", ")} connected over USB</b>{#each usb.cameras as c, i (i)}{#if c.error}<br />{c.name}: {c.error}{/if}{/each}

@@ -11,8 +11,9 @@
 //!    brightness. Only **smooth** pixels may vote: a pixel is smooth when few pixels in a
 //!    33 px window around it have a fine-scale gradient above 2 % (sky, walls, water; a speck
 //!    is too small a share of the window to hide itself), and it isn't clipped or near black.
-//! 3. The residual is the log luminance minus a background blurred over smooth pixels only
-//!    (normalised convolution, so a bright edge beside the sky can't fake a dark ring).
+//! 3. The residual is the log luminance minus a background fitted over smooth pixels only
+//!    (normalised convolution, so a bright edge beside the sky can't fake a dark ring; near the
+//!    frame's edge of order 1, a local plane, so a gradient meeting the edge leaves no band there).
 //! 4. Residuals are averaged per pixel over the photos where that pixel was smooth (two stacks:
 //!    narrow apertures, f/5 and up, at half size; wide ones at quarter size, where specks are
 //!    big and faint). Dark blobs in the stack that stand out from its noise are candidates.
@@ -43,7 +44,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Bumped whenever detection changes: older caches are ignored and rebuilt (ADR 0001).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Radius of the closing that keeps deep specks from masking themselves (px of the half-size image).
 const CLOSE_R: usize = 8;
@@ -200,11 +201,23 @@ fn masked_gauss(v: &Plane, m: &[bool], sigma: f32) -> (Plane, Plane) {
     (out, mb)
 }
 
-/// [`masked_gauss`] for a wide blur, computed on `f`×`f` block sums and interpolated back:
-/// the background is smooth at this scale, so this costs 1/f² of the full-size blur.
+/// The smooth-area background of `v` for a wide blur (`sigma` px), on `f`×`f` blocks and
+/// interpolated back: the background is smooth at this scale, so this costs 1/f² of a full-size blur.
+///
+/// In the open it is [`masked_gauss`]: the mean of the smooth pixels under a Gaussian window. Where
+/// the frame's edge cuts that window off, the mean of a brightness gradient sits at the window's
+/// centroid, not at the pixel: a sky darkening towards an edge (or vignetting, which does so at the
+/// same sensor pixels in every photo) left a dark band along the edges that the stack reported as a
+/// row of specks, each then fitted in every photo. So there the mean hands over to a plane fitted
+/// to the same weighted pixels (normalised convolution of order 1), which follows the gradient to
+/// the edge. Only there: a fit does no better than the mean in the open, and around people and
+/// buildings (holes in the smooth mask) it would extrapolate across them. (A quadric would also
+/// follow the curve of strong vignetting into the corners, but its fits are noisy at the block
+/// scale and raised the stack's noise along the edges of real photos.)
 fn masked_gauss_coarse(v: &Plane, m: &[bool], sigma: f32, f: usize) -> Plane {
     let (w, h) = (v.w, v.h);
     let (cw, ch) = (w.div_ceil(f), h.div_ceil(f));
+    // The mean: block sums of v and of the mask, blurred.
     let mut vm = Plane::new(cw, ch);
     let mut mm = Plane::new(cw, ch);
     vm.d.par_chunks_mut(cw).zip(mm.d.par_chunks_mut(cw)).enumerate().for_each(|(cy, (rv, rm))| {
@@ -218,29 +231,166 @@ fn masked_gauss_coarse(v: &Plane, m: &[bool], sigma: f32, f: usize) -> Plane {
             }
         }
     });
-    let (vb, mb) = (vm.gauss(sigma / f as f32), mm.gauss(sigma / f as f32));
-    let mut out = Plane::new(w, h);
+    let sc = sigma / f as f32;
+    let (mut vb, mb) = (vm.gauss(sc), mm.gauss(sc));
+    let floor = 1e-3 * (f * f) as f32;
+    // Near the edge a plane's value at the block's centre replaces the mean (as the blurred sum it
+    // stands for: value × weight). `Plane::gauss` is three boxes of radius r: the frame cuts its
+    // window off up to 3r blocks in; the plane takes over fully a window radius nearer the edge.
+    let r = (((4.0 * sc * sc + 1.0).sqrt() - 1.0) / 2.0).round().max(1.0) as usize;
+    let sd = (3.0 * (((2 * r + 1) * (2 * r + 1) - 1) as f64 / 12.0)).sqrt();
+    let reach = (3 * r) as f64 + 1.0;
+    let owned = (reach - 0.5).ceil() as usize;
+    // Each edge's strip of blocks, deep enough (3r more) that its blurred sums are exact over the
+    // `owned` blocks it fits (the corners belong to the top and bottom strips).
+    let depth = owned + 3 * r;
+    let (dx, dy) = (depth.min(cw), depth.min(ch));
+    let (top, bottom) = (owned.min(ch), ch.saturating_sub(owned).max(owned.min(ch)));
+    let strips = [
+        (0, cw, 0, dy, 0..top, 0..cw),
+        (0, cw, ch - dy, ch, bottom..ch, 0..cw),
+        (0, dx, 0, ch, top..bottom, 0..owned.min(cw)),
+        (cw - dx, cw, 0, ch, top..bottom, cw.saturating_sub(owned).max(owned.min(cw))..cw),
+    ];
+    for (x0, x1, y0, y1, rows, cols) in strips {
+        let planes = edge_planes(v, m, f, (x0, x1, y0, y1), r);
+        for cy in rows {
+            for cx in cols.clone() {
+                let c = cy * cw + cx;
+                let s0 = mb.d[c];
+                let (bx, by) = (cx as f64 + 0.5, cy as f64 + 0.5);
+                let edge = bx.min(cw as f64 - bx).min(by).min(ch as f64 - by);
+                let t = ((reach - edge) / sd).clamp(0.0, 1.0);
+                let Some(plane) = planes[(cy - y0) * (x1 - x0) + (cx - x0)] else { continue };
+                if s0 > floor && t > 0.0 {
+                    let mean = (vb.d[c] / s0) as f64;
+                    vb.d[c] = ((t * plane + (1.0 - t) * mean) * s0 as f64) as f32;
+                }
+            }
+        }
+    }
+    // Back to full size, bilinearly; past the outermost block centres (half a block at the
+    // frame's edge) continued along the same line rather than held flat.
     let lerp_axis = |p: usize, n: usize| {
-        let c = ((p as f32 + 0.5) / f as f32 - 0.5).clamp(0.0, (n - 1) as f32);
-        let i = (c as usize).min(n.saturating_sub(2));
-        (i, (i + 1).min(n - 1), c - i as f32)
+        let c = (p as f32 + 0.5) / f as f32 - 0.5;
+        let i = (c.max(0.0) as usize).min(n.saturating_sub(2));
+        (i, (i + 1).min(n - 1), if n > 1 { c - i as f32 } else { 0.0 })
     };
     let xs: Vec<(usize, usize, f32)> = (0..w).map(|x| lerp_axis(x, cw)).collect();
-    let floor = 1e-3 * (f * f) as f32;
+    let mut out = Plane::new(w, h);
     out.d.par_chunks_mut(w).enumerate().for_each(|(y, o)| {
         let (y0, y1, fy) = lerp_axis(y, ch);
         for (x, ov) in o.iter_mut().enumerate() {
             let (x0, x1, fx) = xs[x];
-            let at = |p: &Plane| {
+            let at = |p: &Plane, fx: f32, fy: f32| {
                 let a = p.d[y0 * cw + x0] + (p.d[y0 * cw + x1] - p.d[y0 * cw + x0]) * fx;
                 let b = p.d[y1 * cw + x0] + (p.d[y1 * cw + x1] - p.d[y1 * cw + x0]) * fx;
                 a + (b - a) * fy
             };
-            let mw = at(&mb);
-            *ov = if mw > floor { at(&vb) / mw } else { 0.0 };
+            let mw = at(&mb, fx, fy);
+            *ov = if mw > floor {
+                at(&vb, fx, fy) / mw
+            } else {
+                // Continuing the weights outwards can take them to nothing: hold flat there.
+                let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
+                let mw = at(&mb, fx, fy);
+                if mw > floor { at(&vb, fx, fy) / mw } else { 0.0 }
+            };
         }
     });
     out
+}
+
+/// Per block of the blocks `x0..x1` × `y0..y1` (a strip along an edge): the value at its centre of
+/// the plane fitted by weighted least squares to the smooth pixels under the same window as
+/// [`masked_gauss_coarse`]'s mean (three clipped boxes of radius r). Exact where the strip holds
+/// the whole window.
+fn edge_planes(v: &Plane, m: &[bool], f: usize, (x0, x1, y0, y1): (usize, usize, usize, usize), r: usize) -> Vec<Option<f64>> {
+    let (w, h) = (v.w, v.h);
+    let (sw, sh) = (x1 - x0, y1 - y0);
+    // Per block, over its smooth pixels: Σ1, Σx, Σy, Σx², Σxy, Σy², Σv, Σvx, Σvy, positions in
+    // blocks from the strip's centre (f64: they are re-centred on each block below).
+    let (ox, oy) = ((x0 + x1) as f64 / 2.0, (y0 + y1) as f64 / 2.0);
+    let mut sums = vec![[0f64; 9]; sw * sh];
+    sums.par_chunks_mut(sw.max(1)).enumerate().for_each(|(ry, row)| {
+        let cy = y0 + ry;
+        for y in cy * f..((cy + 1) * f).min(h) {
+            let py = (y as f64 + 0.5) / f as f64 - oy;
+            for x in x0 * f..(x1 * f).min(w) {
+                let i = y * w + x;
+                if m[i] {
+                    let (px, val) = ((x as f64 + 0.5) / f as f64 - ox, v.d[i] as f64);
+                    let s = &mut row[x / f - x0];
+                    for (k, t) in [1.0, px, py, px * px, px * py, py * py, val, val * px, val * py].into_iter().enumerate() {
+                        s[k] += t;
+                    }
+                }
+            }
+        }
+    });
+    let blurred: Vec<Vec<f64>> = (0..9)
+        .into_par_iter()
+        .map(|k| {
+            let mut p: Vec<f64> = sums.iter().map(|s| s[k]).collect();
+            for _ in 0..3 {
+                p = box_mean64(&p, sw, sh, r);
+            }
+            p
+        })
+        .collect();
+    // A tiny ridge on the slopes keeps a support that is a thin strip from tilting wildly.
+    let ridge = 1e-4 * 3.0 * (((2 * r + 1) * (2 * r + 1) - 1) as f64 / 12.0);
+    (0..sw * sh)
+        .into_par_iter()
+        .map(|c| {
+            let g = |k: usize| blurred[k][c];
+            let s0 = g(0);
+            if s0 <= 0.0 {
+                return None;
+            }
+            // About the block's centre (bx, by): the plane a + b·(x − bx) + c·(y − by).
+            let (bx, by) = ((x0 + c % sw) as f64 + 0.5 - ox, (y0 + c / sw) as f64 + 0.5 - oy);
+            let (sx, sy) = (g(1) - bx * s0, g(2) - by * s0);
+            let sxx = g(3) - 2.0 * bx * g(1) + bx * bx * s0 + ridge * s0;
+            let sxy = g(4) - bx * g(2) - by * g(1) + bx * by * s0;
+            let syy = g(5) - 2.0 * by * g(2) + by * by * s0 + ridge * s0;
+            let (sv, svx, svy) = (g(6), g(7) - bx * g(6), g(8) - by * g(6));
+            // a by Cramer's rule.
+            let det3 = |m: [[f64; 3]; 3]| {
+                m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                    + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+            };
+            let d = det3([[s0, sx, sy], [sx, sxx, sxy], [sy, sxy, syy]]);
+            (d.abs() > 1e-12 * s0 * s0 * s0).then(|| det3([[sv, sx, sy], [svx, sxx, sxy], [svy, sxy, syy]]) / d)
+        })
+        .collect()
+}
+
+/// Box mean of radius r along rows, then down columns (windows clipped at the edges).
+fn box_mean64(d: &[f64], w: usize, h: usize, r: usize) -> Vec<f64> {
+    fn rows(d: &[f64], w: usize, r: usize) -> Vec<f64> {
+        let mut out = vec![0f64; d.len()];
+        out.par_chunks_mut(w).zip(d.par_chunks(w)).for_each(|(o, s)| {
+            let mut acc: f64 = s[..(r + 1).min(w)].iter().sum();
+            let mut n = (r + 1).min(w);
+            for x in 0..w {
+                o[x] = acc / n as f64;
+                if x + r + 1 < w {
+                    acc += s[x + r + 1];
+                    n += 1;
+                }
+                if x >= r {
+                    acc -= s[x - r];
+                    n -= 1;
+                }
+            }
+        });
+        out
+    }
+    let t = |d: &[f64], w: usize, h: usize| -> Vec<f64> { (0..w * h).map(|i| d[(i % h) * w + i / h]).collect() };
+    let a = rows(d, w, r);
+    let b = rows(&t(&a, w, h), h, r);
+    t(&b, h, w)
 }
 
 // ---------- one photo ----------
@@ -499,7 +649,9 @@ impl Stack {
         let mut out: Vec<(f32, f32, f32, f32)> = vec![];
         for s in [1.5f32, 3.0, 6.0, 12.0] {
             let (a, cov) = masked_gauss(&mean, &valid, s);
-            let (b, _) = masked_gauss(&mean, &valid, 4.0 * s);
+            // The surround: at the wider scales, the same edge-aware background as each photo's
+            // (a gradient left in the stack would otherwise make its own band along the edges).
+            let b = if s >= 3.0 { masked_gauss_coarse(&mean, &valid, 4.0 * s, 4) } else { masked_gauss(&mean, &valid, 4.0 * s).0 };
             let (e, _) = masked_gauss(&se, &valid, s);
             let q: Vec<f32> =
                 (0..w * h).map(|i| if valid[i] && cov.d[i] > 0.5 { (a.d[i] - b.d[i]) / (e.d[i] + 1e-4) } else { 0.0 }).collect();
@@ -1076,6 +1228,11 @@ pub fn analyse_seeded<F: Fn(usize) -> Option<Shot> + Sync>(count: usize, load: F
         };
         let x = med(&mut hits.iter().map(|h| h.1.x).collect()) / w0 as f32;
         let y = med(&mut hits.iter().map(|h| h.1.y).collect()) / h0 as f32;
+        // A piece of a hair (above the stack's candidates on a hair were dropped; this is one
+        // that sat just off its end and was measured onto it).
+        if !seeded && lines.iter().any(|l| l.dist(x * w0 as f32, y * h0 as f32) <= 6.0) {
+            continue;
+        }
         // The same speck found twice (two scales or stacks): keep the first.
         if out.iter().any(|s: &Speck| ((s.x - x) * w0 as f32).hypot((s.y - y) * h0 as f32) < 3.0 + s.r * long) {
             continue;
@@ -1493,6 +1650,36 @@ mod tests {
             })
         });
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    /// Gradient skies and vignetting fill whole frames, and vignetting darkens the same sensor
+    /// pixels in every photo: the stack must show nothing along the frame's edges. (A background
+    /// that was the plain mean of a window cut off by the edge left a dark band wherever the sky
+    /// darkened towards it: 184 candidates along the edges here, and 120 of ~150 in the synthetic
+    /// days of the other tests, each then fitted in every photo.)
+    #[test]
+    fn gradients_and_vignetting_leave_no_edge_candidates() {
+        let (w, h) = (600usize, 400usize);
+        let mut st: Option<Stack> = None;
+        for i in 0..8u64 {
+            let mut rng = Rng(i * 7919 + 3);
+            // Brighter towards a different corner in each photo; the lens takes 30 % in the corners.
+            let (gx, gy) = ([0.45, -0.3, 0.2, -0.45][i as usize % 4], [0.2, 0.25, -0.3, -0.1][i as usize % 4]);
+            let img = RgbImage::from_fn(w as u32, h as u32, |x, y| {
+                let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+                let rr = ((u - 0.5).powi(2) + (v - 0.5).powi(2)) / 0.5;
+                let l = (0.4 + gx * (u - 0.5) + gy * (v - 0.5)) * (1.0 - 0.3 * rr) * (1.0 + 0.01 * rng.gauss());
+                let g = ((if l <= 0.0031308 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 }) * 255.0).round() as u8;
+                image::Rgb([g, g, g])
+            });
+            let p = prep(&img);
+            let r = p.residual(16.0);
+            st.get_or_insert_with(|| Stack::new(p.w, p.h)).add(&p, &r);
+        }
+        let st = st.expect("stacked");
+        let edge: Vec<_> =
+            st.candidates(3).into_iter().filter(|&(x, y, _)| x.min(y).min(w as f32 - 1.0 - x).min(h as f32 - 1.0 - y) < 32.0).collect();
+        assert!(edge.is_empty(), "{} candidates along the edges: {edge:?}", edge.len());
     }
 
     #[test]

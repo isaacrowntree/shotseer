@@ -3,7 +3,7 @@
   // shots go, and the segment controls (like Lightroom's tether bar). Never modal: Space or
   // Ctrl/⌘+Shift+T starts the next segment from anywhere but a text field.
   import { app } from "../lib/state.svelte";
-  import { events } from "../lib/bindings";
+  import { commands, events } from "../lib/bindings";
   // Only this bar uses it: imported here rather than through lib/types.ts.
   import type { TetherStatus_Serialize as TetherStatus } from "../lib/bindings";
   import { kbd, platform } from "../lib/format";
@@ -24,7 +24,9 @@
   let now = $state(Date.now());
   $effect(() => { const i = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(i); });
 
-  const failed = $derived(st.state.state === "failed" || st.state.state === "login-refused" || st.state.state === "locked");
+  const failed = $derived(["failed", "login-refused", "locked", "gave-up"].includes(st.state.state));
+  // Something to check on the camera, not a broken receiver (J7-04, J7-10).
+  const caution = $derived(["out-of-reach", "usb-no-shot-yet", "trying"].includes(st.state.state));
   function ago(ms: number): string {
     const s = Math.max(0, Math.round((now - ms) / 1000));
     return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`;
@@ -33,40 +35,65 @@
     const s = st.state;
     switch (s.state) {
       case "off": return "Off";
+      case "paused": return "Paused";
       case "waiting": return "Waiting for camera";
+      case "trying": return `Camera at ${s.address} logging in…`;
       case "connected": return `Connected · ${s.via.join(", ")}`;
-      case "login-refused": return `Login refused · ${s.address}`;
+      case "usb-no-shot-yet": return `${s.cameras.join(", ")} on USB: take a test shot`;
+      case "login-refused": return s.user != null ? `Unknown user "${s.user}" · ${s.address}` : `Wrong password · ${s.address}`;
       case "locked": return `Locked (${Math.max(1, Math.ceil((s.until_ms - now) / 60000))} min) · ${s.address}`;
+      case "gave-up": return `Camera gave up before logging in · ${s.address}`;
+      case "out-of-reach": return `Camera out of reach? · ${s.address}`;
       case "failed": return `Failed: ${s.reason}`;
     }
   });
   const hint = $derived.by(() => {
-    switch (st.state.state) {
-      case "waiting": return `On the camera: Host Name ${t.host ?? "this computer's address"}, Port ${t.port}`;
-      case "login-refused": return "The camera's user name or password doesn't match Settings";
-      case "locked": return "Too many wrong passwords from this camera: it's turned away for 5 minutes";
+    const s = st.state;
+    switch (s.state) {
+      case "waiting": return t.host ? `On the camera: Host ${t.host}, Port ${t.port}, User ${t.user}` : "No network: join Wi-Fi or plug in Ethernet";
+      case "login-refused": return s.user != null ? `Siftshot expects the user "${t.user}"` : "The camera's password doesn't match Settings";
+      case "locked": return "Too many wrong passwords from this camera: it's turned away for 5 minutes, or let it try again now";
+      case "gave-up": return "It connected and closed without logging in: on the camera, turn Secure Protocol (FTPS/SFTP) off";
+      case "out-of-reach": return "A shot stopped mid-transfer. The camera sends it again when back in range: check its transfer list";
+      case "usb-no-shot-yet": return "Sony, Canon and Fujifilm cameras may not send over USB to Siftshot: if no shot arrives, use FTP (Settings)";
+      case "paused": return "Cameras are turned away until you resume";
       default: return "";
     }
   });
+  // Shown on the bar, not only as a tooltip, where the photographer has something to do.
+  const why = $derived(["gave-up", "out-of-reach", "usb-no-shot-yet"].includes(st.state.state) ? hint : "");
   const count = $derived(st.in_segment == null ? "" : ` (${st.in_segment} in ${t.segment ? "this segment" : "the day folder"})`);
+  async function unlock() { try { await commands.tetherUnlock(); } catch (e) { app.showToast(String(e), true); } }
+  async function pause(on: boolean) { try { await commands.tetherPause(on); } catch (e) { app.showToast(String(e), true); } await app.refreshTether(); }
+  // A new segment flashes where shots now go (J7-17).
+  let flash = $state(false);
+  $effect(() => { void t.segment?.number; flash = true; const i = setTimeout(() => (flash = false), 1200); return () => clearTimeout(i); });
 </script>
 
-<div class="tether-bar chrome" class:failed role="region" aria-label="Tethered shoot">
+<div class="tether-bar chrome" class:failed class:caution role="region" aria-label="Tethered shoot">
   <span class="live" id="tether-status" data-state={st.state.state} title={hint} role="status">
     <i></i>{words}{#if st.state.state === "waiting"} <span class="src mono">{t.host ?? ""}:{t.port}</span>{/if}
   </span>
-  {#if failed}<button class="btn ghost" type="button" id="tether-settings" onclick={() => (app.settingsOpen = "normal")}>Open Settings</button>{/if}
+  {#if why}<span class="why" id="tether-why">{why}</span>{/if}
+  {#if st.state.state === "locked"}<button class="btn ghost" type="button" id="tether-unlock" onclick={unlock}>Let the camera try again</button>{/if}
+  {#if failed}<button class="btn ghost" type="button" id="tether-settings" onclick={() => (app.settingsOpen = "tether")}>Open Settings</button>{/if}
+  {#if st.ftp_problem}<span class="problem" id="tether-ftp-problem" title={st.ftp_problem}>FTP: {st.ftp_problem}</span>{/if}
   {#if st.last_shot_ms != null}<span class="last" id="tether-last">Last shot {ago(st.last_shot_ms)}{count}</span>{/if}
-  <span class="where" title="Where new shots go">
+  {#if st.filing}<span class="problem" id="tether-filing" title={st.filing.reason}>{st.filing.waiting} waiting to be filed: {st.filing.reason}</span>{/if}
+  {#if st.left_out}<span class="last" id="tether-left-out" title="Already in the library, or left out by your import rules (JPEGs when RAW only). Kept in the library's .siftshot/tether/left-out folder.">{st.left_out} left out</span>{/if}
+  <span class="where" class:flash title="Where new shots go">
     {#if t.segment}{day} <span class="sep">›</span> <b>{t.segment.folder}</b>{:else}{day}{/if}
   </span>
   {#if t.segment}{#key t.segment.number}<SegmentName segment={t.segment} onsave={(n, p) => app.nameSegment(n, p)} compact />{/key}{/if}
   <span class="spacer"></span>
-  {#if t.running}
+  {#if st.state.state === "paused"}
+    <button class="btn primary" type="button" id="tether-resume" onclick={() => pause(false)}>Resume</button>
+  {:else if t.running}
     <button class="btn primary" type="button" id="new-segment" onclick={() => app.newSegment()} title={`New segment (${keysOf(shortcut("new-segment")!, platform === "mac").join(" or ")})`}>
       New segment <kbd>{kbd("new-segment")}</kbd>
     </button>
-    {#if t.segment}<button class="btn ghost" type="button" onclick={() => app.endSegments()} title="New shots go to the day folder itself">No segments</button>{/if}
+    {#if t.segment}<button class="btn ghost" type="button" id="tether-day-folder" onclick={() => app.endSegments()} title="New shots go to the day folder itself">Back to day folder</button>{/if}
+    <button class="btn ghost" type="button" id="tether-pause" onclick={() => pause(true)} title="Turn cameras away for now; tethering stays on">Pause</button>
   {/if}
 </div>
 
@@ -80,6 +107,11 @@
   .live[data-state="connected"] i { animation: pulse 1.6s ease-in-out infinite; }
   .live[data-state="waiting"] { color: var(--muted); }
   .failed .live { color: var(--danger); }
+  .caution .live { color: var(--accent); }
+  .why { color: var(--muted); font-size: var(--step--1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 52ch; }
+  .problem { color: var(--danger); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 36ch; }
+  .where.flash b { animation: flash 1.2s ease-out; }
+  @keyframes flash { 0%, 40% { background: color-mix(in oklch, var(--accent) 35%, transparent); } 100% { background: transparent; } }
   @keyframes pulse { 50% { opacity: .35; } }
   .src { color: var(--muted); font-weight: 400; }
   .last { color: var(--muted); white-space: nowrap; }
@@ -88,5 +120,5 @@
   .sep { color: var(--faint); }
   .spacer { flex: 1; }
   kbd { margin-left: 6px; }
-  @media (prefers-reduced-motion: reduce) { .live i { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .live i, .where.flash b { animation: none; } }
 </style>
