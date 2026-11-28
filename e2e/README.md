@@ -12,7 +12,9 @@ cargo xtask e2e <card-dir>   # a real card's folder instead of the synthetic one
 
 `SIFTSHOT_E2E_STEPS=first_run,import_preview,import_run,video cargo xtask e2e --linux` runs only the listed steps (a
 step needs the earlier ones it builds on): a cheap loop for one step, e.g. when chasing a flaky one.
-`SIFTSHOT_E2E_REPEAT=<step>:<n>[,…]` runs those steps `n` times in a row in the same session.
+`SIFTSHOT_E2E_REPEAT=<step>:<n>[,…]` runs those steps `n` times in a row in the same session (`first_run`
+starts the app afresh, with no settings, before each repeat: Linux and Windows routes).
+`GST_DEBUG` is passed into the Linux container (GStreamer's log, on the test's output).
 
 `cargo xtask e2e` builds the fixture card (`examples/fixture_card.rs`), the CLI and the app, then runs the test.
 It never touches your settings, library or cards: everything goes to the fixture folder's `run/` (settings,
@@ -67,6 +69,9 @@ WebKitWebDriver, tauri-driver; once, about 2 GB), then runs `cargo xtask e2e` in
 `/src`. The container builds into its own target folder (a Docker volume per checkout, `siftshot-e2e-target-<hash of its path>`, plus
 `siftshot-e2e-cargo` for downloads), never the host's `target/`. The frontend comes from the host's `app/dist`
 (`cargo xtask ui` runs first). Screenshots land in `$TMPDIR/siftshot-e2e-linux/run/shots`.
+The app runs with `WEBKIT_GST_DISABLE_GL_SINK=1`: on Mesa's software GL, GStreamer 1.26's decoder now and then
+can't map a frame from the GL buffer pool and a clip fails on its first frame (WebKit bug 309438, gone with
+GStreamer 1.28). The player falls back to the preview stream then (the `video` step checks that separately).
 `docker volume ls -q -f name=siftshot-e2e-target- | xargs docker volume rm` (and `siftshot-e2e-cargo`) frees the build space.
 
 ## Windows (from WSL)

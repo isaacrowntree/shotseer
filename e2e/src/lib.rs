@@ -140,7 +140,8 @@ impl Session {
             }
             if start.elapsed() > Duration::from_secs(secs) {
                 let errs = self.js("return window.__siftshotErrors").await;
-                panic!("timed out waiting for `{expr}` (last: {v}); frontend errors: {errs}");
+                let page = self.js(PAGE_CLOCK).await;
+                panic!("timed out waiting for `{expr}` (last: {v}); frontend errors: {errs}; page: {page}");
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
@@ -273,6 +274,16 @@ impl Session {
         String::from_utf8_lossy(&o.stdout).into_owned()
     }
 
+    /// Quit the app and start it again with the same environment, running `between` while it's not
+    /// running (to reset files it reads at start). WebDriver routes (Linux, Windows): closing the session
+    /// ends the app, a new session starts it.
+    pub async fn relaunch(&mut self, between: impl FnOnce()) {
+        let Driver::WebDriver(d) = &self.driver else { panic!("relaunch: WebDriver routes only") };
+        d.close().await;
+        between();
+        self.driver = Driver::WebDriver(webdriver::WebDriver::connect(&self.route.app_exe()).await);
+    }
+
     // ---------- steps ----------
 
     /// Whether the step `name` runs: all of them, unless `SIFTSHOT_E2E_STEPS` lists some
@@ -343,6 +354,18 @@ fn token() -> String {
     std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").expect("/dev/urandom"), &mut b).unwrap();
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
+
+/// Whether the page is being rendered, for a wait that timed out: visibility and focus as the page
+/// sees them, how far the animation clock and `requestAnimationFrame` moved in 500 ms of real time,
+/// and every running animation's state (a stuck one, e.g. a dialog's fade-in, says which).
+const PAGE_CLOCK: &str = r#"return (async () => {
+const t0 = document.timeline.currentTime, p0 = performance.now();
+let frames = 0; const tick = () => { frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+await new Promise(r => setTimeout(r, 500));
+return { visibility: document.visibilityState, focus: document.hasFocus(), clock_ms: document.timeline.currentTime - t0,
+  real_ms: Math.round(performance.now() - p0), frames,
+  animations: document.getAnimations().map(a => [a.animationName ?? a.transitionProperty ?? a.id, a.playState, a.currentTime, a.effect?.target?.id ?? a.effect?.target?.className ?? null]) };
+})()"#;
 
 /// `SIFTSHOT_E2E_STEPS` (comma-separated step names) picks the steps to run; unset or empty, all of them.
 fn steps_wanted(list: Option<&str>, name: &str) -> bool {

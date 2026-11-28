@@ -1041,8 +1041,8 @@ fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
     if real {
         c.args(["-e", "SIFTSHOT_E2E_REAL_CARD=1"]);
     }
-    // Passed through: the sweep switch, the steps to run and repeat (e2e/README.md).
-    for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "SIFTSHOT_E2E_REPEAT"] {
+    // Passed through: the sweep switch, the steps to run and repeat (e2e/README.md), GStreamer's log level.
+    for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "SIFTSHOT_E2E_REPEAT", "GST_DEBUG"] {
         if let Ok(v) = std::env::var(k) {
             c.arg("-e").arg(format!("{k}={v}"));
         }
@@ -1080,7 +1080,12 @@ fn e2e_linux_inside(card: Option<PathBuf>) -> Result<()> {
         .arg(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .args(["test", "-q", "-p", "siftshot-e2e", "--release", "--", "--nocapture"])
         .env("SIFTSHOT_E2E", "1")
-        .env("SIFTSHOT_E2E_DIR", &w))
+        .env("SIFTSHOT_E2E_DIR", &w)
+        // No GL video sink: on Mesa's software GL (Xvfb has no GPU), GStreamer 1.26's decoder now and then
+        // fails to map a frame from the GL buffer pool and the clip errors on its first frame (WebKit bug
+        // 309438; gone with GStreamer 1.28's DMABuf upload). The app copes (it switches to the preview
+        // stream, a step checks that), but the test must see each clip play the way it was meant to.
+        .env("WEBKIT_GST_DISABLE_GL_SINK", "1"))
 }
 
 /// 16 RAW+JPEG pairs spread across a real Sony card, plus three clip stubs (XML, thumbnail, first 2 MB).

@@ -21,6 +21,9 @@
   let error = $state<string | null>(null);
   let preview = $state(false); // playing the live preview stream
   let paused = $state(true);
+  // Whether playback should be running (play pressed, not paused since): kept across a switch to the
+  // preview stream, which reloads the element (and a reload pauses it).
+  let playing = false;
   let time = $state(0);
   let duration = $state(0);
   let volume = $state(1);
@@ -57,13 +60,16 @@
     return false;
   }
 
-  function startPreview() {
+  /** Switch to the preview stream, from `at` seconds, playing if `play`. */
+  function startPreview(at = 0, play = false) {
     if (!src || destroyed) return;
     preview = true;
     if (msUrl) URL.revokeObjectURL(msUrl);
     const m = (ms = new MediaSource());
     msUrl = URL.createObjectURL(m);
-    video.src = msUrl;
+    video.src = msUrl; // reloads the element: paused, at 0
+    if (at > 0) video.currentTime = at; // where playback starts once the stream has data
+    if (play) video.play().catch(() => {});
     m.addEventListener("sourceopen", () => {
       if (msUrl) { URL.revokeObjectURL(msUrl); msUrl = null; } // attached: the URL isn't needed any more
       if (destroyed || ms !== m || !src) return;
@@ -187,12 +193,13 @@
     clearTimeout(hideTimer);
   });
 
-  // If the webview turns out not to decode the clip after all, fall back to the preview stream.
+  // If the webview turns out not to decode the clip after all (it may fail on the first frame or
+  // mid-clip), fall back to the preview stream where it was, still playing if it was.
   function onError() {
     if (destroyed) return;
     // stream ONBOARD (J11-04): without ffmpeg there's no preview stream to fall back on: say why, offer it.
     if (!preview && src && !src.ffmpeg) { needsVideo = true; error = "This system can't play this clip by itself. Playing it needs video support (ffmpeg, about 80 MB)."; }
-    else if (!preview && src) { error = null; startPreview(); }
+    else if (!preview && src) { error = null; startPreview(time, playing); }
     else if (!error) error = "This clip can't be played.";
   }
   let needsVideo = $state(false);
@@ -285,6 +292,20 @@
     hideTimer = setTimeout(() => { if (!video?.paused && !speedOpen && !dragging) controls = false; }, 2500);
   }
 
+  // Hidden controls don't take the pointer (so a click on the picture plays/pauses rather than hitting an
+  // invisible button), which means the move that brings them back lands on the video even when it's over
+  // the bar. That move is a hover of the bar too: the time and thumbnail show at once, as on YouTube,
+  // rather than on the next move. Off the bar, a hover the bar never saw leave is cleared here.
+  function pointerMoved(e: PointerEvent) {
+    const wasHidden = !controls;
+    poke();
+    if (!bar || dragging) return;
+    const r = bar.getBoundingClientRect();
+    const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (over && wasHidden) hover = at(e);
+    else if (!over) hover = null;
+  }
+
   const clock = (s: number) => {
     if (!isFinite(s)) s = 0;
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
@@ -297,12 +318,17 @@
 <!-- A media player has its own keys while focused (the table's "video" scope). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div class="player" class:hide={!controls} bind:this={box} tabindex="0" role="region" aria-label="Video player"
-  onpointermove={poke} onpointerleave={() => { if (!video?.paused) controls = false; }}>
+  onpointermove={pointerMoved} onpointerleave={() => { if (!video?.paused) controls = false; }}>
+  <!-- preload="metadata", not "auto": with "auto" WebKitGTK plays a clip of known length through GStreamer's
+       on-disk download buffer, which can report a near-empty buffer mid-clip after the whole file has
+       arrived; WebKit then pauses "for buffering" and, with playback paused, the level never moves again
+       (the clip sits at "waiting"). Without it the clip plays from an in-memory buffer that fills from the
+       network whatever playback does. The poster stands in for the first frame; play buffers as usual. -->
   <!-- svelte-ignore a11y_media_has_caption -->
-  <video bind:this={video} {poster} preload="auto" playsinline
+  <video bind:this={video} {poster} preload="metadata" playsinline
     onclick={toggle} ondblclick={toggleFull}
-    onplay={() => { paused = false; poke(); }} onpause={() => { paused = true; controls = true; }}
-    ontimeupdate={() => { if (!dragging && seekTo === null) time = video.currentTime; }}
+    onplay={() => { paused = false; playing = true; poke(); }} onpause={() => { paused = true; playing = false; controls = true; }}
+    ontimeupdate={() => { if (!dragging && seekTo === null && video.readyState > 0) time = video.currentTime; }}
     ondurationchange={() => { if (isFinite(video.duration) && video.duration > 0) duration = video.duration; }}
     onprogress={refreshBuffered} onwaiting={() => { waiting = true; if (!video.seeking) want(video.currentTime); }} onplaying={() => (waiting = false)} oncanplay={() => (waiting = false)}
     onseeking={() => want(video.currentTime)}

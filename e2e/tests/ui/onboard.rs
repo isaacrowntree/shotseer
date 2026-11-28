@@ -2,9 +2,28 @@
 
 use super::*;
 
-/// The first run, before anything else.
-pub(super) async fn start(mut c: &mut Ctx) {
-    step!(c, first_run);
+/// The first run, before anything else. `SIFTSHOT_E2E_REPEAT=first_run:<n>` starts the app afresh (no
+/// settings, nothing downloaded) before each repeat, so the first run's start-up is what repeats
+/// (WebDriver routes).
+pub(super) async fn start(c: &mut Ctx) {
+    let n = if c.s.wanted("first_run") { siftshot_e2e::repeats("first_run") } else { 0 };
+    for i in 0..n {
+        if i > 0 {
+            let run = c.s.run().to_path_buf();
+            c.s.relaunch(|| {
+                for f in ["settings.json", "test-autostart"] {
+                    let _ = std::fs::remove_file(run.join(f));
+                }
+                for d in ["components", "Photos", "Backup"] {
+                    let _ = std::fs::remove_dir_all(run.join(d));
+                }
+            })
+            .await;
+        }
+        c.s.begin("first_run");
+        first_run(c).await;
+        c.s.passed();
+    }
 }
 
 /// Components, once a card has been imported.
@@ -25,6 +44,8 @@ pub(super) async fn recovery(mut c: &mut Ctx) {
 async fn first_run(c: &mut Ctx) {
     let s = &c.s;
     s.wait_js("document.querySelector('#first-run')?.open", 20, TRUE).await;
+    // The fade-in done. Stuck at exactly "0" means the animation is still pending, which it stays until
+    // the page renders a frame: the timeout's page report (visibility, frames drawn) says why not.
     s.wait_js("getComputedStyle(document.querySelector('#first-run')).opacity", 5, |v| v == &json!("1")).await;
     let welcome = s.js("return document.querySelector('#first-run .body')?.textContent").await;
     let welcome = welcome.as_str().unwrap_or_default();

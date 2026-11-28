@@ -2721,8 +2721,11 @@ mod install_tests {
         (d, r)
     }
 
+    /// The stall timeout is generous: a download that never stalls must not be called stalled because
+    /// the machine was busy for a second (the full suite runs beside builds and other test processes).
+    /// Only the stall test shortens it.
     fn ctl(root: &Path) -> Ctl {
-        Ctl { cancel: Default::default(), stall: Duration::from_secs(1), root: root.to_path_buf(), free: Some(u64::MAX) }
+        Ctl { cancel: Default::default(), stall: Duration::from_secs(60), root: root.to_path_buf(), free: Some(u64::MAX) }
     }
 
     fn ids(v: &[&str]) -> Vec<String> {
@@ -2735,7 +2738,8 @@ mod install_tests {
         let row = site.component("stall", "Stalling", "1", &[("big.bin", vec![7u8; 1 << 20], Serve::Stall { after: 1000 })]);
         let (d, rows) = rows(&[row]);
         let started = Instant::now();
-        let r = install_with(&rows, Some(&ids(&["stall"])), &ctl(d.path()), &mut |_, _, _, _| {});
+        let c = Ctl { stall: Duration::from_secs(1), ..ctl(d.path()) };
+        let r = install_with(&rows, Some(&ids(&["stall"])), &c, &mut |_, _, _, _| {});
         assert!(started.elapsed() < Duration::from_secs(10), "gave up after the stall timeout, not never");
         let (id, p) = &r.problems[0];
         assert_eq!((id.as_str(), p.kind), ("stall", "stalled"));
