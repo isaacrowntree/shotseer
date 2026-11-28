@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-tether \- Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi\-Fi, LAN, USB\-LAN), and any camera plugged in over USB (Windows, macOS)
 .SH SYNOPSIS
-\fBsiftshot tether\fR [\fB\-\-port\fR] [\fB\-\-no\-usb\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBsiftshot tether\fR [\fB\-\-port\fR] [\fB\-\-no\-usb\fR] [\fB\-\-show\-password\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi\-Fi, LAN, USB\-LAN), and any camera plugged in over USB (Windows, macOS).
 .PP
@@ -16,6 +16,12 @@ Port for the camera to connect to (saved; default 2121)
 .TP
 \fB\-\-no\-usb\fR
 FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good)
+.TP
+\fB\-\-show\-password\fR
+Print the FTP password (shown by default only on a terminal, never in \-\-json)
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)

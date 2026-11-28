@@ -90,6 +90,8 @@
       <a class="chip" href="#siftshot-people-merge">siftshot people merge</a>
       <a class="chip" href="#siftshot-people-forget">siftshot people forget</a>
       <a class="chip" href="#siftshot-xmp">siftshot xmp</a>
+      <a class="chip" href="#siftshot-lightroom">siftshot lightroom</a>
+      <a class="chip" href="#siftshot-lightroom-import">siftshot lightroom import</a>
     </nav>
   </section>
   <section class="cli-body">
@@ -99,20 +101,20 @@
     <pre class="usage">siftshot [COMMAND]</pre>
     <dl>
       <dt><code>-h, --help</code></dt>
-      <dd>Print help</dd>
+      <dd>Print help (see a summary with '-h')</dd>
       <dt><code>-V, --version</code></dt>
       <dd>Print version</dd>
     </dl>
     <ul class="cli-subs">
-      <li><a href="#siftshot-import"><code>import</code></a> Import a card (auto-detected if SOURCE is omitted) or any folder</li>
+      <li><a href="#siftshot-import"><code>import</code></a> Import a card (auto-detected if SOURCE is omitted) or any folder. --photos/--videos and the RAW/JPEG/sidecar switches apply to this run only; --save remembers them as the app's settings</li>
       <li><a href="#siftshot-organize"><code>organize</code></a> Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported</li>
       <li><a href="#siftshot-merge"><code>merge</code></a> Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves</li>
-      <li><a href="#siftshot-cull"><code>cull</code></a> Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks</li>
+      <li><a href="#siftshot-cull"><code>cull</code></a> Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks (suggestions only: your own flags, stars and labels are listed beside them)</li>
       <li><a href="#siftshot-dust"><code>dust</code></a> Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot</li>
-      <li><a href="#siftshot-picks"><code>picks</code></a> Trace exports back to their originals (your picks) and report per shoot / per day</li>
+      <li><a href="#siftshot-picks"><code>picks</code></a> Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from</li>
       <li><a href="#siftshot-search"><code>search</code></a> Search the library as the app's search box does: &quot;sharp picks of Anna at the beach, 85mm, 2025&quot; is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)</li>
       <li><a href="#siftshot-similar"><code>similar</code></a> Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep</li>
-      <li><a href="#siftshot-collections"><code>collections</code></a> Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people</li>
+      <li><a href="#siftshot-collections"><code>collections</code></a> Collections: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand-picked lists (Lightroom's collections arrive as those)</li>
       <li><a href="#siftshot-duplicates"><code>duplicates</code></a> The same photo in several places: exact copies (by content) across the library, every other catalogued library that's plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted</li>
       <li><a href="#siftshot-stats"><code>stats</code></a> What the library was shot with and what was kept: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo</li>
       <li><a href="#siftshot-catalog"><code>catalog</code></a> Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren't plugged in</li>
@@ -123,43 +125,48 @@
       <li><a href="#siftshot-watch"><code>watch</code></a> Wait for a camera card in the terminal and offer to import it (what the tray does)</li>
       <li><a href="#siftshot-tether"><code>tether</code></a> Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)</li>
       <li><a href="#siftshot-segment"><code>segment</code></a> A day's segments: numbered sub-folders (&quot;01 Ceremony&quot;, &quot;02&quot;) started while tethered, named now or later</li>
-      <li><a href="#siftshot-config"><code>config</code></a> Show the saved presets and where they live</li>
+      <li><a href="#siftshot-config"><code>config</code></a> Show the saved settings and where they live (passwords and keys left out)</li>
       <li><a href="#siftshot-sync"><code>sync</code></a> Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</li>
-      <li><a href="#siftshot-components"><code>components</code></a> Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model</li>
+      <li><a href="#siftshot-components"><code>components</code></a> Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes</li>
       <li><a href="#siftshot-info"><code>info</code></a> Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with</li>
       <li><a href="#siftshot-tools"><code>tools</code></a> External tools that follow Siftshot's tool contract (clean-backdrop, …): list, describe, install, run, check</li>
       <li><a href="#siftshot-publish"><code>publish</code></a> Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)</li>
       <li><a href="#siftshot-people"><code>people</code></a> People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)</li>
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
+      <li><a href="#siftshot-lightroom"><code>lightroom</code></a> Lightroom Classic: bring a catalog's folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)</li>
     </ul>
   </article>
   <article class="cli-cmd" id="siftshot-import">
     <h2><a href="#siftshot-import">siftshot import</a></h2>
-    <p>Import a card (auto-detected if SOURCE is omitted) or any folder</p>
+    <p>Import a card (auto-detected if SOURCE is omitted) or any folder. --photos/--videos and the RAW/JPEG/sidecar switches apply to this run only; --save remembers them as the app's settings</p>
     <pre class="usage">siftshot import [OPTIONS] [SOURCE]</pre>
     <dl>
       <dt><code>&lt;SOURCE&gt;</code></dt>
-      <dd></dd>
+      <dd>The card or folder to import from (default: the one camera card inserted)</dd>
       <dt><code>--photos &lt;DIR&gt;</code></dt>
-      <dd>Photo library folder</dd>
+      <dd>Photo library folder for this run (--save keeps it as the app's)</dd>
       <dt><code>--videos &lt;DIR&gt;</code></dt>
-      <dd>Video library folder</dd>
+      <dd>Video library folder for this run (--save keeps it as the app's)</dd>
       <dt><code>--no-photos</code></dt>
       <dd>Skip photos this time</dd>
       <dt><code>--no-videos</code></dt>
       <dd>Skip videos this time</dd>
       <dt><code>--raw-only</code></dt>
-      <dd>RAW only: leave camera JPEGs that have a RAW twin (remembered)</dd>
+      <dd>RAW only: leave camera JPEGs that have a RAW twin</dd>
       <dt><code>--jpeg</code></dt>
-      <dd>Keep camera JPEGs next to RAWs (remembered)</dd>
+      <dd>Keep camera JPEGs next to RAWs</dd>
       <dt><code>--no-sidecars</code></dt>
-      <dd>Don't copy Sony video XML sidecars (remembered)</dd>
+      <dd>Don't copy Sony video XML sidecars</dd>
       <dt><code>--video-event &lt;[DATE=]NAME&gt;</code></dt>
       <dd>Name the new video day folders after the event, e.g. &quot;Beach Wedding - Byron Bay&quot; → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix &quot;YYYY-MM-DD=&quot; to name one day only (repeatable). Photos keep plain dated folders</dd>
+      <dt><code>--save</code></dt>
+      <dd>Remember --photos, --videos and the RAW/JPEG/sidecar switches as the app's settings</dd>
       <dt><code>-n, --dry-run</code></dt>
       <dd>Show what would happen; change nothing</dd>
       <dt><code>-y, --yes</code></dt>
-      <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dd>Don't ask &quot;are you sure?&quot; (needed without a terminal when Settings asks to confirm)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -170,29 +177,33 @@
     <pre class="usage">siftshot organize [OPTIONS] &lt;SOURCE&gt;</pre>
     <dl>
       <dt><code>&lt;SOURCE&gt;</code></dt>
-      <dd></dd>
+      <dd>The folder to move photos and videos out of</dd>
       <dt><code>--recursive</code></dt>
       <dd>Also take files from subfolders (off by default so curated folders stay put)</dd>
       <dt><code>--photos &lt;DIR&gt;</code></dt>
-      <dd>Photo library folder</dd>
+      <dd>Photo library folder for this run (--save keeps it as the app's)</dd>
       <dt><code>--videos &lt;DIR&gt;</code></dt>
-      <dd>Video library folder</dd>
+      <dd>Video library folder for this run (--save keeps it as the app's)</dd>
       <dt><code>--no-photos</code></dt>
       <dd>Skip photos this time</dd>
       <dt><code>--no-videos</code></dt>
       <dd>Skip videos this time</dd>
       <dt><code>--raw-only</code></dt>
-      <dd>RAW only: leave camera JPEGs that have a RAW twin (remembered)</dd>
+      <dd>RAW only: leave camera JPEGs that have a RAW twin</dd>
       <dt><code>--jpeg</code></dt>
-      <dd>Keep camera JPEGs next to RAWs (remembered)</dd>
+      <dd>Keep camera JPEGs next to RAWs</dd>
       <dt><code>--no-sidecars</code></dt>
-      <dd>Don't copy Sony video XML sidecars (remembered)</dd>
+      <dd>Don't copy Sony video XML sidecars</dd>
       <dt><code>--video-event &lt;[DATE=]NAME&gt;</code></dt>
       <dd>Name the new video day folders after the event, e.g. &quot;Beach Wedding - Byron Bay&quot; → 2026/2026-11-21 Beach Wedding - Byron Bay. Prefix &quot;YYYY-MM-DD=&quot; to name one day only (repeatable). Photos keep plain dated folders</dd>
+      <dt><code>--save</code></dt>
+      <dd>Remember --photos, --videos and the RAW/JPEG/sidecar switches as the app's settings</dd>
       <dt><code>-n, --dry-run</code></dt>
-      <dd></dd>
+      <dd>Show what would move; change nothing</dd>
       <dt><code>-y, --yes</code></dt>
-      <dd></dd>
+      <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -221,24 +232,26 @@
       <dt><code>--verbose</code></dt>
       <dd>List every planned move</dd>
       <dt><code>-n, --dry-run</code></dt>
-      <dd></dd>
+      <dd>Show the plan; change nothing</dd>
       <dt><code>-y, --yes</code></dt>
-      <dd></dd>
+      <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
   </article>
   <article class="cli-cmd" id="siftshot-cull">
     <h2><a href="#siftshot-cull">siftshot cull</a></h2>
-    <p>Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks</p>
+    <p>Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks (suggestions only: your own flags, stars and labels are listed beside them)</p>
     <pre class="usage">siftshot cull [OPTIONS] &lt;DIR&gt;</pre>
     <dl>
       <dt><code>&lt;DIR&gt;</code></dt>
-      <dd></dd>
-      <dt><code>--json</code></dt>
-      <dd>Print the full report as JSON</dd>
+      <dd>A day folder (or any folder of photos)</dd>
       <dt><code>--no-faces</code></dt>
       <dd>Skip the face checks (closed eyes, soft faces)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -249,32 +262,40 @@
     <pre class="usage">siftshot dust [OPTIONS] &lt;DIR&gt;</pre>
     <dl>
       <dt><code>&lt;DIR&gt;</code></dt>
-      <dd></dd>
-      <dt><code>--json</code></dt>
-      <dd>Print the full result (every speck in every photo) as JSON</dd>
+      <dd>A day folder or a library</dd>
       <dt><code>--state &lt;DIR&gt;</code></dt>
       <dd>Keep the cache in this folder instead of the library's .siftshot</dd>
       <dt><code>--no-save</code></dt>
       <dd>Write no cache</dd>
       <dt><code>--remove</code></dt>
-      <dd>Take the dust out: save each photo's spots in its edit (spots placed by hand stay)</dd>
+      <dd>Take the dust out: save each photo's spots in its edit (spots placed by hand stay). Asks first</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>With --remove: say how many spots would go into which photos; change no edit</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>With --remove: don't ask</dd>
       <dt><code>--sheet &lt;DIR&gt;</code></dt>
       <dd>Write an HTML sheet of every speck before and after removal into DIR (saves nothing)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
   </article>
   <article class="cli-cmd" id="siftshot-picks">
     <h2><a href="#siftshot-picks">siftshot picks</a></h2>
-    <p>Trace exports back to their originals (your picks) and report per shoot / per day</p>
+    <p>Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from</p>
     <pre class="usage">siftshot picks [OPTIONS] --library &lt;LIBRARY&gt; --exports &lt;EXPORTS&gt;</pre>
     <dl>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The photo library</dd>
       <dt><code>--exports &lt;EXPORTS&gt;</code></dt>
-      <dd></dd>
-      <dt><code>--json &lt;JSON&gt;</code></dt>
-      <dd>Write the full match list as JSON to this file</dd>
+      <dd>The exports folder</dd>
+      <dt><code>--out &lt;FILE&gt;</code></dt>
+      <dd>Also write the full match list as JSON to this file</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Report only; don't save the export record</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -285,13 +306,13 @@
     <pre class="usage">siftshot search [OPTIONS] &lt;PHRASE&gt;...</pre>
     <dl>
       <dt><code>&lt;PHRASE&gt;</code></dt>
-      <dd></dd>
+      <dd>What to look for, in words</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
-      <dt><code>-n &lt;N&gt;</code></dt>
-      <dd>At most this many <span class="muted">(default: <code>50</code>)</span></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
+      <dt><code>--limit &lt;LIMIT&gt;</code></dt>
+      <dd>At most this many results <span class="muted">(default: <code>50</code>)</span></dd>
       <dt><code>--json</code></dt>
-      <dd>Print the query as read and the results as JSON (for scripts and agents)</dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -302,28 +323,30 @@
     <pre class="usage">siftshot similar [OPTIONS] [FILE]</pre>
     <dl>
       <dt><code>&lt;FILE&gt;</code></dt>
-      <dd></dd>
-      <dt><code>-n &lt;N&gt;</code></dt>
-      <dd> <span class="muted">(default: <code>30</code>)</span></dd>
+      <dd>The photo to match (not needed with --duplicates)</dd>
+      <dt><code>--limit &lt;LIMIT&gt;</code></dt>
+      <dd>At most this many results <span class="muted">(default: <code>30</code>)</span></dd>
       <dt><code>--duplicates</code></dt>
-      <dd></dd>
+      <dd>Near-duplicates across the library instead of shots like FILE</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>--window &lt;WINDOW&gt;</code></dt>
       <dd>Duplicates: compare shots taken at most this many seconds apart <span class="muted">(default: <code>120</code>)</span></dd>
       <dt><code>--min &lt;MIN&gt;</code></dt>
       <dd>Duplicates: how alike (cosine, 0–1) <span class="muted">(default: <code>0.95</code>)</span></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
   </article>
   <article class="cli-cmd" id="siftshot-collections">
     <h2><a href="#siftshot-collections">siftshot collections</a></h2>
-    <p>Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people</p>
+    <p>Collections: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand-picked lists (Lightroom's collections arrive as those)</p>
     <pre class="usage">siftshot collections [OPTIONS] &lt;COMMAND&gt;</pre>
     <dl>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -339,8 +362,10 @@
     <p>List saved collections</p>
     <pre class="usage">siftshot collections list [OPTIONS]</pre>
     <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -351,21 +376,21 @@
     <pre class="usage">siftshot collections add [OPTIONS] &lt;NAME&gt;</pre>
     <dl>
       <dt><code>&lt;NAME&gt;</code></dt>
-      <dd></dd>
+      <dd>Its name</dd>
       <dt><code>--flag &lt;FLAGS&gt;</code></dt>
-      <dd>pick, reject or none (repeat for any of them)</dd>
+      <dd>Flag: pick, reject or none (repeat for any of them) <span class="muted">(one of <code>pick</code>, <code>reject</code>, <code>none</code>)</span></dd>
       <dt><code>--stars &lt;STARS&gt;</code></dt>
-      <dd>At least this many stars</dd>
+      <dd>At least this many stars (1–5)</dd>
       <dt><code>--label &lt;LABELS&gt;</code></dt>
-      <dd>Red, Yellow, Green, Blue, Purple or none</dd>
+      <dd>Colour label (repeat for any of them) <span class="muted">(one of <code>red</code>, <code>yellow</code>, <code>green</code>, <code>blue</code>, <code>purple</code>, <code>none</code>)</span></dd>
       <dt><code>--from &lt;FROM&gt;</code></dt>
       <dd>Shot on or after (YYYY-MM-DD)</dd>
       <dt><code>--to &lt;TO&gt;</code></dt>
       <dd>Shot on or before (YYYY-MM-DD)</dd>
       <dt><code>--camera &lt;CAMERAS&gt;</code></dt>
-      <dd></dd>
+      <dd>Camera model (repeat for any of them)</dd>
       <dt><code>--lens &lt;LENSES&gt;</code></dt>
-      <dd></dd>
+      <dd>Lens name (repeat for any of them; &quot;Unknown lens&quot; for photos without one)</dd>
       <dt><code>--folder &lt;FOLDER&gt;</code></dt>
       <dd>Part of the folder name</dd>
       <dt><code>--keyword &lt;KEYWORDS&gt;</code></dt>
@@ -377,9 +402,13 @@
       <dt><code>--sharp</code></dt>
       <dd>Only photos the cull found sharp</dd>
       <dt><code>--person &lt;PEOPLE&gt;</code></dt>
-      <dd>A person id (face identities)</dd>
+      <dd>A person, by number (`people list`) or name; everyone named must be in the photo</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would be saved; save nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -390,21 +419,21 @@
     <pre class="usage">siftshot collections show [OPTIONS] [NAME]</pre>
     <dl>
       <dt><code>&lt;NAME&gt;</code></dt>
-      <dd></dd>
+      <dd>A saved collection's name or id (none: the query given by the flags)</dd>
       <dt><code>--flag &lt;FLAGS&gt;</code></dt>
-      <dd>pick, reject or none (repeat for any of them)</dd>
+      <dd>Flag: pick, reject or none (repeat for any of them) <span class="muted">(one of <code>pick</code>, <code>reject</code>, <code>none</code>)</span></dd>
       <dt><code>--stars &lt;STARS&gt;</code></dt>
-      <dd>At least this many stars</dd>
+      <dd>At least this many stars (1–5)</dd>
       <dt><code>--label &lt;LABELS&gt;</code></dt>
-      <dd>Red, Yellow, Green, Blue, Purple or none</dd>
+      <dd>Colour label (repeat for any of them) <span class="muted">(one of <code>red</code>, <code>yellow</code>, <code>green</code>, <code>blue</code>, <code>purple</code>, <code>none</code>)</span></dd>
       <dt><code>--from &lt;FROM&gt;</code></dt>
       <dd>Shot on or after (YYYY-MM-DD)</dd>
       <dt><code>--to &lt;TO&gt;</code></dt>
       <dd>Shot on or before (YYYY-MM-DD)</dd>
       <dt><code>--camera &lt;CAMERAS&gt;</code></dt>
-      <dd></dd>
+      <dd>Camera model (repeat for any of them)</dd>
       <dt><code>--lens &lt;LENSES&gt;</code></dt>
-      <dd></dd>
+      <dd>Lens name (repeat for any of them; &quot;Unknown lens&quot; for photos without one)</dd>
       <dt><code>--folder &lt;FOLDER&gt;</code></dt>
       <dd>Part of the folder name</dd>
       <dt><code>--keyword &lt;KEYWORDS&gt;</code></dt>
@@ -416,9 +445,11 @@
       <dt><code>--sharp</code></dt>
       <dd>Only photos the cull found sharp</dd>
       <dt><code>--person &lt;PEOPLE&gt;</code></dt>
-      <dd>A person id (face identities)</dd>
+      <dd>A person, by number (`people list`) or name; everyone named must be in the photo</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -429,9 +460,13 @@
     <pre class="usage">siftshot collections remove [OPTIONS] &lt;NAME&gt;</pre>
     <dl>
       <dt><code>&lt;NAME&gt;</code></dt>
-      <dd></dd>
+      <dd>The collection's name or id</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say which would go; delete nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -444,11 +479,11 @@
       <dt><code>&lt;PLACES&gt;</code></dt>
       <dd>More places to look (cards, old drives, folders)</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>--near</code></dt>
-      <dd></dd>
+      <dd>Also look-alikes taken close together (needs the AI index)</dd>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -459,9 +494,9 @@
     <pre class="usage">siftshot stats [OPTIONS]</pre>
     <dl>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>--json</code></dt>
-      <dd>Print JSON (for scripts and agents)</dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -472,9 +507,11 @@
     <pre class="usage">siftshot catalog [OPTIONS]</pre>
     <dl>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The library (default: the photo library in Settings)</dd>
       <dt><code>--offline</code></dt>
-      <dd></dd>
+      <dd>List the catalogued libraries that aren't plugged in, instead</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -486,8 +523,10 @@
     <dl>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
       <dd>The library (default: the saved photo library)</dd>
-      <dt><code>--dry-run</code></dt>
+      <dt><code>-n, --dry-run</code></dt>
       <dd>Show what would be reattached; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -498,31 +537,35 @@
     <pre class="usage">siftshot keywords [OPTIONS] [FILES]...</pre>
     <dl>
       <dt><code>&lt;FILES&gt;</code></dt>
-      <dd></dd>
+      <dd>The photos (in a Siftshot library)</dd>
       <dt><code>--add &lt;ADD&gt;</code></dt>
-      <dd></dd>
+      <dd>Add this keyword (repeatable; &quot;Places|Sydney&quot; for a hierarchy)</dd>
       <dt><code>--remove &lt;REMOVE&gt;</code></dt>
-      <dd></dd>
+      <dd>Remove this keyword (repeatable; any case)</dd>
       <dt><code>--clear</code></dt>
       <dd>Remove every keyword first</dd>
       <dt><code>--title &lt;TITLE&gt;</code></dt>
-      <dd></dd>
+      <dd>IPTC title (&quot;&quot; clears it)</dd>
       <dt><code>--caption &lt;CAPTION&gt;</code></dt>
-      <dd></dd>
+      <dd>Caption / description (&quot;&quot; clears it)</dd>
       <dt><code>--headline &lt;HEADLINE&gt;</code></dt>
-      <dd></dd>
+      <dd>Headline (&quot;&quot; clears it)</dd>
       <dt><code>--creator &lt;CREATOR&gt;</code></dt>
-      <dd></dd>
+      <dd>Creator (&quot;&quot; clears it)</dd>
       <dt><code>--copyright &lt;COPYRIGHT&gt;</code></dt>
-      <dd></dd>
+      <dd>Copyright notice (&quot;&quot; clears it)</dd>
       <dt><code>--location &lt;LOCATION&gt;</code></dt>
-      <dd>Sublocation (IPTC Location)</dd>
+      <dd>Sublocation (IPTC Location; &quot;&quot; clears it)</dd>
       <dt><code>--city &lt;CITY&gt;</code></dt>
-      <dd></dd>
+      <dd>City (&quot;&quot; clears it)</dd>
       <dt><code>--state &lt;STATE&gt;</code></dt>
-      <dd></dd>
+      <dd>State or province (&quot;&quot; clears it)</dd>
       <dt><code>--country &lt;COUNTRY&gt;</code></dt>
-      <dd></dd>
+      <dd>Country (&quot;&quot; clears it)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what each photo would have; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -533,13 +576,15 @@
     <pre class="usage">siftshot index [OPTIONS] &lt;LIBRARY&gt;</pre>
     <dl>
       <dt><code>&lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The photo library</dd>
       <dt><code>--exports &lt;EXPORTS&gt;</code></dt>
       <dd>Exports folder: your exported photos are your picks</dd>
       <dt><code>--limit &lt;LIMIT&gt;</code></dt>
       <dd>Embed at most this many new shots this run</dd>
       <dt><code>--tag &lt;FILE&gt;</code></dt>
       <dd>Print tags for these files afterwards</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -550,19 +595,21 @@
     <pre class="usage">siftshot exports-reorg [OPTIONS] --exports &lt;EXPORTS&gt; --library &lt;LIBRARY&gt;</pre>
     <dl>
       <dt><code>--exports &lt;EXPORTS&gt;</code></dt>
-      <dd></dd>
+      <dd>The exports folder</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The photo library</dd>
       <dt><code>--name-days</code></dt>
       <dd>Also rename unnamed library day folders after their shoot (&quot;2025-06-06 Afro Kiz Festival&quot;)</dd>
       <dt><code>--lightroom &lt;LRCAT&gt;</code></dt>
-      <dd></dd>
+      <dd>Lightroom Classic catalog (.lrcat) to keep in sync</dd>
       <dt><code>--verbose</code></dt>
-      <dd></dd>
+      <dd>List every planned move</dd>
       <dt><code>-n, --dry-run</code></dt>
-      <dd></dd>
+      <dd>Show the plan; change nothing</dd>
       <dt><code>-y, --yes</code></dt>
-      <dd></dd>
+      <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -570,8 +617,12 @@
   <article class="cli-cmd" id="siftshot-watch">
     <h2><a href="#siftshot-watch">siftshot watch</a></h2>
     <p>Wait for a camera card in the terminal and offer to import it (what the tray does)</p>
-    <pre class="usage">siftshot watch</pre>
+    <pre class="usage">siftshot watch [OPTIONS]</pre>
     <dl>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Import each new card without asking</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -586,6 +637,10 @@
       <dd>Port for the camera to connect to (saved; default 2121)</dd>
       <dt><code>--no-usb</code></dt>
       <dd>FTP only this time: leave cameras on USB alone (`&quot;usb&quot;: false` under `tether` in the settings does it for good)</dd>
+      <dt><code>--show-password</code></dt>
+      <dd>Print the FTP password (shown by default only on a terminal, never in --json)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help (see a summary with '-h')</dd>
     </dl>
@@ -606,10 +661,12 @@
   <article class="cli-cmd" id="siftshot-segment-list">
     <h2><a href="#siftshot-segment-list">siftshot segment list</a></h2>
     <p>List a day's segments</p>
-    <pre class="usage">siftshot segment list &lt;DAY&gt;</pre>
+    <pre class="usage">siftshot segment list [OPTIONS] &lt;DAY&gt;</pre>
     <dl>
       <dt><code>&lt;DAY&gt;</code></dt>
-      <dd></dd>
+      <dd>A library day folder</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -620,22 +677,28 @@
     <pre class="usage">siftshot segment rename [OPTIONS] &lt;DAY&gt; &lt;NUMBER&gt;</pre>
     <dl>
       <dt><code>&lt;DAY&gt;</code></dt>
-      <dd></dd>
+      <dd>A library day folder</dd>
       <dt><code>&lt;NUMBER&gt;</code></dt>
-      <dd></dd>
+      <dd>The segment's number</dd>
       <dt><code>--name &lt;NAME&gt;</code></dt>
-      <dd></dd>
+      <dd>Its name (&quot;Portraits&quot;)</dd>
       <dt><code>--place &lt;PLACE&gt;</code></dt>
-      <dd></dd>
+      <dd>Its place (&quot;Botanic Garden&quot;)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show the new folder name; rename nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
   </article>
   <article class="cli-cmd" id="siftshot-config">
     <h2><a href="#siftshot-config">siftshot config</a></h2>
-    <p>Show the saved presets and where they live</p>
-    <pre class="usage">siftshot config</pre>
+    <p>Show the saved settings and where they live (passwords and keys left out)</p>
+    <pre class="usage">siftshot config [OPTIONS]</pre>
     <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -652,15 +715,17 @@
       <li><a href="#siftshot-sync-status"><code>status</code></a> Show this computer's role, its main library / travel machines, and main libraries on the network</li>
       <li><a href="#siftshot-sync-role"><code>role</code></a> Make this computer the main library (others send to it) or a travel machine, or neither</li>
       <li><a href="#siftshot-sync-serve"><code>serve</code></a> Main library: serve travel machines (and show a pairing code) until Ctrl+C</li>
-      <li><a href="#siftshot-sync-pair"><code>pair</code></a> Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it</li>
+      <li><a href="#siftshot-sync-pair"><code>pair</code></a> Travel machine: pair with a main library using the code it shows</li>
       <li><a href="#siftshot-sync-push"><code>push</code></a> Travel machine: send everything new to the main library, then (if you say so) free the space</li>
     </ul>
   </article>
   <article class="cli-cmd" id="siftshot-sync-status">
     <h2><a href="#siftshot-sync-status">siftshot sync status</a></h2>
     <p>Show this computer's role, its main library / travel machines, and main libraries on the network</p>
-    <pre class="usage">siftshot sync status</pre>
+    <pre class="usage">siftshot sync status [OPTIONS]</pre>
     <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -668,32 +733,40 @@
   <article class="cli-cmd" id="siftshot-sync-role">
     <h2><a href="#siftshot-sync-role">siftshot sync role</a></h2>
     <p>Make this computer the main library (others send to it) or a travel machine, or neither</p>
-    <pre class="usage">siftshot sync role &lt;ROLE&gt;</pre>
+    <pre class="usage">siftshot sync role [OPTIONS] &lt;ROLE&gt;</pre>
     <dl>
       <dt><code>&lt;ROLE&gt;</code></dt>
-      <dd></dd>
+      <dd> <span class="muted">(one of <code>main</code>, <code>travel</code>, <code>none</code>)</span></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would change; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
-      <dd>Print help</dd>
+      <dd>Print help (see a summary with '-h')</dd>
     </dl>
   </article>
   <article class="cli-cmd" id="siftshot-sync-serve">
     <h2><a href="#siftshot-sync-serve">siftshot sync serve</a></h2>
     <p>Main library: serve travel machines (and show a pairing code) until Ctrl+C</p>
-    <pre class="usage">siftshot sync serve</pre>
+    <pre class="usage">siftshot sync serve [OPTIONS]</pre>
     <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
   </article>
   <article class="cli-cmd" id="siftshot-sync-pair">
     <h2><a href="#siftshot-sync-pair">siftshot sync pair</a></h2>
-    <p>Travel machine: pair with a main library using the code it shows. ADDR is host:port, or blank to find it</p>
-    <pre class="usage">siftshot sync pair &lt;CODE&gt; [ADDR]</pre>
+    <p>Travel machine: pair with a main library using the code it shows</p>
+    <pre class="usage">siftshot sync pair [OPTIONS] &lt;CODE&gt; [ADDR]</pre>
     <dl>
       <dt><code>&lt;CODE&gt;</code></dt>
-      <dd></dd>
+      <dd>The 6-digit code the main library shows</dd>
       <dt><code>&lt;ADDR&gt;</code></dt>
-      <dd></dd>
+      <dd>The main library's host:port (default: find it on the network)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -704,20 +777,24 @@
     <pre class="usage">siftshot sync push [OPTIONS]</pre>
     <dl>
       <dt><code>--then &lt;THEN&gt;</code></dt>
-      <dd>Free this machine's copies once verified: &quot;free&quot;, &quot;recent&quot; (keep 30 days) or &quot;keep&quot; <span class="muted">(default: <code>ask</code>)</span></dd>
+      <dd>Then free this machine's verified copies: free, recent, or keep. Without it, a terminal is asked; with no terminal nothing is freed <span class="muted">(one of <code>free</code>, <code>recent</code>, <code>keep</code>)</span></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
-      <dd>Print help</dd>
+      <dd>Print help (see a summary with '-h')</dd>
     </dl>
   </article>
   <article class="cli-cmd" id="siftshot-components">
     <h2><a href="#siftshot-components">siftshot components</a></h2>
-    <p>Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model</p>
+    <p>Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes</p>
     <pre class="usage">siftshot components [OPTIONS]</pre>
     <dl>
       <dt><code>--install</code></dt>
-      <dd></dd>
-      <dt><code>--only &lt;ONLY&gt;</code></dt>
-      <dd>Only this component (e.g. ai-model)</dd>
+      <dd>Download and install what's missing or out of date</dd>
+      <dt><code>--only &lt;ID&gt;</code></dt>
+      <dd>Only this component (an id from the list: ffmpeg, ai-runtime, ai-model, lensfun, face-models, …)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -725,10 +802,12 @@
   <article class="cli-cmd" id="siftshot-info">
     <h2><a href="#siftshot-info">siftshot info</a></h2>
     <p>Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with</p>
-    <pre class="usage">siftshot info [FILES]...</pre>
+    <pre class="usage">siftshot info [OPTIONS] [FILES]...</pre>
     <dl>
       <dt><code>&lt;FILES&gt;</code></dt>
-      <dd></dd>
+      <dd>Photos, clips or folders</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -755,7 +834,7 @@
     <pre class="usage">siftshot tools list [OPTIONS]</pre>
     <dl>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -768,7 +847,7 @@
       <dt><code>&lt;TOOL&gt;</code></dt>
       <dd>A tool id (clean-backdrop) or the path of a tool's program</dd>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -779,13 +858,13 @@
     <pre class="usage">siftshot tools install [OPTIONS] &lt;TOOL&gt;</pre>
     <dl>
       <dt><code>&lt;TOOL&gt;</code></dt>
-      <dd></dd>
+      <dd>A known tool's id (siftshot tools list)</dd>
       <dt><code>--from &lt;PATH|URL&gt;</code></dt>
       <dd>Install from this local checkout or git URL instead of the pinned revision</dd>
       <dt><code>--no-prepare</code></dt>
       <dd>Don't download the tool's models now (the first run will)</dd>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -796,7 +875,7 @@
     <pre class="usage">siftshot tools run [OPTIONS] &lt;TOOL&gt; &lt;INPUTS&gt;...</pre>
     <dl>
       <dt><code>&lt;TOOL&gt;</code></dt>
-      <dd></dd>
+      <dd>A tool id or the path of a tool's program</dd>
       <dt><code>--params &lt;FILE&gt;</code></dt>
       <dd>Parameters as a JSON object file</dd>
       <dt><code>--set &lt;KEY=VALUE&gt;</code></dt>
@@ -807,10 +886,10 @@
       <dd>A small output in a temporary folder, for a before/after look</dd>
       <dt><code>--out &lt;DIR&gt;</code></dt>
       <dd>Write outputs into this folder instead of next to the inputs</dd>
-      <dt><code>--json</code></dt>
-      <dd>The tool's JSON lines on stdout</dd>
       <dt><code>&lt;INPUTS&gt;</code></dt>
-      <dd></dd>
+      <dd>Photos to run it on</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -821,9 +900,9 @@
     <pre class="usage">siftshot tools check [OPTIONS] &lt;TOOL&gt;</pre>
     <dl>
       <dt><code>&lt;TOOL&gt;</code></dt>
-      <dd></dd>
+      <dd>A tool id or the path of a tool's program</dd>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -867,7 +946,7 @@
       <dt><code>--no-browser</code></dt>
       <dd>Only print the address; don't open a browser</dd>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--server &lt;URL&gt;</code></dt>
       <dd>Nexxara's address (default: Settings, else production)</dd>
       <dt><code>-h, --help</code></dt>
@@ -879,6 +958,8 @@
     <p>Forget the sign-in on this computer (revoke it in your Nexxara profile's Connected apps)</p>
     <pre class="usage">siftshot publish nexxara signout [OPTIONS]</pre>
     <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--server &lt;URL&gt;</code></dt>
       <dd>Nexxara's address (default: Settings, else production)</dd>
       <dt><code>-h, --help</code></dt>
@@ -891,7 +972,7 @@
     <pre class="usage">siftshot publish nexxara status [OPTIONS]</pre>
     <dl>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--server &lt;URL&gt;</code></dt>
       <dd>Nexxara's address (default: Settings, else production)</dd>
       <dt><code>-h, --help</code></dt>
@@ -904,7 +985,7 @@
     <pre class="usage">siftshot publish nexxara destinations [OPTIONS]</pre>
     <dl>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--server &lt;URL&gt;</code></dt>
       <dd>Nexxara's address (default: Settings, else production)</dd>
       <dt><code>-h, --help</code></dt>
@@ -921,7 +1002,7 @@
       <dt><code>--picks &lt;DIR&gt;</code></dt>
       <dd>Also the photos picked under this folder (a day, a segment or a library)</dd>
       <dt><code>--send &lt;SEND&gt;</code></dt>
-      <dd>What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px) <span class="muted">(default: <code>original</code>)</span></dd>
+      <dd>What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px) <span class="muted">(default: <code>original</code>; one of <code>original</code>, <code>full</code>, <code>web</code>)</span></dd>
       <dt><code>--no-time</code></dt>
       <dd>Don't send the capture time</dd>
       <dt><code>--no-keywords</code></dt>
@@ -938,10 +1019,10 @@
       <dd>Don't let Nexxara's AI describe what Siftshot didn't send</dd>
       <dt><code>--resume &lt;JOB&gt;</code></dt>
       <dd>Carry on with an interrupted upload (its id from `jobs` or the end of the run)</dd>
-      <dt><code>--json</code></dt>
-      <dd>Progress and the report as JSON lines</dd>
       <dt><code>&lt;FILES&gt;</code></dt>
-      <dd></dd>
+      <dd>Photos to upload</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--server &lt;URL&gt;</code></dt>
       <dd>Nexxara's address (default: Settings, else production)</dd>
       <dt><code>-h, --help</code></dt>
@@ -954,7 +1035,7 @@
     <pre class="usage">siftshot publish nexxara jobs [OPTIONS]</pre>
     <dl>
       <dt><code>--json</code></dt>
-      <dd></dd>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--server &lt;URL&gt;</code></dt>
       <dd>Nexxara's address (default: Settings, else production)</dd>
       <dt><code>-h, --help</code></dt>
@@ -984,9 +1065,15 @@
     <pre class="usage">siftshot people setup [OPTIONS] &lt;STATE&gt;</pre>
     <dl>
       <dt><code>&lt;STATE&gt;</code></dt>
-      <dd>on or off</dd>
-      <dt><code>--commercial &lt;yes|no&gt;</code></dt>
-      <dd>Do you use siftshot for paid or commercial work? yes or no</dd>
+      <dd>on or off <span class="muted">(one of <code>on</code>, <code>off</code>)</span></dd>
+      <dt><code>--commercial &lt;COMMERCIAL&gt;</code></dt>
+      <dd>Do you use siftshot for paid or commercial work? <span class="muted">(one of <code>yes</code>, <code>no</code>)</span></dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Accept ArcFace's licence terms without asking (they're printed either way)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would change; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -1000,6 +1087,8 @@
       <dd>The photo library (default: the saved one)</dd>
       <dt><code>--limit &lt;LIMIT&gt;</code></dt>
       <dd>At most this many photos this run</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -1010,9 +1099,11 @@
     <pre class="usage">siftshot people list [OPTIONS] [LIBRARY]</pre>
     <dl>
       <dt><code>&lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The photo library (default: the saved one)</dd>
       <dt><code>--all</code></dt>
       <dd>Also list hidden people</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -1023,11 +1114,15 @@
     <pre class="usage">siftshot people name [OPTIONS] &lt;PERSON&gt; &lt;NAME&gt;</pre>
     <dl>
       <dt><code>&lt;PERSON&gt;</code></dt>
-      <dd></dd>
+      <dd>The person: #number from `list`, or their name</dd>
       <dt><code>&lt;NAME&gt;</code></dt>
-      <dd></dd>
+      <dd>The new name (&quot;&quot; clears it)</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The photo library (default: the saved one)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would change; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -1038,9 +1133,13 @@
     <pre class="usage">siftshot people merge [OPTIONS] [PERSONS]...</pre>
     <dl>
       <dt><code>&lt;PERSONS&gt;</code></dt>
-      <dd></dd>
+      <dd>Two or more people (#number or name); the first one keeps its name</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The photo library (default: the saved one)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would change; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -1051,13 +1150,17 @@
     <pre class="usage">siftshot people forget [OPTIONS] [PERSON]</pre>
     <dl>
       <dt><code>&lt;PERSON&gt;</code></dt>
-      <dd></dd>
+      <dd>The person (#number or name)</dd>
       <dt><code>--all</code></dt>
-      <dd></dd>
+      <dd>Every face, vector, crop and name of the library (and People off)</dd>
       <dt><code>--library &lt;LIBRARY&gt;</code></dt>
-      <dd></dd>
+      <dd>The photo library (default: the saved one)</dd>
       <dt><code>-y, --yes</code></dt>
       <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would be forgotten; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>
@@ -1068,11 +1171,44 @@
     <pre class="usage">siftshot xmp [OPTIONS] &lt;DIR&gt;</pre>
     <dl>
       <dt><code>&lt;DIR&gt;</code></dt>
-      <dd></dd>
+      <dd>A library or a folder in one</dd>
       <dt><code>--ai-tags</code></dt>
       <dd>Also write AI tags as keywords under &quot;siftshot&quot; (default: the saved setting)</dd>
       <dt><code>-n, --dry-run</code></dt>
       <dd>List exactly which sidecars would be created or changed; write nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-lightroom">
+    <h2><a href="#siftshot-lightroom">siftshot lightroom</a></h2>
+    <p>Lightroom Classic: bring a catalog's folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)</p>
+    <pre class="usage">siftshot lightroom &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-lightroom-import"><code>import</code></a> Read a Lightroom Classic catalog (.lrcat) and give its photos' marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom's last change to that photo is kept, and said so. The catalog is opened read-only; while Lightroom has it open, a copy is read</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-lightroom-import">
+    <h2><a href="#siftshot-lightroom-import">siftshot lightroom import</a></h2>
+    <p>Read a Lightroom Classic catalog (.lrcat) and give its photos' marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom's last change to that photo is kept, and said so. The catalog is opened read-only; while Lightroom has it open, a copy is read</p>
+    <pre class="usage">siftshot lightroom import [OPTIONS] &lt;CATALOG&gt;</pre>
+    <dl>
+      <dt><code>&lt;CATALOG&gt;</code></dt>
+      <dd>The catalog (.lrcat)</dd>
+      <dt><code>--into &lt;LIBRARY&gt;</code></dt>
+      <dd>The library the photos are in (default: the photo library in Settings)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Report what would change; change nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>

@@ -2,21 +2,27 @@
 .el .ds Aq '
 .TH siftshot-picks 1  "picks " 
 .SH NAME
-siftshot\-picks \- Trace exports back to their originals (your picks) and report per shoot / per day
+siftshot\-picks \- Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from
 .SH SYNOPSIS
-\fBsiftshot picks\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-library\fR> <\fB\-\-exports\fR> 
+\fBsiftshot picks\fR [\fB\-\-out\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-library\fR> <\fB\-\-exports\fR> 
 .SH DESCRIPTION
-Trace exports back to their originals (your picks) and report per shoot / per day
+Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from
 .SH OPTIONS
 .TP
 \fB\-\-library\fR \fI<LIBRARY>\fR
-
+The photo library
 .TP
 \fB\-\-exports\fR \fI<EXPORTS>\fR
-
+The exports folder
 .TP
-\fB\-\-json\fR \fI<JSON>\fR
-Write the full match list as JSON to this file
+\fB\-\-out\fR \fI<FILE>\fR
+Also write the full match list as JSON to this file
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Report only; don\*(Aqt save the export record
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

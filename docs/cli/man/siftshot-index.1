@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-index \- Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos
 .SH SYNOPSIS
-\fBsiftshot index\fR [\fB\-\-exports\fR] [\fB\-\-limit\fR] [\fB\-\-tag\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fILIBRARY\fR> 
+\fBsiftshot index\fR [\fB\-\-exports\fR] [\fB\-\-limit\fR] [\fB\-\-tag\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fILIBRARY\fR> 
 .SH DESCRIPTION
 Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos
 .SH OPTIONS
@@ -18,8 +18,11 @@ Embed at most this many new shots this run
 \fB\-\-tag\fR \fI<FILE>\fR
 Print tags for these files afterwards
 .TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
 <\fILIBRARY\fR>
-
+The photo library

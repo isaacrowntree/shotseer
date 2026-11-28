@@ -1,6 +1,82 @@
 //! Old dumps and exports (`merge`, `exports-reorg`).
 
 use crate::*;
+use crate::cli::import::FailedOut;
+use schemars::JsonSchema;
+use serde::Serialize;
+
+/// `merge --json`: the plan (every move), and after a real run what happened; `undo` for --undo.
+#[derive(Serialize, JsonSchema, Default)]
+pub struct MergeOut {
+    pub library: Option<PathBuf>,
+    pub exports: Option<PathBuf>,
+    pub dumps: Vec<PathBuf>,
+    pub dry_run: bool,
+    pub originals: usize,
+    pub original_bytes: u64,
+    /// Library day folders that receive originals.
+    pub days: Vec<String>,
+    pub export_files: usize,
+    pub export_bytes: u64,
+    /// Exact duplicates left where they are.
+    pub duplicates: usize,
+    pub already_organised: usize,
+    pub videos_left: usize,
+    /// With --lightroom: how many of the moving files the catalog has (relinked on a real run).
+    pub lightroom_tracked: Option<usize>,
+    pub moves: Vec<crate::cli::import::CopyOut>,
+    pub result: Option<MergeResult>,
+    pub undo: Option<UndoOut>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct MergeResult {
+    pub moved: usize,
+    pub exports_moved: usize,
+    pub relinked: Option<usize>,
+    pub catalog_backup: Option<PathBuf>,
+    pub undo_log: PathBuf,
+    pub failed: Vec<FailedOut>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct UndoOut {
+    pub moved_back: usize,
+    pub failed: Vec<FailedOut>,
+}
+
+fn failed(e: &[(PathBuf, String)]) -> Vec<FailedOut> {
+    e.iter().map(|(p, e)| FailedOut { file: p.clone(), error: e.clone() }).collect()
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct ReorgOut {
+    pub dry_run: bool,
+    pub shoots: Vec<ShootOut>,
+    /// Every file that moves (or would).
+    pub moves: Vec<MoveOut>,
+    /// With --name-days: library day folders renamed after their shoot.
+    pub day_renames: Vec<MoveOut>,
+    /// Left where they are (no date / not photos).
+    pub left: Vec<PathBuf>,
+    pub moved: usize,
+    pub failed: usize,
+    pub relinked: Option<usize>,
+    pub undo_log: Option<PathBuf>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct ShootOut {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub files: usize,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct MoveOut {
+    pub from: PathBuf,
+    pub to: PathBuf,
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn run_merge(
@@ -18,19 +94,24 @@ pub fn run_merge(
 ) -> Result<()> {
     use siftshot::merge;
     if let Some(log) = undo {
-        if !yes && !ask(&format!("Move every file in {} back and restore the Lightroom catalog?", log.display())) {
-            return Ok(());
-        }
+        out::confirm(&format!("Move every file in {} back and restore the Lightroom catalog?", log.display()), yes)?;
         let (n, errors) = merge::undo(&log)?;
-        println!("Moved {n} files back.");
+        say!("Moved {n} files back.");
         for (p, e) in &errors {
             eprintln!("  FAILED {}: {e}", p.display());
+        }
+        if out::json() {
+            let mo = MergeOut { undo: Some(UndoOut { moved_back: n, failed: failed(&errors) }), ..MergeOut::default() };
+            out::emit("merge", &mo)?;
+        }
+        if !errors.is_empty() {
+            return Err(fail(Code::PartlyFailed, format!("{} files couldn't be moved back", errors.len())));
         }
         return Ok(());
     }
     let library = library
         .or_else(|| scan.first().map(|s| s.join("Library")))
-        .ok_or_else(|| anyhow::anyhow!("give --library (or --scan so it defaults to <scan>\\Library)"))?;
+        .ok_or_else(|| fail(Code::NoLibrary, "give --library (or --scan so it defaults to <scan>\\Library)"))?;
     let exports = exports.unwrap_or_else(|| library.parent().unwrap_or(&library).join("Exports"));
     let found = merge::find_dumps(&scan, &[library.clone(), exports.clone()]);
     for d in found {
@@ -47,20 +128,20 @@ pub fn run_merge(
         let num: u32 = n.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(u32::MAX);
         (drive(d) != lib_drive, d.parent().map(PathBuf::from), num, n)
     });
-    println!("Library:  {}\nExports:  {}", library.display(), exports.display());
-    println!("Dumps ({}):", dumps.len());
+    say!("Library:  {}\nExports:  {}", library.display(), exports.display());
+    say!("Dumps ({}):", dumps.len());
     for d in &dumps {
-        println!("  {}", d.display());
+        say!("  {}", d.display());
     }
     for n in &named {
-        println!("  named:   {}", n.display());
+        say!("  named:   {}", n.display());
     }
     for e in &export_folders {
-        println!("  exports: {}", e.display());
+        say!("  exports: {}", e.display());
     }
     let settings = Settings::load();
     let o = merge::MergeOptions::new(library.clone(), exports.clone(), &settings);
-    println!("Reading files…");
+    say!("Reading files…");
     let plan = merge::plan_merge_named(&dumps, &named, &export_folders, &o)?;
     let gb = |b: u64| human_bytes(b);
     let dup_bytes = plan.duplicate_bytes(); // exact copies only: twins held beside them may be the only copy
@@ -68,88 +149,124 @@ pub fn run_merge(
     days.sort();
     days.dedup();
     let cross: u64 = plan.originals.copies.iter().filter(|c| drive(&c.item.path) != lib_drive).map(|c| c.item.size).sum();
-    println!();
-    println!("Originals → library:   {} files, {} into {} day folders", plan.originals.copies.len(), gb(plan.original_bytes()), days.len());
+    say!();
+    say!("Originals → library:   {} files, {} into {} day folders", plan.originals.copies.len(), gb(plan.original_bytes()), days.len());
     if cross > 0 {
-        println!(
+        say!(
             "    {} of that comes from other drives (copied, verified, then removed); {} free on the library drive",
             gb(cross),
             siftshot::plan::free_space(&library).map(gb).unwrap_or("?".into())
         );
     }
-    println!("Exports → exports:     {} files, {}", plan.exports.len(), gb(plan.export_bytes()));
+    say!("Exports → exports:     {} files, {}", plan.exports.len(), gb(plan.export_bytes()));
     let held = plan.duplicates.len() - plan.exact_duplicates().count();
-    println!("Duplicates left as is: {} files, {}", plan.exact_duplicates().count(), gb(dup_bytes));
+    say!("Duplicates left as is: {} files, {}", plan.exact_duplicates().count(), gb(dup_bytes));
     if held > 0 {
-        println!("    + {held} JPEG/.xmp twins staying beside their duplicate RAWs (not duplicates themselves)");
+        say!("    + {held} JPEG/.xmp twins staying beside their duplicate RAWs (not duplicates themselves)");
     }
     if !plan.already_imported.is_empty() {
-        println!("Already organised:     {} files (the library has them), left as is", plan.already_imported.len());
+        say!("Already organised:     {} files (the library has them), left as is", plan.already_imported.len());
     }
-    println!("Videos left as is:     {} files", plan.left.len());
+    say!("Videos left as is:     {} files", plan.left.len());
+    let mut mo = MergeOut {
+        library: Some(library.clone()),
+        exports: Some(exports.clone()),
+        dumps: dumps.clone(),
+        dry_run,
+        originals: plan.originals.copies.len(),
+        original_bytes: plan.original_bytes(),
+        days: days.clone(),
+        export_files: plan.exports.len(),
+        export_bytes: plan.export_bytes(),
+        duplicates: plan.exact_duplicates().count(),
+        already_organised: plan.already_imported.len(),
+        videos_left: plan.left.len(),
+        moves: plan
+            .originals
+            .copies
+            .iter()
+            .map(|c| (c.item.path.clone(), c.target.clone()))
+            .chain(plan.exports.iter().cloned())
+            .map(|(from, to)| super::import::CopyOut { bytes: std::fs::metadata(&from).map(|m| m.len()).unwrap_or(0), from, to })
+            .collect(),
+        ..MergeOut::default()
+    };
     if let Some(c) = &lightroom {
         let cat = siftshot::lightroom::Catalog::open_read_only(c)?;
         let tracked = plan.originals.copies.iter().filter(|x| cat.contains(&x.item.path)).count()
             + plan.exports.iter().filter(|(f, _)| cat.contains(f)).count();
         let dup_tracked = plan.duplicates.iter().filter(|(f, _)| cat.contains(f)).count();
-        println!(
+        say!(
             "Lightroom ({} photos): {} of the moving files are in it and will be relinked{}",
             cat.file_count(),
             tracked,
             if dup_tracked > 0 { format!("; {dup_tracked} duplicates it tracks stay where they are") } else { String::new() }
         );
+        mo.lightroom_tracked = Some(tracked);
         if siftshot::lightroom::lock_file(c).exists() {
-            println!("    Lightroom is open right now: quit it before running the merge.");
+            say!("    Lightroom is open right now: quit it before running the merge.");
         }
     }
-    if verbose || dry_run {
+    if (verbose || dry_run) && !out::json() {
         let show = if verbose { usize::MAX } else { 12 };
-        println!("\nSample of planned moves:");
+        say!("\nSample of planned moves:");
         for c in plan.originals.copies.iter().take(show) {
-            println!("  {} → {}", c.item.path.display(), c.target.display());
+            say!("  {} → {}", c.item.path.display(), c.target.display());
         }
         for (f, t) in plan.exports.iter().take(show) {
-            println!("  {} → {}", f.display(), t.display());
+            say!("  {} → {}", f.display(), t.display());
         }
     }
     if dry_run {
-        println!("\n(dry run: nothing changed)");
+        say!("\n(dry run: nothing changed)");
+        if out::json() {
+            out::emit("merge", &mo)?;
+        }
         return Ok(());
     }
-    if !yes && !ask("Run the merge?") {
-        return Ok(());
-    }
+    out::confirm("Run the merge?", yes)?;
     let progress = std::sync::Arc::new(Progress::default());
     let p2 = progress.clone();
     let lr = lightroom.clone();
     let worker = std::thread::spawn(move || merge::execute(plan, &o, lr.as_deref(), &p2));
     while !worker.is_finished() {
         std::thread::sleep(std::time::Duration::from_millis(500));
-        print!(
-            "\r  {}/{} originals, {}   ",
+        out::progress(&format!(
+            "  {}/{} originals, {}",
             progress.files_done.load(Ordering::Relaxed),
             progress.files_total.load(Ordering::Relaxed),
             human_bytes(progress.bytes_done.load(Ordering::Relaxed))
-        );
-        std::io::stdout().flush().ok();
+        ));
     }
+    out::end_progress();
     let Ok(out) = worker.join() else { bail!("tidying stopped with an internal error (see above)") };
     let out = out?;
-    println!("\nMoved {} originals and {} exports.", out.moved, out.exports_moved);
+    say!("Moved {} originals and {} exports.", out.moved, out.exports_moved);
     if let Some(r) = &out.relink {
-        println!(
+        say!(
             "Lightroom: relinked {} photos ({} new folders). Catalog backup: {}",
             r.relinked,
             r.new_folders,
             r.backup.as_ref().map(|b| b.display().to_string()).unwrap_or_default()
         );
     }
-    println!("Undo log: {}", out.log.display());
+    say!("Undo log: {}", out.log.display());
     for (p, e) in out.errors.iter().take(20) {
         eprintln!("  FAILED {}: {e}", p.display());
     }
+    mo.result = Some(MergeResult {
+        moved: out.moved,
+        exports_moved: out.exports_moved,
+        relinked: out.relink.as_ref().map(|r| r.relinked),
+        catalog_backup: out.relink.as_ref().and_then(|r| r.backup.clone()),
+        undo_log: out.log.clone(),
+        failed: failed(&out.errors),
+    });
+    if crate::cli::out::json() {
+        crate::cli::out::emit("merge", &mo)?;
+    }
     if !out.errors.is_empty() {
-        bail!("{} files failed; they were left where they were", out.errors.len());
+        return Err(fail(Code::PartlyFailed, format!("{} files failed; they were left where they were", out.errors.len())));
     }
     Ok(())
 }
@@ -164,15 +281,15 @@ pub fn run_exports_reorg(
     yes: bool,
 ) -> Result<()> {
     use std::collections::HashMap;
-    println!("Matching exports to originals…");
+    say!("Matching exports to originals…");
     let idx = siftshot::picks::index_originals(library);
     let all_picks = siftshot::picks::match_exports(exports, &idx);
     let originals: HashMap<PathBuf, PathBuf> = all_picks.iter().filter_map(|p| Some((p.export.clone(), p.original.clone()?))).collect();
     let settings = Settings::load();
     let plan = siftshot::exports::plan(exports, name_days.then_some(library), &originals, settings.day_starts_at_hour);
-    println!("\n{} shoots → {}\\{{year}}\\{{date}} {{name}}", plan.shoots.len(), exports.display());
+    say!("\n{} shoots → {}\\{{year}}\\{{date}} {{name}}", plan.shoots.len(), exports.display());
     for sh in &plan.shoots {
-        println!(
+        say!(
             "  {:55} → {}  ({} files{})",
             sh.from.display().to_string(),
             sh.to.display(),
@@ -181,37 +298,53 @@ pub fn run_exports_reorg(
         );
     }
     let loose = plan.moves.len() - plan.shoots.iter().map(|s| s.files).sum::<usize>();
-    println!("Loose exports filed by shot date: {loose}");
-    println!("Left where they are (no date / not photos): {}", plan.left.len());
-    if verbose {
+    say!("Loose exports filed by shot date: {loose}");
+    say!("Left where they are (no date / not photos): {}", plan.left.len());
+    if verbose && !out::json() {
         for l in &plan.left {
-            println!("    {}", l.display());
+            say!("    {}", l.display());
         }
     }
     if name_days {
-        println!("Library days named after their shoot: {}", plan.day_renames.len());
+        say!("Library days named after their shoot: {}", plan.day_renames.len());
         for (f, t) in plan.day_renames.iter().take(if verbose { usize::MAX } else { 15 }) {
-            println!("  {} → {}", siftshot::util::name(f), siftshot::util::name(t));
+            say!("  {} → {}", siftshot::util::name(f), siftshot::util::name(t));
         }
     }
     if name_days && !plan.ambiguous_days.is_empty() {
-        println!("Days exported to several shoots, left unnamed: {}", plan.ambiguous_days.len());
+        say!("Days exported to several shoots, left unnamed: {}", plan.ambiguous_days.len());
         for (d, n) in plan.ambiguous_days.iter().take(if verbose { usize::MAX } else { 8 }) {
-            println!("  {d}: {}", n.join(" / "));
+            say!("  {d}: {}", n.join(" / "));
         }
     }
+    let mut o = ReorgOut {
+        dry_run,
+        shoots: plan
+            .shoots
+            .iter()
+            .map(|sh| ShootOut { from: exports.join(&sh.from), to: sh.to.clone(), files: sh.files })
+            .collect(),
+        moves: plan.moves.iter().map(|(f, t)| MoveOut { from: f.clone(), to: t.clone() }).collect(),
+        day_renames: plan.day_renames.iter().map(|(f, t)| MoveOut { from: f.clone(), to: t.clone() }).collect(),
+        left: plan.left.clone(),
+        moved: 0,
+        failed: 0,
+        relinked: None,
+        undo_log: None,
+    };
     if dry_run {
-        println!("\n(dry run: nothing changed)");
+        say!("\n(dry run: nothing changed)");
+        if out::json() {
+            out::emit("exports-reorg", &o)?;
+        }
         return Ok(());
     }
     if let Some(c) = lightroom
         && siftshot::lightroom::lock_file(c).exists()
     {
-        bail!("Lightroom is open. Quit it first.");
+        return Err(fail_hint(Code::CatalogOpen, "Lightroom has the catalog open.", "Quit Lightroom, then run it again."));
     }
-    if !yes && !ask("Run it?") {
-        return Ok(());
-    }
+    out::confirm("Run it?", yes)?;
     // Record export → original before anything moves (and keep it current after).
     siftshot::picks::save_record(library, &all_picks)?;
     let backup = lightroom.map(siftshot::lightroom::backup).transpose()?;
@@ -276,8 +409,18 @@ pub fn run_exports_reorg(
     if let (Some(c), Some(backup)) = (lightroom, &backup) {
         let mut cat = siftshot::lightroom::Catalog::open_for_relink(c)?;
         let r = siftshot::lightroom::relink(&mut cat, &moves, &[library.to_path_buf(), exports.to_path_buf()])?;
-        println!("Lightroom: relinked {} photos. Backup: {}", r.relinked, backup.display());
+        say!("Lightroom: relinked {} photos. Backup: {}", r.relinked, backup.display());
+        o.relinked = Some(r.relinked);
     }
-    println!("Moved {} files; {} failed. Undo log: {}", moves.len(), errors, log_path.display());
+    say!("Moved {} files; {} failed. Undo log: {}", moves.len(), errors, log_path.display());
+    o.moved = moves.len();
+    o.failed = errors;
+    o.undo_log = Some(log_path.clone());
+    if out::json() {
+        out::emit("exports-reorg", &o)?;
+    }
+    if errors > 0 {
+        return Err(fail(Code::PartlyFailed, format!("{errors} files failed; they were left where they were")));
+    }
     Ok(())
 }

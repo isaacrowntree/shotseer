@@ -1,0 +1,17 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-lightroom 1  "lightroom " 
+.SH NAME
+siftshot\-lightroom \- Lightroom Classic: bring a catalog\*(Aqs folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)
+.SH SYNOPSIS
+\fBsiftshot lightroom\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+Lightroom Classic: bring a catalog\*(Aqs folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+siftshot\-lightroom\-import(1)
+Read a Lightroom Classic catalog (.lrcat) and give its photos\*(Aq marks, keywords, captions and collections to the same photos in a Siftshot library. Photos are found where they are (or by their folders under the library); none is moved or copied. A mark changed in Siftshot after Lightroom\*(Aqs last change to that photo is kept, and said so. The catalog is opened read\-only; while Lightroom has it open, a copy is read

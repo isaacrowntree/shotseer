@@ -2,18 +2,18 @@
 .el .ds Aq '
 .TH siftshot-import 1  "import " 
 .SH NAME
-siftshot\-import \- Import a card (auto\-detected if SOURCE is omitted) or any folder
+siftshot\-import \- Import a card (auto\-detected if SOURCE is omitted) or any folder. \-\-photos/\-\-videos and the RAW/JPEG/sidecar switches apply to this run only; \-\-save remembers them as the app\*(Aqs settings
 .SH SYNOPSIS
-\fBsiftshot import\fR [\fB\-\-photos\fR] [\fB\-\-videos\fR] [\fB\-\-no\-photos\fR] [\fB\-\-no\-videos\fR] [\fB\-\-raw\-only\fR] [\fB\-\-jpeg\fR] [\fB\-\-no\-sidecars\fR] [\fB\-\-video\-event\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fISOURCE\fR] 
+\fBsiftshot import\fR [\fB\-\-photos\fR] [\fB\-\-videos\fR] [\fB\-\-no\-photos\fR] [\fB\-\-no\-videos\fR] [\fB\-\-raw\-only\fR] [\fB\-\-jpeg\fR] [\fB\-\-no\-sidecars\fR] [\fB\-\-video\-event\fR] [\fB\-\-save\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fISOURCE\fR] 
 .SH DESCRIPTION
-Import a card (auto\-detected if SOURCE is omitted) or any folder
+Import a card (auto\-detected if SOURCE is omitted) or any folder. \-\-photos/\-\-videos and the RAW/JPEG/sidecar switches apply to this run only; \-\-save remembers them as the app\*(Aqs settings
 .SH OPTIONS
 .TP
 \fB\-\-photos\fR \fI<DIR>\fR
-Photo library folder
+Photo library folder for this run (\-\-save keeps it as the app\*(Aqs)
 .TP
 \fB\-\-videos\fR \fI<DIR>\fR
-Video library folder
+Video library folder for this run (\-\-save keeps it as the app\*(Aqs)
 .TP
 \fB\-\-no\-photos\fR
 Skip photos this time
@@ -22,25 +22,31 @@ Skip photos this time
 Skip videos this time
 .TP
 \fB\-\-raw\-only\fR
-RAW only: leave camera JPEGs that have a RAW twin (remembered)
+RAW only: leave camera JPEGs that have a RAW twin
 .TP
 \fB\-\-jpeg\fR
-Keep camera JPEGs next to RAWs (remembered)
+Keep camera JPEGs next to RAWs
 .TP
 \fB\-\-no\-sidecars\fR
-Don\*(Aqt copy Sony video XML sidecars (remembered)
+Don\*(Aqt copy Sony video XML sidecars
 .TP
 \fB\-\-video\-event\fR \fI<[DATE=]NAME>\fR
 Name the new video day folders after the event, e.g. "Beach Wedding \- Byron Bay" → 2026/2026\-11\-21 Beach Wedding \- Byron Bay. Prefix "YYYY\-MM\-DD=" to name one day only (repeatable). Photos keep plain dated folders
+.TP
+\fB\-\-save\fR
+Remember \-\-photos, \-\-videos and the RAW/JPEG/sidecar switches as the app\*(Aqs settings
 .TP
 \fB\-n\fR, \fB\-\-dry\-run\fR
 Show what would happen; change nothing
 .TP
 \fB\-y\fR, \fB\-\-yes\fR
-Don\*(Aqt ask "are you sure?"
+Don\*(Aqt ask "are you sure?" (needed without a terminal when Settings asks to confirm)
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
 [\fISOURCE\fR]
-
+The card or folder to import from (default: the one camera card inserted)

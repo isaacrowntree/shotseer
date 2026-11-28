@@ -10,14 +10,14 @@ Idempotent camera\-card importer: photos and videos into dated folders, never tw
 .SH OPTIONS
 .TP
 \fB\-h\fR, \fB\-\-help\fR
-Print help
+Print help (see a summary with \*(Aq\-h\*(Aq)
 .TP
 \fB\-V\fR, \fB\-\-version\fR
 Print version
 .SH SUBCOMMANDS
 .TP
 siftshot\-import(1)
-Import a card (auto\-detected if SOURCE is omitted) or any folder
+Import a card (auto\-detected if SOURCE is omitted) or any folder. \-\-photos/\-\-videos and the RAW/JPEG/sidecar switches apply to this run only; \-\-save remembers them as the app\*(Aqs settings
 .TP
 siftshot\-organize(1)
 Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported
@@ -26,13 +26,13 @@ siftshot\-merge(1)
 Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves
 .TP
 siftshot\-cull(1)
-Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks
+Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks (suggestions only: your own flags, stars and labels are listed beside them)
 .TP
 siftshot\-dust(1)
 Find sensor dust: per camera body, specks that stay put across a day\*(Aqs photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library\*(Aqs .siftshot
 .TP
 siftshot\-picks(1)
-Trace exports back to their originals (your picks) and report per shoot / per day
+Trace exports back to their originals (your picks), report per shoot / per day, and save the export record the taste model learns from
 .TP
 siftshot\-search(1)
 Search the library as the app\*(Aqs search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)
@@ -41,7 +41,7 @@ siftshot\-similar(1)
 Shots that look like a photo, or with \-\-duplicates near\-duplicates across the library (alike and taken close together), each group with the one to keep
 .TP
 siftshot\-collections(1)
-Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people
+Collections: saved queries over flags, stars, labels, dates, camera, lens, text, people, and hand\-picked lists (Lightroom\*(Aqs collections arrive as those)
 .TP
 siftshot\-duplicates(1)
 The same photo in several places: exact copies (by content) across the library, every other catalogued library that\*(Aqs plugged in, and the folders or cards given; with \-\-near, also look\-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted
@@ -74,13 +74,13 @@ siftshot\-segment(1)
 A day\*(Aqs segments: numbered sub\-folders ("01 Ceremony", "02") started while tethered, named now or later
 .TP
 siftshot\-config(1)
-Show the saved presets and where they live
+Show the saved settings and where they live (passwords and keys left out)
 .TP
 siftshot\-sync(1)
 Main library ⇄ travel machine over the home network (see `siftshot sync \-\-help`)
 .TP
 siftshot\-components(1)
-Check for (and with \-\-install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model
+Check for (and with \-\-install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without \-\-install nothing changes
 .TP
 siftshot\-info(1)
 Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with
@@ -96,5 +96,41 @@ People: faces recognised and grouped into persons, all on this computer (see `si
 .TP
 siftshot\-xmp(1)
 Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)
+.TP
+siftshot\-lightroom(1)
+Lightroom Classic: bring a catalog\*(Aqs folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)
+.SH EXTRA
+Every command takes \-\-json: stdout is then one JSON object ("schema": 1), or one per line for commands that run until stopped; messages go to stderr, and an error is a JSON object there with a stable "code" (docs/cli/json.md). Never asks without a terminal: a command that would ask refuses (exit 4) unless given \-\-yes. Commands that change files, records or settings take \-\-dry\-run.
+
+EXIT STATUS
+  0    Done: everything asked for happened (including "nothing new to do").
+  1    Failed, in part or in whole: the JSON (or the lines above) says which items; re\-running retries just those.
+  2    Usage: unknown arguments, bad values, or a setting the command needs is missing (e.g. no library). Nothing changed.
+  3    Can\*(Aqt run here: something outside the arguments is missing or in the way (no card, no models, Lightroom has the catalog open, not signed in, no space). Nothing changed.
+  4    Refused: the command would have to ask (no terminal, or \-\-json) and \-\-yes wasn\*(Aqt given, or you answered no. Nothing changed.
+  130  Cancelled (Ctrl+C / SIGTERM): what finished is kept, the rest can be run again.
+
+ERROR CODES (error.code under \-\-json)
+  usage               exit 2: The arguments don\*(Aqt parse or don\*(Aqt make sense together (see \-\-help).
+  no_library          exit 2: No library was given and none is set: pass \-\-library/\-\-photos, or choose one in Siftshot ▸ Settings.
+  not_a_library       exit 2: The folder isn\*(Aqt a Siftshot library (no .siftshot folder), or isn\*(Aqt plugged in.
+  not_found           exit 2: A file, collection, person, tool or job named in the arguments doesn\*(Aqt exist.
+  no_card             exit 3: No camera card is inserted (or several are, and none was named).
+  no_space            exit 3: Not enough free space on the destination.
+  no_hardware         exit 3: A tool can\*(Aqt run on this machine (missing hardware or model; the message says which).
+  no_models           exit 3: The local AI models (or another component the command needs) aren\*(Aqt installed: siftshot components \-\-install.
+  catalog_open        exit 3: Lightroom has the catalog open (a .lrcat.lock beside it) and the command would change it: quit Lightroom, then run it again.
+  not_signed_in       exit 3: Not signed in to the site, or the site refused the sign\-in.
+  unreachable         exit 3: A computer or site the command needs isn\*(Aqt reachable.
+  needs_confirmation  exit 4: The command would ask before changing things and can\*(Aqt (no terminal, or \-\-json): pass \-\-yes.
+  declined            exit 4: You answered no.
+  partly_failed       exit 1: Some items failed; the rest were done. The output lists which (re\-running retries just those).
+  failed              exit 1: The command failed; the message says why.
+  cancelled           exit 130: Stopped by Ctrl+C or SIGTERM.
+
+ENVIRONMENT
+  SIFTSHOT_CONFIG    settings file to use instead of the app\*(Aqs (scripts and tests: keeps the app\*(Aqs own settings out of it)
+  SIFTSHOT_CATALOGS  folder for library catalogs (default: the app\*(Aqs data folder)
+  SIFTSHOT_LOG       debug, info (default), warn, error or off: the library\*(Aqs messages on stderr
 .SH VERSION
 v0.1.5

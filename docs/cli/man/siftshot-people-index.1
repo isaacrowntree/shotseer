@@ -4,13 +4,16 @@
 .SH NAME
 siftshot\-people\-index \- Find and group the faces in photos not looked at yet (the app does this in the background)
 .SH SYNOPSIS
-\fBsiftshot people index\fR [\fB\-\-limit\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fILIBRARY\fR] 
+\fBsiftshot people index\fR [\fB\-\-limit\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fILIBRARY\fR] 
 .SH DESCRIPTION
 Find and group the faces in photos not looked at yet (the app does this in the background)
 .SH OPTIONS
 .TP
 \fB\-\-limit\fR \fI<LIMIT>\fR
 At most this many photos this run
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

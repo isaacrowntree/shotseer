@@ -2,7 +2,26 @@
 
 use crate::*;
 use siftshot::dust;
+use schemars::JsonSchema;
+use serde::Serialize;
 use std::path::Path;
+
+#[derive(Serialize, JsonSchema)]
+pub struct DustOut {
+    /// Per day: each camera body's specks (sensor position, radius, depth) and the photos they show in.
+    #[schemars(with = "Vec<serde_json::Value>")]
+    pub days: Vec<serde_json::Value>,
+    pub dry_run: bool,
+    /// With --remove: the photos whose edits got (or would get) dust spots.
+    pub removed: Option<Vec<RemovedOut>>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct RemovedOut {
+    pub photo: PathBuf,
+    pub spots: usize,
+    pub healed: usize,
+}
 
 /// Day folders under `dir`: itself if it holds photos, else its subfolders (two levels: year/day).
 fn days(dir: &Path) -> Vec<PathBuf> {
@@ -25,9 +44,15 @@ fn days(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-pub fn run_dust(dir: &Path, json: bool, state: Option<&Path>, no_save: bool, remove: bool, sheet: Option<&Path>) -> Result<()> {
+pub fn run_dust(dir: &Path, state: Option<&Path>, no_save: bool, remove: bool, dry_run: bool, yes: bool, sheet: Option<&Path>) -> Result<()> {
+    let json = out::json();
     let mut all = vec![];
-    for day in days(dir) {
+    let mut removed: Vec<RemovedOut> = vec![];
+    let days = days(dir);
+    if remove && !dry_run {
+        out::confirm(&format!("Save dust spots into the edits of the photos in {} day folder(s)?", days.len()), yes)?;
+    }
+    for day in days {
         let started = std::time::Instant::now();
         let d = dust::day(&day, state, !no_save)?;
         if let Some(out) = sheet {
@@ -35,7 +60,18 @@ pub fn run_dust(dir: &Path, json: bool, state: Option<&Path>, no_save: bool, rem
             let index = dust::report::sheet(&day, state, &out.join(name))?;
             eprintln!("sheet: {}", index.display());
         }
-        if remove {
+        if remove && dry_run {
+            let mut per: std::collections::BTreeMap<String, usize> = Default::default();
+            for b in &d.bodies {
+                for s in &b.specks {
+                    for h in &s.hits {
+                        *per.entry(h.photo.clone()).or_default() += 1;
+                    }
+                }
+            }
+            eprintln!("would remove dust from {} photos (dry run: no edit changed)", per.len());
+            removed.extend(per.into_iter().map(|(p, n)| RemovedOut { photo: day.join(p), spots: n, healed: 0 }));
+        } else if remove {
             let done = dust::fix::remove_day(&day, state, &|_, _| {})?;
             let spots: usize = done.iter().map(|r| r.spots).sum();
             eprintln!(
@@ -43,6 +79,7 @@ pub fn run_dust(dir: &Path, json: bool, state: Option<&Path>, no_save: bool, rem
                 done.iter().filter(|r| r.spots > 0).count(),
                 done.iter().map(|r| r.healed).sum::<usize>()
             );
+            removed.extend(done.iter().filter(|r| r.spots > 0).map(|r| RemovedOut { photo: r.photo.clone(), spots: r.spots, healed: r.healed }));
         }
         if !json {
             println!("{} ({:.1}s)", day.display(), started.elapsed().as_secs_f32());
@@ -80,7 +117,10 @@ pub fn run_dust(dir: &Path, json: bool, state: Option<&Path>, no_save: bool, rem
         all.push(d);
     }
     if json {
-        println!("{}", serde_json::to_string_pretty(&all)?);
+        out::emit(
+            "dust",
+            &DustOut { days: all.iter().filter_map(|d| serde_json::to_value(d).ok()).collect(), dry_run, removed: remove.then_some(removed) },
+        )?;
     }
     Ok(())
 }

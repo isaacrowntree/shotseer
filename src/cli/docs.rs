@@ -2,24 +2,23 @@
 //! cli-docs`): man pages and shell completions in `docs/cli/`, the reference page `site/cli.html`.
 //! `cargo xtask check` and CI fail if what's committed differs.
 
-use crate::Cli;
-use clap::{Arg, Command, CommandFactory};
+use clap::{Arg, Command};
 use clap_complete::Shell;
 use std::fmt::Write as _;
 use std::path::Path;
 
 #[test]
 fn cli_docs() {
-    let mut cmd = Cli::command();
+    let mut cmd = crate::command();
     cmd.build();
     let man = Path::new("docs/cli/man");
     let _ = std::fs::remove_dir_all(man); // so a removed command's page goes too
     std::fs::create_dir_all(man).unwrap();
-    clap_mangen::generate_to(Cli::command(), man).unwrap();
+    clap_mangen::generate_to(crate::command(), man).unwrap();
     let completions = Path::new("docs/cli/completions");
     std::fs::create_dir_all(completions).unwrap();
     for shell in [Shell::Bash, Shell::Zsh, Shell::Fish, Shell::PowerShell] {
-        clap_complete::generate_to(shell, &mut Cli::command(), "siftshot", completions).unwrap();
+        clap_complete::generate_to(shell, &mut crate::command(), "siftshot", completions).unwrap();
     }
     std::fs::write("site/cli.html", html(&cmd)).unwrap();
 }

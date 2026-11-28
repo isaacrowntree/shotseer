@@ -1,16 +1,53 @@
 //! External tools (`tools`, ADR 0021): list, describe, install, run, check.
 
 use crate::*;
+use std::io::Write as _;
 use siftshot::tools::{self, contract::Event, runner};
 
 fn find(spec: &str) -> Result<tools::Tool> {
     tools::find(spec).ok_or_else(|| {
         let hint = if tools::known(spec).is_some() { format!(" Install it: siftshot tools install {spec}") } else { String::new() };
-        anyhow::anyhow!("no tool {spec:?} here.{hint}")
+        fail(Code::NotFound, format!("no tool {spec:?} here.{hint}"))
     })
 }
 
-pub fn list(json: bool) -> Result<()> {
+/// `tools list --json`.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct ToolsOut {
+    /// Each tool: id, source (null: not installed), command, name, version, hardware, cant_run_here; or for
+    /// tools Siftshot can install: id, name, installed false, summary.
+    #[schemars(with = "Vec<serde_json::Value>")]
+    pub tools: Vec<serde_json::Value>,
+}
+
+/// `tools describe --json`: the tool's own describe document (docs/tools/contract.md §1) under `describe`.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct DescribeOut {
+    #[schemars(with = "serde_json::Value")]
+    pub describe: serde_json::Value,
+}
+
+/// `tools check --json`: the conformance report.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct CheckOut {
+    #[schemars(with = "serde_json::Value")]
+    pub check: serde_json::Value,
+}
+
+/// One line of `tools install --json`: "progress" (stage, message, or the models' download), then "end".
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct InstallEvent {
+    pub event: String,
+    pub stage: Option<String>,
+    pub message: Option<String>,
+    pub bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+    /// end: the installed tool's command.
+    pub installed: Option<String>,
+}
+
+pub fn list() -> Result<()> {
+    let json = out::json();
     let mut rows = vec![];
     let avail = tools::available();
     for t in &avail {
@@ -26,8 +63,7 @@ pub fn list(json: bool) -> Result<()> {
         rows.push(serde_json::json!({ "id": k.id, "source": null, "name": k.name, "installed": false, "summary": k.summary }));
     }
     if json {
-        println!("{}", serde_json::to_string_pretty(&rows)?);
-        return Ok(());
+        return out::emit("tools list", &ToolsOut { tools: rows });
     }
     for r in &rows {
         let state = match r["source"].as_str() {
@@ -44,12 +80,11 @@ pub fn list(json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn describe(tool: &str, json: bool) -> Result<()> {
+pub fn describe(tool: &str) -> Result<()> {
     let t = find(tool)?;
     let (d, raw) = runner::describe(&t)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&raw)?);
-        return Ok(());
+    if out::json() {
+        return out::emit("tools describe", &DescribeOut { describe: raw });
     }
     println!("{} {} — {}", d.name, d.version, d.summary);
     println!(
@@ -65,44 +100,56 @@ pub fn describe(tool: &str, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn install(tool: &str, from: Option<String>, no_prepare: bool, json: bool) -> Result<()> {
+pub fn install(tool: &str, from: Option<String>, no_prepare: bool) -> Result<()> {
+    let json = out::json();
     let k = tools::known(tool).ok_or_else(|| {
-        anyhow::anyhow!(
+        fail(Code::NotFound, format!(
             "siftshot doesn't know a tool {tool:?} (known: {})",
             tools::KNOWN.iter().map(|k| k.id).collect::<Vec<_>>().join(", ")
-        )
+        ))
     })?;
     let cancel = runner::Cancel::new();
-    let say = |json: bool, v: serde_json::Value, human: &str| {
+    let say = |json: bool, v: InstallEvent, human: &str| {
         if json {
-            println!("{v}");
+            out::event(&v.event.clone(), &v);
         } else {
             eprintln!("{human}");
         }
     };
+    let ev = |event: &str, stage: Option<&str>, message: Option<&str>| InstallEvent {
+        event: event.into(),
+        stage: stage.map(Into::into),
+        message: message.map(Into::into),
+        bytes: None,
+        total_bytes: None,
+        installed: None,
+    };
     let t = tools::install::install(k, from.as_deref(), &cancel, &mut |l| {
-        say(json, serde_json::json!({"event": "progress", "stage": "installing", "message": l}), l)
+        say(json, ev("progress", Some("installing"), Some(l)), l)
     })?;
     if !no_prepare {
         let rep = runner::prepare(
             &t,
             &mut |e| {
-                if json {
-                    println!("{}", serde_json::to_string(e).unwrap_or_default());
-                } else if let Event::Progress { bytes: Some(b), total_bytes: Some(n), .. } = e {
-                    eprint!("\rdownloading models: {} / {}   ", human_bytes(*b), human_bytes(*n));
+                if let Event::Progress { bytes: Some(b), total_bytes: Some(n), .. } = e {
+                    if json {
+                        out::event(
+                            "progress",
+                            &InstallEvent { bytes: Some(*b), total_bytes: Some(*n), ..ev("progress", Some("models"), None) },
+                        );
+                    } else {
+                        out::progress(&format!("downloading models: {} / {}", human_bytes(*b), human_bytes(*n)));
+                    }
                 }
             },
             &cancel,
         )?;
-        if !json {
-            eprintln!();
-        }
+        out::end_progress();
         if let Some(p) = rep.problem() {
-            anyhow::bail!("installed, but preparing it failed: {p}");
+            return Err(fail(Code::Failed, format!("installed, but preparing it failed: {p}")));
         }
     }
-    say(json, serde_json::json!({"event": "end", "ok": 1, "failed": 0, "installed": t.display()}), &format!("Installed: {}", t.display()));
+    say(json, InstallEvent { installed: Some(t.display()), ..ev("end", None, None) }, &format!("Installed: {}", t.display()));
     Ok(())
 }
 
@@ -125,17 +172,16 @@ pub fn run(
     preset: Option<String>,
     preview: bool,
     out: Option<PathBuf>,
-    json: bool,
     inputs: Vec<PathBuf>,
 ) -> Result<()> {
+    let json = crate::cli::out::json();
     let t = find(tool)?;
     let (d, _) = runner::describe(&t)?;
     if let Some(why) = d.cant_run_here() {
         if json {
             println!("{}", serde_json::json!({"event": "error", "message": why, "code": "no_hardware"}));
         }
-        eprintln!("{} can't run here: {why}", d.name);
-        std::process::exit(3);
+        return Err(fail(Code::NoHardware, format!("{} can't run here: {why}", d.name)));
     }
     let mut p = serde_json::Map::new();
     if let Some(name) = preset {
@@ -223,14 +269,15 @@ pub(crate) fn ctrlc_like(f: impl Fn() + Send + 'static) {
     }
 }
 
-pub fn check(tool: &str, json: bool) -> Result<()> {
+pub fn check(tool: &str) -> Result<()> {
+    let json = out::json();
     let t = find(tool)?;
     let scratch = std::env::temp_dir().join(format!("siftshot-tool-check-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let r = tools::check::check(&t, &scratch);
     let _ = std::fs::remove_dir_all(&scratch);
     if json {
-        println!("{}", serde_json::to_string_pretty(&r)?);
+        out::emit("tools check", &CheckOut { check: serde_json::to_value(&r)? })?;
     } else {
         println!("{} {}", r.tool, r.version.as_deref().unwrap_or(""));
         for s in &r.steps {
@@ -244,7 +291,7 @@ pub fn check(tool: &str, json: bool) -> Result<()> {
         println!("{}", if r.ok { "Conforms to the tool contract." } else { "Does not conform." });
     }
     if !r.ok {
-        std::process::exit(1);
+        return Err(fail(Code::Failed, "the tool doesn't conform to the contract (see the steps)"));
     }
     Ok(())
 }
