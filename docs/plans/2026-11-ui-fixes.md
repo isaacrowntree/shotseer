@@ -325,6 +325,20 @@ Maturity items (audit, then fix the highest-value ones):
 9. **Supply chain**: `cargo audit` beside `cargo deny`.
 10. **Release profile and benches**: LTO/codegen-units/panic strategy measured; `divan` or `criterion` benches guarding the perf numbers.
 
+**UI-swappable core (from docs/research/egui-readiness-2026-11-28.md; Rust is the single source of truth, TypeScript is
+generated).** Not switching to egui now; these five moves keep it cheap later and pay off in the Tauri app today. They
+run as stream CORE after the open UI waves merge (they touch `keys.ts`, `state.svelte.ts`, `DayView.svelte`):
+1. Data tables in Rust (keymap, filters, verdict reasons, labels, settings form) → TS constants by `cargo xtask gen`,
+   diffed by `check`; the same table drives Mac/Windows menus (today hand-typed in `platform/macos.rs`, ADR 0011's
+   `keymap.json` was never built) and the shortcuts page.
+2. `app-core` crate: a context instead of ~25 globals in `app/src`, one background-job type (6 hand-written copies), a
+   per-file write queue, an event trait; `app/src` becomes thin command wrappers. Same work as items 3 and 8 above.
+3. Domain logic out of TS and Tauri glue into Rust commands: import totals and "can't import" sentence, suggested-reject
+   rule, a day's shot list (filters, bursts, sections), opened-path resolution, export folders, pick trimming.
+4. One shader source: WGSL in the library → GLSL by naga at gen time; CPU renderer kept for export; `glparity` in `check`.
+5. Behaviour tests against `app-core` (about half the UI steps); per-keystroke logic (selection, undo, mark rules, key
+   matching) written in Rust first with generated vectors checking the TS copy in `check`; WASM only when an egui shell starts.
+
 ## Deferred (with reasons; added to ROADMAP)
 
 - **Survey view (N)**: compare covers choosing within a burst; survey is a second layout to maintain.
