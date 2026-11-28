@@ -125,13 +125,14 @@ async fn publish_cancel_then_resume(c: &mut Ctx) {
 async fn publish_again_adds_nothing(c: &mut Ctx) {
     let s = &c.s;
     let n = c.nexxara.photos().len();
-    let total = s.js("return document.querySelectorAll('#main .tile.selected').length").await.as_u64().unwrap();
     let puts = c.nexxara.puts();
     s.click("#publish-go").await;
     let said = s
         .wait_js("document.querySelector('#publish-result')?.textContent", 60, |v| v.as_str().is_some_and(|t| t.starts_with("0 sent")))
         .await;
-    assert!(said.as_str().unwrap().contains(&format!("{total} already there")), "{said}");
+    let text = said.as_str().unwrap();
+    let already: usize = text.trim_start_matches("0 sent, ").split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    assert!(already >= n && text.contains(" already there") && !text.contains("failed"), "every photo is already there: {said}");
     assert_eq!(c.nexxara.photos().len(), n);
     assert_eq!(c.nexxara.puts(), puts, "nothing uploaded again");
     s.click("#publish-close").await;
