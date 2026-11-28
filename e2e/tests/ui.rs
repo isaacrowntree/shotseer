@@ -301,6 +301,11 @@ async fn import_run(c: &mut Ctx) {
 async fn import_again_nothing_new(c: &mut Ctx) {
     c.s.wait_js("document.querySelector('#main .toolbar .meta')?.textContent", 30, |v| v == &json!("16 photos and 3 clips · 1 photo new"))
         .await;
+    // B2: a dimmed tile says why it isn't new.
+    let chips = c.s.js("return [...document.querySelectorAll('#main .tile.dim .chip.reason')].map(x => x.textContent)").await;
+    let chips = chips.as_array().unwrap();
+    assert_eq!(chips.len(), 18, "every imported photo and clip: {chips:?}");
+    assert!(chips.iter().all(|x| x == "In library"), "{chips:?}");
 }
 
 /// Library: day cards → a day, culled, every burst frame shown (S).
