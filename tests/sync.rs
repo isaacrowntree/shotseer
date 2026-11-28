@@ -749,10 +749,11 @@ fn sync_carries_every_registered_store_and_faces_only_when_allowed() {
         assert!(rep.complete(), "{:?}", rep.failed);
         let m1 = main.join(day).join("IMG1.JPG");
         assert_eq!(siftshot::ml::Store::open(&main).unwrap().get(&m1), Some(v.clone()), "the AI vector came along");
-        let got = siftshot::people::Store::path(&main)
-            .exists()
-            .then(|| siftshot::people::names_in(&siftshot::people::Store::open(&main).unwrap(), &m1).unwrap())
-            .unwrap_or_default();
+        let got = if siftshot::people::Store::path(&main).exists() {
+            siftshot::people::names_in(&siftshot::people::Store::open(&main).unwrap(), &m1).unwrap()
+        } else {
+            vec![]
+        };
         assert_eq!(got, if names { vec!["Maria".to_string()] } else { vec![] }, "faces travel only with names-sync on");
 
         // Freed here: nothing is kept for the photo that left.
