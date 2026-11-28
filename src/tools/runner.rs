@@ -83,6 +83,16 @@ impl Report {
             .collect()
     }
 
+    /// Each `result` with every input it covers and every file it made (contract §2 `inputs`/`outputs`).
+    pub fn made(&self) -> Vec<super::contract::Made> {
+        self.events.iter().filter_map(Event::made).collect()
+    }
+
+    /// Every input some `result` covers.
+    pub fn covered(&self) -> std::collections::BTreeSet<String> {
+        self.made().into_iter().flat_map(|m| m.inputs).collect()
+    }
+
     /// (input, message, code) for each `error` event.
     pub fn errors(&self) -> Vec<(Option<String>, String, Option<String>)> {
         self.events
@@ -123,6 +133,15 @@ fn command(tool: &Tool, args: &[String]) -> Result<Command> {
     let (exe, pre) = tool.command.split_first().ok_or_else(|| anyhow!("{} has no command", tool.id))?;
     let mut c = Command::new(exe);
     c.args(pre).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // The ffmpeg Siftshot uses (its component, or the one it found) first on PATH: video tools
+    // (focalcut) call ffmpeg/ffprobe by name, and an app opened from Finder has a minimal PATH.
+    if let Some(dir) = crate::video::ffmpeg().and_then(Path::parent) {
+        let mut dirs = vec![dir.to_path_buf()];
+        dirs.extend(std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default());
+        if let Ok(p) = std::env::join_paths(dirs) {
+            c.env("PATH", p);
+        }
+    }
     for (k, v) in &tool.env {
         c.env(k, v);
     }

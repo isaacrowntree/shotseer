@@ -210,7 +210,11 @@ pub fn run(
                 std::io::stdout().flush().ok();
             } else {
                 match e {
-                    Event::Result { output, .. } => println!("{output}"),
+                    Event::Result { .. } => {
+                        for o in e.made().map(|m| m.outputs).unwrap_or_default() {
+                            println!("{o}");
+                        }
+                    }
                     Event::Error { input, message, .. } => eprintln!("{}: {message}", input.as_deref().unwrap_or(&t.id)),
                     Event::Progress { input: Some(i), stage, .. } => eprintln!("{} {}", stage.as_deref().unwrap_or(""), i),
                     _ => {}

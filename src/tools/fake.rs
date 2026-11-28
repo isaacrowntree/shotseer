@@ -3,7 +3,9 @@
 //! (comma-separated): `slow=<ms>` per photo (with its partial file on disk meanwhile), `nohw`
 //! (can't run on this machine), `leave-partial` (a broken tool: leaves its temp file when
 //! cancelled), `no-metadata` (drops EXIF/ICC/XMP), `bad-describe` (breaks the schema),
-//! `overwrite` (writes over its input: the worst breach).
+//! `overwrite` (writes over its input: the worst breach). Two flags make it a clip tool:
+//! `timeline` (all the clips → one text "timeline" naming them, a result with `inputs`) and `split`
+//! (each clip → two copies, a result with `outputs`), like focalcut's two modes.
 
 use super::jpeg;
 use serde_json::{Value, json};
@@ -25,6 +27,18 @@ fn flag(name: &str) -> bool {
 fn slow_ms() -> u64 {
     flags().iter().find_map(|f| f.strip_prefix("slow=").and_then(|v| v.parse().ok())).unwrap_or(0)
 }
+
+fn clip_mode() -> Option<&'static str> {
+    if flag("timeline") {
+        Some("timeline")
+    } else if flag("split") {
+        Some("split")
+    } else {
+        None
+    }
+}
+
+const CLIP_EXTS: [&str; 3] = ["mp4", "mov", "m4v"];
 
 pub fn describe() -> Value {
     let nohw = flag("nohw");
@@ -61,6 +75,25 @@ pub fn describe() -> Value {
         },
         "models": []
     });
+    match clip_mode() {
+        Some("timeline") => {
+            d["id"] = json!("fake-timeline");
+            d["name"] = json!("Fake timeline");
+            d["summary"] = json!("Lists clips in a text \"timeline\" (Siftshot's test tool).");
+            d["inputs"] = json!({ "kinds": ["clip"], "formats": CLIP_EXTS, "min": 1, "max": null });
+            d["outputs"] = json!({ "kind": "file", "suffix": "_fake", "format": "txt" });
+            d["preview"] = json!({ "supported": false });
+        }
+        Some(_) => {
+            d["id"] = json!("fake-split");
+            d["name"] = json!("Fake split");
+            d["summary"] = json!("Splits each clip in two (Siftshot's test tool).");
+            d["inputs"] = json!({ "kinds": ["clip"], "formats": CLIP_EXTS, "min": 1, "max": null });
+            d["outputs"] = json!({ "kind": "clip", "suffix": "_fake", "format": "same" });
+            d["preview"] = json!({ "supported": false });
+        }
+        None => {}
+    }
     if flag("bad-describe") {
         d["contract"] = json!("one");
         d.as_object_mut().map(|o| o.remove("inputs"));
@@ -180,6 +213,9 @@ fn run(args: &[String]) -> i32 {
         emit(json!({"event": "end", "ok": 0, "failed": inputs.len()}));
         return 3;
     }
+    if clip_mode() == Some("timeline") {
+        return timeline(&inputs, out.as_deref());
+    }
     let (mut ok, mut failed) = (0, 0);
     for (n, input) in inputs.iter().enumerate() {
         if stopped() {
@@ -188,11 +224,22 @@ fn run(args: &[String]) -> i32 {
         }
         emit(json!({"event": "progress", "input": abs(input), "done": n, "total": inputs.len(), "stage": "working"}));
         let t0 = std::time::Instant::now();
-        match one(input, brightness, invert, &tint, preview, out.as_deref(), &params) {
+        let made = if clip_mode().is_some() {
+            split(input, out.as_deref())
+        } else {
+            one(input, brightness, invert, &tint, preview, out.as_deref(), &params).map(|o| o.map(|o| vec![o]))
+        };
+        match made {
+            Ok(Some(o)) if o.len() > 1 => {
+                ok += 1;
+                let all: Vec<String> = o.iter().map(|p| abs(p)).collect();
+                emit(json!({"event": "result", "input": abs(input), "output": all[0], "outputs": all, "kind": "clip",
+                            "ms": t0.elapsed().as_millis() as u64}));
+            }
             Ok(Some(o)) => {
                 ok += 1;
                 emit(
-                    json!({"event": "result", "input": abs(input), "output": abs(&o), "ms": t0.elapsed().as_millis() as u64, "preview": preview}),
+                    json!({"event": "result", "input": abs(input), "output": abs(&o[0]), "ms": t0.elapsed().as_millis() as u64, "preview": preview}),
                 );
             }
             Ok(None) => {
@@ -207,6 +254,115 @@ fn run(args: &[String]) -> i32 {
     }
     emit(json!({"event": "end", "ok": ok, "failed": failed}));
     if failed > 0 { 1 } else { 0 }
+}
+
+fn is_clip(p: &Path) -> bool {
+    p.extension().is_some_and(|e| CLIP_EXTS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+}
+
+/// Wait `slow` ms with `tmp` on disk; false (and `tmp` gone, unless told to misbehave) when stopped.
+fn linger(tmp: &Path) -> bool {
+    let mut left = slow_ms();
+    while left > 0 {
+        if stopped() {
+            if !flag("leave-partial") {
+                let _ = std::fs::remove_file(tmp);
+            }
+            return false;
+        }
+        let d = left.min(20);
+        std::thread::sleep(Duration::from_millis(d));
+        left -= d;
+    }
+    true
+}
+
+/// A free `<folder>/<stem><ext>` (` (2)`, ` (3)`… when taken).
+fn free(folder: &Path, stem: &str, ext: &str) -> PathBuf {
+    let mut dest = folder.join(format!("{stem}{ext}"));
+    let mut n = 2;
+    while dest.exists() {
+        dest = folder.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    dest
+}
+
+/// `timeline`: every clip it can read, in order, as one text file; one result with `inputs`.
+fn timeline(inputs: &[PathBuf], out: Option<&Path>) -> i32 {
+    let (mut good, mut failed) = (vec![], 0);
+    for (n, input) in inputs.iter().enumerate() {
+        emit(json!({"event": "progress", "input": abs(input), "done": n, "total": inputs.len(), "stage": "reading"}));
+        if is_clip(input) && input.is_file() {
+            good.push(input.clone());
+        } else {
+            failed += 1;
+            emit(json!({"event": "error", "input": abs(input), "message": "not a clip this tool can read", "code": "unsupported"}));
+        }
+    }
+    let Some(first) = good.first() else {
+        emit(json!({"event": "end", "ok": 0, "failed": failed}));
+        return 1;
+    };
+    let t0 = std::time::Instant::now();
+    let stem = first.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let folder = out.map(Path::to_path_buf).unwrap_or_else(|| first.parent().map(Path::to_path_buf).unwrap_or_default());
+    if let Err(e) = std::fs::create_dir_all(&folder) {
+        emit(json!({"event": "error", "message": e.to_string(), "code": "failed"}));
+        emit(json!({"event": "end", "ok": 0, "failed": inputs.len()}));
+        return 1;
+    }
+    let body: String = good.iter().map(|p| format!("{}\n", abs(p))).collect();
+    let tmp = folder.join(format!(".fake-tool-{}-{stem}.part", std::process::id()));
+    if let Err(e) = std::fs::write(&tmp, body) {
+        let _ = std::fs::remove_file(&tmp);
+        emit(json!({"event": "error", "message": e.to_string(), "code": "failed"}));
+        emit(json!({"event": "end", "ok": 0, "failed": inputs.len()}));
+        return 1;
+    }
+    if !linger(&tmp) {
+        emit(json!({"event": "end", "ok": 0, "failed": failed, "cancelled": true}));
+        return 130;
+    }
+    let dest = free(&folder, &format!("{stem}_fake"), ".txt");
+    if let Err(e) = std::fs::rename(&tmp, &dest) {
+        emit(json!({"event": "error", "message": e.to_string(), "code": "failed"}));
+        emit(json!({"event": "end", "ok": 0, "failed": inputs.len()}));
+        return 1;
+    }
+    let all: Vec<String> = good.iter().map(|p| abs(p)).collect();
+    emit(json!({"event": "result", "input": all[0], "inputs": all, "output": abs(&dest), "kind": "file",
+                "ms": t0.elapsed().as_millis() as u64}));
+    emit(json!({"event": "end", "ok": good.len(), "failed": failed}));
+    if failed > 0 { 1 } else { 0 }
+}
+
+/// `split`: a clip → two byte-for-byte copies (`<stem>_fake1`, `<stem>_fake2`). Ok(None): stopped.
+fn split(input: &Path, out: Option<&Path>) -> Result<Option<Vec<PathBuf>>, String> {
+    if !is_clip(input) {
+        return Err("not a clip this tool can read".into());
+    }
+    let bytes = std::fs::read(input).map_err(|e| format!("can't read it: {e}"))?;
+    let stem = input.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = format!(".{}", input.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default());
+    let folder = out.map(Path::to_path_buf).unwrap_or_else(|| input.parent().map(Path::to_path_buf).unwrap_or_default());
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let mut made = vec![];
+    for n in 1..=2 {
+        let tmp = folder.join(format!(".fake-tool-{}-{stem}-{n}.part", std::process::id()));
+        std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+        if !linger(&tmp) {
+            return Ok(None);
+        }
+        if flag("overwrite") {
+            std::fs::rename(&tmp, input).map_err(|e| e.to_string())?;
+            return Ok(Some(vec![input.to_path_buf()]));
+        }
+        let dest = free(&folder, &format!("{stem}_fake{n}"), &ext);
+        std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+        made.push(dest);
+    }
+    Ok(Some(made))
 }
 
 fn abs(p: &Path) -> String {

@@ -1,9 +1,10 @@
 //! Tools (ADR 0021): the panel's list (from each tool's `describe`), before/after previews, runs
-//! over the selection with progress and cancel, installing a known tool. The work is
-//! `siftshot::tools`; outputs are recorded against their originals there.
+//! over the selection (photos or clips) with progress and cancel, installing a known tool, and what
+//! tools made from a photo or clip. The work is `siftshot::tools`; outputs (photos, clips, timelines,
+//! .cube files) are recorded against their originals there.
 
 use crate::prelude::*;
-use siftshot::tools::contract::{Describe, Event, Hardware, Param};
+use siftshot::tools::contract::{Describe, Event, Hardware, Made, Param};
 use siftshot::tools::runner::{self, Cancel, RunArgs};
 use siftshot::tools::{self as t, Source, Tool};
 
@@ -16,6 +17,7 @@ macro_rules! tools_commands {
             tools::tool_run,
             tools::tool_cancel,
             tools::tool_install,
+            tools::tool_made_from,
         ] $($rest)*)
     };
 }
@@ -42,7 +44,9 @@ pub(crate) struct ToolInfo {
     pub defaults: String,
     pub presets: Vec<ToolPresetInfo>,
     pub preview: bool,
-    /// File extensions it takes (lower case; empty: any photo).
+    /// What it takes: "photo", "clip", "folder" (contract §1 `inputs.kinds`).
+    pub kinds: Vec<String>,
+    /// File extensions it takes (lower case; empty: any of its kinds).
     pub formats: Vec<String>,
     pub hardware: Hardware,
     /// Why it can't run on this computer (from `hardware`), if it can't.
@@ -72,8 +76,8 @@ pub(crate) struct ToolDone {
     pub ok: u32,
     pub failed: u32,
     pub cancelled: bool,
-    /// (original, output) for each photo made.
-    pub outputs: Vec<(String, String)>,
+    /// Each result: the inputs it covers and the files it made (photos, clips, a timeline…).
+    pub made: Vec<Made>,
     /// What went wrong, in a sentence.
     pub problem: Option<String>,
     pub install: bool,
@@ -99,6 +103,10 @@ fn info_of(tool: Option<&Tool>, d: Option<&Describe>, problem: Option<String>, k
             .map(|d| d.presets.iter().map(|p| ToolPresetInfo { name: p.name.clone(), params: p.params.to_string() }).collect())
             .unwrap_or_default(),
         preview: d.is_some_and(|d| d.preview.supported),
+        kinds: d
+            .map(|d| d.inputs.kinds.clone())
+            .or(k.map(|k| k.kinds.iter().map(|x| x.to_string()).collect()))
+            .unwrap_or_else(|| vec!["photo".into()]),
         formats: d.map(|d| d.inputs.formats.clone()).unwrap_or_default(),
         hardware: d.map(|d| d.hardware.clone()).unwrap_or_default(),
         cant_run_here: d.and_then(Describe::cant_run_here),
@@ -171,7 +179,7 @@ pub(crate) async fn tool_preview(tool: String, path: String, params: String) -> 
     .map_err(err)?
 }
 
-/// Run a tool over photos in the background: `tool-progress` as it goes, `tool-done` at the end.
+/// Run a tool over photos or clips in the background: `tool-progress` as it goes, `tool-done` at the end.
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn tool_run(app: AppHandle, tool: String, paths: Vec<String>, params: String) -> Res<()> {
@@ -181,7 +189,7 @@ pub(crate) fn tool_run(app: AppHandle, tool: String, paths: Vec<String>, params:
     }
     let inputs: Vec<PathBuf> = paths.iter().filter_map(|p| local_path(p)).collect();
     if inputs.is_empty() {
-        return Err("No photos to run it on.".into());
+        return Err("Nothing selected that this tool takes.".into());
     }
     let cancel = {
         let mut r = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
@@ -211,7 +219,19 @@ pub(crate) fn tool_run(app: AppHandle, tool: String, paths: Vec<String>, params:
                         bytes: bytes.map(|b| b as f64),
                         total_bytes: total_bytes.map(|b| b as f64),
                     }),
-                    Event::Result { input, .. } | Event::Error { input: Some(input), .. } => {
+                    Event::Result { input, inputs, .. } => {
+                        done += inputs.len().max(1) as u32;
+                        Some(ToolProgress {
+                            tool: tool.clone(),
+                            done: done.min(total),
+                            total,
+                            stage: String::new(),
+                            input: Some(input.clone()),
+                            bytes: None,
+                            total_bytes: None,
+                        })
+                    }
+                    Event::Error { input: Some(input), .. } => {
                         done += 1;
                         Some(ToolProgress {
                             tool: tool.clone(),
@@ -235,22 +255,16 @@ pub(crate) fn tool_run(app: AppHandle, tool: String, paths: Vec<String>, params:
         let done = match res {
             Ok(rep) => ToolDone {
                 tool: tool.clone(),
-                ok: rep.results().len() as u32,
+                ok: rep.covered().len() as u32,
                 failed: rep.errors().iter().filter(|e| e.0.is_some()).count() as u32,
                 cancelled: rep.cancelled,
-                outputs: rep.results(),
+                made: rep.made(),
                 problem: rep.problem(),
                 install: false,
             },
-            Err(e) => ToolDone {
-                tool: tool.clone(),
-                ok: 0,
-                failed: total,
-                cancelled: false,
-                outputs: vec![],
-                problem: Some(err(e)),
-                install: false,
-            },
+            Err(e) => {
+                ToolDone { tool: tool.clone(), ok: 0, failed: total, cancelled: false, made: vec![], problem: Some(err(e)), install: false }
+            }
         };
         let _ = ToolDoneEvent(done).emit(&app);
     });
@@ -314,11 +328,58 @@ pub(crate) fn tool_install(app: AppHandle, tool: String) -> Res<()> {
             ok: r.is_ok() as u32,
             failed: r.is_err() as u32,
             cancelled: cancel.is_cancelled(),
-            outputs: vec![],
+            made: vec![],
             problem: r.err().map(err),
             install: true,
         })
         .emit(&app);
     });
     Ok(())
+}
+
+/// A file a tool made from a photo or clip (recorded in the library's `tool-outputs.tsv`).
+#[derive(Clone, Serialize, specta::Type)]
+pub(crate) struct ToolOutputInfo {
+    /// Its path (absolute; it may have been deleted since).
+    pub path: String,
+    pub name: String,
+    pub tool: String,
+    pub version: String,
+    /// When it was made (RFC 3339).
+    pub at: String,
+    /// It's still there.
+    pub exists: bool,
+    /// How many originals it was made from (a timeline of 5 clips: 5).
+    pub originals: u32,
+}
+
+/// What tools made from this photo or clip, newest first: photos and clips (also shown in its
+/// stack) and files that aren't (a timeline, a .cube).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn tool_made_from(path: String) -> Res<Vec<ToolOutputInfo>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(p) = local_path(&path) else { return Ok(vec![]) };
+        let Some(lib) = siftshot::library::root_of(&p) else { return Ok(vec![]) };
+        let Some(rel) = siftshot::relpath::RelPath::from_abs(&lib, &p) else { return Ok(vec![]) };
+        let mut out: Vec<ToolOutputInfo> = t::outputs::made_from(&lib, rel.as_str())
+            .into_iter()
+            .map(|l| {
+                let abs = siftshot::relpath::RelPath::parse(&l.output).map(|r| r.to_abs(&lib)).unwrap_or_else(|_| lib.join(&l.output));
+                ToolOutputInfo {
+                    name: abs.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
+                    exists: abs.exists(),
+                    path: abs.display().to_string(),
+                    tool: l.tool.clone(),
+                    version: l.version.clone(),
+                    at: l.at.clone(),
+                    originals: l.originals().count() as u32,
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| b.at.cmp(&a.at).then(a.name.cmp(&b.name)));
+        Ok(out)
+    })
+    .await
+    .map_err(err)?
 }

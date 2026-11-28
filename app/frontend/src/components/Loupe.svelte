@@ -10,10 +10,10 @@
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
   import { marks as markStore } from "../lib/marks.svelte";
-  import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool } from "../lib/bindings";
+  import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool, type ToolMade } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
-  import { LABEL_COLORS, fmtBytes, fmtN, kbd, stars, store } from "../lib/format";
+  import { LABEL_COLORS, fmtBytes, fmtN, kbd, plural, stars, store } from "../lib/format";
   import { onMount, untrack } from "svelte";
   import { bind } from "../lib/keys";
   import { undo } from "../lib/undo";
@@ -54,7 +54,7 @@
   let toolSrc = $state<string | null>(null);
   let toolBefore = $state(false);
   function toggleTools() {
-    if (!toolsOpen && developing) toggleDevelop();
+    if (!toolsOpen && developing && editable) toggleDevelop();
     toolsOpen = !toolsOpen; store.set("toolsOpen", toolsOpen);
     if (!toolsOpen) { toolSrc = null; toolBefore = false; }
   }
@@ -63,8 +63,10 @@
     const t = grid.sel?.targets() ?? [];
     return t.length > 1 && t.some((s) => s.thumb === shot.thumb) ? t : [shot];
   });
-  /** A run made photos: the day reloads with each one right after its original. */
-  async function toolDone(outputs: [string, string][]) {
+  /** The day's picks, for a tool run over picks (a timeline of picked clips). */
+  const toolPicks = $derived(v.list.filter((s) => !s.status && markStore.of(s).flag === "pick"));
+  /** A run made something: the day reloads with each new photo or clip in its original's stack. */
+  async function toolDone(made: ToolMade[]) {
     const view = app.view;
     const day = view.kind === "library" && view.day ? view.day.path : null;
     if (day) {
@@ -75,9 +77,12 @@
         app.dayChanged = { path: day, n: (app.dayChanged?.n ?? 0) + 1 };
       } catch { /* the day view says why */ }
     }
-    const first = outputs[0]?.[1];
-    app.showToast(`${outputs.length === 1 ? "1 new photo" : `${outputs.length} new photos`}, each next to its original.`, false,
-      first && app.viewer ? ["Show", () => { const j = app.viewer!.list.findIndex((s) => s.files.some((f) => f.path === first)); if (j >= 0) go(j); }] : undefined);
+    const inLibrary = made.flatMap((m) => m.outputs).filter((o) => app.viewer?.list.some((s) => s.files.some((f) => f.path === o)));
+    if (!inLibrary.length) return; // a timeline or a .cube: the panel lists it with Show in folder
+    const first = inLibrary[0];
+    const clips = app.viewer?.list.find((s) => s.files.some((f) => f.path === first))?.kind === "video";
+    app.showToast(`${plural(inLibrary.length, clips ? "new clip" : "new photo")}, each with its original.`, false,
+      app.viewer ? ["Show", () => { const j = app.viewer!.list.findIndex((s) => s.files.some((f) => f.path === first)); if (j >= 0) go(j); }] : undefined);
   }
 
   // ---- Develop ----
@@ -592,7 +597,7 @@
 
 <svelte:window onresize={measure} />
 
-<section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && editable && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
+<section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">
     <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>{kbd("grid")}</kbd></button>
     <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}{inStack}</span>
@@ -607,8 +612,8 @@
     {#if developing && editable}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
       {#if !glFailed}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}{/if}
     {#if editable}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>{/if}
-        {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>
-          <button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !developing} onclick={toggleTools}>Tools</button>{/if}
+        {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
+        <button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !(developing && editable)} onclick={toggleTools}>Tools</button>
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
@@ -640,8 +645,8 @@
     {#if shot.kind !== "video"}<button class="btn" type="button" id="viewer-similar" onclick={() => { const s = shot; app.viewer = null; app.findSimilar(s); }}>Find similar</button>{/if}
     <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>{revealLabel}</button>
   </footer>
-  {#if toolsOpen && editable && !developing && app.panels}
-    <ToolsPanel {shot} targets={toolTargets} before={toolBefore} onbefore={() => (toolBefore = !toolBefore)}
+  {#if toolsOpen && !(developing && editable) && app.panels}
+    <ToolsPanel {shot} targets={toolTargets} picks={toolPicks} before={toolBefore} onbefore={() => (toolBefore = !toolBefore)}
       onpreview={(s) => { toolSrc = s; toolBefore = false; }} ondone={toolDone} />
   {/if}
   {#if developing && editable && app.panels}

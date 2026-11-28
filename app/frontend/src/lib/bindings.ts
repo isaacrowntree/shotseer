@@ -358,12 +358,17 @@ export const commands = {
 	toolsList: (options?: InvokeOptions) => __TAURI_INVOKE<ToolInfo_Serialize[]>("tools_list", undefined, options),
 	/**  A before/after preview of one photo with these parameters, as a data URL. */
 	toolPreview: (tool: string, path: string, params: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("tool_preview", { tool, path, params }, options),
-	/**  Run a tool over photos in the background: `tool-progress` as it goes, `tool-done` at the end. */
+	/**  Run a tool over photos or clips in the background: `tool-progress` as it goes, `tool-done` at the end. */
 	toolRun: (tool: string, paths: string[], params: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tool_run", { tool, paths, params }, options),
 	/**  Stop the run (or install) in progress: the tool finishes or drops the current photo. */
 	toolCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("tool_cancel", undefined, options),
 	/**  Install a known tool (uv, the tool at its pinned revision, then its models) in the background. */
 	toolInstall: (tool: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tool_install", { tool }, options),
+	/**
+	 *  What tools made from this photo or clip, newest first: photos and clips (also shown in its
+	 *  stack) and files that aren't (a timeline, a .cube).
+	 */
+	toolMadeFrom: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ToolOutputInfo[]>("tool_made_from", { path }, options),
 	publishStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PublishStatus_Serialize>("publish_status", undefined, options),
 	/**
 	 *  Start signing in: returns the code to show (and opens Nexxara's page); `publish-sign-in` says
@@ -4318,8 +4323,8 @@ export type ToolDone_Deserialize = {
 	ok: number,
 	failed: number,
 	cancelled: boolean,
-	/**  (original, output) for each photo made. */
-	outputs: ([string, string])[],
+	/**  Each result: the inputs it covers and the files it made (photos, clips, a timeline…). */
+	made: ToolMade_Deserialize[],
 	/**  What went wrong, in a sentence. */
 	problem?: string | null,
 	install: boolean,
@@ -4331,8 +4336,8 @@ export type ToolDone_Serialize = {
 	ok: number,
 	failed: number,
 	cancelled: boolean,
-	/**  (original, output) for each photo made. */
-	outputs: ([string, string])[],
+	/**  Each result: the inputs it covers and the files it made (photos, clips, a timeline…). */
+	made: ToolMade_Serialize[],
 	/**  What went wrong, in a sentence. */
 	problem: string | null,
 	install: boolean,
@@ -4372,7 +4377,9 @@ export type ToolInfo_Deserialize = {
 	defaults: string,
 	presets: ToolPresetInfo[],
 	preview: boolean,
-	/**  File extensions it takes (lower case; empty: any photo). */
+	/**  What it takes: "photo", "clip", "folder" (contract §1 `inputs.kinds`). */
+	kinds: string[],
+	/**  File extensions it takes (lower case; empty: any of its kinds). */
 	formats: string[],
 	hardware: ToolHardware_Deserialize,
 	/**  Why it can't run on this computer (from `hardware`), if it can't. */
@@ -4396,7 +4403,9 @@ export type ToolInfo_Serialize = {
 	defaults: string,
 	presets: ToolPresetInfo[],
 	preview: boolean,
-	/**  File extensions it takes (lower case; empty: any photo). */
+	/**  What it takes: "photo", "clip", "folder" (contract §1 `inputs.kinds`). */
+	kinds: string[],
+	/**  File extensions it takes (lower case; empty: any of its kinds). */
 	formats: string[],
 	hardware: ToolHardware_Serialize,
 	/**  Why it can't run on this computer (from `hardware`), if it can't. */
@@ -4405,6 +4414,38 @@ export type ToolInfo_Serialize = {
 	download: number,
 	/**  Its `describe` failed: the reason. */
 	problem: string | null,
+};
+
+/**  One `result`: what it was made from and what it made. */
+export type ToolMade = ToolMade_Serialize | ToolMade_Deserialize;
+
+/**  One `result`: what it was made from and what it made. */
+export type ToolMade_Deserialize = {
+	inputs: string[],
+	outputs: string[],
+	kind?: string | null,
+};
+
+/**  One `result`: what it was made from and what it made. */
+export type ToolMade_Serialize = {
+	inputs: string[],
+	outputs: string[],
+	kind: string | null,
+};
+
+/**  A file a tool made from a photo or clip (recorded in the library's `tool-outputs.tsv`). */
+export type ToolOutputInfo = {
+	/**  Its path (absolute; it may have been deleted since). */
+	path: string,
+	name: string,
+	tool: string,
+	version: string,
+	/**  When it was made (RFC 3339). */
+	at: string,
+	/**  It's still there. */
+	exists: boolean,
+	/**  How many originals it was made from (a timeline of 5 clips: 5). */
+	originals: number,
 };
 
 /**  One control of a tool's panel, read from its `params` schema (§1: slider, switch, choice, text). */

@@ -1,7 +1,8 @@
 //! `siftshot tools check <tool>`: contract §5. `describe` against the schema; `run --json --preview`
 //! on a bundled sample (event stream, exit code, input unchanged, metadata copied); a real run into a
 //! scratch folder (outputs never over inputs, never replacing a file); then a cancelled run that must
-//! leave nothing partial behind.
+//! leave nothing partial behind. A tool that takes clips gets a sample clip made with ffmpeg; one
+//! output may cover several inputs (`result.inputs`) and one input may make several (`result.outputs`).
 
 use super::contract::{CONTRACT, Event, Exit};
 use super::runner::{self, Cancel, Limits, RunArgs};
@@ -48,7 +49,8 @@ fn listing(dir: &Path) -> Vec<String> {
     v
 }
 
-/// The event stream's shape: start first, end last, one result or error per input.
+/// The event stream's shape: start first, end last, every input covered by exactly one result
+/// (a result covers each of its `inputs`) or error.
 fn stream_problems(events: &[Event], inputs: usize) -> Vec<String> {
     let mut p = vec![];
     if !matches!(events.first(), Some(Event::Start { .. })) {
@@ -57,18 +59,40 @@ fn stream_problems(events: &[Event], inputs: usize) -> Vec<String> {
     if !matches!(events.last(), Some(Event::End { .. })) {
         p.push("the last event isn't end".to_string());
     }
-    let per_input = events.iter().filter(|e| matches!(e, Event::Result { .. } | Event::Error { input: Some(_), .. })).count();
-    if per_input != inputs {
-        p.push(format!("{per_input} result/error events for {inputs} inputs"));
+    let covered: usize = events.iter().filter_map(Event::made).map(|m| m.inputs.len()).sum();
+    let errors = events.iter().filter(|e| matches!(e, Event::Error { input: Some(_), .. })).count();
+    if covered + errors != inputs {
+        p.push(format!("results cover {covered} and errors {errors} of {inputs} inputs"));
     }
-    if let Some(Event::End { ok, failed, .. }) = events.last() {
-        let results = events.iter().filter(|e| matches!(e, Event::Result { .. })).count() as u32;
-        if *ok != results {
-            p.push(format!("end says ok {ok} but there were {results} results"));
-        }
-        let _ = failed;
+    if let Some(Event::End { ok, .. }) = events.last()
+        && *ok as usize != covered
+    {
+        p.push(format!("end says ok {ok} but results cover {covered} inputs"));
     }
     p
+}
+
+/// What the check runs the tool on.
+enum Sample {
+    Photo,
+    Clip,
+}
+
+/// A 2 s clip (ffmpeg's test pattern and a tone) for tools that take clips.
+fn sample_clip(to: &Path) -> Result<(), String> {
+    let ff = crate::video::ffmpeg().ok_or("making a sample clip needs ffmpeg: siftshot components --install --only ffmpeg")?;
+    let st = std::process::Command::new(ff)
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=2", "-f", "lavfi", "-i"])
+        .args(["sine=frequency=440:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+        .args(["-metadata", "title=SiftshotCheck"])
+        .arg(to)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("running ffmpeg: {e}"))?;
+    if !st.status.success() || !to.is_file() {
+        return Err(format!("ffmpeg couldn't make a sample clip: {}", String::from_utf8_lossy(&st.stderr).trim()));
+    }
+    Ok(())
 }
 
 /// Run the conformance check in `scratch` (made and removed by the caller).
@@ -108,16 +132,22 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
         r.step("can run here", false, why);
         return r;
     }
-    if !d.inputs.kinds.iter().any(|k| k == "photo")
-        || !(d.inputs.formats.is_empty() || d.inputs.formats.iter().any(|f| f == "jpg" || f == "jpeg"))
-    {
+    let takes = |kind: &str, exts: &[&str]| {
+        d.inputs.kinds.iter().any(|k| k == kind)
+            && (d.inputs.formats.is_empty() || d.inputs.formats.iter().any(|f| exts.contains(&f.as_str())))
+    };
+    let kind = if takes("photo", &["jpg", "jpeg"]) {
+        Sample::Photo
+    } else if takes("clip", &["mp4"]) {
+        Sample::Clip
+    } else {
         r.step(
-            "takes a JPEG photo",
+            "takes a JPEG photo or an MP4 clip",
             false,
-            "the bundled sample is a JPEG photo; this tool doesn't take one, so run and cancel weren't checked",
+            "the bundled samples are a JPEG photo and an MP4 clip; this tool takes neither, so run and cancel weren't checked",
         );
         return r;
-    }
+    };
 
     // 2. preview on the sample
     let input_dir = scratch.join("in");
@@ -126,13 +156,19 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
         r.step("scratch folder", false, e.to_string());
         return r;
     }
-    let sample = input_dir.join("sample.jpg");
-    match jpeg::sample().map_err(|e| e.to_string()).and_then(|b| std::fs::write(&sample, b).map_err(|e| e.to_string())) {
-        Ok(()) => {}
-        Err(e) => {
-            r.step("sample", false, e);
-            return r;
+    let (sample, made) = match kind {
+        Sample::Photo => {
+            let p = input_dir.join("sample.jpg");
+            (p.clone(), jpeg::sample().map_err(|e| e.to_string()).and_then(|b| std::fs::write(&p, b).map_err(|e| e.to_string())))
         }
+        Sample::Clip => {
+            let p = input_dir.join("sample.mp4");
+            (p.clone(), sample_clip(&p))
+        }
+    };
+    if let Err(e) = made {
+        r.step("sample", false, e);
+        return r;
     }
     let before = hash(&sample);
     let params = d.defaults();
@@ -176,7 +212,9 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
     }
 
     // 3. a real run into a scratch folder that already has a file with the output's name
-    let taken = d.outputs.suffix.is_empty().then(String::new).unwrap_or_else(|| format!("sample{}.jpg", d.outputs.suffix));
+    let sample_ext = sample.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let out_ext = if d.outputs.format.is_empty() || d.outputs.format == "same" { sample_ext.clone() } else { d.outputs.format.clone() };
+    let taken = d.outputs.suffix.is_empty().then(String::new).unwrap_or_else(|| format!("sample{}.{out_ext}", d.outputs.suffix));
     if !taken.is_empty() {
         let _ = std::fs::write(input_dir.join(&taken), b"someone else's file");
     }
@@ -197,9 +235,11 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
                 sp.is_empty() && rep.stray.is_empty(),
                 if sp.is_empty() { "start … result … end".to_string() } else { sp.join("; ") },
             );
-            if let Some((_, out)) = rep.results().first() {
-                let out = PathBuf::from(out);
-                r.step("output is a new file", !runner::same_file(&out, &sample) && out.is_file(), out.display().to_string());
+            if let Some(m) = rep.made().first() {
+                let outs: Vec<PathBuf> = m.outputs.iter().map(PathBuf::from).collect();
+                let new = outs.iter().all(|o| !runner::same_file(o, &sample) && o.is_file());
+                r.step("output is a new file", new, outs.iter().map(|o| o.display().to_string()).collect::<Vec<_>>().join(", "));
+                let out = outs[0].clone();
                 if !taken.is_empty() {
                     let kept = std::fs::read(input_dir.join(&taken)).is_ok_and(|b| b == b"someone else's file");
                     r.step(
@@ -221,7 +261,7 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
     // 4. cancel: several copies, stop after the first sign of work, nothing partial left in --out
     let many: Vec<PathBuf> = (0..6)
         .map(|i| {
-            let p = input_dir.join(format!("copy{i}.jpg"));
+            let p = input_dir.join(format!("copy{i}.{sample_ext}"));
             let _ = std::fs::copy(&sample, &p);
             p
         })
@@ -245,7 +285,7 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
             r.step("cancel", false, format!("{e:#}"));
         }
         Ok(rep) => {
-            let finished = rep.results().len();
+            let finished = rep.covered().len();
             if rep.exit() == Exit::Ok && finished == many.len() {
                 r.step("cancel", true, "finished every photo before the cancel landed (not conclusive)");
             } else {
@@ -260,8 +300,12 @@ pub fn check(tool: &Tool, scratch: &Path) -> Report {
                     format!("{:?}", rep.events.last()),
                 );
             }
-            let named: Vec<String> =
-                rep.results().iter().filter_map(|(_, o)| Path::new(o).file_name().map(|f| f.to_string_lossy().into_owned())).collect();
+            let named: Vec<String> = rep
+                .made()
+                .iter()
+                .flat_map(|m| m.outputs.clone())
+                .filter_map(|o| Path::new(&o).file_name().map(|f| f.to_string_lossy().into_owned()))
+                .collect();
             let left: Vec<String> = listing(&out_dir).into_iter().filter(|f| !named.contains(f)).collect();
             r.step(
                 "nothing partial left",

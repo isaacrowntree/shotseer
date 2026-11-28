@@ -133,6 +133,17 @@ pub enum Event {
         ms: u64,
         #[serde(default)]
         preview: bool,
+        /// One output made from several inputs (a timeline, a reel): all of them, `input` first.
+        /// Each of them is covered by this result (§2, an addition: v1 front ends see `input`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        inputs: Vec<String>,
+        /// Every file made from this input when there are several (per-subject clips): `output` first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        outputs: Vec<String>,
+        /// What the output is ("photo" | "clip" | "file" | "folder") when a parameter changes it
+        /// from `describe`'s `outputs.kind`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
     },
     Error {
         #[serde(default)]
@@ -152,6 +163,31 @@ pub enum Event {
     /// An event this Siftshot doesn't know (a later contract addition): ignored.
     #[serde(other)]
     Other,
+}
+
+impl Event {
+    /// For a `result`: the inputs it covers and the files it made (each list at least one long).
+    pub fn made(&self) -> Option<Made> {
+        let Event::Result { input, output, inputs, outputs, kind, .. } = self else { return None };
+        let mut ins = if inputs.is_empty() { vec![input.clone()] } else { inputs.clone() };
+        if !ins.contains(input) {
+            ins.insert(0, input.clone());
+        }
+        let mut outs = if outputs.is_empty() { vec![output.clone()] } else { outputs.clone() };
+        if !outs.contains(output) {
+            outs.insert(0, output.clone());
+        }
+        Some(Made { inputs: ins, outputs: outs, kind: kind.clone() })
+    }
+}
+
+/// One `result`: what it was made from and what it made.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(rename = "ToolMade")]
+pub struct Made {
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
+    pub kind: Option<String>,
 }
 
 /// How a run ended, from its exit code (contract §2).
