@@ -42,6 +42,8 @@ pub(crate) struct ToolInfo {
     pub defaults: String,
     pub presets: Vec<ToolPresetInfo>,
     pub preview: bool,
+    /// File extensions it takes (lower case; empty: any photo).
+    pub formats: Vec<String>,
     pub hardware: Hardware,
     /// Why it can't run on this computer (from `hardware`), if it can't.
     pub cant_run_here: Option<String>,
@@ -85,7 +87,8 @@ static RUNNING: Mutex<Option<Cancel>> = Mutex::new(None);
 fn info_of(tool: Option<&Tool>, d: Option<&Describe>, problem: Option<String>, k: Option<&t::Known>) -> ToolInfo {
     let missing: u64 = d.map(|d| d.models.iter().filter(|m| !m.present).map(|m| m.bytes).sum()).unwrap_or(0);
     ToolInfo {
-        id: d.map(|d| d.id.clone()).or(tool.map(|t| t.id.clone())).or(k.map(|k| k.id.to_string())).unwrap_or_default(),
+        // The listing's id (what runs are asked for by), else the tool's own.
+        id: tool.map(|t| t.id.clone()).or(d.map(|d| d.id.clone())).or(k.map(|k| k.id.to_string())).unwrap_or_default(),
         name: d.map(|d| d.name.clone()).or(k.map(|k| k.name.to_string())).unwrap_or_else(|| tool.map(|t| t.id.clone()).unwrap_or_default()),
         summary: d.map(|d| d.summary.clone()).or(k.map(|k| k.summary.to_string())).unwrap_or_default(),
         version: d.map(|d| d.version.clone()),
@@ -96,6 +99,7 @@ fn info_of(tool: Option<&Tool>, d: Option<&Describe>, problem: Option<String>, k
             .map(|d| d.presets.iter().map(|p| ToolPresetInfo { name: p.name.clone(), params: p.params.to_string() }).collect())
             .unwrap_or_default(),
         preview: d.is_some_and(|d| d.preview.supported),
+        formats: d.map(|d| d.inputs.formats.clone()).unwrap_or_default(),
         hardware: d.map(|d| d.hardware.clone()).unwrap_or_default(),
         cant_run_here: d.and_then(Describe::cant_run_here),
         download: if tool.is_none() { k.map_or(0, |k| k.size + k.model_size) } else { missing },
