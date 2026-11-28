@@ -19,6 +19,8 @@
   import { NO_EDIT, type Edit, type Meta, type Shot, type TagScore } from "../lib/types";
   import Icon from "./Icon.svelte";
   import DevelopPanel from "./DevelopPanel.svelte";
+  import ToolsPanel from "./ToolsPanel.svelte";
+  import { grid } from "../lib/selection.svelte";
   import CropOverlay from "./CropOverlay.svelte";
   import { GlDevelop } from "../lib/gldevelop";
 
@@ -32,6 +34,37 @@
   let tags = $state<TagScore[]>([]);
   let stage: HTMLDivElement, strip: HTMLDivElement | undefined = $state();
   let img = $state<HTMLImageElement>() as HTMLImageElement; // absent while a video is shown
+
+  // ---- Tools (ADR 0021): a tool's panel instead of Develop's, its preview over the photo ----
+  let toolsOpen = $state(store.get("toolsOpen", false));
+  let toolSrc = $state<string | null>(null);
+  let toolBefore = $state(false);
+  function toggleTools() {
+    if (!toolsOpen && developing) toggleDevelop();
+    toolsOpen = !toolsOpen; store.set("toolsOpen", toolsOpen);
+    if (!toolsOpen) { toolSrc = null; toolBefore = false; }
+  }
+  /** What a run covers: the selection when this photo is in it, else this photo. */
+  const toolTargets = $derived.by(() => {
+    const t = grid.sel?.targets() ?? [];
+    return t.length > 1 && t.some((s) => s.thumb === shot.thumb) ? t : [shot];
+  });
+  /** A run made photos: the day reloads with each one right after its original. */
+  async function toolDone(outputs: [string, string][]) {
+    const view = app.view;
+    const day = view.kind === "library" && view.day ? view.day.path : null;
+    if (day) {
+      try {
+        const fresh = await app.loadDay(day);
+        const i = fresh.findIndex((s) => s.thumb === shot.thumb);
+        if (app.viewer && i >= 0) app.viewer = { list: fresh, index: i };
+        app.dayChanged = { path: day, n: (app.dayChanged?.n ?? 0) + 1 };
+      } catch { /* the day view says why */ }
+    }
+    const first = outputs[0]?.[1];
+    app.showToast(`${outputs.length === 1 ? "1 new photo" : `${outputs.length} new photos`}, each next to its original.`, false,
+      first && app.viewer ? ["Show", () => { const j = app.viewer!.list.findIndex((s) => s.files.some((f) => f.path === first)); if (j >= 0) go(j); }] : undefined);
+  }
 
   // ---- Develop ----
   let developing = $state(store.get("developing", false));
@@ -194,6 +227,7 @@
     if (developing) commitCrop();
     developing = !developing; store.set("developing", developing);
     if (!developing) { flushSave(); devSrc = null; before = false; }
+    else if (toolsOpen) { toolsOpen = false; store.set("toolsOpen", false); toolSrc = null; }
   }
   export function toggleCrop() {
     if (!editable) { clipNote(); return; }
@@ -336,7 +370,7 @@
   onMount(() => bind({
     zoom: () => { if (developing || shot.kind === "video") return false; zoom(); },
     "zoom-space": () => { if (developing || shot.kind === "video") return false; zoom(); },
-    before: () => { if (!editable) { clipNote(); return; } if (!developing) return false; before = !before; if (!before) queueRender(); },
+    before: () => { if (!editable) { clipNote(); return; } if (toolsOpen && toolSrc) { toolBefore = !toolBefore; return; } if (!developing) return false; before = !before; if (!before) queueRender(); },
     reset: () => { if (!developing || !editable || !editLoaded) return false; crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); },
     "copy-settings": () => { copySettings().catch((e) => app.showToast(String(e), true)); },
     "paste-settings": () => { pasteSettings().catch((e) => app.showToast(String(e), true)); },
@@ -356,7 +390,7 @@
 
 <svelte:window onresize={measure} />
 
-<section id="viewer" class="viewer" class:dev={developing && editable && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
+<section id="viewer" class="viewer" class:dev={((developing && editable) || (toolsOpen && editable && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">
     <button class="btn ghost" id="viewer-close" type="button" onclick={close}><Icon name="back" /> Grid <kbd>{kbd("grid")}</kbd></button>
     <span class="name" id="viewer-title">{shot.name}  ·  {v.index + 1} of {fmtN(v.list.length)}</span>
@@ -366,10 +400,12 @@
       {#if marks.label}<span class="label" style:--label={LABEL_COLORS[marks.label]}>{marks.label}</span>{/if}
     </span>{/if}
     {#if before}<span class="before" id="viewer-before">Before</span>{/if}
+    {#if toolsOpen && toolSrc}<span class="before" id="viewer-tool-state">{toolBefore ? "Before" : "Tool preview"}</span>{/if}
     <span class="spacer"></span>
     {#if developing && editable && !glFailed}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
       <button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}
-        {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
+        {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>
+          <button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !developing} onclick={toggleTools}>Tools</button>{/if}
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
@@ -377,7 +413,7 @@
     {#if shot.kind === "video"}
       {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} />{/key}
     {:else}
-    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc && !before ? devSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc && !before ? devSrc : toolsOpen && toolSrc && !toolBefore ? toolSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
     {/if}
     {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
@@ -395,6 +431,10 @@
     {#if shot.kind === "video"}<KeyHints class="hint" items={["video-play", "video-back", "video-forward", "video-skip-forward", ...(markable ? ["rate", "pick", "reject"] : []), "help"]} />{/if}
     <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>Show in folder</button>
   </footer>
+  {#if toolsOpen && editable && !developing && app.panels}
+    <ToolsPanel {shot} targets={toolTargets} before={toolBefore} onbefore={() => (toolBefore = !toolBefore)}
+      onpreview={(s) => { toolSrc = s; toolBefore = false; }} ondone={toolDone} />
+  {/if}
   {#if developing && editable && app.panels}
     <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {exporting} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
       {ruler} onruler={toggleRuler} onreset={() => { crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); }} onexport={exportThis} />

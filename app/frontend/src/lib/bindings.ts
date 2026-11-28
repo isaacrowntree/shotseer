@@ -269,6 +269,16 @@ export const commands = {
 	 *  People is switched off. Photos are untouched.
 	 */
 	peopleForgetAll: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_forget_all", undefined, options),
+	/**  Every tool that can run here (described), then the known ones that aren't installed. */
+	toolsList: (options?: InvokeOptions) => __TAURI_INVOKE<ToolInfo_Serialize[]>("tools_list", undefined, options),
+	/**  A before/after preview of one photo with these parameters, as a data URL. */
+	toolPreview: (tool: string, path: string, params: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("tool_preview", { tool, path, params }, options),
+	/**  Run a tool over photos in the background: `tool-progress` as it goes, `tool-done` at the end. */
+	toolRun: (tool: string, paths: string[], params: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tool_run", { tool, paths, params }, options),
+	/**  Stop the run (or install) in progress: the tool finishes or drops the current photo. */
+	toolCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("tool_cancel", undefined, options),
+	/**  Install a known tool (uv, the tool at its pinned revision, then its models) in the background. */
+	toolInstall: (tool: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tool_install", { tool }, options),
 };
 
 /** Events */
@@ -306,6 +316,8 @@ export const events = {
 	tetherStatus: makeEvent<TetherStatusEvent_Serialize, TetherStatusEvent_Deserialize>("tether-status"),
 	tetherUsb: makeEvent<TetherUsbEvent_Serialize, TetherUsbEvent_Deserialize>("tether-usb"),
 	toast: makeEvent<ToastEvent, ToastEvent>("toast"),
+	toolDone: makeEvent<ToolDoneEvent_Serialize, ToolDoneEvent_Deserialize>("tool-done"),
+	toolProgress: makeEvent<ToolProgressEvent_Serialize, ToolProgressEvent_Deserialize>("tool-progress"),
 	updatesAvailable: makeEvent<UpdatesAvailableEvent_Serialize, UpdatesAvailableEvent_Deserialize>("updates-available"),
 };
 
@@ -2298,6 +2310,11 @@ export type Shot_Deserialize = {
 	label?: string | null,
 	/**  Library view: you have exported this shot before. */
 	exported: boolean,
+	/**
+	 *  Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
+	 *  it is listed right after that photo.
+	 */
+	made_by?: string | null,
 };
 
 export type Shot_Serialize = {
@@ -2339,6 +2356,11 @@ export type Shot_Serialize = {
 	label: string | null,
 	/**  Library view: you have exported this shot before. */
 	exported: boolean,
+	/**
+	 *  Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
+	 *  it is listed right after that photo.
+	 */
+	made_by: string | null,
 };
 
 /**  What writing the sidecars of a folder would do (the preview before "Write sidecars"). */
@@ -2890,6 +2912,187 @@ export type TetherUsbEvent_Serialize = UsbStatus_Serialize;
 
 /**  A message to show briefly (Mac menu actions). */
 export type ToastEvent = string;
+
+export type ToolControl = ToolControl_Serialize | ToolControl_Deserialize;
+
+export type ToolControl_Deserialize = { kind: "slider"; min: number; max: number; step: number; default: number; unit?: string | null; integer: boolean } | { kind: "switch"; default: boolean } | { kind: "choice"; options: string[]; default: string } | { kind: "text"; default: string };
+
+export type ToolControl_Serialize = { kind: "slider"; min: number; max: number; step: number; default: number; unit: string | null; integer: boolean } | { kind: "switch"; default: boolean } | { kind: "choice"; options: string[]; default: string } | { kind: "text"; default: string };
+
+/**  How a run (or an install) ended. */
+export type ToolDone = ToolDone_Serialize | ToolDone_Deserialize;
+
+/**  A tool run (or install) ended. */
+export type ToolDoneEvent = ToolDoneEvent_Serialize | ToolDoneEvent_Deserialize;
+
+/**  A tool run (or install) ended. */
+export type ToolDoneEvent_Deserialize = ToolDone_Deserialize;
+
+/**  A tool run (or install) ended. */
+export type ToolDoneEvent_Serialize = ToolDone_Serialize;
+
+/**  How a run (or an install) ended. */
+export type ToolDone_Deserialize = {
+	tool: string,
+	ok: number,
+	failed: number,
+	cancelled: boolean,
+	/**  (original, output) for each photo made. */
+	outputs: ([string, string])[],
+	/**  What went wrong, in a sentence. */
+	problem?: string | null,
+	install: boolean,
+};
+
+/**  How a run (or an install) ended. */
+export type ToolDone_Serialize = {
+	tool: string,
+	ok: number,
+	failed: number,
+	cancelled: boolean,
+	/**  (original, output) for each photo made. */
+	outputs: ([string, string])[],
+	/**  What went wrong, in a sentence. */
+	problem: string | null,
+	install: boolean,
+};
+
+export type ToolHardware = ToolHardware_Serialize | ToolHardware_Deserialize;
+
+export type ToolHardware_Deserialize = {
+	/**  What the tool can use: "cuda" | "coreml" | "mps" | "cpu" | … */
+	uses?: string[],
+	/**  What works on this machine now; empty = it can't run here (see `note`). */
+	available?: string[],
+	note?: string,
+};
+
+export type ToolHardware_Serialize = {
+	/**  What the tool can use: "cuda" | "coreml" | "mps" | "cpu" | … */
+	uses: string[],
+	/**  What works on this machine now; empty = it can't run here (see `note`). */
+	available: string[],
+	note: string,
+};
+
+/**  What the Tools panel shows for one tool. */
+export type ToolInfo = ToolInfo_Serialize | ToolInfo_Deserialize;
+
+/**  What the Tools panel shows for one tool. */
+export type ToolInfo_Deserialize = {
+	id: string,
+	name: string,
+	summary: string,
+	version?: string | null,
+	/**  None: known but not installed (the panel offers Install). */
+	source?: ToolSource | null,
+	controls: ToolParam_Deserialize[],
+	/**  Every parameter's default, as JSON text. */
+	defaults: string,
+	presets: ToolPresetInfo[],
+	preview: boolean,
+	/**  File extensions it takes (lower case; empty: any photo). */
+	formats: string[],
+	hardware: ToolHardware_Deserialize,
+	/**  Why it can't run on this computer (from `hardware`), if it can't. */
+	cant_run_here?: string | null,
+	/**  Bytes to download before it can run: the tool (if not installed) and missing models. */
+	download: number,
+	/**  Its `describe` failed: the reason. */
+	problem?: string | null,
+};
+
+/**  What the Tools panel shows for one tool. */
+export type ToolInfo_Serialize = {
+	id: string,
+	name: string,
+	summary: string,
+	version: string | null,
+	/**  None: known but not installed (the panel offers Install). */
+	source: ToolSource | null,
+	controls: ToolParam_Serialize[],
+	/**  Every parameter's default, as JSON text. */
+	defaults: string,
+	presets: ToolPresetInfo[],
+	preview: boolean,
+	/**  File extensions it takes (lower case; empty: any photo). */
+	formats: string[],
+	hardware: ToolHardware_Serialize,
+	/**  Why it can't run on this computer (from `hardware`), if it can't. */
+	cant_run_here: string | null,
+	/**  Bytes to download before it can run: the tool (if not installed) and missing models. */
+	download: number,
+	/**  Its `describe` failed: the reason. */
+	problem: string | null,
+};
+
+/**  One control of a tool's panel, read from its `params` schema (§1: slider, switch, choice, text). */
+export type ToolParam = ToolParam_Serialize | ToolParam_Deserialize;
+
+/**  One control of a tool's panel, read from its `params` schema (§1: slider, switch, choice, text). */
+export type ToolParam_Deserialize = {
+	key: string,
+	title: string,
+	description?: string | null,
+	control: ToolControl_Deserialize,
+};
+
+/**  One control of a tool's panel, read from its `params` schema (§1: slider, switch, choice, text). */
+export type ToolParam_Serialize = {
+	key: string,
+	title: string,
+	description: string | null,
+	control: ToolControl_Serialize,
+};
+
+/**  A preset: its name and its parameters as JSON text. */
+export type ToolPresetInfo = {
+	name: string,
+	params: string,
+};
+
+/**  Progress of a run (or an install) for the panel. */
+export type ToolProgress = ToolProgress_Serialize | ToolProgress_Deserialize;
+
+/**  A tool run (or install) moved on: photos done of how many, the stage, download bytes. */
+export type ToolProgressEvent = ToolProgressEvent_Serialize | ToolProgressEvent_Deserialize;
+
+/**  A tool run (or install) moved on: photos done of how many, the stage, download bytes. */
+export type ToolProgressEvent_Deserialize = ToolProgress_Deserialize;
+
+/**  A tool run (or install) moved on: photos done of how many, the stage, download bytes. */
+export type ToolProgressEvent_Serialize = ToolProgress_Serialize;
+
+/**  Progress of a run (or an install) for the panel. */
+export type ToolProgress_Deserialize = {
+	tool: string,
+	done: number,
+	total: number,
+	stage: string,
+	input?: string | null,
+	bytes?: number | null,
+	total_bytes?: number | null,
+};
+
+/**  Progress of a run (or an install) for the panel. */
+export type ToolProgress_Serialize = {
+	tool: string,
+	done: number,
+	total: number,
+	stage: string,
+	input: string | null,
+	bytes: number | null,
+	total_bytes: number | null,
+};
+
+/**  Where a tool came from. */
+export type ToolSource = 
+/**  Installed by Siftshot into its components folder. */
+"installed" | 
+/**  Found on PATH. */
+"path" | 
+/**  Named by a path or a test list. */
+"given";
 
 /**  What a batch sent to the Trash. */
 export type Trashed = Trashed_Serialize | Trashed_Deserialize;

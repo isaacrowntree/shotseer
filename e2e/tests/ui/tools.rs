@@ -1,0 +1,176 @@
+//! Tools (stream TOOLS, ADR 0021): the panel built from a tool's parameter schema, presets,
+//! before/after in the loupe, a run over the selection with progress and Cancel, outputs next to
+//! their originals with the tool recorded, and the note for a tool that can't run here. The tools
+//! are Siftshot's own fake tool (`siftshot-cli tools fake`, listed by SIFTSHOT_TEST_TOOLS): no
+//! network, no models.
+
+use super::*;
+
+/// This area's steps, in order (the run's order across areas is in `ui()`).
+pub(super) async fn steps(mut c: &mut Ctx) {
+    step!(c, tools_panel_from_schema);
+    step!(c, tool_preview_before_after);
+    step!(c, tool_run_cancel);
+    step!(c, tool_output_next_to_original);
+    step!(c, tool_cant_run_here);
+}
+
+/// The test's tools file (written before the app starts): the fake tool, slow enough to cancel, and
+/// one that says it can't run on this computer.
+pub(super) fn tools_file(route: &siftshot_e2e::Route) -> PathBuf {
+    let win = route.platform == siftshot_e2e::Platform::Windows;
+    let cli = format!("{}{}{}", route.dir_app, if win { "\\" } else { "/" }, if win { "siftshot-cli.exe" } else { "siftshot-cli" });
+    let f = route.run.join("tools.json");
+    let list = json!([
+        { "id": "fake-tool", "command": [cli, "tools", "fake"], "env": { "SIFTSHOT_FAKE_TOOL": "slow=1500" } },
+        { "id": "fake-nohw", "command": [cli, "tools", "fake"], "env": { "SIFTSHOT_FAKE_TOOL": "nohw" } },
+    ]);
+    std::fs::create_dir_all(&route.run).unwrap();
+    std::fs::write(&f, list.to_string()).unwrap();
+    f
+}
+
+/// Every file under the photo library, outside `.siftshot`.
+fn library_files(c: &Ctx) -> Vec<PathBuf> {
+    walk_files(&c.s.run().join("Photos")).into_iter().filter(|p| !p.components().any(|x| x.as_os_str() == ".siftshot")).collect()
+}
+
+/// From wherever the run is: the photo library's last day, its first photo in the loupe, Tools open.
+async fn tools_panel_from_schema(c: &mut Ctx) {
+    let s = &c.s;
+    for _ in 0..3 {
+        s.press("Escape").await;
+    }
+    s.click("#libraries li:first-child button").await;
+    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.click(".day-card:last-of-type").await;
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.wait_js("!document.querySelector('#main .toolbar').textContent.includes('Analysing')", 30, TRUE).await;
+    s.press_on("#main .tile", "Enter").await;
+    s.wait_js("!!document.querySelector('#viewer-img')", 10, TRUE).await;
+    s.click("#tools-toggle").await;
+    s.wait_js("!!document.querySelector('#tools-panel #tool-pick')", 20, TRUE).await;
+    s.js("const p = document.querySelector('#tool-pick'); p.value = 'fake-tool'; p.dispatchEvent(new Event('change', {bubbles: true})); return 1").await;
+    // One control per schema property, of the kind its type asks for.
+    let controls = s
+        .wait_js(
+            "[...document.querySelectorAll('#tools-panel [data-param]')].map(e => e.dataset.param + ':' + (e.type || e.tagName.toLowerCase()))",
+            10,
+            |v| v.as_array().is_some_and(|a| a.len() == 4),
+        )
+        .await;
+    assert_eq!(controls, json!(["brightness:range", "invert:checkbox", "tint:select-one", "note:text"]));
+    let slider = s.js("const r = document.querySelector('[data-param=brightness]'); return [r.min, r.max, r.value]").await;
+    assert_eq!(slider, json!(["-100", "100", "30"]), "range and default from the schema");
+    s.shot("20-tools-panel").await;
+}
+
+/// Preview shows the tool's result over the photo; `\` flips to before and back; a preset sets its values.
+async fn tool_preview_before_after(c: &mut Ctx) {
+    let s = &c.s;
+    s.js("const r = document.querySelector('[data-param=brightness]'); r.value = '70'; r.dispatchEvent(new Event('input', {bubbles: true})); return 1").await;
+    s.click("#tool-preview").await;
+    s.wait_js("document.querySelector('#viewer-tool-state')?.textContent", 30, |v| v == &json!("Tool preview")).await;
+    s.wait_js("document.querySelector('#viewer-img').src.startsWith('data:image/jpeg')", 5, TRUE).await;
+    s.shot("20a-tool-preview").await;
+    s.press("\\").await;
+    s.wait_js("document.querySelector('#viewer-tool-state')?.textContent", 5, |v| v == &json!("Before")).await;
+    assert_eq!(s.js("return document.querySelector('#viewer-img').src.startsWith('data:')").await, json!(false));
+    s.press("\\").await;
+    s.wait_js("document.querySelector('#viewer-tool-state')?.textContent", 5, |v| v == &json!("Tool preview")).await;
+    let negative =
+        tag(s, "[...document.querySelectorAll('#tools-panel .presets button')].find(b => b.textContent === 'Negative')", "preset-negative")
+            .await;
+    s.click(&negative).await;
+    s.wait_js("[document.querySelector('[data-param=invert]').checked, document.querySelector('[data-param=brightness]').value]", 5, |v| {
+        v == &json!([true, "0"])
+    })
+    .await;
+    assert_eq!(s.js(&format!("return document.querySelector('{negative}').getAttribute('aria-pressed')")).await, json!("true"));
+}
+
+/// A run over the whole selection shows progress; Cancel stops it after the photo in hand, and the
+/// tool leaves nothing partial in the day.
+async fn tool_run_cancel(c: &mut Ctx) {
+    let s = &c.s;
+    s.press("Escape").await; // Tools stays open for next time; back to the grid
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    s.press_on("#main .tile", "Mod+a").await;
+    s.wait_js("document.querySelectorAll('#main .tile.selected').length", 5, |v| v.as_u64().unwrap_or(0) > 2).await;
+    s.press("Enter").await;
+    s.wait_js("document.querySelector('#tool-run')?.textContent", 20, |v| {
+        v.as_str().is_some_and(|t| t.starts_with("Run on ") && t.ends_with(" photos"))
+    })
+    .await;
+    s.click("#tool-run").await;
+    s.wait_js("document.querySelector('#tool-progress')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains(" of "))).await;
+    s.click("#tool-cancel").await;
+    let said = s
+        .wait_js("document.querySelector('#tool-result')?.textContent", 30, |v| v.as_str().is_some_and(|t| t.starts_with("Cancelled")))
+        .await;
+    println!("tools: {said}");
+    let name = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
+    let leftovers: Vec<String> = library_files(c).iter().map(name).filter(|n| n.contains(".part") || n.starts_with(".fake-tool")).collect();
+    assert!(leftovers.is_empty(), "nothing partial left in the library: {leftovers:?}");
+    // Whatever finished before the cancel is a whole photo; it's removed again for the next step.
+    for p in library_files(c).into_iter().filter(|p| name(p).contains("_fake")) {
+        assert!(image_ok(&p), "{} is a whole JPEG", p.display());
+        let _ = std::fs::remove_file(&p);
+    }
+}
+
+fn image_ok(p: &Path) -> bool {
+    std::fs::read(p).is_ok_and(|b| b.len() > 1000 && b.starts_with(&[0xFF, 0xD8]) && b.ends_with(&[0xFF, 0xD9]))
+}
+
+/// One photo: the new photo appears right after its original with the tool's name on it, and the
+/// library records which tool and settings made it.
+async fn tool_output_next_to_original(c: &mut Ctx) {
+    let s = &c.s;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    s.click("#main .tile").await; // just this one
+    s.press("Enter").await;
+    let name = s.wait_js("document.querySelector('#viewer-title')?.textContent", 10, Value::is_string).await;
+    let original = name.as_str().unwrap().split_whitespace().next().unwrap().to_string();
+    s.wait_js("document.querySelector('#tool-run')?.textContent", 10, |v| v == &json!("Run on this photo")).await;
+    s.click("#tool-run").await;
+    s.wait_js("document.querySelector('#tool-result')?.textContent", 60, |v| v == &json!("Made 1 photo.")).await;
+    // The day reloaded: the output is the next shot, with the tool's chip in the grid.
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let next = s
+        .wait_js(
+            &format!(
+                "(() => {{ const t = [...document.querySelectorAll('#main .tile')]; const i = t.findIndex(e => e.querySelector('.name')?.textContent === {}); return i >= 0 && t[i + 1] ? [t[i + 1].querySelector('.name').textContent, t[i + 1].querySelector('.chip.tool')?.dataset.tool ?? null] : null; }})()",
+                json!(original)
+            ),
+            20,
+            |v| v.as_array().is_some_and(|a| a[1] == json!("fake-tool")),
+        )
+        .await;
+    assert_eq!(next[0], json!(format!("{original}_fake")));
+    s.shot("20b-tool-output").await;
+    let tsv = std::fs::read_to_string(s.run().join("Photos").join(".siftshot").join("tool-outputs.tsv")).unwrap();
+    let line = tsv
+        .lines()
+        .find(|l| l.contains(&format!("{original}_fake.JPG")) || l.contains(&format!("{original}_fake.jpg")))
+        .unwrap_or_else(|| panic!("recorded: {tsv}"));
+    assert!(line.contains(&format!("/{original}.")) && line.contains("fake-tool\t0.1.0") && line.contains("\"invert\":true"), "{line}");
+}
+
+/// A tool that can't run on this computer says why, and offers no Run.
+async fn tool_cant_run_here(c: &mut Ctx) {
+    let s = &c.s;
+    s.press_on("#main .tile", "Enter").await;
+    s.wait_js("!!document.querySelector('#tool-pick')", 10, TRUE).await;
+    s.js("const p = document.querySelector('#tool-pick'); p.value = 'fake-nohw'; p.dispatchEvent(new Event('change', {bubbles: true})); return 1").await;
+    let note = s.wait_js("document.querySelector('#tool-hardware')?.textContent", 10, Value::is_string).await;
+    assert!(note.as_str().unwrap().contains("imaginary GPU"), "{note}");
+    assert_eq!(s.js("return document.querySelector('#tool-run').disabled").await, json!(true));
+    s.shot("20c-tool-cant-run").await;
+    s.js("const p = document.querySelector('#tool-pick'); p.value = 'fake-tool'; p.dispatchEvent(new Event('change', {bubbles: true})); return 1").await;
+    s.click("#tools-toggle").await;
+    s.wait_js("!document.querySelector('#tools-panel')", 5, TRUE).await;
+    s.press("Escape").await;
+}

@@ -53,6 +53,7 @@ pub mod sync;
 pub mod testkit;
 pub mod tether;
 pub mod thumbs;
+pub mod tools;
 pub mod trash;
 pub mod util;
 pub mod video;
