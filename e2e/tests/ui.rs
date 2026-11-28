@@ -49,6 +49,8 @@ fn feed_rows(site: &Site) -> Vec<Value> {
 
 #[tokio::test]
 async fn ui() {
+    // Two TLS providers are linked in (siftshot's ring, fantoccini's aws-lc-rs): rustls needs one chosen.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let Some(mut route) = siftshot_e2e::prepare() else { return };
     let (old, arws) = old_dump(&route.run, &route.card_src());
     // stream ONBOARD: components come from a local fake site, never the network.
