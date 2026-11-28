@@ -233,6 +233,18 @@ pub fn day_label(day: chrono::NaiveDate) -> String {
 
 /// The import preview. `leftovers`: everything else on the card ([`leftover_groups`]).
 pub fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings, leftovers: Vec<LeftoverGroup>) -> ImportPreview {
+    preview_with(root, items, plan, settings, leftovers, &[])
+}
+
+/// [`preview_from`], with the files you chose to leave on the card ([`left_out_of`]).
+pub fn preview_with(
+    root: &Path,
+    items: &[Item],
+    plan: &Plan,
+    settings: &Settings,
+    leftovers: Vec<LeftoverGroup>,
+    left_out: &[PathBuf],
+) -> ImportPreview {
     let mut status: HashMap<&Path, (String, Option<String>)> = HashMap::new();
     let mut folder_exists: HashMap<String, bool> = HashMap::new();
     let roots: HashMap<Stream, PathBuf> = [(Stream::Photos, settings.photos.dest.clone()), (Stream::Videos, settings.videos.dest.clone())]
@@ -349,6 +361,7 @@ pub fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Setting
             leftovers: &leftovers,
             found: items.len(),
             streams: streams_of(items, &plan.summary),
+            left_out,
         }),
         problems: plan.preflight().err(),
         leftovers,
@@ -444,6 +457,14 @@ pub struct Facts<'a> {
     /// Photos and clips on the card (files the import knows), and per stream whether it has a backup copy.
     pub found: usize,
     pub streams: Vec<(Stream, bool)>,
+    /// Files you chose to leave on the card ("Leave it out" on a damaged file, J2-13).
+    pub left_out: &'a [PathBuf],
+}
+
+/// The files you chose to leave on the card: the `file:<path>` entries among the accepted keys
+/// (the rest are leftover group keys).
+pub fn left_out_of(accepted: &[String]) -> Vec<PathBuf> {
+    accepted.iter().filter_map(|a| a.strip_prefix("file:")).map(PathBuf::from).collect()
 }
 
 /// Facts for a plan, before or after its import: which streams are on the card and backed up.
@@ -490,7 +511,19 @@ pub fn verdict(f: &Facts) -> Verdict {
     use crate::plan::Stage;
     let (skipped, pending, failures) = (f.skipped, f.pending, f.failures);
     let mut reasons: Vec<String> = vec![];
+    // Files you chose to leave on the card (a damaged file, J2-13) don't hold it back; they're said at the end.
+    let mut left_out = std::collections::HashSet::new();
     let mut add = |items: Vec<&Item>, what: &str| {
+        let items: Vec<&Item> = items
+            .into_iter()
+            .filter(|i| {
+                let out = f.left_out.contains(&i.path);
+                if out {
+                    left_out.insert(i.path.clone());
+                }
+                !out
+            })
+            .collect();
         if !items.is_empty() {
             reasons.push(format!("{} {what}", shots_in_words(items)));
         }
@@ -590,6 +623,11 @@ pub fn verdict(f: &Facts) -> Verdict {
         }
     };
     let text = if f.leftovers.iter().any(|g| g.accepted) { format!("{text} Files you don't need stay on the card.") } else { text };
+    let text = match left_out.len() {
+        0 => text,
+        1 => format!("{text} Except 1 file you chose to leave: it stays only on the card."),
+        n => format!("{text} Except {} files you chose to leave: they stay only on the card.", crate::plan::thousands(n)),
+    };
     Verdict { safe: level == VerdictLevel::Safe, level, text }
 }
 
@@ -787,9 +825,10 @@ mod verdict_tests {
     fn preview_of(c: &Card, s: &Settings, accepted: &[&str]) -> ImportPreview {
         let items = card::scan(&c.root);
         let paths = items.iter().map(|i| i.path.clone()).collect();
-        let groups = leftover_groups(&card::leftovers(&c.root, &paths), &accepted.iter().map(|a| a.to_string()).collect());
+        let accepted: Vec<String> = accepted.iter().map(|a| a.to_string()).collect();
+        let groups = leftover_groups(&card::leftovers(&c.root, &paths), &accepted.iter().cloned().collect());
         let plan = crate::plan::build_from_items(&c.root, items.clone(), &PlanOptions::from_settings(s)).unwrap();
-        preview_from(&c.root, &items, &plan, s, groups)
+        preview_with(&c.root, &items, &plan, s, groups, &left_out_of(&accepted))
     }
 
     fn preview(c: &Card, s: &Settings) -> Verdict {
@@ -812,6 +851,7 @@ mod verdict_tests {
             leftovers,
             found: 7,
             streams: vec![(Stream::Photos, backed), (Stream::Videos, backed)],
+            left_out: &[],
         })
     }
 
@@ -868,7 +908,7 @@ mod verdict_tests {
     }
 
     fn facts_none() -> Facts<'static> {
-        Facts { skipped: &[], pending: &[], failures: &[], after: Some(true), leftovers: &[], found: 1, streams: vec![] }
+        Facts { skipped: &[], pending: &[], failures: &[], after: Some(true), leftovers: &[], found: 1, streams: vec![], left_out: &[] }
     }
 
     fn facts(out: &crate::plan::Outcome) -> Facts<'_> {
@@ -880,6 +920,7 @@ mod verdict_tests {
             leftovers: &[],
             found: 7,
             streams: vec![],
+            left_out: &[],
         }
     }
 
@@ -933,6 +974,44 @@ mod verdict_tests {
         let v = preview_of(&c, &s, &["proxy", "audio"]).verdict;
         assert!(v.safe);
         assert_eq!(v.text, "Safe to format: 2 copies of every photo and clip (library and backup). Files you don't need stay on the card.");
+    }
+
+    /// J2-13: a file the card can't give back is said as such, and you can choose to leave it.
+    #[cfg(unix)]
+    #[test]
+    fn a_damaged_file_can_be_left_on_the_card() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let (c, mut s) = (card(t.path()), settings(t.path()));
+        s.photos.backup = Some(t.path().join("Backup/Photos"));
+        s.videos.backup = Some(t.path().join("Backup/Videos"));
+        let bad = c.root.join("DCIM/100MSDCF/DSC00003.ARW");
+        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&bad).is_ok() {
+            return; // running as root: every file reads
+        }
+        let out = crate::plan::execute(crate::plan::build(&c.root, &PlanOptions::from_settings(&s)).unwrap(), &Default::default());
+        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(out.failures.len(), 1);
+        assert_eq!(out.failures[0].cause, crate::plan::Cause::CardRead, "{:?}", out.failures[0].detail);
+        assert!(out.stopped.is_none(), "one bad file doesn't stop the import");
+        assert_eq!(after_with(&out, true, true, &[]).text, "Not safe to format: 1 photo failed to copy.");
+        // "Leave it out": the rest decides, and the verdict says what stays.
+        let left = [bad.clone()];
+        let v = verdict(&Facts { left_out: &left, ..after_facts(&out) });
+        assert!(v.safe, "{}", v.text);
+        assert_eq!(
+            v.text,
+            "Safe to format: 2 verified copies of every photo and clip (library and backup). Except 1 file you chose to leave: it stays only on the card."
+        );
+        // The card inserted again: the file is new, and left out it doesn't hold the card back.
+        let key = format!("file:{}", bad.display());
+        assert!(!preview(&c, &s).safe);
+        assert!(preview_of(&c, &s, &[key.as_str()]).verdict.safe);
+    }
+
+    fn after_facts(out: &crate::plan::Outcome) -> Facts<'_> {
+        Facts { streams: vec![(Stream::Photos, true), (Stream::Videos, true)], ..facts(out) }
     }
 
     #[test]

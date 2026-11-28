@@ -79,11 +79,12 @@ pub(crate) async fn preview_import(
             return Err(gone);
         }
         let (items, left) = scan_roots(&state, &root, rescan);
+        let left_out = left_out_of(&accepted);
         let groups = leftover_groups(&left, &accepted.into_iter().collect());
         let opts = PlanOptions::from_settings(&settings);
         let first = roots_of(&root).into_iter().next().unwrap_or(root.clone());
         let plan = plan::build_from_items(&first, items.clone(), &opts).map_err(err)?;
-        Ok(preview_from(&root, &items, &plan, &settings, groups))
+        Ok(preview_with(&root, &items, &plan, &settings, groups, &left_out))
     })
     .await
     .map_err(err)?
@@ -255,6 +256,7 @@ pub(crate) fn start_import(
             drop(slot);
             return stop(card_gone(&root).unwrap_or_else(|| "There's nothing on the card to import any more. Insert it again.".into()));
         }
+        let left_out = left_out_of(&accepted);
         let groups = leftover_groups(&left, &accepted.into_iter().collect());
         let first = roots_of(&root).into_iter().next().unwrap_or(root.clone());
         let plan = match plan::build_from_items(&first, items.clone(), &opts) {
@@ -311,6 +313,7 @@ pub(crate) fn start_import(
             leftovers: &groups,
             found: items.len(),
             streams,
+            left_out: &left_out,
         });
         // D8: an import that ends while you're in another app asks for attention (taskbar flash, Dock bounce).
         if let Some(w) = app2.get_webview_window("main")

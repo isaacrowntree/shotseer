@@ -229,7 +229,11 @@ pub enum Cause {
     LibraryRemoved,
     BackupFull,
     BackupRemoved,
-    /// Anything else (a damaged file, a name clash, a permission): this file only.
+    /// The card is there but this file couldn't be read from it: maybe damaged (J2-13).
+    CardRead,
+    /// The copy, read back, didn't match what was read from the card (or the library, for a backup).
+    Mismatch,
+    /// Anything else (a name clash, a permission): this file only.
     Other,
 }
 
@@ -243,12 +247,18 @@ impl Cause {
             Cause::LibraryRemoved => format!("The {drive} was disconnected. Connect it again, then import again."),
             Cause::BackupFull => format!("The {drive} is full. Free some space or choose another backup folder, then import again."),
             Cause::BackupRemoved => format!("The {drive} was disconnected. Connect it again, then import again."),
+            Cause::CardRead => {
+                "Couldn't read this file from the card. It may be damaged. Don't format the card yet: try another card reader, then import again.".into()
+            }
+            Cause::Mismatch => format!(
+                "The copy on the {drive} didn't match when it was read back. Import again to retry it; if it happens again, try another cable or card reader."
+            ),
             Cause::Other => "This file couldn't be copied. Import again to retry it.".into(),
         }
     }
     /// Affects every file after it too (stop the import rather than fail them one by one).
     fn drive_wide(self) -> bool {
-        self != Cause::Other
+        !matches!(self, Cause::Other | Cause::CardRead | Cause::Mismatch)
     }
 }
 
@@ -296,6 +306,18 @@ impl std::fmt::Display for Aborted {
 
 impl std::error::Error for Aborted {}
 
+/// A copy that, read back, isn't what was read (size or checksum).
+#[derive(Debug)]
+struct Mismatch(String);
+
+impl std::fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Mismatch {}
+
 /// Classify a copy's error: `from` is the drive it reads, `to` the one it writes; `gone` says
 /// whether a drive's folder has disappeared.
 fn classify(e: &anyhow::Error, from: Drive, to: Drive, gone: impl Fn(Drive) -> bool) -> Cause {
@@ -304,7 +326,11 @@ fn classify(e: &anyhow::Error, from: Drive, to: Drive, gone: impl Fn(Drive) -> b
         _ => to,
     };
     let kind = e.downcast_ref::<std::io::Error>().map(|e| e.kind()).unwrap_or(std::io::ErrorKind::Other);
-    cause_of(kind, drive, gone(drive))
+    match cause_of(kind, drive, gone(drive)) {
+        Cause::Other if e.downcast_ref::<Mismatch>().is_some() => Cause::Mismatch,
+        Cause::Other if drive == Drive::Card && from == Drive::Card => Cause::CardRead,
+        c => c,
+    }
 }
 
 /// What happened to a file that didn't make it.
@@ -357,7 +383,9 @@ impl Stopped {
             Cause::BackupRemoved => {
                 format!("The {drive} was disconnected after {done} of {total} files. Connect it again, then import again to copy the rest.")
             }
-            Cause::Other => format!("The import stopped after {done} of {total} files. Import again to copy the rest."),
+            Cause::Other | Cause::CardRead | Cause::Mismatch => {
+                format!("The import stopped after {done} of {total} files. Import again to copy the rest.")
+            }
         }
     }
 }
@@ -789,6 +817,10 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
                     Cause::BackupFull | Cause::BackupRemoved => {
                         drive_words(c.stream, Drive::Backup, backup_root.as_deref().unwrap_or(&dest))
                     }
+                    Cause::Mismatch if stage == Stage::BackupFailed => {
+                        drive_words(c.stream, Drive::Backup, backup_root.as_deref().unwrap_or(&dest))
+                    }
+                    Cause::Mismatch => drive_words(c.stream, Drive::Library, &dest),
                     _ => "card".into(),
                 };
                 out.failures.push(Failure { item: c.item.clone(), stage, cause, drive: drive.clone(), detail });
@@ -927,10 +959,10 @@ fn write_verified(
     };
     let got = std::fs::metadata(&tmp)?.len();
     if got != size {
-        bail!("size mismatch after copy ({got} != {size})");
+        return Err(Mismatch(format!("size mismatch after copy ({got} != {size})")).into());
     }
     if verify && crate::library::hash_file(&tmp)? != hash {
-        bail!("checksum mismatch after copy: the file on disk differs from the card");
+        return Err(Mismatch("checksum mismatch after copy: the file on disk differs from the card".into()).into());
     }
     std::fs::File::options().write(true).open(&tmp)?.set_times(std::fs::FileTimes::new().set_modified(mtime))?;
     if target.exists() {
@@ -1331,7 +1363,13 @@ mod stop_tests {
         assert_eq!(classify(&full().context(End::Dest), Drive::Card, Drive::Library, |_| false), Cause::LibraryFull);
         assert_eq!(classify(&full().context(End::Dest), Drive::Library, Drive::Backup, |_| false), Cause::BackupFull);
         assert_eq!(classify(&read, Drive::Card, Drive::Library, |d| d == Drive::Card), Cause::CardRemoved);
-        assert_eq!(classify(&read, Drive::Card, Drive::Library, |d| d == Drive::Library), Cause::Other);
+        // The card is still there: this file couldn't be read (J2-13), not a drive-wide stop.
+        assert_eq!(classify(&read, Drive::Card, Drive::Library, |d| d == Drive::Library), Cause::CardRead);
+        assert!(!Cause::CardRead.drive_wide() && !Cause::Mismatch.drive_wide());
+        let bad = anyhow::Error::new(Mismatch("checksum mismatch".into())).context("copying x");
+        assert_eq!(classify(&bad, Drive::Card, Drive::Library, |_| false), Cause::Mismatch);
+        assert!(Cause::CardRead.sentence("card").starts_with("Couldn't read this file from the card. It may be damaged."));
+        assert!(Cause::Mismatch.sentence("photos drive (T7)").starts_with("The copy on the photos drive (T7) didn't match"));
     }
 
     #[test]
@@ -1393,6 +1431,7 @@ mod stop_tests {
             leftovers: &[],
             found: 1,
             streams: vec![(Stream::Photos, backed_up)],
+            left_out: &[],
         })
     }
 
