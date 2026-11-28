@@ -78,3 +78,22 @@ Supplied values are written at insert; the queue consumer skips the Workers AI s
 (tags ← keywords, quality, face count; title/description if given) and never overwrites them; EXIF (camera, lens,
 dimensions, GPS) and geocoding still run; exif_date_taken from EXIF never replaces a supplied capture time.
 If every AI answer was supplied the vision model isn't called at all.
+
+## Server implementation notes (Nexxara branch `siftshot-publish`), no breaking deviations
+
+- 401 bodies from presigned-url / confirm-upload are `{ "error": "invalid_token", "status": 401 }` (an extra
+  `status` field, same as their existing `{ error: "Unauthorized", status: 401 }`). /me and /destinations return
+  exactly `{ "error": "invalid_token" }`. Clients should key on `error` only.
+- 503 `{ "error": "Device sign-in is not configured" }` from Bearer routes if the server lacks SUPABASE_JWT_SECRET.
+- 429 (per-IP limiter): code 10/min, token 60/min, approve 20/min. Body `{ error: "Too many requests", retryAfter }`.
+- `slow_down` is only answered while the request is still pending (an approved code exchanges even if polled early);
+  1 s jitter tolerance; server-side interval also grows by 5 s on each slow_down (max 60).
+- `access_denied` repeats until expiry; `invalid_grant` also for a malformed/short deviceCode.
+- POST /api/device/approve: 404 `{ error }` when the code is unknown/expired/already decided; 400 for a malformed code.
+- /api/device/destinations also accepts a cookie session. `slug` on an event can be null (url then uses the event id).
+- confirm-upload validation failures are 400 for the whole request, `error` = `File "<name>": <reason>`. capturedAt with a
+  `Z` or offset is REJECTED (must be a zone-less wall clock; seconds and up to 9 fractional digits optional).
+  keywords/people are trimmed and de-duplicated (empty strings dropped). title ≤ 300 chars, description ≤ 5000.
+- A supplied `captureOffsetMinutes` is stored only when `capturedAt` is also given.
+- Local dev (scripts/dev-local.sh): `uploadUrl` is `http://localhost:3000/api/dev/local-upload?key=...` (plain PUT with
+  Content-Type, no signature). Production returns R2 presigned URLs as before.

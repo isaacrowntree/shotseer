@@ -32,7 +32,10 @@ pub fn signin(server_url: Option<String>, no_browser: bool, json: bool) -> Resul
     let p = nexxara(&s)?;
     let code = p.begin_sign_in(&publish::client_name())?;
     if json {
-        println!("{}", serde_json::json!({ "event": "code", "userCode": code.user_code, "verificationUri": code.verification_uri, "verificationUriComplete": code.verification_uri_complete, "expiresIn": code.expires_in }));
+        println!(
+            "{}",
+            serde_json::json!({ "event": "code", "userCode": code.user_code, "verificationUri": code.verification_uri, "verificationUriComplete": code.verification_uri_complete, "expiresIn": code.expires_in })
+        );
         std::io::stdout().flush().ok();
     } else {
         println!("To let Siftshot upload to {}, approve this code there while signed in:", s);
@@ -171,7 +174,12 @@ pub fn upload(
                     last = line;
                 }
             } else if pr.stage.is_empty() {
-                eprintln!("{} of {} done{}", pr.done, pr.total, if pr.failed > 0 { format!(" ({} failed)", pr.failed) } else { String::new() });
+                eprintln!(
+                    "{} of {} done{}",
+                    pr.done,
+                    pr.total,
+                    if pr.failed > 0 { format!(" ({} failed)", pr.failed) } else { String::new() }
+                );
             }
         },
         &cancel,

@@ -32,9 +32,11 @@ pub fn jpeg_twin(p: &Path) -> Option<PathBuf> {
     }
     let stem = p.file_stem()?.to_string_lossy().to_string();
     let dir = p.parent()?;
-    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|q| {
-        q.file_stem().is_some_and(|s| s.to_string_lossy() == stem) && matches!(ext(q).as_str(), "jpg" | "jpeg")
-    })
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|q| q.file_stem().is_some_and(|s| s.to_string_lossy() == stem) && matches!(ext(q).as_str(), "jpg" | "jpeg"))
 }
 
 /// BLAKE3 of a file, streamed.
@@ -225,7 +227,10 @@ impl Context {
         if share.faces {
             let boxes: Option<Vec<FaceBox>> = match &people_faces {
                 Some(pf) => Some(pf.iter().map(|(b, _)| *b).collect()),
-                None => signals.as_ref().and_then(|s| s.faces.as_ref()).map(|fs| fs.faces.iter().map(|f| FaceBox { x: f.x, y: f.y, w: f.w, h: f.h }).collect()),
+                None => signals
+                    .as_ref()
+                    .and_then(|s| s.faces.as_ref())
+                    .map(|fs| fs.faces.iter().map(|f| FaceBox { x: f.x, y: f.y, w: f.w, h: f.h }).collect()),
             };
             if let Some(b) = boxes {
                 pr.metadata.faces = Some(Faces { count: b.len() as u32, boxes: b });

@@ -69,7 +69,15 @@ impl Nexxara {
     }
 
     /// One JSON request, retried on network errors, 408, 429 and 5xx. Returns (status, body).
-    fn call(&self, method: &str, path: &str, body: Option<&Value>, auth: bool, cancel: &Cancel, waiting: &mut dyn FnMut(&str)) -> Result<(u16, Value)> {
+    fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        auth: bool,
+        cancel: &Cancel,
+        waiting: &mut dyn FnMut(&str),
+    ) -> Result<(u16, Value)> {
         let token = if auth { Some(self.token()?) } else { None };
         retry(self.backoff, cancel, waiting, || {
             let url = self.url(path);
@@ -248,7 +256,9 @@ impl Publisher for Nexxara {
         let r = self.call("POST", "/api/device/code", Some(&json!({ "clientName": client_name })), false, &Cancel::new(), &mut |_| {})?;
         let a: CodeAnswer = serde_json::from_value(self.ok(r)?)?;
         Ok(DeviceCode {
-            verification_uri_complete: a.verification_uri_complete.unwrap_or_else(|| format!("{}?code={}", a.verification_uri, a.user_code)),
+            verification_uri_complete: a
+                .verification_uri_complete
+                .unwrap_or_else(|| format!("{}?code={}", a.verification_uri, a.user_code)),
             user_code: a.user_code,
             verification_uri: a.verification_uri,
             expires_in: a.expires_in.unwrap_or(900),
@@ -274,7 +284,8 @@ impl Publisher for Nexxara {
             if std::time::Instant::now() > deadline {
                 bail!("The code expired before it was approved: sign in again.");
             }
-            let (status, v) = self.call("POST", "/api/device/token", Some(&json!({ "deviceCode": code.device_code })), false, cancel, &mut |_| {})?;
+            let (status, v) =
+                self.call("POST", "/api/device/token", Some(&json!({ "deviceCode": code.device_code })), false, cancel, &mut |_| {})?;
             if (200..300).contains(&status) {
                 let t: TokenAnswer = serde_json::from_value(v)?;
                 let saved = Saved {
@@ -356,10 +367,26 @@ impl Publisher for Nexxara {
         Ok(out)
     }
 
-    fn send(&self, dest: &Destination, batch: &[Prepared], share: &Share, on_bytes: &mut dyn FnMut(&str, u64, u64), cancel: &Cancel) -> Result<Vec<Outcome>> {
-        let files: Vec<Value> =
-            batch.iter().map(|p| json!({ "fileName": p.file_name, "fileType": p.mime, "fileSize": p.size, "contentHash": p.content_hash })).collect();
-        let r = self.call("POST", "/api/photos/presigned-url", Some(&json!({ "editionId": dest.id, "files": files })), true, cancel, &mut |_| {})?;
+    fn send(
+        &self,
+        dest: &Destination,
+        batch: &[Prepared],
+        share: &Share,
+        on_bytes: &mut dyn FnMut(&str, u64, u64),
+        cancel: &Cancel,
+    ) -> Result<Vec<Outcome>> {
+        let files: Vec<Value> = batch
+            .iter()
+            .map(|p| json!({ "fileName": p.file_name, "fileType": p.mime, "fileSize": p.size, "contentHash": p.content_hash }))
+            .collect();
+        let r = self.call(
+            "POST",
+            "/api/photos/presigned-url",
+            Some(&json!({ "editionId": dest.id, "files": files })),
+            true,
+            cancel,
+            &mut |_| {},
+        )?;
         let v = self.ok(r)?;
         let slots = v["files"].as_array().cloned().unwrap_or_default();
         if slots.len() != batch.len() {

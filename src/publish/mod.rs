@@ -251,8 +251,15 @@ impl Job {
             share,
             items: photos
                 .iter()
-                .filter(|p| seen.insert(p.to_path_buf()))
-                .map(|p| ItemState { photo: p.display().to_string(), state: State::Pending, remote_id: None, duplicate: false, error: None, note: None })
+                .filter(|p| seen.insert((*p).clone()))
+                .map(|p| ItemState {
+                    photo: p.display().to_string(),
+                    state: State::Pending,
+                    remote_id: None,
+                    duplicate: false,
+                    error: None,
+                    note: None,
+                })
                 .collect(),
             created: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
         }
@@ -399,7 +406,14 @@ pub trait Publisher: Send + Sync {
     fn destinations(&self) -> Result<Vec<Destination>>;
     /// Send a batch to `dest`: one outcome per item, in order. An `Err` that is a [`Fatal`] ends
     /// the job; [`Cancelled`] stops it; any other error fails just this batch's photos.
-    fn send(&self, dest: &Destination, batch: &[Prepared], share: &Share, on_bytes: &mut dyn FnMut(&str, u64, u64), cancel: &Cancel) -> Result<Vec<Outcome>>;
+    fn send(
+        &self,
+        dest: &Destination,
+        batch: &[Prepared],
+        share: &Share,
+        on_bytes: &mut dyn FnMut(&str, u64, u64),
+        cancel: &Cancel,
+    ) -> Result<Vec<Outcome>>;
     /// How many photos go in one `send`.
     fn batch_size(&self) -> usize {
         10
@@ -466,7 +480,14 @@ pub fn run(p: &dyn Publisher, job: &mut Job, jobs: &Path, on: &mut dyn FnMut(&Pr
 }
 
 /// [`run`] reading the stores through `ctx` (tests give it their own cull cache).
-pub fn run_with(p: &dyn Publisher, job: &mut Job, jobs: &Path, ctx: &mut gather::Context, on: &mut dyn FnMut(&Progress), cancel: &Cancel) -> Report {
+pub fn run_with(
+    p: &dyn Publisher,
+    job: &mut Job,
+    jobs: &Path,
+    ctx: &mut gather::Context,
+    on: &mut dyn FnMut(&Progress),
+    cancel: &Cancel,
+) -> Report {
     for i in job.items.iter_mut().filter(|i| i.state == State::Failed) {
         i.state = State::Pending;
         i.error = None;
@@ -690,7 +711,14 @@ mod tests {
             admin_url: None,
             protected: false,
         };
-        let mut j = Job::new("nexxara", "http://x", dest, SendAs::Original, Share::default(), &[PathBuf::from("/a.jpg"), PathBuf::from("/a.jpg"), PathBuf::from("/b.jpg")]);
+        let mut j = Job::new(
+            "nexxara",
+            "http://x",
+            dest,
+            SendAs::Original,
+            Share::default(),
+            &[PathBuf::from("/a.jpg"), PathBuf::from("/a.jpg"), PathBuf::from("/b.jpg")],
+        );
         assert_eq!(j.items.len(), 2, "a photo is listed once");
         save_job(d.path(), &j).unwrap();
         assert_eq!(unfinished_jobs(d.path()).len(), 1);

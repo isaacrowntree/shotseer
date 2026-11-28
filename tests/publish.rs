@@ -27,7 +27,8 @@ const FAST: Backoff = Backoff { tries: 3, first: Duration::from_millis(5), max: 
 
 /// A JPEG with a shot time (and an offset when given), `w`×`h`, pixels varied by `seed`.
 fn jpeg(p: &Path, seed: u8, w: u32, h: u32, taken: &str, offset: Option<&str>) {
-    let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x as u8).wrapping_add(seed), (y as u8).wrapping_mul(3), seed.wrapping_mul(7)]));
+    let img =
+        image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x as u8).wrapping_add(seed), (y as u8).wrapping_mul(3), seed.wrapping_mul(7)]));
     img.save_with_format(p, image::ImageFormat::Jpeg).unwrap();
     use little_exif::exif_tag::ExifTag;
     let mut md = little_exif::metadata::Metadata::new();
@@ -45,7 +46,14 @@ fn world(photos: usize) -> World {
     std::fs::create_dir_all(root.join(".siftshot")).unwrap();
     std::fs::create_dir_all(&day).unwrap();
     for i in 0..photos {
-        jpeg(&day.join(format!("DSC{:05}.JPG", 100 + i)), i as u8 * 31, 320, 240, &format!("2026:11:08 18:3{i}:12"), (i == 0).then_some("+10:00"));
+        jpeg(
+            &day.join(format!("DSC{:05}.JPG", 100 + i)),
+            i as u8 * 31,
+            320,
+            240,
+            &format!("2026:11:08 18:3{i}:12"),
+            (i == 0).then_some("+10:00"),
+        );
     }
     let rel = |i: usize| format!("2026/2026-11-08/DSC{:05}.JPG", 100 + i);
     let keywords = serde_json::json!({ rel(0): ["Places|Town Hall", "ceremony", "Ceremony"] });
@@ -211,14 +219,22 @@ fn people_names_go_only_when_shared_and_faces_come_with_their_boxes() {
     let photo = w.photos()[0].clone();
     {
         let st = siftshot::people::Store::open(&w.root).unwrap();
-        let face = |x: f32| siftshot::people::store::NewFace { rect: [x, 0.2, 0.1, 0.15], eye_px: 40.0, score: 0.9, crop: vec![], vec: vec![] };
+        let face =
+            |x: f32| siftshot::people::store::NewFace { rect: [x, 0.2, 0.1, 0.15], eye_px: 40.0, score: 0.9, crop: vec![], vec: vec![] };
         let ids = st.put_photo(&photo, "test", "sface", vec![face(0.1), face(0.6)]).unwrap();
         let anna = st.new_person().unwrap();
         st.rename(anna, Some("Anna Smith")).unwrap();
         st.set_persons(&[(ids[0], Some(anna))]).unwrap();
     }
     let n = w.sign_in();
-    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share { names: true, ..Share::default() }, &[photo.clone()]);
+    let mut job = Job::new(
+        "nexxara",
+        &w.fake.url,
+        w.day1(&n),
+        SendAs::Original,
+        Share { names: true, ..Share::default() },
+        std::slice::from_ref(&photo),
+    );
     w.run(&n, &mut job, &Cancel::new(), &mut |_| {});
     let m = &w.fake.photos()[0].metadata;
     assert_eq!(m["people"], serde_json::json!(["Anna Smith"]), "named people only");
@@ -231,7 +247,12 @@ fn people_names_go_only_when_shared_and_faces_come_with_their_boxes() {
     {
         let st = siftshot::people::Store::open(&w2.root).unwrap();
         let ids = st
-            .put_photo(&photo2, "test", "sface", vec![siftshot::people::store::NewFace { rect: [0.1, 0.1, 0.1, 0.1], eye_px: 40.0, score: 0.9, crop: vec![], vec: vec![] }])
+            .put_photo(
+                &photo2,
+                "test",
+                "sface",
+                vec![siftshot::people::store::NewFace { rect: [0.1, 0.1, 0.1, 0.1], eye_px: 40.0, score: 0.9, crop: vec![], vec: vec![] }],
+            )
             .unwrap();
         let p = st.new_person().unwrap();
         st.rename(p, Some("Ben")).unwrap();
@@ -342,7 +363,16 @@ fn busy_answers_are_retried_and_errors_that_end_a_job_say_why() {
     // Another company's gallery: refused, and the job says so.
     let w = world(1);
     let n = w.sign_in();
-    let other = Destination { id: OTHER_EDITION.into(), name: "Private".into(), group: "Other".into(), subgroup: "x".into(), date: None, url: None, admin_url: None, protected: false };
+    let other = Destination {
+        id: OTHER_EDITION.into(),
+        name: "Private".into(),
+        group: "Other".into(),
+        subgroup: "x".into(),
+        date: None,
+        url: None,
+        admin_url: None,
+        protected: false,
+    };
     let mut job = Job::new("nexxara", &w.fake.url, other, SendAs::Original, Share::default(), &w.photos());
     let rep = w.run(&n, &mut job, &Cancel::new(), &mut |_| {});
     assert!(rep.problem.as_deref().unwrap().contains("do not have access"), "{rep:?}");
@@ -386,11 +416,8 @@ fn a_web_size_render_goes_in_place_of_the_original_and_leaves_no_temporary_file(
     assert_eq!((img.width(), img.height()), (2560, 1707), "long edge 2560");
     assert_eq!(p.metadata["capturedAt"], "2026-11-08T10:00:00.000");
     drop(st);
-    let leftovers: Vec<_> = std::fs::read_dir(std::env::temp_dir())
-        .unwrap()
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().ends_with(&job.id))
-        .collect();
+    let leftovers: Vec<_> =
+        std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(&job.id)).collect();
     assert!(leftovers.is_empty(), "the render folder is gone");
     // The same render again is recognised without a second photo.
     let mut again = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Web, Share::default(), &w.photos());

@@ -67,7 +67,9 @@ fn testing() -> bool {
 }
 
 fn server() -> String {
-    if testing() && let Ok(u) = std::env::var("SIFTSHOT_TEST_NEXXARA") {
+    if testing()
+        && let Ok(u) = std::env::var("SIFTSHOT_TEST_NEXXARA")
+    {
         return u;
     }
     Settings::load().publish.nexxara_url

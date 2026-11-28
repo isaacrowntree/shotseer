@@ -335,7 +335,9 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                         let key = f["key"].as_str().unwrap_or("").to_string();
                         let name = f["fileName"].as_str().unwrap_or("").to_string();
                         let hash = f["contentHash"].as_str().map(str::to_string);
-                        if let Some(ph) = s.photos.iter().find(|ph| ph.edition == ed && (ph.key == key || (hash.is_some() && ph.content_hash == hash))) {
+                        if let Some(ph) =
+                            s.photos.iter().find(|ph| ph.edition == ed && (ph.key == key || (hash.is_some() && ph.content_hash == hash)))
+                        {
                             results.push(json!({ "fileName": name, "status": "success", "photoId": ph.id, "duplicate": true }));
                             continue;
                         }

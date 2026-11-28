@@ -57,7 +57,10 @@ async fn publish_galleries_and_choices(c: &mut Ctx) {
             |v| v.as_array().is_some_and(|a| !a.is_empty()),
         )
         .await;
-    assert_eq!(opts, json!(["Zack Events › Summer Gala / Day 1 (2026-11-08)", "Zack Events › Summer Gala / Day 2 (protected) (2026-11-09)"]));
+    assert_eq!(
+        opts,
+        json!(["Zack Events › Summer Gala / Day 1 (2026-11-08)", "Zack Events › Summer Gala / Day 2 (protected) (2026-11-09)"])
+    );
     assert_eq!(s.js("return document.querySelector('#publish-what-selected').checked").await, json!(true));
     assert_eq!(s.js("return document.querySelector('#publish-share-names').checked").await, json!(false));
     assert_eq!(s.js("return document.querySelector('#publish-share-time').checked").await, json!(true));
