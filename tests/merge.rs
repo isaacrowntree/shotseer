@@ -343,3 +343,27 @@ fn relinks_a_real_catalog_copy() {
     assert_eq!(before, after, "no photos lost from the catalog");
     println!("relinked {} of {} sampled files into {} new folders", r.relinked, moves.len(), r.new_folders);
 }
+
+/// J9-12: Stop ends the tidy-up after the file in hand, says it stopped, and the tidy-up is
+/// still listed (its log is Undo's record).
+#[test]
+fn a_stopped_tidy_up_says_so_and_undo_has_its_record() {
+    let t = tempfile::tempdir().unwrap();
+    let cam = "ILCE-7M4 v2.00";
+    let dump = t.path().join("Old/DCIM/100MSDCF");
+    fs::create_dir_all(&dump).unwrap();
+    fs::write(dump.join("DSC00001.ARW"), tiff("2024:06:04 07:04:28", cam, "a")).unwrap();
+    fs::write(dump.join("DSC00002.ARW"), tiff("2024:06:04 07:05:28", cam, "b")).unwrap();
+    let library = t.path().join("Photos");
+    fs::create_dir_all(&library).unwrap();
+    let o = MergeOptions::new(library.clone(), t.path().join("Exports"), &Settings::default());
+    let plan = merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap();
+    let progress = Progress::default();
+    progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed); // Stop pressed straight away
+    let out = merge::execute(plan, &o, None, &progress).unwrap();
+    assert!(out.stopped, "the result says it stopped");
+    assert_eq!(out.moved, 0);
+    assert!(dump.join("DSC00001.ARW").exists() && dump.join("DSC00002.ARW").exists(), "nothing moved after Stop");
+    let past = merge::list_logs(&library);
+    assert_eq!((past.len(), past[0].files), (1, 0), "{past:?}");
+}
