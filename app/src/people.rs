@@ -357,7 +357,7 @@ pub(crate) fn spawn_people(app: AppHandle) {
                 d % 16 != 0 || Settings::load().people.enabled
             });
             if let Err(e) = &r {
-                eprintln!("siftshot: people: {e:#}");
+                tracing::warn!("siftshot: people: {e:#}");
             }
             let _ = PeopleProgressEvent(0usize, 0usize).emit(&app);
             let _ = PeopleChangedEvent(()).emit(&app);

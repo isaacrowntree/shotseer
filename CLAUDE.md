@@ -115,7 +115,7 @@ The Mac app starts with its window hidden (`tauri.macos.conf.json` `visible: fal
 unless started `--hidden` or as a login item, and installs the Finder service (`NSServices` in `Info.plist`) and the
 Dock menu. With no window it uses the Accessory activation policy (no Dock icon, not in ⌘Tab). Components and models
 are excluded from Time Machine (`apple::backup`) after each install. What's left after deleting the app: README
-"Removing Siftshot from a Mac". Unless run from a terminal, the app's stderr goes to a log on every OS (`app/src/logging.rs`):
+"Removing Siftshot from a Mac". Logs go through `tracing` (the library emits events with levels, never `eprintln!`; the CLI prints them as plain lines on stderr, the app as time + level lines; `SIFTSHOT_LOG=debug|info|warn|error|off`, info by default; what the CLI tells its user stays `println!`/`eprintln!`). Unless run from a terminal, the app's stderr goes to a log on every OS (`app/src/logging.rs`):
 `~/Library/Logs/Siftshot/Siftshot.log`, `%LOCALAPPDATA%\siftshot\logs`, Linux's state dir (4 MB, one rotated copy;
 `SIFTSHOT_LOG_DIR` overrides), and a panic writes `crash-<time>.txt` beside it, offered once in the sidebar. Help ›
 Report a Problem… shows the prefilled report (version, OS, components, log tail with home as `~`) and opens it as a

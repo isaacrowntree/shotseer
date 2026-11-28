@@ -127,13 +127,13 @@ pub(crate) fn reattach(app: &AppHandle, lib: &Path) {
     match siftshot::photo_state::reattach::run(lib, siftshot::photo_state::reattach::Mode::Apply) {
         Ok(r) => {
             for e in &r.errors {
-                eprintln!("siftshot: re-attaching: {e}");
+                tracing::warn!("siftshot: re-attaching: {e}");
             }
             if let Some(n) = r.note() {
                 let _ = ReattachedEvent(n).emit(app);
             }
         }
-        Err(e) => eprintln!("siftshot: re-attaching: {e:#}"),
+        Err(e) => tracing::warn!("siftshot: re-attaching: {e:#}"),
     }
 }
 

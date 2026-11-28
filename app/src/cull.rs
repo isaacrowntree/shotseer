@@ -76,7 +76,7 @@ fn retrain_taste_later(root: PathBuf) {
     }
     std::thread::spawn(move || {
         if let Err(e) = siftshot::ml::retrain_if_stale(&root) {
-            eprintln!("siftshot: retraining the taste model failed: {e:#}");
+            tracing::warn!("siftshot: retraining the taste model failed: {e:#}");
         }
         RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
     });

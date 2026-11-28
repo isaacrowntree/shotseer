@@ -155,7 +155,7 @@ pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
     // A face engine's request that failed even after retrying leaves the faces unmeasured (None),
     // never "no faces": the photo is then measured again on the next pass.
     let not_measured = |what: &str, e: anyhow::Error| {
-        eprintln!("siftshot: {what} of {} not measured, will try again: {e:#}", path.display());
+        tracing::warn!("siftshot: {what} of {} not measured, will try again: {e:#}", path.display());
     };
     let mut faces = engine.and_then(|e| e.analyse(path, &big).map_err(|e| not_measured("faces", e)).ok());
     let img = crate::preview::fit(big, 1024);

@@ -887,7 +887,7 @@ pub fn execute(mut plan: Plan, progress: &Progress) -> Outcome {
     let roots: Vec<PathBuf> = plan.libs.values().map(|l| l.root.clone()).collect();
     // Never a file's failure (the files landed): reported, never counted against the import.
     for (lib, e) in carry_state(&roots, &out.moves) {
-        eprintln!("warning: {}: {e}", lib.display());
+        tracing::warn!("warning: {}: {e}", lib.display());
     }
     out
 }

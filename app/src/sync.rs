@@ -29,7 +29,7 @@ pub(crate) use sync_commands;
 pub(crate) fn local_network(what: &str) -> bool {
     let allowed = std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_none() || std::env::var_os("SIFTSHOT_TEST_NETWORK").is_some();
     if allowed {
-        eprintln!("siftshot: local network: {what}");
+        tracing::info!("siftshot: local network: {what}");
     }
     allowed
 }
@@ -252,7 +252,7 @@ pub(crate) fn sync_push(app: AppHandle, state: State<AppState>) -> Res<()> {
             Ok(rep) => {
                 // Kept on disk: the freeing choice survives a restart.
                 if let Err(e) = siftshot::sync::save_last(&rep) {
-                    eprintln!("siftshot: couldn't keep the sync report: {e:#}");
+                    tracing::warn!("siftshot: couldn't keep the sync report: {e:#}");
                 }
                 done(SyncDone::from_report(&rep, s.sync.keep_days));
             }

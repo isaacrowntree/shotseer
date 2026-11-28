@@ -92,6 +92,9 @@ unftp-core = "0.1.1"
 unftp-sbe-fs = "0.4.1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+# Logs: the library emits `tracing` events; the CLI and the app choose where they go (stderr / the app's log file).
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [target."cfg(target_os = \"macos\")".dependencies]
 # JIT kernels: MLX compiles the Metal kernels SigLIP uses at first use (cached by Metal) instead of

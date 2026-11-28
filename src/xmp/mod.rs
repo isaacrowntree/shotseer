@@ -1288,7 +1288,7 @@ pub fn after_change(photo: &Path, force: Force) {
         return;
     }
     if let Err(e) = write_through(photo, force, Extras::from_settings(&s)) {
-        eprintln!("warning: Lightroom sidecar for {} not updated: {e:#}", photo.display());
+        tracing::warn!("warning: Lightroom sidecar for {} not updated: {e:#}", photo.display());
         if let Some(f) = ON_FAILED.get() {
             f(photo, &format!("{e:#}"));
         }

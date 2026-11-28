@@ -53,7 +53,7 @@ fn follow_moved_libraries(s: &mut Settings) -> Vec<String> {
     if !notes.is_empty()
         && let Err(e) = s.save()
     {
-        eprintln!("siftshot: couldn't save the library's new place: {e:#}");
+        tracing::warn!("siftshot: couldn't save the library's new place: {e:#}");
     }
     notes
 }

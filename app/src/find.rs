@@ -269,6 +269,6 @@ pub(crate) fn refresh_catalog() {
     if let Some(lib) = photo_library()
         && let Err(e) = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib)
     {
-        eprintln!("siftshot: library catalog not refreshed: {e:#}");
+        tracing::warn!("siftshot: library catalog not refreshed: {e:#}");
     }
 }

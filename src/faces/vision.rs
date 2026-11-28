@@ -142,7 +142,7 @@ fn with_retries(mut run: impl FnMut(bool) -> Result<(), String>, sleep: impl Fn(
                 attempt += 1;
             }
             Next::CpuOnly => {
-                eprintln!("siftshot: Vision request failed ({msg}); trying on the CPU");
+                tracing::warn!("siftshot: Vision request failed ({msg}); trying on the CPU");
                 (cpu, attempt) = (true, 1);
             }
             Next::GiveUp => anyhow::bail!("Vision: {msg}"),

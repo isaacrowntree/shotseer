@@ -180,7 +180,7 @@ pub fn index_with(
                     Ok(f) => f,
                     Err(e) => {
                         // Not recorded as done: tried again next run.
-                        eprintln!("siftshot: people: {}: {e:#}", p.display());
+                        tracing::warn!("siftshot: people: {}: {e:#}", p.display());
                         if !progress(done, todo.len()) {
                             return Ok(report);
                         }

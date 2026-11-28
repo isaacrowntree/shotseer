@@ -569,11 +569,11 @@ pub fn serve_bound_with(
                                 presence.left();
                             });
                         }
-                        Err(e) => eprintln!("siftshot: FTP server: {e}"),
+                        Err(e) => tracing::warn!("siftshot: FTP server: {e}"),
                     }
                 }
                 // A connection that failed before it was accepted: keep serving the others.
-                Err(e) => eprintln!("siftshot: FTP accept: {e}"),
+                Err(e) => tracing::warn!("siftshot: FTP accept: {e}"),
             }
         }
     })

@@ -432,6 +432,16 @@ impl Overrides {
 }
 
 fn main() {
+    // The library's warnings, on stderr as plain lines (as before it used `tracing`).
+    let level = std::env::var("SIFTSHOT_LOG").ok().and_then(|l| l.parse().ok()).unwrap_or(tracing_subscriber::filter::LevelFilter::INFO);
+    let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .without_time()
+        .with_target(false)
+        .with_level(false)
+        .with_max_level(level)
+        .try_init();
     let cli = Cli::parse();
     let r = match cli.cmd {
         None => cli::import::watch(),

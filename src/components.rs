@@ -136,7 +136,7 @@ fn recover_in(root: &Path, id: &str) {
     if complete(&stage).is_some() {
         // A finished install that couldn't be swapped in last time (its files were in use).
         if let Err(e) = swap_in(root, id) {
-            eprintln!("siftshot: {id} is downloaded but can't be swapped in yet: {e}");
+            tracing::info!("siftshot: {id} is downloaded but can't be swapped in yet: {e}");
         }
     } else {
         let _ = std::fs::remove_dir_all(&stage);
@@ -1888,7 +1888,7 @@ fn install_one(s: &Status, force: bool, ctl: &Ctl, progress: Progress) -> Result
         Err(e) => {
             // In use (on Windows, ONNX Runtime's DLLs once loaded): keep the finished download;
             // recover_all() swaps it in at the next start.
-            eprintln!("siftshot: {id} downloaded; swapping it in waits for a restart ({e})");
+            tracing::info!("siftshot: {id} downloaded; swapping it in waits for a restart ({e})");
             progress(id, total, total, "Downloaded: restart Siftshot to finish");
             Ok(Outcome::Restart)
         }
