@@ -478,10 +478,7 @@ mod tests {
         let text = String::from_utf8(raw[..split].to_vec()).unwrap();
         let mut lines = text.split("\r\n");
         let code = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
-        let headers = lines
-            .filter_map(|l| l.split_once(':'))
-            .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
-            .collect();
+        let headers = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string())).collect();
         let mut body = raw[split + 4..].to_vec();
         if read_body {
             c.read_to_end(&mut body).unwrap();

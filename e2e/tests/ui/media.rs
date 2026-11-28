@@ -79,10 +79,12 @@ async fn video(c: &mut Ctx) {
     // webview's; the rest is the real player.
     let clip = "C2039.MP4";
     let local_clip = videos.iter().find(|p| p.file_name().is_some_and(|n| *n == *clip)).unwrap();
-    let rel: Vec<String> = local_clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let rel: Vec<String> =
+        local_clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
     open_and_play(s, &s.app(&rel), clip).await;
-    let at = s.js("const v = document.querySelector('.player video'), t = v.currentTime; v.dispatchEvent(new Event('error')); return t").await;
+    let at =
+        s.js("const v = document.querySelector('.player video'), t = v.currentTime; v.dispatchEvent(new Event('error')); return t").await;
     let at = at.as_f64().unwrap();
     s.wait_js("!!document.querySelector('.player .badge')", 10, TRUE).await;
     let t = played_past(s, clip, at + 0.5, 30).await;
