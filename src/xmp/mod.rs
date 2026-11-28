@@ -21,6 +21,7 @@
 //! the file, which siftshot never modifies, so those are skipped.
 
 pub mod doc;
+pub mod regions;
 
 use crate::develop::Edit;
 use anyhow::{Context, Result};
@@ -54,6 +55,7 @@ fn prefix_for(uri: &str) -> &'static str {
         NS_PS => "photoshop",
         NS_IPTC => "Iptc4xmpCore",
         NS_SIFT => "siftshot",
+        regions::NS_MWG_RS => "mwg-rs",
         _ => "ns",
     }
 }
@@ -85,6 +87,8 @@ pub struct Want {
     pub people: Tags,
     /// The user's keywords, hierarchical (`Places|Sydney`); None: siftshot has none for this photo.
     pub keywords: Option<Vec<String>>,
+    /// Stream G (P-X1): named faces as MWG regions (only while names are shared).
+    pub faces: regions::Faces,
     pub iptc: crate::library::Iptc,
     /// The photo as siftshot shows it: width / height, and its EXIF orientation. Needed only for
     /// a straightened or cropped edit (Lightroom's crop is in the sensor's orientation).
@@ -519,6 +523,8 @@ pub fn merge(existing: Option<&str>, ext: &str, want: &Want, force: Force, now: 
     keywords(&mut d, &want.tags, &AI_KEYWORDS, &mut m)?;
     // People's names → keywords under People| (Lightroom's own convention for people).
     keywords(&mut d, &want.people, &PEOPLE_KEYWORDS, &mut m)?;
+    // Named faces → MWG regions (stream G, P-X1).
+    regions::merge(&mut d, &want.faces, &mut m)?;
     // The user's keywords and IPTC fields.
     user_keywords(&mut d, want.keywords.as_deref(), force.keywords, &mut m)?;
     iptc(&mut d, &want.iptc, force.iptc, &mut m)?;
@@ -1255,8 +1261,21 @@ impl Library {
             (Some(st), true) => crate::people::names_in(st, photo).map(Tags::Set).unwrap_or(Tags::Unknown),
             (None, true) => Tags::Unknown,
         };
+        // Stream G (P-X1): the named faces as regions, with the names (same switch as People|Name).
+        let faces = match (&self.people, self.people_on) {
+            (_, false) => regions::Faces::Off,
+            (Some(st), true) => match st.export_photo(&rel) {
+                Ok(p) => regions::Faces::Set(
+                    p.map(|p| p.faces.into_iter().filter_map(|f| Some(regions::Face { name: f.person?, rect: f.rect })).collect()).unwrap_or_default(),
+                    crate::media::read_meta(photo).map(|m| m.orientation).unwrap_or(1),
+                ),
+                Err(_) => regions::Faces::Unknown,
+            },
+            (None, true) => regions::Faces::Unknown,
+        };
         Want {
             people,
+            faces,
             flag: self.flags.get(&rel).cloned(),
             rating: self.ratings.get(&rel).copied(),
             label: self.labels.get(&rel).cloned(),

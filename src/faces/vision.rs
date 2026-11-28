@@ -555,8 +555,7 @@ pub fn text_lines(img: &RgbImage) -> anyhow::Result<Vec<String>> {
     autoreleasepool(|_| {
         let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
         let handler = handler(&cg);
-        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
-        let r = unsafe { VNRecognizeTextRequest::new() };
+        let r = VNRecognizeTextRequest::new();
         r.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
         r.setUsesLanguageCorrection(false);
         perform(&handler, &[req!(r)])?;

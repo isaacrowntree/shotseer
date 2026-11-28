@@ -33,7 +33,9 @@
   function close() { dlg.close(); app.keywordsFor = null; }
 </script>
 
-<dialog id="keywords" class="sheet" bind:this={dlg} oncancel={() => (app.keywordsFor = null)}>
+<!-- Esc closes even while the field's suggestion list has the key (WebKitGTK gives it to the list). -->
+<dialog id="keywords" class="sheet" bind:this={dlg} oncancel={(e) => { e.preventDefault(); close(); }}
+  onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
   <header><h1>Keywords</h1><p>{shots.length === 1 ? shots[0].name : `${shots.length} photos`} · written to Lightroom sidecars with your marks</p></header>
   <div class="body">
     <form onsubmit={(e) => { e.preventDefault(); addTyped(); }}>
