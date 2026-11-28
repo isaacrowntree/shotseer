@@ -5,6 +5,7 @@
   import NavItem from "./NavItem.svelte";
   import DateTree from "./DateTree.svelte";
   import Icon from "./Icon.svelte";
+  import HealthBar from "./HealthBar.svelte"; // stream ONBOARD
   import type { Stream } from "../lib/types";
 
   const v = $derived(app.view);
@@ -35,7 +36,9 @@
 
     <Panel id="library" title="Library">
       <form class="search" role="search" onsubmit={(e) => { e.preventDefault(); app.search(q); }}>
-        <input type="search" id="search" placeholder={app.ai.available ? "Search: surfing, sunset, salsa…" : "Search (local AI not installed)"} bind:value={q} disabled={!app.ai.available} aria-label="Search the library" />
+        <!-- stream ONBOARD (J12-08): never disabled; without the AI, focusing it offers the install. -->
+        <input type="search" id="search" placeholder={app.ai.available ? "Search: surfing, sunset, salsa…" : "Search (needs the AI download)"} bind:value={q} aria-label="Search the library"
+          onfocus={() => { if (!app.ai.available && !app.comp.installing) app.showToast("Searching by words needs the AI download (about 1.5 GB). Everything else works without it.", false, ["Install…", () => app.comp.show()]); }} />
       </form>
       <ul id="libraries" class="nav-list">
         {#each ["photos", "videos"] as const as s (s)}
@@ -70,6 +73,7 @@
       <span>Analysing photos {fmtN(d)} / {fmtN(t)}</span><div class="bar"><i style:width={`${(100 * d) / Math.max(t, 1)}%`}></i></div>
     </div>
   {/if}
+  <HealthBar />
   <button id="open-settings" class="settings" type="button" onclick={() => (app.settingsOpen = "normal")}>
     <Icon name="settings" />
     Settings

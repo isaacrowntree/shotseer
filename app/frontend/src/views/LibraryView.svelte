@@ -17,6 +17,23 @@
     return { t: m[2] || date, s: `${m[2] ? `${date} · ` : `${m[1]} · `}${plural(d.shots, noun)}` };
   }
   $effect(() => perfMark("view:library", { days: days.length })); // perf trace (lib/perf.ts)
+  // stream ONBOARD (J12-06/09, J1-09): an unreachable library says what to do and offers it.
+  let retrying = $state(false);
+  async function retry() { retrying = true; await app.refreshLibraries(); retrying = false; }
+  async function locate() {
+    const picked = await commands.pickFolder(`Where is your ${stream} folder now?`, null);
+    if (!picked || !app.settings) return;
+    const found = await commands.inspectLibrary(picked).catch((e) => { app.showToast(String(e), true); return null; });
+    if (!found) return;
+    const next = { ...$state.snapshot(app.settings), [stream]: { ...$state.snapshot(app.settings[stream]), dest: picked } };
+    try { await app.saveSettings(next as typeof app.settings, app.info!.autostart); } catch (e) { app.showToast(String(e), true); return; }
+    app.showToast(`Using ${picked}: ${found.photos.toLocaleString()} photos, ${found.clips.toLocaleString()} clips.`);
+  }
+  async function importFolder() {
+    const p = await commands.pickFolder("Import from a folder (a card copied to disk, a camera's folder)", null);
+    if (p) app.openImport({ root: p, label: p.split(/[\\/]/).filter(Boolean).pop() ?? p });
+  }
+  const privacy = $derived(!!app.libError[stream]?.includes("Privacy & Security"));
 </script>
 
 <div class="toolbar">
@@ -28,7 +45,14 @@
 </div>
 
 {#if p?.dest && app.libError[stream]}
-  <p class="unreachable" id="library-unreachable" role="status">{days.length ? `Can't reach the ${stream} folder: showing the days from when it was last read. ` : ""}{app.libError[stream]}</p>
+  <div class="unreachable" id="library-unreachable" role="status">
+    <p>{days.length ? `Can't reach the ${stream} folder: showing the days from when it was last read. ` : ""}{app.libError[stream]}</p>
+    <div class="acts">
+      <button class="btn" type="button" id="library-retry" onclick={retry} disabled={retrying}>{retrying ? "Looking…" : "Try again"}</button>
+      {#if privacy}<button class="btn primary" type="button" onclick={() => commands.openPrivacySettings()}>Open Privacy Settings</button>
+      {:else}<button class="btn" type="button" id="library-locate" onclick={locate}>Choose the folder…</button>{/if}
+    </div>
+  </div>
 {/if}
 {#if p?.dest && !days.length && app.libError[stream]}
   <!-- Unreachable and never read this session: the note above says why, no "nothing yet" -->
@@ -36,8 +60,10 @@
   <div class="empty">
     <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <h2>{p?.dest ? `Nothing in ${stream} yet` : `Choose where ${stream} go`}</h2>
-    <p>{p?.dest ? `Insert a Sony card and Siftshot will offer to import it into ${p.dest}, one folder per shooting day.` : "Open Settings to pick a folder. Siftshot files everything by the day it was shot."}</p>
-    {#if !p?.dest}<button class="btn primary" type="button" onclick={() => (app.settingsOpen = "normal")}>Open Settings</button>{/if}
+    <p id="library-empty-hint">{p?.dest ? `Insert a camera card (or plug in a card reader) and it appears under Devices on the left. Siftshot copies it into ${p.dest}, one folder per shooting day.` : "Open Settings to pick a folder. Siftshot files everything by the day it was shot."}</p>
+    {#if !p?.dest}<button class="btn primary" type="button" onclick={() => (app.settingsOpen = "normal")}>Open Settings</button>
+    {:else}<div class="acts"><button class="btn" type="button" id="library-import-folder" onclick={importFolder}>Import a folder…</button>
+      {#if app.tidy.old?.dumps.length}<button class="btn" type="button" onclick={() => app.tidy.show()}>Tidy {app.tidy.old.dumps.length} old camera folders</button>{/if}</div>{/if}
   </div>
 {:else}
   <div class="cards">
@@ -55,7 +81,9 @@
 {/if}
 
 <style>
-  .unreachable { margin: 14px 24px 0; padding: 10px 14px; border-radius: 6px; background: var(--raised); color: var(--fg); }
+  .unreachable { margin: 14px 24px 0; padding: 10px 14px; border-radius: 6px; background: var(--raised); color: var(--fg); display: grid; gap: 8px; }
+  .unreachable p { margin: 0; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; padding: 18px 24px 48px; }
   .year-title { grid-column: 1 / -1; margin: 18px 0 0; font: 600 var(--step-2) var(--font-display); font-variant-numeric: tabular-nums; }
   .year-title:first-child { margin-top: 0; }
