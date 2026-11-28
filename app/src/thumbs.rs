@@ -2,8 +2,9 @@
 //! photo or clip, served from a bounded worker pool so a big grid doesn't
 //! hammer the card reader with hundreds of parallel reads.
 //!
-//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&p=view|pre|grid][&s=<size>&m=<mtime secs>]
-//! (`s`/`m`: stream LIB's offline catalog, for a file whose drive is unplugged)
+//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&p=view|pre|grid|edit][&e=<stamp>][&s=<size>&m=<mtime secs>]
+//! (`s`/`m`: stream LIB's offline catalog, for a file whose drive is unplugged; `e`: drawn with the photo's
+//! edit, `Shot.edit_stamp`, in the `edit` lane after every plain tile unless `p` says otherwise)
 //!
 //! The queue and the caches are `siftshot::thumbs` (stream H): the loupe's frame first, then its
 //! prefetch, then grid tiles newest first; a lane that overflows, or a day that is left
@@ -77,7 +78,7 @@ impl Pool {
         // n workers for everything plus one kept for the loupe (its frame and prefetch).
         for i in 0..=n {
             let q = q.clone();
-            let upto = if i == n { Class::Prefetch } else { Class::Grid };
+            let upto = if i == n { Class::Prefetch } else { Class::Edited };
             std::thread::spawn(move || {
                 loop {
                     let (class, job) = q.pop_upto(upto);
@@ -114,7 +115,7 @@ pub(crate) fn thumbs_leave(dir: String) {
     if dir.is_empty() {
         return;
     }
-    for j in q.cancel_under(Path::new(&dir), &[Class::Grid, Class::Prefetch]) {
+    for j in q.cancel_under(Path::new(&dir), &[Class::Grid, Class::Prefetch, Class::Edited]) {
         cancelled(j.resp);
     }
 }
@@ -146,10 +147,17 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     // stream LIB: an offline library's file is gone; the catalog's size and mtime (`s`, `m`) find its thumbnails.
     let num = |k: &str| param(req, k).and_then(|v| v.parse::<u64>().ok());
     let seen = num("s").zip(num("m"));
-    built(match cache().get_seen(&path, width(req), seen) {
-        Some((bytes, _)) => Response::builder()
+    // PIPE: `e` asks for the picture with its edit; a stamp that's no longer the photo's gets the current
+    // picture, not kept under that address. An unplugged file is shown from its plain thumbnails.
+    let stamp = param(req, "e").filter(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+    let got = match stamp {
+        Some(s) if std::fs::metadata(&path).is_ok() => cache().get_edited(&path, width(req), s),
+        _ => cache().get_seen(&path, width(req), seen).map(|(b, src)| (b, src, true)),
+    };
+    built(match got {
+        Some((bytes, _, fresh)) => Response::builder()
             .header("Content-Type", "image/jpeg")
-            .header("Cache-Control", "max-age=31536000, immutable")
+            .header("Cache-Control", if fresh { "max-age=31536000, immutable" } else { "no-store" })
             .header("Access-Control-Allow-Origin", &cors)
             .header("Vary", "Origin")
             .body(Arc::unwrap_or_clone(bytes)),

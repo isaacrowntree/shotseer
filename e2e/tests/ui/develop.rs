@@ -12,6 +12,8 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, crop_esc_cancels_enter_keeps);
     step!(c, gpu_matches_export);
     step!(c, export_sheet_sizes);
+    step!(c, text_watermark_in_its_corner);
+    step!(c, edited_thumbnail_in_the_grid);
     step!(c, zoom_and_back);
     step!(c, paste_to_selection);
 }
@@ -277,6 +279,91 @@ async fn export_sheet_sizes(c: &mut Ctx) {
     s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
     s.press("e").await;
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+}
+
+/// Stream D2: a text watermark lands in its corner of the exported file. The same photo is exported
+/// with the text (bottom right, the default corner) and then without it (which also leaves the sheet's
+/// remembered choice off for later steps); every pixel that differs sits in the bottom-right corner.
+async fn text_watermark_in_its_corner(c: &mut Ctx) {
+    let s = &c.s;
+    s.press("d").await;
+    s.wait_js("!document.querySelector('.develop').inert", 10, TRUE).await;
+    s.click("#develop-export").await;
+    s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
+    s.click("#export-what-current").await;
+    s.click("#export-preset-sharing").await;
+    let ex_dir = s.run().join("Exports");
+    let jpgs = || walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect::<Vec<_>>();
+    let export = || async {
+        let had = jpgs();
+        s.click("#export-go").await;
+        s.wait_js("(() => { const r = document.querySelector('#export-result'); return !!r && !document.querySelector('#export-progress') && r.textContent.includes('exported'); })()", 60, TRUE).await;
+        jpgs().into_iter().find(|p| !had.contains(p)).expect("a new export")
+    };
+    if !s.js("return document.querySelector('#export-mark').checked").await.as_bool().unwrap_or(false) {
+        s.click("#export-mark").await;
+    }
+    s.click("#export-mark-text-kind").await;
+    s.click("#export-mark-text").await;
+    for ch in "siftshot2026".chars() {
+        s.press(&ch.to_string()).await;
+    }
+    s.wait_js("document.querySelector('#export-mark-text').value", 5, |v| v == &json!("siftshot2026")).await;
+    s.shot("07g-text-watermark").await;
+    let marked = export().await;
+    s.click("#export-mark").await;
+    s.wait_js("!document.querySelector('#export-mark').checked", 5, TRUE).await;
+    let plain = export().await;
+    let (a, b) = (siftshot::preview::decode(&marked, 8192).unwrap(), siftshot::preview::decode(&plain, 8192).unwrap());
+    assert_eq!(a.dimensions(), b.dimensions());
+    let (w, h) = a.dimensions();
+    let (mut x0, mut y0, mut n) = (w, h, 0u32);
+    for (x, y, p) in a.enumerate_pixels() {
+        let q = b.get_pixel(x, y);
+        if (0..3).any(|k| (p[k] as i32 - q[k] as i32).abs() > 40) {
+            (x0, y0, n) = (x0.min(x), y0.min(y), n + 1);
+        }
+    }
+    println!("  watermark: {n} pixels changed, from ({x0}, {y0}) in {w}×{h}");
+    assert!(n > 200, "the text was drawn: {n} pixels");
+    assert!(x0 > w * 3 / 5 && y0 > h * 3 / 4, "only the bottom-right corner changed: from ({x0}, {y0}) in {w}×{h}");
+    s.click("#export-close").await;
+    s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+}
+
+/// Stream D2 (PIPE): the grid shows the edit. The straightened square crop made above is what its tile
+/// shows (square, its edited picture swapped in after the camera's), unlike the camera's own picture
+/// (3:2) and unlike an unedited neighbour, which stays as shot.
+async fn edited_thumbnail_in_the_grid(c: &mut Ctx) {
+    let s = &c.s;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let r = s
+        .wait_js(
+            "(() => { const t = [...document.querySelectorAll('#main .tile img')], i = t[2]; \
+             const o = t.find((x, k) => k !== 2 && x.dataset.edited === undefined && x.complete && x.naturalWidth && !x.src.includes('&e=')); \
+             return i && o && i.dataset.edited !== undefined && i.complete && i.naturalWidth ? {w: i.naturalWidth, h: i.naturalHeight, src: i.src, other: o.dataset.edited !== undefined, plain: o.naturalWidth / o.naturalHeight} : null; })()",
+            30,
+            |v| v.is_object(),
+        )
+        .await;
+    println!("  edited tile: {r}");
+    let (w, h) = (r["w"].as_f64().unwrap(), r["h"].as_f64().unwrap());
+    assert!((w / h - 1.0).abs() < 0.02, "the tile shows the square crop: {w}×{h}");
+    assert!(r["src"].as_str().unwrap().contains("&e="), "drawn with its edit: {r}");
+    assert!(!r["other"].as_bool().unwrap() && (r["plain"].as_f64().unwrap() - 1.5).abs() < 0.05, "an unedited tile stays as shot: {r}");
+    // The camera's picture of the same photo is 3:2: the edited tile isn't it.
+    let plain = s
+        .js("return await new Promise((ok) => { const t = document.querySelectorAll('#main .tile')[2]; const im = new Image(); im.onload = () => ok(im.naturalWidth / im.naturalHeight); im.onerror = () => ok(0); im.src = t.querySelector('img').src.replace(/&p=edit|&e=[0-9a-f]+/g, ''); })")
+        .await;
+    assert!((plain.as_f64().unwrap() - 1.5).abs() < 0.05, "the original is 3:2: {plain}");
+    s.shot("07h-edited-tile").await;
+    // Back in the loupe on that photo, as the next step expects.
+    let tile = tag(s, "document.querySelectorAll('#main .tile')[2]", "edited-tile").await;
+    s.double_click(&tile).await;
+    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
 }
 
 /// A click zooms to 100% on the in-camera preview; Esc back to fit, Esc again to the grid (focus returns).

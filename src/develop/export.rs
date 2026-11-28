@@ -1,10 +1,11 @@
 //! Export: an edited photo as a JPEG at a chosen size and quality, named and with the metadata the
-//! user chose, optionally sharpened for screens and watermarked with a picture. One render path for
+//! user chose, optionally sharpened for screens and watermarked with a picture or a line of text, with
+//! the colour profile of its pixels' space embedded (`icc`). One render path for
 //! the Export sheet, the CLI and Publish's rendered JPEGs ([`super::render_sized`]).
 
 use super::{Edit, render_sized};
-use anyhow::{Context, Result, bail};
-use image::{Rgb, RgbImage};
+use anyhow::{Context, Result};
+use image::RgbImage;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -98,15 +99,24 @@ pub enum Corner {
     Centre,
 }
 
-/// A picture (a PNG logo with transparency, or any JPEG/PNG) laid over each export.
+/// A watermark laid over each export: a picture (a PNG logo with transparency, or any JPEG/PNG) or,
+/// when `text` is set, a line of text in the bundled font (`watermark`). Both take the same options.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Watermark {
+    /// The picture's path (a picture watermark; unused when `text` is set).
+    #[serde(default)]
     pub image: String,
+    /// The text to write ("© Ana Silva 2026"; `\n` starts another line). Set: a text watermark.
+    #[serde(default)]
+    pub text: Option<String>,
     pub corner: Corner,
     /// Its width as a share of the export's width (0.02…0.6).
     pub size: f32,
     /// 0…1.
     pub opacity: f32,
+    /// A soft dark shadow under it, so it reads on light and dark parts alike.
+    #[serde(default)]
+    pub shadow: bool,
 }
 
 /// Everything about one export.
@@ -258,9 +268,9 @@ pub fn export(photo: &Path, edit: &Edit, dest_dir: &Path, opts: &Options, index:
         img = image::imageops::unsharpen(&img, 0.7, 2);
     }
     if let Some(w) = &opts.watermark {
-        watermark(&mut img, w)?;
+        watermark::apply(&mut img, w)?;
     }
-    let mut buf = crate::preview::encode_jpeg(&img, opts.quality.clamp(30, 100)).context("encoding the JPEG")?;
+    let mut buf = encode_jpeg(&img, opts.quality.clamp(30, 100), icc::of_source(photo)).context("encoding the JPEG")?;
     exif(photo, opts.include).write_to_vec(&mut buf, little_exif::filetype::FileExtension::JPEG).context("writing metadata")?;
     if let Some(x) = xmp_packet(photo, opts.include) {
         insert_xmp(&mut buf, &x);
@@ -271,6 +281,16 @@ pub fn export(photo: &Path, edit: &Edit, dest_dir: &Path, opts: &Options, index:
     std::fs::write(&part, &buf).with_context(|| format!("writing {}", part.display()))?;
     std::fs::rename(&part, &out).with_context(|| format!("writing {}", out.display()))?; // an export, not library state
     Ok(Outcome::Written(out))
+}
+
+/// The export's JPEG, with the colour profile of the space its pixels are in (`icc`).
+fn encode_jpeg(img: &RgbImage, quality: u8, space: icc::Space) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(img.as_raw().len() / 8);
+    let mut enc = jpeg_encoder::Encoder::new(&mut out, quality);
+    enc.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
+    enc.add_icc_profile(space.profile()).ok()?;
+    enc.encode(img.as_raw(), u16::try_from(img.width()).ok()?, u16::try_from(img.height()).ok()?, jpeg_encoder::ColorType::Rgb).ok()?;
+    Some(out)
 }
 
 /// The pixel size an export of `photo` with `edit` at `size` will have, without rendering it (None
@@ -298,42 +318,6 @@ pub fn source_size(photo: &Path) -> Option<(u32, u32)> {
         _ => image::image_dimensions(photo).ok()?,
     };
     Some(if (5..=8).contains(&o) { (h, w) } else { (w, h) })
-}
-
-/// Lay the watermark picture over the export.
-fn watermark(img: &mut RgbImage, w: &Watermark) -> Result<()> {
-    let mark = image::open(&w.image).with_context(|| format!("reading the watermark {}", w.image))?.to_rgba8();
-    if mark.width() == 0 || mark.height() == 0 {
-        bail!("the watermark picture is empty");
-    }
-    let (iw, ih) = img.dimensions();
-    let size = if w.size.is_finite() { w.size.clamp(0.02, 0.6) } else { 0.15 };
-    let mut tw = ((iw as f32 * size).round() as u32).max(1);
-    let mut th = ((mark.height() as f32 * tw as f32 / mark.width() as f32).round() as u32).max(1);
-    if th > ih / 2 {
-        th = (ih / 2).max(1);
-        tw = ((mark.width() as f32 * th as f32 / mark.height() as f32).round() as u32).max(1);
-    }
-    let mark = image::imageops::resize(&mark, tw, th, image::imageops::FilterType::Lanczos3);
-    let m = (iw.min(ih) as f32 * 0.03).round() as u32;
-    let (x0, y0) = match w.corner {
-        Corner::TopLeft => (m, m),
-        Corner::TopRight => (iw.saturating_sub(tw + m), m),
-        Corner::BottomLeft => (m, ih.saturating_sub(th + m)),
-        Corner::BottomRight => (iw.saturating_sub(tw + m), ih.saturating_sub(th + m)),
-        Corner::Centre => (iw.saturating_sub(tw) / 2, ih.saturating_sub(th) / 2),
-    };
-    let opacity = if w.opacity.is_finite() { w.opacity.clamp(0.0, 1.0) } else { 1.0 };
-    for (x, y, p) in mark.enumerate_pixels() {
-        let (dx, dy) = (x0 + x, y0 + y);
-        if dx >= iw || dy >= ih {
-            continue;
-        }
-        let a = p[3] as f32 / 255.0 * opacity;
-        let d = img.get_pixel_mut(dx, dy);
-        *d = Rgb(std::array::from_fn(|i| (d[i] as f32 * (1.0 - a) + p[i] as f32 * a).round() as u8));
-    }
-    Ok(())
 }
 
 /// The library's view of a photo: its stores are keyed by the shot (a RAW+JPEG pair's RAW).
@@ -502,6 +486,9 @@ fn insert_xmp(buf: &mut Vec<u8>, xmp: &str) {
     seg.extend(xmp.as_bytes());
     buf.splice(at..at, seg);
 }
+
+pub mod icc;
+pub mod watermark;
 
 #[cfg(test)]
 mod tests;

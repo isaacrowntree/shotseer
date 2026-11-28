@@ -1,6 +1,6 @@
 <script module lang="ts">
   import type { Edit as EditT } from "../lib/types";
-  import type { Tool } from "../lib/bindings";
+  import type { EditOrigin, Tool } from "../lib/bindings";
   /** Copy settings (Ctrl/⌘+Shift+C): the edit and the tools to paste from it (stream D, J5-10). */
   let copied: { edit: EditT; tools: Tool[]; from: string } | null = $state(null);
 </script>
@@ -12,6 +12,7 @@
   import { marks as markStore } from "../lib/marks.svelte";
   import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
+  import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
   import { LABEL_COLORS, fmtBytes, fmtN, kbd, stars, store } from "../lib/format";
   import { onMount, untrack } from "svelte";
   import { bind } from "../lib/keys";
@@ -163,7 +164,13 @@
   }
   const noEdit = (e: Edit) => SLIDERS.every((x) => !e[x.id]) && !e.crop && (e.lens ?? "auto") === "auto" && !e.spots?.length;
   /** The history list and the export size follow each save. */
+  /** Stream D2: where the panel's settings come from (Siftshot's edit, or Lightroom's read back: the badge). */
+  let origin = $state<EditOrigin | null>(null);
+  function refreshOrigin(path: string) {
+    commands.editOrigin(path).then((o) => { if (editFor?.view === path) origin = o; }).catch(() => {});
+  }
   function refreshAfterSave(path: string) {
+    refreshOrigin(path);
     commands.editHistory(path).then((h) => { if (editFor?.view === path) history = h; }).catch(() => {});
     commands.exportPlan(path, { kind: "full" }, null).then((pl) => {
       if (editFor?.view !== path) return;
@@ -202,7 +209,7 @@
     untrack(() => {
       commitCrop();
       flushSave();
-      if (s !== lastShot) { lastShot = s; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; }
+      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; }
     });
     if (!developing || !editable) { devSrc = null; return; }
     glShot = null;
@@ -456,6 +463,20 @@
     if (s.kind !== "video") commands.lensReport(s.view).then((l) => { if (shot === s) lensRep = l; }).catch(() => {});
     if (s.kind !== "video" && app.ai.available) commands.shotTags(s.thumb).then((t) => { if (shot === s) tags = t; }).catch(() => {});
   });
+  // Stream D2 (PIPE): outside Develop the photo is shown with its edit (Siftshot's, else Lightroom's read
+  // back): the camera's picture first, the edited one swapped in when it has loaded. Develop draws the
+  // edit itself on the plain picture (and Before shows the plain one).
+  let editedSrc = $state<string | null>(null);
+  $effect(() => {
+    const s = shot, st = s.kind === "video" ? null : stampOf(s);
+    editedSrc = null;
+    if (!st) return;
+    const url = thumbUrl(s.view, 2560, undefined, 0, st);
+    let live = true;
+    preload(url).then((ok) => { if (live && ok && shot === s) editedSrc = url; });
+    return () => { live = false; };
+  });
+  const shown = $derived(!developing && !zoomed && editedSrc ? editedSrc : src);
   $effect(() => {
     const i = v.index;
     const el = strip?.children[i] as HTMLElement | undefined;
@@ -500,7 +521,7 @@
     const r = img.getBoundingClientRect();
     const fx = e ? (e.clientX - r.left) / r.width : 0.5, fy = e ? (e.clientY - r.top) / r.height : 0.5;
     const s = shot, full = new Image();
-    full.src = thumbUrl(s.view, 8192);
+    full.src = thumbUrl(s.view, 8192); // 100% is the file's own pixels, as shot (for checking focus), edited or not
     zoomed = true; loadingFull = true;
     full.onload = () => {
       if (shot !== s) return;
@@ -595,7 +616,7 @@
     {#if shot.kind === "video"}
       {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} />{/key}
     {:else}
-    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc && !before ? devSrc : toolsOpen && toolSrc && !toolBefore ? toolSrc : src} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc && !before ? devSrc : toolsOpen && toolSrc && !toolBefore ? toolSrc : shown} data-edited={shown === editedSrc && editedSrc ? "" : undefined} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
     {/if}
     {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
@@ -629,7 +650,7 @@
       onauto={autoStraighten} {autoBusy} lensNote={lensRep ? `${lensRep.lens ?? "Lens not identified"}: ${lensRep.note}` : null}
       {before} onbefore={() => { before = !before; if (!before) queueRender(); }} {history} onhistory={goToStep}
       oncopy={(t) => { copySettings(t).catch((e) => app.showToast(String(e), true)); }} onpaste={() => { pasteSettings().catch((e) => app.showToast(String(e), true)); }}
-      pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} />
+      pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} {origin} />
   {/if}
   <div class="filmstrip" id="filmstrip" aria-hidden="true" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>
@@ -639,7 +660,8 @@
         class:stacked={!!sid} class:stack-start={!!sid && (i === 0 || stackId(v.list[i - 1]) !== sid)} class:stack-end={!!sid && (i === v.list.length - 1 || stackId(v.list[i + 1]) !== sid)}
         type="button" tabindex="-1" title={s.name} aria-current={i === v.index ? "true" : undefined}
         style:--ar={(s.aspect || 1.5).toFixed(3)} onclick={() => go(i)}>
-        <img src={thumbUrl(s.thumb, 240)} alt="" loading="lazy" decoding="async" draggable="false" />
+        <!-- stream D2: with its edit (the grid's tile has usually drawn it already) -->
+        <img src={thumbUrl(s.thumb, 240, stampOf(s) ? "edit" : undefined, 0, stampOf(s))} alt="" loading="lazy" decoding="async" draggable="false" />
         {#if app.dayCull[s.id]?.suggested}<span class="sug" aria-label="Suggested"></span>{/if}
       </button>
     {/each}

@@ -109,7 +109,22 @@ const COMPONENTS: &[(&str, &str, &str, &str)] = &[
         "Microsoft WebView2 SDK licence (redistributable)",
         "Distributed unmodified as a redistributable file.",
     ),
+    (
+        "Inter 4.1 SemiBold (built in)",
+        "rsms/inter release v4.1, extras/ttf/Inter-SemiBold.ttf (assets/fonts/)",
+        "SIL Open Font License 1.1",
+        "Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter). The font of text watermarks on exports, compiled into the library unmodified; its licence text is below.",
+    ),
+    (
+        "Compact ICC Profiles: sRGB and Display P3, v2 micro (built in)",
+        "saucecontrol/Compact-ICC-Profiles (assets/icc/)",
+        "CC0 1.0 (public domain)",
+        "By Clinton Ingram. The colour profile embedded in exported JPEGs; no notice required, credited with thanks.",
+    ),
 ];
+
+/// Licence texts of files compiled in from outside Cargo and npm (name, file under the repository root).
+const BUNDLED_TEXTS: &[(&str, &str)] = &[("Inter 4.1 SemiBold (assets/fonts)", "assets/fonts/OFL.txt")];
 
 /// A package whose licence texts the binaries carry.
 struct Pkg {
@@ -364,6 +379,14 @@ fn markdown(pkgs: &[Pkg]) -> Result<String> {
     md += "source code is available from the linked crates.io pages.\n";
     // One section per distinct text, naming every package that carries it.
     let mut by_text: BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)> = BTreeMap::new();
+    for (who, file) in BUNDLED_TEXTS {
+        let raw = std::fs::read(root().join(file)).with_context(|| format!("reading {file}"))?;
+        let text = String::from_utf8_lossy(&raw).replace("\r\n", "\n");
+        let text = text.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_string();
+        let e = by_text.entry(text).or_default();
+        e.0.insert(who.to_string());
+        e.1.insert(file.to_string());
+    }
     for p in pkgs {
         for (file, text) in texts(p)? {
             let e = by_text.entry(text).or_default();

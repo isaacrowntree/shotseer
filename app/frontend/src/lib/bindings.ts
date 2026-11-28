@@ -254,6 +254,7 @@ export const commands = {
 	/**  Render an edit for the live preview (decoded once per photo, ~1600 px), as a data URL. */
 	developPreview: (path: string, edit: Edit_Deserialize, max: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("develop_preview", { path, edit, max }, options),
 	getEdit: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Edit_Serialize>("get_edit", { path }, options),
+	editOrigin: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<EditOrigin>("edit_origin", { path }, options),
 	/**
 	 *  Runs on the writer thread, in the order edits were made (see `serial_writes`). Returns what
 	 *  changed, in words ("Exposure +0.70 EV"), for the undo toast.
@@ -402,6 +403,7 @@ export const events = {
 	componentsProgress: makeEvent<ComponentsProgressEvent, ComponentsProgressEvent>("components-progress"),
 	cullFaces: makeEvent<CullFacesEvent, CullFacesEvent>("cull-faces"),
 	dustProgress: makeEvent<DustProgressEvent, DustProgressEvent>("dust-progress"),
+	editSaved: makeEvent<EditSavedEvent_Serialize, EditSavedEvent_Deserialize>("edit-saved"),
 	exportProgress: makeEvent<ExportProgressEvent, ExportProgressEvent>("export-progress"),
 	firstClose: makeEvent<FirstCloseEvent, FirstCloseEvent>("first-close"),
 	importDone: makeEvent<ImportDoneEvent_Serialize, ImportDoneEvent_Deserialize>("import-done"),
@@ -1177,6 +1179,38 @@ export type DustProgressEvent = [number, number];
 
 export type Edit = Edit_Serialize | Edit_Deserialize;
 
+/**  Where the edit the panel shows comes from, for its "Lightroom edit (approximate)" badge. */
+export type EditOrigin = {
+	source: EditSource,
+	/**  What Lightroom set that couldn't be carried, in words (only for `lightroom`). */
+	not_carried: string[],
+};
+
+/**
+ *  A photo's edit was saved (any route: the panel, undo, paste, Remove dust, match): the shot's key
+ *  file and the stamp its thumbnails are now drawn with (`Shot.edit_stamp`; None: no edit).
+ */
+export type EditSavedEvent = EditSavedEvent_Serialize | EditSavedEvent_Deserialize;
+
+/**
+ *  A photo's edit was saved (any route: the panel, undo, paste, Remove dust, match): the shot's key
+ *  file and the stamp its thumbnails are now drawn with (`Shot.edit_stamp`; None: no edit).
+ */
+export type EditSavedEvent_Deserialize = [string, string | null];
+
+/**
+ *  A photo's edit was saved (any route: the panel, undo, paste, Remove dust, match): the shot's key
+ *  file and the stamp its thumbnails are now drawn with (`Shot.edit_stamp`; None: no edit).
+ */
+export type EditSavedEvent_Serialize = [string, string | null];
+
+/**  Where the develop panel's starting settings come from. */
+export type EditSource = 
+/**  Siftshot's own saved edit. */
+"siftshot" | 
+/**  Lightroom's develop settings read back from the sidecar (ADR 0019): not saved until the user edits. */
+"lightroom" | "none";
+
 export type Edit_Deserialize = {
 	/**  Straighten, degrees (positive = clockwise), −45…45. */
 	angle?: number,
@@ -1306,6 +1340,8 @@ export type ExportResult_Deserialize = {
 	out?: string | null,
 	skipped: boolean,
 	error?: string | null,
+	/**  Exported with Lightroom's edit read back, and what of it couldn't be carried (ADR 0019). */
+	note?: string | null,
 };
 
 /**  One photo's export. */
@@ -1315,6 +1351,8 @@ export type ExportResult_Serialize = {
 	out: string | null,
 	skipped: boolean,
 	error: string | null,
+	/**  Exported with Lightroom's edit read back, and what of it couldn't be carried (ADR 0019). */
+	note: string | null,
 };
 
 /**  One face of a person (for corrections). */
@@ -2437,7 +2475,7 @@ export type Options_Deserialize = {
 	/**  A light unsharp mask after resizing, for screens (CPU only: it's an export step, not a develop tool). */
 	sharpen?: boolean,
 	include?: Include_Deserialize,
-	watermark?: Watermark | null,
+	watermark?: Watermark_Deserialize | null,
 	naming?: Naming,
 	clash?: Clash,
 };
@@ -2450,7 +2488,7 @@ export type Options_Serialize = {
 	/**  A light unsharp mask after resizing, for screens (CPU only: it's an export step, not a develop tool). */
 	sharpen: boolean,
 	include: Include_Serialize,
-	watermark: Watermark | null,
+	watermark: Watermark_Serialize | null,
 	naming: Naming,
 	clash: Clash,
 };
@@ -3494,6 +3532,12 @@ export type Shot_Deserialize = {
 	/**  Library view: the shot has an edit (J5-09: the Edited filter and badge). */
 	edited: boolean,
 	/**
+	 *  Library view: the fingerprint of the edit its pictures are drawn with (`develop::effective_stamp`:
+	 *  Siftshot's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
+	 *  tiles show the edit; `None`: drawn as the camera made it.
+	 */
+	edit_stamp?: string | null,
+	/**
 	 *  Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
 	 *  it is listed right after that photo.
 	 */
@@ -3546,6 +3590,12 @@ export type Shot_Serialize = {
 	exported: boolean,
 	/**  Library view: the shot has an edit (J5-09: the Edited filter and badge). */
 	edited: boolean,
+	/**
+	 *  Library view: the fingerprint of the edit its pictures are drawn with (`develop::effective_stamp`:
+	 *  Siftshot's edit, else Lightroom's read back from the sidecar), passed as the thumbnail's `e=` so
+	 *  tiles show the edit; `None`: drawn as the camera made it.
+	 */
+	edit_stamp: string | null,
 	/**
 	 *  Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
 	 *  it is listed right after that photo.
@@ -4601,14 +4651,46 @@ export type ViewSpeck = {
 	seen: boolean,
 };
 
-/**  A picture (a PNG logo with transparency, or any JPEG/PNG) laid over each export. */
-export type Watermark = {
-	image: string,
+/**
+ *  A watermark laid over each export: a picture (a PNG logo with transparency, or any JPEG/PNG) or,
+ *  when `text` is set, a line of text in the bundled font (`watermark`). Both take the same options.
+ */
+export type Watermark = Watermark_Serialize | Watermark_Deserialize;
+
+/**
+ *  A watermark laid over each export: a picture (a PNG logo with transparency, or any JPEG/PNG) or,
+ *  when `text` is set, a line of text in the bundled font (`watermark`). Both take the same options.
+ */
+export type Watermark_Deserialize = {
+	/**  The picture's path (a picture watermark; unused when `text` is set). */
+	image?: string,
+	/**  The text to write ("© Ana Silva 2026"; `\n` starts another line). Set: a text watermark. */
+	text?: string | null,
 	corner: Corner,
 	/**  Its width as a share of the export's width (0.02…0.6). */
 	size: number,
 	/**  0…1. */
 	opacity: number,
+	/**  A soft dark shadow under it, so it reads on light and dark parts alike. */
+	shadow?: boolean,
+};
+
+/**
+ *  A watermark laid over each export: a picture (a PNG logo with transparency, or any JPEG/PNG) or,
+ *  when `text` is set, a line of text in the bundled font (`watermark`). Both take the same options.
+ */
+export type Watermark_Serialize = {
+	/**  The picture's path (a picture watermark; unused when `text` is set). */
+	image: string,
+	/**  The text to write ("© Ana Silva 2026"; `\n` starts another line). Set: a text watermark. */
+	text: string | null,
+	corner: Corner,
+	/**  Its width as a share of the export's width (0.02…0.6). */
+	size: number,
+	/**  0…1. */
+	opacity: number,
+	/**  A soft dark shadow under it, so it reads on light and dark parts alike. */
+	shadow: boolean,
 };
 
 /**  Where a shot's words were found. */

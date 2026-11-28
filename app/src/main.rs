@@ -190,6 +190,7 @@ fn main() {
             spawn_home_watch(app.handle().clone());
             tether::apply_tether(app.handle());
             tidy::watch_lightroom_held(app.handle());
+            develop::watch_saved_edits(app.handle());
             // Test builds only (feature `e2e`): the UI test's bridge, when the test asks for it.
             #[cfg(feature = "e2e")]
             e2e_bridge::start(app.handle());

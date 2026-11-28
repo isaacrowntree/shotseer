@@ -10,9 +10,10 @@ use std::path::Path;
 /// enough for chat apps and documents.
 pub const LONG_EDGE: u32 = 2560;
 
-/// The photo at `path` with its saved edit (crop, straighten, light, colour), at most [`LONG_EDGE`].
+/// The photo at `path` with its edit (crop, straighten, light, colour: `develop::effective_edit`, so
+/// Lightroom's read-back when Siftshot has none), at most [`LONG_EDGE`].
 pub fn picture(path: &Path) -> Result<RgbImage> {
-    let edit = crate::develop::edit_for(path);
+    let edit = crate::develop::effective_edit(path);
     crate::develop::render_sized(path, &edit, &crate::develop::export::Size::LongEdge { px: LONG_EDGE })
         .with_context(|| format!("couldn't read {}", path.display()))
 }

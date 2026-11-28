@@ -485,6 +485,10 @@ pub fn save_edit(file: &Path, e: &Edit) -> Result<String> {
     }
     let what = history::record(&root, &rel, &was, e, chrono::Utc::now().timestamp())?;
     crate::xmp::after_change(&key, crate::xmp::Force { develop: true, ..Default::default() });
+    if let Some(f) = ON_SAVED.get() {
+        // An identity edit falls back to Lightroom's read-back, as everything that renders does.
+        f(&key, effective_stamp(&all, &root, &key, None).as_deref());
+    }
     Ok(what)
 }
 
@@ -523,6 +527,95 @@ pub fn initial_edit(file: &Path) -> (Edit, EditSource, Vec<String>) {
         Some(l) => (l.edit, EditSource::Lightroom, l.not_carried),
         None => (Edit::default(), EditSource::None, vec![]),
     }
+}
+
+/// The edit a photo is shown, copied, shared, published and exported with: one rule everywhere
+/// (exports, Publish, Copy picture, thumbnails, the develop panel). Siftshot's saved edit, else
+/// Lightroom's develop settings read back from the sidecar (ADR 0019; approximate: see
+/// [`initial_edit`]'s list of what couldn't be carried), else none.
+pub fn effective_edit(file: &Path) -> Edit {
+    initial_edit(file).0
+}
+
+/// What Lightroom set that a render of `file` leaves out, in one sentence for an export's result
+/// ("Lightroom's edit (approximate): white balance (5200 K, tint 4): …"); None when Siftshot's own
+/// edit (or no edit) is used, or Lightroom's carried over whole.
+pub fn approximate_note(source: EditSource, not_carried: &[String]) -> Option<String> {
+    (source == EditSource::Lightroom && !not_carried.is_empty())
+        .then(|| format!("Lightroom's edit (approximate), not carried: {}", not_carried.join("; ")))
+}
+
+/// Bumped when what an edited thumbnail looks like changes without the edit changing (the render
+/// path, its sizes or encoding): every [`stamp`] moves, so old cached renders are never served.
+const RENDER: u32 = 1;
+
+/// A short fingerprint of how an edit renders (the edit with its process version, and [`RENDER`]):
+/// the edited thumbnails' cache key and the `e=` of their URLs. None for an edit that changes nothing.
+pub fn stamp(e: &Edit) -> Option<String> {
+    let e = e.sanitize();
+    if e.is_identity() {
+        return None;
+    }
+    let json = serde_json::to_vec(&e).ok()?;
+    let mut h = blake3::Hasher::new();
+    h.update(&RENDER.to_le_bytes());
+    h.update(&json);
+    Some(h.finalize().to_hex()[..16].to_string())
+}
+
+/// The [`stamp`] of a photo's effective edit, cheaply enough for every tile of a grid (no decoding):
+/// Siftshot's edit (from a loaded `edits` map) by its own stamp; else, when the shot's sidecar holds
+/// Lightroom develop settings Siftshot reads back, a stamp of that sidecar's text (any change to it
+/// moves the stamp, so a Lightroom edit made since is drawn again). `names`: the photo's folder
+/// listing when the caller has it (a day's grid lists each folder once).
+pub fn effective_stamp(edits: &HashMap<String, Edit>, root: &Path, file: &Path, names: Option<&[String]>) -> Option<String> {
+    if let Some(e) = edit_in(edits, root, file) {
+        return stamp(&e);
+    }
+    let key = edit_key(file);
+    let listed;
+    let names = match names {
+        Some(n) => n,
+        None => {
+            listed = crate::xmp::folder_names(key.parent()?);
+            &listed
+        }
+    };
+    let crate::xmp::Target::Sidecar(sidecar, _) = crate::xmp::target_in(&key, names) else { return None };
+    let xml = std::fs::read_to_string(sidecar).ok()?;
+    // Cheap first: a sidecar without develop settings (most of Siftshot's own) isn't parsed.
+    if !xml.contains("crs:") && !xml.contains("camera-raw-settings") {
+        return None;
+    }
+    let l = crate::xmp::lightroom_edit(&xml, None)?;
+    // Without the frame a crop can't be placed (it's listed as not carried): that still counts as an edit.
+    if l.edit.is_identity() && l.not_carried.is_empty() {
+        return None;
+    }
+    let mut h = blake3::Hasher::new();
+    h.update(b"lightroom\0");
+    h.update(&RENDER.to_le_bytes());
+    h.update(&PROCESS.to_le_bytes());
+    h.update(xml.as_bytes());
+    Some(h.finalize().to_hex()[..16].to_string())
+}
+
+/// [`effective_stamp`] for one photo, loading what it needs.
+pub fn effective_stamp_of(file: &Path) -> Option<String> {
+    match crate::library::root_of(file) {
+        Some(root) => effective_stamp(&load_edits(&root), &root, file, None),
+        None => effective_stamp(&HashMap::new(), Path::new(""), file, None),
+    }
+}
+
+/// Told after each saved edit (the app emits `edit-saved`, so tiles redraw with the new edit): the
+/// shot's key file ([`edit_key`]) and its new [`stamp`].
+type OnSaved = dyn Fn(&Path, Option<&str>) + Send + Sync;
+static ON_SAVED: crate::util::Hook<OnSaved> = crate::util::Hook::new();
+
+/// Install the [`ON_SAVED`] callback (the first one counts).
+pub fn on_saved(f: impl Fn(&Path, Option<&str>) + Send + Sync + 'static) {
+    ON_SAVED.set(Box::new(f));
 }
 
 #[cfg(test)]
@@ -643,5 +736,63 @@ mod tests {
         assert_eq!(img.dimensions(), (1024, 1024));
         let full = render_sized(&p, &e, &export::Size::Full).unwrap();
         assert_eq!(full.dimensions(), (2000, 2000));
+    }
+
+    /// One rule for every render: with no Siftshot edit, Lightroom's develop settings read back from
+    /// the sidecar are the edit an export, Copy picture and the thumbnails use (a Lightroom-only photo
+    /// used to export unedited); Siftshot's own edit, once made, wins; the grid's stamp is the one the
+    /// thumbnail server checks, and moves when Lightroom's settings change.
+    #[test]
+    fn lightroom_read_back_is_the_edit_every_render_uses() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = t.path().join("Photos");
+        let day = lib.join("2026/2026-11-29");
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        std::fs::create_dir_all(&day).unwrap();
+        let jpeg = crate::preview::encode_jpeg(&RgbImage::from_pixel(600, 400, image::Rgb([90, 90, 90])), 95).unwrap();
+        let raw = day.join("DSC00611.ARW");
+        std::fs::write(&raw, crate::testkit::raw_bytes("2026:11:29 10:00:00", Some(&jpeg), b"raw")).unwrap();
+        let lr = include_str!("../../tests/fixtures/xmp/lightroom-arw.xmp");
+        let sidecar = lr.replacen("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+1.00\"", 1);
+        std::fs::write(day.join("DSC00611.xmp"), &sidecar).unwrap();
+        let mean = |i: &RgbImage| i.pixels().map(|p| p[1] as f64).sum::<f64>() / (i.width() * i.height()) as f64;
+
+        let (e, from, _) = initial_edit(&raw);
+        assert_eq!((from, e.exposure), (EditSource::Lightroom, 1.0));
+        assert_eq!(effective_edit(&raw), e);
+        assert!(edit_for(&raw).is_identity(), "nothing saved");
+        // Export: brighter than the camera's picture.
+        let out = t.path().join("out");
+        let o = export::Options { size: export::Size::LongEdge { px: 300 }, ..Default::default() };
+        let f = match export::export(&raw, &effective_edit(&raw), &out, &o, 0).unwrap() {
+            export::Outcome::Written(f) => f,
+            export::Outcome::Skipped(f) => panic!("skipped {}", f.display()),
+        };
+        let exported = image::open(&f).unwrap().to_rgb8();
+        assert!(mean(&exported) > 115.0, "one stop brighter than 90: {}", mean(&exported));
+        // Copy picture: the same.
+        assert!(mean(&crate::share::picture(&raw).unwrap()) > 115.0);
+        // Thumbnails: the grid's stamp is the server's, and changes with Lightroom's settings.
+        let mut shots = crate::browse::shots_in(&day);
+        crate::browse::fill_marks(&mut shots);
+        let s1 = effective_stamp_of(&raw).expect("Lightroom's edit has a stamp");
+        assert_eq!(shots[0].edit_stamp.as_deref(), Some(s1.as_str()));
+        assert!(!shots[0].edited, "Edited is Siftshot's own edit (J5-09)");
+        std::fs::write(day.join("DSC00611.xmp"), lr.replacen("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+0.50\"", 1)).unwrap();
+        let s2 = effective_stamp_of(&raw).unwrap();
+        assert_ne!(s1, s2, "a Lightroom edit made since is drawn again");
+        // Lightroom's untouched settings (as Lightroom writes for every photo): no edit, no stamp.
+        std::fs::write(day.join("DSC00611.xmp"), lr).unwrap();
+        assert_eq!((effective_stamp_of(&raw), initial_edit(&raw).1), (None, EditSource::None));
+        // Siftshot's own edit wins, and is what the stamp follows.
+        std::fs::write(day.join("DSC00611.xmp"), &sidecar).unwrap();
+        let mine = Edit { exposure: -1.0, ..Default::default() };
+        save_edit(&raw, &mine).unwrap();
+        assert_eq!(effective_edit(&raw).exposure, -1.0);
+        assert_eq!(effective_stamp_of(&raw), stamp(&mine));
+        assert!(mean(&crate::share::picture(&raw).unwrap()) < 90.0);
+        // What couldn't be carried is said with Lightroom's edit only.
+        assert!(approximate_note(EditSource::Lightroom, &["white balance (5200 K)".into()]).unwrap().contains("approximate"));
+        assert_eq!(approximate_note(EditSource::Siftshot, &["x".into()]), None);
     }
 }

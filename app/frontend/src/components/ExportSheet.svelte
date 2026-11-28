@@ -1,8 +1,8 @@
 <script lang="ts">
   // stream D: the Export sheet (J5-03…J5-08). What (this photo, the day's picks or the selection), a
   // preset for the job (from Rust: EXPORT_PRESETS) or your own size and quality, sharpening for
-  // screens, names, what happens when a file is already there, which metadata goes, a picture
-  // watermark, and where the files go; then progress with Cancel and a result that stays until you
+  // screens, names, what happens when a file is already there, which metadata goes, a picture or text
+  // watermark (stream D2: text, shadow), and where the files go; then progress with Cancel and a result that stays until you
   // close it, with Show in folder and Copy path. The last choices are remembered.
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
@@ -18,14 +18,16 @@
   const photos = $derived(what === "current" ? src.current : what === "picks" ? src.picks : src.selected);
 
   const DEFAULT: Options = { size: { kind: "long_edge", px: 2048 }, quality: 80, sharpen: true, include: { camera: true, caption: true, keywords: true, location: false }, watermark: null, naming: { kind: "original" }, clash: "keep_both" };
-  const saved = store.get<{ opts: Options; preset: string; dest: string | null; useMark: boolean; mark: { image: string; corner: Corner; size: number; opacity: number } }>("export", {
-    opts: DEFAULT, preset: "sharing", dest: null, useMark: false, mark: { image: "", corner: "bottom_right", size: 0.15, opacity: 0.8 },
+  type Mark = { kind: "picture" | "text"; image: string; text: string; corner: Corner; size: number; opacity: number; shadow: boolean };
+  const MARK: Mark = { kind: "picture", image: "", text: "", corner: "bottom_right", size: 0.15, opacity: 0.8, shadow: false };
+  const saved = store.get<{ opts: Options; preset: string; dest: string | null; useMark: boolean; mark: Partial<Mark> }>("export", {
+    opts: DEFAULT, preset: "sharing", dest: null, useMark: false, mark: MARK,
   });
   let opts = $state<Options>({ ...DEFAULT, ...saved.opts, include: { ...DEFAULT.include, ...saved.opts.include } });
   let preset = $state(saved.preset);
   let dest = $state<string | null>(saved.dest);
   let useMark = $state(saved.useMark);
-  let mark = $state(saved.mark);
+  let mark = $state<Mark>({ ...MARK, ...saved.mark });
   // Name fields kept apart from the choice, so switching back and forth keeps what was typed.
   const was = saved.opts.naming ?? { kind: "original" };
   let suffix = $state(was.kind === "suffix" ? was.text : "web");
@@ -62,7 +64,9 @@
   const finalOptions = (): Options => ({
     ...$state.snapshot(opts) as Options,
     naming: naming === "suffix" ? { kind: "suffix", text: suffix } : naming === "sequence" ? { kind: "sequence", name: seqName, start: 1 } : { kind: "original" },
-    watermark: useMark && mark.image ? { ...mark } : null,
+    watermark: !useMark ? null
+      : mark.kind === "text" ? (mark.text.trim() ? { image: "", text: mark.text, corner: mark.corner, size: mark.size, opacity: mark.opacity, shadow: mark.shadow } : null)
+      : mark.image ? { image: mark.image, text: null, corner: mark.corner, size: mark.size, opacity: mark.opacity, shadow: mark.shadow } : null,
   });
 
   $effect(() => {
@@ -82,7 +86,8 @@
   }
   async function go() {
     if (running || !photos.length) return;
-    if (useMark && !mark.image) { problem = "Choose a picture for the watermark, or untick Watermark."; return; }
+    if (useMark && mark.kind === "picture" && !mark.image) { problem = "Choose a picture for the watermark, or untick Watermark."; return; }
+    if (useMark && mark.kind === "text" && !mark.text.trim()) { problem = "Write the watermark's text, or untick Watermark."; return; }
     problem = null; report = null; running = true; done = 0; total = photos.length;
     remember();
     try {
@@ -104,7 +109,7 @@
   }
   async function chooseMark() {
     const f = await commands.pickImage();
-    if (f) { mark.image = f; useMark = true; }
+    if (f) { mark.image = f; mark.kind = "picture"; useMark = true; }
   }
   const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
   const reveal = platform === "mac" ? "Show in Finder" : platform === "windows" ? "Show in File Explorer" : "Show in folder";
@@ -194,11 +199,21 @@
 
     <fieldset disabled={running}>
       <legend>Watermark</legend>
-      <label><input type="checkbox" id="export-mark" bind:checked={useMark} /> Put a picture on each photo</label>
+      <label><input type="checkbox" id="export-mark" bind:checked={useMark} /> Put a watermark on each photo</label>
       {#if useMark}
         <div class="grid2">
-          <span>Picture</span>
-          <span class="row"><span class="path">{mark.image ? name(mark.image) : "None chosen"}</span><button class="link" type="button" onclick={chooseMark}>Choose…</button></span>
+          <span id="export-mark-kind-label">Kind</span>
+          <span class="row" role="radiogroup" aria-labelledby="export-mark-kind-label">
+            <label><input type="radio" name="export-mark-kind" id="export-mark-picture" value="picture" bind:group={mark.kind} /> Picture</label>
+            <label><input type="radio" name="export-mark-kind" id="export-mark-text-kind" value="text" bind:group={mark.kind} /> Text</label>
+          </span>
+          {#if mark.kind === "picture"}
+            <span>Picture</span>
+            <span class="row"><span class="path">{mark.image ? name(mark.image) : "None chosen"}</span><button class="link" type="button" onclick={chooseMark}>Choose…</button></span>
+          {:else}
+            <label for="export-mark-text">Text</label>
+            <input id="export-mark-text" type="text" placeholder="© Your name 2026" bind:value={mark.text} />
+          {/if}
           <label for="export-mark-corner">Where</label>
           <select id="export-mark-corner" bind:value={mark.corner}>
             <option value="bottom_right">Bottom right</option><option value="bottom_left">Bottom left</option><option value="top_right">Top right</option><option value="top_left">Top left</option><option value="centre">Centre</option>
@@ -207,6 +222,8 @@
           <span class="row"><input id="export-mark-size" type="range" min="0.05" max="0.5" step="0.01" bind:value={mark.size} /><span class="num">{Math.round(mark.size * 100)}% of the width</span></span>
           <label for="export-mark-opacity">Opacity</label>
           <span class="row"><input id="export-mark-opacity" type="range" min="0.1" max="1" step="0.05" bind:value={mark.opacity} /><span class="num">{Math.round(mark.opacity * 100)}%</span></span>
+          <span></span>
+          <label><input type="checkbox" id="export-mark-shadow" bind:checked={mark.shadow} /> Shadow, so it reads on light and dark parts</label>
         </div>
       {/if}
     </fieldset>
@@ -223,6 +240,8 @@
         <p><b>{report.cancelled ? "Stopped: " : ""}{plural(report.written, "photo")} exported{report.skipped ? `, ${report.skipped} already there (skipped)` : ""}{report.failed ? `, ${report.failed} failed` : ""}.</b></p>
         {#each report.folders as f (f)}<p class="path" data-folder={f}>{f}</p>{/each}
         {#if report.failed}<ul class="failures">{#each report.results.filter((r) => r.error) as r (r.photo)}<li>{name(r.photo)}: {r.error}</li>{/each}</ul>{/if}
+        <!-- stream D2: photos exported with Lightroom's edit read back, and what of it couldn't be carried -->
+        {#if report.results.some((r) => r.note)}<ul class="notes" id="export-notes">{#each report.results.filter((r) => r.note) as r (r.photo)}<li>{name(r.photo)}: {r.note}</li>{/each}</ul>{/if}
         <p class="row">
           {#if firstOut}<button class="btn" type="button" id="export-show" onclick={() => commands.reveal(firstOut!)}>{reveal}</button>{/if}
           {#if report.folders.length}<button class="btn" type="button" id="export-copy-path" onclick={copyPath}>{copiedPath ? "Copied" : "Copy path"}</button>{/if}
@@ -266,6 +285,6 @@
   .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
   .result { display: grid; gap: 4px; }
   .result p { margin: 0; }
-  .failures { margin: 0; padding-left: 18px; font-size: var(--step--1); }
+  .failures, .notes { margin: 0; padding-left: 18px; font-size: var(--step--1); }
   footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
 </style>
