@@ -14,7 +14,8 @@ export type View =
   | { kind: "import"; root: string }
   | { kind: "tidy" }
   | { kind: "sync" }
-  | { kind: "search"; query: string };
+  | { kind: "search"; query: string }
+  | { kind: "people"; person?: number | null }; // stream PEOPLE
 
 export interface ImportState {
   card: CardInfo;

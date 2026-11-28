@@ -36,6 +36,7 @@ pub mod merge;
 pub mod ml;
 #[cfg(target_os = "macos")]
 pub mod mlx_siglip;
+pub mod people;
 pub mod picks;
 pub mod plan;
 pub mod preview;

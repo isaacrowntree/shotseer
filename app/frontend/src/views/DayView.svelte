@@ -13,6 +13,8 @@
   import Zoom from "../components/Zoom.svelte";
   import Icon from "../components/Icon.svelte";
   import SegmentName from "../components/SegmentName.svelte";
+  import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
+  import { people } from "../lib/people.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
   // selection reset (R15); a tethered batch into this day reloads it in place (R7).
@@ -125,7 +127,8 @@
     });
   });
   // Dust chip (stream DUST) narrows whatever filter is on to the photos showing dust.
-  const visible = $derived(dustOnly ? unfiltered.filter(dustHere) : unfiltered);
+  // The person filter (stream PEOPLE) narrows it too: "Picks with Maria".
+  const visible = $derived((dustOnly ? unfiltered.filter(dustHere) : unfiltered).filter((s) => people.matches(s)));
   // Segments (numbered sub-folders of the day): one section each, the day folder's own shots first.
   const sections = $derived.by(() => {
     const by = new Map<number, { seg: Segment | null; shots: Shot[] }>();
@@ -198,6 +201,7 @@
     {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}
     {#if counts.stacks}<button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Show every frame of every burst (${kbd("bursts")})`}>{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>{kbd("bursts")}</kbd></button>{/if}
   {/if}
+  {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
   <button class="btn ghost" type="button" onclick={() => commands.openPath(path)}>Open folder</button>
 </div>

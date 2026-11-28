@@ -5,8 +5,9 @@ use siftshot::Settings;
 use std::path::Path;
 
 pub fn run(dir: &Path, ai_tags: bool, dry_run: bool) -> Result<()> {
-    let ai_tags = ai_tags || Settings::load().xmp.ai_tags;
-    let r = siftshot::xmp::refresh(dir, ai_tags)?;
+    let s = Settings::load();
+    let ai_tags = ai_tags || s.xmp.ai_tags;
+    let r = siftshot::xmp::refresh(dir, ai_tags, s.people.xmp_names)?;
     let (mut created, mut updated, mut failed) = (0, 0, 0);
     for p in &r.plans {
         let rel = p.sidecar.strip_prefix(dir).unwrap_or(&p.sidecar).display().to_string();

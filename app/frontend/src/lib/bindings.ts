@@ -134,6 +134,36 @@ export const commands = {
 	dustBodyMaps: (library: string, options?: InvokeOptions) => __TAURI_INVOKE<BodyMap_Serialize[]>("dust_body_maps", { library }, options),
 	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
 	thumbsLeave: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("thumbs_leave", { dir }, options),
+	peopleStatus: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_status", undefined, options),
+	/**
+	 *  Switch People on or off, with the answer to "Do you use siftshot for paid or commercial
+	 *  work?" (No also records that the InsightFace terms summary was shown and accepted).
+	 */
+	peopleSetup: (enabled: boolean, commercial: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_setup", { enabled, commercial }, options),
+	/**  Every person with faces (hidden ones too, flagged), most photographed first. */
+	peopleList: (options?: InvokeOptions) => __TAURI_INVOKE<PersonCard_Serialize[]>("people_list", undefined, options),
+	/**  A person's faces, best first (for picking a cover and correcting). */
+	personFaces: (person: number, options?: InvokeOptions) => __TAURI_INVOKE<FaceCard[]>("person_faces", { person }, options),
+	/**  Photos (absolute paths) with all of these persons in them: the person filter. */
+	peoplePhotos: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<string[]>("people_photos", { persons }, options),
+	/**  The shots of these persons (all of them in each), newest first, for the People view. */
+	peopleShots: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<Shot_Serialize[]>("people_shots", { persons }, options),
+	personRename: (person: number, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_rename", { person, name }, options),
+	personHide: (person: number, hidden: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_hide", { person, hidden }, options),
+	personCover: (person: number, face: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_cover", { person, face }, options),
+	/**  Merge persons into the first. */
+	peopleMerge: (persons: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("people_merge", { persons }, options),
+	/**  Move faces to a new person of their own; returns its id. */
+	peopleSplit: (faces: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("people_split", { faces }, options),
+	/**  "Not this person". */
+	personNot: (person: number, faces: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("person_not", { person, faces }, options),
+	/**  Forget one person: name, grouping and their faces. */
+	personForget: (person: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("person_forget", { person }, options),
+	/**
+	 *  "Forget all faces": every face, vector, crop, person and name of the library is deleted, and
+	 *  People is switched off. Photos are untouched.
+	 */
+	peopleForgetAll: (options?: InvokeOptions) => __TAURI_INVOKE<PeopleStatus_Serialize>("people_forget_all", undefined, options),
 };
 
 /** Events */
@@ -156,6 +186,8 @@ export const events = {
 	mergeDone: makeEvent<MergeDoneEvent_Serialize, MergeDoneEvent_Deserialize>("merge-done"),
 	mergeProgress: makeEvent<MergeProgressEvent, MergeProgressEvent>("merge-progress"),
 	openPath: makeEvent<OpenPathEvent, OpenPathEvent>("open-path"),
+	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
+	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
 	syncDone: makeEvent<SyncDoneEvent_Serialize, SyncDoneEvent_Deserialize>("sync-done"),
 	syncError: makeEvent<SyncErrorEvent, SyncErrorEvent>("sync-error"),
 	syncProgress: makeEvent<SyncProgressEvent, SyncProgressEvent>("sync-progress"),
@@ -639,6 +671,14 @@ export type Edit_Serialize = {
 /**  Photos exported so far, of how many. */
 export type ExportProgressEvent = [number, number];
 
+/**  One face of a person (for corrections). */
+export type FaceCard = {
+	id: number,
+	/**  The photo it's in (absolute path). */
+	photo: string,
+	image: string,
+};
+
 export type FailedFile = {
 	/**  The file on the card. */
 	path: string,
@@ -1090,6 +1130,8 @@ export type Meta_Serialize = {
 	subsec_ms: number | null,
 };
 
+export type Model = "arcface" | "sface";
+
 /**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
 export type OfflineDay = OfflineDay_Serialize | OfflineDay_Deserialize;
 
@@ -1227,6 +1269,100 @@ export type Peer_Serialize = {
 	addr: string | null,
 };
 
+/**  People: persons, names or faces changed (a run finished, a correction). */
+export type PeopleChangedEvent = null;
+
+/**  People: photos looked at so far, of how many; (0, 0) when the run stops. */
+export type PeopleProgressEvent = [number, number];
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings = PeopleSettings_Serialize | PeopleSettings_Deserialize;
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings_Deserialize = {
+	/**  Recognise faces and group them into people. Off by default. */
+	enabled?: boolean,
+	/**
+	 *  The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+	 *  No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
+	 */
+	commercial?: boolean | null,
+	/**
+	 *  The InsightFace licence summary the user saw and accepted with their answer (its version),
+	 *  recorded with when: "insightface-models-2024 @ 2026-11-27T10:00:00Z".
+	 */
+	arcface_terms?: string | null,
+	/**  Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default. */
+	xmp_names?: boolean,
+	/**
+	 *  Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
+	 *  reserved: sync doesn't carry people yet.
+	 */
+	sync_names?: boolean,
+};
+
+/**  People (ADR 0018): everything stays on this computer. */
+export type PeopleSettings_Serialize = {
+	/**  Recognise faces and group them into people. Off by default. */
+	enabled: boolean,
+	/**
+	 *  The answer to "Do you use siftshot for paid or commercial work?" (None: not asked yet).
+	 *  No → ArcFace (whose weights are licensed for non-commercial research use); Yes → SFace.
+	 */
+	commercial: boolean | null,
+	/**
+	 *  The InsightFace licence summary the user saw and accepted with their answer (its version),
+	 *  recorded with when: "insightface-models-2024 @ 2026-11-27T10:00:00Z".
+	 */
+	arcface_terms: string | null,
+	/**  Write person names into the XMP sidecars as Lightroom keywords (`People|Name`). Off by default. */
+	xmp_names: boolean,
+	/**
+	 *  Let sync carry person names (never faces or embeddings) to the other computer. Off by default;
+	 *  reserved: sync doesn't carry people yet.
+	 */
+	sync_names: boolean,
+};
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus = PeopleStatus_Serialize | PeopleStatus_Deserialize;
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus_Deserialize = {
+	/**  Switched on in Settings. */
+	enabled: boolean,
+	/**  The commercial-use question was answered (None: not asked yet). */
+	commercial?: boolean | null,
+	/**  The model the answer asks for, and the one that actually runs (None: People can't run). */
+	wanted: Model,
+	running?: Model | null,
+	/**  Why People isn't running, or why it runs another model than asked for: a plain sentence. */
+	note?: string | null,
+	/**  The InsightFace licence summary shown before the user answers No, and its version. */
+	terms: string,
+	terms_version: string,
+	persons: number,
+	faces: number,
+};
+
+/**  What the UI needs to show People's state. */
+export type PeopleStatus_Serialize = {
+	/**  Switched on in Settings. */
+	enabled: boolean,
+	/**  The commercial-use question was answered (None: not asked yet). */
+	commercial: boolean | null,
+	/**  The model the answer asks for, and the one that actually runs (None: People can't run). */
+	wanted: Model,
+	running: Model | null,
+	/**  Why People isn't running, or why it runs another model than asked for: a plain sentence. */
+	note: string | null,
+	/**  The InsightFace licence summary shown before the user answers No, and its version. */
+	terms: string,
+	terms_version: string,
+	persons: number,
+	faces: number,
+};
+
 /**  A frontend mark: `t` is epoch ms (`performance.timeOrigin + performance.now()`). */
 export type PerfMark = PerfMark_Serialize | PerfMark_Deserialize;
 
@@ -1242,6 +1378,46 @@ export type PerfMark_Serialize = {
 	name: string,
 	t: number,
 	data: { [key in string]: number } | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person = Person_Serialize | Person_Deserialize;
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard = PersonCard_Serialize | PersonCard_Deserialize;
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard_Deserialize = {
+	person: Person_Deserialize,
+	image?: string | null,
+};
+
+/**  One person card: the person and their cover face as a data URL. */
+export type PersonCard_Serialize = {
+	person: Person_Serialize,
+	image: string | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person_Deserialize = {
+	id: number,
+	name?: string | null,
+	hidden: boolean,
+	/**  Photos they're in. */
+	photos: number,
+	/**  The face shown for them: the user's choice, else their best face. */
+	cover?: number | null,
+};
+
+/**  One person as the UI and the CLI show them. */
+export type Person_Serialize = {
+	id: number,
+	name: string | null,
+	hidden: boolean,
+	/**  Photos they're in. */
+	photos: number,
+	/**  The face shown for them: the user's choice, else their best face. */
+	cover: number | null,
 };
 
 export type PhotoDust = {
@@ -1489,6 +1665,8 @@ export type Settings_Deserialize = {
 	 *  input and stray key presses can't flag or rate by accident).
 	 */
 	single_key_shortcuts?: boolean,
+	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
+	people?: PeopleSettings_Deserialize,
 };
 
 export type Settings_Serialize = {
@@ -1522,6 +1700,8 @@ export type Settings_Serialize = {
 	 *  input and stray key presses can't flag or rate by accident).
 	 */
 	single_key_shortcuts: boolean,
+	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
+	people: PeopleSettings_Serialize,
 };
 
 export type Shot = Shot_Serialize | Shot_Deserialize;

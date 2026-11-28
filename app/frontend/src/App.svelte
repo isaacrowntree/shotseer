@@ -19,6 +19,7 @@
   import TidyView from "./views/TidyView.svelte";
   import SyncView from "./views/SyncView.svelte";
   import SearchView from "./views/SearchView.svelte";
+  import PeopleView from "./views/PeopleView.svelte"; // stream PEOPLE
   import ShortcutsSheet from "./components/ShortcutsSheet.svelte";
   import { bind, dispatch, run, setSingleKeys } from "./lib/keys";
   import { undo } from "./lib/undo";
@@ -215,6 +216,7 @@
       {:else if v.kind === "tidy" && app.tidy.job && app.tidy.old}<TidyView />
       {:else if v.kind === "sync"}<SyncView />
       {:else if v.kind === "search"}<SearchView query={v.query} />
+      {:else if v.kind === "people"}<PeopleView person={v.person ?? null} />
       {:else if v.kind === "library" && v.day}{#key v.day.path}<DayView stream={v.stream} day={v.day} />{/key}
       {:else if v.kind === "library" && v.month}<MonthView stream={v.stream} month={v.month} />
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}

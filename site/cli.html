@@ -65,6 +65,13 @@
       <a class="chip" href="#siftshot-sync-push">siftshot sync push</a>
       <a class="chip" href="#siftshot-components">siftshot components</a>
       <a class="chip" href="#siftshot-info">siftshot info</a>
+      <a class="chip" href="#siftshot-people">siftshot people</a>
+      <a class="chip" href="#siftshot-people-setup">siftshot people setup</a>
+      <a class="chip" href="#siftshot-people-index">siftshot people index</a>
+      <a class="chip" href="#siftshot-people-list">siftshot people list</a>
+      <a class="chip" href="#siftshot-people-name">siftshot people name</a>
+      <a class="chip" href="#siftshot-people-merge">siftshot people merge</a>
+      <a class="chip" href="#siftshot-people-forget">siftshot people forget</a>
       <a class="chip" href="#siftshot-xmp">siftshot xmp</a>
     </nav>
   </section>
@@ -100,6 +107,7 @@
       <li><a href="#siftshot-sync"><code>sync</code></a> Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</li>
       <li><a href="#siftshot-components"><code>components</code></a> Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model</li>
       <li><a href="#siftshot-info"><code>info</code></a> Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with</li>
+      <li><a href="#siftshot-people"><code>people</code></a> People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)</li>
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
     </ul>
   </article>
@@ -642,6 +650,107 @@
     <dl>
       <dt><code>&lt;FILES&gt;</code></dt>
       <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-people">
+    <h2><a href="#siftshot-people">siftshot people</a></h2>
+    <p>People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)</p>
+    <pre class="usage">siftshot people &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-people-setup"><code>setup</code></a> Switch People on (answering whether you use siftshot for paid or commercial work: &quot;no&quot; uses ArcFace, whose licence is non-commercial research use; &quot;yes&quot; uses SFace) or off</li>
+      <li><a href="#siftshot-people-index"><code>index</code></a> Find and group the faces in photos not looked at yet (the app does this in the background)</li>
+      <li><a href="#siftshot-people-list"><code>list</code></a> List the people found, most photographed first</li>
+      <li><a href="#siftshot-people-name"><code>name</code></a> Name a person (by number from `list`, or their current name); an empty name clears it</li>
+      <li><a href="#siftshot-people-merge"><code>merge</code></a> Merge people who are the same person into the first one named</li>
+      <li><a href="#siftshot-people-forget"><code>forget</code></a> Forget one person (their name, grouping and faces), or with --all every face, vector, crop and name of the library</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-people-setup">
+    <h2><a href="#siftshot-people-setup">siftshot people setup</a></h2>
+    <p>Switch People on (answering whether you use siftshot for paid or commercial work: &quot;no&quot; uses ArcFace, whose licence is non-commercial research use; &quot;yes&quot; uses SFace) or off</p>
+    <pre class="usage">siftshot people setup [OPTIONS] &lt;STATE&gt;</pre>
+    <dl>
+      <dt><code>&lt;STATE&gt;</code></dt>
+      <dd>on or off</dd>
+      <dt><code>--commercial &lt;yes|no&gt;</code></dt>
+      <dd>Do you use siftshot for paid or commercial work? yes or no</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-people-index">
+    <h2><a href="#siftshot-people-index">siftshot people index</a></h2>
+    <p>Find and group the faces in photos not looked at yet (the app does this in the background)</p>
+    <pre class="usage">siftshot people index [OPTIONS] [LIBRARY]</pre>
+    <dl>
+      <dt><code>&lt;LIBRARY&gt;</code></dt>
+      <dd>The photo library (default: the saved one)</dd>
+      <dt><code>--limit &lt;LIMIT&gt;</code></dt>
+      <dd>At most this many photos this run</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-people-list">
+    <h2><a href="#siftshot-people-list">siftshot people list</a></h2>
+    <p>List the people found, most photographed first</p>
+    <pre class="usage">siftshot people list [OPTIONS] [LIBRARY]</pre>
+    <dl>
+      <dt><code>&lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--all</code></dt>
+      <dd>Also list hidden people</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-people-name">
+    <h2><a href="#siftshot-people-name">siftshot people name</a></h2>
+    <p>Name a person (by number from `list`, or their current name); an empty name clears it</p>
+    <pre class="usage">siftshot people name [OPTIONS] &lt;PERSON&gt; &lt;NAME&gt;</pre>
+    <dl>
+      <dt><code>&lt;PERSON&gt;</code></dt>
+      <dd></dd>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-people-merge">
+    <h2><a href="#siftshot-people-merge">siftshot people merge</a></h2>
+    <p>Merge people who are the same person into the first one named</p>
+    <pre class="usage">siftshot people merge [OPTIONS] [PERSONS]...</pre>
+    <dl>
+      <dt><code>&lt;PERSONS&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-people-forget">
+    <h2><a href="#siftshot-people-forget">siftshot people forget</a></h2>
+    <p>Forget one person (their name, grouping and faces), or with --all every face, vector, crop and name of the library</p>
+    <pre class="usage">siftshot people forget [OPTIONS] [PERSON]</pre>
+    <dl>
+      <dt><code>&lt;PERSON&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--all</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask &quot;are you sure?&quot;</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>

@@ -24,11 +24,14 @@
   import lFolder from "lucide-static/icons/folder.svg?raw";
   import lCalendar from "lucide-static/icons/calendar.svg?raw";
   import lSync from "lucide-static/icons/refresh-cw.svg?raw";
+  import fPeople from "@fluentui/svg-icons/icons/people_20_regular.svg?raw"; // stream PEOPLE
+  import lPeople from "lucide-static/icons/users.svg?raw";
 
   const SETS = {
     photos: [fPhotos, lPhotos], videos: [fVideos, lVideos], card: [fCard, lCard], tidy: [fTidy, lTidy],
     settings: [fSettings, lSettings], back: [fBack, lBack], close: [fClose, lClose], film: [fFilm, lFilm],
     folder: [fFolder, lFolder], calendar: [fCalendar, lCalendar], sync: [fSync, lSync],
+    people: [fPeople, lPeople],
   } as const;
   export type IconName = keyof typeof SETS;
   const pick = platform === "windows" ? 0 : 1;

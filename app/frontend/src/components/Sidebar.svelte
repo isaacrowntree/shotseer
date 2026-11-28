@@ -5,6 +5,7 @@
   import NavItem from "./NavItem.svelte";
   import DateTree from "./DateTree.svelte";
   import Icon from "./Icon.svelte";
+  import { people } from "../lib/people.svelte"; // stream PEOPLE
   import type { Stream } from "../lib/types";
 
   const v = $derived(app.view);
@@ -47,6 +48,8 @@
             {#if treeStream === s && app.lib[s].length}<DateTree stream={s} />{/if}
           </li>
         {/each}
+        <li><NavItem icon="people" current={v.kind === "people"} onclick={() => { people.init(); app.navigate({ kind: "people" }); }}
+          count={people.status?.enabled && people.visible.length ? fmtN(people.visible.length) : ""} attrs={{ "data-people": "1" }}>People</NavItem></li>
       </ul>
     </Panel>
 
@@ -64,6 +67,12 @@
       </ul>
     </Panel>
   </nav>
+  {#if people.progress}
+    {@const [d, t] = people.progress}
+    <div class="ai" title="Siftshot is looking for faces in your photos, on this computer.">
+      <span>Finding people {fmtN(d)} / {fmtN(t)}</span><div class="bar"><i style:width={`${(100 * d) / Math.max(t, 1)}%`}></i></div>
+    </div>
+  {/if}
   {#if app.ai.progress}
     {@const [d, t] = app.ai.progress}
     <div class="ai" title="Siftshot is analysing your photos on this computer for search, tags and suggestions.">

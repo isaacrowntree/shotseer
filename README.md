@@ -69,6 +69,7 @@ contributor route.
 - **Lightroom Classic**: flags and edits written into the XMP sidecars Lightroom reads, merged with what Lightroom wrote (`siftshot xmp`).
 - **Tethered shooting**: the camera's own FTP transfer over Wi-Fi, LAN or USB files each shot as you take it (`siftshot tether`).
 - **Local AI**: search and tags by what's in the picture, on your GPU (CUDA, DirectML or MLX). Nothing leaves your computer.
+- **People** (opt-in): faces recognised and grouped by person, as a filter ("Picks with Maria") and a People view (`siftshot people`). Off until you switch it on; see *People and privacy* below.
 - **Sensor dust**: specks found by stacking a camera body's photos (`siftshot dust`).
 - **Travel sync**: a laptop on the road hands everything to your main library when you're home.
 - **Old imports**: years of DCIM dumps merged into the dated library, with Lightroom kept pointing at every file.
@@ -105,6 +106,23 @@ Tauri 2 with a Svelte 5 + TypeScript frontend. It looks and behaves native on ea
 - **Develop:** straighten, crop, exposure, white balance, contrast, highlights/shadows, saturation; the preview is a WebGL shader with the same maths as the export renderer.
 - **Main library and travel:** see below.
 - **Updates:** the app and its components update themselves (see *Installer, updates, components*).
+
+## People and privacy
+
+People is off until you switch it on (Settings → People). It then finds the faces in your photos, groups them by
+person and lets you name, merge, split ("Move to a new person"), correct ("Not this person"), hide and forget them.
+
+- **Everything stays on this computer.** Faces, their identity vectors, the small face crops and the names live in
+  `<library>/.siftshot/people.db`; nothing is uploaded, and sync never sends faces or vectors. Your photos are only
+  read. Names go into Lightroom keywords (`People|Name`) only if you switch that on.
+- **Forget all faces** (Settings → People, or `siftshot people forget --all`) deletes every face, vector, crop and
+  name of the library in one step and switches People off. `siftshot people forget <name>` forgets one person.
+- **Which model.** Switching People on asks one question: *Do you use Siftshot for paid or commercial work?* No (the
+  default) uses ArcFace, InsightFace's model, whose licence is **non-commercial research use only**: it is downloaded
+  from InsightFace's own release when you install components (never hosted or bundled by Siftshot), and organising
+  your personal photos with it is your call under those terms. Yes uses SFace (OpenCV, Apache-2.0). If ArcFace
+  can't load, SFace takes over and Settings says why. Changing the answer re-embeds the stored face crops and keeps
+  your names (ADR 0018, docs/research/people.md).
 
 ## Main library and travel computers
 

@@ -164,6 +164,8 @@ impl Nets {
                     pitch: None,
                     yaw: None,
                     quality: None,
+                    pts5: Some([pt(0), pt(1), pt(2), pt(3), pt(4)]),
+                    landmarks: None,
                 });
             }
         }
@@ -315,6 +317,11 @@ fn scale_face(mut f: RawFace, s: f32) -> RawFace {
     f.rect = f.rect.map(|v| v * s);
     for p in [&mut f.eye_r, &mut f.eye_l, &mut f.nose] {
         *p = p.map(|v| v * s);
+    }
+    if let Some(p5) = f.pts5.as_mut() {
+        for p in p5 {
+            *p = p.map(|v| v * s);
+        }
     }
     f
 }
