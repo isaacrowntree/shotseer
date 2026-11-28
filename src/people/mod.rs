@@ -15,8 +15,8 @@ pub mod cluster;
 #[cfg(target_os = "macos")]
 mod mlx_net;
 pub mod model;
-#[cfg(any(target_os = "macos", test))]
-mod onnxpb;
+#[cfg(any(target_os = "macos", test, fuzzing))]
+pub(crate) mod onnxpb;
 pub mod store;
 
 pub use model::{Model, Recognizer};

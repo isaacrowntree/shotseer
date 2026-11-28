@@ -13,6 +13,7 @@
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
 //! mac-install      build Siftshot from source on this Mac and install it (what ./build-mac.sh runs)
 //! clean [--dry-run] remove stale build outputs from target/ (also done after every build task)
+//! fuzz <target> [secs]  fuzz one parser (xmp, onnx, media, sync_request) for secs (60); needs cargo-fuzz
 //! perf [--check] [--size 2k|10k|50k]  performance harness: benches + the self-driving app vs docs/research/perf/budgets.toml
 //! ```
 //! Read CLAUDE.md for the machines and tools these expect.
@@ -47,6 +48,7 @@ fn main() {
         Some("mac") => mac(&args[1..]),
         Some("mac-install") => macinstall::run_task(&args[1..]), // stream MACBUILD
         Some("perf") => perf::perf(&args[1..]),
+        Some("fuzz") => fuzz(args.get(1).map(String::as_str), args.get(2).map(String::as_str)),
         Some("clean") => sweep(args.iter().any(|a| a == "--dry-run" || a == "-n"), true),
         _ => {
             println!(
@@ -324,6 +326,37 @@ fn generate() -> Result<()> {
         oss::notices(false)?;
     }
     Ok(())
+}
+
+/// The fuzz targets in fuzz/ (each calls one entry point in src/fuzz.rs).
+const FUZZ_TARGETS: &[&str] = &["xmp", "onnx", "media", "sync_request"];
+
+/// Fuzz one target for `secs` seconds (60): its seeds (fuzz/seeds/<target>) are copied into its corpus
+/// first. Stable Rust, no sanitizer: panics and hangs are what it finds; a crash stops it with the input
+/// saved in fuzz/artifacts/<target>/.
+fn fuzz(target: Option<&str>, secs: Option<&str>) -> Result<()> {
+    let Some(target) = target.filter(|t| FUZZ_TARGETS.contains(t)) else {
+        bail!("cargo xtask fuzz <target> [secs]: targets are {}", FUZZ_TARGETS.join(", "));
+    };
+    let secs: u64 = secs.map(str::parse).transpose().context("seconds")?.unwrap_or(60);
+    if which("cargo-fuzz").is_none() {
+        bail!("needs cargo-fuzz: `cargo install cargo-fuzz`");
+    }
+    let fz = root().join("fuzz");
+    let corpus = fz.join("corpus").join(target);
+    std::fs::create_dir_all(&corpus)?;
+    for e in std::fs::read_dir(fz.join("seeds").join(target))?.flatten() {
+        std::fs::copy(e.path(), corpus.join(e.file_name()))?;
+    }
+    // Instrumented builds get their own folder (other flags: they'd evict the normal builds' units).
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root().join("target")).join("fuzz");
+    run(cargo()
+        .current_dir(&fz)
+        .args(["fuzz", "run", "--sanitizer", "none", "--target-dir"])
+        .arg(&target_dir)
+        .arg(target)
+        .arg(&corpus)
+        .args(["--", &format!("-max_total_time={secs}"), "-rss_limit_mb=4096"]))
 }
 
 /// Every `unsafe` block and `unsafe impl` has a `// SAFETY:` comment on the lines just above it (or on

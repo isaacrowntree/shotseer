@@ -67,6 +67,7 @@ cargo xtask notices        # regenerate THIRD_PARTY_NOTICES.md + site/licenses.h
 cargo xtask mac <task>     # push the source + built frontend to the Mac and run the task there (e.g. `mac package`)
 cargo xtask mac-install    # on a Mac: build, sign (stable local identity) and install /Applications/Siftshot.app
                            #   (--no-install, --yes, --cli); ./build-mac.sh checks prerequisites, then runs it
+cargo xtask fuzz <t> [secs]  # fuzz one parser (xmp, onnx, media, sync_request; 60 s; needs cargo-fuzz; not in check): fuzz/README.md
 cargo xtask clean [-n]     # remove stale build outputs (also runs after check/app/package/e2e/gen; SIFTSHOT_KEEP_BUILDS=1 skips)
 cargo test                 # quick: library, import e2e, sync over localhost (tests/sync.rs)
 ```

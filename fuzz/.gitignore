@@ -1,0 +1,6 @@
+# Grown by the fuzzer from seeds/ (cargo xtask fuzz copies them in); crashes land in artifacts/.
+/corpus
+/artifacts
+/coverage
+/target
+Cargo.lock

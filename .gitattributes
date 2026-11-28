@@ -35,3 +35,6 @@ site/cli.html merge=siftshot-generated
 site/shortcuts.html merge=siftshot-generated
 site/licenses.html merge=siftshot-generated
 THIRD_PARTY_NOTICES.md merge=siftshot-generated
+
+# Fuzz seeds are exact bytes (HTTP requests keep their CRLF).
+fuzz/seeds/** binary

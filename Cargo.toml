@@ -16,6 +16,8 @@ publish = false
 
 [workspace]
 members = ["app", "e2e", "xtask"]
+# Built by cargo-fuzz on its own (`cargo xtask fuzz`), never by the workspace.
+exclude = ["fuzz"]
 # The desktop app needs platform webview libraries; build it explicitly with `-p siftshot-app`.
 default-members = ["."]
 
@@ -32,6 +34,8 @@ homepage = "https://isaacrowntree.com/siftshot/"
 # with `-D warnings`, so "warn" fails it too; tests may unwrap (clippy.toml).
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+# `cargo fuzz` builds with `--cfg fuzzing` (src/fuzz.rs).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 # A panic in the library or the app loses the user's work: return an error, or say at the site why it can't
