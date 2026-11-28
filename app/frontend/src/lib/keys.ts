@@ -115,7 +115,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "compare-swap", scope: "compare", label: "Make the candidate the Select (the one to beat)", hint: "make select", combos: [{ key: "arrowup" }] },
   { id: "compare-flip", scope: "compare", label: "Before/after: the Select and the Candidate in one place, flipped (again: back)", hint: "flip", combos: [{ key: "\\" }] },
   { id: "compare-keep", scope: "compare", label: "Pick the candidate and reject the rest of the set (one undo step)", hint: "keep only this", combos: [{ key: "p", shift: true }] },
-  { id: "compare-drop", scope: "compare", label: "Survey: leave the focused frame out of the survey", combos: [{ key: "delete" }, { key: "backspace" }] },
+  { id: "compare-drop", scope: "compare", label: "Survey: leave the focused frame out of the survey", combos: [{ key: "delete" }] },
 
   // ---- flag, rate, label ----
   { id: "pick", scope: "photo", label: "Flag as a pick (U clears it)", hint: "pick", combos: [{ key: "p" }] },
