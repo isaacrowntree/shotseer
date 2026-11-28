@@ -60,6 +60,33 @@ pub struct Settings {
     pub single_key_shortcuts: bool,
     /// People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on.
     pub people: PeopleSettings,
+    /// Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet.
+    pub publish: PublishSettings,
+}
+
+/// Publishing (ADR 0021 §3). The sign-in itself is in the OS keychain, never here.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, PartialEq)]
+#[serde(default)]
+pub struct PublishSettings {
+    /// Nexxara's address (production unless changed; tests point at a local fake).
+    pub nexxara_url: String,
+    /// What went last time: the original or a rendered JPEG.
+    pub send: crate::publish::SendAs,
+    /// The metadata ticked last time (people's names are off until ticked).
+    pub share: crate::publish::Share,
+    /// The edition chosen last time.
+    pub last_destination: Option<String>,
+}
+
+impl Default for PublishSettings {
+    fn default() -> Self {
+        PublishSettings {
+            nexxara_url: crate::publish::NEXXARA_URL.into(),
+            send: crate::publish::SendAs::Original,
+            share: crate::publish::Share::default(),
+            last_destination: None,
+        }
+    }
 }
 
 /// People (ADR 0018): everything stays on this computer.
@@ -291,6 +318,7 @@ impl Default for Settings {
             thumb_cache_mb: crate::thumbs::DEFAULT_CAP_MB,
             single_key_shortcuts: true,
             people: PeopleSettings::default(),
+            publish: PublishSettings::default(),
         }
     }
 }

@@ -231,6 +231,15 @@
     } catch (e) { app.showToast(String(e), true); }
   }
   // ---- Write this day's Lightroom sidecars (stream SAFE-DATA, named hunk, J6-04): preview first.
+  // stream PUBLISH: the day's picks and the selection (each shot's main file: the RAW of a RAW+JPEG).
+  function openPublish() {
+    const photo = (s: Shot) => s.kind !== "video";
+    app.publishOpen = {
+      title: dn.event || dn.date,
+      picks: (shots ?? []).filter((s) => photo(s) && s.flag === "pick").map((s) => s.thumb),
+      selected: sel.targets().filter(photo).map((s) => s.thumb),
+    };
+  }
   async function writeSidecars() {
     try {
       const p = await commands.sidecarsPreview(path);
@@ -292,6 +301,7 @@
   {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
   {#if !day.outside && stream === "photos"}<button class="btn ghost" type="button" id="write-sidecars" onclick={writeSidecars} title="Save picks, stars, labels, keywords and edits beside each RAW for Lightroom">Lightroom sidecars…</button>{/if}
+  {#if !day.outside && stream === "photos" && shots?.length}<button class="btn ghost" type="button" id="publish-btn" onclick={openPublish} title="Send picks or the selection to a Nexxara gallery">Publish…</button>{/if}
   <button class="btn ghost" type="button" onclick={() => commands.openPath(path)}>Open folder</button>
 </div>
 

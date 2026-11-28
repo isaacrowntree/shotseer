@@ -85,6 +85,8 @@ export class AppState {
   bootError = $state<string | null>(null);
   /** stream ONBOARD (J12-04): the Report a Problem sheet. */
   reportOpen = $state(false);
+  /** stream PUBLISH: the Publish sheet, with the day's picks and the selection (photos' main files). */
+  publishOpen = $state<{ title: string; picks: string[]; selected: string[] } | null>(null);
   /** stream ONBOARD (J1-07): the first close's explanation (where the icon is), else null. */
   stillRunning = $state<string | null>(null);
   private listening = false;
