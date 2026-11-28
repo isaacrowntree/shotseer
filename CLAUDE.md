@@ -82,7 +82,7 @@ cargo test                 # quick: library, import e2e, sync over localhost (te
   (S: by `subst`, a FAT32 image at `/Volumes/SONY_E2E`, a folder). **One run at a time**: `cargo xtask e2e` holds
   `<fixture folder>/.lock` and a second run waits. Steps use real input only (`click`, `press("Mod+z")`, `press_on`,
   `drag`); known bugs run as `xfail!(…, "R13", …)` and a passing one fails the run until its mark is removed.
-  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_IMPORT_PAUSE=<file>` (each landed file waits the ms written in it, while it exists), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`, `SIFTSHOT_TEST_NETWORK=1`.
+  Test hooks: `SIFTSHOT_TEST_CULL_DELAY_MS`, `SIFTSHOT_TEST_IMPORT_PAUSE=<file>` (each landed file waits the ms written in it, while it exists), `SIFTSHOT_TEST_TETHER=<port>:<user>:<password>`, `SIFTSHOT_TEST_NETWORK=1`, `SIFTSHOT_TEST_COMPONENTS=<feed.json>` (the components list from a local fake site, `testkit::downloads`: fast, slow, stalling, offline rows; never the network), `SIFTSHOT_COMPONENTS=<dir>`, `SIFTSHOT_TEST_STALL_SECS`, `SIFTSHOT_TEST_FAIL_BOOT=<file>` (while it exists, starting fails: the couldn't-start screen); the login item and the first-close answer are scratch files beside the test settings.
 - `target/` is swept after every build task: cargo keeps a new copy of each changed unit forever (target/ reached 71 GB in a week). Our packages keep the last day's units and the newest 24; dependencies an old variant for 30 days; incremental caches 3 days. Anything removed that was still needed is just rebuilt. A `CARGO_TARGET_DIR` outside the checkout (shared by several worktrees) is never swept automatically, only by an explicit `cargo xtask clean`.
 - The app crate builds for Windows and macOS on the host (no webkit dev packages in WSL; `cargo xtask check` checks it for Windows there) and for Linux inside the e2e/linux container.
 - Windows paths ignore case: never put `siftshot.exe` next to `Siftshot.exe` in an install or pack folder (the CLI ships as `siftshot-cli.exe`).
@@ -113,8 +113,11 @@ The Mac app starts with its window hidden (`tauri.macos.conf.json` `visible: fal
 unless started `--hidden` or as a login item, and installs the Finder service (`NSServices` in `Info.plist`) and the
 Dock menu. With no window it uses the Accessory activation policy (no Dock icon, not in ⌘Tab). Components and models
 are excluded from Time Machine (`apple::backup`) after each install. What's left after deleting the app: README
-"Removing Siftshot from a Mac". Opened from Finder, the app's stderr goes to `~/Library/Logs/Siftshot/Siftshot.log`
-(4 MB, one rotated copy; `SIFTSHOT_LOG_DIR` overrides).
+"Removing Siftshot from a Mac". Unless run from a terminal, the app's stderr goes to a log on every OS (`app/src/logging.rs`):
+`~/Library/Logs/Siftshot/Siftshot.log`, `%LOCALAPPDATA%\siftshot\logs`, Linux's state dir (4 MB, one rotated copy;
+`SIFTSHOT_LOG_DIR` overrides), and a panic writes `crash-<time>.txt` beside it, offered once in the sidebar. Help ›
+Report a Problem… shows the prefilled report (version, OS, components, log tail with home as `~`) and opens it as a
+GitHub issue in the browser; Siftshot sends nothing itself.
 
 ## Generated files (ADR 0009)
 
@@ -145,6 +148,8 @@ Change the Rust, never these; tests write them, `cargo xtask check` and CI fail 
 | People: SFace | `opencv/face_recognition_sface` newest float `face_recognition_sface_<yyyymon>.onnx` (Apache-2.0, LFS sha256), only while People is on | same, run on MLX |
 | People: ArcFace | `deepinsight/insightface` newest release with `buffalo_l.zip` → `w600k_r50.onnx` (non-commercial research licence: only after the user answers "not commercial" and accepts; GitHub digest, else the sha256 recorded in `INSIGHTFACE_KNOWN`; never hosted by us) | same, run on MLX |
 | Face models | `opencv/face_detection_yunet` newest float YuNet (MIT) + `fernandotonon/QtMeshEditor-models` `mocap/face/face_landmarks.onnx`, `face_blendshapes.onnx` (MediaPipe, Apache-2.0); ~6 MB, needs the AI runtime | "Face checks (Apple Vision)": built into macOS, nothing to download, on by default |
+
+Every row follows one contract (stream ONBOARD): purpose, size, "Without it: …", `needs` (faces and People need the runtime off macOS), Install / Reinstall / Remove / Show in folder, and a failed check or install as a `Problem` (D10: sentence, what to do, raw detail behind Details; offline is one banner). Downloads give up after 60 s without a byte (stall timeout), can be cancelled (`Ctl.cancel`), check free space first, and run in the background (the sheet closes; the sidebar's HealthBar shows progress and Cancel). Sources are checked in parallel. "Later" is remembered (`<data>/components-later`): the startup offer is made once, then only where a feature needs a component. Found updates persist (`update::pending`: sidebar row, tray dot) until installed.
 
 Every download is checked against its published SHA-256 (PyPI digests, GitHub asset digests, Hugging Face LFS oids, the osxexperts page; on macOS ffmpeg and ffprobe are two zips). Installs build in `<id>.new` under a per-component OS lock and swap in; a runtime in use (Windows keeps loaded DLLs) stays staged and is swapped in at the next start (`components::recover_all`). The PyPI resolver honours every specifier and environment marker (small PEP 440/508 evaluator, with tests). Tag vectors are built into the binary (`models/tags.*`; `SIFTSHOT_TAGS=<dir>` overrides).
 
