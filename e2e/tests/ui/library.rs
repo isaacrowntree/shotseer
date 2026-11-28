@@ -18,7 +18,7 @@ async fn library_day(c: &mut Ctx) {
     s.wait_js("[...document.querySelectorAll('.day-card img')].every(i => i.complete)", 30, TRUE).await;
     s.shot("05-library").await;
     s.click(".day-card:last-of-type").await;
-    s.wait_js("!document.querySelector('#main .toolbar').textContent.includes('Analysing')", 30, TRUE).await;
+    s.wait_js(ANALYSED, 30, TRUE).await;
     s.press("s").await;
     s.wait_js("document.querySelectorAll('.tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 7).await;
     let title = s.js("return document.querySelector('#main .toolbar h1').textContent").await;

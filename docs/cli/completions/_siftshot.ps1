@@ -46,6 +46,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
+            [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -405,6 +406,91 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'siftshot;tools' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Tools that can run here, and the ones Siftshot can install')
+            [CompletionResult]::new('describe', 'describe', [CompletionResultType]::ParameterValue, 'What a tool takes, its parameters and presets, and what hardware it can use here')
+            [CompletionResult]::new('install', 'install', [CompletionResultType]::ParameterValue, 'Install (or update) a known tool through the uv component, then download its models')
+            [CompletionResult]::new('run', 'run', [CompletionResultType]::ParameterValue, 'Run a tool over photos; outputs are new files next to them, recorded against their originals')
+            [CompletionResult]::new('check', 'check', [CompletionResultType]::ParameterValue, 'The tool contract''s conformance check: describe, a preview, a run, a cancel')
+            [CompletionResult]::new('fake', 'fake', [CompletionResultType]::ParameterValue, 'Siftshot''s own test tool (follows the contract; for tests)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;tools;list' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;tools;describe' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;tools;install' {
+            [CompletionResult]::new('--from', '--from', [CompletionResultType]::ParameterName, 'Install from this local checkout or git URL instead of the pinned revision')
+            [CompletionResult]::new('--no-prepare', '--no-prepare', [CompletionResultType]::ParameterName, 'Don''t download the tool''s models now (the first run will)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;tools;run' {
+            [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'Parameters as a JSON object file')
+            [CompletionResult]::new('--set', '--set', [CompletionResultType]::ParameterName, 'One parameter: --set lift=80 (repeatable; over --params and --preset)')
+            [CompletionResult]::new('--preset', '--preset', [CompletionResultType]::ParameterName, 'Start from one of the tool''s presets')
+            [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'Write outputs into this folder instead of next to the inputs')
+            [CompletionResult]::new('--preview', '--preview', [CompletionResultType]::ParameterName, 'A small output in a temporary folder, for a before/after look')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'The tool''s JSON lines on stdout')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;tools;check' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;tools;fake' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;tools;help' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Tools that can run here, and the ones Siftshot can install')
+            [CompletionResult]::new('describe', 'describe', [CompletionResultType]::ParameterValue, 'What a tool takes, its parameters and presets, and what hardware it can use here')
+            [CompletionResult]::new('install', 'install', [CompletionResultType]::ParameterValue, 'Install (or update) a known tool through the uv component, then download its models')
+            [CompletionResult]::new('run', 'run', [CompletionResultType]::ParameterValue, 'Run a tool over photos; outputs are new files next to them, recorded against their originals')
+            [CompletionResult]::new('check', 'check', [CompletionResultType]::ParameterValue, 'The tool contract''s conformance check: describe, a preview, a run, a cancel')
+            [CompletionResult]::new('fake', 'fake', [CompletionResultType]::ParameterValue, 'Siftshot''s own test tool (follows the contract; for tests)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;tools;help;list' {
+            break
+        }
+        'siftshot;tools;help;describe' {
+            break
+        }
+        'siftshot;tools;help;install' {
+            break
+        }
+        'siftshot;tools;help;run' {
+            break
+        }
+        'siftshot;tools;help;check' {
+            break
+        }
+        'siftshot;tools;help;fake' {
+            break
+        }
+        'siftshot;tools;help;help' {
+            break
+        }
         'siftshot;people' {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -517,6 +603,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
+            [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -627,6 +714,33 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;info' {
+            break
+        }
+        'siftshot;help;tools' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Tools that can run here, and the ones Siftshot can install')
+            [CompletionResult]::new('describe', 'describe', [CompletionResultType]::ParameterValue, 'What a tool takes, its parameters and presets, and what hardware it can use here')
+            [CompletionResult]::new('install', 'install', [CompletionResultType]::ParameterValue, 'Install (or update) a known tool through the uv component, then download its models')
+            [CompletionResult]::new('run', 'run', [CompletionResultType]::ParameterValue, 'Run a tool over photos; outputs are new files next to them, recorded against their originals')
+            [CompletionResult]::new('check', 'check', [CompletionResultType]::ParameterValue, 'The tool contract''s conformance check: describe, a preview, a run, a cancel')
+            [CompletionResult]::new('fake', 'fake', [CompletionResultType]::ParameterValue, 'Siftshot''s own test tool (follows the contract; for tests)')
+            break
+        }
+        'siftshot;help;tools;list' {
+            break
+        }
+        'siftshot;help;tools;describe' {
+            break
+        }
+        'siftshot;help;tools;install' {
+            break
+        }
+        'siftshot;help;tools;run' {
+            break
+        }
+        'siftshot;help;tools;check' {
+            break
+        }
+        'siftshot;help;tools;fake' {
             break
         }
         'siftshot;help;people' {

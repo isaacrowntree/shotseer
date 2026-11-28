@@ -66,6 +66,12 @@
       <a class="chip" href="#siftshot-sync-push">siftshot sync push</a>
       <a class="chip" href="#siftshot-components">siftshot components</a>
       <a class="chip" href="#siftshot-info">siftshot info</a>
+      <a class="chip" href="#siftshot-tools">siftshot tools</a>
+      <a class="chip" href="#siftshot-tools-list">siftshot tools list</a>
+      <a class="chip" href="#siftshot-tools-describe">siftshot tools describe</a>
+      <a class="chip" href="#siftshot-tools-install">siftshot tools install</a>
+      <a class="chip" href="#siftshot-tools-run">siftshot tools run</a>
+      <a class="chip" href="#siftshot-tools-check">siftshot tools check</a>
       <a class="chip" href="#siftshot-people">siftshot people</a>
       <a class="chip" href="#siftshot-people-setup">siftshot people setup</a>
       <a class="chip" href="#siftshot-people-index">siftshot people index</a>
@@ -109,6 +115,7 @@
       <li><a href="#siftshot-sync"><code>sync</code></a> Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</li>
       <li><a href="#siftshot-components"><code>components</code></a> Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model</li>
       <li><a href="#siftshot-info"><code>info</code></a> Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with</li>
+      <li><a href="#siftshot-tools"><code>tools</code></a> External tools that follow Siftshot's tool contract (clean-backdrop, …): list, describe, install, run, check</li>
       <li><a href="#siftshot-people"><code>people</code></a> People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)</li>
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
     </ul>
@@ -664,6 +671,101 @@
     <pre class="usage">siftshot info [FILES]...</pre>
     <dl>
       <dt><code>&lt;FILES&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-tools">
+    <h2><a href="#siftshot-tools">siftshot tools</a></h2>
+    <p>External tools that follow Siftshot's tool contract (clean-backdrop, …): list, describe, install, run, check</p>
+    <pre class="usage">siftshot tools &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-tools-list"><code>list</code></a> Tools that can run here, and the ones Siftshot can install</li>
+      <li><a href="#siftshot-tools-describe"><code>describe</code></a> What a tool takes, its parameters and presets, and what hardware it can use here</li>
+      <li><a href="#siftshot-tools-install"><code>install</code></a> Install (or update) a known tool through the uv component, then download its models</li>
+      <li><a href="#siftshot-tools-run"><code>run</code></a> Run a tool over photos; outputs are new files next to them, recorded against their originals</li>
+      <li><a href="#siftshot-tools-check"><code>check</code></a> The tool contract's conformance check: describe, a preview, a run, a cancel</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-tools-list">
+    <h2><a href="#siftshot-tools-list">siftshot tools list</a></h2>
+    <p>Tools that can run here, and the ones Siftshot can install</p>
+    <pre class="usage">siftshot tools list [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-tools-describe">
+    <h2><a href="#siftshot-tools-describe">siftshot tools describe</a></h2>
+    <p>What a tool takes, its parameters and presets, and what hardware it can use here</p>
+    <pre class="usage">siftshot tools describe [OPTIONS] &lt;TOOL&gt;</pre>
+    <dl>
+      <dt><code>&lt;TOOL&gt;</code></dt>
+      <dd>A tool id (clean-backdrop) or the path of a tool's program</dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-tools-install">
+    <h2><a href="#siftshot-tools-install">siftshot tools install</a></h2>
+    <p>Install (or update) a known tool through the uv component, then download its models</p>
+    <pre class="usage">siftshot tools install [OPTIONS] &lt;TOOL&gt;</pre>
+    <dl>
+      <dt><code>&lt;TOOL&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--from &lt;PATH|URL&gt;</code></dt>
+      <dd>Install from this local checkout or git URL instead of the pinned revision</dd>
+      <dt><code>--no-prepare</code></dt>
+      <dd>Don't download the tool's models now (the first run will)</dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-tools-run">
+    <h2><a href="#siftshot-tools-run">siftshot tools run</a></h2>
+    <p>Run a tool over photos; outputs are new files next to them, recorded against their originals</p>
+    <pre class="usage">siftshot tools run [OPTIONS] &lt;TOOL&gt; &lt;INPUTS&gt;...</pre>
+    <dl>
+      <dt><code>&lt;TOOL&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--params &lt;FILE&gt;</code></dt>
+      <dd>Parameters as a JSON object file</dd>
+      <dt><code>--set &lt;KEY=VALUE&gt;</code></dt>
+      <dd>One parameter: --set lift=80 (repeatable; over --params and --preset)</dd>
+      <dt><code>--preset &lt;PRESET&gt;</code></dt>
+      <dd>Start from one of the tool's presets</dd>
+      <dt><code>--preview</code></dt>
+      <dd>A small output in a temporary folder, for a before/after look</dd>
+      <dt><code>--out &lt;DIR&gt;</code></dt>
+      <dd>Write outputs into this folder instead of next to the inputs</dd>
+      <dt><code>--json</code></dt>
+      <dd>The tool's JSON lines on stdout</dd>
+      <dt><code>&lt;INPUTS&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-tools-check">
+    <h2><a href="#siftshot-tools-check">siftshot tools check</a></h2>
+    <p>The tool contract's conformance check: describe, a preview, a run, a cancel</p>
+    <pre class="usage">siftshot tools check [OPTIONS] &lt;TOOL&gt;</pre>
+    <dl>
+      <dt><code>&lt;TOOL&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
       <dd></dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>

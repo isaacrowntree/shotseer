@@ -14,7 +14,7 @@ mod stores;
 #[cfg(test)]
 mod tests;
 
-pub use stores::{AiIndex, ClipThumbs, ExportRecord, HashCache, Identity, Ledger, People, Records};
+pub use stores::{AiIndex, ClipThumbs, ExportRecord, HashCache, Identity, Ledger, People, Records, ToolOutputs};
 
 use crate::relpath::RelPath;
 use anyhow::Result;
@@ -138,7 +138,7 @@ pub trait PhotoStore: Sync {
 
 /// Every per-photo store, in the order they are carried (records first: the user's work).
 pub fn registry() -> &'static [&'static dyn PhotoStore] {
-    &[&Records, &People, &AiIndex, &ClipThumbs, &ExportRecord, &Ledger, &HashCache, &Identity]
+    &[&Records, &People, &AiIndex, &ClipThumbs, &ExportRecord, &ToolOutputs, &Ledger, &HashCache, &Identity]
 }
 
 /// Everything else in `.siftshot`, and why it needn't follow a photo.

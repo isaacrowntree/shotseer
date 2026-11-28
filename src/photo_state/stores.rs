@@ -446,3 +446,35 @@ impl PhotoStore for Identity {
         tsv_forget(lib, super::reattach::IDENTITY, 0, rels)
     }
 }
+
+// ---------- tool outputs: which photo a tool made from which ----------
+
+/// Outputs of external tools and the photos they came from (`tool-outputs.tsv`,
+/// [`crate::tools::outputs`]): both columns follow moves.
+pub struct ToolOutputs;
+
+impl PhotoStore for ToolOutputs {
+    fn name(&self) -> &'static str {
+        "tool-outputs"
+    }
+    fn entries(&self) -> &'static [&'static str] {
+        &["tool-outputs.tsv"]
+    }
+    fn user_state(&self) -> bool {
+        false
+    }
+    fn travels(&self) -> Travels {
+        Travels::Never("links two paths in this library; the tool and its settings travel in the output's own XMP")
+    }
+    fn keys(&self, lib: &Path) -> BTreeSet<RelPath> {
+        tsv_keys(lib, crate::tools::outputs::FILE, 0)
+    }
+    fn rekey(&self, lib: &Path, moves: &Moves) -> Result<()> {
+        tsv_rekey(lib, crate::tools::outputs::FILE, 0, moves)?;
+        tsv_rekey(lib, crate::tools::outputs::FILE, 1, moves)
+    }
+    fn forget(&self, lib: &Path, rels: &[RelPath]) -> Result<()> {
+        // An output that left drops its line; an original that left keeps it (history).
+        tsv_forget(lib, crate::tools::outputs::FILE, 0, rels)
+    }
+}

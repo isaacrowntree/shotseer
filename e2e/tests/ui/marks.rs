@@ -118,7 +118,7 @@ async fn automatic_verdict_is_not_a_reject(c: &mut Ctx) {
     s.wait_js("document.querySelector('#toast button')?.textContent", 10, |v| v == &json!("Show")).await;
     s.click("#toast button").await;
     s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64() == Some(3)).await;
-    s.wait_js("!document.querySelector('#main .toolbar').textContent.includes('Analysing')", 60, TRUE).await;
+    s.wait_js(ANALYSED, 60, TRUE).await;
     let black = tag(
         s,
         "[...document.querySelectorAll('#main .tile')].find(t => [...t.querySelectorAll('.chip')].some(x => x.textContent === 'Misfire'))",

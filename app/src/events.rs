@@ -35,6 +35,10 @@ events! {
     "toast" => ToastEvent(String);
     /// A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`.
     "open-path" => OpenPathEvent(String);
+    /// A tool run (or install) moved on: photos done of how many, the stage, download bytes.
+    "tool-progress" => ToolProgressEvent(crate::tools::ToolProgress);
+    /// A tool run (or install) ended.
+    "tool-done" => ToolDoneEvent(crate::tools::ToolDone);
     "import-progress" => ImportProgressEvent(ProgressDto);
     "import-done" => ImportDoneEvent(DoneDto);
     "merge-progress" => MergeProgressEvent(ProgressDto);

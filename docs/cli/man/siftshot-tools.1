@@ -1,0 +1,29 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-tools 1  "tools " 
+.SH NAME
+siftshot\-tools \- External tools that follow Siftshot\*(Aqs tool contract (clean\-backdrop, …): list, describe, install, run, check
+.SH SYNOPSIS
+\fBsiftshot tools\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+External tools that follow Siftshot\*(Aqs tool contract (clean\-backdrop, …): list, describe, install, run, check
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+siftshot\-tools\-list(1)
+Tools that can run here, and the ones Siftshot can install
+.TP
+siftshot\-tools\-describe(1)
+What a tool takes, its parameters and presets, and what hardware it can use here
+.TP
+siftshot\-tools\-install(1)
+Install (or update) a known tool through the uv component, then download its models
+.TP
+siftshot\-tools\-run(1)
+Run a tool over photos; outputs are new files next to them, recorded against their originals
+.TP
+siftshot\-tools\-check(1)
+The tool contract\*(Aqs conformance check: describe, a preview, a run, a cancel

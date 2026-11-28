@@ -493,6 +493,122 @@ _arguments "${_arguments_options[@]}" : \
 '*::files:_files' \
 && ret=0
 ;;
+(tools)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__tools_commands" \
+"*::: :->tools" \
+&& ret=0
+
+    case $state in
+    (tools)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-tools-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(describe)
+_arguments "${_arguments_options[@]}" : \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':tool -- A tool id (clean-backdrop) or the path of a tool'\''s program:_default' \
+&& ret=0
+;;
+(install)
+_arguments "${_arguments_options[@]}" : \
+'--from=[Install from this local checkout or git URL instead of the pinned revision]:PATH|URL:_default' \
+'--no-prepare[Don'\''t download the tool'\''s models now (the first run will)]' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':tool:_default' \
+&& ret=0
+;;
+(run)
+_arguments "${_arguments_options[@]}" : \
+'--params=[Parameters as a JSON object file]:FILE:_files' \
+'*--set=[One parameter\: --set lift=80 (repeatable; over --params and --preset)]:KEY=VALUE:_default' \
+'--preset=[Start from one of the tool'\''s presets]:PRESET:_default' \
+'--out=[Write outputs into this folder instead of next to the inputs]:DIR:_files' \
+'--preview[A small output in a temporary folder, for a before/after look]' \
+'--json[The tool'\''s JSON lines on stdout]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':tool:_default' \
+'*::inputs:_files' \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':tool:_default' \
+&& ret=0
+;;
+(fake)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::args:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__tools__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-tools-help-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(describe)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(install)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(run)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(fake)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (people)
 _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
@@ -793,6 +909,46 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(tools)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__tools_commands" \
+"*::: :->tools" \
+&& ret=0
+
+    case $state in
+    (tools)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-tools-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(describe)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(install)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(run)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(check)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(fake)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (people)
 _arguments "${_arguments_options[@]}" : \
 ":: :_siftshot__subcmd__help__subcmd__people_commands" \
@@ -874,6 +1030,7 @@ _siftshot_commands() {
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
 'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
 'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
+'tools:External tools that follow Siftshot'\''s tool contract (clean-backdrop, …)\: list, describe, install, run, check' \
 'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -1001,6 +1158,7 @@ _siftshot__subcmd__help_commands() {
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
 'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA) and AI model' \
 'info:Show what siftshot reads from files\: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with' \
+'tools:External tools that follow Siftshot'\''s tool contract (clean-backdrop, …)\: list, describe, install, run, check' \
 'people:People\: faces recognised and grouped into persons, all on this computer (see \`siftshot people --help\`)' \
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -1222,6 +1380,48 @@ _siftshot__subcmd__help__subcmd__sync__subcmd__status_commands() {
 _siftshot__subcmd__help__subcmd__tether_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help tether commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__tools_commands] )) ||
+_siftshot__subcmd__help__subcmd__tools_commands() {
+    local commands; commands=(
+'list:Tools that can run here, and the ones Siftshot can install' \
+'describe:What a tool takes, its parameters and presets, and what hardware it can use here' \
+'install:Install (or update) a known tool through the uv component, then download its models' \
+'run:Run a tool over photos; outputs are new files next to them, recorded against their originals' \
+'check:The tool contract'\''s conformance check\: describe, a preview, a run, a cancel' \
+'fake:Siftshot'\''s own test tool (follows the contract; for tests)' \
+    )
+    _describe -t commands 'siftshot help tools commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__tools__subcmd__check_commands] )) ||
+_siftshot__subcmd__help__subcmd__tools__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help tools check commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__tools__subcmd__describe_commands] )) ||
+_siftshot__subcmd__help__subcmd__tools__subcmd__describe_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help tools describe commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__tools__subcmd__fake_commands] )) ||
+_siftshot__subcmd__help__subcmd__tools__subcmd__fake_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help tools fake commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__tools__subcmd__install_commands] )) ||
+_siftshot__subcmd__help__subcmd__tools__subcmd__install_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help tools install commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__tools__subcmd__list_commands] )) ||
+_siftshot__subcmd__help__subcmd__tools__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help tools list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__tools__subcmd__run_commands] )) ||
+_siftshot__subcmd__help__subcmd__tools__subcmd__run_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help tools run commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__watch_commands] )) ||
 _siftshot__subcmd__help__subcmd__watch_commands() {
@@ -1500,6 +1700,97 @@ _siftshot__subcmd__sync__subcmd__status_commands() {
 _siftshot__subcmd__tether_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot tether commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools_commands] )) ||
+_siftshot__subcmd__tools_commands() {
+    local commands; commands=(
+'list:Tools that can run here, and the ones Siftshot can install' \
+'describe:What a tool takes, its parameters and presets, and what hardware it can use here' \
+'install:Install (or update) a known tool through the uv component, then download its models' \
+'run:Run a tool over photos; outputs are new files next to them, recorded against their originals' \
+'check:The tool contract'\''s conformance check\: describe, a preview, a run, a cancel' \
+'fake:Siftshot'\''s own test tool (follows the contract; for tests)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot tools commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__check_commands] )) ||
+_siftshot__subcmd__tools__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools check commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__describe_commands] )) ||
+_siftshot__subcmd__tools__subcmd__describe_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools describe commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__fake_commands] )) ||
+_siftshot__subcmd__tools__subcmd__fake_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools fake commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__help_commands] )) ||
+_siftshot__subcmd__tools__subcmd__help_commands() {
+    local commands; commands=(
+'list:Tools that can run here, and the ones Siftshot can install' \
+'describe:What a tool takes, its parameters and presets, and what hardware it can use here' \
+'install:Install (or update) a known tool through the uv component, then download its models' \
+'run:Run a tool over photos; outputs are new files next to them, recorded against their originals' \
+'check:The tool contract'\''s conformance check\: describe, a preview, a run, a cancel' \
+'fake:Siftshot'\''s own test tool (follows the contract; for tests)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot tools help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__help__subcmd__check_commands] )) ||
+_siftshot__subcmd__tools__subcmd__help__subcmd__check_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools help check commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__help__subcmd__describe_commands] )) ||
+_siftshot__subcmd__tools__subcmd__help__subcmd__describe_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools help describe commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__help__subcmd__fake_commands] )) ||
+_siftshot__subcmd__tools__subcmd__help__subcmd__fake_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools help fake commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__tools__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__help__subcmd__install_commands] )) ||
+_siftshot__subcmd__tools__subcmd__help__subcmd__install_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools help install commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__help__subcmd__list_commands] )) ||
+_siftshot__subcmd__tools__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools help list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__help__subcmd__run_commands] )) ||
+_siftshot__subcmd__tools__subcmd__help__subcmd__run_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools help run commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__install_commands] )) ||
+_siftshot__subcmd__tools__subcmd__install_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools install commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__list_commands] )) ||
+_siftshot__subcmd__tools__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__tools__subcmd__run_commands] )) ||
+_siftshot__subcmd__tools__subcmd__run_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot tools run commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__watch_commands] )) ||
 _siftshot__subcmd__watch_commands() {

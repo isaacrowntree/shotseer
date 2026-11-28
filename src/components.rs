@@ -31,8 +31,11 @@ pub const PEOPLE_SFACE: &str = "people-sface";
 /// People: InsightFace's ArcFace recognition model (non-commercial research licence), downloaded
 /// only for people who said they don't use siftshot commercially and accepted its terms.
 pub const PEOPLE_ARCFACE: &str = "people-arcface";
+/// uv (astral-sh/uv): one static program that brings its own Python, so Python tools such as
+/// clean-backdrop install without the user setting up Python (ADR 0021, `crate::tools::install`).
+pub const UV: &str = "uv";
 /// Every component, in the order the list shows them (recovery, removal and the CLI go through this).
-pub const ALL: [&str; 7] = [FFMPEG, RUNTIME, MODEL, FACES, crate::lens::lensfun::COMPONENT, PEOPLE_SFACE, PEOPLE_ARCFACE];
+pub const ALL: [&str; 8] = [FFMPEG, RUNTIME, MODEL, FACES, crate::lens::lensfun::COMPONENT, UV, PEOPLE_SFACE, PEOPLE_ARCFACE];
 const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
 const UA: &str = concat!("siftshot/", env!("CARGO_PKG_VERSION"), " (+https://github.com/siftshot)");
 
@@ -240,6 +243,7 @@ const WITHOUT_AI: &str =
 const WITHOUT_PEOPLE: &str = "Without it: the People view can't tell who is who. Culling, search and everything else work.";
 const WITHOUT_FACES: &str = "Without it: no closed-eyes or soft-face checks while culling. Everything else works.";
 const WITHOUT_LENS: &str = "Without it: lenses whose photos carry their own corrections are still corrected; others aren't.";
+const WITHOUT_UV: &str = "Without it: tools written in Python (Clean backdrop) can't be installed. Everything else works.";
 
 /// A single-file download: (url, saved name, sha256).
 type FileDl = (String, String, Option<String>);
@@ -1185,8 +1189,12 @@ fn check_rows() -> Vec<Status> {
                 sc.spawn(|| vec![face_models()]),
             ]
         };
+        let uv = sc.spawn(uv_row);
         let mut out: Vec<Status> = rows.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect();
         out.push(lens_profiles());
+        if let Ok(u) = uv.join() {
+            out.push(u);
+        }
         out
     })
 }
@@ -1954,7 +1962,12 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, ctl: &Ctl, progress: P
                     progress(id, got, total, "");
                 })?;
                 progress(id, got, total, &format!("Unpacking {name}"));
-                let new = extract(&zip, stage, |n| keep.iter().any(|k| n.eq_ignore_ascii_case(k)));
+                let want = |n: &str| keep.iter().any(|k| n.eq_ignore_ascii_case(k));
+                let new = if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+                    extract_targz(&zip, stage, want)
+                } else {
+                    extract(&zip, stage, want)
+                };
                 let _ = std::fs::remove_file(&zip);
                 let new = new?;
                 // A published checksum may be of the zip (BtbN) or of the program inside (osxexperts).
@@ -2126,6 +2139,142 @@ fn extract(zip: &Path, dest: &Path, want: impl Fn(&str) -> bool) -> Result<Vec<S
         out.push(name);
     }
     Ok(out)
+}
+
+/// Unpack the regular files of a .tar.gz whose file name passes `want` into `dest`, flattened
+/// (ustar, with GNU long names and pax headers skipped). Returns the names written.
+fn extract_targz(tgz: &Path, dest: &Path, want: impl Fn(&str) -> bool) -> Result<Vec<String>> {
+    let mut r = flate2::read::GzDecoder::new(std::io::BufReader::new(std::fs::File::open(tgz)?));
+    let mut out = Vec::new();
+    let mut long_name: Option<String> = None;
+    let mut header = [0u8; 512];
+    loop {
+        if r.read_exact(&mut header).is_err() || header.iter().all(|b| *b == 0) {
+            break;
+        }
+        let field = |a: usize, b: usize| String::from_utf8_lossy(&header[a..b]).trim_end_matches('\0').to_string();
+        let size = u64::from_str_radix(field(124, 136).trim_matches(|c: char| c == ' ' || c == '\0'), 8)
+            .with_context(|| format!("{}: bad tar header", tgz.display()))?;
+        let kind = header[156];
+        let mut name = long_name.take().unwrap_or_else(|| {
+            let (n, prefix) = (field(0, 100), field(345, 500));
+            if prefix.is_empty() { n } else { format!("{prefix}/{n}") }
+        });
+        let padded = size.div_ceil(512) * 512;
+        let mut body = (&mut r).take(padded);
+        match kind {
+            b'L' => {
+                let mut b = vec![];
+                body.read_to_end(&mut b)?;
+                b.truncate(size as usize);
+                long_name = Some(String::from_utf8_lossy(&b).trim_end_matches('\0').to_string());
+                continue;
+            }
+            b'0' | 0 => {
+                name = name.rsplit('/').next().unwrap_or("").to_string();
+                if !name.is_empty() && !name.contains("..") && want(&name) {
+                    let mut f = std::fs::File::create(dest.join(&name))?;
+                    std::io::copy(&mut (&mut body).take(size), &mut f)?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = f.set_permissions(std::fs::Permissions::from_mode(0o755));
+                    }
+                    out.push(name);
+                }
+            }
+            _ => {}
+        }
+        std::io::copy(&mut body, &mut std::io::sink())?;
+    }
+    Ok(out)
+}
+
+// ---------- uv ----------
+
+/// The release asset for this machine: the static (musl) build on Linux.
+fn uv_asset() -> Option<&'static str> {
+    Some(match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => "uv-aarch64-apple-darwin.tar.gz",
+        ("macos", "x86_64") => "uv-x86_64-apple-darwin.tar.gz",
+        ("linux", "x86_64") => "uv-x86_64-unknown-linux-musl.tar.gz",
+        ("linux", "aarch64") => "uv-aarch64-unknown-linux-musl.tar.gz",
+        ("windows", "x86_64") => "uv-x86_64-pc-windows-msvc.zip",
+        ("windows", "aarch64") => "uv-aarch64-pc-windows-msvc.zip",
+        _ => return None,
+    })
+}
+
+/// uv's newest release: (version, url, size, sha256 from GitHub's asset digest).
+fn uv_latest() -> Result<(String, String, u64, Option<String>)> {
+    let asset = uv_asset().ok_or_else(|| anyhow!("uv has no build for this computer"))?;
+    let rel = get_json("https://api.github.com/repos/astral-sh/uv/releases/latest")?;
+    let tag = rel["tag_name"].as_str().ok_or_else(|| anyhow!("no uv release"))?.to_string();
+    let a = rel["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(asset)))
+        .ok_or_else(|| anyhow!("uv {tag} has no {asset}"))?;
+    let url = a["browser_download_url"].as_str().ok_or_else(|| anyhow!("no download for {asset}"))?.to_string();
+    let sha = a["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_string);
+    Ok((tag, url, a["size"].as_u64().unwrap_or(0), sha))
+}
+
+fn uv_exe_name() -> &'static str {
+    if cfg!(windows) { "uv.exe" } else { "uv" }
+}
+
+/// The uv to use: Siftshot's own, else one on PATH (degrade: a user's uv works as well).
+pub fn uv_path() -> Option<PathBuf> {
+    installed(UV).map(|_| dir(UV).join(uv_exe_name())).filter(|p| p.is_file()).or_else(|| which("uv"))
+}
+
+/// uv, installing Siftshot's own copy first when there's none (progress as for [`install`]).
+pub fn ensure_uv(ctl: &Ctl, progress: Progress) -> Result<PathBuf> {
+    if let Some(p) = uv_path() {
+        return Ok(p);
+    }
+    let row = uv_row();
+    if let Some(p) = &row.problem {
+        bail!("{} {}", p.sentence, p.todo);
+    }
+    let r = install_with(&[row], Some(&[UV.to_string()]), ctl, progress);
+    if let Some((_, p)) = r.problems.first() {
+        bail!("{} ({})", p.sentence, p.detail);
+    }
+    uv_path().ok_or_else(|| anyhow!("uv was installed but isn't there"))
+}
+
+fn uv_row() -> Status {
+    let mut s = Status::row(
+        UV,
+        "Python tools (uv)",
+        "Installs and runs tools written in Python, such as Clean backdrop, with their own Python",
+        WITHOUT_UV,
+    );
+    match uv_latest() {
+        Ok((ver, url, size, sha256)) => {
+            if s.installed.is_none()
+                && let Some(p) = which("uv")
+            {
+                s.action = "system";
+                s.latest = Some(ver);
+                s.note = Some(format!("Using uv already on this computer ({})", p.display()));
+            } else {
+                s.offer(ver, size, Plan::Zips { zips: vec![Zip { url, sha256, size: Some(size) }], keep: vec![uv_exe_name()] });
+            }
+        }
+        Err(e) => {
+            if s.installed.is_none()
+                && let Some(p) = which("uv")
+            {
+                s.action = "system";
+                s.note = Some(format!("Using uv already on this computer ({})", p.display()));
+            } else {
+                s.failed(&e);
+            }
+        }
+    }
+    s
 }
 
 /// One-line summary for logs / the CLI.

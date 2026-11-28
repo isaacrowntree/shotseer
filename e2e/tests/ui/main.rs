@@ -22,6 +22,7 @@ mod media;
 mod onboard;
 mod selection;
 mod tether;
+mod tools;
 
 use serde_json::{Value, json};
 use siftshot_e2e::{Session, step};
@@ -74,6 +75,7 @@ async fn ui() {
     let card_b = second_card(&route.dir, &route.card_src());
     // Insert the fixture card (removed again when the test ends, however it ends).
     route.mount_card();
+    tools::tools_file(&route);
     // Fresh, isolated state: no settings file → first-run sheet; only the test card is seen.
     let env = [
         ("SIFTSHOT_CONFIG", route.app(&["settings.json"])),
@@ -95,6 +97,8 @@ async fn ui() {
         ("SIFTSHOT_TEST_FAIL_BOOT", route.app(&["fail-boot"])),
         // Stream SAFE-CARD: while this file exists, each file an import lands waits its milliseconds.
         ("SIFTSHOT_TEST_IMPORT_PAUSE", route.app(&["import-pause"])),
+        // Stream TOOLS: the fake tool (the CLI's hidden `tools fake`), never a real tool or the network.
+        ("SIFTSHOT_TEST_TOOLS", route.app(&["tools.json"])),
     ];
     let s = Session::launch(route, &env).await;
     let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, card_b, site, feed };
@@ -113,6 +117,7 @@ async fn ui() {
     look::steps(&mut c).await;
     data::steps(&mut c).await;
     card::steps(&mut c).await;
+    tools::steps(&mut c).await;
     onboard::recovery(&mut c).await;
     c.s.finish().await;
 }
@@ -191,5 +196,8 @@ async fn tag(s: &Session, expr: &str, name: &str) -> String {
 }
 
 const TRUE: fn(&Value) -> bool = |v| v == &json!(true);
+
+/// The day on screen has its analysis in (bursts known: All collapses them, so its tiles change then).
+const ANALYSED: &str = "!document.querySelector('#main .toolbar').textContent.includes('Analysing')";
 
 const TETHER_PASSWORD: &str = "e2e-secret";
