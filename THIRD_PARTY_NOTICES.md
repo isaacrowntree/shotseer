@@ -26,7 +26,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | Velopack updater (Update.exe / UpdateMac, built in) | velopack/velopack, added to the installers by vpk | MIT | Copyright (c) Velopack Ltd. |
 | WebView2Loader.dll (Windows, when present) | Microsoft Edge WebView2 SDK | Microsoft WebView2 SDK licence (redistributable) | Distributed unmodified as a redistributable file. |
 
-## Rust crates (553)
+## Rust crates (554)
 
 | Package | Version | Licence |
 |---|---|---|
@@ -62,6 +62,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | [aws-lc-rs](https://crates.io/crates/aws-lc-rs/1.19.0) | 1.19.0 | ISC AND (Apache-2.0 OR ISC) |
 | [aws-lc-sys](https://crates.io/crates/aws-lc-sys/0.47.0) | 0.47.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) |
 | [base64](https://crates.io/crates/base64/0.21.7) | 0.21.7 | MIT OR Apache-2.0 |
+| [base64](https://crates.io/crates/base64/0.22.1) | 0.22.1 | MIT OR Apache-2.0 |
 | [base64](https://crates.io/crates/base64/0.23.1) | 0.23.1 | MIT OR Apache-2.0 |
 | [bit-set](https://crates.io/crates/bit-set/0.8.0) | 0.8.0 | Apache-2.0 OR MIT |
 | [bit-vec](https://crates.io/crates/bit-vec/0.8.0) | 0.8.0 | Apache-2.0 OR MIT |
@@ -2102,7 +2103,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### base64 0.21.7
+### base64 0.21.7, base64 0.22.1
 
 LICENSE-MIT:
 
