@@ -611,7 +611,9 @@ export class AppState {
       d.days.length ? ["Show in library", () => this.showImported(d)] : undefined,
     );
     await this.refreshLibraries();
-    if (imp && this.imp === imp && !imp.removed) { await this.loadPreview(true); imp.done = d; }
+    // The card looked at again (what's on it now). `imp.done` stays as it is then: a leftover group
+    // ticked meanwhile has already brought the verdict up to date (acceptLeftovers).
+    if (imp && this.imp === imp && !imp.removed) await this.loadPreview(true);
   }
   /** Open what an import brought in: its first day in the library (the done panel lists every day). */
   showImported(d: ImportDone, i = 0) {
