@@ -1,0 +1,46 @@
+# 0019. What Siftshot takes from LightCraft and Lightroom, and what it leaves to them
+
+Date: 2026-11-28 · Status: accepted (owner's choices, 2026-11-28)
+
+## Context
+
+ArtCraft's LightCraft (`storytold/lightcraft`, MIT OR Apache-2.0, pure Rust) is a Lightroom-style editor. The study
+(docs/research/artcraft-lightcraft-2026-11-28.md) found it ahead in RAW engine depth, Lightroom read-back, catalog
+engineering and test gates, and behind Siftshot in Lightroom write-back, culling, tethering, sync and safe import.
+The owner's direction: take as much from LightCraft as we can, in every area, except tools where Lightroom does it
+better or that need hard colour science.
+
+## Decision
+
+**Build (taking LightCraft's approach and code where it leads):**
+- **Develop basics, done well:** crop, straighten, rotate, basic tone and white balance, dust spots, lens correction;
+  a develop process version so a retune never changes saved edits; GPU/CPU parity in `check`; sliders defined once in
+  Rust. Lightroom's develop settings read back when Siftshot has no edit (basic tone, WB, crop).
+- **Copy/paste and sync settings:** copy one photo's edits to a selection, choosing which tools.
+- **History:** step back through a photo's edits (no named snapshots).
+- **Stacks:** stack shots by hand, alongside automatic bursts.
+- **Map / GPS:** photos on a map, place names from GPS (GeoNames as a downloaded component), place tagging.
+- **Export extras:** presets for real jobs, watermark, output sharpening, size and metadata options.
+- **Lightroom catalog import, CLI/agent driven:** `siftshot lightroom import <catalog>` (folders, collections, marks,
+  keywords) with `--dry-run` and JSON output, not a UI flow.
+- **A good CLI instead of an MCP server:** every action reachable from `siftshot`, with JSON output, so agents use it.
+- **Engineering practice from LightCraft:** fuzzing and crash corpora for parsers, proptest for maths, durable writes,
+  byte-range raw preview reads, benchmark history with a regression gate, tests that say why they skip.
+- **Compare and Survey** with before/after for choosing within a burst (culling, not editing).
+
+**Leave to Lightroom / LightCraft (the handoff keeps their work intact):**
+- Colour science: HSL, colour grading, camera profiles and calibration, RGB channel curves.
+- Tone curve (round-tripped untouched in sidecars).
+- Local adjustments and masks, heal/clone beyond dust, sharpening/noise reduction as develop tools, virtual copies,
+  named snapshots, presets for develop tools beyond the basics, print and book.
+- Plugins/extensions and docking layouts: not now.
+
+**Handoff, both directions:** Lightroom via `crs:`, `xmpDM:pick`, ratings, labels, keywords, IPTC (ADR 0005, J6-02);
+LightCraft reads `crs:`, ratings, labels and keywords and keeps flags in `lc:flag`, so Siftshot also writes and reads
+`lc:flag` (owned by namespace URI) and leaves `lc:settings` byte for byte. "Open in Lightroom / LightCraft" for the
+selection when installed.
+
+## Consequences
+
+- Plan items outside "Build" go to ROADMAP as "left to the editor", with this ADR as the reason.
+- Borrowed LightCraft code is pinned by git revision and attributed in THIRD_PARTY_NOTICES by hand.

@@ -359,9 +359,11 @@ write-back); borrow crates pinned by git revision where they lead, and adopt the
   pinned-checksum sample raws. RUSTQ.
 - **Large libraries:** read only a raw's preview byte ranges (their figure: 5.9 MB vs 59 MB over a share); in-memory
   indexes rebuilt at load; a bench history failing on a 20% regression. PERF.
-- **Later:** one action registry (keys, menus, command palette) then `siftshot mcp`; true raw develop via `craft-raw`
-  once its camera-colour gap closes.
-- **Skip for now:** masks/curves/HSL, virtual copies, journal catalog, docking, print/book, preset import, own SQLite reader.
+- **Scope (ADR 0019, owner's choices):** build copy/paste + sync settings, step-back history (no named snapshots),
+  manual stacks, map/GPS (GeoNames component), export extras, `siftshot lightroom import` (CLI/agent driven, JSON,
+  dry-run), a complete JSON CLI instead of an MCP server, `lc:flag` handoff + "Open in Lightroom/LightCraft". Leave to
+  the editor: HSL, colour grading, profiles, curves, masks, heal/clone beyond dust, NR/sharpen tools, virtual copies,
+  snapshots, print/book, plugins, docking. Later: true raw develop via `craft-raw` once its camera colour is measured.
 
 ## Deferred (with reasons; added to ROADMAP)
 
