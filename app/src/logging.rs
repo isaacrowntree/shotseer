@@ -1,6 +1,6 @@
 //! Where errors go, and getting them to the developer (stream ONBOARD, J12-04/05).
 //!
-//! * A log file on every OS (stderr: every `eprintln!` and panic message), 4 MB with one rotated copy:
+//! * A log file on every OS (stderr: every `tracing` event, `eprintln!` and panic message), 4 MB with one rotated copy:
 //!   macOS `~/Library/Logs/Siftshot` (Console.app lists it), Windows `%LOCALAPPDATA%\siftshot\logs`,
 //!   Linux `~/.local/state/siftshot/logs`. `SIFTSHOT_LOG_DIR` overrides; a test instance logs beside
 //!   its scratch settings.
@@ -9,6 +9,20 @@
 //!   to the user to read and edit first, opened in their browser. Nothing is ever sent by Siftshot.
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! logging_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            logging::problem_report,
+            logging::open_problem_report,
+            logging::show_logs,
+            logging::show_data_folder,
+            logging::crash_seen,
+        ] $($rest)*)
+    };
+}
+pub(crate) use logging_commands;
 
 /// Biggest the log grows before it's rotated (one old copy kept: `Siftshot.1.log`).
 pub(crate) const LOG_MAX: u64 = 4 << 20;
@@ -48,11 +62,28 @@ pub(crate) fn open_log(dir: &Path) -> std::io::Result<std::fs::File> {
 /// `eprintln!`, panics) to the log file. Left alone when stderr already goes somewhere: a terminal
 /// (a developer running it), or a file or pipe someone gave it (the UI test).
 pub(crate) fn start_log() {
+    init_tracing();
     let Some(f) = log_dir().and_then(|d| open_log(&d).ok()) else { return };
     if !redirect_stderr(f) {
         return;
     }
-    eprintln!("--- Siftshot {} started {} on {}", env!("CARGO_PKG_VERSION"), chrono::Local::now().to_rfc3339(), os_description());
+    tracing::info!("--- Siftshot {} started {} on {}", env!("CARGO_PKG_VERSION"), chrono::Local::now().to_rfc3339(), os_description());
+}
+
+/// The library's and the app's `tracing` events go to stderr (so into the log file once [`start_log`] has
+/// redirected it), one line each with the time and level. `SIFTSHOT_LOG=debug|info|warn|error|off`
+/// chooses how much (info by default).
+fn init_tracing() {
+    let level = std::env::var("SIFTSHOT_LOG").ok().and_then(|l| l.parse().ok()).unwrap_or(tracing_subscriber::filter::LevelFilter::INFO);
+    let _ = tracing::subscriber::set_global_default(log_lines(std::io::stderr, level));
+}
+
+/// One plain line per event (time, level, message) to `w`, up to `level`.
+fn log_lines<W>(w: W, level: tracing_subscriber::filter::LevelFilter) -> impl tracing::Subscriber + Send + Sync
+where
+    W: for<'a> tracing_subscriber::fmt::MakeWriter<'a> + Send + Sync + 'static,
+{
+    tracing_subscriber::fmt().with_writer(w).with_ansi(false).with_target(false).with_max_level(level).finish()
 }
 
 #[cfg(unix)]
@@ -358,6 +389,31 @@ pub(crate) async fn show_data_folder(app: AppHandle) -> Res<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tracing_events_are_plain_log_lines() {
+        #[derive(Clone, Default)]
+        struct Buf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Buf {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let buf = Buf::default();
+        let w = buf.clone();
+        tracing::subscriber::with_default(super::log_lines(move || w.clone(), tracing_subscriber::filter::LevelFilter::INFO), || {
+            tracing::warn!("siftshot: local network: browse");
+            tracing::debug!("not at info");
+        });
+        let out = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(out.lines().count(), 1, "{out}");
+        assert!(out.contains(" WARN siftshot: local network: browse"), "{out}");
+        assert!(!out.contains('\u{1b}'), "no colour codes in a log file: {out}");
+    }
+
     use super::*;
     use std::io::Write;
 

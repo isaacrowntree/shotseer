@@ -18,7 +18,7 @@
 //! | `POST /v2/prove` | `{}` | [`ProveReply`]: the main library's storage ids |
 //! | `POST /v2/have` | [`HaveRequest`]: stream + (hash, size) list | for each: the main library's path, or null |
 //! | `PUT /v2/file?stream&rel&hash&size&mtime` | file bytes | [`FileReply`]: where it landed |
-//! | `POST /v2/meta` | [`Meta`]: each photo's whole record (`records`: flags, stars, labels, keywords, IPTC, edit, with change times and clears) keyed by main-library paths | [`MetaReply`]: what was kept because the main library's change is newer |
+//! | `POST /v2/meta` | [`Meta`]: each photo's whole record (`records`: flags, stars, labels, keywords, IPTC, edit, with change times and clears) keyed by main-library paths, and `state`: every other registered per-photo store that travels (`photo_state`: AI index, clip thumbnails, faces and names when both computers allow) | [`MetaReply`]: what was kept because the main library's change is newer |
 //! | `POST /v2/verify` | [`VerifyRequest`]: files and their current records | for each: re-read from disk now, ok? and does the main library hold that record (or newer)? |
 //!
 //! Pairing is a PAKE (SPAKE2 over Ed25519, keyed by the code): someone watching the exchange
@@ -41,6 +41,7 @@
 use crate::config::{Keep, Peer, Role, Settings};
 use crate::library::{self, Library, hash_file};
 use crate::media::classify;
+use crate::photo_state::PhotoStore as _;
 use crate::records::{self, Record, Records};
 use anyhow::{Result, anyhow, bail};
 use serde::de::DeserializeOwned;
@@ -169,6 +170,11 @@ pub struct FileReply {
 pub struct Meta {
     pub stream: Option<Stream>,
     pub photos: HashMap<String, Record>,
+    /// Every other registered per-photo store that travels (`photo_state`: the AI index, clip
+    /// thumbnails, and faces with names only when both computers let names travel), keyed like
+    /// `photos`. Taken in only where the main library has nothing for that photo yet.
+    #[serde(default)]
+    pub state: HashMap<String, crate::photo_state::Bundle>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -363,6 +369,8 @@ pub struct Receiver {
     roots: HashMap<Stream, PathBuf>,
     /// Each stream's backup folder (imports' backup drive): received files are mirrored there.
     backups: HashMap<Stream, PathBuf>,
+    /// What this computer takes in besides records (faces only when it lets names travel).
+    carry: crate::photo_state::Carry,
 }
 
 impl Receiver {
@@ -396,7 +404,7 @@ impl Receiver {
                 if where_.is_empty() { "no library folder is set there".to_string() } else { where_.join(", ") }
             );
         }
-        Ok(Receiver { libs, name, roots, backups })
+        Ok(Receiver { libs, name, roots, backups, carry: crate::photo_state::Carry::sync(s) })
     }
 
     /// The stream's library, if it is still the one that was opened (same folder, same id).
@@ -565,6 +573,23 @@ impl Receiver {
             }
         }
         recs.save()?;
+        // The other registered stores (records came above, with their log).
+        let bundles: std::collections::BTreeMap<crate::relpath::RelPath, crate::photo_state::Bundle> = m
+            .state
+            .iter()
+            .filter_map(|(rel, b)| {
+                let p = file(rel)?;
+                let mut b = b.clone();
+                b.remove(crate::photo_state::Records.name());
+                Some((crate::relpath::RelPath::from_abs(&root, &p)?, b))
+            })
+            .collect();
+        if !bundles.is_empty() {
+            let got = crate::photo_state::import(&root, &bundles, self.carry);
+            for e in got.errors {
+                log += &format!("{when}\t{from}\t\tstate\tnot taken in: {}\t\t\n", e.replace(['\t', '\n'], " "));
+            }
+        }
         if !log.is_empty() {
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(root.join(library::STATE_DIR).join("sync-log.tsv"))?;
             f.write_all(log.as_bytes())?;
@@ -982,6 +1007,24 @@ fn read_head(r: &mut impl BufRead) -> std::result::Result<Option<Head>, String> 
     Ok(Some(Head { method: method.to_string(), target: target.to_string(), headers, len }))
 }
 
+/// The decoded `key=value` pairs after a request target's `?`.
+fn query_of(target: &str) -> HashMap<String, String> {
+    let query = target.split_once('?').map(|x| x.1).unwrap_or("");
+    query.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), percent_decode(v))).collect()
+}
+
+/// Fuzzing (src/fuzz.rs): a request's line and headers, and an upload's query with the checks `signed`
+/// makes on it, exactly as the server reads them. What's left in `r` is the body.
+#[cfg(any(fuzzing, test))]
+pub(crate) fn fuzz_head(r: &mut impl BufRead) -> bool {
+    let Ok(Some(h)) = read_head(r) else { return false };
+    let q = query_of(&h.target);
+    let rel = q.get("rel").cloned().unwrap_or_default();
+    let _ = (safe_rel(&rel).is_ok(), is_hash(q.get("hash").map(String::as_str).unwrap_or("")), sanitize_rel(&rel));
+    let _ = (h.method, h.headers, h.len);
+    true
+}
+
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
@@ -1178,7 +1221,8 @@ impl Server {
                 *guard = None;
                 *guard = Some(Cached { recv: Receiver::open(settings)?, roots: roots.clone(), opened: Instant::now() });
             }
-            f(&mut guard.as_mut().expect("opened above").recv)
+            let Some(cached) = guard.as_mut() else { bail!("the library receiver didn't open") };
+            f(&mut cached.recv)
         };
         let ev = &self.on_event;
         Ok(match path {
@@ -1205,9 +1249,7 @@ impl Server {
                 reply(&have)
             }
             "/v2/file" => {
-                let query = h.target.split_once('?').map(|x| x.1).unwrap_or("");
-                let q: HashMap<String, String> =
-                    query.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), percent_decode(v))).collect();
+                let q = query_of(&h.target);
                 let st = if q.get("stream").map(String::as_str) == Some("videos") { Stream::Videos } else { Stream::Photos };
                 let rel = q.get("rel").cloned().unwrap_or_default();
                 let hash = q.get("hash").cloned().unwrap_or_default();
@@ -1231,7 +1273,7 @@ impl Server {
                         reply = Some(r.commit(st, &rel, &hash, size, mtime, &tmp)?);
                         Ok(())
                     })
-                    .map(|_| reply.expect("set above"))
+                    .and_then(|_| reply.ok_or_else(|| anyhow!("the library filed nothing")))
                 });
                 match res {
                     Ok(f) => {
@@ -1798,7 +1840,11 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
         let idx: Vec<usize> = (0..rep.sent.len()).filter(|&i| rep.sent[i].stream == st).collect();
         let with: Vec<(usize, Record)> = idx.iter().filter_map(|&i| recs.record(&rep.sent[i].rel).map(|r| (i, r))).collect();
         for chunk in with.chunks(2000) {
-            let m = Meta { stream: Some(st), photos: chunk.iter().map(|(i, r)| (rep.sent[*i].main_rel.clone(), r.clone())).collect() };
+            let m = Meta {
+                stream: Some(st),
+                photos: chunk.iter().map(|(i, r)| (rep.sent[*i].main_rel.clone(), r.clone())).collect(),
+                state: HashMap::new(),
+            };
             match c.post::<MetaReply>("/v2/meta", &m, RESPONSE_WAIT) {
                 Ok(r) => rep.kept_main.extend(r.kept),
                 Err(e) => {
@@ -1807,6 +1853,32 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
                     }
                     rep.failed.push((format!("{} flags, keywords and edits ({} photos)", st.name(), chunk.len()), format!("{e:#}")));
                 }
+            }
+        }
+        // 5. Everything else registered that travels (AI index, clip thumbnails; faces and names
+        //    only when names may travel), in smaller batches: vectors and crops are bigger.
+        let rels: Vec<(usize, crate::relpath::RelPath)> =
+            idx.iter().filter_map(|&i| Some((i, crate::relpath::RelPath::parse(&rep.sent[i].rel).ok()?))).collect();
+        let (bundles, errors) =
+            crate::photo_state::export(&root, &rels.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>(), crate::photo_state::Carry::sync(s));
+        for e in errors {
+            rep.failed.push((format!("{} state to send", st.name()), e));
+        }
+        let mut with: Vec<(String, crate::photo_state::Bundle)> = rels
+            .iter()
+            .filter_map(|(i, r)| {
+                let mut b = bundles.get(r)?.clone();
+                b.remove(crate::photo_state::Records.name());
+                (!b.is_empty()).then(|| (rep.sent[*i].main_rel.clone(), b))
+            })
+            .collect();
+        while !with.is_empty() {
+            let chunk: Vec<(String, crate::photo_state::Bundle)> = with.drain(..with.len().min(200)).collect();
+            let n = chunk.len();
+            let m = Meta { stream: Some(st), photos: HashMap::new(), state: chunk.into_iter().collect() };
+            if let Err(e) = c.post::<MetaReply>("/v2/meta", &m, RESPONSE_WAIT) {
+                // Not the user's work (records went above): nothing is held back for it.
+                rep.failed.push((format!("{} AI index, thumbnails and faces ({n} photos)", st.name()), format!("{e:#}")));
             }
         }
     }
@@ -1961,8 +2033,9 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
             continue;
         }
         // Bookkeeping for everything that went, even if something else couldn't be removed.
-        if let Err(e) = records::forget(&root, &gone) {
-            errors.push(format!("updating flags and edits in {}: {e:#}", root.display()));
+        let gone: Vec<crate::relpath::RelPath> = gone.iter().filter_map(|r| crate::relpath::RelPath::parse(r).ok()).collect();
+        for e in crate::photo_state::forget(&root, &gone) {
+            errors.push(format!("updating siftshot's records in {}: {e}", root.display()));
         }
         // Remove folders left empty (deepest first), never the library root.
         for d in dirs.iter().rev() {

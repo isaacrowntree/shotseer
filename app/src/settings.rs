@@ -2,6 +2,28 @@
 
 use crate::prelude::*;
 
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! settings_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            settings::app_info,
+            settings::first_close_answer,
+            settings::inspect_library,
+            settings::lightroom_libraries,
+            settings::export_settings,
+            settings::import_settings,
+            settings::save_settings,
+            settings::set_autostart,
+            settings::pick_folder,
+            settings::free_space,
+            settings::reveal,
+            settings::open_path,
+            settings::exif,
+        ] $($rest)*)
+    };
+}
+pub(crate) use settings_commands;
+
 // ---------- commands: app / settings ----------
 
 /// The library's default folder inside Pictures or Videos: a `Siftshot` folder of its own on every OS,
@@ -20,6 +42,22 @@ pub(crate) fn defaults() -> Settings {
     s
 }
 
+/// The photo or video library moved (another drive letter or mount point): point the settings at
+/// it and say so. Only looks when a library folder is gone.
+fn follow_moved_libraries(s: &mut Settings) -> Vec<String> {
+    let gone = [&s.photos.dest, &s.videos.dest].iter().any(|d| d.as_ref().is_some_and(|d| !d.exists()));
+    if !gone {
+        return vec![];
+    }
+    let notes = siftshot::library::follow_moved(s, &siftshot::catalog::default_dir(), &siftshot::library::mounted_volumes());
+    if !notes.is_empty()
+        && let Err(e) = s.save()
+    {
+        tracing::warn!("siftshot: couldn't save the library's new place: {e:#}");
+    }
+    notes
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
@@ -33,8 +71,12 @@ pub(crate) async fn app_info(app: AppHandle) -> Res<AppInfo> {
         let first_run = !Settings::path().exists();
         let needs_components = siftshot::video::ffmpeg().is_none() || !siftshot::ml::available();
         let cards: Vec<PathBuf> = state.cards.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        // A library folder that's gone: follow the library if it's now elsewhere (same id).
+        let mut settings = if first_run { defaults() } else { Settings::load() };
+        let notes = if first_run { vec![] } else { follow_moved_libraries(&mut settings) };
         Ok(AppInfo {
-            settings: if first_run { defaults() } else { Settings::load() },
+            settings,
+            notes,
             first_run,
             defaults: defaults(),
             cards: cards.iter().map(|c| card_info(c)).collect(),

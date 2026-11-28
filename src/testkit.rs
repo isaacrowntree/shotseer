@@ -5,6 +5,7 @@
 //! camera JPEGs with an EXIF APP1; Sony clips with `M01.XML` sidecars and THMBNL thumbnails.
 //! [`Card::shot`] makes tiny structural files (fast); [`Card::photo`] and [`Card::video`] make
 //! real pictures and footage (for previews, develop and the UI).
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "builds test fixtures: a panic is the failing test's report")]
 #![doc(hidden)]
 
 use image::RgbImage;

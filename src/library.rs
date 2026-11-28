@@ -33,7 +33,7 @@ pub fn library_id(root: &Path) -> Result<String> {
     }
     std::fs::create_dir_all(p.parent().unwrap_or(root))?;
     let id = uuid::Uuid::new_v4().to_string();
-    std::fs::write(&p, &id)?;
+    crate::photo_state::save(&p, id.as_bytes())?;
     Ok(id)
 }
 
@@ -268,13 +268,11 @@ impl Library {
         }
         let state = self.root.join(STATE_DIR);
         std::fs::create_dir_all(&state)?;
-        let tmp = state.join("hashes.tsv.tmp");
-        let mut f = std::io::BufWriter::new(File::create(&tmp)?);
+        let mut out = String::new();
         for ((rel, s, m), h) in &self.hash_cache {
-            writeln!(f, "{rel}\t{s}\t{m}\t{h}")?;
+            out.push_str(&format!("{rel}\t{s}\t{m}\t{h}\n"));
         }
-        drop(f);
-        std::fs::rename(tmp, state.join("hashes.tsv"))?;
+        crate::photo_state::save(&state.join("hashes.tsv"), out.as_bytes())?;
         self.hash_cache_dirty = false;
         Ok(())
     }
@@ -352,12 +350,7 @@ pub fn forget(root: &Path, keys: &HashSet<String>) -> Result<usize> {
     if dropped == 0 {
         return Ok(0);
     }
-    let tmp = p.with_extension("tsv.tmp");
-    let mut f = File::create(&tmp)?;
-    f.write_all(out.as_bytes())?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, &p)?;
+    crate::photo_state::save(&p, out.as_bytes())?;
     Ok(dropped)
 }
 
@@ -448,10 +441,7 @@ fn set_entry<T: serde::Serialize + serde::de::DeserializeOwned>(file: &Path, nam
         Some(v) => map.insert(rel.clone(), v),
         None => map.remove(&rel),
     };
-    let p = root.join(STATE_DIR).join(name);
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&map)?)?;
-    std::fs::rename(tmp, p)?;
+    crate::photo_state::save(&root.join(STATE_DIR).join(name), &serde_json::to_vec_pretty(&map)?)?;
     crate::records::touch(&root, &rel, name)
 }
 
@@ -508,4 +498,86 @@ pub fn set_iptc(file: &Path, iptc: &Iptc) -> Result<()> {
     set_entry(file, "iptc.json", (!iptc.is_empty()).then(|| iptc.clone()))?;
     crate::xmp::after_change(file, crate::xmp::Force { iptc: true, ..Default::default() });
     Ok(())
+}
+
+// ---------- a library that moved (another drive letter, mount point or folder) ----------
+
+/// Where a library with storage id `id`, last seen at `remembered`, is now: its old path's tail
+/// on each of `volumes` (`E:\Photos` → `F:\Photos`, `/Volumes/A/Photos` → `/Volumes/B/Photos`), or
+/// any folder up to three levels into a volume holding `.siftshot/library-id` = `id`. Every place
+/// found, never `remembered` itself.
+pub fn find_moved(remembered: &Path, id: &str, volumes: &[PathBuf]) -> Vec<PathBuf> {
+    let matches = |p: &Path| std::fs::read_to_string(p.join(STATE_DIR).join("library-id")).is_ok_and(|s| s.trim() == id);
+    let parts: Vec<_> = remembered.components().filter(|c| matches!(c, std::path::Component::Normal(_))).collect();
+    let mut found: Vec<PathBuf> = vec![];
+    let mut add = |p: PathBuf| {
+        if p != remembered && !found.contains(&p) {
+            found.push(p);
+        }
+    };
+    for v in volumes {
+        for k in 0..parts.len() {
+            let p = parts[k..].iter().fold(v.clone(), |p, c| p.join(c));
+            if matches(&p) {
+                add(p);
+            }
+        }
+        let walk = WalkDir::new(v).max_depth(3).into_iter().filter_entry(|e| {
+            e.depth() == 0 || (e.file_type().is_dir() && !e.file_name().to_string_lossy().starts_with(['.', '$']) && !skip_app_dir(e))
+        });
+        for e in walk.flatten() {
+            if e.file_type().is_dir() && matches(e.path()) {
+                add(e.into_path());
+            }
+        }
+    }
+    found
+}
+
+/// The mounted volumes a moved library could be on (and the home folder).
+pub fn mounted_volumes() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = vec![];
+    let dirs_of = |p: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(p).map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default()
+    };
+    if cfg!(windows) {
+        v.extend((b'A'..=b'Z').map(|d| PathBuf::from(format!("{}:\\", d as char))).filter(|p| p.is_dir()));
+    } else if cfg!(target_os = "macos") {
+        v.extend(dirs_of(Path::new("/Volumes")));
+    } else {
+        for base in ["/media", "/run/media"] {
+            for user in dirs_of(Path::new(base)) {
+                v.extend(dirs_of(&user));
+            }
+        }
+        v.extend(dirs_of(Path::new("/mnt")));
+    }
+    v.extend(dirs::home_dir());
+    v
+}
+
+/// Settings whose photo or video library folder is gone, pointed at where that library is now
+/// (found by its storage id, remembered in the catalogs in `catalogs`), when exactly one place
+/// has it. Returns a sentence for each library followed (and each found in several places).
+pub fn follow_moved(s: &mut crate::config::Settings, catalogs: &Path, volumes: &[PathBuf]) -> Vec<String> {
+    let known = crate::catalog::Catalog::all_in(catalogs);
+    let mut notes = vec![];
+    for (what, preset) in [("photo", &mut s.photos), ("video", &mut s.videos)] {
+        let Some(dest) = preset.dest.clone().filter(|d| !d.exists()) else { continue };
+        let Some(c) = known.iter().find(|c| c.root == dest) else { continue };
+        match find_moved(&dest, &c.id, volumes).as_slice() {
+            [] => {}
+            [one] => {
+                notes.push(format!("Your {what} library is now at {} (it was at {}). Siftshot follows it.", one.display(), dest.display()));
+                preset.dest = Some(one.clone());
+            }
+            many => notes.push(format!(
+                "Your {what} library isn't at {} any more, and is in {} places ({}). Choose one in Settings.",
+                dest.display(),
+                many.len(),
+                many.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+            )),
+        }
+    }
+    notes
 }

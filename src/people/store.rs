@@ -40,6 +40,29 @@ impl FaceRow {
     }
 }
 
+/// One photo's faces as they travel to another library (`photo_state::People`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PhotoFaces {
+    pub detector: String,
+    pub faces: Vec<TravellingFace>,
+}
+
+/// A face as it travels: no ids (they're this library's), the person by name.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TravellingFace {
+    pub rect: [f32; 4],
+    pub eye_px: f32,
+    pub score: f32,
+    #[serde(with = "crate::photo_state::b64")]
+    pub crop: Vec<u8>,
+    pub model: String,
+    #[serde(with = "crate::photo_state::b64")]
+    pub vec: Vec<u8>,
+    /// The person's name, when they have one.
+    pub person: Option<String>,
+    pub pinned: bool,
+}
+
 /// A new face to store.
 pub struct NewFace {
     pub rect: [f32; 4],
@@ -405,6 +428,129 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(n)
+    }
+
+    // ---------- the photo-state registry's side (`photo_state::People`) ----------
+
+    /// Every photo looked at for faces.
+    pub fn rels(&self) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT rel FROM photos UNION SELECT rel FROM faces")?;
+        Ok(st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Photos with at least one face (what's worth re-attaching: a photo with none is just looked
+    /// at again).
+    pub fn face_rels(&self) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT DISTINCT rel FROM faces")?;
+        Ok(st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Faces follow their photos (`old → new`, together, so swaps work). What was stored at a new
+    /// path is replaced (the moved photo's faces, names and corrections win). A moved photo there
+    /// with the stored size takes the file's time now, so it isn't looked at again.
+    pub fn rekey(&self, pairs: &[(String, String)]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for (old, new) in pairs {
+            tx.execute("UPDATE faces SET rel = char(1) || ?2 WHERE rel = ?1", params![old, new])?;
+            tx.execute("UPDATE photos SET rel = char(1) || ?2 WHERE rel = ?1", params![old, new])?;
+        }
+        for (_, new) in pairs {
+            tx.execute("DELETE FROM faces WHERE rel = ?1", [new])?;
+            tx.execute("DELETE FROM photos WHERE rel = ?1", [new])?;
+            tx.execute("UPDATE faces SET rel = ?1 WHERE rel = char(1) || ?1", [new])?;
+            tx.execute("UPDATE photos SET rel = ?1 WHERE rel = char(1) || ?1", [new])?;
+            let (size, mt) = file_stamp(&self.abs(new));
+            tx.execute("UPDATE photos SET mtime = ?3 WHERE rel = ?1 AND size = ?2", params![new, size, mt])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn forget(&self, rels: &[String]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for r in rels {
+            tx.execute("DELETE FROM faces WHERE rel = ?1", [r])?;
+            tx.execute("DELETE FROM photos WHERE rel = ?1", [r])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A photo's faces as they travel: boxes, crops, vectors and the names of named people (an
+    /// unnamed group means nothing in another library). `None`: never looked at.
+    pub fn export_photo(&self, rel: &str) -> Result<Option<PhotoFaces>> {
+        let detector: Option<Option<String>> =
+            self.conn.query_row("SELECT detector FROM photos WHERE rel = ?1", [rel], |r| r.get(0)).optional()?;
+        let Some(detector) = detector else { return Ok(None) };
+        let mut st = self.conn.prepare(
+            "SELECT f.x, f.y, f.w, f.h, f.eye_px, f.score, f.crop, f.model, f.vec, p.name, f.pinned
+             FROM faces f LEFT JOIN persons p ON p.id = f.person WHERE f.rel = ?1 ORDER BY f.id",
+        )?;
+        let faces = st
+            .query_map([rel], |r| {
+                let name: Option<String> = r.get(9)?;
+                Ok(TravellingFace {
+                    rect: [r.get::<_, f64>(0)? as f32, r.get::<_, f64>(1)? as f32, r.get::<_, f64>(2)? as f32, r.get::<_, f64>(3)? as f32],
+                    eye_px: r.get::<_, f64>(4)? as f32,
+                    score: r.get::<_, f64>(5)? as f32,
+                    crop: r.get::<_, Option<Vec<u8>>>(6)?.unwrap_or_default(),
+                    model: r.get(7)?,
+                    vec: r.get::<_, Option<Vec<u8>>>(8)?.unwrap_or_default(),
+                    pinned: name.is_some() && r.get::<_, i64>(10)? != 0,
+                    person: name,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some(PhotoFaces { detector: detector.unwrap_or_default(), faces }))
+    }
+
+    /// Take in a photo's travelling faces (now at `rel`), only when this library hasn't looked at
+    /// that photo yet. A named face joins the person of that name here (made if there's none).
+    pub fn import_photo(&self, rel: &str, p: &PhotoFaces) -> Result<bool> {
+        let seen: Option<i64> = self.conn.query_row("SELECT 1 FROM photos WHERE rel = ?1", [rel], |r| r.get(0)).optional()?;
+        if seen.is_some() {
+            return Ok(false);
+        }
+        let (size, mt) = file_stamp(&self.abs(rel));
+        let tx = self.conn.unchecked_transaction()?;
+        for f in &p.faces {
+            let person = match f.person.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                None => None,
+                Some(name) => {
+                    let found: Option<i64> = tx
+                        .query_row("SELECT id FROM persons WHERE name = ?1 COLLATE NOCASE ORDER BY id LIMIT 1", [name], |r| r.get(0))
+                        .optional()?;
+                    Some(match found {
+                        Some(id) => id,
+                        None => {
+                            tx.execute("INSERT INTO persons (name) VALUES (?1)", [name])?;
+                            tx.last_insert_rowid()
+                        }
+                    })
+                }
+            };
+            let vec = (!f.vec.is_empty() && unblob(&f.vec).is_some()).then_some(&f.vec);
+            tx.execute(
+                "INSERT INTO faces (rel, x, y, w, h, eye_px, score, crop, model, vec, person, pinned) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    rel,
+                    f.rect[0] as f64,
+                    f.rect[1] as f64,
+                    f.rect[2] as f64,
+                    f.rect[3] as f64,
+                    f.eye_px as f64,
+                    f.score as f64,
+                    f.crop,
+                    f.model,
+                    vec,
+                    person,
+                    (person.is_some() && f.pinned) as i64
+                ],
+            )?;
+        }
+        tx.execute("INSERT INTO photos (rel, size, mtime, detector) VALUES (?1, ?2, ?3, ?4)", params![rel, size, mt, p.detector])?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Photos (library-relative) each person is in.

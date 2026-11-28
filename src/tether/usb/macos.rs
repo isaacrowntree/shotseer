@@ -51,10 +51,12 @@ struct Ivars {
 }
 
 fn id_of(d: &ICDevice) -> String {
+    // SAFETY: ICDevice getters on a device the browser handed us; no preconditions.
     unsafe { d.UUIDString() }.map(|s| s.to_string()).unwrap_or_else(|| format!("{:p}", d as *const ICDevice))
 }
 
 fn name_of(d: &ICDevice) -> String {
+    // SAFETY: ICDevice getters on a device the browser handed us; no preconditions.
     unsafe { d.name() }.map(|s| s.to_string()).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Camera".into())
 }
 
@@ -66,8 +68,10 @@ define_class!(
     #[ivars = Ivars]
     struct Delegate;
 
+    // SAFETY: Delegate is a plain NSObject subclass whose only ivar is a channel sender: NSObjectProtocol holds.
     unsafe impl NSObjectProtocol for Delegate {}
 
+    // SAFETY: the delegate methods below have the exact selectors and argument types ImageCaptureCore calls.
     unsafe impl ICDeviceBrowserDelegate for Delegate {
         #[unsafe(method(deviceBrowser:didAddDevice:moreComing:))]
         fn did_add_device(&self, _b: &ICDeviceBrowser, device: &ICDevice, _more: bool) {
@@ -75,6 +79,7 @@ define_class!(
             let cam = cam.retain();
             MAIN.with_borrow_mut(|m| {
                 let Some(m) = m else { return };
+                // SAFETY: an ImageCaptureCore call on objects we hold, on the main thread (every caller runs inside `on_main`).
                 unsafe {
                     cam.setDelegate(Some(ProtocolObject::from_ref(&*m.delegate)));
                     cam.requestOpenSession();
@@ -89,6 +94,7 @@ define_class!(
         }
     }
 
+    // SAFETY: the delegate methods below have the exact selectors and argument types ImageCaptureCore calls.
     unsafe impl ICDeviceDelegate for Delegate {
         #[unsafe(method(didRemoveDevice:))]
         fn did_remove(&self, device: &ICDevice) {
@@ -109,6 +115,7 @@ define_class!(
         }
     }
 
+    // SAFETY: the delegate methods below have the exact selectors and argument types ImageCaptureCore calls.
     unsafe impl ICCameraDeviceDelegate for Delegate {
         #[unsafe(method(cameraDevice:didAddItems:))]
         fn did_add_items(&self, camera: &ICCameraDevice, items: &NSArray<ICCameraItem>) {
@@ -186,6 +193,7 @@ define_class!(
 impl Delegate {
     fn new(mtm: MainThreadMarker, tx: mpsc::Sender<UsbEvent>) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars { tx });
+        // SAFETY: `init` on a freshly allocated Delegate with its ivars set (NSObject's initialiser).
         unsafe { msg_send![super(this), init] }
     }
     fn send(&self, e: UsbEvent) {
@@ -204,6 +212,7 @@ impl Delegate {
 fn on_main(f: impl FnOnce(MainThreadMarker) + Send + 'static) {
     match MainThreadMarker::new() {
         Some(mtm) => f(mtm),
+        // SAFETY: this closure runs on the main queue, which is the main thread.
         None => DispatchQueue::main().exec_async(move || f(unsafe { MainThreadMarker::new_unchecked() })),
     }
 }
@@ -215,6 +224,7 @@ pub(super) fn start(tx: mpsc::Sender<UsbEvent>) -> Result<Box<dyn Backend>> {
                 return; // one browser per process
             }
             let delegate = Delegate::new(mtm, tx);
+            // SAFETY: an ImageCaptureCore call on objects we hold, on the main thread (every caller runs inside `on_main`).
             unsafe {
                 let browser = ICDeviceBrowser::new();
                 browser.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -245,11 +255,13 @@ impl Backend for Icc {
                 let _ = done.send(Ok(None));
                 return;
             };
+            // SAFETY: an ImageCaptureCore call on objects we hold, on the main thread (every caller runs inside `on_main`).
             let name = unsafe { file.originalFilename().or_else(|| file.name()) }.map(|s| s.to_string());
             let (Some(name), Some(dir), Some(part)) = (name, to.parent(), to.file_name()) else {
                 let _ = done.send(Ok(None));
                 return;
             };
+            // SAFETY: an ImageCaptureCore call on objects we hold, on the main thread (every caller runs inside `on_main`).
             unsafe {
                 let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&dir.to_string_lossy()), true);
                 let save_as = NSString::from_str(&part.to_string_lossy());

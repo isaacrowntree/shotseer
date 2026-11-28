@@ -34,6 +34,7 @@ pub(crate) fn cgimage_to_rgb(img: &objc2_core_graphics::CGImage) -> Option<image
     if w == 0 || h == 0 || (w as u64) * (h as u64) > 200_000_000 {
         return None;
     }
+    // SAFETY: reading an immutable CoreGraphics constant (a CFString static).
     let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
     let mut buf = vec![0u8; w * h * 4];
     // SAFETY: `buf` holds h rows of w RGBX pixels and outlives the context, which is dropped below.

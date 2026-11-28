@@ -314,10 +314,7 @@ pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
     } else {
         all.insert(rel.clone(), e.clone());
     }
-    let p = edits_path(&root);
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&all)?)?;
-    std::fs::rename(tmp, p)?;
+    crate::photo_state::save(&edits_path(&root), &serde_json::to_vec_pretty(&all)?)?;
     crate::records::touch(&root, &rel, crate::records::EDITS)?;
     for old in &moved {
         crate::records::touch(&root, old, crate::records::EDITS)?;
@@ -344,7 +341,7 @@ pub fn export(path: &Path, e: &Edit, dest_dir: &Path, quality: u8, max_px: Optio
         n += 1;
     }
     let buf = crate::preview::encode_jpeg(&img, quality).context("encoding the JPEG")?;
-    std::fs::write(&out, &buf)?;
+    std::fs::write(&out, &buf)?; // an exported JPEG, not library state
     // Carry the camera metadata over (shot time keeps the export linked to its original).
     if let Some(m) = crate::media::read_meta(path) {
         use little_exif::exif_tag::ExifTag;

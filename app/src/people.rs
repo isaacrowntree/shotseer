@@ -2,6 +2,29 @@
 //! persons and corrections, and the person filter of the day, month and search views.
 
 use crate::prelude::*;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! people_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            people::people_status,
+            people::people_setup,
+            people::people_list,
+            people::person_faces,
+            people::people_photos,
+            people::people_shots,
+            people::person_rename,
+            people::person_hide,
+            people::person_cover,
+            people::people_merge,
+            people::people_split,
+            people::person_not,
+            people::person_forget,
+            people::people_forget_all,
+        ] $($rest)*)
+    };
+}
+pub(crate) use people_commands;
 use siftshot::people::{self, Model, Store};
 
 /// What the UI needs to show People's state.
@@ -334,7 +357,7 @@ pub(crate) fn spawn_people(app: AppHandle) {
                 d % 16 != 0 || Settings::load().people.enabled
             });
             if let Err(e) = &r {
-                eprintln!("siftshot: people: {e:#}");
+                tracing::warn!("siftshot: people: {e:#}");
             }
             let _ = PeopleProgressEvent(0usize, 0usize).emit(&app);
             let _ = PeopleChangedEvent(()).emit(&app);

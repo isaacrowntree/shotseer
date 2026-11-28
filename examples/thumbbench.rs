@@ -14,6 +14,7 @@
 //! - `loupe_busy`: a grid of 500 tiles is filling when the loupe opens a 2560 px frame: its latency.
 //! - `loupe`: 200 frames at 2560 px, then the same again (from the caches): per-frame ms; zoom to 100% ×20.
 //! - `rss`: peak memory after grid + loupe over all N shots (run with `--shots 10000` for the 10k day).
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 #[path = "perfkit/mod.rs"]
 mod perfkit;
 

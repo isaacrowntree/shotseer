@@ -687,7 +687,7 @@ pub fn days(root: &Path) -> Vec<Day> {
         let mut pool: Vec<PathBuf> = best.into_iter().filter(|(r, _)| *r == top).map(|(_, p)| p).collect();
         pool.sort();
         let cover = pool.get(pool.len() / 2).cloned();
-        let rel = e.path().strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = crate::util::rel(e.path(), root).to_string_lossy().replace('\\', "/");
         let year = rel.split('/').next().filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit())).unwrap_or("Other").to_string();
         out.push(Day {
             name: e.file_name().to_string_lossy().into_owned(),

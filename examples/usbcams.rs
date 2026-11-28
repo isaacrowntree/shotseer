@@ -4,6 +4,7 @@
 //!   cargo run --release --example usbcams -- [seconds=60] [download-dir]
 //!
 //! Windows: Windows Portable Devices. macOS: ImageCaptureCore (the main thread runs the run loop).
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
 use siftshot::tether::usb::{self, UsbEvent};
 use std::path::PathBuf;

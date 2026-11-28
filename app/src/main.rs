@@ -67,130 +67,37 @@ pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
     format!("{e:#}")
 }
 
+/// Every module's commands, in one line: each module lists its own (`<module>_commands!`, next to the
+/// commands), so adding a command never edits a shared list. The `commands_registered` test checks
+/// that every `#[tauri::command]` in app/src is in one of them.
+macro_rules! every_command {
+    ($end:ident) => {
+        join_commands!($end [] settings::settings_commands updates::updates_commands media::media_commands sync::sync_commands tether::tether_commands tidy::tidy_commands logging::logging_commands platform::platform_commands import::import_commands library::library_commands open::open_commands cull::cull_commands ai::ai_commands find::find_commands develop::develop_commands lens::lens_commands perf::perf_commands thumbs::thumbs_commands people::people_commands)
+    };
+}
+
+/// Hands the list built so far to the next module's macro, which appends its commands; at the end,
+/// gives the whole list to `$end`.
+macro_rules! join_commands {
+    ($end:ident [$($done:tt)*]) => {
+        $end!($($done)*)
+    };
+    ($end:ident [$($done:tt)*] $m:ident::$list:ident $($rest:tt)*) => {
+        crate::$m::$list!(join_commands $end [$($done)*] $($rest)*)
+    };
+}
+
+macro_rules! collect_commands {
+    ($($t:tt)*) => {
+        tauri_specta::collect_commands![$($t)*]
+    };
+}
+
 /// Every command and event the UI uses. `cargo test` writes their TypeScript (and every type they
 /// carry) into `frontend/src/lib/bindings.ts`: see the `bindings` test below.
 fn specta() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new()
-        .commands(tauri_specta::collect_commands![
-            app_info,
-            components_check,
-            media::video_source,
-            media::video_storyboard,
-            sync_status,
-            tether::tether_info,
-            tether::tether_new_segment,
-            tether::tether_name_segment,
-            tether::tether_end_segments,
-            tether::segment_rename,
-            set_sync,
-            pair_code,
-            pair_code_left,
-            list_merges,
-            lightroom_catalogs,
-            pick_catalog,
-            lightroom_held_choice,
-            rejects_to_trash_preview,
-            rejects_to_trash,
-            put_back,
-            sidecars_preview,
-            sidecars_write,
-            storage_report,
-            clear_cache,
-            sync_forget,
-            pair_with,
-            sync_push,
-            sync_cancel,
-            sync_free,
-            updates_check,
-            updates::updates_pending,
-            app_update_install,
-            components_install,
-            updates::components_cancel,
-            updates::components_remove,
-            updates::components_later,
-            restart_app,
-            settings::first_close_answer,
-            settings::inspect_library,
-            settings::lightroom_libraries,
-            settings::export_settings,
-            settings::import_settings,
-            logging::problem_report,
-            logging::open_problem_report,
-            logging::show_logs,
-            logging::show_data_folder,
-            logging::crash_seen,
-            save_settings,
-            set_autostart,
-            open_privacy_settings,
-            pick_folder,
-            free_space,
-            reveal,
-            open_path,
-            exif,
-            preview_import,
-            start_import,
-            cancel_import,
-            save_import_log,
-            eject_card,
-            library_days,
-            library_day,
-            find_old_imports,
-            plan_old_imports,
-            run_merge,
-            undo_merge,
-            take_pending_open,
-            ack_open,
-            cull_day,
-            cull_cancel,
-            day_rename,
-            set_flag,
-            set_rating,
-            set_label,
-            ai_status,
-            shot_tags,
-            search_tag,
-            find::search_any,
-            find::find_similar,
-            find::near_duplicates,
-            find::collections_list,
-            find::collection_save,
-            find::collection_remove,
-            find::collection_shots,
-            find::photo_info,
-            find::edit_keywords,
-            find::set_iptc,
-            find::offline_libraries,
-            find::offline_day,
-            develop_preview,
-            get_edit,
-            save_edit,
-            auto_straighten,
-            export_photos,
-            lens_report,
-            lens_correction,
-            library_lenses,
-            perf::perf_marks,
-            develop::dust_photo,
-            develop::remove_dust,
-            develop::remove_dust_day,
-            develop::dust_day,
-            develop::dust_body_maps,
-            thumbs::thumbs_leave,
-            people::people_status,
-            people::people_setup,
-            people::people_list,
-            people::person_faces,
-            people::people_photos,
-            people::people_shots,
-            people::person_rename,
-            people::person_hide,
-            people::person_cover,
-            people::people_merge,
-            people::people_split,
-            people::person_not,
-            people::person_forget,
-            people::people_forget_all,
-        ])
+        .commands(every_command!(collect_commands))
         .events(events::all())
         // Sizes and counts are far below 2^53; they've always been plain numbers in the UI.
         .dangerously_cast_bigints_to_number()
@@ -206,6 +113,7 @@ fn main() {
         update::update_now_and_exit();
     }
     #[cfg(windows)]
+    // SAFETY: SetErrorMode only changes this process's error-dialog flags; no pointers.
     unsafe {
         use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetErrorMode};
         // Never pop "There is no disk in the drive" while probing card readers.
@@ -247,6 +155,8 @@ fn main() {
     if let Some(p) = perf::plugin() {
         builder = builder.plugin(p);
     }
+    // Siftshot can't run without its window: a failure here panics into the crash report (logging.rs).
+    #[expect(clippy::expect_used, reason = "nothing to fall back to: the crash handler reports it")]
     builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_decorum::init())
@@ -306,7 +216,7 @@ fn main() {
             let menu = tray_menu(app.handle(), &[])?;
             // macOS: a monochrome "template" icon the menu bar tints for light/dark; elsewhere the app icon.
             // With a dot while an update waits (stream ONBOARD, J12-02).
-            let tray_icon = tray_icon_now(app.handle()).expect("icon");
+            let tray_icon = tray_icon_now(app.handle()).ok_or("the tray icon didn't decode")?;
             TrayIconBuilder::with_id("main")
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))
@@ -427,6 +337,48 @@ fn main() {
                 });
             }
         });
+}
+
+#[cfg(test)]
+mod commands {
+    /// Every command's name, as registered.
+    macro_rules! command_names {
+        ($($($seg:ident)::+),* $(,)?) => {
+            [$(stringify!($($seg)::+)),*]
+        };
+    }
+
+    /// Every `#[tauri::command]` in app/src (any OS's file) is in a module's command list, once.
+    #[test]
+    fn commands_registered() {
+        let registered: Vec<&str> = every_command!(command_names).iter().map(|p| p.rsplit("::").next().unwrap_or(p).trim()).collect();
+        let mut seen = std::collections::BTreeSet::new();
+        for name in &registered {
+            assert!(seen.insert(*name), "{name} is registered twice");
+        }
+        let mut declared = std::collections::BTreeSet::new();
+        for f in walkdir::WalkDir::new("src").into_iter().filter_map(Result::ok) {
+            if f.path().extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(f.path()).unwrap_or_default();
+            let lines: Vec<&str> = text.lines().collect();
+            for (i, l) in lines.iter().enumerate() {
+                if !l.trim_start().starts_with("#[tauri::command") {
+                    continue;
+                }
+                // The function after the attributes and doc comments.
+                let name = lines[i + 1..].iter().find_map(|l| {
+                    let rest = l.split_once("fn ")?.1;
+                    Some(rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next()?.to_string())
+                });
+                declared.insert(name.unwrap_or_default());
+            }
+        }
+        let missing: Vec<_> = declared.iter().filter(|d| !seen.contains(d.as_str())).collect();
+        assert!(missing.is_empty(), "commands not in any <module>_commands! list: {missing:?}");
+        assert!(declared.len() > 100, "found only {} commands: is the scan still reading app/src?", declared.len());
+    }
 }
 
 #[cfg(test)]

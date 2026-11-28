@@ -11,6 +11,7 @@
 //! Takes whole shots (RAW + JPEG) from the start of the card up to `--max-gb` (default 8). For cold numbers run
 //! each mode on a freshly attached disk image (`cargo xtask perf` does). `<dest>` is emptied first and removed
 //! after; it must not exist, be empty, or have been made by this tool.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 #[path = "perfkit/mod.rs"]
 mod perfkit;
 
@@ -31,6 +32,7 @@ fn read_uncached(p: &Path, buf: &mut [u8]) -> u64 {
     #[cfg(not(windows))]
     let mut f = std::fs::File::open(p).expect("open");
     #[cfg(target_os = "macos")]
+    // SAFETY: fcntl(F_NOCACHE) on a descriptor `f` owns for the duration of the call.
     unsafe {
         use std::os::fd::AsRawFd;
         libc::fcntl(f.as_raw_fd(), libc::F_NOCACHE, 1);

@@ -15,12 +15,12 @@ pub mod cluster;
 #[cfg(target_os = "macos")]
 mod mlx_net;
 pub mod model;
-#[cfg(any(target_os = "macos", test))]
-mod onnxpb;
+#[cfg(any(target_os = "macos", test, fuzzing))]
+pub(crate) mod onnxpb;
 pub mod store;
 
 pub use model::{Model, Recognizer};
-pub use store::Store;
+pub use store::{PhotoFaces, Store, TravellingFace};
 
 use anyhow::{Context, Result, bail};
 use image::RgbImage;
@@ -141,6 +141,8 @@ pub fn index_with(
     if lock.try_lock().is_err() {
         bail!("another siftshot is already finding people in this library");
     }
+    // Photos moved outside Siftshot keep their faces and names before the prune.
+    let _ = crate::photo_state::reattach::run(library, crate::photo_state::reattach::Mode::Apply);
     let store = Store::open(library)?;
     let _ = store.prune();
     let mut report = IndexReport { model: Some(rec.model), backend: rec.backend.clone(), note, ..Default::default() };
@@ -178,7 +180,7 @@ pub fn index_with(
                     Ok(f) => f,
                     Err(e) => {
                         // Not recorded as done: tried again next run.
-                        eprintln!("siftshot: people: {}: {e:#}", p.display());
+                        tracing::warn!("siftshot: people: {}: {e:#}", p.display());
                         if !progress(done, todo.len()) {
                             return Ok(report);
                         }

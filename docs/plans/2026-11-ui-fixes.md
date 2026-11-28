@@ -365,6 +365,52 @@ write-back); borrow crates pinned by git revision where they lead, and adopt the
   the editor: HSL, colour grading, profiles, curves, masks, heal/clone beyond dust, NR/sharpen tools, virtual copies,
   snapshots, print/book, plugins, docking. Later: true raw develop via `craft-raw` once its camera colour is measured.
 
+## Competitor additions: Aftershoot and Excire (2026-11-28)
+
+Checked against their current releases (Aftershoot changelog to v2.25.0, Oct 2026, and its July 2026 roadmap;
+Excire Search 2026 and Excire Foto 2027). Aftershoot is now a $45/month all-in-one: culling with cull to target,
+per-person coverage and on-device face recognition, RAW editing, retouching and object removal, client delivery,
+tethering in beta, and a free Lightroom alternative ("Photon") announced. Excire Search 2026 (Lightroom plug-in) has
+prompt search including video, duplicates and near-duplicates including bursts, AI culling and focus checks; Excire
+Foto 2027 adds search for text in images but publishes no changelog and may be slowing. Siftshot's edge: works before
+the catalog (card, tether, folder), local with no account or subscription, explains every call, hands off as standard
+XMP to Lightroom or LightCraft (ADR 0019), CLI for agents. Where a competitor already ships a feature, Siftshot's
+version must beat it on that edge, not just match it.
+
+**Stream E (culling), added:**
+- **E-A1 Cull while shooting:** tethered frames are scored as they arrive; blinks, missed focus and closed eyes show
+  in the tether bar while a reshoot is still possible. (Aftershoot's tethering is beta and doesn't cull live.)
+- **E-A2 Coverage list:** name the people who must appear (from People, or a list pasted/typed per shoot); show who
+  has no sharp, eyes-open keeper yet, live during tethering and after import, and from the CLI
+  (`siftshot coverage --json`). Aftershoot shows per-person coverage after the cull; ours works during the shoot,
+  from a list you set up beforehand, offline.
+- **E-A3 Best face per person in group shots:** rank group frames by everyone sharp with eyes open, and for each person
+  show the frame with their best face, so the editor knows where to swap from.
+- **E-A4 Reasons for every call:** "eyes closed (2 of 5 faces)", "focus on the ear, not the eye"; with keep-about-N,
+  list the close calls the cut-off dropped.
+- **E-A5 Local culling profile:** learns from your picks, including picks read back from Lightroom; a file you can see,
+  reset, move to another machine or share with a second shooter. No account.
+- **E-A6 Match exposure and white balance across a set** (within the ADR 0019 basics; style stays with the editor).
+- **E-A7 Multi-camera timeline:** line up bodies or a second shooter whose clocks disagree, from the same moment seen
+  in both, so bursts and culling work across cameras.
+
+**Stream G (search), added on top of LIB's backend (phrase search, similar, near-duplicates, keywords):**
+- **G-X1 Text plus real filters in one query:** "sharp picks of Anna at the beach, 85mm, 2025" combining phrase search
+  with person, mark, rating, lens, date, place and sharpness. Neither Excire nor Lightroom does this in one query.
+- **G-X2 Fewer, better keywords:** suggested, accepted in bulk, mapped into the Lightroom keyword hierarchy, switchable
+  per library; never hundreds of generic tags.
+- **G-X3 Duplicates across drives, cards and libraries** (exact by BLAKE3, near by vectors); "show me" and "keep the
+  best" only, never automatic deletion.
+- **G-X4 Text in images:** OCR so race bibs, signs and name cards are searchable (event and sports work).
+- **G-X5 Search clips** by phrase, from sampled frames.
+- **G-X6 Aesthetic score as a separate hint** with a reason, never mixed with technical quality.
+
+**People, added:** **P-X1** write face regions as MWG regions in the sidecar so Lightroom, LightCraft and digiKam
+read the names; read them back. No age or gender filters.
+
+**CLI, added:** `siftshot stats --json` (lenses, focal lengths, cameras, keep rate); `similar`, `coverage` and
+`cull --json` documented as the agent route.
+
 ## Deferred (with reasons; added to ROADMAP)
 
 - **Survey view (N)**: compare covers choosing within a burst; survey is a second layout to maintain.

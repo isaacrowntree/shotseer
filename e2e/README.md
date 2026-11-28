@@ -1,6 +1,6 @@
 # UI test
 
-`tests/ui.rs` drives the real Siftshot app through a whole session (first run, import, library, culling keys,
+`tests/ui/main.rs` drives the real Siftshot app through a whole session (first run, import, library, culling keys,
 loupe, develop, export, crop, video, tidy up, card pulled) with **real input**: trusted clicks and key presses
 that go to the focused element as a person's would. One set of named steps runs on three routes (ADR 0012):
 
@@ -9,6 +9,10 @@ cargo xtask e2e              # this machine: the Windows app (from WSL or Window
 cargo xtask e2e --linux      # the Linux app in an OrbStack/Docker container (from macOS or Linux)
 cargo xtask e2e <card-dir>   # a real card's folder instead of the synthetic one (adds the AI search check)
 ```
+
+`SIFTSHOT_E2E_STEPS=first_run,import_preview,import_run,video cargo xtask e2e --linux` runs only the listed steps (a
+step needs the earlier ones it builds on): a cheap loop for one step, e.g. when chasing a flaky one.
+`SIFTSHOT_E2E_REPEAT=<step>:<n>[,…]` runs those steps `n` times in a row in the same session.
 
 `cargo xtask e2e` builds the fixture card (`examples/fixture_card.rs`), the CLI and the app, then runs the test.
 It never touches your settings, library or cards: everything goes to the fixture folder's `run/` (settings,
@@ -73,7 +77,9 @@ msedgedriver that matches the installed WebView2) and `card/`. WSL needs mirrore
 
 ## Writing steps
 
-A step is an `async fn(c: &mut Ctx)` added to the list in `ui()`. Use only `Session`:
+A step is an `async fn(c: &mut Ctx)` in its area's file (`tests/ui/<area>.rs`: onboard, import, library, develop,
+media, marks, ai, selection, tether, look, data, card), added to that file's `steps` list; `ui()` in `tests/ui/main.rs`
+runs the areas in order (a new area is one line there). Use only `Session`:
 
 - input: `click(css)`, `double_click(css)`, `click_with("Shift", css)` (also `"Mod"`), `press("p")`, `press("Mod+z")` (Ctrl, or ⌘ on macOS),
   `press_on(css, "ArrowRight")` (focus, then the key), `drag(css, (0.5, 0.5), (24.0, 0.0))`, `hover(css, (0.5, 0.5))`;

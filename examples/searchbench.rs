@@ -11,6 +11,7 @@
 //! are timed the same way. `--old` runs the route before stream LIB (load every vector, describe each).
 //! Reports p50/p95 per query and how much memory a query adds (the "no 150 MB spike" part of T14); building
 //! the index file once after indexing is reported on its own.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 #[path = "perfkit/mod.rs"]
 mod perfkit;
 

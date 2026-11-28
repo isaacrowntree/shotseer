@@ -181,8 +181,54 @@ pub fn catalog(library: Option<PathBuf>, offline: bool) -> Result<()> {
     }
     let library = library_or_default(library)?;
     let t = std::time::Instant::now();
+    // A scan: photos moved outside Siftshot get their state back first.
+    let r = siftshot::photo_state::reattach::run(&library, siftshot::photo_state::reattach::Mode::Apply)?;
+    print_reattached(&r, false);
     let c = catalog::Catalog::refresh_in(&dir, &library)?;
     println!("Catalogued {} files ({} shots) of {} in {:.1?}", c.files.len(), c.shots().len(), library.display(), t.elapsed());
+    Ok(())
+}
+
+/// What a re-attach did, as the CLI says it (quietly: nothing when nothing happened).
+pub fn print_reattached(r: &siftshot::photo_state::reattach::Reattached, dry_run: bool) {
+    if dry_run {
+        for (f, t) in &r.moved {
+            println!("  {f} → {t}");
+        }
+        println!("Would reattach edits for {} photos moved outside Siftshot (dry run: nothing changed)", r.moved.len());
+    } else if let Some(n) = r.note() {
+        println!("{n}");
+    }
+    if r.from_sidecars > 0 {
+        println!("Took marks and edits from the sidecars of {} photos that arrived without them", r.from_sidecars);
+    }
+    if !r.ambiguous.is_empty() {
+        println!(
+            "Left alone ({} photos): the same content is in more than one file, so it isn't clear which one they moved to:",
+            r.ambiguous.len()
+        );
+        for a in &r.ambiguous {
+            println!("  {a}");
+        }
+    }
+    for e in &r.errors {
+        eprintln!("warning: {e}");
+    }
+}
+
+/// Find photos moved or renamed outside Siftshot and carry their edits, marks, faces and the rest
+/// to where they are now.
+pub fn reattach(library: Option<PathBuf>, dry_run: bool) -> Result<()> {
+    use siftshot::photo_state::reattach::{Mode, run};
+    let library = library_or_default(library)?;
+    let r = run(&library, if dry_run { Mode::DryRun } else { Mode::Apply })?;
+    print_reattached(&r, dry_run);
+    if r.moved.is_empty() && r.ambiguous.is_empty() && r.from_sidecars == 0 && !dry_run {
+        println!("Nothing moved outside Siftshot.");
+    }
+    if !r.unknown.is_empty() {
+        println!("{} photos with edits or marks are missing and were never seen moving (deleted, or on another drive).", r.unknown.len());
+    }
     Ok(())
 }
 

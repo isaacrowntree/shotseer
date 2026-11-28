@@ -164,6 +164,17 @@ pub(crate) enum Cmd {
         #[arg(long)]
         offline: bool,
     },
+    /// Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits,
+    /// marks, faces and the rest to where they are now. Exact matches by content only; the app
+    /// and `catalog` do this by themselves.
+    Reattach {
+        /// The library (default: the saved photo library).
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Show what would be reattached; change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars.
     Keywords {
         files: Vec<PathBuf>,
@@ -421,6 +432,16 @@ impl Overrides {
 }
 
 fn main() {
+    // The library's warnings, on stderr as plain lines (as before it used `tracing`).
+    let level = std::env::var("SIFTSHOT_LOG").ok().and_then(|l| l.parse().ok()).unwrap_or(tracing_subscriber::filter::LevelFilter::INFO);
+    let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .without_time()
+        .with_target(false)
+        .with_level(false)
+        .with_max_level(level)
+        .try_init();
     let cli = Cli::parse();
     let r = match cli.cmd {
         None => cli::import::watch(),
@@ -430,10 +451,9 @@ fn main() {
         Some(Cmd::Components { install, only }) => cli::components::components(install, only),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
         Some(Cmd::People { cmd }) => cli::people::run(cmd),
-        Some(Cmd::Config) => {
-            println!("{}\n{}", Settings::path().display(), serde_json::to_string_pretty(&Settings::load()).unwrap());
-            Ok(())
-        }
+        Some(Cmd::Config) => serde_json::to_string_pretty(&Settings::load())
+            .map_err(Into::into)
+            .map(|json| println!("{}\n{json}", Settings::path().display())),
         Some(Cmd::Info { files }) => cli::info::info(files),
         Some(Cmd::Xmp { dir, ai_tags, dry_run }) => cli::xmp::run(&dir, ai_tags, dry_run),
         Some(Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes }) => {
@@ -450,6 +470,7 @@ fn main() {
         Some(Cmd::Similar { file, n, duplicates, library, window, min }) => cli::find::similar(file, n, duplicates, library, window, min),
         Some(Cmd::Collections { cmd, library }) => cli::find::collections(cmd, library),
         Some(Cmd::Catalog { library, offline }) => cli::find::catalog(library, offline),
+        Some(Cmd::Reattach { library, dry_run }) => cli::find::reattach(library, dry_run),
         Some(Cmd::Keywords { files, add, remove, clear, iptc }) => cli::find::keywords(files, add, remove, clear, iptc),
         Some(Cmd::Index { library, exports, limit, tag }) => cli::ai::index(library, exports, limit, tag),
         Some(Cmd::Picks { library, exports, json }) => cli::ai::picks(library, exports, json),

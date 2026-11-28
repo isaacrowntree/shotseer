@@ -28,6 +28,8 @@ pub mod dng;
 pub mod dust;
 pub mod exports;
 pub mod faces;
+#[cfg(any(fuzzing, test))]
+pub mod fuzz;
 pub mod horizon;
 pub mod lens;
 pub mod library;
@@ -39,10 +41,12 @@ pub mod ml;
 #[cfg(target_os = "macos")]
 pub mod mlx_siglip;
 pub mod people;
+pub mod photo_state;
 pub mod picks;
 pub mod plan;
 pub mod preview;
 pub mod records;
+pub mod relpath;
 pub mod segments;
 pub mod storage;
 pub mod sync;
@@ -50,6 +54,7 @@ pub mod testkit;
 pub mod tether;
 pub mod thumbs;
 pub mod trash;
+pub mod util;
 pub mod video;
 pub mod xmp;
 

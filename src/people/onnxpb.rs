@@ -184,8 +184,9 @@ fn tensor(b: &[u8]) -> Result<(String, Tensor)> {
         (10, Some(raw)) => raw.as_chunks::<2>().0.iter().map(|c| f16_to_f32(u16::from_le_bytes(*c))).collect(),
         (t, _) => bail!("{name}: tensor type {t} isn't supported"),
     };
-    let want: i64 = dims.iter().product();
-    if want as usize != data.len() {
+    // Untrusted dims: negative or overflowing shapes are refused, never wrapped.
+    let want = dims.iter().try_fold(1usize, |n, &d| usize::try_from(d).ok().and_then(|d| n.checked_mul(d)));
+    if want != Some(data.len()) {
         bail!("{name}: {} values for shape {dims:?}", data.len());
     }
     Ok((name, Tensor { dims, data }))
@@ -322,6 +323,16 @@ pub fn parse(model: &[u8]) -> Result<Graph> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Shapes from the file are untrusted: one whose size overflows, or a negative dimension, is an
+    /// error (found by `cargo xtask fuzz onnx`; the input is in fuzz/seeds/onnx/).
+    #[test]
+    fn overflowing_or_negative_shapes_are_errors() {
+        for dims in [vec![i64::MAX, 4], vec![-2, -3], vec![1 << 32, 1 << 32]] {
+            let m = model(&[("w", dims.clone(), vec![1.0; 6])], &[node("Relu", &["data"], "out", &[])], "data", "out");
+            assert!(parse(&m).is_err(), "{dims:?}");
+        }
+    }
 
     /// A tiny protobuf writer for building test models.
     pub(crate) fn key(n: u32, wire: u8, out: &mut Vec<u8>) {

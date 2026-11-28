@@ -126,8 +126,8 @@ pub fn assign(items: &[Item], join: f32, mut new_person: impl FnMut(&[usize]) ->
         if (ga.person.is_some() && gb.person.is_some()) || dot(&ga.unit, &gb.unit) < join || forbidden(items, ga, gb) {
             continue;
         }
-        let gb = groups[rb].take().expect("root group");
-        let ga = groups[ra].as_mut().expect("root group");
+        let Some(gb) = groups[rb].take() else { continue };
+        let Some(ga) = groups[ra].as_mut() else { continue };
         if ga.person.is_none() {
             ga.person = gb.person;
         }

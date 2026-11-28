@@ -92,9 +92,8 @@ pub fn record_path(library: &Path) -> PathBuf {
 pub fn save_record(library: &Path, picks: &[Pick]) -> anyhow::Result<()> {
     use std::io::Write;
     let p = record_path(library);
-    std::fs::create_dir_all(p.parent().unwrap())?;
-    let tmp = p.with_extension("tmp");
-    let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+    std::fs::create_dir_all(crate::util::parent(&p)?)?;
+    let mut f: Vec<u8> = vec![];
     writeln!(f, "# export\toriginal (relative to the library)\tshoot\tshot time")?;
     for k in picks {
         let orig = k
@@ -106,8 +105,7 @@ pub fn save_record(library: &Path, picks: &[Pick]) -> anyhow::Result<()> {
         let t = k.taken.map(|t| t.to_string()).unwrap_or_default();
         writeln!(f, "{}\t{}\t{}\t{}", k.export.display(), orig, k.shoot, t)?;
     }
-    f.into_inner().map_err(|e| e.into_error())?;
-    std::fs::rename(tmp, p)?;
+    crate::photo_state::save(&p, &f)?;
     Ok(())
 }
 
@@ -150,7 +148,7 @@ pub fn update_record(library: &Path, moves: &[(PathBuf, PathBuf)]) -> anyhow::Re
         out.push_str(&cols.join("\t"));
         out.push('\n');
     }
-    std::fs::write(record_path(library), out)?;
+    crate::photo_state::save(&record_path(library), out.as_bytes())?;
     Ok(())
 }
 
@@ -159,7 +157,7 @@ pub fn append_record(library: &Path, export: &Path, original: &Path, shoot: &str
     use std::io::Write;
     let p = record_path(library);
     let new = !p.exists();
-    std::fs::create_dir_all(p.parent().unwrap())?;
+    std::fs::create_dir_all(crate::util::parent(&p)?)?;
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p)?;
     if new {
         writeln!(f, "# export\toriginal (relative to the library)\tshoot\tshot time")?;

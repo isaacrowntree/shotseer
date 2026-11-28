@@ -32,6 +32,8 @@ pub struct AppInfo {
     pub last_crash: Option<String>,
     /// "Windows 11 (26100)", "macOS 15.3": for the problem report.
     pub os: String,
+    /// Things to say once, quietly (a library that moved and was followed).
+    pub notes: Vec<String>,
 }
 
 #[derive(Serialize, Clone, specta::Type)]

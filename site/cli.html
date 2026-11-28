@@ -48,6 +48,7 @@
       <a class="chip" href="#siftshot-collections-show">siftshot collections show</a>
       <a class="chip" href="#siftshot-collections-remove">siftshot collections remove</a>
       <a class="chip" href="#siftshot-catalog">siftshot catalog</a>
+      <a class="chip" href="#siftshot-reattach">siftshot reattach</a>
       <a class="chip" href="#siftshot-keywords">siftshot keywords</a>
       <a class="chip" href="#siftshot-index">siftshot index</a>
       <a class="chip" href="#siftshot-exports-reorg">siftshot exports-reorg</a>
@@ -97,6 +98,7 @@
       <li><a href="#siftshot-similar"><code>similar</code></a> Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep</li>
       <li><a href="#siftshot-collections"><code>collections</code></a> Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people</li>
       <li><a href="#siftshot-catalog"><code>catalog</code></a> Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren't plugged in</li>
+      <li><a href="#siftshot-reattach"><code>reattach</code></a> Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves</li>
       <li><a href="#siftshot-keywords"><code>keywords</code></a> Keywords (hierarchical: &quot;Places|Sydney&quot;) and IPTC fields of photos, written to their Lightroom sidecars</li>
       <li><a href="#siftshot-index"><code>index</code></a> Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos</li>
       <li><a href="#siftshot-exports-reorg"><code>exports-reorg</code></a> File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync</li>
@@ -409,6 +411,19 @@
       <dd></dd>
       <dt><code>--offline</code></dt>
       <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-reattach">
+    <h2><a href="#siftshot-reattach">siftshot reattach</a></h2>
+    <p>Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves</p>
+    <pre class="usage">siftshot reattach [OPTIONS]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd>The library (default: the saved photo library)</dd>
+      <dt><code>--dry-run</code></dt>
+      <dd>Show what would be reattached; change nothing</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>

@@ -1,0 +1,4 @@
+# Tests may unwrap: a panic there is the failure report (`clippy::unwrap_used`/`expect_used` are denied
+# elsewhere, see [workspace.lints] in Cargo.toml).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

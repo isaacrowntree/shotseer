@@ -2,6 +2,7 @@
 //! `cargo run --release --example dustparity -- <dir>` writes, per case, the upright source image,
 //! the edit (spots in sensor coordinates, divide and heal), the photo's orientation and the Rust
 //! renderer's output (`develop::spots` → `geometry` → `tone`, what exports use).
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 use siftshot::develop::{Edit, geometry, spots, tone};
 use siftshot::dust::remove::find_heal;
 use siftshot::dust::synth::{Truth, scene};

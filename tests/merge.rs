@@ -366,3 +366,30 @@ fn a_stopped_tidy_up_says_so_and_undo_has_its_record() {
     let past = merge::list_logs(&library);
     assert_eq!((past.len(), past[0].files), (1, 0), "{past:?}");
 }
+
+/// A RAW tidied in from an old dump with a sidecar siftshot wrote elsewhere (another library, a
+/// copy that left with its edit): the library gets that edit and its marks (ADR 0019).
+#[test]
+fn a_tidied_in_raw_brings_its_siftshot_edit_from_its_sidecar() {
+    let t = tempfile::tempdir().unwrap();
+    let cam = "ILCE-7M4 v2.00";
+    let dump = t.path().join("Old/DCIM/100MSDCF");
+    fs::create_dir_all(&dump).unwrap();
+    fs::write(dump.join("DSC00001.ARW"), tiff("2024:06:04 07:04:28", cam, "a")).unwrap();
+    let edit: siftshot::develop::Edit = serde_json::from_str(r#"{"exposure":0.4,"angle":1.25,"lens":"off"}"#).unwrap();
+    let want =
+        siftshot::xmp::Want { flag: Some("pick".into()), rating: Some(4), edit: edit.clone(), frame: Some((1.5, 1)), ..Default::default() };
+    let xml = siftshot::xmp::merge(None, "ARW", &want, Default::default(), "2026-11-28T10:00:00+10:00").unwrap().xml.unwrap();
+    fs::write(dump.join("DSC00001.xmp"), xml).unwrap();
+    let library = t.path().join("Photos");
+    fs::create_dir_all(&library).unwrap();
+    let s = Settings::default();
+    let o = MergeOptions::new(library.clone(), t.path().join("Exports"), &s);
+    let out = merge::execute(merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap(), &o, None, &Progress::default()).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let (rel, e) = siftshot::develop::load_edits(&library).into_iter().next().expect("the edit came along");
+    assert!(rel.ends_with("DSC00001.ARW"), "{rel}");
+    assert_eq!(e, edit.sanitize());
+    assert_eq!(siftshot::library::load_flags(&library).get(&rel).map(String::as_str), Some("pick"));
+    assert_eq!(siftshot::library::load_ratings(&library).get(&rel), Some(&4));
+}
