@@ -119,11 +119,18 @@ pub(crate) fn cull_cancel(path: String) {
 #[specta::specta]
 pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> {
     tauri::async_runtime::spawn_blocking(move || {
+        // The day's own shots and stacks (the grid's grouping: the analysis ranks inside it, J3-01).
+        let day: Vec<siftshot::browse::Shot> = siftshot::browse::shots_in(Path::new(&path)).into_iter().filter(|s| s.kind != "video").collect();
         let items = siftshot::browse::day_items(Path::new(&path));
-        let shots: Vec<(String, PathBuf)> = shots_from(&items)
+        let files = shots_from(&items);
+        let by_id: std::collections::HashMap<&str, PathBuf> =
+            files.iter().filter_map(|(id, f)| siftshot::cull::primary(f).map(|p| (id.as_str(), p))).collect();
+        let shots: Vec<(siftshot::cullday::DayShot, PathBuf)> = day
             .iter()
-            .filter(|(_, f)| !f.iter().any(|i| i.kind.is_video()))
-            .filter_map(|(id, f)| siftshot::cull::primary(f).map(|p| (id.clone(), p)))
+            .filter_map(|s| {
+                let p = by_id.get(s.id.as_str())?.clone();
+                Some((siftshot::cullday::DayShot { id: s.id.clone(), stack: s.stack.clone(), tool_output: s.made_by.is_some() }, p))
+            })
             .collect();
         let paths: Vec<PathBuf> = shots.iter().map(|(_, p)| p.clone()).collect();
         let state = app.state::<AppState>();
@@ -143,50 +150,23 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
         if !faces_todo.is_empty() {
             measure_faces_later(app.clone(), path.clone(), faces_todo);
         }
-        let mut report = siftshot::cull::analyse(&signals, &siftshot::cull::Options::default());
         let root = siftshot::library::root_of(Path::new(&path).join("x").as_path());
         // [stream V: taste retrain] Imports and flag changes both end in a re-cull: retrain then.
         if let Some(root) = &root {
             retrain_taste_later(root.clone());
         }
-        // With a taste model, star only the day's strongest moments (about the share you usually keep).
-        if let Some(root) = &root
-            && let (Some(taste), Ok(store)) = (siftshot::ml::Taste::load(root), siftshot::ml::Store::open(root))
-        {
+        // With a taste model, suggest only the day's strongest moments (about the share you usually keep).
+        let taste = root.as_ref().and_then(|root| {
+            let (taste, store) = (siftshot::ml::Taste::load(root)?, siftshot::ml::Store::open(root).ok()?);
             let scores: Vec<Option<f32>> = paths.iter().map(|p| store.get(p).map(|e| taste.score(&e))).collect();
-            let mut cand: Vec<(usize, f32)> =
-                report.verdicts.iter().enumerate().filter_map(|(i, v)| scores[i].filter(|_| v.pick).map(|s| (i, s))).collect();
-            if !cand.is_empty() {
-                cand.sort_by(|a, b| b.1.total_cmp(&a.1));
-                let keep = siftshot::ml::keep_count(paths.len(), Some(&taste)); // [stream V: learned share]
-                let top: std::collections::HashSet<usize> = cand.iter().take(keep).map(|c| c.0).collect();
-                for (i, v) in report.verdicts.iter_mut().enumerate() {
-                    if scores[i].is_some() {
-                        v.pick = v.pick && top.contains(&i);
-                    }
-                }
-            }
-        }
-        Ok(shots
-            .iter()
-            .zip(report.verdicts)
-            .enumerate()
-            .map(|(i, ((id, _), v))| {
-                let st = v.stack;
-                CullDto {
-                    id: id.clone(),
-                    stack: st,
-                    stack_size: st.map(|k| report.stacks[k].members.len()).unwrap_or(1),
-                    best: st.map(|k| report.stacks[k].best == i).unwrap_or(true),
-                    blurry: v.blurry,
-                    misfire: v.misfire,
-                    eyes_closed: v.eyes_closed,
-                    soft_face: v.soft_face,
-                    suggested: v.pick,
-                    reasons: v.reasons,
-                }
-            })
-            .collect())
+            let keep = siftshot::ml::keep_count(paths.len(), Some(&taste)); // [stream V: learned share]
+            Some((scores, keep))
+        });
+        // People's names for the faces of group shots (E-A3), when People is on.
+        let people = root.as_ref().and_then(|r| siftshot::people::Store::open(r).ok().map(|s| (r.clone(), s)));
+        let name = |i: usize, rect: [f32; 4]| -> Option<String> { siftshot::coverage::name_at(people.as_ref()?, &paths[i], rect) };
+        let day_shots: Vec<siftshot::cullday::DayShot> = shots.into_iter().map(|(d, _)| d).collect();
+        Ok(siftshot::cullday::verdicts(&day_shots, &signals, taste.as_ref().map(|(s, k)| (s.as_slice(), *k)), &name))
     })
     .await
     .map_err(err)?

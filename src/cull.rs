@@ -42,22 +42,21 @@ pub struct Signals {
     pub scene: Option<Scene>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StackKind {
-    /// Several frames of the same moment.
-    Burst,
-    /// Exposure-bracketed frames (exposure compensation steps).
-    Bracket,
-}
+/// Bursts, brackets, your stacks and a tool's: the kinds `crate::stacks` finds.
+pub type StackKind = crate::stacks::Kind;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Stack {
     pub kind: StackKind,
     /// Indices into the analysed shot list, in time order.
     pub members: Vec<usize>,
-    /// Index (into the shot list) of the suggested best frame.
+    /// Index (into the shot list) of the suggested best frame (a bracket's or tool stack's top).
     pub best: usize,
+    /// Group shots (E-A3): each person's best face, and the frames by how many people look good.
+    #[serde(default)]
+    pub faces: Vec<BestFace>,
+    #[serde(default)]
+    pub everyone: Vec<FrameFaces>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -306,9 +305,67 @@ pub fn subjects(s: &Signals, o: &Options) -> Option<Subjects> {
     Some(Subjects { judged: judged.len(), closed, sharpness, faces: main })
 }
 
+/// A stack to analyse (from [`groups`], or the library's own stacks: `crate::stacks`): shot indices
+/// in the order shown, its kind, and the shot that stands for it when the kind has no best frame.
+#[derive(Debug, Clone)]
+pub struct Group {
+    pub members: Vec<usize>,
+    pub kind: StackKind,
+    pub top: Option<usize>,
+}
+
+/// Stacks found from the pictures alone (the CLI, evaluations): consecutive frames close in time
+/// that also look alike; a bracket when the exposure steps.
+#[expect(clippy::unwrap_used, reason = "every index in `order` is a frame with signals (filtered where `order` is made)")]
+pub fn groups(signals: &[Option<Signals>], o: &Options) -> Vec<Group> {
+    let mut order: Vec<usize> = (0..signals.len()).filter(|&i| signals[i].is_some()).collect();
+    order.sort_by_key(|&i| signals[i].as_ref().unwrap().taken_ms);
+    let mut runs: Vec<Vec<usize>> = vec![];
+    for &i in &order {
+        let s = signals[i].as_ref().unwrap();
+        let join = runs.last().and_then(|g| g.last()).is_some_and(|&j| {
+            let p = signals[j].as_ref().unwrap();
+            let bracket_step = s.exposure_bias.is_some() && p.exposure_bias.is_some() && s.exposure_bias != p.exposure_bias;
+            s.taken_ms - p.taken_ms <= o.max_gap_ms
+                && (hamming(s.dhash, p.dhash) <= o.max_hash_distance || (bracket_step && hamming(s.dhash, p.dhash) <= 28))
+        });
+        match runs.last_mut() {
+            Some(g) if join => g.push(i),
+            _ => runs.push(vec![i]),
+        }
+    }
+    runs.into_iter()
+        .filter(|g| g.len() > 1)
+        .map(|g| {
+            let biases: std::collections::HashSet<i64> =
+                g.iter().filter_map(|&i| signals[i].as_ref().unwrap().exposure_bias).map(|b| (b * 10.0).round() as i64).collect();
+            Group { kind: if biases.len() > 1 { StackKind::Bracket } else { StackKind::Burst }, members: g, top: None }
+        })
+        .collect()
+}
+
 /// Group, flag and rank. `signals` is in shot (time) order.
-#[expect(clippy::unwrap_used, reason = "every index in `order` and its stacks is a frame with signals (filtered where `order` is made)")]
 pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
+    analyse_groups(signals, &groups(signals, o), o)
+}
+
+fn noun(kind: StackKind) -> &'static str {
+    match kind {
+        StackKind::Burst => "burst",
+        StackKind::Bracket => "bracket",
+        StackKind::Manual | StackKind::Tool => "stack",
+    }
+}
+
+fn pct(a: f32, b: f32) -> u32 {
+    if b > 0.0 { (100.0 * a / b).round().clamp(0.0, 100.0) as u32 } else { 0 }
+}
+
+/// Flag and rank with the stacks given (a shot in none is on its own). Only bursts and your own
+/// stacks get a best frame and "softer than the rest" (`StackKind::ranked`); a bracket or a tool's
+/// stack is kept as it is (J3-04). Every call carries its reason, with the numbers behind it (E-A4).
+#[expect(clippy::unwrap_used, reason = "every index in a unit is a frame with signals (filtered where the units are made)")]
+pub fn analyse_groups(signals: &[Option<Signals>], groups: &[Group], o: &Options) -> Report {
     let n = signals.len();
     let mut verdicts = vec![Verdict::default(); n];
     let subj: Vec<Option<Subjects>> = signals.iter().map(|s| s.as_ref().and_then(|s| subjects(s, o))).collect();
@@ -319,37 +376,34 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
         let v = &mut verdicts[i];
         if s.brightness < 0.04 || s.clipped_dark > 0.85 {
             v.misfire = true;
-            v.reasons.push("almost black".into());
+            v.reasons.push(format!("almost black ({}% of the frame is black)", pct(s.clipped_dark, 1.0)));
         } else if s.brightness > 0.96 || s.clipped_bright > 0.85 {
             v.misfire = true;
-            v.reasons.push("blown out".into());
+            v.reasons.push(format!("blown out ({}% of the frame is white)", pct(s.clipped_bright, 1.0)));
         } else if s.detail < 0.025 {
             v.misfire = true;
-            v.reasons.push("no detail".into());
+            v.reasons.push("no detail: an empty or covered frame".into());
         }
     }
 
-    // Stacks: consecutive frames close in time that also look alike.
-    let mut order: Vec<usize> = (0..n).filter(|&i| signals[i].is_some()).collect();
-    order.sort_by_key(|&i| signals[i].as_ref().unwrap().taken_ms);
-    let mut groups: Vec<Vec<usize>> = vec![];
-    for &i in &order {
-        let s = signals[i].as_ref().unwrap();
-        let join = groups.last().and_then(|g| g.last()).is_some_and(|&j| {
-            let p = signals[j].as_ref().unwrap();
-            let bracket_step = s.exposure_bias.is_some() && p.exposure_bias.is_some() && s.exposure_bias != p.exposure_bias;
-            s.taken_ms - p.taken_ms <= o.max_gap_ms
-                && (hamming(s.dhash, p.dhash) <= o.max_hash_distance || (bracket_step && hamming(s.dhash, p.dhash) <= 28))
-        });
-        if join {
-            groups.last_mut().unwrap().push(i);
-        } else {
-            groups.push(vec![i]);
+    // Units: each given stack (its measured frames), then every other measured shot on its own.
+    let mut in_group = vec![false; n];
+    let mut units: Vec<(Vec<usize>, StackKind, Option<usize>)> = vec![];
+    for g in groups {
+        let m: Vec<usize> = g.members.iter().copied().filter(|&i| i < n && signals[i].is_some() && !in_group[i]).collect();
+        for &i in &m {
+            in_group[i] = true;
+        }
+        if !m.is_empty() {
+            units.push((m, g.kind, g.top.filter(|t| *t < n && signals[*t].is_some())));
         }
     }
+    let mut singles: Vec<usize> = (0..n).filter(|&i| signals[i].is_some() && !in_group[i]).collect();
+    singles.sort_by_key(|&i| signals[i].as_ref().unwrap().taken_ms);
+    units.extend(singles.into_iter().map(|i| (vec![i], StackKind::Burst, None)));
 
     // Day-level sharpness reference (median of non-misfires).
-    let mut sharp: Vec<f32> = order.iter().filter(|&&i| !verdicts[i].misfire).map(|&i| signals[i].as_ref().unwrap().sharpness).collect();
+    let mut sharp: Vec<f32> = (0..n).filter(|&i| signals[i].is_some() && !verdicts[i].misfire).map(|i| signals[i].as_ref().unwrap().sharpness).collect();
     sharp.sort_by(|a, b| a.total_cmp(b));
     let day_median = sharp.get(sharp.len() / 2).copied().unwrap_or(0.0);
 
@@ -359,7 +413,10 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
     };
 
     let mut stacks = vec![];
-    for g in &groups {
+    for (g, kind, top) in &units {
+        let (g, kind) = (g.as_slice(), *kind);
+        let ranked = g.len() > 1 && kind.ranked();
+        let what = noun(kind);
         let best_q = g.iter().filter(|&&i| !verdicts[i].misfire).map(|&i| quality(signals[i].as_ref().unwrap())).fold(0f32, f32::max);
         let max_sharp = g.iter().map(|&i| signals[i].as_ref().unwrap().sharpness).fold(0f32, f32::max);
         // The sharpest the same subject's face gets in this stack (matched by place and size).
@@ -380,12 +437,12 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
             if v.misfire {
                 continue;
             }
-            if g.len() > 1 && s.sharpness < max_sharp * o.blur_vs_stack {
+            if ranked && s.sharpness < max_sharp * o.blur_vs_stack {
                 v.blurry = true;
-                v.reasons.push("softer than the rest of its stack".into());
+                v.reasons.push(format!("soft: {}% as sharp as the sharpest frame of its {what}", pct(s.sharpness, max_sharp)));
             } else if day_median > 0.0 && s.sharpness < day_median * o.blur_vs_day {
                 v.blurry = true;
-                v.reasons.push("much softer than the day's other shots".into());
+                v.reasons.push(format!("soft: {}% as sharp as the day's typical shot", pct(s.sharpness, day_median)));
             }
             let Some(m) = &subj[i] else { continue };
             if m.closed > 0 {
@@ -401,12 +458,12 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
                 && let Some(fs) = m.sharpness
             {
                 let best = same_face_best(i);
-                if g.len() > 1 && best > 0.0 && fs < best * o.face_vs_stack {
+                if ranked && best > 0.0 && fs < best * o.face_vs_stack {
                     v.soft_face = true;
-                    v.reasons.push("face softer than in the rest of its stack".into());
+                    v.reasons.push(format!("focus missed the face: {}% as sharp as the same face in its {what}'s best", pct(fs, best)));
                 } else if fs < s.sharpness * o.face_vs_frame {
                     v.soft_face = true;
-                    v.reasons.push("face soft, focus is elsewhere".into());
+                    v.reasons.push("focus missed the face: the frame is sharper elsewhere (behind or in front of it)".into());
                 }
             }
         }
@@ -414,11 +471,11 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
         // Measured on 596 bursts where you exported some frames but not others: this matches your
         // pick 45.5% of the time (sharpness alone 41.9%, random 36.8%) and never chooses a soft frame.
         // With faces, frames whose main subjects blink or whose main face is softer lose ground.
-        let n = g.len().max(2) as f32 - 1.0;
+        let steps = g.len().max(2) as f32 - 1.0;
         let rank = |k: usize, i: usize| {
             let s = signals[i].as_ref().unwrap();
             let rel = if best_q > 0.0 { quality(s) / best_q } else { 0.0 };
-            let mut r = rel + 0.15 * (k as f32 / n);
+            let mut r = rel + 0.15 * (k as f32 / steps);
             if let Some(m) = &subj[i] {
                 if m.judged > 0 {
                     r -= o.w_eyes * m.closed as f32 / m.judged as f32;
@@ -436,29 +493,137 @@ pub fn analyse(signals: &[Option<Signals>], o: &Options) -> Report {
             }
             r
         };
-        let best = g
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| !verdicts[**i].misfire)
-            .max_by(|(ka, a), (kb, b)| rank(*ka, **a).total_cmp(&rank(*kb, **b)))
-            .map(|(_, i)| *i)
-            .unwrap_or(g[0]);
+        let best = if ranked || g.len() == 1 {
+            g.iter()
+                .enumerate()
+                .filter(|(_, i)| !verdicts[**i].misfire)
+                .max_by(|(ka, a), (kb, b)| rank(*ka, **a).total_cmp(&rank(*kb, **b)))
+                .map(|(_, i)| *i)
+                .unwrap_or(g[0])
+        } else {
+            top.unwrap_or(g[0])
+        };
         let good = |v: &Verdict| !v.misfire && !v.blurry && !v.eyes_closed && !v.soft_face;
+        verdicts[best].pick = good(&verdicts[best]);
+        if ranked {
+            // Why this frame (E-A4): what it has that the others lack.
+            let blinks = g.iter().filter(|&&j| j != best && verdicts[j].eyes_closed).count();
+            let mut why = vec![];
+            if !verdicts[best].eyes_closed && blinks > 0 {
+                why.push(format!("eyes open ({blinks} of the other {} frames blink)", g.len() - 1));
+            }
+            let fs = subj[best].as_ref().and_then(|m| m.sharpness);
+            if fs.is_some_and(|f| max_face > 0.0 && f >= max_face) {
+                why.push("the sharpest face".into());
+            } else if best_q > 0.0 && quality(signals[best].as_ref().unwrap()) >= best_q {
+                why.push("the sharpest frame".into());
+            }
+            let aesthetic = |i: usize| signals[i].as_ref().unwrap().scene.as_ref().and_then(|c| c.aesthetic);
+            if let Some(a) = aesthetic(best)
+                && g.iter().all(|&j| aesthetic(j).is_none_or(|b| b <= a))
+            {
+                why.push("the best composition (Apple's aesthetics score)".into());
+            }
+            if why.is_empty() {
+                why.push("as sharp as the rest and taken later".into());
+            }
+            verdicts[best].reasons.push(format!("best of {} in its {what}: {}", g.len(), why.join(", ")));
+            let kb = g.iter().position(|&j| j == best).unwrap_or(0) + 1;
+            for (k, &j) in g.iter().enumerate() {
+                if j != best && good(&verdicts[j]) {
+                    verdicts[j].reasons.push(format!("frame {} of {}: frame {kb} is its {what}'s best", k + 1, g.len()));
+                }
+            }
+        } else if g.len() > 1 {
+            for &j in g {
+                verdicts[j].reasons.push(match kind {
+                    StackKind::Bracket => format!("one of a bracket of {}: kept together, no best frame", g.len()),
+                    _ => "made by a tool from its stack's original: kept together, no best frame".into(),
+                });
+            }
+        } else if verdicts[best].pick {
+            let open = subj[best].as_ref().is_some_and(|m| m.judged > 0 && m.closed == 0);
+            verdicts[best].reasons.push(if open { "sharp, eyes open".into() } else { "sharp".into() });
+        }
         if g.len() > 1 {
-            let biases: std::collections::HashSet<i64> =
-                g.iter().filter_map(|&i| signals[i].as_ref().unwrap().exposure_bias).map(|b| (b * 10.0).round() as i64).collect();
-            let kind = if biases.len() > 1 { StackKind::Bracket } else { StackKind::Burst };
             let id = stacks.len();
             for &i in g {
                 verdicts[i].stack = Some(id);
             }
-            stacks.push(Stack { kind, members: g.clone(), best });
-            verdicts[best].pick = good(&verdicts[best]);
-        } else {
-            verdicts[best].pick = good(&verdicts[best]);
+            let (faces, everyone) = best_faces(&subj, g, o, &rank);
+            stacks.push(Stack { kind, members: g.to_vec(), best, faces, everyone });
         }
     }
     Report { stacks, verdicts }
+}
+
+/// One person's best face in a group shot's stack (E-A3): where the editor swaps it from.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BestFace {
+    /// The person, numbered by place in the frame with the most faces (left to right).
+    pub subject: usize,
+    /// The shot (index into the shot list) with their best face, and the face's box (fractions).
+    pub frame: usize,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// Their eyes are open there (None: couldn't be judged).
+    pub open: Option<bool>,
+}
+
+/// How many of a group shot's people look good in one frame.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FrameFaces {
+    pub frame: usize,
+    /// People with open eyes and a face at least half as sharp as their sharpest in the stack.
+    pub good: usize,
+    pub of: usize,
+}
+
+/// E-A3: in a stack of group shots (two main faces or more), each person's best face (eyes open
+/// first, then sharpest) and the frames ranked by how many people look good in them (ties by the
+/// burst rank). Empty for stacks without a group.
+fn best_faces(subj: &[Option<Subjects>], g: &[usize], o: &Options, rank: &dyn Fn(usize, usize) -> f32) -> (Vec<BestFace>, Vec<FrameFaces>) {
+    let Some(reference) = g.iter().copied().filter(|&i| subj[i].as_ref().is_some_and(|m| m.faces.len() >= 2)).max_by_key(|&i| subj[i].as_ref().map(|m| m.faces.len()).unwrap_or(0))
+    else {
+        return (vec![], vec![]);
+    };
+    let mut people: Vec<Face> = subj[reference].as_ref().map(|m| m.faces.clone()).unwrap_or_default();
+    people.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let open = |f: &Face| f.closed.map(|c| c < o.eyes_closed);
+    let mut faces = vec![];
+    // Each person's face in each frame.
+    let seen: Vec<Vec<Option<&Face>>> = people
+        .iter()
+        .map(|p| g.iter().map(|&i| subj[i].as_ref().and_then(|m| m.faces.iter().find(|f| same_subject(p, f)))).collect())
+        .collect();
+    let mut sharpest = vec![0f32; people.len()];
+    for (k, row) in seen.iter().enumerate() {
+        sharpest[k] = row.iter().flatten().filter_map(|f| f.sharpness).fold(0f32, f32::max);
+        let best = row
+            .iter()
+            .enumerate()
+            .filter_map(|(j, f)| f.map(|f| (j, f)))
+            .max_by(|(_, a), (_, b)| (open(a) == Some(true)).cmp(&(open(b) == Some(true))).then(a.sharpness.unwrap_or(0.0).total_cmp(&b.sharpness.unwrap_or(0.0))));
+        if let Some((j, f)) = best {
+            faces.push(BestFace { subject: k, frame: g[j], x: f.x, y: f.y, w: f.w, h: f.h, open: open(f) });
+        }
+    }
+    let mut everyone: Vec<(FrameFaces, f32)> = g
+        .iter()
+        .enumerate()
+        .map(|(j, &i)| {
+            let good = seen
+                .iter()
+                .enumerate()
+                .filter(|(k, row)| row[j].is_some_and(|f| open(f) == Some(true) && f.sharpness.unwrap_or(0.0) >= 0.5 * sharpest[*k]))
+                .count();
+            (FrameFaces { frame: i, good, of: people.len() }, rank(j, i))
+        })
+        .collect();
+    everyone.sort_by(|a, b| b.0.good.cmp(&a.0.good).then(b.1.total_cmp(&a.1)));
+    (faces, everyone.into_iter().map(|e| e.0).collect())
 }
 
 // ---------- cache ----------
@@ -703,6 +868,70 @@ mod tests {
         let r = analyse(&s, &Options::default());
         assert!(r.verdicts[1].soft_face && !r.verdicts[1].blurry);
         assert_eq!(r.stacks[0].best, 0);
+    }
+
+    fn at(f: Face, x: f32) -> Face {
+        Face { x, ..f }
+    }
+
+    #[test]
+    fn a_bracket_gets_no_best_frame_and_no_soft_verdicts() {
+        // J3-04: three exposures of one scene; the dark one measures much softer.
+        let mut s = vec![shot(0, 100.0, None), shot(300, 20.0, None), shot(600, 90.0, None)];
+        for (x, ev) in s.iter_mut().zip([0.0, -2.0, 2.0]) {
+            x.as_mut().unwrap().exposure_bias = Some(ev);
+        }
+        let r = analyse(&s, &Options::default());
+        assert_eq!(r.stacks[0].kind, StackKind::Bracket);
+        assert_eq!(r.stacks[0].best, 0, "the first frame stands for it");
+        assert!(r.verdicts.iter().all(|v| !v.blurry), "{:?}", r.verdicts);
+        assert!(r.verdicts[1].reasons.iter().any(|x| x.contains("bracket of 3")));
+        // The same frames as a burst: the soft one is called soft, with how soft.
+        let g = [Group { members: vec![0, 1, 2], kind: StackKind::Burst, top: None }];
+        let r = analyse_groups(&s, &g, &Options::default());
+        assert!(r.verdicts[1].blurry);
+        assert_eq!(r.verdicts[1].reasons, ["soft: 20% as sharp as the sharpest frame of its burst"]);
+        // A tool's stack keeps its top (the original) and calls nothing soft either.
+        let g = [Group { members: vec![0, 1], kind: StackKind::Tool, top: Some(1) }];
+        let r = analyse_groups(&s, &g, &Options::default());
+        assert_eq!(r.stacks[0].best, 1);
+        assert!(!r.verdicts[1].blurry);
+    }
+
+    #[test]
+    fn every_call_says_why() {
+        // E-A4: a burst of three people; frame 0 has two of three blinking, frame 2 a soft face.
+        let three = |closed: [f32; 3], sharp: f32| {
+            Some(vec![at(face(0.2, Some(closed[0]), Some(sharp)), 0.1), at(face(0.2, Some(closed[1]), Some(sharp)), 0.4), at(face(0.2, Some(closed[2]), Some(sharp)), 0.7)])
+        };
+        let s = vec![shot(0, 100.0, three([0.9, 0.9, 0.1], 200.0)), shot(300, 100.0, three([0.1, 0.1, 0.1], 200.0)), shot(600, 100.0, three([0.1, 0.1, 0.1], 40.0))];
+        let r = analyse(&s, &Options::default());
+        assert_eq!(r.stacks[0].best, 1);
+        assert_eq!(r.verdicts[0].reasons, ["eyes closed (2 of 3 faces)"]);
+        assert_eq!(r.verdicts[2].reasons, ["focus missed the face: 20% as sharp as the same face in its burst's best"]);
+        assert_eq!(r.verdicts[1].reasons, ["best of 3 in its burst: eyes open (1 of the other 2 frames blink), the sharpest face"]);
+        // A good single says so too.
+        let r = analyse(&[shot(0, 100.0, Some(vec![face(0.3, Some(0.1), Some(100.0))]))], &Options::default());
+        assert_eq!(r.verdicts[0].reasons, ["sharp, eyes open"]);
+    }
+
+    #[test]
+    fn each_persons_best_face_in_a_group_burst() {
+        // E-A3: Ann (left) blinks in frame 1; Ben (right) blinks in frame 0 and is sharpest in frame 2.
+        let pair = |ann: (f32, f32), ben: (f32, f32)| Some(vec![at(face(0.2, Some(ann.0), Some(ann.1)), 0.1), at(face(0.2, Some(ben.0), Some(ben.1)), 0.6)]);
+        let s = vec![
+            shot(0, 100.0, pair((0.1, 300.0), (0.9, 300.0))),
+            shot(300, 100.0, pair((0.9, 300.0), (0.1, 250.0))),
+            shot(600, 100.0, pair((0.1, 280.0), (0.1, 310.0))),
+        ];
+        let r = analyse(&s, &Options::default());
+        let st = &r.stacks[0];
+        let best: Vec<(usize, usize, Option<bool>)> = st.faces.iter().map(|f| (f.subject, f.frame, f.open)).collect();
+        assert_eq!(best, [(0, 0, Some(true)), (1, 2, Some(true))], "Ann's best is frame 0, Ben's frame 2");
+        assert_eq!(st.everyone[0], FrameFaces { frame: 2, good: 2, of: 2 }, "only frame 2 has everyone sharp with eyes open");
+        assert_eq!(st.everyone.iter().map(|f| f.good).collect::<Vec<_>>(), [2, 1, 1]);
+        // One person: not a group shot.
+        assert!(analyse(&[shot(0, 1.0, Some(vec![face(0.2, Some(0.1), Some(1.0))])), shot(10, 1.0, Some(vec![face(0.2, Some(0.1), Some(1.0))]))], &Options::default()).stacks[0].faces.is_empty());
     }
 
     /// A cache in its own file, holding `paths[..cached]` already measured.

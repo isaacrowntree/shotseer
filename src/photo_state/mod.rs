@@ -14,7 +14,7 @@ mod stores;
 #[cfg(test)]
 mod tests;
 
-pub use stores::{AiIndex, ClipThumbs, ExportRecord, HashCache, Identity, Ledger, People, Records, ToolOutputs};
+pub use stores::{AiIndex, ClipThumbs, ExportRecord, HashCache, Identity, Ledger, CoverageLists, People, Records, Stacks, ToolOutputs};
 
 use crate::relpath::RelPath;
 use anyhow::Result;
@@ -138,7 +138,7 @@ pub trait PhotoStore: Sync {
 
 /// Every per-photo store, in the order they are carried (records first: the user's work).
 pub fn registry() -> &'static [&'static dyn PhotoStore] {
-    &[&Records, &People, &AiIndex, &ClipThumbs, &ExportRecord, &ToolOutputs, &Ledger, &HashCache, &Identity]
+    &[&Records, &Stacks, &People, &AiIndex, &ClipThumbs, &ExportRecord, &ToolOutputs, &CoverageLists, &Ledger, &HashCache, &Identity]
 }
 
 /// Everything else in `.siftshot`, and why it needn't follow a photo.
@@ -146,6 +146,7 @@ pub const NOT_PER_PHOTO: &[(&str, &str)] = &[
     ("library-id", "the library's identity, not a photo's"),
     ("collections.json", "saved queries over the library"),
     ("taste.json", "a model learned from all picks; retrained when they change"),
+    ("clocks.json", "each camera body's clock offset (E-A7 timeline): belongs to the bodies, not a photo"),
     ("dust-v*/", "rebuildable cache of each day's dust (by day, not by photo)"),
     ("vectors.f16", "rebuildable flat copy of the AI index, rebuilt when the index changes"),
     ("index.lock", "a lock"),

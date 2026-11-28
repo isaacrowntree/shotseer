@@ -59,6 +59,157 @@ pub fn raw_bytes(taken: &str, preview: Option<&[u8]>, payload: &[u8]) -> Vec<u8>
     b
 }
 
+/// Camera metadata for [`tiff_with`]: what bursts, brackets and multi-camera timelines are read from.
+#[derive(Debug, Clone, Default)]
+pub struct Exif {
+    /// "YYYY:MM:DD HH:MM:SS"
+    pub taken: String,
+    /// SubSecTimeOriginal ("123" = 123 ms).
+    pub subsec: Option<String>,
+    /// ExposureBiasValue in EV (a bracket steps it).
+    pub ev: Option<f64>,
+    /// Camera model (make is "SONY"); default "ILCE-7M5".
+    pub model: Option<String>,
+    /// BodySerialNumber.
+    pub serial: Option<String>,
+}
+
+impl Exif {
+    pub fn at(taken: &str) -> Exif {
+        Exif { taken: taken.into(), ..Default::default() }
+    }
+    pub fn ms(mut self, ms: u32) -> Exif {
+        self.subsec = Some(format!("{ms:03}"));
+        self
+    }
+    pub fn ev(mut self, ev: f64) -> Exif {
+        self.ev = Some(ev);
+        self
+    }
+    pub fn body(mut self, model: &str, serial: &str) -> Exif {
+        self.model = Some(model.into());
+        self.serial = Some(serial.into());
+        self
+    }
+}
+
+/// Like [`raw_bytes`] with any of [`Exif`]'s tags: a little-endian TIFF laid out by entry list.
+pub fn tiff_with(exif: &Exif, preview: Option<&[u8]>, payload: &[u8]) -> Vec<u8> {
+    enum V {
+        Ascii(Vec<u8>),
+        Short(u16),
+        Long(u32),
+        SRational(i32, i32),
+    }
+    let ascii = |s: &str| {
+        let mut b = s.as_bytes().to_vec();
+        b.push(0);
+        V::Ascii(b)
+    };
+    let model = exif.model.clone().unwrap_or_else(|| "ILCE-7M5".into());
+    let mut ifd0: Vec<(u16, V)> = vec![(0x010F, ascii("SONY")), (0x0110, ascii(&model)), (0x0112, V::Short(1))];
+    let has_preview = preview.is_some();
+    if let Some(p) = preview {
+        ifd0.push((0x0201, V::Long(0))); // patched below
+        ifd0.push((0x0202, V::Long(p.len() as u32)));
+    }
+    ifd0.push((0x8769, V::Long(0))); // patched below
+    let mut ex: Vec<(u16, V)> = vec![(0x9003, ascii(&exif.taken))];
+    if let Some(ev) = exif.ev {
+        ex.push((0x9204, V::SRational((ev * 100.0).round() as i32, 100)));
+    }
+    if let Some(ss) = &exif.subsec {
+        ex.push((0x9291, ascii(ss)));
+    }
+    if let Some(sn) = &exif.serial {
+        ex.push((0xA431, ascii(sn)));
+    }
+    let ifd_len = |n: usize| 2 + 12 * n + 4;
+    let ifd0_off = 8usize;
+    let ex_off = ifd0_off + ifd_len(ifd0.len());
+    let mut data_off = ex_off + ifd_len(ex.len());
+    let mut data: Vec<u8> = vec![];
+    let write_ifd = |entries: &[(u16, V)], out: &mut Vec<u8>, data: &mut Vec<u8>, data_off: &mut usize, patch: &dyn Fn(u16) -> Option<u32>| {
+        out.extend((entries.len() as u16).to_le_bytes());
+        for (tag, v) in entries {
+            out.extend(tag.to_le_bytes());
+            let (ty, count, val): (u16, u32, [u8; 4]) = match v {
+                V::Short(x) => (3, 1, [x.to_le_bytes()[0], x.to_le_bytes()[1], 0, 0]),
+                V::Long(x) => (4, 1, patch(*tag).unwrap_or(*x).to_le_bytes()),
+                V::Ascii(b) if b.len() <= 4 => {
+                    let mut v = [0u8; 4];
+                    v[..b.len()].copy_from_slice(b);
+                    (2, b.len() as u32, v)
+                }
+                V::Ascii(b) => {
+                    let at = (*data_off + data.len()) as u32;
+                    data.extend(b);
+                    (2, b.len() as u32, at.to_le_bytes())
+                }
+                V::SRational(n, d) => {
+                    let at = (*data_off + data.len()) as u32;
+                    data.extend(n.to_le_bytes());
+                    data.extend(d.to_le_bytes());
+                    (10, 1, at.to_le_bytes())
+                }
+            };
+            out.extend(ty.to_le_bytes());
+            out.extend(count.to_le_bytes());
+            out.extend(val);
+        }
+        out.extend(0u32.to_le_bytes());
+    };
+    // Lay out the data area first to know where the preview goes.
+    let mut probe = vec![];
+    let mut probe_data = vec![];
+    let mut probe_off = data_off;
+    write_ifd(&ifd0, &mut probe, &mut probe_data, &mut probe_off, &|_| None);
+    write_ifd(&ex, &mut probe, &mut probe_data, &mut probe_off, &|_| None);
+    let preview_off = (data_off + probe_data.len()) as u32;
+    let mut b: Vec<u8> = b"II*\0".to_vec();
+    b.extend((ifd0_off as u32).to_le_bytes());
+    let patch = move |tag: u16| match tag {
+        0x8769 => Some(ex_off as u32),
+        0x0201 if has_preview => Some(preview_off),
+        _ => None,
+    };
+    write_ifd(&ifd0, &mut b, &mut data, &mut data_off, &patch);
+    write_ifd(&ex, &mut b, &mut data, &mut data_off, &patch);
+    b.extend(data);
+    if let Some(p) = preview {
+        b.extend(p);
+    }
+    b.extend(payload);
+    b
+}
+
+/// A JPEG with [`tiff_with`]'s EXIF.
+pub fn jpeg_with(jpeg: &[u8], exif: &Exif) -> Vec<u8> {
+    let tiff = tiff_with(exif, None, &[]);
+    let mut b = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    b.extend(((tiff.len() + 8) as u16).to_be_bytes());
+    b.extend(b"Exif\0\0");
+    b.extend(tiff);
+    b.extend(&jpeg[2..]);
+    b
+}
+
+/// A photo pair (`<name>.ARW` with an embedded preview + `<name>.JPG`) of `img` in `dir`, with `exif`.
+pub fn photo_in(dir: &Path, name: &str, img: &RgbImage, exif: &Exif) {
+    fs::create_dir_all(dir).unwrap();
+    let jpg = jpeg_with(&crate::preview::encode_jpeg(img, 90).expect("encode"), exif);
+    fs::write(dir.join(format!("{name}.ARW")), tiff_with(exif, Some(&jpg), b"sensor")).unwrap();
+    fs::write(dir.join(format!("{name}.JPG")), &jpg).unwrap();
+}
+
+/// The same picture a little later in a burst: shifted by `dx` pixels and, with `blur` > 0, out of focus
+/// (a burst's frames look alike; a missed one is soft).
+pub fn burst_frame(seed: u64, w: u32, h: u32, dx: u32, blur: f32) -> RgbImage {
+    let base = picture(seed, w + dx, h);
+    let img = image::imageops::crop_imm(&base, dx, 0, w, h).to_image();
+    if blur > 0.0 { image::imageops::blur(&img, blur) } else { img }
+}
+
 /// A structural RAW (no picture).
 pub fn tiff_bytes(taken: &str, payload: &[u8]) -> Vec<u8> {
     raw_bytes(taken, None, payload)

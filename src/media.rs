@@ -70,6 +70,13 @@ pub struct Item {
     pub orientation: u16,
     /// Written by an editor (Lightroom, Photoshop…), not the camera: an export.
     pub export: bool,
+    /// Sub-second part of `taken` in milliseconds, when the camera wrote it (bursts are many per second).
+    pub subsec_ms: Option<u32>,
+    /// Exposure compensation in EV (a bracket steps it).
+    pub exposure_bias: Option<f64>,
+    /// Which camera body took it: make, model and serial number where the file has them (E-A7:
+    /// each body's clock offset is kept by this name, `timeline`).
+    pub body: Option<String>,
 }
 
 impl Item {
@@ -85,6 +92,9 @@ impl Item {
             _ => None,
         };
         let orientation = meta.as_ref().map(|m| m.orientation).unwrap_or(1);
+        let subsec_ms = meta.as_ref().and_then(|m| m.subsec_ms);
+        let exposure_bias = meta.as_ref().and_then(|m| m.exposure_bias);
+        let body = meta.as_ref().and_then(Meta::body);
         let export = match kind {
             Kind::Raw | Kind::Jpeg => meta.as_ref().is_some_and(Meta::is_export),
             // TIFF/PNG/PSD count as exports unless they carry an untouched camera signature.
@@ -116,6 +126,9 @@ impl Item {
             group: format!("{dir}/{stem}"),
             orientation,
             export,
+            subsec_ms,
+            exposure_bias,
+            body,
         })
     }
 
@@ -159,6 +172,25 @@ pub struct Meta {
     /// EXIF OffsetTimeOriginal in minutes east of UTC ("+10:00" → 600): which zone `taken`'s wall
     /// clock is in. Most cameras don't write it.
     pub offset_minutes: Option<i32>,
+    /// EXIF BodySerialNumber, when the camera writes it (tells two bodies of one model apart).
+    pub serial: Option<String>,
+}
+
+impl Meta {
+    /// The camera body's name: "SONY ILCE-7M5 #4021337" (make, model, serial where present).
+    pub fn body(&self) -> Option<String> {
+        let model = self.model.as_deref().map(str::trim).filter(|m| !m.is_empty())?;
+        let make = self.make.as_deref().map(str::trim).filter(|m| !m.is_empty() && !model.starts_with(*m));
+        let mut b = match make {
+            Some(m) => format!("{m} {model}"),
+            None => model.to_string(),
+        };
+        if let Some(s) = self.serial.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            b.push_str(" #");
+            b.push_str(s);
+        }
+        Some(b)
+    }
 }
 
 /// Editors and converters whose files are exports, not camera originals.
@@ -261,6 +293,7 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
             let n: u32 = d.parse().ok()?;
             Some(n * 10u32.pow(3 - d.len() as u32))
         });
+        m.serial = get(&exif, 0xA431).and_then(|e| t.ascii(&mut r, &e)).filter(|s| !s.trim().is_empty());
         m.offset_minutes = get(&exif, 0x9011).and_then(|e| t.ascii(&mut r, &e)).and_then(|s| parse_offset(&s));
     }
     if m.taken.is_none() {
