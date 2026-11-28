@@ -243,3 +243,15 @@ For egui, conversely: one wgpu pipeline (no GLSL/CPU drift), no IPC or optimisti
 - Vello compiling WGSL→GLSL ES 300 with naga for WebGL: https://docs.rs/crate/vello_sparse_shaders/0.0.8/source/src/compile.rs
 - LightCraft repo metadata (`gh repo view storytold/lightcraft`): pure-Rust non-destructive editor, Rust + ~145 KB WGSL.
 - Not verified by search (from general knowledge): egui video playback options, `muda`/`tray-icon` for native menus, `subsecond` hot-patching with egui.
+
+## Addendum (owner review, 2026-11-28): third-party components
+
+Per ADR 0001/0003 (prefer latest, download components at install with checksums, degrade gracefully):
+- **Video** is solved by a downloaded component: libmpv (or ffmpeg) fetched at latest by the installer, frames
+  rendered into an egui/wgpu texture through libmpv's render API; AVFoundation / Media Foundation as fallback.
+  Downloading (not bundling) also keeps LGPL compliance simple. Moves from "against egui" to "component".
+- **Accessibility** is not solved by a download: AccessKit is already egui's; the cost is per-widget roles, names,
+  states and focus order that HTML gives a webview for free.
+- **IME / RTL** is OS input via winit; it improves with egui/winit releases (picked up by "prefer latest"), not a component.
+- **Iteration speed** is developer-only: `subsecond` / `hot-lib-reloader` hot patching and the crate split reduce it.
+Net: the remaining real cost of an egui shell is accessibility, then IME for some languages.
