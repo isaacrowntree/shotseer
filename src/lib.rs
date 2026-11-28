@@ -51,6 +51,7 @@ pub mod segments;
 pub mod storage;
 pub mod sync;
 pub mod testkit;
+pub mod tools;
 pub mod tether;
 pub mod thumbs;
 pub mod trash;

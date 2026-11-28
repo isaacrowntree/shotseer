@@ -6043,6 +6043,7 @@ dependencies = [
  "dirs 7.0.0",
  "dispatch2",
  "fast_image_resize",
+ "flate2",
  "fs4",
  "half",
  "if-addrs",

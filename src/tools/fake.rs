@@ -1,0 +1,291 @@
+//! A tiny tool that follows the contract, for tests and the UI test (`siftshot tools fake …`, a
+//! hidden command): it brightens/inverts/tints JPEGs. `SIFTSHOT_FAKE_TOOL` changes its behaviour
+//! (comma-separated): `slow=<ms>` per photo (with its partial file on disk meanwhile), `nohw`
+//! (can't run on this machine), `leave-partial` (a broken tool: leaves its temp file when
+//! cancelled), `no-metadata` (drops EXIF/ICC/XMP), `bad-describe` (breaks the schema),
+//! `overwrite` (writes over its input: the worst breach).
+
+use super::jpeg;
+use serde_json::{Value, json};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+fn flags() -> Vec<String> {
+    std::env::var("SIFTSHOT_FAKE_TOOL").unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+fn flag(name: &str) -> bool {
+    flags().iter().any(|f| f == name)
+}
+
+fn slow_ms() -> u64 {
+    flags().iter().find_map(|f| f.strip_prefix("slow=").and_then(|v| v.parse().ok())).unwrap_or(0)
+}
+
+pub fn describe() -> Value {
+    let nohw = flag("nohw");
+    let mut d = json!({
+        "contract": 1,
+        "id": "fake-tool",
+        "name": "Fake tool",
+        "version": "0.1.0",
+        "summary": "Brightens, inverts or tints JPEGs (Siftshot's test tool).",
+        "homepage": "https://github.com/siftshot",
+        "licence": "MIT",
+        "inputs": { "kinds": ["photo"], "formats": ["jpg", "jpeg"], "min": 1, "max": null },
+        "outputs": { "kind": "photo", "suffix": "_fake", "format": "same" },
+        "params": {
+            "type": "object",
+            "properties": {
+                "brightness": { "type": "integer", "title": "Brightness", "minimum": -100, "maximum": 100, "default": 30, "unit": "%",
+                                "description": "Adds light (or takes it away)." },
+                "invert": { "type": "boolean", "title": "Invert", "default": false },
+                "tint": { "type": "string", "title": "Tint", "enum": ["none", "warm", "cool"], "default": "none" },
+                "note": { "type": "string", "title": "Note", "default": "" }
+            },
+            "x-order": ["brightness", "invert", "tint", "note"]
+        },
+        "presets": [
+            { "name": "Bright", "params": { "brightness": 80 } },
+            { "name": "Negative", "params": { "brightness": 0, "invert": true } }
+        ],
+        "preview": { "supported": true, "max_edge": 512 },
+        "hardware": {
+            "uses": ["imaginary-gpu", "cpu"],
+            "available": if nohw { json!([]) } else { json!(["cpu"]) },
+            "note": if nohw { "Needs an imaginary GPU, which this computer doesn't have." } else { "" }
+        },
+        "models": []
+    });
+    if flag("bad-describe") {
+        d["contract"] = json!("one");
+        d.as_object_mut().map(|o| o.remove("inputs"));
+    }
+    d
+}
+
+fn emit(v: Value) {
+    let mut o = std::io::stdout().lock();
+    let _ = writeln!(o, "{v}");
+    let _ = o.flush();
+}
+
+#[cfg(unix)]
+extern "C" fn on_signal(_: libc::c_int) {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn on_ctrl(_: u32) -> windows_sys::core::BOOL {
+    STOP.store(true, Ordering::SeqCst);
+    1
+}
+
+fn install_stop() {
+    #[cfg(unix)]
+    unsafe {
+        let h = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        libc::signal(libc::SIGTERM, h);
+        libc::signal(libc::SIGINT, h);
+    }
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(on_ctrl), 1);
+    }
+}
+
+fn stopped() -> bool {
+    STOP.load(Ordering::SeqCst)
+}
+
+/// Run as the fake tool; returns the exit code.
+pub fn main(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        Some("describe") => {
+            println!("{}", describe());
+            0
+        }
+        Some("prepare") => {
+            emit(json!({"event": "start", "total": 1}));
+            for i in 0..=4u64 {
+                emit(json!({"event": "progress", "stage": "downloading", "bytes": i * 1000, "total_bytes": 4000}));
+            }
+            emit(json!({"event": "end", "ok": 1, "failed": 0}));
+            0
+        }
+        Some("run") => run(&args[1..]),
+        _ => {
+            eprintln!("usage: fake-tool describe|run|prepare --json");
+            2
+        }
+    }
+}
+
+fn bad(msg: &str) -> i32 {
+    emit(json!({"event": "error", "message": msg, "code": "bad_params"}));
+    eprintln!("fake-tool: {msg}");
+    2
+}
+
+fn run(args: &[String]) -> i32 {
+    install_stop();
+    let (mut params_file, mut preview, mut out, mut inputs) = (None, false, None, vec![]);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--json" => {}
+            "--preview" => preview = true,
+            "--params" => params_file = it.next().cloned(),
+            "--out" => out = it.next().map(PathBuf::from),
+            s if s.starts_with("--") => return bad(&format!("unknown option {s}")),
+            s => inputs.push(PathBuf::from(s)),
+        }
+    }
+    if inputs.is_empty() {
+        return bad("no inputs");
+    }
+    let params: serde_json::Map<String, Value> = match params_file {
+        None => serde_json::Map::new(),
+        Some(f) => match std::fs::read(&f).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+            Some(Value::Object(m)) => m,
+            _ => return bad("params must be a JSON object"),
+        },
+    };
+    let brightness = match params.get("brightness") {
+        None => 30,
+        Some(v) => match v.as_i64() {
+            Some(b) if (-100..=100).contains(&b) => b,
+            _ => return bad("'brightness' must be a whole number between -100 and 100"),
+        },
+    };
+    let invert = params.get("invert").and_then(Value::as_bool).unwrap_or(false);
+    let tint = params.get("tint").and_then(Value::as_str).unwrap_or("none").to_string();
+    if let Some(k) = params.keys().find(|k| !["brightness", "invert", "tint", "note"].contains(&k.as_str())) {
+        return bad(&format!("unknown parameter '{k}'"));
+    }
+
+    emit(json!({"event": "start", "total": inputs.len()}));
+    if flag("nohw") {
+        for i in &inputs {
+            emit(json!({"event": "error", "input": abs(i), "message": "Needs an imaginary GPU, which this computer doesn't have.", "code": "no_hardware"}));
+        }
+        emit(json!({"event": "end", "ok": 0, "failed": inputs.len()}));
+        return 3;
+    }
+    let (mut ok, mut failed) = (0, 0);
+    for (n, input) in inputs.iter().enumerate() {
+        if stopped() {
+            emit(json!({"event": "end", "ok": ok, "failed": failed, "cancelled": true}));
+            return 130;
+        }
+        emit(json!({"event": "progress", "input": abs(input), "done": n, "total": inputs.len(), "stage": "working"}));
+        let t0 = std::time::Instant::now();
+        match one(input, brightness, invert, &tint, preview, out.as_deref(), &params) {
+            Ok(Some(o)) => {
+                ok += 1;
+                emit(json!({"event": "result", "input": abs(input), "output": abs(&o), "ms": t0.elapsed().as_millis() as u64, "preview": preview}));
+            }
+            Ok(None) => {
+                emit(json!({"event": "end", "ok": ok, "failed": failed, "cancelled": true}));
+                return 130;
+            }
+            Err(e) => {
+                failed += 1;
+                emit(json!({"event": "error", "input": abs(input), "message": e, "code": "unsupported"}));
+            }
+        }
+    }
+    emit(json!({"event": "end", "ok": ok, "failed": failed}));
+    if failed > 0 { 1 } else { 0 }
+}
+
+fn abs(p: &Path) -> String {
+    std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).display().to_string()
+}
+
+/// Process one photo. Ok(None): cancelled midway (nothing left behind, unless told to misbehave).
+fn one(input: &Path, brightness: i64, invert: bool, tint: &str, preview: bool, out: Option<&Path>, params: &serde_json::Map<String, Value>) -> Result<Option<PathBuf>, String> {
+    let ext = input.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if ext != "jpg" && ext != "jpeg" {
+        return Err("not a photo this tool can read (JPEG only)".into());
+    }
+    let bytes = std::fs::read(input).map_err(|e| format!("can't read it: {e}"))?;
+    let img = image::load_from_memory(&bytes).map_err(|_| "not a photo this tool can read".to_string())?;
+    let mut rgb = img.to_rgb8();
+    if preview {
+        let (w, h) = rgb.dimensions();
+        let s = 512.0 / w.max(h) as f32;
+        if s < 1.0 {
+            rgb = image::imageops::resize(&rgb, (w as f32 * s) as u32, (h as f32 * s) as u32, image::imageops::FilterType::Triangle);
+        }
+    }
+    for p in rgb.pixels_mut() {
+        for (c, v) in p.0.iter_mut().enumerate() {
+            let mut x = *v as i64 + brightness * 255 / 100;
+            if tint == "warm" && c == 0 || tint == "cool" && c == 2 {
+                x += 25;
+            }
+            let x = x.clamp(0, 255) as u8;
+            *v = if invert { 255 - x } else { x };
+        }
+    }
+    let keep = !flag("no-metadata");
+    let xmp = format!(
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" \
+         xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:siftshot=\"http://siftshot.github.io/ns/1.0/\" xmp:CreatorTool=\"fake-tool 0.1.0\" \
+         siftshot:Tool=\"{}\"/></rdf:RDF></x:xmpmeta>",
+        Value::Object(params.clone()).to_string().replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;")
+    );
+    let (exif, icc) = (jpeg::exif(&bytes), jpeg::icc(&bytes));
+    let (w, h) = rgb.dimensions();
+    let enc = jpeg::encode(
+        rgb.as_raw(),
+        w as u16,
+        h as u16,
+        90,
+        exif.as_deref().filter(|_| keep),
+        icc.as_deref().filter(|_| keep),
+        Some(&xmp).filter(|_| keep).map(String::as_str),
+    )
+    .map_err(|e| e.to_string())?;
+
+    let stem = input.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let folder = if preview {
+        std::env::temp_dir().join("siftshot-fake-tool-previews")
+    } else {
+        out.map(Path::to_path_buf).unwrap_or_else(|| input.parent().map(Path::to_path_buf).unwrap_or_default())
+    };
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let tmp = folder.join(format!(".fake-tool-{}-{stem}.part", std::process::id()));
+    std::fs::write(&tmp, &enc).map_err(|e| e.to_string())?;
+    // Slow: the partial file sits on disk while it "works", so a cancel lands mid-file.
+    let mut left = slow_ms();
+    while left > 0 {
+        if stopped() {
+            if !flag("leave-partial") {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            return Ok(None);
+        }
+        let d = left.min(20);
+        std::thread::sleep(Duration::from_millis(d));
+        left -= d;
+    }
+    if flag("overwrite") && !preview {
+        std::fs::rename(&tmp, input).map_err(|e| e.to_string())?;
+        return Ok(Some(input.to_path_buf()));
+    }
+    let suffix = if preview { "_fake_preview" } else { "_fake" };
+    let mut dest = folder.join(format!("{stem}{suffix}.{ext}"));
+    let mut n = 2;
+    while dest.exists() {
+        dest = folder.join(format!("{stem}{suffix} ({n}).{ext}"));
+        n += 1;
+    }
+    std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    Ok(Some(dest))
+}

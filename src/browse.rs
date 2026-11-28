@@ -104,6 +104,9 @@ pub struct Shot {
     pub label: Option<String>,
     /// Library view: you have exported this shot before.
     pub exported: bool,
+    /// Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
+    /// it is listed right after that photo.
+    pub made_by: Option<String>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -224,6 +227,7 @@ pub fn make_shot(id: &str, files: &[&Item]) -> Shot {
         rating: 0,
         label: None,
         exported: false,
+        made_by: None,
     }
 }
 
@@ -729,7 +733,49 @@ pub fn shots_in(dir: &Path) -> Vec<Shot> {
         })
         .collect();
     fill_marks(&mut shots);
+    place_tool_outputs(&mut shots);
     shots
+}
+
+/// Mark the photos a tool made (`made_by`) and move each right after the photo it came from, so
+/// they sit side by side until stacks exist.
+pub fn place_tool_outputs(shots: &mut Vec<Shot>) {
+    let Some(root) = shots.first().and_then(|s| crate::library::root_of(Path::new(&s.thumb))) else { return };
+    let links = crate::tools::outputs::load(&root);
+    if links.is_empty() {
+        return;
+    }
+    let rel = |s: &Shot| Path::new(&s.thumb).strip_prefix(&root).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
+    let mut originals: Vec<(usize, String)> = vec![]; // output index → original rel
+    for (i, s) in shots.iter_mut().enumerate() {
+        if let Some(l) = Path::new(&s.thumb).strip_prefix(&root).ok().map(|r| r.to_string_lossy().replace('\\', "/")).and_then(|r| links.get(&r)) {
+            s.made_by = Some(l.tool.clone());
+            originals.push((i, l.original.clone()));
+        }
+    }
+    let mut outs: Vec<Shot> = vec![];
+    let mut want: Vec<String> = vec![];
+    for (i, orig) in originals.into_iter().rev() {
+        outs.push(shots.remove(i));
+        want.push(orig);
+    }
+    // Back in, each after its original (or where it was by time if the original isn't in this list).
+    for (shot, orig) in outs.into_iter().zip(want).rev() {
+        let at = shots.iter().position(|s| rel(s).as_deref() == Some(orig.as_str()));
+        match at {
+            Some(j) => {
+                let mut k = j + 1;
+                while k < shots.len() && shots[k].made_by.is_some() {
+                    k += 1;
+                }
+                shots.insert(k, shot);
+            }
+            None => {
+                let k = shots.iter().position(|s| s.taken > shot.taken).unwrap_or(shots.len());
+                shots.insert(k, shot);
+            }
+        }
+    }
 }
 
 /// Fill in your marks (flag, stars, label, exported) from each shot's library, for shots made

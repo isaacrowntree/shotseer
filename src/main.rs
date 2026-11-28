@@ -259,6 +259,11 @@ pub(crate) enum Cmd {
     /// Show what siftshot reads from files: kind, shot time and where it came from, the lens and its
     /// correction; for a folder, the lenses its photos were shot with.
     Info { files: Vec<PathBuf> },
+    /// External tools that follow Siftshot's tool contract (clean-backdrop, …): list, describe, install, run, check.
+    Tools {
+        #[command(subcommand)]
+        cmd: ToolsCmd,
+    },
     /// People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`).
     People {
         #[command(subcommand)]
@@ -273,6 +278,70 @@ pub(crate) enum Cmd {
         /// List exactly which sidecars would be created or changed; write nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ToolsCmd {
+    /// Tools that can run here, and the ones Siftshot can install.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// What a tool takes, its parameters and presets, and what hardware it can use here.
+    Describe {
+        /// A tool id (clean-backdrop) or the path of a tool's program.
+        tool: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install (or update) a known tool through the uv component, then download its models.
+    Install {
+        tool: String,
+        /// Install from this local checkout or git URL instead of the pinned revision.
+        #[arg(long, value_name = "PATH|URL")]
+        from: Option<String>,
+        /// Don't download the tool's models now (the first run will).
+        #[arg(long)]
+        no_prepare: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run a tool over photos; outputs are new files next to them, recorded against their originals.
+    Run {
+        tool: String,
+        /// Parameters as a JSON object file.
+        #[arg(long, value_name = "FILE")]
+        params: Option<PathBuf>,
+        /// One parameter: --set lift=80 (repeatable; over --params and --preset).
+        #[arg(long, value_name = "KEY=VALUE")]
+        set: Vec<String>,
+        /// Start from one of the tool's presets.
+        #[arg(long)]
+        preset: Option<String>,
+        /// A small output in a temporary folder, for a before/after look.
+        #[arg(long)]
+        preview: bool,
+        /// Write outputs into this folder instead of next to the inputs.
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// The tool's JSON lines on stdout.
+        #[arg(long)]
+        json: bool,
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+    },
+    /// The tool contract's conformance check: describe, a preview, a run, a cancel.
+    Check {
+        tool: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Siftshot's own test tool (follows the contract; for tests).
+    #[command(hide = true)]
+    Fake {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
 }
 
@@ -451,6 +520,16 @@ fn main() {
         Some(Cmd::Components { install, only }) => cli::components::components(install, only),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
         Some(Cmd::People { cmd }) => cli::people::run(cmd),
+        Some(Cmd::Tools { cmd }) => match cmd {
+            ToolsCmd::List { json } => cli::tools::list(json),
+            ToolsCmd::Describe { tool, json } => cli::tools::describe(&tool, json),
+            ToolsCmd::Install { tool, from, no_prepare, json } => cli::tools::install(&tool, from, no_prepare, json),
+            ToolsCmd::Run { tool, params, set, preset, preview, out, json, inputs } => {
+                cli::tools::run(&tool, params, set, preset, preview, out, json, inputs)
+            }
+            ToolsCmd::Check { tool, json } => cli::tools::check(&tool, json),
+            ToolsCmd::Fake { args } => cli::tools::fake(args),
+        },
         Some(Cmd::Config) => serde_json::to_string_pretty(&Settings::load())
             .map_err(Into::into)
             .map(|json| println!("{}\n{json}", Settings::path().display())),

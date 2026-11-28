@@ -88,6 +88,8 @@ mdns-sd = "0.13"
 # Every network address with its adapter name (the tether Host Name must not be a VPN tunnel).
 if-addrs = "0.13"
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
+# uv ships as .tar.gz on macOS and Linux (components::extract_targz).
+flate2 = "1"
 spake2 = "0.4.0"
 quick-xml = "0.42"
 async-trait = "0.1.92"
@@ -104,7 +106,6 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 # JIT kernels: MLX compiles the Metal kernels SigLIP uses at first use (cached by Metal) instead of
 # shipping a 136 MB metallib of every kernel; same speed and output (ADR 0015).
 mlx-rs = { version = "0.34.0", features = ["metal-jit"] }
-libc = "0.2"
 # USB tethering (ImageCaptureCore).
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSRunLoop", "NSString", "NSURL", "NSValue", "block2", "NSObjCRuntime", "NSFileManager"] }
@@ -122,12 +123,16 @@ objc2-core-media = { version = "0.3.2", features = ["CMTime"] }
 # Card insert/remove events instead of polling /Volumes.
 objc2-disk-arbitration = "0.3.2"
 
+# Signals to stop an external tool (tools::runner).
+[target."cfg(unix)".dependencies]
+libc = "0.2"
+
 # The Recycle Bin / freedesktop Trash, with Restore (src/trash.rs; macOS uses NSFileManager directly).
 [target."cfg(not(target_os = \"macos\"))".dependencies]
 trash = "5.4.0"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_Threading", "Win32_System_Console"] }
 # USB tethering (Windows Portable Devices).
 windows = { version = "0.62.2", features = ["Win32_Devices_PortableDevices", "Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
 windows-core = "0.62.2" # #[implement] names it
