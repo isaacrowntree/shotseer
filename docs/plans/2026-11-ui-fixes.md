@@ -339,6 +339,30 @@ run as stream CORE after the open UI waves merge (they touch `keys.ts`, `state.s
 5. Behaviour tests against `app-core` (about half the UI steps); per-keystroke logic (selection, undo, mark rules, key
    matching) written in Rust first with generated vectors checking the TS copy in `check`; WASM only when an egui shell starts.
 
+## LightCraft study additions (2026-11-28; docs/research/artcraft-lightcraft-2026-11-28.md)
+
+ArtCraft's LightCraft/PhotoCraft/craft-libs are MIT OR Apache-2.0 like siftshot (three crates Apache-2.0 only): code
+can be reused with attribution added to THIRD_PARTY_NOTICES by hand (git dependencies don't appear in `notices`
+automatically if vendored). Decision: **no fork** (alpha ~62%, 390k lines, egui, no tether/sync/culling, no Lightroom
+write-back); borrow crates pinned by git revision where they lead, and adopt their practices.
+- **Now (MOVE):** every per-photo store write goes through `records::write_atomic` (edits.json, PER_PHOTO maps and
+  hashes.tsv rename without fsync today: a power cut or pulled drive can empty them).
+- **Develop process version** in `Edit`; the maths frozen per version in `develop.rs` and `gldevelop.ts`, so a retune
+  never silently changes saved edits/exports (ADR 0001). Stream D or CORE.
+- **Read Lightroom develop settings back** (basic tone, WB, crop) when siftshot has no edit; spec from `craft-crs` and
+  their `docs/xmp-interop.md`. SAFE-DATA follow-up.
+- **Sliders defined once in Rust** (id, range, default) → TS by `gen`; parity test with a pixel tolerance. CORE item 1.
+- **UI:** Compare and Survey with before/after for choosing in a burst (E); slider behaviour (wheel inert until focused,
+  double-click resets), histogram, one shared progress list for long jobs, typed errors the UI can branch on (F/G).
+- **Hardening:** cargo-fuzz targets + crash corpus for sidecars, TIFF/ARW/DNG, MP4 and sync bodies; a lint forbidding
+  `unwrap`/`panic`/`unsafe` outside allowed places; proptest for crop/WB/merge maths; tests that state why they skip;
+  pinned-checksum sample raws. RUSTQ.
+- **Large libraries:** read only a raw's preview byte ranges (their figure: 5.9 MB vs 59 MB over a share); in-memory
+  indexes rebuilt at load; a bench history failing on a 20% regression. PERF.
+- **Later:** one action registry (keys, menus, command palette) then `siftshot mcp`; true raw develop via `craft-raw`
+  once its camera-colour gap closes.
+- **Skip for now:** masks/curves/HSL, virtual copies, journal catalog, docking, print/book, preset import, own SQLite reader.
+
 ## Deferred (with reasons; added to ROADMAP)
 
 - **Survey view (N)**: compare covers choosing within a burst; survey is a second layout to maintain.
