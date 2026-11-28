@@ -66,7 +66,8 @@ pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit,
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn get_edit(path: String) -> siftshot::develop::Edit {
-    tauri::async_runtime::spawn_blocking(move || local_path(&path).map(|p| siftshot::develop::edit_for(&p)).unwrap_or_default())
+    // Siftshot's edit, else Lightroom's settings read back from the sidecar (ADR 0019), saved only once the user edits.
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).map(|p| siftshot::develop::initial_edit(&p).0).unwrap_or_default())
         .await
         .unwrap_or_default()
 }

@@ -50,6 +50,7 @@ The tool contract (docs/tools/contract.md) uses the same 0, 1, 2, 3 and 130.
 | `no_hardware` | 3 | A tool can't run on this machine (missing hardware or model; the message says which). |
 | `no_models` | 3 | The local AI models (or another component the command needs) aren't installed: siftshot components --install. |
 | `catalog_open` | 3 | Lightroom has the catalog open (a .lrcat.lock beside it) and the command would change it: quit Lightroom, then run it again. |
+| `not_installed` | 3 | The app the command hands photos to (Lightroom Classic, LightCraft) isn't installed here: siftshot editors lists what is. |
 | `not_signed_in` | 3 | Not signed in to the site, or the site refused the sign-in. |
 | `unreachable` | 3 | A computer or site the command needs isn't reachable. |
 | `needs_confirmation` | 4 | The command would ask before changing things and can't (no terminal, or --json): pass --yes. |
@@ -134,6 +135,9 @@ The error object, `error`:
 | [`siftshot people forget`](#people-forget) | one object | yes, `--dry-run` |
 | [`siftshot xmp`](#xmp) | one object | yes, `--dry-run` |
 | [`siftshot lightroom import`](#lightroom-import) | one object | yes, `--dry-run` |
+| [`siftshot edit`](#edit) | one object | no |
+| [`siftshot editors`](#editors) | one object | no |
+| [`siftshot open-in`](#open-in) | one object | yes, no dry run: starts the editor with the photos; Siftshot changes nothing (the editor may, once you work there) |
 
 ### import
 
@@ -1063,4 +1067,38 @@ Besides `schema` and `command`:
 | `read_a_copy` | boolean | Lightroom had the catalog open, so a private copy was read. |
 | `unknown_labels` | array of string | Lightroom label names Siftshot doesn't use (a custom label set): left out. |
 | `virtual_copies` | integer |  |
+
+
+### edit
+
+`siftshot edit --json`: one object. `edit --json`: each photo's starting develop settings.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `photos` | array of EditRow |  |
+
+
+### editors
+
+`siftshot editors --json`: one object. `editors --json`: the editors installed here.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `editors` | array of Installed |  |
+
+
+### open-in
+
+`siftshot open-in --json`: one object. `open-in --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `editor` | Editor |  |
+| `opened` | array of string |  |
 

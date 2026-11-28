@@ -24,6 +24,7 @@ own licences, listed first. A readable list is on the website: <https://isaacrow
 | SigLIP 2 tag vectors (built in) | models/tags.f32, made from google/siglip2-base-patch16-512's text encoder by models/vocab.py | Apache-2.0 | Derived from Google's SigLIP 2; compiled into the library. |
 | MLX (macOS, built in) | ml-explore/mlx, compiled by the mlx-sys crate | MIT | Copyright © 2023 Apple Inc. |
 | Velopack updater (Update.exe / UpdateMac, built in) | velopack/velopack, added to the installers by vpk | MIT | Copyright (c) Velopack Ltd. |
+| LightCraft XMP handoff (tests only) | storytold/lightcraft 4d83814 (sidecar rules, copied into tests/lightcraft/) and storytold/craft-libs b2d2a1e9 (craft-metadata, a dev-dependency) | MIT OR Apache-2.0 | Copyright (c) 2026 ArtCraft Team and the LightCraft / craft-libs contributors. Used only by Siftshot's round-trip test (ADR 0019); not part of the binaries. |
 | WebView2Loader.dll (Windows, when present) | Microsoft Edge WebView2 SDK | Microsoft WebView2 SDK licence (redistributable) | Distributed unmodified as a redistributable file. |
 
 ## Rust crates (568)

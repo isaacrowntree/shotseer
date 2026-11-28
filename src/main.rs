@@ -471,6 +471,23 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         cmd: LightroomCmd,
     },
+    /// The develop settings a photo starts from: Siftshot's edit, else Lightroom's basic tone, white
+    /// balance and crop read back from its sidecar (saved as Siftshot's only once you edit). Reads only.
+    Edit {
+        /// The photos.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed.
+    Editors,
+    /// Open photos in Lightroom Classic or LightCraft, when installed.
+    OpenIn {
+        /// The editor.
+        editor: cli::handoff::EditorArg,
+        /// The photos.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1059,6 +1076,9 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Config => cli::import::config(),
         Cmd::Info { files, .. } => cli::info::info(files),
         Cmd::Xmp { dir, ai_tags, dry_run, .. } => cli::xmp::run(&dir, ai_tags, dry_run),
+        Cmd::Edit { files, .. } => cli::handoff::edit(&files),
+        Cmd::Editors => cli::handoff::editors(),
+        Cmd::OpenIn { editor, files, .. } => cli::handoff::open_in(editor, &files),
         Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes, .. } => {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)
         }

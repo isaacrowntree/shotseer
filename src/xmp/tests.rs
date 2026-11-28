@@ -25,15 +25,19 @@ fn a_flag_changes_only_the_flag_and_its_bookkeeping() {
         .replace("xmpDM:pick=\"0\"", "xmpDM:pick=\"1\"")
         .replace(
             "    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n",
-            &format!("    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n    xmlns:siftshot=\"{NS_SIFT}\"\n"),
+            &format!("    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n    xmlns:siftshot=\"{NS_SIFT}\"\n    xmlns:lc=\"{NS_LC}\"\n"),
         )
-        .replace("   crs:RawFileName=\"DSC00611.ARW\">", "   crs:RawFileName=\"DSC00611.ARW\"\n   siftshot:Pick=\"1\">");
-    assert_eq!(out, expected);
+        .replace(
+            "   crs:RawFileName=\"DSC00611.ARW\">",
+            "   crs:RawFileName=\"DSC00611.ARW\"\n   siftshot:Pick=\"1\"\n   lc:flag=\"pick\"\n   siftshot:LcFlag=\"pick\">",
+        );
+    assert_eq!(out, expected, "the flag twice (Lightroom's xmpDM:pick, LightCraft's lc:flag) and its bookkeeping");
     // Reject, then clearing the flag siftshot wrote.
     let rej = run(Some(&out), &want_flag("reject"), Force::default()).xml.unwrap();
     assert!(rej.contains("xmpDM:pick=\"-1\""));
     let cleared = run(Some(&rej), &Want::default(), Force { flag: true, ..Default::default() }).xml.unwrap();
     assert!(cleared.contains("xmpDM:pick=\"0\"") && !cleared.contains("siftshot:Pick"));
+    assert!(cleared.contains("lc:flag=\"none\"") && !cleared.contains("siftshot:LcFlag"), "{cleared}");
 }
 
 #[test]
@@ -603,4 +607,100 @@ mod roundtrip {
             prop_assert_eq!(back, (!e.is_identity()).then_some(e));
         }
     }
+}
+
+// ---------- Lightroom's develop settings read back (ADR 0019) ----------
+
+#[test]
+fn lightroom_develop_settings_read_back_as_the_edit_siftshot_wrote() {
+    // Lightroom's own sidecar: its basics are neutral (Whites, Blacks, curves aren't Siftshot's tools).
+    assert_eq!(lightroom_edit(LR, Some((1.5, 1))), None);
+    let edits = [
+        Edit { exposure: 0.7, contrast: 15.0, highlights: -40.0, shadows: 25.0, vibrance: 10.0, saturation: -5.0, ..Default::default() },
+        Edit { temp: 30.0, tint: -12.0, ..Default::default() },
+        Edit { angle: 4.0, ..Default::default() },
+        Edit { angle: -7.5, crop: Some([0.1, 0.2, 0.6, 0.5]), exposure: -1.25, temp: -45.0, ..Default::default() },
+        Edit { crop: Some([0.0, 0.05, 0.8, 0.9]), ..Default::default() },
+    ];
+    for o in 1..=8u16 {
+        for e in &edits {
+            let w = Want { edit: e.clone(), frame: Some((1.5, o)), ..Default::default() };
+            let xml = run(Some(LR), &w, Force { develop: true, ..Default::default() }).xml.unwrap();
+            let back = lightroom_edit(&xml, Some((1.5, o))).unwrap_or_else(|| panic!("orientation {o}: nothing read back from {xml}"));
+            assert!(back.not_carried.is_empty(), "{:?}", back.not_carried);
+            let b = &back.edit;
+            let close = |a: f32, b: f32, tol: f32| (a - b).abs() <= tol;
+            assert!(
+                close(b.exposure, e.exposure, 0.005)
+                    && [
+                        (b.contrast, e.contrast),
+                        (b.highlights, e.highlights),
+                        (b.shadows, e.shadows),
+                        (b.vibrance, e.vibrance),
+                        (b.saturation, e.saturation)
+                    ]
+                    .iter()
+                    .all(|(x, y)| close(*x, *y, 0.5)),
+                "orientation {o}: tone {b:?} vs {e:?}"
+            );
+            // Kelvin and tint are written as whole numbers: within a slider step on the way back.
+            assert!(close(b.temp, e.temp, 1.0) && close(b.tint, e.tint, 0.5), "orientation {o}: white balance {b:?} vs {e:?}");
+            assert!(close(b.angle, e.angle, 1e-3), "orientation {o}: angle {} vs {}", b.angle, e.angle);
+            match (b.crop, e.crop) {
+                (None, None) => {}
+                (Some(x), Some(y)) => assert!(x.iter().zip(y).all(|(p, q)| close(*p, q, 2e-3)), "orientation {o}: crop {x:?} vs {y:?}"),
+                (x, y) => panic!("orientation {o}: crop {x:?} vs {y:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn lightroom_read_back_says_what_it_cant_carry() {
+    let custom = LR
+        .replace("crs:WhiteBalance=\"As Shot\"", "crs:WhiteBalance=\"Custom\"")
+        .replace("crs:Temperature=\"5250\"", "crs:Temperature=\"6100\"")
+        .replace("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+0.40\"")
+        .replace(
+            "crs:HasCrop=\"False\"",
+            "crs:HasCrop=\"True\" crs:CropLeft=\"0.1\" crs:CropTop=\"0.1\" crs:CropRight=\"0.9\" crs:CropBottom=\"0.9\"",
+        );
+    let r = lightroom_edit(&custom, None).unwrap();
+    assert_eq!(r.edit.exposure, 0.4);
+    assert_eq!((r.edit.temp, r.edit.crop), (0.0, None));
+    assert!(r.not_carried[0].starts_with("white balance (6100 K") && r.not_carried[1].starts_with("crop"), "{:?}", r.not_carried);
+    // Newer Lightroom notes the as-shot white beside a custom one: then it is carried.
+    let noted = custom.replace("crs:Tint=\"+20\"", "crs:Tint=\"+20\" crs:AsShotTemperature=\"5250\" crs:AsShotTint=\"+20\"");
+    let r = lightroom_edit(&noted, Some((1.5, 1))).unwrap();
+    assert!(r.edit.temp > 10.0 && r.edit.tint == 0.0 && r.edit.crop.is_some() && r.not_carried.is_empty(), "{r:?}");
+    // Settings already baked into the pixels are never applied again.
+    assert_eq!(lightroom_edit(&custom.replace("crs:AlreadyApplied=\"False\"", "crs:AlreadyApplied=\"True\""), None), None);
+}
+
+#[test]
+fn the_develop_panel_starts_from_lightroom_and_writes_nothing() {
+    let t = tempfile::tempdir().unwrap();
+    let day = t.path().join("2026/2026-11-29");
+    std::fs::create_dir_all(t.path().join(crate::library::STATE_DIR)).unwrap();
+    std::fs::create_dir_all(&day).unwrap();
+    let (raw, jpg, xmp) = (day.join("DSC00611.ARW"), day.join("DSC00611.JPG"), day.join("DSC00611.xmp"));
+    std::fs::write(&raw, b"not really a raw").unwrap();
+    std::fs::write(&jpg, b"not really a jpeg").unwrap();
+    let sidecar =
+        LR.replace("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+0.65\"").replace("crs:Shadows2012=\"0\"", "crs:Shadows2012=\"+30\"");
+    std::fs::write(&xmp, &sidecar).unwrap();
+    let state = |p: &std::path::Path| std::fs::read_dir(p.join(crate::library::STATE_DIR)).unwrap().count();
+
+    // The RAW+JPEG pair's JPEG (what the loupe shows) starts from the RAW's sidecar.
+    for f in [&raw, &jpg] {
+        let (e, from, _) = crate::develop::initial_edit(f);
+        assert_eq!(from, crate::develop::EditSource::Lightroom);
+        assert_eq!((e.exposure, e.shadows), (0.65, 30.0));
+    }
+    assert_eq!(std::fs::read_to_string(&xmp).unwrap(), sidecar, "reading writes nothing back");
+    assert_eq!(state(t.path()), 0, "and records nothing in the library");
+    assert!(crate::develop::edit_for(&raw).is_identity(), "Lightroom's settings aren't Siftshot's edit until the user edits");
+    // A photo without a sidecar has no edit.
+    std::fs::remove_file(&xmp).unwrap();
+    assert_eq!(crate::develop::initial_edit(&raw).1, crate::develop::EditSource::None);
 }

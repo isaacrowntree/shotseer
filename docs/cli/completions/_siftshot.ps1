@@ -60,6 +60,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('lightroom', 'lightroom', [CompletionResultType]::ParameterValue, 'Lightroom Classic: bring a catalog''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)')
+            [CompletionResult]::new('edit', 'edit', [CompletionResultType]::ParameterValue, 'The develop settings a photo starts from: Siftshot''s edit, else Lightroom''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot''s only once you edit). Reads only')
+            [CompletionResult]::new('editors', 'editors', [CompletionResultType]::ParameterValue, 'The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed')
+            [CompletionResult]::new('open-in', 'open-in', [CompletionResultType]::ParameterValue, 'Open photos in Lightroom Classic or LightCraft, when installed')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -1034,6 +1037,24 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;lightroom;help;help' {
             break
         }
+        'siftshot;edit' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;editors' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;open-in' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
+            break
+        }
         'siftshot;help' {
             [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Import a card (auto-detected if SOURCE is omitted) or any folder. --photos/--videos and the RAW/JPEG/sidecar switches apply to this run only; --save remembers them as the app''s settings')
             [CompletionResult]::new('organize', 'organize', [CompletionResultType]::ParameterValue, 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported')
@@ -1070,6 +1091,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('people', 'people', [CompletionResultType]::ParameterValue, 'People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)')
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('lightroom', 'lightroom', [CompletionResultType]::ParameterValue, 'Lightroom Classic: bring a catalog''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)')
+            [CompletionResult]::new('edit', 'edit', [CompletionResultType]::ParameterValue, 'The develop settings a photo starts from: Siftshot''s edit, else Lightroom''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot''s only once you edit). Reads only')
+            [CompletionResult]::new('editors', 'editors', [CompletionResultType]::ParameterValue, 'The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed')
+            [CompletionResult]::new('open-in', 'open-in', [CompletionResultType]::ParameterValue, 'Open photos in Lightroom Classic or LightCraft, when installed')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -1332,6 +1356,15 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;lightroom;import' {
+            break
+        }
+        'siftshot;help;edit' {
+            break
+        }
+        'siftshot;help;editors' {
+            break
+        }
+        'siftshot;help;open-in' {
             break
         }
         'siftshot;help;help' {

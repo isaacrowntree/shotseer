@@ -107,6 +107,9 @@
       <a class="chip" href="#siftshot-xmp">siftshot xmp</a>
       <a class="chip" href="#siftshot-lightroom">siftshot lightroom</a>
       <a class="chip" href="#siftshot-lightroom-import">siftshot lightroom import</a>
+      <a class="chip" href="#siftshot-edit">siftshot edit</a>
+      <a class="chip" href="#siftshot-editors">siftshot editors</a>
+      <a class="chip" href="#siftshot-open-in">siftshot open-in</a>
     </nav>
   </section>
   <section class="cli-body">
@@ -156,6 +159,9 @@
       <li><a href="#siftshot-people"><code>people</code></a> People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`)</li>
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
       <li><a href="#siftshot-lightroom"><code>lightroom</code></a> Lightroom Classic: bring a catalog's folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)</li>
+      <li><a href="#siftshot-edit"><code>edit</code></a> The develop settings a photo starts from: Siftshot's edit, else Lightroom's basic tone, white balance and crop read back from its sidecar (saved as Siftshot's only once you edit). Reads only</li>
+      <li><a href="#siftshot-editors"><code>editors</code></a> The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed</li>
+      <li><a href="#siftshot-open-in"><code>open-in</code></a> Open photos in Lightroom Classic or LightCraft, when installed</li>
     </ul>
   </article>
   <article class="cli-cmd" id="siftshot-import">
@@ -1484,6 +1490,45 @@
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-edit">
+    <h2><a href="#siftshot-edit">siftshot edit</a></h2>
+    <p>The develop settings a photo starts from: Siftshot's edit, else Lightroom's basic tone, white balance and crop read back from its sidecar (saved as Siftshot's only once you edit). Reads only</p>
+    <pre class="usage">siftshot edit [OPTIONS] &lt;FILES&gt;...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd>The photos</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-editors">
+    <h2><a href="#siftshot-editors">siftshot editors</a></h2>
+    <p>The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed</p>
+    <pre class="usage">siftshot editors [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-open-in">
+    <h2><a href="#siftshot-open-in">siftshot open-in</a></h2>
+    <p>Open photos in Lightroom Classic or LightCraft, when installed</p>
+    <pre class="usage">siftshot open-in [OPTIONS] &lt;EDITOR&gt; &lt;FILES&gt;...</pre>
+    <dl>
+      <dt><code>&lt;EDITOR&gt;</code></dt>
+      <dd>The editor <span class="muted">(one of <code>lightroom</code>, <code>lightcraft</code>)</span></dd>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd>The photos</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help (see a summary with '-h')</dd>
     </dl>
   </article>
   </section>

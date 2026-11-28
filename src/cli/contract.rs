@@ -4,7 +4,7 @@
 //! table against the clap definitions both ways and writes docs/cli/json.md from it, so a new
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
-use crate::cli::{ai, components, cull, dust, find, import, lightroom, out, people, sync, tether, tidy, tools, xmp};
+use crate::cli::{ai, components, cull, dust, find, handoff, import, lightroom, out, people, sync, tether, tidy, tools, xmp};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -161,6 +161,9 @@ contract! {
     "people forget" => people::ChangeOut, Document, Writes::DryRun;
     "xmp" => xmp::XmpOut, Document, Writes::DryRun;
     "lightroom import" => lightroom::ImportOut, Document, Writes::DryRun;
+    "edit" => handoff::EditOut, Document, Writes::No;
+    "editors" => handoff::EditorsOut, Document, Writes::No;
+    "open-in" => handoff::OpenOut, Document, Writes::Exempt("starts the editor with the photos; Siftshot changes nothing (the editor may, once you work there)");
 }
 
 /// Every visible leaf command: (path without "siftshot", its clap definition).

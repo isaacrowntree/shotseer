@@ -925,6 +925,120 @@
     "title": "DustOut",
     "type": "object"
   },
+  "edit": {
+    "$defs": {
+      "EditRow": {
+        "properties": {
+          "edit": {
+            "description": "The develop settings (Siftshot's edit, as the app's develop panel holds it)."
+          },
+          "file": {
+            "type": "string"
+          },
+          "not_carried": {
+            "description": "What Lightroom set that couldn't be carried, in words.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/$defs/EditSource",
+            "description": "Where the settings come from: \"siftshot\" (its saved edit), \"lightroom\" (read back from the\nsidecar, not saved) or \"none\"."
+          }
+        },
+        "required": [
+          "file",
+          "source",
+          "edit",
+          "not_carried"
+        ],
+        "type": "object"
+      },
+      "EditSource": {
+        "description": "Where the develop panel's starting settings come from.",
+        "oneOf": [
+          {
+            "enum": [
+              "none"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "siftshot",
+            "description": "Siftshot's own saved edit.",
+            "type": "string"
+          },
+          {
+            "const": "lightroom",
+            "description": "Lightroom's develop settings read back from the sidecar (ADR 0019): not saved until the user edits.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`edit --json`: each photo's starting develop settings.",
+    "properties": {
+      "photos": {
+        "items": {
+          "$ref": "#/$defs/EditRow"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "photos"
+    ],
+    "title": "EditOut",
+    "type": "object"
+  },
+  "editors": {
+    "$defs": {
+      "Editor": {
+        "enum": [
+          "lightroom",
+          "lightcraft"
+        ],
+        "type": "string"
+      },
+      "Installed": {
+        "description": "An installed editor and where it is.",
+        "properties": {
+          "editor": {
+            "$ref": "#/$defs/Editor"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "editor",
+          "name",
+          "path"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`editors --json`: the editors installed here.",
+    "properties": {
+      "editors": {
+        "items": {
+          "$ref": "#/$defs/Installed"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "editors"
+    ],
+    "title": "EditorsOut",
+    "type": "object"
+  },
   "error": {
     "$defs": {
       "ErrorBody": {
@@ -2008,6 +2122,36 @@
       "moves"
     ],
     "title": "MergeOut",
+    "type": "object"
+  },
+  "open-in": {
+    "$defs": {
+      "Editor": {
+        "enum": [
+          "lightroom",
+          "lightcraft"
+        ],
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`open-in --json`.",
+    "properties": {
+      "editor": {
+        "$ref": "#/$defs/Editor"
+      },
+      "opened": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "editor",
+      "opened"
+    ],
+    "title": "OpenOut",
     "type": "object"
   },
   "organize": {

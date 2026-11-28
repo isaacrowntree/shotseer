@@ -29,6 +29,7 @@ pub mod develop;
 pub mod dng;
 pub mod duplicates;
 pub mod dust;
+pub mod editors;
 pub mod exports;
 pub mod faces;
 pub mod find;

@@ -46,6 +46,12 @@ _siftshot() {
             siftshot,dust)
                 cmd="siftshot__subcmd__dust"
                 ;;
+            siftshot,edit)
+                cmd="siftshot__subcmd__edit"
+                ;;
+            siftshot,editors)
+                cmd="siftshot__subcmd__editors"
+                ;;
             siftshot,exports-reorg)
                 cmd="siftshot__subcmd__exports__subcmd__reorg"
                 ;;
@@ -72,6 +78,9 @@ _siftshot() {
                 ;;
             siftshot,merge)
                 cmd="siftshot__subcmd__merge"
+                ;;
+            siftshot,open-in)
+                cmd="siftshot__subcmd__open__subcmd__in"
                 ;;
             siftshot,organize)
                 cmd="siftshot__subcmd__organize"
@@ -208,6 +217,12 @@ _siftshot() {
             siftshot__subcmd__help,dust)
                 cmd="siftshot__subcmd__help__subcmd__dust"
                 ;;
+            siftshot__subcmd__help,edit)
+                cmd="siftshot__subcmd__help__subcmd__edit"
+                ;;
+            siftshot__subcmd__help,editors)
+                cmd="siftshot__subcmd__help__subcmd__editors"
+                ;;
             siftshot__subcmd__help,exports-reorg)
                 cmd="siftshot__subcmd__help__subcmd__exports__subcmd__reorg"
                 ;;
@@ -234,6 +249,9 @@ _siftshot() {
                 ;;
             siftshot__subcmd__help,merge)
                 cmd="siftshot__subcmd__help__subcmd__merge"
+                ;;
+            siftshot__subcmd__help,open-in)
+                cmd="siftshot__subcmd__help__subcmd__open__subcmd__in"
                 ;;
             siftshot__subcmd__help,organize)
                 cmd="siftshot__subcmd__help__subcmd__organize"
@@ -668,7 +686,7 @@ _siftshot() {
 
     case "${cmd}" in
         siftshot)
-            opts="-h -V --help --version import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether segment config sync components info tools publish people xmp lightroom help"
+            opts="-h -V --help --version import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether segment config sync components info tools publish people xmp lightroom edit editors open-in help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1229,6 +1247,34 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__edit)
+            opts="-h --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__editors)
+            opts="-h --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__exports__subcmd__reorg)
             opts="-n -y -h --exports --library --name-days --lightroom --verbose --dry-run --yes --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -1256,7 +1302,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help)
-            opts="import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether segment config sync components info tools publish people xmp lightroom help"
+            opts="import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether segment config sync components info tools publish people xmp lightroom edit editors open-in help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1507,6 +1553,34 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__help__subcmd__edit)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__editors)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__help__subcmd__exports__subcmd__reorg)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -1634,6 +1708,20 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help__subcmd__merge)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__open__subcmd__in)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2582,6 +2670,20 @@ _siftshot() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__open__subcmd__in)
+            opts="-h --json --help lightroom lightcraft"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;

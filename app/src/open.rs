@@ -8,6 +8,8 @@ macro_rules! open_commands {
         $next!($end [$($done)*
             open::take_pending_open,
             open::ack_open,
+            open::installed_editors,
+            open::open_in_editor,
         ] $($rest)*)
     };
 }
@@ -58,4 +60,21 @@ pub(crate) fn ack_open(state: State<AppState>, path: String) {
     if pending.as_deref() == Some(path.as_str()) {
         *pending = None;
     }
+}
+
+// ---------- Open in Lightroom Classic / LightCraft (ADR 0019) ----------
+
+/// The editors installed on this computer (the photo menu offers "Open in …" for each).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn installed_editors() -> Vec<siftshot::editors::Installed> {
+    tauri::async_runtime::spawn_blocking(siftshot::editors::installed).await.unwrap_or_default()
+}
+
+/// Hand the selection's files to an editor (the RAWs: what Lightroom and LightCraft develop, with their sidecars).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn open_in_editor(editor: siftshot::editors::Editor, paths: Vec<String>) -> Res<()> {
+    let files: Vec<PathBuf> = paths.iter().filter_map(|p| local_path(p)).collect();
+    tauri::async_runtime::spawn_blocking(move || siftshot::editors::open(editor, &files).map_err(err)).await.map_err(err)?
 }

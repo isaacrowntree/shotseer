@@ -499,6 +499,32 @@ pub fn edit_for(file: &Path) -> Edit {
     crate::library::root_of(file).and_then(|root| edit_in(&load_edits(&root), &root, file)).unwrap_or_default()
 }
 
+/// Where the develop panel's starting settings come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum EditSource {
+    /// Siftshot's own saved edit.
+    Siftshot,
+    /// Lightroom's develop settings read back from the sidecar (ADR 0019): not saved until the user edits.
+    Lightroom,
+    None,
+}
+
+/// The develop panel's starting point: the shot's saved edit, else (ADR 0019) Lightroom's basic tone,
+/// white balance and crop read back from its sidecar (`xmp::lightroom_edit_for`). Reads only: Lightroom's
+/// values become Siftshot's edit (and go back to the sidecar) only when the user changes something.
+/// With what Lightroom set that couldn't be carried, in words.
+pub fn initial_edit(file: &Path) -> (Edit, EditSource, Vec<String>) {
+    let root = crate::library::root_of(file);
+    if let Some(e) = root.as_ref().and_then(|root| edit_in(&load_edits(root), root, file)) {
+        return (e, EditSource::Siftshot, vec![]);
+    }
+    match crate::xmp::lightroom_edit_for(&edit_key(file)) {
+        Some(l) => (l.edit, EditSource::Lightroom, l.not_carried),
+        None => (Edit::default(), EditSource::None, vec![]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// The direction convention everything else relies on (Straighten tool, Lightroom import):

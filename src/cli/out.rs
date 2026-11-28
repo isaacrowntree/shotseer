@@ -108,6 +108,7 @@ codes! {
     NoHardware => CantRun, "no_hardware", "A tool can't run on this machine (missing hardware or model; the message says which).";
     NoModels => CantRun, "no_models", "The local AI models (or another component the command needs) aren't installed: siftshot components --install.";
     CatalogOpen => CantRun, "catalog_open", "Lightroom has the catalog open (a .lrcat.lock beside it) and the command would change it: quit Lightroom, then run it again.";
+    NotInstalled => CantRun, "not_installed", "The app the command hands photos to (Lightroom Classic, LightCraft) isn't installed here: siftshot editors lists what is.";
     NotSignedIn => CantRun, "not_signed_in", "Not signed in to the site, or the site refused the sign-in.";
     Unreachable => CantRun, "unreachable", "A computer or site the command needs isn't reachable.";
     NeedsConfirmation => Refused, "needs_confirmation", "The command would ask before changing things and can't (no terminal, or --json): pass --yes.";

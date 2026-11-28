@@ -15,6 +15,7 @@ export type {
 export type { Searched_Serialize as Searched, FoundShot_Serialize as FoundShot, Duplicates_Serialize as Duplicates, KeywordSheet } from "./bindings";
 // stream SAFE-CARD: what's left on a card, the graded verdict, the days an import filled.
 export type { ImportedDay, LeftoverGroup, Verdict, VerdictLevel } from "./bindings";
+export type { Installed, Editor } from "./bindings"; // ADR 0019: Open in Lightroom Classic / LightCraft
 import { PROCESS, type LibDay_Serialize as LibDayWire, type Edit_Serialize as Edit } from "./bindings";
 
 /** A library day; `outside` marks days the UI adds from folders outside the library. */

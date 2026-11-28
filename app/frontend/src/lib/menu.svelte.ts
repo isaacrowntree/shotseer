@@ -6,7 +6,7 @@ import { grid } from "./selection.svelte";
 import { marks } from "./marks.svelte";
 import { commands } from "./bindings";
 import { kbd, platform } from "./format";
-import type { Shot } from "./types";
+import type { Installed, Shot } from "./types";
 
 export type MenuItem = { label: string; keys?: string; run: () => void; disabled?: boolean; id?: string } | "sep";
 
@@ -60,6 +60,18 @@ export async function share(list: Shot[]) {
   try { await commands.shareFiles(files); } catch (e) { app.showToast(String(e), true); }
 }
 
+/** Lightroom Classic and LightCraft, when installed (ADR 0019): asked once, for "Open in …". */
+let editors: Installed[] = [];
+commands.installedEditors().then((e) => { editors = e; }).catch(() => {});
+
+/** "Open in Lightroom Classic / LightCraft" for the photos (their RAWs, which carry the sidecars). */
+function openIn(photos: Shot[], n: string): MenuItem[] {
+  return editors.map((e) => ({
+    id: `open-in-${e.editor}`, label: `Open in ${e.name}${n}`, disabled: !photos.length,
+    run: () => commands.openInEditor(e.editor, photos.map((x) => x.thumb)).catch((err) => app.showToast(`Couldn't open in ${e.name}: ${err}`, true)),
+  }));
+}
+
 /** The menu of a photo tile, on `list` (the grid's shots, for the loupe). */
 export function shotMenu(e: MouseEvent, s: Shot, list: Shot[], opts: { inDay?: boolean } = {}) {
   const sel = grid.sel?.targets() ?? [];
@@ -86,6 +98,7 @@ export function shotMenu(e: MouseEvent, s: Shot, list: Shot[], opts: { inDay?: b
       },
     },
     "sep",
+    ...openIn(photos, n),
     { id: "reveal", label: revealLabel, keys: kbd("reveal"), run: () => commands.reveal(s.thumb).catch((err) => app.showToast(String(err), true)) },
   ];
   openMenu(e, items);

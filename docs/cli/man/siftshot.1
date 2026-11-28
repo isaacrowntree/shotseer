@@ -120,6 +120,15 @@ Write your flags and edits into the XMP sidecars Lightroom Classic reads (a libr
 .TP
 siftshot\-lightroom(1)
 Lightroom Classic: bring a catalog\*(Aqs folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)
+.TP
+siftshot\-edit(1)
+The develop settings a photo starts from: Siftshot\*(Aqs edit, else Lightroom\*(Aqs basic tone, white balance and crop read back from its sidecar (saved as Siftshot\*(Aqs only once you edit). Reads only
+.TP
+siftshot\-editors(1)
+The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed
+.TP
+siftshot\-open\-in(1)
+Open photos in Lightroom Classic or LightCraft, when installed
 .SH EXTRA
 Every command takes \-\-json: stdout is then one JSON object ("schema": 1), or one per line for commands that run until stopped; messages go to stderr, and an error is a JSON object there with a stable "code" (docs/cli/json.md). Never asks without a terminal: a command that would ask refuses (exit 4) unless given \-\-yes. Commands that change files, records or settings take \-\-dry\-run.
 
@@ -141,6 +150,7 @@ ERROR CODES (error.code under \-\-json)
   no_hardware         exit 3: A tool can\*(Aqt run on this machine (missing hardware or model; the message says which).
   no_models           exit 3: The local AI models (or another component the command needs) aren\*(Aqt installed: siftshot components \-\-install.
   catalog_open        exit 3: Lightroom has the catalog open (a .lrcat.lock beside it) and the command would change it: quit Lightroom, then run it again.
+  not_installed       exit 3: The app the command hands photos to (Lightroom Classic, LightCraft) isn\*(Aqt installed here: siftshot editors lists what is.
   not_signed_in       exit 3: Not signed in to the site, or the site refused the sign\-in.
   unreachable         exit 3: A computer or site the command needs isn\*(Aqt reachable.
   needs_confirmation  exit 4: The command would ask before changing things and can\*(Aqt (no terminal, or \-\-json): pass \-\-yes.
