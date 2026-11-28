@@ -24,14 +24,20 @@ pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Men
             m = m.item(&MenuItemBuilder::with_id(format!("card:{}", c.display()), label).build(app)?);
         }
     }
+    // stream ONBOARD (J12-02): an update waiting stays in the menu until it's installed.
+    let waiting = update::pending();
+    let updates = if waiting.app.is_some() || !waiting.components.is_empty() { "Updates Available…" } else { "Updates & Components…" };
     // macOS: the top menu bar has everything else (Chrome-style), so the icon's menu stays short.
     if cfg!(target_os = "macos") {
+        if updates == "Updates Available…" {
+            m = m.separator().item(&MenuItemBuilder::with_id("tray-updates", updates).build(app)?);
+        }
         return m.separator().item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?).build();
     }
     let settings = "Settings";
     m.separator()
         .item(&MenuItemBuilder::with_id("tray-sync", "Main Library & Travel…").build(app)?)
-        .item(&MenuItemBuilder::with_id("tray-updates", "Check for Updates…").build(app)?)
+        .item(&MenuItemBuilder::with_id("tray-updates", updates).build(app)?)
         .item(&MenuItemBuilder::with_id("tray-settings", settings).build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?)
@@ -121,4 +127,72 @@ pub(crate) fn spawn_card_watcher(app: AppHandle, start_hidden: bool) {
             crate::platform::wait_for_cards(&mut disk_events, Duration::from_secs(2));
         }
     });
+}
+
+// ---------- the update badge on the tray / menu bar icon (stream ONBOARD, J12-02) ----------
+
+/// The icon as it is now: plain, or with a dot while an update waits.
+pub(crate) fn tray_icon_now(app: &AppHandle) -> Option<tauri::image::Image<'static>> {
+    #[cfg(target_os = "macos")]
+    let base = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png")).ok()?.to_owned();
+    #[cfg(not(target_os = "macos"))]
+    let base = app.default_window_icon().cloned()?.to_owned();
+    let _ = app;
+    let w = update::pending();
+    if w.app.is_none() && w.components.is_empty() {
+        return Some(base);
+    }
+    let (wd, ht) = (base.width(), base.height());
+    // A template icon is drawn by its alpha alone (the menu bar tints it); elsewhere a coloured dot.
+    let colour = if cfg!(target_os = "macos") { [0, 0, 0, 255] } else { [232, 89, 12, 255] };
+    Some(tauri::image::Image::new_owned(badged(base.rgba(), wd, ht, colour), wd, ht))
+}
+
+/// `rgba` (w × h) with a filled dot in the top-right corner, a clear ring around it.
+pub(crate) fn badged(rgba: &[u8], w: u32, h: u32, colour: [u8; 4]) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    let r = (w.min(h) as f32) * 0.22;
+    let (cx, cy) = (w as f32 - r - 1.0, r + 1.0);
+    for y in 0..h {
+        for x in 0..w {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            let i = ((y * w + x) * 4) as usize;
+            if d <= r {
+                out[i..i + 4].copy_from_slice(&colour);
+            } else if d <= r + r * 0.35 {
+                out[i + 3] = 0; // the gap that sets the dot off from the icon
+            }
+        }
+    }
+    out
+}
+
+/// Rebuild the tray menu and icon (cards, the update item and badge), e.g. after a check or install.
+pub(crate) fn refresh_tray(app: &AppHandle) {
+    let cards = app.state::<AppState>().cards.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let Some(tray) = app.tray_by_id("main") else { return };
+    if let Ok(menu) = tray_menu(app, &cards) {
+        let _ = tray.set_menu(Some(menu));
+    }
+    let _ = tray.set_icon(tray_icon_now(app));
+    let _ = tray.set_icon_as_template(cfg!(target_os = "macos"));
+    let w = update::pending();
+    let tip =
+        if w.app.is_some() || !w.components.is_empty() { "Siftshot: updates available" } else { "Siftshot: waiting for a camera card" };
+    let _ = tray.set_tooltip(Some(tip));
+}
+
+#[cfg(test)]
+mod tests {
+    /// J12-02: the badge is a solid dot in the corner; the rest of the icon is untouched.
+    #[test]
+    fn badge_marks_only_the_corner() {
+        let (w, h) = (32u32, 32u32);
+        let icon = vec![10u8; (w * h * 4) as usize];
+        let b = super::badged(&icon, w, h, [1, 2, 3, 255]);
+        let px = |x: u32, y: u32| &b[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize];
+        assert_eq!(px(w - 8, 7), &[1, 2, 3, 255], "dot in the top right");
+        assert_eq!(px(2, h - 3), &[10, 10, 10, 10], "bottom left unchanged");
+        assert_ne!(b, icon);
+    }
 }

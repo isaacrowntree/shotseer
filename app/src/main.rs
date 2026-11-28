@@ -11,6 +11,7 @@ mod find;
 mod import;
 mod lens;
 mod library;
+mod logging;
 mod media;
 mod open;
 mod paths;
@@ -101,9 +102,23 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             sync_cancel,
             sync_free,
             updates_check,
+            updates::updates_pending,
             app_update_install,
             components_install,
+            updates::components_cancel,
+            updates::components_remove,
+            updates::components_later,
             restart_app,
+            settings::first_close_answer,
+            settings::inspect_library,
+            settings::lightroom_libraries,
+            settings::export_settings,
+            settings::import_settings,
+            logging::problem_report,
+            logging::open_problem_report,
+            logging::show_logs,
+            logging::show_data_folder,
+            logging::crash_seen,
             save_settings,
             set_autostart,
             open_privacy_settings,
@@ -196,9 +211,10 @@ fn main() {
         // Never pop "There is no disk in the drive" while probing card readers.
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     }
-    // stream MAC: stderr into ~/Library/Logs/Siftshot/Siftshot.log when not run from a terminal.
-    #[cfg(target_os = "macos")]
-    start_log();
+    // stream ONBOARD: stderr into the log file on every OS when nothing else takes it (Windows had
+    // none), and a crash report for any panic.
+    logging::start_log();
+    logging::install_crash_handler();
     let start_hidden = std::env::args().any(|a| a == "--hidden");
     leave_cards();
     let pool = thumbs::Pool::new();
@@ -289,14 +305,16 @@ fn main() {
             // card watcher's first pass, a moment later, fills them in.
             let menu = tray_menu(app.handle(), &[])?;
             // macOS: a monochrome "template" icon the menu bar tints for light/dark; elsewhere the app icon.
-            #[cfg(target_os = "macos")]
-            let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
-            #[cfg(not(target_os = "macos"))]
-            let tray_icon = app.default_window_icon().cloned().expect("icon");
+            // With a dot while an update waits (stream ONBOARD, J12-02).
+            let tray_icon = tray_icon_now(app.handle()).expect("icon");
             TrayIconBuilder::with_id("main")
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))
-                .tooltip("Siftshot: waiting for a camera card")
+                .tooltip(if update::pending() == Default::default() {
+                    "Siftshot: waiting for a camera card"
+                } else {
+                    "Siftshot: updates available"
+                })
                 .menu(&menu)
                 // macOS: a menu bar extra opens its menu on click. Windows: click opens the window, right-click the menu.
                 .show_menu_on_left_click(cfg!(target_os = "macos"))
@@ -357,6 +375,10 @@ fn main() {
             // Closing the window keeps siftshot in the tray, watching for cards.
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
+                // The first time, the window stays and says so (stream ONBOARD, J1-07).
+                if settings::first_close(w.app_handle()) {
+                    return;
+                }
                 let _ = w.hide();
                 window_hidden(w.app_handle()); // macOS: out of the Dock and ⌘Tab until shown again
             }

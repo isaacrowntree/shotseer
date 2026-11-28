@@ -201,7 +201,8 @@ impl Engine {
         Some(if force == Some("off") {
             "Face checks are switched off (SIFTSHOT_FACES=off).".into()
         } else if cfg!(target_os = "macos") {
-            "Face checks are off: Apple Vision isn't available and the face models aren't installed.".into()
+            // stream ONBOARD (J12-08): the Mac never downloads face models, so never ask for them.
+            "Face checks are off: Apple Vision didn't start on this Mac (it needs macOS 14 or later). Culling works without them.".into()
         } else {
             "Face checks are off until the face models and the AI runtime are installed (Settings → Updates & components).".into()
         })
@@ -234,6 +235,7 @@ impl Engine {
 
     /// Whole-picture scores (aesthetics, a feature print) where the engine has them; empty
     /// elsewhere, which switches those ranking terms off.
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] // only Vision reads the picture
     pub fn scene(&self, img: &RgbImage) -> anyhow::Result<Scene> {
         match self {
             Engine::Onnx(_) => Ok(Scene::default()),
@@ -588,6 +590,12 @@ mod tests {
         assert_eq!(chain(None, none, none), None);
         assert_eq!(chain(Some("anything else"), none, o), Some("onnx"));
         assert!(Engine::why_off_forced(Some("off")).unwrap().contains("switched off"));
+        // J12-08: on a Mac the advice never asks for models the Mac doesn't use.
+        if cfg!(target_os = "macos")
+            && let Some(w) = Engine::why_off_forced(Some("onnx"))
+        {
+            assert!(!w.contains("installed"), "{w}");
+        }
     }
 
     #[test]

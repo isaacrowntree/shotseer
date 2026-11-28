@@ -21,6 +21,17 @@ pub struct AppInfo {
     pub version: String,
     /// ffmpeg or the AI runtime/model isn't installed yet: offer the components setup.
     pub needs_components: bool,
+    /// stream ONBOARD: offer the optional downloads at startup (missing, and not put off with "Later").
+    pub offer_components: bool,
+    /// Siftshot can open at login from where it runs (installed; not a test instance).
+    pub autostart_possible: bool,
+    /// Where the tray / menu bar icon is, in words for this OS.
+    pub tray_hint: String,
+    /// The log file (Show Logs), and a crash report from the last run not yet looked at.
+    pub log_path: Option<String>,
+    pub last_crash: Option<String>,
+    /// "Windows 11 (26100)", "macOS 15.3": for the problem report.
+    pub os: String,
 }
 
 #[derive(Serialize, Clone, specta::Type)]
@@ -112,9 +123,20 @@ pub struct ComponentProgress {
 }
 
 #[derive(Serialize, Clone, specta::Type)]
+pub struct ComponentProblem {
+    pub id: String,
+    pub title: String,
+    pub problem: crate::components::Problem,
+}
+
+#[derive(Serialize, Clone, specta::Type)]
 pub struct ComponentsDone {
     pub installed: Vec<String>,
     pub error: Option<String>,
+    /// Each component that failed, in words (D10).
+    pub problems: Vec<ComponentProblem>,
+    /// Stopped by Cancel.
+    pub cancelled: bool,
     /// The AI runtime changed after it was already loaded: a restart picks it up.
     pub restart: bool,
 }
@@ -166,9 +188,14 @@ pub struct AppUpdate {
     pub error: Option<String>,
     /// Built on this Mac with `./build-mac.sh`: never offered the release feed's build; rebuilt from source instead.
     pub self_built: bool,
+    /// What the row says: "self-built" | "pending" | "available" | "up-to-date" | "check-failed" |
+    /// "not-installed" | "dev" (stream ONBOARD: a failed check never reads "Up to date").
+    pub status: String,
+    /// The sentence under it (what to do), when there's something to say.
+    pub note: Option<String>,
 }
 
-#[derive(Serialize, Clone, specta::Type)]
+#[derive(Serialize, serde::Deserialize, Clone, Default, Debug, PartialEq, specta::Type)]
 #[serde(rename = "UpdatesAvailable")]
 pub struct Available {
     pub app: Option<String>,
@@ -365,4 +392,9 @@ pub struct PlayerSource {
     pub live_url: String,
     /// Scrub storyboard sprite (made on first request).
     pub story_url: String,
+    /// stream ONBOARD (J11-04): ffprobe/ffmpeg aren't installed, so `info` is only a guess from the
+    /// file name: the webview tries the file itself, and a clip it can't play offers video support.
+    pub unprobed: bool,
+    /// ffmpeg is there (the live preview stream for clips the webview can't play).
+    pub ffmpeg: bool,
 }

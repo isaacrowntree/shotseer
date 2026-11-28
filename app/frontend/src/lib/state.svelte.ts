@@ -81,18 +81,28 @@ export class AppState {
   /** A library day changed on disk (a tethered batch landed in it): the day view on it reloads in place. */
   dayChanged = $state<{ path: string; n: number } | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** stream ONBOARD (J12-05): why Siftshot couldn't start (the whole window says so), else null. */
+  bootError = $state<string | null>(null);
+  /** stream ONBOARD (J12-04): the Report a Problem sheet. */
+  reportOpen = $state(false);
+  /** stream ONBOARD (J1-07): the first close's explanation (where the icon is), else null. */
+  stillRunning = $state<string | null>(null);
+  private listening = false;
 
   // ---------- boot ----------
   async boot() {
     // A slow drive can make the first read fail: try a few times before giving up.
     for (let i = 0; ; i++) {
       try { this.info = await commands.appInfo(); break; } catch (e) {
-        if (i >= 4) { this.showToast(`Siftshot couldn't start: ${e}`, true); throw e; }
+        if (i >= 4) { this.bootError = String(e); return; }
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
       }
     }
+    this.bootError = null;
     this.settings = this.info.settings;
     this.cards = this.info.cards;
+    if (this.listening) return this.afterBoot();
+    this.listening = true;
     events.cards.listen(({ payload: c }) => this.onCards(c));
     // A new card: import it together with any other cards already in (one pass, one set of names).
     events.cardInserted.listen(({ payload: c }) => this.onCardInserted(c));
@@ -111,6 +121,8 @@ export class AppState {
     events.appUpdateProgress.listen(({ payload: p }) => { this.comp.appProgress = p; });
     events.appUpdateError.listen(({ payload: e }) => { this.comp.appProgress = null; this.comp.error = e; });
     events.updatesAvailable.listen(({ payload: u }) => {
+      // The sidebar keeps showing it (stream ONBOARD, J12-02); the toast is only the echo.
+      this.comp.refreshPending();
       const what = [u.app ? `Siftshot ${u.app}` : null, ...u.components].filter(Boolean).join(", ");
       this.showToast(`Updates available: ${what}`, false, ["Review", () => this.comp.show()]);
     });
@@ -123,14 +135,25 @@ export class AppState {
     // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
     // event or is waiting at startup (take_pending_open).
     events.openPath.listen(({ payload: p }) => { commands.ackOpen(p).catch(() => {}); this.openOnce(p); });
+    events.firstClose.listen(({ payload: hint }) => (this.stillRunning = hint));
     events.aiProgress.listen(({ payload: p }) => { this.ai.progress = p[1] ? p : null; if (!p[1]) this.refreshAi(); });
+    // stream ONBOARD (J12-09): an unreachable library is read again when the window comes back to the
+    // front and every few seconds while it's unreachable, so a drive that wakes or returns shows up.
+    window.addEventListener("focus", () => { if (this.libError.photos || this.libError.videos) this.refreshLibraries(); });
+    setInterval(() => { if (this.libError.photos || this.libError.videos) this.refreshLibraries(); }, 4000);
+    return this.afterBoot();
+  }
+
+  private async afterBoot() {
+    const info = this.info!;
     this.refreshAi();
+    this.comp.refreshPending();
     this.refreshTether();
     this.sync.refresh(); // the sidebar shows this computer's role
-    if (this.cards.length) this.openImport(this.allCards() ?? this.cards[0]);
+    if (this.cards.length && !this.imp) this.openImport(this.allCards() ?? this.cards[0]);
     await this.refreshLibraries();
-    if (this.info.first_run) this.settingsOpen = "first";
-    else if (this.info.needs_components) this.comp.show();
+    if (info.first_run) this.settingsOpen = "first";
+    else if (info.offer_components) this.comp.show(); // until the user says Later (J1-06)
     const pending = await commands.takePendingOpen().catch(() => null);
     if (pending) this.openOnce(pending);
   }
@@ -315,6 +338,9 @@ export class AppState {
     if (id === "settings") this.settingsOpen = "normal";
     else if (id === "shortcuts") this.helpOpen = !this.helpOpen;
     else if (id === "updates") this.comp.show();
+    // stream ONBOARD: Help › Report a Problem… and Show Logs (the menu items are stream G's).
+    else if (id === "report-problem") this.reportOpen = true;
+    else if (id === "show-logs") commands.showLogs().catch((e) => this.showToast(String(e), true));
     else if (id === "sync") this.sync.show();
     else if (id === "bigger") this.setTile(this.tile + 24);
     else if (id === "smaller") this.setTile(this.tile - 24);

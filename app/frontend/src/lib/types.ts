@@ -19,3 +19,5 @@ import type { LibDay_Serialize as LibDayWire, Edit_Serialize as Edit } from "./b
 export type LibDay = LibDayWire & { outside?: boolean };
 
 export const NO_EDIT: Edit = { angle: 0, crop: null, exposure: 0, contrast: 0, highlights: 0, shadows: 0, temp: 0, tint: 0, vibrance: 0, saturation: 0 };
+// stream ONBOARD: first run, components health, problem reports.
+export type { ComponentProblem, LibraryFound_Serialize as LibraryFound, LightroomLibrary, Problem, ProblemReport_Serialize as ProblemReport } from "./bindings";
