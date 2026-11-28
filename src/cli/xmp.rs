@@ -5,8 +5,9 @@ use siftshot::Settings;
 use std::path::Path;
 
 pub fn run(dir: &Path, ai_tags: bool, dry_run: bool) -> Result<()> {
-    let ai_tags = ai_tags || Settings::load().xmp.ai_tags;
-    let r = siftshot::xmp::refresh(dir, ai_tags)?;
+    let s = Settings::load();
+    let ai_tags = ai_tags || s.xmp.ai_tags;
+    let r = siftshot::xmp::refresh(dir, ai_tags, s.people.xmp_names)?;
     let (mut created, mut updated, mut failed) = (0, 0, 0);
     for p in &r.plans {
         let rel = p.sidecar.strip_prefix(dir).unwrap_or(&p.sidecar).display().to_string();
@@ -33,6 +34,14 @@ pub fn run(dir: &Path, ai_tags: bool, dry_run: bool) -> Result<()> {
     }
     let would = if dry_run { "would be " } else { "" };
     println!("{created} sidecars {would}created, {updated} {would}updated, {} skipped, {failed} failed.", r.skipped.len());
+    let s = Settings::load();
+    let in_catalog = r.plans.iter().filter(|p| p.creates() && siftshot::xmp::in_lightroom(&p.photo, &s) == Some(true)).count();
+    if in_catalog > 0 {
+        println!(
+            "Lightroom's catalog already has {in_catalog} of the photos getting a new sidecar: save their metadata there first \
+             (Metadata > Save Metadata to Files), or Read Metadata from Files may replace work that's only in the catalog."
+        );
+    }
     if dry_run {
         println!(
             "Dry run: nothing written. For photos Lightroom already has, save their metadata there first \

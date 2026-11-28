@@ -122,6 +122,72 @@ pub(crate) enum Cmd {
         #[arg(long)]
         json: Option<PathBuf>,
     },
+    /// Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag.
+    Search {
+        #[arg(required = true)]
+        phrase: Vec<String>,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// At most this many.
+        #[arg(short = 'n', default_value_t = 50)]
+        n: usize,
+    },
+    /// Shots that look like a photo, or with --duplicates near-duplicates across the library
+    /// (alike and taken close together), each group with the one to keep.
+    Similar {
+        file: Option<PathBuf>,
+        #[arg(short = 'n', default_value_t = 30)]
+        n: usize,
+        #[arg(long)]
+        duplicates: bool,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Duplicates: compare shots taken at most this many seconds apart.
+        #[arg(long, default_value_t = 120)]
+        window: u64,
+        /// Duplicates: how alike (cosine, 0–1).
+        #[arg(long, default_value_t = 0.95)]
+        min: f32,
+    },
+    /// Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people.
+    Collections {
+        #[command(subcommand)]
+        cmd: cli::find::CollectionsCmd,
+        #[arg(long, global = true)]
+        library: Option<PathBuf>,
+    },
+    /// Refresh the library's catalog (kept off the drive, for browsing it unplugged), or with
+    /// --offline list the libraries that aren't plugged in.
+    Catalog {
+        #[arg(long)]
+        library: Option<PathBuf>,
+        #[arg(long)]
+        offline: bool,
+    },
+    /// Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits,
+    /// marks, faces and the rest to where they are now. Exact matches by content only; the app
+    /// and `catalog` do this by themselves.
+    Reattach {
+        /// The library (default: the saved photo library).
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Show what would be reattached; change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars.
+    Keywords {
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        add: Vec<String>,
+        #[arg(long)]
+        remove: Vec<String>,
+        /// Remove every keyword first.
+        #[arg(long)]
+        clear: bool,
+        #[command(flatten)]
+        iptc: cli::find::IptcArgs,
+    },
     /// Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos.
     Index {
         library: PathBuf,
@@ -186,10 +252,18 @@ pub(crate) enum Cmd {
     Components {
         #[arg(long)]
         install: bool,
+        /// Only this component (e.g. ai-model).
+        #[arg(long)]
+        only: Option<String>,
     },
     /// Show what siftshot reads from files: kind, shot time and where it came from, the lens and its
     /// correction; for a folder, the lenses its photos were shot with.
     Info { files: Vec<PathBuf> },
+    /// People: faces recognised and grouped into persons, all on this computer (see `siftshot people --help`).
+    People {
+        #[command(subcommand)]
+        cmd: PeopleCmd,
+    },
     /// Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one).
     Xmp {
         dir: PathBuf,
@@ -214,6 +288,59 @@ pub enum SegmentCmd {
         name: Option<String>,
         #[arg(long)]
         place: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum PeopleCmd {
+    /// Switch People on (answering whether you use siftshot for paid or commercial work: "no" uses
+    /// ArcFace, whose licence is non-commercial research use; "yes" uses SFace) or off.
+    Setup {
+        /// on or off.
+        state: String,
+        /// Do you use siftshot for paid or commercial work? yes or no.
+        #[arg(long, value_name = "yes|no")]
+        commercial: Option<String>,
+    },
+    /// Find and group the faces in photos not looked at yet (the app does this in the background).
+    Index {
+        /// The photo library (default: the saved one).
+        library: Option<PathBuf>,
+        /// At most this many photos this run.
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// List the people found, most photographed first.
+    List {
+        library: Option<PathBuf>,
+        /// Also list hidden people.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Name a person (by number from `list`, or their current name); an empty name clears it.
+    Name {
+        person: String,
+        name: String,
+        #[arg(long)]
+        library: Option<PathBuf>,
+    },
+    /// Merge people who are the same person into the first one named.
+    Merge {
+        persons: Vec<String>,
+        #[arg(long)]
+        library: Option<PathBuf>,
+    },
+    /// Forget one person (their name, grouping and faces), or with --all every face, vector, crop
+    /// and name of the library.
+    Forget {
+        person: Option<String>,
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        library: Option<PathBuf>,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
 }
 
@@ -311,8 +438,9 @@ fn main() {
         Some(Cmd::Watch) => cli::import::watch(),
         Some(Cmd::Tether { port, no_usb }) => cli::tether::run(port, no_usb),
         Some(Cmd::Segment { cmd }) => cli::tether::segment(cmd),
-        Some(Cmd::Components { install }) => cli::components::components(install),
+        Some(Cmd::Components { install, only }) => cli::components::components(install, only),
         Some(Cmd::Sync { cmd }) => cli::sync::sync_cmd(cmd),
+        Some(Cmd::People { cmd }) => cli::people::run(cmd),
         Some(Cmd::Config) => {
             println!("{}\n{}", Settings::path().display(), serde_json::to_string_pretty(&Settings::load()).unwrap());
             Ok(())
@@ -329,6 +457,12 @@ fn main() {
         Some(Cmd::ExportsReorg { exports, library, name_days, lightroom, verbose, dry_run, yes }) => {
             cli::tidy::run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
         }
+        Some(Cmd::Search { phrase, library, n }) => cli::find::search(phrase, library, n),
+        Some(Cmd::Similar { file, n, duplicates, library, window, min }) => cli::find::similar(file, n, duplicates, library, window, min),
+        Some(Cmd::Collections { cmd, library }) => cli::find::collections(cmd, library),
+        Some(Cmd::Catalog { library, offline }) => cli::find::catalog(library, offline),
+        Some(Cmd::Reattach { library, dry_run }) => cli::find::reattach(library, dry_run),
+        Some(Cmd::Keywords { files, add, remove, clear, iptc }) => cli::find::keywords(files, add, remove, clear, iptc),
         Some(Cmd::Index { library, exports, limit, tag }) => cli::ai::index(library, exports, limit, tag),
         Some(Cmd::Picks { library, exports, json }) => cli::ai::picks(library, exports, json),
         Some(Cmd::Import { source, o, dry_run, yes }) => cli::import::run_import(source, o, dry_run, yes, Mode::Copy, true),

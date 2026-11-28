@@ -1,0 +1,61 @@
+<script lang="ts">
+  // stream ONBOARD (J12-04): Help › Report a Problem…. Everything the report would carry is shown and
+  // editable here first; "Open the report" opens the prefilled GitHub issue in the browser, where the
+  // user submits it (or doesn't). Siftshot itself sends nothing.
+  import { onMount } from "svelte";
+  import { app } from "../lib/state.svelte";
+  import { commands } from "../lib/bindings";
+  let dlg: HTMLDialogElement;
+  let what = $state("");
+  let logs = $state("");
+  let meta = $state<{ version: string; os: string; components: string; log_path: string | null } | null>(null);
+  onMount(async () => {
+    dlg.showModal();
+    const r = await commands.problemReport();
+    meta = r;
+    logs = `Components:\n${r.components}\n\nLog (last lines):\n${r.logs}`;
+    if (app.bootError) what = `Siftshot couldn't start: ${app.bootError}`;
+  });
+  function close() { dlg.close(); app.reportOpen = false; }
+  async function send() {
+    try { await commands.openProblemReport(what.trim() || "(not described)", logs); } catch (e) { app.showToast(String(e), true); return; }
+    if (app.info) app.info.last_crash = null;
+    close();
+    app.showToast("The report opened in your browser: check it there, then submit it.");
+  }
+</script>
+
+<dialog id="report" class="sheet" bind:this={dlg} oncancel={(e) => { e.preventDefault(); close(); }}>
+  <header>
+    <h1>Report a problem</h1>
+    <p>This opens a new issue on Siftshot's GitHub page in your browser, filled in with what's below. Read it and take out anything you'd rather not share: nothing is sent until you submit it there.</p>
+  </header>
+  <div class="body">
+    <label for="report-what">What happened?</label>
+    <textarea id="report-what" rows="3" bind:value={what} placeholder="What you did, and what Siftshot did instead"></textarea>
+    {#if meta}<p class="meta">Siftshot {meta.version} · {meta.os}</p>{/if}
+    <label for="report-logs">Included with it (your home folder is shown as ~)</label>
+    <textarea id="report-logs" class="mono" rows="10" bind:value={logs}></textarea>
+    {#if meta?.log_path}<button class="link" type="button" onclick={() => commands.showLogs().catch(() => {})}>Show the full log</button>{/if}
+  </div>
+  <footer>
+    <button class="btn" type="button" onclick={close}>Cancel</button>
+    <button class="btn primary" type="button" id="report-open" onclick={send}>Open the report in my browser</button>
+  </footer>
+</dialog>
+
+<style>
+  .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
+  .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
+  .sheet[open] { display: grid; grid-template-rows: auto 1fr auto; }
+  header { padding: 20px 24px 6px; }
+  h1 { margin: 0 0 4px; font: 600 var(--step-3)/1.2 var(--font-display); }
+  header p { margin: 0; color: var(--muted); max-width: 62ch; }
+  .body { overflow: auto; padding: 10px 24px 14px; display: grid; gap: 6px; }
+  label { color: var(--muted); font-size: var(--step--1); margin-top: 6px; }
+  textarea { width: 100%; resize: vertical; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
+  .mono { font-family: var(--font-mono); font-size: var(--step--1); }
+  .meta { margin: 0; color: var(--muted); font-size: var(--step--1); }
+  .link { justify-self: start; border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font: inherit; cursor: default; }
+  footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--line); }
+</style>

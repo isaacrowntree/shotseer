@@ -136,7 +136,7 @@ async function day(a: Args) {
   const first = tiles()[0];
   first.focus();
   let t = now();
-  first.click();
+  key("Enter"); // a click selects (D1); Enter opens
   if (!(await loupeReady(30000))) return;
   mark("loupe_first", { ms: now() - t });
   for (const [dir, k] of [["next", "ArrowRight"], ["prev", "ArrowLeft"]] as const) {

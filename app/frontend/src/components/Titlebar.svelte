@@ -5,17 +5,20 @@
   import { kbd, platform } from "../lib/format";
   import { app } from "../lib/state.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { commands } from "../lib/bindings";
 
   let open = $state<string | null>(null);
   type Item = { label: string; keys?: string; run: () => void; disabled?: boolean } | "sep";
   const menus: Record<string, () => Item[]> = {
     File: () => [
       { label: "Import from card", run: () => { const c = app.allCards() ?? app.cards[0]; if (c) app.openImport(c); }, disabled: !app.cards.length },
-      { label: "Old imports…", run: () => app.tidy.old?.dumps.length && app.tidy.show(), disabled: !app.tidy.old?.dumps.length },
+      { label: "Old imports…", run: () => app.tidy.old?.library && app.tidy.show(), disabled: !app.tidy.old?.library },
       "sep",
       { label: "Settings…", keys: kbd("settings"), run: () => (app.settingsOpen = "normal") },
       "sep",
       { label: "Close window", keys: "Alt+F4", run: () => getCurrentWindow().close() },
+      // stream ONBOARD (J1-07): closing leaves Siftshot running; this is the way out.
+      { label: "Quit Siftshot", run: () => commands.firstCloseAnswer(true).catch(() => {}) },
     ],
     View: () => [
       { label: "Photos", run: () => app.showLibrary("photos") },
@@ -27,7 +30,12 @@
     ],
     Help: () => [
       { label: "Keyboard shortcuts", keys: kbd("help"), run: () => (app.helpOpen = true) },
-      { label: "Hide side panels", keys: kbd("panels"), run: () => (app.panels = !app.panels) },
+      { label: "Hide or show the right panel", keys: kbd("panels"), run: () => (app.panels = !app.panels) },
+      // stream ONBOARD (J12-04)
+      "sep",
+      { label: "Report a problem…", run: () => (app.reportOpen = true) },
+      { label: "Show logs", run: () => commands.showLogs().catch((e) => app.showToast(String(e), true)) },
+      "sep",
       { label: `Siftshot ${app.info?.version ?? ""}`, run: () => {}, disabled: true },
     ],
   };

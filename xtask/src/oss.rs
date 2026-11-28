@@ -42,12 +42,24 @@ const COMPONENTS: &[(&str, &str, &str, &str)] = &[
         "Downloaded on request from NVIDIA's PyPI packages under NVIDIA's terms; not redistributed by Siftshot.",
     ),
     (
-        "SigLIP 2 image encoder",
-        "google/siglip2-base-patch16-512 (macOS); onnx-community/siglip2-base-patch16-512-ONNX (Windows)",
+        "SigLIP 2 image and text encoders, Gemma tokenizer",
+        "google/siglip2-base-patch16-512 model.safetensors + tokenizer.json (macOS; tokenizer everywhere); onnx-community/siglip2-base-patch16-512-ONNX (Windows, Linux)",
         "Apache-2.0",
         "Model weights by Google; downloaded on request.",
     ),
     ("YuNet face detector", "opencv/opencv_zoo face_detection_yunet", "MIT", "Downloaded on request (Windows)."),
+    (
+        "SFace face recognition (People)",
+        "opencv/opencv_zoo face_recognition_sface (Hugging Face opencv/face_recognition_sface)",
+        "Apache-2.0",
+        "Downloaded on request when People is switched on; the model for anyone who uses Siftshot commercially, and the fallback.",
+    ),
+    (
+        "ArcFace face recognition (People; buffalo_l w600k_r50)",
+        "deepinsight/insightface GitHub release v0.7 buffalo_l.zip",
+        "InsightFace model licence: non-commercial research use only",
+        "Not shipped, bundled, hosted or mirrored by Siftshot. Downloaded by the user from InsightFace's own release, checksum-verified, only after they answer that they don't use Siftshot commercially and accept those terms (People settings; ADR 0018).",
+    ),
     (
         "MediaPipe Face Mesh V2 and Blendshape V2",
         "fernandotonon/QtMeshEditor-models (ONNX conversions of Google's MediaPipe models)",

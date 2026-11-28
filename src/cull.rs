@@ -13,6 +13,8 @@ use image::{GrayImage, imageops};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Measurements for one photo.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -101,9 +103,12 @@ pub struct Options {
     pub w_face: f32,
     /// Extra burst-ranking terms from engines that have them (off where absent, ADR 0001):
     /// Apple's aesthetics score (-1..1) and the main faces' capture quality (0..1). Aesthetics
-    /// tracks human quality scores far better than sharpness on BID, LIVE Challenge and AADB
-    /// (Spearman 0.62–0.69 vs 0.14–0.50, docs/research/faces.md "IQA"), so it weighs as much as
-    /// the later-frame preference; face capture quality showed little (0 until it does).
+    /// tracks human quality scores better than sharpness on BID, LIVE Challenge, AADB and GFIQA-20k
+    /// and as well on KonIQ-10k (Spearman 0.60–0.79 vs 0.14–0.62), and adding it at 0.15 lifts the
+    /// burst score on all five (docs/research/faces.md "IQA"), so it weighs as much as the
+    /// later-frame preference. Face capture quality is the weakest signal even on GFIQA-20k's face
+    /// photos (0.41 vs face sharpness 0.56) and adds about a point there (under the 2-point bar),
+    /// and a frame whose face isn't found would lose the term, so it stays 0.
     pub w_aesthetic: f32,
     pub w_face_quality: f32,
 }
@@ -147,9 +152,22 @@ pub fn measure_with(path: &Path, engine: Option<&Engine>) -> Option<Signals> {
     // Sharpness is judged on the full-size preview: a camera's small preview hides soft focus.
     // Its 1/4-scale decode (1752 px for a Sony) is what faces are looked for in.
     let big = crate::preview::decode_at_least(path, 1024)?;
-    let faces = engine.map(|e| e.analyse(path, &big));
+    // A face engine's request that failed even after retrying leaves the faces unmeasured (None),
+    // never "no faces": the photo is then measured again on the next pass.
+    let not_measured = |what: &str, e: anyhow::Error| {
+        eprintln!("siftshot: {what} of {} not measured, will try again: {e:#}", path.display());
+    };
+    let mut faces = engine.and_then(|e| e.analyse(path, &big).map_err(|e| not_measured("faces", e)).ok());
     let img = crate::preview::fit(big, 1024);
-    let scene = engine.map(|e| e.scene(&img)).filter(|s| *s != Scene::default());
+    let scene = match engine.map(|e| e.scene(&img)) {
+        Some(Ok(s)) => Some(s).filter(|s| *s != Scene::default()),
+        Some(Err(e)) => {
+            not_measured("scene scores", e);
+            faces = None;
+            None
+        }
+        None => None,
+    };
     let gray: GrayImage = imageops::grayscale(&img);
     let (w, h) = gray.dimensions();
     if w < 32 || h < 32 {
@@ -488,6 +506,16 @@ impl Cache {
         c.file = Some(p.to_path_buf());
         c
     }
+    /// The cached measurements for `keys` (from [`key_of`]); `None` where a photo still has to be
+    /// measured. Cheap: take the cache's lock for this, never for measuring (see [`measure_day`]).
+    pub fn lookup(&self, keys: &[String]) -> Vec<Option<Signals>> {
+        keys.iter().map(|k| self.entries.get(k).cloned()).collect()
+    }
+    /// Store a measurement made outside the lock, under the key it was looked up by.
+    pub fn store(&mut self, key: &str, s: Signals) {
+        self.entries.insert(key.to_string(), s);
+        self.dirty = true;
+    }
     pub fn save(&mut self) {
         if !self.dirty {
             return;
@@ -502,6 +530,64 @@ impl Cache {
         }
         self.dirty = false;
     }
+}
+
+// ---------- a day's measurements, without holding the cache ----------
+
+/// A photo's cache key (path, size, modification time). It reads the file system: work keys out
+/// before taking the cache's lock.
+pub fn key_of(p: &Path) -> String {
+    cache_key(p)
+}
+
+/// A day's analysis stopped because its cancel flag was set (the day was left, or analysed again).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cancelled;
+
+/// Measure the photos `have` has no signals for, in parallel with `measure`, checking `cancel` before
+/// each photo. Returns what was measured (also when cancelled, so finished work can still be cached)
+/// and whether it was cancelled.
+pub fn measure_missing<F>(paths: &[PathBuf], have: &[Option<Signals>], cancel: &AtomicBool, measure: F) -> (Vec<(usize, Signals)>, bool)
+where
+    F: Fn(&Path) -> Option<Signals> + Sync,
+{
+    let todo: Vec<usize> = (0..paths.len()).filter(|&i| have[i].is_none()).collect();
+    let fresh: Vec<(usize, Signals)> =
+        todo.par_iter().filter_map(|&i| if cancel.load(Ordering::Relaxed) { None } else { measure(&paths[i]).map(|s| (i, s)) }).collect();
+    (fresh, cancel.load(Ordering::Relaxed))
+}
+
+/// A day's measurements through a shared cache that is locked only to look up and to store: misses are
+/// measured outside the lock (so other days, and anything else that needs the cache, never wait for an
+/// analysis), and the pass stops early when `cancel` is set. What was measured before a cancel is kept.
+pub fn measure_day<F>(
+    cache: &Mutex<Option<Cache>>,
+    paths: &[PathBuf],
+    cancel: &AtomicBool,
+    measure: F,
+) -> Result<Vec<Option<Signals>>, Cancelled>
+where
+    F: Fn(&Path) -> Option<Signals> + Sync,
+{
+    let keys: Vec<String> = paths.iter().map(|p| key_of(p)).collect();
+    let lock = || cache.lock().unwrap_or_else(|p| p.into_inner());
+    let mut have = lock().get_or_insert_with(Cache::load).lookup(&keys);
+    let (fresh, cancelled) = measure_missing(paths, &have, cancel, measure);
+    if !fresh.is_empty() {
+        let mut guard = lock();
+        let c = guard.get_or_insert_with(Cache::load);
+        for (i, s) in &fresh {
+            c.store(&keys[*i], s.clone());
+        }
+        c.save();
+    }
+    if cancelled {
+        return Err(Cancelled);
+    }
+    for (i, s) in fresh {
+        have[i] = Some(s);
+    }
+    Ok(have)
 }
 
 #[cfg(test)]
@@ -569,6 +655,10 @@ mod tests {
 
     #[test]
     fn aesthetics_and_face_quality_rank_only_when_weighted_and_present() {
+        // The shipped weights, from the IQA measurements in docs/research/faces.md: change them only
+        // with new evidence there (and ADR 0006's addendum).
+        let d = Options::default();
+        assert_eq!((d.w_aesthetic, d.w_face_quality), (0.15, 0.0));
         // Two equally sharp frames; the earlier one looks better to Vision.
         let mut s = vec![shot(0, 100.0, Some(vec![face(0.2, Some(0.1), None)])), shot(300, 100.0, Some(vec![face(0.2, Some(0.1), None)]))];
         s[0].as_mut().unwrap().scene = Some(Scene { aesthetic: Some(0.6), ..Default::default() });
@@ -612,5 +702,63 @@ mod tests {
         let r = analyse(&s, &Options::default());
         assert!(r.verdicts[1].soft_face && !r.verdicts[1].blurry);
         assert_eq!(r.stacks[0].best, 0);
+    }
+
+    /// A cache in its own file, holding `paths[..cached]` already measured.
+    fn day(n: usize, cached: usize) -> (tempfile::TempDir, Vec<PathBuf>, Mutex<Option<Cache>>) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths: Vec<PathBuf> = (0..n).map(|i| dir.path().join(format!("P{i:04}.JPG"))).collect();
+        for p in &paths {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let mut cache = Cache::load_from(&dir.path().join("cull.json"));
+        for p in &paths[..cached] {
+            cache.put(p, shot(0, 1.0, None).unwrap());
+        }
+        (dir, paths, Mutex::new(Some(cache)))
+    }
+
+    #[test]
+    fn measure_day_measures_outside_the_cache_lock() {
+        // R9: while a day's photos are measured, the cache is free (another day, a face pass, ...).
+        let (_dir, paths, cache) = day(6, 2);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let gate = Mutex::new(()); // one probe at a time: two probing threads would see each other's try_lock
+        let got = measure_day(&cache, &paths, &AtomicBool::new(false), |_| {
+            let _probe = gate.lock().unwrap();
+            assert!(cache.try_lock().is_ok(), "the cache is locked while measuring");
+            calls.fetch_add(1, Ordering::Relaxed);
+            shot(5, 2.0, None)
+        })
+        .unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 4, "cached photos are not measured again");
+        assert!(got.iter().all(Option::is_some));
+        // Stored: a second pass measures nothing.
+        let again = measure_day(&cache, &paths, &AtomicBool::new(false), |_| panic!("measured twice")).unwrap();
+        assert_eq!(again, got);
+    }
+
+    #[test]
+    fn measure_day_stops_when_cancelled_and_keeps_what_it_measured() {
+        let (_dir, paths, cache) = day(400, 0);
+        let cancel = AtomicBool::new(false);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let r = measure_day(&cache, &paths, &cancel, |_| {
+            // The day is left after its first photo.
+            if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            shot(0, 1.0, None)
+        });
+        assert_eq!(r, Err(Cancelled));
+        let n = calls.load(Ordering::Relaxed);
+        // Photos already being measured on other threads finish; nothing new starts.
+        assert!(n >= 1 && n <= 1 + rayon::current_num_threads(), "measured {n} of 400 after the cancel");
+        let keys: Vec<String> = paths.iter().map(|p| key_of(p)).collect();
+        let kept = cache.lock().unwrap().as_ref().unwrap().lookup(&keys).iter().filter(|s| s.is_some()).count();
+        assert_eq!(kept, n, "finished measurements are cached");
+        // Cancelled before it starts: nothing is measured.
+        let r = measure_day(&cache, &paths, &AtomicBool::new(true), |_| panic!("measured after a cancel"));
+        assert_eq!(r, Err(Cancelled));
     }
 }

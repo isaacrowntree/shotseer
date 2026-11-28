@@ -187,6 +187,16 @@ impl Session {
         }
     }
 
+    /// A click with modifier keys held: `"Shift"`, `"Mod"` (Ctrl, or ⌘ on macOS), `"Ctrl"`, `"Shift+Mod"`.
+    pub async fn click_with(&self, mods: &str, css: &str) {
+        let k = Key::parse(&format!("{mods}+a"));
+        match &self.driver {
+            Driver::WebDriver(d) => d.click_with(css, &k).await,
+            #[cfg(target_os = "macos")]
+            Driver::Mac(m) => m.click_at(css, (0.5, 0.5), 1, Some(&k)).await,
+        }
+    }
+
     pub async fn double_click(&self, css: &str) {
         match &self.driver {
             Driver::WebDriver(d) => d.double_click(css).await,

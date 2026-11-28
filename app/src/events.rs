@@ -45,6 +45,10 @@ events! {
     "dust-progress" => DustProgressEvent(usize, usize);
     /// Shots indexed so far, of how many; (0, 0) when the indexer stops.
     "ai-progress" => AiProgressEvent(usize, usize);
+    /// People: photos looked at so far, of how many; (0, 0) when the run stops.
+    "people-progress" => PeopleProgressEvent(usize, usize);
+    /// People: persons, names or faces changed (a run finished, a correction).
+    "people-changed" => PeopleChangedEvent(());
     /// A day's face checks finished in the background (the day's folder).
     "cull-faces" => CullFacesEvent(String);
     /// The tether importer brought in a batch.
@@ -53,6 +57,16 @@ events! {
     "tether-received" => TetherReceivedEvent(String);
     /// Cameras on USB changed (plugged in or out, a shot received or failed).
     "tether-usb" => TetherUsbEvent(siftshot::tether::usb::UsbStatus);
+    /// What the tether bar says changed: a camera logged in or out, a login was refused or locked
+    /// out, a shot arrived or stalled, the port couldn't be opened, a USB camera came or went.
+    "tether-status" => TetherStatusEvent(siftshot::tether::TetherStatus);
+    /// Photos moved or renamed outside Siftshot got their edits back (the quiet note to show).
+    "reattached" => ReattachedEvent(String);
+    /// A Lightroom sidecar wasn't created because Lightroom's catalog already has the photo (J6-02):
+    /// the photo, so the UI can ask once (Settings `xmp.in_catalog`).
+    "lightroom-held" => LightroomHeldEvent(String);
+    /// A Lightroom sidecar that followed a mark or edit couldn't be written (J6-03): (photo, why).
+    "lightroom-failed" => LightroomFailedEvent(String, String);
     /// Main library: what the sync server did.
     "sync-server" => SyncServerEvent(siftshot::sync::ServerEvent);
     "sync-error" => SyncErrorEvent(String);
@@ -66,4 +80,7 @@ events! {
     "updates-available" => UpdatesAvailableEvent(siftshot::api::Available);
     "components-progress" => ComponentsProgressEvent(ComponentProgress);
     "components-done" => ComponentsDoneEvent(ComponentsDone);
+    /// stream ONBOARD (J1-07): the window's first close: say that Siftshot keeps running (the text
+    /// says where its icon is) and ask whether to hide or quit.
+    "first-close" => FirstCloseEvent(String);
 }

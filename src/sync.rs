@@ -18,8 +18,8 @@
 //! | `POST /v2/prove` | `{}` | [`ProveReply`]: the main library's storage ids |
 //! | `POST /v2/have` | [`HaveRequest`]: stream + (hash, size) list | for each: the main library's path, or null |
 //! | `PUT /v2/file?stream&rel&hash&size&mtime` | file bytes | [`FileReply`]: where it landed |
-//! | `POST /v2/meta` | [`Meta`]: flags and edits keyed by main-library paths | `{}` |
-//! | `POST /v2/verify` | [`VerifyRequest`]: files | for each: re-read from disk now, ok? |
+//! | `POST /v2/meta` | [`Meta`]: each photo's whole record (`records`: flags, stars, labels, keywords, IPTC, edit, with change times and clears) keyed by main-library paths, and `state`: every other registered per-photo store that travels (`photo_state`: AI index, clip thumbnails, faces and names when both computers allow) | [`MetaReply`]: what was kept because the main library's change is newer |
+//! | `POST /v2/verify` | [`VerifyRequest`]: files and their current records | for each: re-read from disk now, ok? and does the main library hold that record (or newer)? |
 //!
 //! Pairing is a PAKE (SPAKE2 over Ed25519, keyed by the code): someone watching the exchange
 //! learns nothing that lets them test codes offline, every attempt (right or wrong) counts against
@@ -41,6 +41,8 @@
 use crate::config::{Keep, Peer, Role, Settings};
 use crate::library::{self, Library, hash_file};
 use crate::media::classify;
+use crate::photo_state::PhotoStore as _;
+use crate::records::{self, Record, Records};
 use anyhow::{Result, anyhow, bail};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -95,6 +97,12 @@ impl Stream {
         match self {
             Stream::Photos => s.photos.dest.clone(),
             Stream::Videos => s.videos.dest.clone(),
+        }
+    }
+    fn backup(self, s: &Settings) -> Option<PathBuf> {
+        match self {
+            Stream::Photos => s.photos.backup.clone(),
+            Stream::Videos => s.videos.backup.clone(),
         }
     }
     fn name(self) -> &'static str {
@@ -152,17 +160,30 @@ pub struct FileReply {
     pub rel: String,
     /// It was already there (identical content), nothing written.
     pub existed: bool,
+    /// The main library's backup drive didn't take a copy (why); `None`: backed up, or no backup set.
+    #[serde(default)]
+    pub backup_error: Option<String>,
 }
 
+/// Per-photo records (everything in [`crate::records`]), keyed by main-library paths.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Meta {
     pub stream: Option<Stream>,
-    pub flags: HashMap<String, String>,
+    pub photos: HashMap<String, Record>,
+    /// Every other registered per-photo store that travels (`photo_state`: the AI index, clip
+    /// thumbnails, and faces with names only when both computers let names travel), keyed like
+    /// `photos`. Taken in only where the main library has nothing for that photo yet.
     #[serde(default)]
-    pub ratings: HashMap<String, u8>,
-    #[serde(default)]
-    pub labels: HashMap<String, String>,
-    pub edits: HashMap<String, crate::develop::Edit>,
+    pub state: HashMap<String, crate::photo_state::Bundle>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MetaReply {
+    /// Photos whose record the main library now holds as sent.
+    pub applied: usize,
+    /// (main path, kind): the main library's own change was newer, so it kept its value (logged in
+    /// its `.siftshot/sync-log.tsv`).
+    pub kept: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,6 +197,18 @@ pub struct VerifyItem {
     pub main_rel: String,
     pub hash: String,
     pub size: u64,
+    /// The travel machine's current record for this photo: freeing it must not lose any of it.
+    #[serde(default)]
+    pub record: Option<Record>,
+}
+
+/// The main library's answer for one file it was asked to confirm.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Verdict {
+    /// The file is there, re-read from disk now, with exactly this content.
+    pub file: bool,
+    /// It holds the photo's record as sent (or a newer change of its own).
+    pub meta: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,6 +364,13 @@ fn nested_between(root: &Path, dir: &Path) -> bool {
 pub struct Receiver {
     /// Each available library with the storage id it had when opened.
     libs: HashMap<Stream, (Library, String)>,
+    /// This computer's name and its library folders (for errors a travel machine shows).
+    name: String,
+    roots: HashMap<Stream, PathBuf>,
+    /// Each stream's backup folder (imports' backup drive): received files are mirrored there.
+    backups: HashMap<Stream, PathBuf>,
+    /// What this computer takes in besides records (faces only when it lets names travel).
+    carry: crate::photo_state::Carry,
 }
 
 impl Receiver {
@@ -338,8 +378,14 @@ impl Receiver {
     /// folder is never created here: that stream is unavailable until the drive is back.
     pub fn open(s: &Settings) -> Result<Receiver> {
         let mut libs = HashMap::new();
+        let mut roots = HashMap::new();
+        let mut backups = HashMap::new();
         for st in [Stream::Photos, Stream::Videos] {
             let Some(r) = st.root(s) else { continue };
+            roots.insert(st, r.clone());
+            if let Some(b) = st.backup(s) {
+                backups.insert(st, b);
+            }
             if !usable_root(&r) {
                 continue;
             }
@@ -350,30 +396,48 @@ impl Receiver {
             let id = library::library_id(&r)?;
             libs.insert(st, (Library::open(&r, &[])?, id));
         }
+        let name = s.sync.device_name.clone();
         if libs.is_empty() {
-            bail!("none of this computer's library folders are available (drive unplugged?)");
+            let where_: Vec<String> = roots.values().map(|r| r.display().to_string()).collect();
+            bail!(
+                "{name}'s library drive isn't plugged in ({}). Plug it in on {name}, then send again; nothing was sent or deleted",
+                if where_.is_empty() { "no library folder is set there".to_string() } else { where_.join(", ") }
+            );
         }
-        Ok(Receiver { libs })
+        Ok(Receiver { libs, name, roots, backups, carry: crate::photo_state::Carry::sync(s) })
     }
 
     /// The stream's library, if it is still the one that was opened (same folder, same id).
     fn lib(&mut self, st: Stream) -> Result<&mut Library> {
-        let (lib, id) = self.libs.get_mut(&st).ok_or_else(|| anyhow!("this computer's {} library isn't available", st.name()))?;
+        let (name, at) = (&self.name, self.roots.get(&st).map(|r| format!(" ({})", r.display())).unwrap_or_default());
+        let (lib, id) = self.libs.get_mut(&st).ok_or_else(|| {
+            anyhow!(
+                "{name}'s {} drive{at} isn't plugged in, so its {} wait here. Plug it in on {name} and send again",
+                st.name(),
+                st.name()
+            )
+        })?;
         if !lib.root.is_dir() || read_library_id(&lib.root).as_deref() != Some(id.as_str()) {
-            bail!("this computer's {} library isn't there any more (drive unplugged?)", st.name());
+            bail!("{name}'s {} drive{at} was unplugged, so its {} wait here. Plug it in on {name} and send again", st.name(), st.name());
         }
         Ok(lib)
     }
 
     /// Re-read a file from disk now (no cache) and say whether it is exactly this content.
-    pub fn verify(&mut self, st: Stream, item: &VerifyItem) -> bool {
-        let Ok(lib) = self.lib(st) else { return false };
-        let Ok(rel) = safe_rel(&item.main_rel) else { return false };
+    pub fn verify(&mut self, st: Stream, item: &VerifyItem) -> Verdict {
+        let no = Verdict { file: false, meta: false };
+        let Ok(lib) = self.lib(st) else { return no };
+        let Ok(rel) = safe_rel(&item.main_rel) else { return no };
         let p = lib.root.join(rel);
         if p.parent().is_none_or(|d| nested_between(&lib.root, d)) {
-            return false; // inside another library (e.g. the travel machine's own, on a shared drive)
+            return no; // inside another library (e.g. the travel machine's own, on a shared drive)
         }
-        std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == item.size) && hash_file(&p).is_ok_and(|h| h == item.hash)
+        let file = std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == item.size) && hash_file(&p).is_ok_and(|h| h == item.hash);
+        let meta = match &item.record {
+            None => true,
+            Some(r) => Records::load(&lib.root).confirms(&rel_of(&lib.root, &p), r),
+        };
+        Verdict { file, meta }
     }
 
     /// For each (hash, size): where that content already is in the library, if anywhere.
@@ -415,7 +479,7 @@ impl Receiver {
         let root = lib.root.clone();
         if let Some(p) = lib.find_by_hash(hash, size)? {
             let _ = std::fs::remove_file(tmp); // another upload of the same content won the race
-            return Ok(FileReply { rel: rel_of(&root, &p), existed: true });
+            return Ok(FileReply { rel: rel_of(&root, &p), existed: true, backup_error: None });
         }
         let rel_path = safe_rel(rel)?;
         let name = rel_path.file_name().ok_or_else(|| anyhow!("no file name in {rel}"))?.to_string_lossy().into_owned();
@@ -425,6 +489,27 @@ impl Receiver {
             bail!("{rel}: that folder is another siftshot library inside this one");
         }
         std::fs::create_dir_all(&dir)?;
+        // A Lightroom sidecar edited after an earlier send: it belongs to its photo, never a
+        // `DSC1_1.xmp` orphan. The newer one (by `xmp:MetadataDate`, else file time) takes the
+        // photo's sidecar name; the other is kept in `.siftshot/replaced-sidecars/`.
+        if ext_is_xmp(&name) && dir.join(&name).is_file() {
+            let existing = dir.join(&name);
+            let keep_dir = root.join(library::STATE_DIR).join("replaced-sidecars").join(rel_path.parent().unwrap_or(Path::new("")));
+            std::fs::create_dir_all(&keep_dir)?;
+            let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+            let incoming_newer = sidecar_time(tmp, mtime) > sidecar_time(&existing, None);
+            let (stem, _) = split_name(&name);
+            let dest_rel = rel_of(&root, &existing);
+            if incoming_newer {
+                std::fs::rename(&existing, keep_dir.join(format!("{stem}.{stamp}.xmp")))?;
+                std::fs::rename(tmp, &existing)?;
+                lib.remember_hash(&existing, hash)?;
+                lib.save_hash_cache()?;
+            } else {
+                std::fs::rename(tmp, keep_dir.join(format!("{stem}.{stamp}.from-travel.xmp")))?;
+            }
+            return Ok(FileReply { rel: dest_rel, existed: !incoming_newer, backup_error: None });
+        }
         // Free name: DSC0001.ARW, then DSC0001_1.ARW … (different content under the same name).
         let mut dest = dir.join(&name);
         let (stem, ext) = split_name(&name);
@@ -440,40 +525,104 @@ impl Receiver {
         lib.record(&format!("sync|{hash}"), &dest, size)?;
         lib.remember_hash(&dest, hash)?;
         lib.save_hash_cache()?;
-        Ok(FileReply { rel: rel_of(&root, &dest), existed: false })
+        let rel = rel_of(&root, &dest);
+        // The backup drive gets its copy too, as imports do (verified); a missing drive is never
+        // recreated, and a failed backup doesn't undo the received file.
+        let backup_error = self.backups.get(&st).and_then(|b| backup_received(&dest, b, &rel, hash).err()).map(|e| format!("{e:#}"));
+        Ok(FileReply { rel, existed: false, backup_error })
     }
 
-    /// Flags and edits from the travel machine, already keyed by this library's paths.
-    /// The travel machine's choice wins (it's where the photos were last worked on).
-    pub fn apply_meta(&mut self, m: &Meta) -> Result<()> {
+    /// Photo records from a travel machine, already keyed by this library's paths: kind by kind,
+    /// the newer change wins (a cleared flag clears it here too); when this library's own change
+    /// is newer it is kept, and every replaced or kept value is logged in `.siftshot/sync-log.tsv`.
+    pub fn apply_meta(&mut self, m: &Meta, from: &str) -> Result<MetaReply> {
         let lib = self.lib(m.stream.unwrap_or(Stream::Photos))?;
         let root = lib.root.clone();
         let file = |rel: &str| {
             let p = root.join(safe_rel(rel).ok()?);
             (p.is_file() && p.parent().is_some_and(|d| !nested_between(&root, d))).then_some(p)
         };
-        for (rel, flag) in &m.flags {
-            if let Some(p) = file(rel) {
-                library::set_flag(&p, Some(flag))?;
+        let mut recs = Records::load(&root);
+        let mut out = MetaReply::default();
+        let mut log = String::new();
+        let mut changed: Vec<(PathBuf, Vec<String>)> = vec![];
+        let when = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        for (rel, r) in &m.photos {
+            let Some(p) = file(rel) else { continue };
+            let rel = rel_of(&root, &p);
+            let mut applied = vec![];
+            for (kind, o, mine, theirs) in recs.merge(&rel, r)? {
+                let line = |what: &str| format!("{when}\t{from}\t{rel}\t{kind}\t{what}\t{mine}\t{theirs}\n");
+                match o {
+                    records::Outcome::Applied => {
+                        if !mine.is_null() {
+                            log += &line("replaced");
+                        }
+                        applied.push(kind);
+                    }
+                    records::Outcome::KeptMine => {
+                        log += &line("kept this computer's (newer)");
+                        out.kept.push((rel.clone(), kind));
+                    }
+                    records::Outcome::Same => {}
+                }
+            }
+            out.applied += 1;
+            if !applied.is_empty() {
+                changed.push((p, applied));
             }
         }
-        for (rel, stars) in &m.ratings {
-            if let Some(p) = file(rel) {
-                library::set_rating(&p, *stars)?;
+        recs.save()?;
+        // The other registered stores (records came above, with their log).
+        let bundles: std::collections::BTreeMap<crate::relpath::RelPath, crate::photo_state::Bundle> = m
+            .state
+            .iter()
+            .filter_map(|(rel, b)| {
+                let p = file(rel)?;
+                let mut b = b.clone();
+                b.remove(crate::photo_state::Records.name());
+                Some((crate::relpath::RelPath::from_abs(&root, &p)?, b))
+            })
+            .collect();
+        if !bundles.is_empty() {
+            let got = crate::photo_state::import(&root, &bundles, self.carry);
+            for e in got.errors {
+                log += &format!("{when}\t{from}\t\tstate\tnot taken in: {}\t\t\n", e.replace(['\t', '\n'], " "));
             }
         }
-        for (rel, label) in &m.labels {
-            if let Some(p) = file(rel) {
-                library::set_label(&p, Some(label))?;
-            }
+        if !log.is_empty() {
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(root.join(library::STATE_DIR).join("sync-log.tsv"))?;
+            f.write_all(log.as_bytes())?;
         }
-        for (rel, e) in &m.edits {
-            if let Some(p) = file(rel) {
-                crate::develop::save_edit(&p, e)?;
-            }
+        for (p, kinds) in changed {
+            crate::xmp::after_change(&p, records::force_for(kinds.iter().map(String::as_str)));
         }
-        Ok(())
+        Ok(out)
     }
+}
+
+/// Mirror a received file into the backup folder at the same relative path, verified by hash.
+fn backup_received(file: &Path, backup_root: &Path, rel: &str, hash: &str) -> Result<()> {
+    if !usable_root(backup_root) {
+        bail!("the backup drive ({}) isn't plugged in", backup_root.display());
+    }
+    let dest = backup_root.join(safe_rel(rel)?);
+    if dest.exists() {
+        if hash_file(&dest)? == hash {
+            return Ok(());
+        }
+        bail!("{} already exists on the backup drive with other content", dest.display());
+    }
+    std::fs::create_dir_all(dest.parent().unwrap_or(backup_root))?;
+    let tmp = dest.with_file_name(format!(".{}.siftshot-part", dest.file_name().unwrap_or_default().to_string_lossy()));
+    std::fs::copy(file, &tmp)?;
+    std::fs::File::options().write(true).open(&tmp)?.sync_all()?;
+    if hash_file(&tmp)? != hash {
+        let _ = std::fs::remove_file(&tmp);
+        bail!("the backup copy of {rel} didn't verify");
+    }
+    std::fs::rename(&tmp, &dest)?;
+    Ok(())
 }
 
 /// Stream an upload into `dir`, hashing as it arrives, then re-read it from disk: only a file
@@ -569,6 +718,25 @@ pub fn sanitize_rel(rel: &str) -> Result<String> {
     Ok(safe_rel(rel)?.to_string_lossy().replace('\\', "/"))
 }
 
+fn ext_is_xmp(name: &str) -> bool {
+    Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp"))
+}
+
+/// When a sidecar's metadata last changed: `xmp:MetadataDate` (Lightroom and siftshot set it on
+/// every save), else the file's modification time (or `mtime`, the sender's).
+fn sidecar_time(p: &Path, mtime: Option<i64>) -> i64 {
+    let text = std::fs::read_to_string(p).unwrap_or_default();
+    let date = text.find("MetadataDate").and_then(|i| {
+        let rest = &text[i + "MetadataDate".len()..];
+        let start = rest.find(|c: char| c.is_ascii_digit())?;
+        let end = rest[start..].find(['"', '<', '\'']).map(|e| start + e)?;
+        chrono::DateTime::parse_from_rfc3339(&rest[start..end]).ok().map(|d| d.timestamp())
+    });
+    date.or(mtime)
+        .or_else(|| std::fs::metadata(p).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs() as i64))
+        .unwrap_or(0)
+}
+
 fn split_name(name: &str) -> (String, String) {
     match name.rfind('.') {
         Some(i) if i > 0 => (name[..i].to_string(), name[i..].to_string()),
@@ -588,7 +756,17 @@ fn target_dir(lib: &Library, rel: &Path) -> PathBuf {
         key.push(d);
         let existing = lib.day_dir(&key);
         let base = if existing.is_dir() { existing } else { lib.root.join(comps[..=i].iter().collect::<PathBuf>()) };
-        return comps[i + 1..].iter().fold(base, |p, c| p.join(c));
+        // A segment ("01 Ceremony") lands in the day's segment with that number, whatever either
+        // side named it, so two machines never make two "01" folders.
+        let mut rest = comps[i + 1..].iter();
+        let base = match rest.clone().next().and_then(|c| crate::segments::Segment::parse(c)) {
+            Some(seg) => {
+                rest.next();
+                crate::segments::dir_for(&base, &seg)
+            }
+            None => base,
+        };
+        return rest.fold(base, |p, c| p.join(c));
     }
     lib.root.join(parent)
 }
@@ -621,6 +799,11 @@ impl PairWindow {
         self.pending.clear();
         code
     }
+    /// Seconds the shown code still works, if it does.
+    pub fn left(&self) -> Option<u32> {
+        let (_, at) = self.code.as_ref()?;
+        (self.tries < PAIR_TRIES).then(|| 600u64.checked_sub(at.elapsed().as_secs())).flatten().filter(|s| *s > 0).map(|s| s as u32)
+    }
     /// The shown code, for one pairing attempt. The server can't tell a wrong guess (that's the
     /// point of the PAKE), so every attempt counts: after five, show a new code to retry.
     fn attempt(&mut self) -> Option<String> {
@@ -641,11 +824,31 @@ impl PairWindow {
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ServerEvent {
-    Paired { name: String },
-    Receiving { from: String, rel: String, size: u64 },
-    Received { from: String, rel: String, existed: bool },
-    Failed { from: String, rel: String, error: String },
-    Meta { from: String, flags: usize, edits: usize },
+    Paired {
+        name: String,
+    },
+    Receiving {
+        from: String,
+        rel: String,
+        size: u64,
+    },
+    Received {
+        from: String,
+        rel: String,
+        existed: bool,
+        backup_error: Option<String>,
+    },
+    Failed {
+        from: String,
+        rel: String,
+        error: String,
+    },
+    /// Photo records arrived; `kept`: values this computer kept because its change was newer.
+    Meta {
+        from: String,
+        photos: usize,
+        kept: usize,
+    },
 }
 
 /// Serve the main library on the LAN until the process exits. Settings are re-read on each
@@ -1016,10 +1219,14 @@ impl Server {
             "/v2/have" => {
                 let h: HaveRequest = serde_json::from_slice(bytes)?;
                 let mut have = vec![];
-                with_recv(&mut |r| {
+                if let Err(e) = with_recv(&mut |r| {
                     have = r.have(h.stream, &h.items)?;
                     Ok(())
-                })?;
+                }) {
+                    // Shown on this computer too: the travel machine tried, and couldn't.
+                    ev(ServerEvent::Failed { from: peer.name.clone(), rel: String::new(), error: format!("{e:#}") });
+                    return Err(e);
+                }
                 reply(&have)
             }
             "/v2/file" => {
@@ -1035,6 +1242,7 @@ impl Server {
                 let size: u64 = q.get("size").and_then(|s| s.parse().ok()).unwrap_or(0);
                 let mtime: Option<i64> = q.get("mtime").and_then(|s| s.parse().ok());
                 ev(ServerEvent::Receiving { from: peer.name.clone(), rel: rel.clone(), size });
+                let _awake = crate::awake::KeepAwake::hold("Siftshot is receiving photos from a travel computer");
                 // Stage outside the lock (the slow part), then file it in under the lock.
                 let mut dir = PathBuf::new();
                 let res = with_recv(&mut |r| {
@@ -1052,7 +1260,12 @@ impl Server {
                 });
                 match res {
                     Ok(f) => {
-                        ev(ServerEvent::Received { from: peer.name.clone(), rel: f.rel.clone(), existed: f.existed });
+                        ev(ServerEvent::Received {
+                            from: peer.name.clone(),
+                            rel: f.rel.clone(),
+                            existed: f.existed,
+                            backup_error: f.backup_error.clone(),
+                        });
                         reply(&f)
                     }
                     Err(e) => {
@@ -1063,16 +1276,20 @@ impl Server {
             }
             "/v2/meta" => {
                 let m: Meta = serde_json::from_slice(bytes)?;
-                with_recv(&mut |r| r.apply_meta(&m))?;
-                ev(ServerEvent::Meta { from: peer.name.clone(), flags: m.flags.len(), edits: m.edits.len() });
-                reply(&serde_json::json!({}))
+                let mut got = MetaReply::default();
+                with_recv(&mut |r| {
+                    got = r.apply_meta(&m, &peer.name)?;
+                    Ok(())
+                })?;
+                ev(ServerEvent::Meta { from: peer.name.clone(), photos: got.applied, kept: got.kept.len() });
+                reply(&got)
             }
             "/v2/verify" => {
                 let v: VerifyRequest = serde_json::from_slice(bytes)?;
                 let mut out = Vec::with_capacity(v.items.len());
                 for item in &v.items {
                     // Each file is re-read from disk under the lock only for its own check.
-                    let mut ok = false;
+                    let mut ok = Verdict { file: false, meta: false };
                     let _ = with_recv(&mut |r| {
                         ok = r.verify(v.stream, item);
                         Ok(())
@@ -1317,7 +1534,7 @@ pub fn prove(addr: &str, peer: &Peer) -> Result<HashMap<String, String>> {
 }
 
 /// One file the travel machine has, and what happened to it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sent {
     pub stream: Stream,
     /// Path in this (travel) library, relative and absolute.
@@ -1330,25 +1547,110 @@ pub struct Sent {
     pub size: u64,
     /// The main library already had it (identical content).
     pub existed: bool,
+    /// Its record (flags, stars, labels, keywords, IPTC, edit) reached the main library, or it has none.
+    #[serde(default = "yes")]
+    pub meta_ok: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Report {
     pub main: String,
     pub sent: Vec<Sent>,
     pub failed: Vec<(String, String)>,
     pub bytes_sent: u64,
+    /// Files this machine has in its libraries (sent, already there, failed and not yet tried).
+    #[serde(default)]
+    pub total: usize,
+    /// Files not tried because the send stopped.
+    #[serde(default)]
+    pub remaining: usize,
+    /// Why the send stopped before the end (the user stopped it, or the main library was lost).
+    #[serde(default)]
+    pub stopped: Option<String>,
+    /// Photo values the main library kept because its own change was newer: (main path, kind).
+    #[serde(default)]
+    pub kept_main: Vec<(String, String)>,
 }
 
 impl Report {
-    /// Bytes this machine could free (everything the main library verifiably has).
+    /// Bytes this machine could free: files the main library has whose records arrived too.
     pub fn freeable(&self) -> u64 {
-        self.sent.iter().map(|s| s.size).sum()
+        self.freeable_by(Keep::Free, 0)
     }
+
+    /// Bytes that choice would free (before the main library re-checks each file).
+    pub fn freeable_by(&self, keep: Keep, keep_days: u32) -> u64 {
+        candidates(self, keep, keep_days).iter().filter(|x| x.meta_ok).map(|x| x.size).sum()
+    }
+
+    /// Everything this machine has is now on the main library, nothing failed or left.
+    pub fn complete(&self) -> bool {
+        self.failed.is_empty() && self.remaining == 0 && self.stopped.is_none() && self.sent.iter().all(|x| x.meta_ok)
+    }
+}
+
+// ---------- the last report and what's home, kept beside the settings ----------
+
+fn beside_settings(name: &str) -> PathBuf {
+    Settings::path().with_file_name(name)
+}
+
+/// Keep the last send's report, so the freeing choice survives a restart.
+pub fn save_last(rep: &Report) -> Result<()> {
+    write_atomic(&beside_settings("sync-last.json"), &serde_json::to_vec(rep)?)?;
+    remember_home(rep)
+}
+
+/// The last send's report, if one is waiting for the freeing choice.
+pub fn load_last() -> Option<Report> {
+    std::fs::read(beside_settings("sync-last.json")).ok().and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+pub fn clear_last() {
+    let _ = std::fs::remove_file(beside_settings("sync-last.json"));
+}
+
+/// Files known to be on the main library: stream/rel → size (updated by every send).
+fn home() -> HashMap<String, u64> {
+    std::fs::read(beside_settings("sync-home.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn remember_home(rep: &Report) -> Result<()> {
+    let mut h = home();
+    for x in &rep.sent {
+        h.insert(format!("{}/{}", x.stream.name(), x.rel), x.size);
+    }
+    write_atomic(&beside_settings("sync-home.json"), &serde_json::to_vec(&h)?)
+}
+
+/// What hasn't gone to the main library yet (files, bytes), from file names and sizes only (no
+/// hashing): every file not in a send's report with that size.
+pub fn pending(s: &Settings) -> (usize, u64) {
+    let h = home();
+    let (mut n, mut bytes) = (0, 0);
+    for st in [Stream::Photos, Stream::Videos] {
+        let Some(root) = st.root(s).filter(|r| r.is_dir()) else { continue };
+        for f in media_files(&root) {
+            let size = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
+            if h.get(&format!("{}/{}", st.name(), rel_of(&root, &f))) != Some(&size) {
+                n += 1;
+                bytes += size;
+            }
+        }
+    }
+    (n, bytes)
 }
 
 /// Progress: (files done, files total, bytes done, bytes total, current file).
 pub type Progress<'a> = &'a mut dyn FnMut(usize, usize, u64, u64, &str);
+
+/// Uploads failing in a row before a send stops ("lost the main library") instead of failing
+/// every remaining file one by one.
+const FAILURES_IN_A_ROW: usize = 3;
 
 /// Other siftshot libraries overlapping `root`: one it sits inside, or one nested in it.
 fn overlapping_library_ids(root: &Path) -> Vec<(PathBuf, String)> {
@@ -1366,8 +1668,11 @@ fn overlapping_library_ids(root: &Path) -> Vec<(PathBuf, String)> {
 
 /// Send everything the main library lacks; returns what it now verifiably has. A file that
 /// can't be read here, or that the main library refuses, is listed in the report's `failed`
-/// and the rest carries on.
+/// and the rest carries on; after a few failures in a row (the main library is gone) or when
+/// `cancel` is set, the send stops and says how many files were left (`remaining`). Sending again
+/// picks up where it stopped (files already there are matched by content and not sent again).
 pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &std::sync::atomic::AtomicBool) -> Result<Report> {
+    let _awake = crate::awake::KeepAwake::hold("Siftshot is sending photos to the main library");
     let c = Client::new(addr, peer);
     // Only the paired main library can answer this; and it mustn't be (or overlap) our own storage.
     let theirs = c.prove()?;
@@ -1406,13 +1711,22 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
         let files = media_files(&root);
         let n = files.len();
         for (i, f) in files.into_iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
             progress(i, n, 0, 0, &format!("Checking {}", f.file_name().unwrap_or_default().to_string_lossy()));
             match std::fs::metadata(&f).map_err(anyhow::Error::from).and_then(|m| Ok((m.len(), lib.library_hash(&f)?))) {
                 Ok((size, h)) => todo.push((st, root.clone(), f, h, size)),
                 Err(e) => rep.failed.push((rel_of(&root, &f), format!("{e:#}"))),
             }
         }
+        rep.total += n;
         let _ = lib.save_hash_cache(); // only a cache
+    }
+    if cancel.load(Ordering::Relaxed) {
+        rep.stopped = Some("You stopped it while it was checking this computer's files.".into());
+        rep.remaining = rep.total - rep.failed.len();
+        return Ok(rep);
     }
     // 2. Which of those the main library already has (a stream it can't take now fails its files).
     let mut where_: Vec<Option<String>> = vec![None; todo.len()];
@@ -1432,8 +1746,11 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
     let total_bytes: u64 = (0..todo.len()).filter(|&i| where_[i].is_none() && refused[i].is_none()).map(|i| todo[i].4).sum();
     let total = todo.len();
     let mut done_bytes = 0u64;
+    let mut in_a_row = 0;
     for (i, (((st, root, f, hash, size), have), refusal)) in todo.iter().zip(where_).zip(refused).enumerate() {
         if cancel.load(Ordering::Relaxed) {
+            rep.stopped = Some("You stopped it.".into());
+            rep.remaining = total - i;
             break;
         }
         let rel = rel_of(root, f);
@@ -1442,7 +1759,16 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
             continue;
         }
         if let Some(main_rel) = have {
-            rep.sent.push(Sent { stream: *st, rel, path: f.clone(), hash: hash.clone(), main_rel, size: *size, existed: true });
+            rep.sent.push(Sent {
+                stream: *st,
+                rel,
+                path: f.clone(),
+                hash: hash.clone(),
+                main_rel,
+                size: *size,
+                existed: true,
+                meta_ok: true,
+            });
             continue;
         }
         progress(i, total, done_bytes, total_bytes, &rel);
@@ -1460,6 +1786,7 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
             .and_then(|file| c.call::<FileReply>("PUT", &target, None, Some((file, *size)), wait_for(*size)));
         match res {
             Ok(r) => {
+                in_a_row = 0;
                 done_bytes += size;
                 rep.bytes_sent += if r.existed { 0 } else { *size };
                 rep.sent.push(Sent {
@@ -1470,37 +1797,72 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
                     main_rel: r.rel, // where the main library filed it (its names may differ)
                     size: *size,
                     existed: r.existed,
+                    meta_ok: true,
                 });
             }
-            Err(e) => rep.failed.push((rel, format!("{e:#}"))),
+            Err(e) => {
+                in_a_row += 1;
+                rep.failed.push((rel, format!("{e:#}")));
+                if in_a_row >= FAILURES_IN_A_ROW {
+                    rep.stopped = Some(format!(
+                        "Lost {} after {in_a_row} files failed in a row (last: {e:#}). Nothing was lost; send again to finish.",
+                        peer.name
+                    ));
+                    rep.remaining = total - i - 1;
+                    break;
+                }
+            }
         }
         progress(i + 1, total, done_bytes, total_bytes, "");
     }
-    // 4. Flags and edits, keyed by where each photo now lives in the main library.
+    // 4. Every photo's record (flags, stars, labels, keywords, IPTC, edit, with when each changed
+    //    and explicit clears), keyed by where each photo now lives in the main library.
     for st in [Stream::Photos, Stream::Videos] {
         let Some(root) = st.root(s) else { continue };
-        let flags = library::load_flags(&root);
-        let (ratings, labels) = (library::load_ratings(&root), library::load_labels(&root));
-        let edits = crate::develop::load_edits(&root);
-        let mut m = Meta { stream: Some(st), ..Default::default() };
-        for x in rep.sent.iter().filter(|x| x.stream == st) {
-            if let Some(f) = flags.get(&x.rel) {
-                m.flags.insert(x.main_rel.clone(), f.clone());
-            }
-            if let Some(r) = ratings.get(&x.rel) {
-                m.ratings.insert(x.main_rel.clone(), *r);
-            }
-            if let Some(l) = labels.get(&x.rel) {
-                m.labels.insert(x.main_rel.clone(), l.clone());
-            }
-            if let Some(e) = edits.get(&x.rel) {
-                m.edits.insert(x.main_rel.clone(), e.clone());
+        let recs = Records::load(&root);
+        let idx: Vec<usize> = (0..rep.sent.len()).filter(|&i| rep.sent[i].stream == st).collect();
+        let with: Vec<(usize, Record)> = idx.iter().filter_map(|&i| recs.record(&rep.sent[i].rel).map(|r| (i, r))).collect();
+        for chunk in with.chunks(2000) {
+            let m = Meta {
+                stream: Some(st),
+                photos: chunk.iter().map(|(i, r)| (rep.sent[*i].main_rel.clone(), r.clone())).collect(),
+                state: HashMap::new(),
+            };
+            match c.post::<MetaReply>("/v2/meta", &m, RESPONSE_WAIT) {
+                Ok(r) => rep.kept_main.extend(r.kept),
+                Err(e) => {
+                    for (i, _) in chunk {
+                        rep.sent[*i].meta_ok = false;
+                    }
+                    rep.failed.push((format!("{} flags, keywords and edits ({} photos)", st.name(), chunk.len()), format!("{e:#}")));
+                }
             }
         }
-        if (!m.flags.is_empty() || !m.ratings.is_empty() || !m.labels.is_empty() || !m.edits.is_empty())
-            && let Err(e) = c.post::<serde_json::Value>("/v2/meta", &m, RESPONSE_WAIT)
-        {
-            rep.failed.push((format!("{} flags and edits", st.name()), format!("{e:#}")));
+        // 5. Everything else registered that travels (AI index, clip thumbnails; faces and names
+        //    only when names may travel), in smaller batches: vectors and crops are bigger.
+        let rels: Vec<(usize, crate::relpath::RelPath)> =
+            idx.iter().filter_map(|&i| Some((i, crate::relpath::RelPath::parse(&rep.sent[i].rel).ok()?))).collect();
+        let (bundles, errors) =
+            crate::photo_state::export(&root, &rels.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>(), crate::photo_state::Carry::sync(s));
+        for e in errors {
+            rep.failed.push((format!("{} state to send", st.name()), e));
+        }
+        let mut with: Vec<(String, crate::photo_state::Bundle)> = rels
+            .iter()
+            .filter_map(|(i, r)| {
+                let mut b = bundles.get(r)?.clone();
+                b.remove(crate::photo_state::Records.name());
+                (!b.is_empty()).then(|| (rep.sent[*i].main_rel.clone(), b))
+            })
+            .collect();
+        while !with.is_empty() {
+            let chunk: Vec<(String, crate::photo_state::Bundle)> = with.drain(..with.len().min(200)).collect();
+            let n = chunk.len();
+            let m = Meta { stream: Some(st), photos: HashMap::new(), state: chunk.into_iter().collect() };
+            if let Err(e) = c.post::<MetaReply>("/v2/meta", &m, RESPONSE_WAIT) {
+                // Not the user's work (records went above): nothing is held back for it.
+                rep.failed.push((format!("{} AI index, thumbnails and faces ({n} photos)", st.name()), format!("{e:#}")));
+            }
         }
     }
     Ok(rep)
@@ -1521,39 +1883,7 @@ pub fn media_files(root: &Path) -> Vec<PathBuf> {
 
 /// Write a file so a crash leaves either the old or the new content (temp file, then rename).
 fn write_atomic(p: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = p.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
-    let r = (|| -> Result<()> {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, p)?;
-        Ok(())
-    })();
-    if r.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    r
-}
-
-/// Drop flags, ratings, labels and edits of files no longer here (re-read just before writing, to
-/// keep the window for a concurrent change small).
-fn forget(root: &Path, rels: &[String]) -> Result<()> {
-    for name in library::PER_PHOTO {
-        let p = root.join(library::STATE_DIR).join(name);
-        let Some(mut map) =
-            std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&b).ok())
-        else {
-            continue;
-        };
-        if rels.iter().filter(|r| map.remove(r.as_str()).is_some()).count() > 0 {
-            write_atomic(&p, &serde_json::to_vec_pretty(&map)?)?;
-        }
-    }
-    let mut edits = crate::develop::load_edits(root);
-    if rels.iter().filter(|r| edits.remove(*r).is_some()).count() > 0 {
-        write_atomic(&crate::develop::edits_path(root), &serde_json::to_vec_pretty(&edits)?)?;
-    }
-    Ok(())
+    records::write_atomic(p, bytes)
 }
 
 /// Verify calls: at most 500 files and 2 GB to re-read per call.
@@ -1575,19 +1905,14 @@ fn verify_batches<'a>(files: &[&'a Sent]) -> Vec<Vec<&'a Sent>> {
     out
 }
 
-/// After a sync, free this machine's copies the main library has, per `keep`. A file is deleted only
-/// if (1) the main library re-reads that exact content from its disk right now and signs the
-/// answer, and (2) the local file still has the content that was sent. Flags/edits for freed
-/// files are dropped here (they live on the main library now); the import ledger stays, so the
-/// same card is never imported twice. Returns (files, bytes) freed.
-pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -> Result<(usize, u64)> {
+/// The files a freeing choice would delete (before any checks).
+fn candidates(rep: &Report, keep: Keep, keep_days: u32) -> Vec<&Sent> {
     if keep == Keep::All {
-        return Ok((0, 0));
+        return vec![];
     }
     let cutoff = chrono::Local::now().date_naive() - chrono::Duration::days(keep_days as i64);
     let mut once = HashSet::new();
-    let candidates: Vec<&Sent> = rep
-        .sent
+    rep.sent
         .iter()
         .filter(|x| once.insert(x.path.clone()))
         .filter(|x| {
@@ -1598,10 +1923,40 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
                     .find_map(|c| c.get(..10).and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()))
                     .is_some_and(|d| d >= cutoff)
         })
-        .collect();
-    // (2) first: local content unchanged since it was sent (re-hashed now, no cache).
-    let local: Vec<&Sent> = candidates.into_iter().filter(|x| hash_file(&x.path).is_ok_and(|h| h == x.hash)).collect();
-    // (1) the main library confirms each file, signed.
+        .collect()
+}
+
+/// What freeing did.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+pub struct Freed {
+    pub files: usize,
+    pub bytes: u64,
+    /// Kept here: changed on this computer since it was sent (content or its flags, keywords,
+    /// edits…), or the main library doesn't hold its record yet. Send again, then free.
+    pub changed_here: usize,
+    /// Kept here: the main library couldn't confirm the file right now.
+    pub not_on_main: usize,
+}
+
+/// After a sync, free this machine's copies the main library has, per `keep`. A file is deleted only
+/// if (1) the main library re-reads that exact content from its disk right now and signs the
+/// answer, (2) it holds this photo's current record (flags, stars, labels, keywords, IPTC, edit:
+/// re-read here just now) or a newer change of its own, and (3) the local file still has the
+/// content that was sent. Records for freed files are dropped here (they live on the main library
+/// now); the import ledger stays, so the same card is never imported twice.
+pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -> Result<Freed> {
+    let mut out = Freed::default();
+    let candidates = candidates(rep, keep, keep_days);
+    if candidates.is_empty() {
+        return Ok(out);
+    }
+    // (3) first: local content unchanged since it was sent (re-hashed now, no cache).
+    let (local, changed): (Vec<&Sent>, Vec<&Sent>) = candidates.into_iter().partition(|x| hash_file(&x.path).is_ok_and(|h| h == x.hash));
+    out.changed_here += changed.len();
+    // Each library's records as they are now (a keyword typed after the send counts).
+    let mut recs: HashMap<PathBuf, Records> = HashMap::new();
+    let root_of = |x: &Sent| x.path.ancestors().find(|a| a.join(library::STATE_DIR).is_dir()).map(Path::to_path_buf);
+    // (1) + (2): the main library confirms each file and its record, signed.
     let c = Client::new(addr, peer);
     c.prove()?;
     let mut confirmed: Vec<&Sent> = vec![];
@@ -1611,21 +1966,31 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
             let bytes = batch.iter().map(|x| x.size).sum();
             let req = VerifyRequest {
                 stream: st,
-                items: batch.iter().map(|x| VerifyItem { main_rel: x.main_rel.clone(), hash: x.hash.clone(), size: x.size }).collect(),
+                items: batch
+                    .iter()
+                    .map(|x| {
+                        let record = root_of(x).and_then(|r| recs.entry(r.clone()).or_insert_with(|| Records::load(&r)).record(&x.rel));
+                        VerifyItem { main_rel: x.main_rel.clone(), hash: x.hash.clone(), size: x.size, record }
+                    })
+                    .collect(),
             };
-            let got: Vec<bool> = c.post("/v2/verify", &req, wait_for(bytes))?;
+            let got: Vec<Verdict> = c.post("/v2/verify", &req, wait_for(bytes))?;
             if got.len() != batch.len() {
                 bail!("{} answered for {} of {} files; nothing was freed", peer.name, got.len(), batch.len());
             }
-            confirmed.extend(batch.iter().zip(got).filter(|(_, ok)| *ok).map(|(x, _)| *x));
+            for (x, v) in batch.iter().zip(got) {
+                match v {
+                    Verdict { file: true, meta: true } => confirmed.push(x),
+                    Verdict { file: true, meta: false } => out.changed_here += 1,
+                    _ => out.not_on_main += 1,
+                }
+            }
         }
     }
-    let (mut n, mut bytes) = (0, 0);
     let mut errors: Vec<String> = vec![];
     let mut by_root: HashMap<PathBuf, Vec<&Sent>> = HashMap::new();
     for x in confirmed {
-        let root = x.path.ancestors().find(|a| a.join(library::STATE_DIR).is_dir()).map(Path::to_path_buf).unwrap_or_default();
-        by_root.entry(root).or_default().push(x);
+        by_root.entry(root_of(x).unwrap_or_default()).or_default().push(x);
     }
     for (root, files) in by_root {
         let mut dirs = BTreeSet::new();
@@ -1633,8 +1998,8 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
         for x in files {
             match std::fs::remove_file(&x.path) {
                 Ok(()) => {
-                    n += 1;
-                    bytes += x.size;
+                    out.files += 1;
+                    out.bytes += x.size;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => {
@@ -1651,8 +2016,9 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
             continue;
         }
         // Bookkeeping for everything that went, even if something else couldn't be removed.
-        if let Err(e) = forget(&root, &gone) {
-            errors.push(format!("updating flags and edits in {}: {e:#}", root.display()));
+        let gone: Vec<crate::relpath::RelPath> = gone.iter().filter_map(|r| crate::relpath::RelPath::parse(r).ok()).collect();
+        for e in crate::photo_state::forget(&root, &gone) {
+            errors.push(format!("updating siftshot's records in {}: {e}", root.display()));
         }
         // Remove folders left empty (deepest first), never the library root.
         for d in dirs.iter().rev() {
@@ -1666,9 +2032,16 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
         }
     }
     if let Some(first) = errors.first() {
-        bail!("freed {n} files, but {} couldn't be finished: {first}", errors.len());
+        bail!("freed {} files, but {} couldn't be finished: {first}", out.files, errors.len());
     }
-    Ok((n, bytes))
+    Ok(out)
+}
+
+/// The report after freeing: only files still on this computer stay in it.
+pub fn after_free(rep: &Report) -> Report {
+    let mut r = rep.clone();
+    r.sent.retain(|x| x.path.exists());
+    r
 }
 
 /// When a computer is made the main library (a deliberate choice, with its drives present): mark

@@ -187,6 +187,7 @@ fn merges_dumps_relinks_lightroom_and_undoes() {
 
     let out = merge::execute(plan, &o, Some(&catalog), &Progress::default()).unwrap();
     assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert!(out.kept_sources.is_empty(), "moves on one drive are renames");
     assert_eq!(
         files_under(&library),
         [
@@ -218,12 +219,92 @@ fn merges_dumps_relinks_lightroom_and_undoes() {
     want.sort();
     assert_eq!(catalog_paths(&catalog), want, "Lightroom finds every photo where it now is");
 
-    // Undo: files back where they were, catalog restored byte for byte.
+    // Work done in Lightroom after the tidy-up (a new import), which undo must keep (J9-02).
+    {
+        let c = Connection::open(&catalog).unwrap();
+        c.execute(
+            "INSERT INTO AgLibraryFile (id_local, id_global, baseName, extension, folder, idx_filename, lc_idx_filename, lc_idx_filenameExtension, originalFilename) VALUES (99999, 'later', 'LATER', 'ARW', 0, 'LATER.ARW', 'later.arw', 'arw', 'LATER.ARW')",
+            [],
+        )
+        .unwrap();
+    }
+
+    // The tidy-up is listed from its log, so Undo survives a restart (J9-01).
+    let past = merge::list_logs(&library);
+    assert_eq!(past.len(), 1);
+    assert_eq!((past[0].files, past[0].undone.is_none()), (7, true), "{past:?}");
+
+    // Undo: files back where they were, Lightroom pointed back at them, its later work kept.
     let (n, errors) = merge::undo(&out.log).unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(n, 7);
     assert!(d1.join("DSC00001.xmp").exists() && sub.join("DSC09000.ARW").exists() && named.join("DSC00002.jpg").exists());
-    assert_eq!(fs::read(&catalog).unwrap(), before_catalog);
+    assert_ne!(fs::read(&catalog).unwrap(), before_catalog, "never the old catalog over newer work");
+    let c = Connection::open(&catalog).unwrap();
+    let later: i64 = c.query_row("SELECT count(*) FROM AgLibraryFile WHERE id_global = 'later'", [], |r| r.get(0)).unwrap();
+    assert_eq!(later, 1, "Lightroom's work since the tidy-up is kept");
+    let mut back = vec![
+        format!("{}DSC00001.ARW", lr_dir(&d1)),
+        format!("{}DSC00002.JPG", lr_dir(&d1)),
+        format!("{}DSC09000.ARW", lr_dir(&sub)),
+        format!("{}DSC00001.ARW", lr_dir(&d2)),
+        format!("{}DSC00099.ARW", lr_dir(&d2)),
+    ];
+    back.sort();
+    let mut now: Vec<String> = catalog_paths(&catalog).into_iter().filter(|p| !p.ends_with("LATER.ARW")).collect();
+    now.sort();
+    assert_eq!(now, back, "Lightroom finds every photo back where it was");
+    assert!(merge::list_logs(&library)[0].undone.is_some(), "listed as undone");
+    assert!(merge::undo(&out.log).is_err(), "an undone tidy-up can't be undone twice");
+}
+
+/// J9-03 / J9-04: originals on another drive are removed there only once a checksum-verified copy
+/// is in the library and on the backup drive. Without a backup drive (or with it unplugged) they're
+/// copied and stay; undo then removes only the library copies.
+#[test]
+fn originals_on_another_drive_go_only_with_a_verified_backup() {
+    let t = tempfile::tempdir().unwrap();
+    let cam = "ILCE-7M4 v2.00";
+    let dump = t.path().join("OtherDrive/DCIM/100MSDCF");
+    fs::create_dir_all(&dump).unwrap();
+    fs::write(dump.join("DSC00001.ARW"), tiff("2024:06:04 07:04:28", cam, "a")).unwrap();
+    fs::write(dump.join("DSC00002.ARW"), tiff("2024:06:04 07:05:28", cam, "b")).unwrap();
+    let library = t.path().join("Photos");
+    fs::create_dir_all(&library).unwrap();
+    let exports = t.path().join("Exports");
+    siftshot::plan::PRETEND_OTHER_DRIVE.set(true); // this thread's moves cross drives
+
+    // No backup drive: copied, checked, originals stay.
+    let mut s = Settings { verify: false, ..Default::default() }; // the import setting doesn't matter: Tidy always checks
+    let o = MergeOptions::new(library.clone(), exports.clone(), &s);
+    assert!(!o.removes_copied_originals());
+    let out = merge::execute(merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap(), &o, None, &Progress::default()).unwrap();
+    assert_eq!((out.moved, out.kept_sources.len()), (2, 2), "{:?}", out.errors);
+    assert!(dump.join("DSC00001.ARW").exists() && library.join("2024/2024-06-04/DSC00001.ARW").exists());
+    assert_eq!(merge::list_logs(&library)[0].kept, 2);
+    let (n, errors) = merge::undo(&out.log).unwrap();
+    assert!(errors.is_empty() && n == 2, "{errors:?}");
+    assert!(!library.join("2024/2024-06-04/DSC00001.ARW").exists() && dump.join("DSC00001.ARW").exists(), "undo removed only the copy");
+
+    // A backup drive that isn't plugged in counts as none.
+    s.photos.backup = Some(t.path().join("Volumes/Backup/Photos"));
+    let o = MergeOptions::new(library.clone(), exports.clone(), &s);
+    assert!(!o.removes_copied_originals());
+
+    // With the backup drive: copied to both, checked, then the originals go.
+    let backup = t.path().join("Backup/Photos");
+    fs::create_dir_all(&backup).unwrap();
+    fs::write(backup.join("README"), b"backup").unwrap();
+    s.photos.backup = Some(backup.clone());
+    let o = MergeOptions::new(library.clone(), exports.clone(), &s);
+    assert!(o.removes_copied_originals());
+    let out = merge::execute(merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap(), &o, None, &Progress::default()).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!((out.moved, out.backed_up, out.kept_sources.len()), (2, 2, 0));
+    assert!(!dump.join("DSC00001.ARW").exists());
+    assert_eq!(fs::read(backup.join("2024/2024-06-04/DSC00001.ARW")).unwrap(), tiff("2024:06:04 07:04:28", cam, "a"));
+    assert_eq!(fs::read(library.join("2024/2024-06-04/DSC00002.ARW")).unwrap(), tiff("2024:06:04 07:05:28", cam, "b"));
+    siftshot::plan::PRETEND_OTHER_DRIVE.set(false);
 }
 
 /// Relink against a copy of a real Lightroom catalog (no files are touched):
@@ -260,4 +341,55 @@ fn relinks_a_real_catalog_copy() {
     let after = Connection::open(&copy).unwrap().query_row("SELECT count(*) FROM AgLibraryFile", [], |r| r.get::<_, i64>(0)).unwrap();
     assert_eq!(before, after, "no photos lost from the catalog");
     println!("relinked {} of {} sampled files into {} new folders", r.relinked, moves.len(), r.new_folders);
+}
+
+/// J9-12: Stop ends the tidy-up after the file in hand, says it stopped, and the tidy-up is
+/// still listed (its log is Undo's record).
+#[test]
+fn a_stopped_tidy_up_says_so_and_undo_has_its_record() {
+    let t = tempfile::tempdir().unwrap();
+    let cam = "ILCE-7M4 v2.00";
+    let dump = t.path().join("Old/DCIM/100MSDCF");
+    fs::create_dir_all(&dump).unwrap();
+    fs::write(dump.join("DSC00001.ARW"), tiff("2024:06:04 07:04:28", cam, "a")).unwrap();
+    fs::write(dump.join("DSC00002.ARW"), tiff("2024:06:04 07:05:28", cam, "b")).unwrap();
+    let library = t.path().join("Photos");
+    fs::create_dir_all(&library).unwrap();
+    let o = MergeOptions::new(library.clone(), t.path().join("Exports"), &Settings::default());
+    let plan = merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap();
+    let progress = Progress::default();
+    progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed); // Stop pressed straight away
+    let out = merge::execute(plan, &o, None, &progress).unwrap();
+    assert!(out.stopped, "the result says it stopped");
+    assert_eq!(out.moved, 0);
+    assert!(dump.join("DSC00001.ARW").exists() && dump.join("DSC00002.ARW").exists(), "nothing moved after Stop");
+    let past = merge::list_logs(&library);
+    assert_eq!((past.len(), past[0].files), (1, 0), "{past:?}");
+}
+
+/// A RAW tidied in from an old dump with a sidecar siftshot wrote elsewhere (another library, a
+/// copy that left with its edit): the library gets that edit and its marks (ADR 0019).
+#[test]
+fn a_tidied_in_raw_brings_its_siftshot_edit_from_its_sidecar() {
+    let t = tempfile::tempdir().unwrap();
+    let cam = "ILCE-7M4 v2.00";
+    let dump = t.path().join("Old/DCIM/100MSDCF");
+    fs::create_dir_all(&dump).unwrap();
+    fs::write(dump.join("DSC00001.ARW"), tiff("2024:06:04 07:04:28", cam, "a")).unwrap();
+    let edit: siftshot::develop::Edit = serde_json::from_str(r#"{"exposure":0.4,"angle":1.25,"lens":"off"}"#).unwrap();
+    let want =
+        siftshot::xmp::Want { flag: Some("pick".into()), rating: Some(4), edit: edit.clone(), frame: Some((1.5, 1)), ..Default::default() };
+    let xml = siftshot::xmp::merge(None, "ARW", &want, Default::default(), "2026-11-28T10:00:00+10:00").unwrap().xml.unwrap();
+    fs::write(dump.join("DSC00001.xmp"), xml).unwrap();
+    let library = t.path().join("Photos");
+    fs::create_dir_all(&library).unwrap();
+    let s = Settings::default();
+    let o = MergeOptions::new(library.clone(), t.path().join("Exports"), &s);
+    let out = merge::execute(merge::plan_merge(std::slice::from_ref(&dump), &[], &o).unwrap(), &o, None, &Progress::default()).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    let (rel, e) = siftshot::develop::load_edits(&library).into_iter().next().expect("the edit came along");
+    assert!(rel.ends_with("DSC00001.ARW"), "{rel}");
+    assert_eq!(e, edit.sanitize());
+    assert_eq!(siftshot::library::load_flags(&library).get(&rel).map(String::as_str), Some("pick"));
+    assert_eq!(siftshot::library::load_ratings(&library).get(&rel), Some(&4));
 }

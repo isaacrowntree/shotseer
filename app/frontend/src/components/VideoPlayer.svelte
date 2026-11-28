@@ -2,10 +2,14 @@
   // The clip player: native playback when the webview decodes the codec, otherwise a live preview
   // stream (ffmpeg on the GPU → fragmented MP4 → Media Source Extensions) for footage no browser
   // plays (Sony 10-bit 4:2:2 HEVC). Scrub previews come from a storyboard sprite of keyframes.
-  // Keys (like YouTube): Space/K play · J/L ±5 s · , . frame step · 0–9 jump · M mute · F full screen
-  //       ↑/↓ volume · Shift+> / Shift+< speed · Home/End. ←/→ stay the app's previous/next shot.
+  // Keys (lib/keys.ts, scope "video", while the player has focus): Space/K play · J/L ±5 s · Shift+←/→
+  // ±10 s · , . frame step · Shift+, / Shift+. speed · Home/End · M mute · ↑/↓ volume. Digits rate the
+  // clip and ←/→ go to the previous/next shot, as everywhere; F is the app's full screen.
   import { onDestroy, onMount } from "svelte";
   import { commands } from "../lib/bindings";
+  import { app } from "../lib/state.svelte"; // stream ONBOARD: the install offer
+  import { bind } from "../lib/keys";
+  import { kbd } from "../lib/format";
   import type { PlayerSource, Storyboard } from "../lib/types";
 
   let { path, poster }: { path: string; poster: string } = $props();
@@ -170,7 +174,8 @@
       src = s;
     } catch (e) { if (!destroyed) error = String(e); return; }
     duration = src.info.duration;
-    const native = !src.info.needs_preview && !!src.info.mime && video.canPlayType(src.info.mime) !== "";
+    // Unprobed (no ffprobe): the webview tries the file itself and reports the duration (J11-04).
+    const native = !src.info.needs_preview && !!src.info.mime && (src.unprobed || video.canPlayType(src.info.mime) !== "");
     if (native) video.src = src.file_url;
     else startPreview();
     try { const st = await commands.videoStoryboard(path); if (!destroyed) story = st; } catch { /* scrubbing works without thumbnails */ }
@@ -192,9 +197,12 @@
   // mid-clip), fall back to the preview stream where it was, still playing if it was.
   function onError() {
     if (destroyed) return;
-    if (!preview && src) { error = null; startPreview(time, playing); }
+    // stream ONBOARD (J11-04): without ffmpeg there's no preview stream to fall back on: say why, offer it.
+    if (!preview && src && !src.ffmpeg) { needsVideo = true; error = "This system can't play this clip by itself. Playing it needs video support (ffmpeg, about 80 MB)."; }
+    else if (!preview && src) { error = null; startPreview(time, playing); }
     else if (!error) error = "This clip can't be played.";
   }
+  let needsVideo = $state(false);
 
   function refreshBuffered() {
     const b = video?.buffered;
@@ -233,27 +241,23 @@
     try { if (document.fullscreenElement) await document.exitFullscreen(); else await box.requestFullscreen(); } catch { /* not allowed here */ }
   }
 
-  // ←/→ stay the app's (previous/next shot), and so do modifier combos (Alt+← back, Ctrl+, settings).
-  function key(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).matches?.("input, select")) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const k = e.key;
-    const handled = () => { e.preventDefault(); e.stopPropagation(); };
-    if (k === " " || k === "k" || k === "K") { handled(); toggle(); }
-    else if (k === "j" || k === "J") { handled(); seek(now() - 5); }
-    else if (k === "l" || k === "L") { handled(); seek(now() + 5); }
-    else if (k === "," && !e.shiftKey) { handled(); frame(-1); }
-    else if (k === "." && !e.shiftKey) { handled(); frame(1); }
-    else if (k === ">" || (k === "." && e.shiftKey)) { handled(); setRate(RATES[Math.min(RATES.length - 1, RATES.indexOf(rate) + 1)] ?? 1); }
-    else if (k === "<" || (k === "," && e.shiftKey)) { handled(); setRate(RATES[Math.max(0, RATES.indexOf(rate) - 1)] ?? 1); }
-    else if (/^[0-9]$/.test(k)) { handled(); seek((Number(k) / 10) * duration); }
-    else if (k === "Home") { handled(); seek(0); }
-    else if (k === "End") { handled(); seek(duration); }
-    else if (k === "m" || k === "M") { handled(); toggleMute(); }
-    else if (k === "f" || k === "F") { handled(); toggleFull(); }
-    else if (k === "ArrowUp") { handled(); setVolume(volume + 0.05); }
-    else if (k === "ArrowDown") { handled(); setVolume(volume - 0.05); }
-  }
+  // The table's video keys act here (App dispatches them only while focus is in a player).
+  onMount(() => bind({
+    "video-play": () => { toggle(); },
+    "video-back": () => { seek(now() - 5); },
+    "video-forward": () => { seek(now() + 5); },
+    "video-skip-back": () => { seek(now() - 10); },
+    "video-skip-forward": () => { seek(now() + 10); },
+    "video-frame-back": () => { frame(-1); },
+    "video-frame-next": () => { frame(1); },
+    "video-faster": () => { setRate(RATES[Math.min(RATES.length - 1, RATES.indexOf(rate) + 1)] ?? 1); },
+    "video-slower": () => { setRate(RATES[Math.max(0, RATES.indexOf(rate) - 1)] ?? 1); },
+    "video-start": () => { seek(0); },
+    "video-end": () => { seek(duration); },
+    "video-mute": () => { toggleMute(); },
+    "video-louder": () => { setVolume(volume + 0.05); },
+    "video-quieter": () => { setVolume(volume - 0.05); },
+  }));
 
   // ---------- the bar ----------
   const at = (e: PointerEvent) => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
@@ -297,10 +301,10 @@
 
 <svelte:document onfullscreenchange={() => (full = document.fullscreenElement === box)} />
 
-<!-- A media player owns its keyboard shortcuts while focused (like any video player). -->
+<!-- A media player has its own keys while focused (the table's "video" scope). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div class="player" class:hide={!controls} bind:this={box} tabindex="0" role="region" aria-label="Video player"
-  onkeydown={key} onpointermove={poke} onpointerleave={() => { if (!video?.paused) controls = false; }}>
+  onpointermove={poke} onpointerleave={() => { if (!video?.paused) controls = false; }}>
   <!-- svelte-ignore a11y_media_has_caption -->
   <video bind:this={video} {poster} preload="auto" playsinline
     onclick={toggle} ondblclick={toggleFull}
@@ -312,13 +316,13 @@
     onerror={onError}></video>
 
   {#if waiting && !error}<div class="spin" aria-hidden="true"></div>{/if}
-  {#if error}<div class="err" role="alert">{error}</div>{/if}
+  {#if error}<div class="err" role="alert">{error}{#if needsVideo}<button class="btn" type="button" id="install-video" onclick={() => app.comp.show()}>Install video support…</button>{/if}</div>{/if}
   {#if paused && !error && !waiting}
     <button class="big" type="button" aria-label="Play" onclick={toggle}><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>
   {/if}
 
   <div class="controls" role="group" aria-label="Playback">
-    <div class="bar" bind:this={bar} role="slider" tabindex="-1" aria-label="Seek (J / L: 5 s)" title="J / L: back / forward 5 s" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)}
+    <div class="bar" bind:this={bar} role="slider" tabindex="-1" aria-label={`Seek (${kbd("video-back")} / ${kbd("video-forward")}: 5 s)`} title={`${kbd("video-back")} / ${kbd("video-forward")}: back / forward 5 s`} aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)}
       onpointerdown={down} onpointermove={move} onpointerup={up} onpointerleave={() => { if (!dragging) hover = null; }}>
       <div class="track">
         {#each buffered as [a, b] (a)}<span class="buf" style:left={`${(100 * a) / (duration || 1)}%`} style:width={`${(100 * (b - a)) / (duration || 1)}%`}></span>{/each}
@@ -340,13 +344,13 @@
     </div>
 
     <div class="row">
-      <button type="button" class="ctl" aria-label={paused ? "Play (K)" : "Pause (K)"} title={paused ? "Play (K)" : "Pause (K)"} onclick={toggle}>
+      <button type="button" class="ctl" aria-label={paused ? "Play" : "Pause"} title={`${paused ? "Play" : "Pause"} (${kbd("video-play")})`} onclick={toggle}>
         {#if paused}<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>{:else}<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>{/if}
       </button>
-      <button type="button" class="ctl" aria-label="Previous frame (,)" title="Previous frame (,)" onclick={() => frame(-1)}><svg viewBox="0 0 24 24"><path d="M7 6h2v12H7zM19 6v12l-8.5-6z" /></svg></button>
-      <button type="button" class="ctl" aria-label="Next frame (.)" title="Next frame (.)" onclick={() => frame(1)}><svg viewBox="0 0 24 24"><path d="M15 6h2v12h-2zM5 6v12l8.5-6z" /></svg></button>
+      <button type="button" class="ctl" aria-label="Previous frame" title={`Previous frame (${kbd("video-frame-back")})`} onclick={() => frame(-1)}><svg viewBox="0 0 24 24"><path d="M7 6h2v12H7zM19 6v12l-8.5-6z" /></svg></button>
+      <button type="button" class="ctl" aria-label="Next frame" title={`Next frame (${kbd("video-frame-next")})`} onclick={() => frame(1)}><svg viewBox="0 0 24 24"><path d="M15 6h2v12h-2zM5 6v12l8.5-6z" /></svg></button>
       <div class="vol">
-        <button type="button" class="ctl" aria-label={muted ? "Unmute (M)" : "Mute (M)"} title={muted ? "Unmute (M)" : "Mute (M)"} onclick={toggleMute}>
+        <button type="button" class="ctl" aria-label={muted ? "Unmute" : "Mute"} title={`${muted ? "Unmute" : "Mute"} (${kbd("video-mute")})`} onclick={toggleMute}>
           {#if muted || volume === 0}<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9zM16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" fill="none" /></svg>
           {:else}<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" /></svg>{/if}
         </button>
@@ -356,14 +360,14 @@
       <span class="spacer"></span>
       {#if preview}<span class="badge" title="This camera's footage (e.g. 10-bit 4:2:2 HEVC) isn't playable directly, so Siftshot plays a 720p preview made on the fly. The file itself is untouched.">Preview</span>{/if}
       <div class="speed">
-        <button type="button" class="ctl text" aria-haspopup="menu" aria-expanded={speedOpen} title="Speed (Shift + &lt; / &gt;)" onclick={() => { speedOpen = !speedOpen; poke(); }}>{rate === 1 ? "1×" : `${rate}×`}</button>
+        <button type="button" class="ctl text" aria-haspopup="menu" aria-expanded={speedOpen} title={`Speed (${kbd("video-slower")} / ${kbd("video-faster")})`} onclick={() => { speedOpen = !speedOpen; poke(); }}>{rate === 1 ? "1×" : `${rate}×`}</button>
         {#if speedOpen}
           <div class="menu" role="menu">
             {#each RATES as r (r)}<button type="button" role="menuitemradio" aria-checked={r === rate} onclick={() => setRate(r)}>{r === 1 ? "Normal" : `${r}×`}</button>{/each}
           </div>
         {/if}
       </div>
-      <button type="button" class="ctl" aria-label={full ? "Exit full screen (F)" : "Full screen (F)"} title={full ? "Exit full screen (F)" : "Full screen (F)"} onclick={toggleFull}>
+      <button type="button" class="ctl" aria-label={full ? "Exit full screen" : "Full screen"} title={full ? "Exit full screen" : "Full screen (double-click the clip)"} onclick={toggleFull}>
         {#if full}<svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" stroke="currentColor" stroke-width="2" fill="none" /></svg>
         {:else}<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" fill="none" /></svg>{/if}
       </button>

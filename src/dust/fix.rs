@@ -397,10 +397,13 @@ mod tests {
     }
 
     fn day(fnums: &[f32]) -> Vec<Speck> {
+        // Rendered once, not once per read: the analysis reads each photo twice (stack, then
+        // measure), and the same seed gives the same picture.
+        let imgs: Vec<image::RgbImage> = (0..fnums.len()).map(|i| scene(W, H, i as u64 + 100, &truth(fnums[i]), 0.55)).collect();
         analyse(fnums.len(), |i| {
             Some(Shot {
                 name: format!("p{i}"),
-                img: scene(W, H, i as u64 + 100, &truth(fnums[i]), 0.55),
+                img: imgs[i].clone(),
                 orientation: if i % 3 == 0 { 6 } else { 1 },
                 fnumber: Some(fnums[i]),
                 taken: Some(i as i64 * 60),
@@ -461,9 +464,17 @@ mod tests {
         std::fs::create_dir_all(lib.path().join(crate::library::STATE_DIR)).unwrap();
         let day = lib.path().join("2026").join("2026-11-27 Sky");
         std::fs::create_dir_all(&day).unwrap();
-        for i in 0..9u64 {
+        // Five photos: above the three a speck needs to be confirmed (every speck is found with as
+        // few as three, across seeds), and more than `remove_day` works on at once (4), so
+        // it goes through its batches.
+        const N: usize = 5;
+        for i in 0..N as u64 {
             let p = day.join(format!("DSC{:05}.JPG", 100 + i));
-            std::fs::write(&p, crate::preview::encode_jpeg(&scene(W * 2, H * 2, i + 40, &truth2(11.0), 0.55), 95).unwrap()).unwrap();
+            // A W×H photo stored at twice its size (each pixel 2×2): the decode halves the file
+            // (DCT scaling) back to the W×H photo the analysis works on, as for a camera's JPEG.
+            let small = scene(W, H, i + 40, &truth(11.0), 0.55);
+            let big = image::imageops::resize(&small, W * 2, H * 2, image::imageops::FilterType::Nearest);
+            std::fs::write(&p, crate::preview::encode_jpeg(&big, 95).unwrap()).unwrap();
             use little_exif::exif_tag::ExifTag;
             let mut md = little_exif::metadata::Metadata::new();
             md.set_tag(ExifTag::Make("Synthetic".into()));
@@ -473,18 +484,13 @@ mod tests {
             md.write_to_file(&p).unwrap();
         }
         let done = remove_day(&day, None, &|_, _| {}).unwrap();
-        assert_eq!(done.len(), 9);
+        assert_eq!(done.len(), N);
         let edits = crate::develop::load_edits(lib.path());
         let counts: Vec<usize> = edits.values().map(|e| e.spots.len()).collect();
-        assert!(counts.len() == 9 && counts.iter().all(|&n| n == SENSOR.len()), "{counts:?}");
+        assert!(counts.len() == N && counts.iter().all(|&n| n == SENSOR.len()), "{counts:?}");
         let again = remove_day(&day, None, &|_, _| {}).unwrap();
-        assert_eq!(again.iter().map(|r| r.spots).sum::<usize>(), 9 * SENSOR.len());
+        assert_eq!(again.iter().map(|r| r.spots).sum::<usize>(), N * SENSOR.len());
         assert!(crate::develop::load_edits(lib.path()).values().all(|e| e.spots.len() == SENSOR.len()));
-    }
-
-    /// `truth` at twice the size (the decode halves it again).
-    fn truth2(n: f32) -> Vec<Truth> {
-        truth(n).into_iter().map(|t| Truth { x: t.x * 2.0, y: t.y * 2.0, r: t.r * 2.0, ..t }).collect()
     }
 
     /// A "speck" that isn't there (a false positive from texture, EVAL day A clean) must never be

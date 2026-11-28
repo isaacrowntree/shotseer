@@ -12,6 +12,11 @@
   let codes = $state<Record<string, string>>({});
   let manual = $state("");
   let keep = $state<Keep>("free");
+  // The choice made last time (saved with each free) is where it starts.
+  let keepSeeded = false;
+  $effect(() => { const k = st?.keep; if (k && !keepSeeded) { keepSeeded = true; keep = k; } });
+  const isMac = navigator.userAgent.includes("Mac");
+  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   // The field follows the name this computer has (first load, or a change saved), never what's typed.
   let seeded: string | null = null;
   $effect(() => { const n = st?.name; if (n != null && n !== seeded) { seeded = n; name = n; } });
@@ -62,21 +67,37 @@
       </div>
     </section>
 
+    <!-- SAFE-DATA hunk: main library and travel computer cards (G owns the view's polish later). -->
     {#if st.role === "main"}
-      <section class="card">
+      <section class="card" id="sync-main">
         <h2>Travel computers</h2>
+        <ul class="folders">
+          {#each st.folders as f (f.stream)}
+            <li class:missing={!f.present}><span class="cap">{f.stream === "photos" ? "Photos" : "Videos"}</span> <span class="mono">{f.path}</span>
+              {f.present ? "" : ` · not plugged in: travel computers' ${f.stream} wait until it is`}</li>
+          {/each}
+        </ul>
+        {#if sy.receiving}
+          <p class="ok" role="status" id="sync-receiving">Receiving from {sy.receiving.from}… {fmtN(sy.receiving.files)} files so far. Keep this computer on and Siftshot open.</p>
+        {/if}
         {#if st.peers.length}
-          <ul class="peers">{#each st.peers as [n] (n)}<li>{n}</li>{/each}</ul>
+          <ul class="peers">{#each st.peers as p (p.id)}<li><span>{p.name}</span>
+            <button class="btn ghost small" type="button" onclick={() => app.sync.forget(p.id, p.name)}>Remove</button></li>{/each}</ul>
+          <p class="hint">Removing a travel computer revokes its pairing: it can't send here again until it pairs anew.</p>
         {:else}
           <p class="muted">None paired yet.</p>
         {/if}
-        {#if sy.code}
+        {#if sy.code && sy.codeLeft > 0}
           <div class="code" aria-live="polite"><span class="mono">{sy.code.slice(0, 3)} {sy.code.slice(3)}</span>
-            <p>On the travel computer, open Sync, choose <b>Travel computer</b>, and type this code. It works for 10 minutes.</p></div>
+            <p>On the travel computer, open Sync, choose <b>Travel computer</b>, and type this code. It works for another <span class="mono" id="pair-left">{mmss(sy.codeLeft)}</span>.</p></div>
+        {:else if sy.code}
+          <div class="code"><p>Code expired (ten minutes, or five tries).</p>
+            <button class="btn primary" type="button" onclick={() => app.sync.showPairCode()}>New code</button></div>
         {:else}
           <button class="btn primary" type="button" onclick={() => app.sync.showPairCode()}>Pair a travel computer</button>
         {/if}
-        <p class="hint">Shots arrive into this computer's library folders, checked byte for byte. Siftshot needs to be running here (it waits in the {navigator.userAgent.includes("Mac") ? "menu bar" : "tray"}).</p>
+        {#if st.addresses.length}<p class="hint">Reachable at <span class="mono">{st.addresses.join(", ")}</span> (type this on a travel computer if it can't find this one).</p>{/if}
+        <p class="hint">Shots arrive into this computer's library folders, checked byte for byte, and are copied to its backup drive if one is set. Keep this computer on with Siftshot running (it waits in the {isMac ? "menu bar" : "tray"}); it stays awake while receiving.</p>
       </section>
     {:else if st.role === "travel"}
       {#if !st.peers.length}
@@ -93,46 +114,61 @@
             {/each}
             <p class="hint">On the main library, open Sync and choose <b>Pair a travel computer</b> to get the code.</p>
           {:else}
-            <p class="muted">No main library found on this network. Make sure Siftshot is running on it and it's set as the main library, then Refresh.</p>
+            {@render checklist("No main library found on this network.")}
           {/if}
-          <details><summary>Enter its address instead</summary>
-            <div class="found"><input type="text" placeholder="192.168.1.20" bind:value={manual} />
-              <input type="text" inputmode="numeric" placeholder="6-digit code" maxlength="7" bind:value={codes["manual"]} />
-              <button class="btn" type="button" onclick={() => app.sync.pairWith(manual.includes(":") ? manual : `${manual}:47821`, (codes["manual"] ?? "").replace(/\D/g, ""))}>Pair</button></div>
-          </details>
+          {@render manualAddress()}
         </section>
       {:else}
-        {@const main = st.peers[0][0]}
-        <section class="card">
-          <h2>Send to {main}</h2>
-          <p class="muted">{st.found.some((f) => f.name === main) ? `${main} is on this network.` : `${main} isn't on this network right now. Siftshot will tell you when it is.`}</p>
+        {@const main = st.peers[0]}
+        {@const here = st.found.some((f) => f.id === main.id)}
+        <section class="card" id="sync-travel">
+          <div class="row"><h2>Send to {main.name}</h2><span class="spacer"></span>
+            <button class="btn ghost small" type="button" disabled={sy.pushing} onclick={() => app.sync.forget(main.id, main.name)}>Forget {main.name}</button></div>
+          <p class="muted" id="sync-pending">{st.pending_files ? `${fmtN(st.pending_files)} files · ${gb(st.pending_bytes)} not yet on ${main.name}.` : `Everything here is on ${main.name}.`}</p>
+          {#if !here && !sy.progress}{@render checklist(`${main.name} isn't showing on this network right now. Siftshot checks every few minutes and tells you when it is.`)}{/if}
           {#if sy.progress}
             <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(pct)}><i style:width={`${pct}%`}></i></div>
-            <p class="what mono">{fmtN(sy.progress.files_done)} / {fmtN(sy.progress.files_total)} · {gb(sy.progress.bytes_done)} of {gb(sy.progress.bytes_total)} · {sy.progress.current}</p>
+            <p class="what mono">{fmtN(sy.progress.files_done)} / {fmtN(sy.progress.files_total)} · {gb(sy.progress.bytes_done)} of {gb(sy.progress.bytes_total)}{sy.eta() ? ` · ${sy.eta()}` : ""} · {sy.progress.current}</p>
+            <p class="hint">Keep this computer plugged in{isMac ? " with its lid open" : ""}; Siftshot keeps it awake while sending. A cable is faster than Wi-Fi.</p>
             <button class="btn" type="button" onclick={() => api_cancel()}>Stop</button>
           {:else}
-            <button class="btn primary" type="button" id="sync-send" disabled={sy.pushing} onclick={() => app.sync.push()}>Send new shots</button>
+            <button class="btn primary" type="button" id="sync-send" disabled={sy.pushing} onclick={() => app.sync.push()}>{sy.done && !sy.done.complete && !sy.done.error ? "Send the rest" : "Send new shots"}</button>
           {/if}
           {#if sy.error}<p class="err" role="alert">{sy.error}</p>{/if}
           {#if sy.done && !sy.done.error}
-            <div class="done" role="status">
-              <p><b>{sy.done.main}</b> now has all {fmtN(sy.done.files)} of this computer's files{sy.done.sent ? `: ${fmtN(sy.done.sent)} sent (${gb(sy.done.bytes_sent)})` : ", nothing new to send"}. Every one is checked byte for byte.</p>
-              {#if sy.done.failed.length}<p class="err">{sy.done.failed.length} failed and stay here: {sy.done.failed.slice(0, 3).map((f) => f[0]).join(", ")}{sy.done.failed.length > 3 ? "…" : ""}</p>{/if}
+            {@const d = sy.done}
+            <div class="done" role="status" id="sync-done">
+              {#if d.complete}
+                <p><b>{d.main}</b> now has all {fmtN(d.files)} of this computer's files{d.sent ? `: ${fmtN(d.sent)} sent (${gb(d.bytes_sent)})` : ", nothing new to send"}. Every one is checked byte for byte.</p>
+              {:else if d.stopped}
+                <p><b>Stopped: {fmtN(d.files)} of {fmtN(d.total)} are on {d.main}.</b> {fmtN(d.remaining + d.failed.length)} still to send. {d.stopped}</p>
+              {:else}
+                <p><b>{fmtN(d.files)} of {fmtN(d.total)} are on {d.main}</b>{d.sent ? ` (${fmtN(d.sent)} sent, ${gb(d.bytes_sent)})` : ""}. The rest stay here.</p>
+              {/if}
+              {#if d.failed.length}
+                <details class="err"><summary>{fmtN(d.failed.length)} didn't go and stay here</summary>
+                  <ul class="mono">{#each d.failed.slice(0, 200) as [f, why] (f)}<li>{f}: {why}</li>{/each}</ul></details>
+              {/if}
+              {#if d.kept_main}<p class="muted">{fmtN(d.kept_main)} marks were changed more recently on {d.main}; kept {d.main}'s.</p>{/if}
               {#if sy.freed}
-                <p class="ok">Freed {gb(sy.freed[1])} ({fmtN(sy.freed[0])} files). They're safe in {sy.done.main}.</p>
+                <p class="ok">Freed {gb(sy.freed.bytes)} ({fmtN(sy.freed.files)} files). They're safe on {d.main}.</p>
+                {#if sy.freed.changed_here}<p class="muted">{fmtN(sy.freed.changed_here)} kept here: changed since they were sent (flags, keywords, edits or the file). Send again, then free.</p>{/if}
+                {#if sy.freed.not_on_main}<p class="muted">{fmtN(sy.freed.not_on_main)} kept here: {d.main} couldn't confirm it has them right now.</p>{/if}
               {:else if sy.keptAll}
                 <p class="ok">Kept everything on this computer too.</p>
-              {:else if sy.done.freeable}
+              {:else if d.freeable}
                 <fieldset>
-                  <legend>The copies on this computer</legend>
-                  <label><input type="radio" bind:group={keep} value="free" /> Free {gb(sy.done.freeable)} <span class="muted">(recommended: they're in {sy.done.main} now)</span></label>
-                  <label><input type="radio" bind:group={keep} value="recent" /> Keep the last {st.keep_days} days, free the rest</label>
+                  <legend>The copies on this computer {d.complete ? "" : `(only the ${fmtN(d.files)} already on ${d.main})`}</legend>
+                  <label><input type="radio" bind:group={keep} value="free" /> Free {gb(d.freeable)} <span class="muted">(they're on {d.main} now)</span></label>
+                  <label><input type="radio" bind:group={keep} value="recent" /> Keep the last
+                    <input class="days" type="number" min="1" max="3650" value={st.keep_days} onchange={(e) => app.sync.setKeepDays(+(e.currentTarget as HTMLInputElement).value)} />
+                    days, free {gb(d.freeable_recent)}</label>
                   <label><input type="radio" bind:group={keep} value="all" /> Keep everything</label>
                 </fieldset>
                 {#if sy.confirmFree}
                   <div class="confirm" role="alertdialog" aria-label="Free space">
-                    <p>Delete {keep === "free" ? "these" : "the older"} files from this computer? {sy.done.main} keeps its copies, and each file is checked there again right before it's deleted here.</p>
-                    <span><button class="btn danger" type="button" id="sync-free-go" disabled={sy.freeing} onclick={() => app.sync.free(keep)}>{sy.freeing ? "Deleting…" : "Delete"} {keep === "free" ? fmtN(sy.done.files) : "older"} files</button>
+                    <p>Delete {keep === "free" ? "these" : "the older"} files from this computer ({gb(keep === "free" ? d.freeable : d.freeable_recent)})? They're deleted for good, not moved to the {isMac ? "Trash" : "Recycle Bin"}. {d.main} keeps its copies: each file, and its flags, keywords and edits, is checked there again right before it's deleted here. Anything changed since it was sent stays.</p>
+                    <span><button class="btn danger" type="button" id="sync-free-go" disabled={sy.freeing} onclick={() => app.sync.free(keep)}>{sy.freeing ? "Deleting…" : "Delete"} {keep === "free" ? fmtN(d.files) : "older"} files</button>
                     <button class="btn" type="button" disabled={sy.freeing} onclick={() => (sy.confirmFree = false)}>Cancel</button></span>
                   </div>
                 {:else}
@@ -141,11 +177,34 @@
               {/if}
             </div>
           {/if}
+          {@render manualAddress()}
         </section>
       {/if}
     {/if}
   {/if}
 </div>
+
+{#snippet checklist(lead: string)}
+  <div class="checklist" id="sync-checklist">
+    <p>{lead} Check:</p>
+    <ul>
+      <li>Both computers are on the same Wi-Fi or network (not a guest network, which keeps devices apart).</li>
+      <li>The main library is awake, with Siftshot running and set as <b>Main library</b>.</li>
+      <li>Windows: the network is set to <b>Private</b>, and Siftshot is allowed in Windows Security › Firewall.</li>
+      <li>Mac: System Settings › Privacy &amp; Security › Local Network › Siftshot is on.</li>
+    </ul>
+  </div>
+{/snippet}
+
+{#snippet manualAddress()}
+  <details><summary>Enter its address instead</summary>
+    <div class="found"><input type="text" placeholder="192.168.1.20" bind:value={manual} />
+      <input type="text" inputmode="numeric" placeholder="6-digit code" maxlength="7" bind:value={codes["manual"]} />
+      <button class="btn" type="button" disabled={!manual.trim() || (codes["manual"] ?? "").replace(/\D/g, "").length !== 6}
+        onclick={() => app.sync.pairWith(manual.includes(":") ? manual.trim() : `${manual.trim()}:47821`, (codes["manual"] ?? "").replace(/\D/g, ""))}>Pair</button></div>
+    <p class="hint">Use this on your home network or a VPN you trust: photos aren't encrypted on the way.</p>
+  </details>
+{/snippet}
 
 <script lang="ts" module>
   import { commands } from "../lib/bindings";
@@ -162,7 +221,18 @@
   .role { display: grid; gap: 4px; text-align: left; padding: 12px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--well); color: var(--fg); cursor: default; }
   .role span { color: var(--muted); font-size: var(--step--1); }
   .role[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
-  .peers { margin: 0; padding-left: 18px; }
+  .peers { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+  .peers li { display: flex; gap: 10px; align-items: center; }
+  .folders { margin: 0; padding: 0; list-style: none; font-size: var(--step--1); color: var(--muted); }
+  .folders .missing { color: var(--danger, oklch(0.65 0.2 25)); }
+  .cap { font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .spacer { flex: 1; }
+  .days { width: 4.5rem; padding: 2px 6px; }
+  .checklist { padding: 10px 12px; border-radius: 10px; background: var(--well); }
+  .checklist p { margin: 0 0 6px; }
+  .checklist ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: var(--step--1); display: grid; gap: 3px; }
+  details.err ul { margin: 6px 0 0; padding-left: 18px; font-size: var(--step--1); max-height: 12rem; overflow: auto; }
   .code { display: grid; gap: 6px; padding: 14px; border-radius: 10px; background: var(--well); }
   .code .mono { font: 600 2.2rem/1 var(--font-mono); letter-spacing: 0.08em; color: var(--accent); }
   .code p { margin: 0; color: var(--muted); }

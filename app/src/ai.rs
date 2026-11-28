@@ -48,32 +48,31 @@ fn shot_tags_now(path: String) -> Vec<siftshot::ml::TagScore> {
 pub(crate) async fn search_tag(query: String) -> Res<SearchResult> {
     tauri::async_runtime::spawn_blocking(move || {
         let lib = photo_library().ok_or("Set a photo library first")?;
-        let t = tagger().ok_or("Local AI isn't installed")?;
-        let q = query.trim().to_lowercase();
-        // Search the tags that are shown; "salsa" finds the merged "partner dancing".
-        let Some(name) = siftshot::ml::shown_name_for(t, &q) else {
-            return Ok(SearchResult { tag: None, shots: vec![] });
-        };
-        let store = siftshot::ml::Store::open(&lib).map_err(err)?;
-        let mut hits: Vec<(f32, PathBuf)> = store
-            .all()
-            .into_iter()
-            .filter_map(|(rel, v)| {
-                let p = t.describe(&v).into_iter().find(|s| s.tag == name)?.p;
-                Some((p, lib.join(rel)))
-            })
-            .collect();
-        hits.sort_by(|a, b| b.0.total_cmp(&a.0));
-        hits.truncate(600);
-        let items: Vec<Item> = hits.iter().filter_map(|(_, p)| Item::from_path(p)).collect();
-        let mut shots: Vec<Shot> = items.iter().map(|i| make_shot(&i.group, &[i])).collect();
-        // Keep relevance order.
-        let order: HashMap<String, usize> = hits.iter().enumerate().map(|(k, (_, p))| (p.display().to_string(), k)).collect();
-        shots.sort_by_key(|s| order.get(&s.thumb).copied().unwrap_or(usize::MAX));
-        Ok(SearchResult { tag: Some(name), shots })
+        search_tag_now(&lib, &query)
     })
     .await
     .map_err(err)?
+}
+
+/// The tag search (also the phrase search's fallback without a text encoder).
+pub(crate) fn search_tag_now(lib: &Path, query: &str) -> Res<SearchResult> {
+    let t = tagger().ok_or("Local AI isn't installed")?;
+    let q = query.trim().to_lowercase();
+    // Search the tags that are shown; "salsa" finds the merged "partner dancing".
+    let Some(name) = siftshot::ml::shown_name_for(t, &q) else {
+        return Ok(SearchResult { tag: None, shots: vec![], by_text: false });
+    };
+    let store = siftshot::ml::Store::open(lib).map_err(err)?;
+    // Streamed through the vector index with a top-k heap: no per-query load of every vector.
+    let hits: Vec<(f32, PathBuf)> =
+        siftshot::ml::search_tag(&store, t, &name, 600).map_err(err)?.into_iter().map(|(p, rel)| (p, lib.join(rel))).collect();
+    let items: Vec<Item> = hits.iter().filter_map(|(_, p)| Item::from_path(p)).collect();
+    let mut shots: Vec<Shot> = items.iter().map(|i| make_shot(&i.group, &[i])).collect();
+    // Keep relevance order.
+    let order: HashMap<String, usize> = hits.iter().enumerate().map(|(k, (_, p))| (p.display().to_string(), k)).collect();
+    shots.sort_by_key(|s| order.get(&s.thumb).copied().unwrap_or(usize::MAX));
+    siftshot::browse::fill_marks(&mut shots); // your marks, for the loupe (R18)
+    Ok(SearchResult { tag: Some(name), shots, by_text: false })
 }
 
 /// Index new shots in the background (after imports, and at startup).
@@ -84,12 +83,16 @@ pub(crate) static INDEX_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic
 pub(crate) fn spawn_indexer(app: AppHandle) {
     if INDEXING.swap(true, Ordering::SeqCst) {
         INDEX_AGAIN.store(true, Ordering::SeqCst);
+        crate::people::spawn_people(app.clone());
         return;
     }
     std::thread::spawn(move || {
         loop {
             INDEX_AGAIN.store(false, Ordering::SeqCst);
             let Some(lib) = photo_library() else { break };
+            // Photos moved outside Siftshot get their state back before anything prunes it (MOVE).
+            reattach(&app, &lib);
+            crate::people::spawn_people(app.clone()); // stream PEOPLE: faces of new shots too (when switched on)
             if !siftshot::ml::available() {
                 break;
             }
@@ -97,12 +100,29 @@ pub(crate) fn spawn_indexer(app: AppHandle) {
                 let _ = AiProgressEvent(d, total).emit(&app);
             });
             let _ = AiProgressEvent(0usize, 0usize).emit(&app);
+            // stream LIB: the catalog behind smart collections and offline browsing.
+            crate::find::refresh_catalog();
             if !INDEX_AGAIN.load(Ordering::SeqCst) {
                 break;
             }
         }
         INDEXING.store(false, Ordering::SeqCst);
     });
+}
+
+/// Re-attach photos moved or renamed outside Siftshot; a quiet note when any were.
+pub(crate) fn reattach(app: &AppHandle, lib: &Path) {
+    match siftshot::photo_state::reattach::run(lib, siftshot::photo_state::reattach::Mode::Apply) {
+        Ok(r) => {
+            for e in &r.errors {
+                eprintln!("siftshot: re-attaching: {e}");
+            }
+            if let Some(n) = r.note() {
+                let _ = ReattachedEvent(n).emit(app);
+            }
+        }
+        Err(e) => eprintln!("siftshot: re-attaching: {e:#}"),
+    }
 }
 
 /// The photo library's import ledger changed (e.g. an import from the command line): index it.

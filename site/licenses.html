@@ -46,10 +46,14 @@
       <dd>PyPI onnxruntime-gpu / onnxruntime-directml · <b>MIT</b>. Downloaded on request; loaded at run time.</dd>
       <dt>NVIDIA CUDA, cuDNN, cuBLAS … (Windows, NVIDIA GPUs only)</dt>
       <dd>PyPI nvidia-* packages · <b>NVIDIA proprietary licence (NVIDIA Software License Agreement and the CUDA EULA)</b>. Downloaded on request from NVIDIA's PyPI packages under NVIDIA's terms; not redistributed by Siftshot.</dd>
-      <dt>SigLIP 2 image encoder</dt>
-      <dd>google/siglip2-base-patch16-512 (macOS); onnx-community/siglip2-base-patch16-512-ONNX (Windows) · <b>Apache-2.0</b>. Model weights by Google; downloaded on request.</dd>
+      <dt>SigLIP 2 image and text encoders, Gemma tokenizer</dt>
+      <dd>google/siglip2-base-patch16-512 model.safetensors + tokenizer.json (macOS; tokenizer everywhere); onnx-community/siglip2-base-patch16-512-ONNX (Windows, Linux) · <b>Apache-2.0</b>. Model weights by Google; downloaded on request.</dd>
       <dt>YuNet face detector</dt>
       <dd>opencv/opencv_zoo face_detection_yunet · <b>MIT</b>. Downloaded on request (Windows).</dd>
+      <dt>SFace face recognition (People)</dt>
+      <dd>opencv/opencv_zoo face_recognition_sface (Hugging Face opencv/face_recognition_sface) · <b>Apache-2.0</b>. Downloaded on request when People is switched on; the model for anyone who uses Siftshot commercially, and the fallback.</dd>
+      <dt>ArcFace face recognition (People; buffalo_l w600k_r50)</dt>
+      <dd>deepinsight/insightface GitHub release v0.7 buffalo_l.zip · <b>InsightFace model licence: non-commercial research use only</b>. Not shipped, bundled, hosted or mirrored by Siftshot. Downloaded by the user from InsightFace's own release, checksum-verified, only after they answer that they don't use Siftshot commercially and accept those terms (People settings; ADR 0018).</dd>
       <dt>MediaPipe Face Mesh V2 and Blendshape V2</dt>
       <dd>fernandotonon/QtMeshEditor-models (ONNX conversions of Google's MediaPipe models) · <b>Apache-2.0 (Google's model cards)</b>. Downloaded on request (Windows).</dd>
       <dt>SigLIP 2 tag vectors (built in)</dt>
@@ -63,7 +67,7 @@
     </dl>
   </article>
   <article class="cmd">
-    <h2>Rust crates (552)</h2>
+    <h2>Rust crates (554)</h2>
     <dl>
       <dt><a href="https://crates.io/crates/Inflector/0.11.4"><code>Inflector 0.11.4</code></a></dt>
       <dd>BSD-2-Clause</dd>
@@ -128,6 +132,8 @@
       <dt><a href="https://crates.io/crates/aws-lc-sys/0.47.0"><code>aws-lc-sys 0.47.0</code></a></dt>
       <dd>ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)</dd>
       <dt><a href="https://crates.io/crates/base64/0.21.7"><code>base64 0.21.7</code></a></dt>
+      <dd>MIT OR Apache-2.0</dd>
+      <dt><a href="https://crates.io/crates/base64/0.22.1"><code>base64 0.22.1</code></a></dt>
       <dd>MIT OR Apache-2.0</dd>
       <dt><a href="https://crates.io/crates/base64/0.23.1"><code>base64 0.23.1</code></a></dt>
       <dd>MIT OR Apache-2.0</dd>
@@ -990,6 +996,8 @@
       <dt><a href="https://crates.io/crates/tracing-attributes/0.1.31"><code>tracing-attributes 0.1.31</code></a></dt>
       <dd>MIT</dd>
       <dt><a href="https://crates.io/crates/tracing-core/0.1.36"><code>tracing-core 0.1.36</code></a></dt>
+      <dd>MIT</dd>
+      <dt><a href="https://crates.io/crates/trash/5.4.0"><code>trash 5.4.0</code></a></dt>
       <dd>MIT</dd>
       <dt><a href="https://crates.io/crates/tray-icon/0.25.1"><code>tray-icon 0.25.1</code></a></dt>
       <dd>MIT OR Apache-2.0</dd>

@@ -84,6 +84,31 @@ impl Catalog {
         Ok(Catalog { path: path.to_path_buf(), conn, files })
     }
 
+    /// Root folders to relink `files` under: the catalog's own roots that hold them, else each
+    /// file's folder (a new root, as Lightroom adds when importing from there).
+    pub fn roots_for<'a>(&self, files: impl Iterator<Item = &'a Path>) -> Vec<PathBuf> {
+        let existing: Vec<String> = self
+            .conn
+            .prepare("SELECT absolutePath FROM AgLibraryRootFolder")
+            .and_then(|mut st| st.query_map([], |r| r.get::<_, String>(0))?.collect())
+            .unwrap_or_default();
+        let mut out: Vec<PathBuf> = vec![];
+        for f in files {
+            let Some(dir) = f.parent() else { continue };
+            let d = lr_dir(dir).to_lowercase();
+            let root = existing
+                .iter()
+                .filter(|r| d.starts_with(&r.to_lowercase()))
+                .max_by_key(|r| r.len())
+                .map(|r| PathBuf::from(r.trim_end_matches('/')))
+                .unwrap_or_else(|| dir.to_path_buf());
+            if !out.contains(&root) {
+                out.push(root);
+            }
+        }
+        out
+    }
+
     pub fn file_count(&self) -> usize {
         self.files.len()
     }

@@ -91,7 +91,13 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
     let window =
         SubmenuBuilder::new(app, "Window").minimize().maximize().separator().close_window().separator().bring_all_to_front().build()?;
     // The other shortcuts are the app's own (app/frontend/src/lib/keys.ts); ⌘/ lists them all.
-    let help = SubmenuBuilder::new(app, "Help").item(&item("shortcuts", "Keyboard Shortcuts", "Cmd+/")?).build()?;
+    // stream ONBOARD (J12-04): Report a Problem… and Show Logs.
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&item("shortcuts", "Keyboard Shortcuts", "Cmd+/")?)
+        .separator()
+        .item(&plain("report-problem", "Report a Problem…")?)
+        .item(&plain("show-logs", "Show Logs")?)
+        .build()?;
     // Tell macOS which menus these are: it lists open windows in Window, and adds menu search to Help.
     window.set_as_windows_menu_for_nsapp()?;
     help.set_as_help_menu_for_nsapp()?;
@@ -124,6 +130,8 @@ pub(crate) fn mac_menu(app: &tauri::App) -> tauri::Result<()> {
             "back",
             "forward",
             "shortcuts",
+            "report-problem",
+            "show-logs",
         ];
         if UI.contains(&id) {
             show_main(app);
@@ -284,10 +292,11 @@ static WINDOW_SHOWN: AtomicBool = AtomicBool::new(false);
 /// May the card watcher look inside volumes yet? Reading a card's folders is what makes macOS ask
 /// for *Removable Volumes*; a prompt from an app with no window is confusing. So: once the window
 /// has been shown, or straight away when this library has imported before (the user has already
-/// answered).
+/// answered). Not during the first-run setup either: the prompt would land on top of it, and a
+/// refusal's note would hide behind the sheet (stream ONBOARD, J1-10; the setup says it will ask).
 pub(crate) fn may_read_cards() -> bool {
     static IMPORTED_BEFORE: OnceLock<bool> = OnceLock::new();
-    WINDOW_SHOWN.load(Ordering::SeqCst)
+    (WINDOW_SHOWN.load(Ordering::SeqCst) && Settings::path().exists())
         || *IMPORTED_BEFORE.get_or_init(|| {
             let s = Settings::load();
             [s.photos.dest, s.videos.dest]
@@ -455,57 +464,11 @@ pub(crate) fn exclude_downloads_from_backup() {
     std::thread::spawn(siftshot::apple::backup::exclude_downloads);
 }
 
-// ---------- log file ----------
-
-/// Biggest the log grows before it's rotated (one old copy kept: `Siftshot.1.log`).
-const LOG_MAX: u64 = 4 << 20;
-
-/// `~/Library/Logs/Siftshot` (Console.app lists it), or `SIFTSHOT_LOG_DIR`.
-fn log_dir() -> Option<PathBuf> {
-    std::env::var_os("SIFTSHOT_LOG_DIR").map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join("Library/Logs/Siftshot")))
-}
-
-/// Open `<dir>/Siftshot.log` for appending, first moving a full one to `Siftshot.1.log`.
-fn open_log(dir: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::create_dir_all(dir)?;
-    let log = dir.join("Siftshot.log");
-    if std::fs::metadata(&log).is_ok_and(|m| m.len() > LOG_MAX) {
-        std::fs::rename(&log, dir.join("Siftshot.1.log"))?;
-    }
-    std::fs::OpenOptions::new().create(true).append(true).open(log)
-}
-
-/// A Mac app opened from Finder has nowhere to print: send stderr (every `eprintln!`, panics) to
-/// the log file, unless it's a terminal (a developer running it by hand). Windows has its console
-/// or the debugger; this is the Mac's equivalent of "where did that error go".
-pub(crate) fn start_log() {
-    use std::os::fd::AsRawFd;
-    // SAFETY: isatty / dup2 on the process's own stderr.
-    if unsafe { libc::isatty(2) } == 1 {
-        return;
-    }
-    let Some(f) = log_dir().and_then(|d| open_log(&d).ok()) else { return };
-    unsafe { libc::dup2(f.as_raw_fd(), 2) };
-    eprintln!("--- Siftshot {} started {:?}", env!("CARGO_PKG_VERSION"), std::time::SystemTime::now());
-}
+// The log file moved to logging.rs (stream ONBOARD: every OS has one now).
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn log_rotates_when_full() {
-        let dir = tempfile_dir();
-        std::fs::write(dir.join("Siftshot.log"), vec![b'x'; (LOG_MAX + 1) as usize]).unwrap();
-        use std::io::Write;
-        open_log(&dir).unwrap().write_all(b"new\n").unwrap();
-        assert_eq!(std::fs::read(dir.join("Siftshot.log")).unwrap(), b"new\n");
-        assert_eq!(std::fs::metadata(dir.join("Siftshot.1.log")).unwrap().len(), LOG_MAX + 1);
-        // Below the limit it appends.
-        open_log(&dir).unwrap().write_all(b"more\n").unwrap();
-        assert_eq!(std::fs::read(dir.join("Siftshot.log")).unwrap(), b"new\nmore\n");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn privacy_refusal_is_eperm_not_eacces() {

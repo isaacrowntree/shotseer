@@ -126,8 +126,17 @@ impl Store {
         }
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS embeddings (rel TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, model TEXT, vec BLOB);
-             CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);",
+             CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+             INSERT OR IGNORE INTO meta (k, v) VALUES ('gen', '0');
+             CREATE TRIGGER IF NOT EXISTS gen_insert AFTER INSERT ON embeddings BEGIN
+               UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k = 'gen'; END;
+             CREATE TRIGGER IF NOT EXISTS gen_update AFTER UPDATE ON embeddings BEGIN
+               UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k = 'gen'; END;
+             CREATE TRIGGER IF NOT EXISTS gen_delete AFTER DELETE ON embeddings BEGIN
+               UPDATE meta SET v = CAST(v AS INTEGER) + 1 WHERE k = 'gen'; END;",
         )?;
+        // This database's identity: a replaced database never matches an older search index file.
+        conn.execute("INSERT OR IGNORE INTO meta (k, v) VALUES ('id', ?1)", [uuid::Uuid::new_v4().to_string()])?;
         // DNGs used to be embedded from their raw (camera-colour) data; redo them from the developed image.
         if conn.query_row("SELECT v FROM meta WHERE k = 'dng-developed'", [], |r| r.get::<_, String>(0)).is_err() {
             conn.execute("DELETE FROM embeddings WHERE lower(rel) LIKE '%.dng'", [])?;
@@ -159,6 +168,16 @@ impl Store {
     /// Cached embedding if the file hasn't changed (None for a file that couldn't be decoded).
     pub fn get(&self, p: &Path) -> Option<Vec<f32>> {
         decode(&self.row(p)?)
+    }
+
+    /// The stored vector for a library-relative path, whatever the file's state now (search
+    /// results, offline drives).
+    pub fn vector(&self, rel: &str) -> Option<Vec<f32>> {
+        let b: Vec<u8> = self
+            .conn
+            .query_row("SELECT vec FROM embeddings WHERE rel = ?1 AND model = ?2", rusqlite::params![rel, EMBED_VERSION], |r| r.get(0))
+            .ok()?;
+        decode(&b)
     }
 
     /// Nothing left to do for this file as it is now: embedded, or known not to decode (tried
@@ -249,6 +268,61 @@ impl Store {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    // ---------- the photo-state registry's side (`photo_state::AiIndex`) ----------
+
+    /// Every file with a row.
+    pub fn rels(&self) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT rel FROM embeddings")?;
+        Ok(st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Rows follow their files (`old → new`, applied together, so swaps work); a row already at a
+    /// new path is replaced. A moved row whose file is there with the stored size takes the file's
+    /// time now (a move or copy doesn't change content), so it isn't embedded again.
+    pub fn rekey(&self, pairs: &[(String, String)]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for (old, new) in pairs {
+            tx.execute("UPDATE embeddings SET rel = char(1) || ?2 WHERE rel = ?1", rusqlite::params![old, new])?;
+        }
+        for (_, new) in pairs {
+            tx.execute("DELETE FROM embeddings WHERE rel = ?1", [new])?;
+            tx.execute("UPDATE embeddings SET rel = ?1 WHERE rel = char(1) || ?1", [new])?;
+            let (size, mt) = file_stamp(&self.root.join(new));
+            tx.execute("UPDATE embeddings SET mtime = ?3 WHERE rel = ?1 AND size = ?2", rusqlite::params![new, size, mt])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn forget(&self, rels: &[String]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for r in rels {
+            tx.execute("DELETE FROM embeddings WHERE rel = ?1", [r])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A file's stored vector as it travels: (model, vector bytes), only a whole one.
+    pub fn export_row(&self, rel: &str) -> Option<(String, Vec<u8>)> {
+        let (model, blob): (String, Vec<u8>) =
+            self.conn.query_row("SELECT model, vec FROM embeddings WHERE rel = ?1", [rel], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
+        (model == EMBED_VERSION && decode(&blob).is_some()).then_some((model, blob))
+    }
+
+    /// Take in a vector that travelled with its file (now at `rel`): only for this model build, a
+    /// whole vector, and when this library has no row for it yet. Returns whether it was added.
+    pub fn import_row(&self, rel: &str, model: &str, blob: &[u8]) -> Result<bool> {
+        if model != EMBED_VERSION || decode(blob).is_none() {
+            return Ok(false);
+        }
+        let (size, mt) = file_stamp(&self.root.join(rel));
+        Ok(self.conn.execute(
+            "INSERT OR IGNORE INTO embeddings (rel, size, mtime, model, vec) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![rel, size, mt, model, blob],
+        )? > 0)
     }
 
     /// Shots with a usable embedding from this model.

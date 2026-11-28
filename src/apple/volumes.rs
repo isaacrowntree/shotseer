@@ -188,3 +188,24 @@ pub fn holder_name(path: Option<&str>, program: &str) -> String {
         .map(|app| app.trim_end_matches(".app").to_string())
         .unwrap_or_else(|| program.to_string())
 }
+
+/// The UUID DiskArbitration gives the volume mounted at (or holding) `volume`: a card's identity
+/// across mounts (FAT and exFAT cards get one made from their serial number). Stream SAFE-CARD.
+pub fn volume_uuid(volume: &std::path::Path) -> Option<String> {
+    use objc2_core_foundation::{CFDictionary, CFString, CFType, CFURL, CFUUID};
+    use objc2_disk_arbitration::kDADiskDescriptionVolumeUUIDKey;
+    if !super::enabled() {
+        return None;
+    }
+    // SAFETY: a fresh session with no queue (only synchronous calls); the description is a
+    // CFDictionary of CFString keys (DADisk.h), only read here.
+    unsafe {
+        let session = DASession::new(None)?;
+        let url = CFURL::from_directory_path(volume)?;
+        let disk = DADisk::from_volume_path(None, &session, &url)?;
+        let desc = disk.description()?;
+        let dict: &CFDictionary<CFString, CFType> = &*(&*desc as *const CFDictionary).cast();
+        let uuid = dict.get(kDADiskDescriptionVolumeUUIDKey)?.downcast::<CFUUID>().ok()?;
+        Some(CFUUID::new_string(None, Some(&uuid))?.to_string())
+    }
+}

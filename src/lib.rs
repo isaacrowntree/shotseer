@@ -11,11 +11,15 @@
 //!
 //! Nothing in this crate ever writes to or deletes from the source card.
 
+pub mod adopt;
 pub mod api;
 #[cfg(target_os = "macos")]
 pub mod apple;
+pub mod awake;
 pub mod browse;
 pub mod card;
+pub mod catalog;
+pub mod collections;
 pub mod components;
 pub mod config;
 pub mod cull;
@@ -34,13 +38,20 @@ pub mod merge;
 pub mod ml;
 #[cfg(target_os = "macos")]
 pub mod mlx_siglip;
+pub mod people;
+pub mod photo_state;
 pub mod picks;
 pub mod plan;
 pub mod preview;
+pub mod records;
+pub mod relpath;
 pub mod segments;
+pub mod storage;
 pub mod sync;
 pub mod testkit;
 pub mod tether;
+pub mod thumbs;
+pub mod trash;
 pub mod video;
 pub mod xmp;
 

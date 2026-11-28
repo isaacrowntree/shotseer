@@ -10,10 +10,13 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-#[derive(Serialize, Clone, specta::Type)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
 pub struct CardInfo {
     pub root: String,
     pub label: String,
+    /// Which card this is, whatever path it's mounted at ([`card::volume_id`]); several cards:
+    /// theirs joined with '|'. Empty when the volume can't be identified (it isn't there).
+    pub id: String,
 }
 
 /// Several cards imported together travel as one "root": their paths joined with '|'
@@ -24,20 +27,22 @@ pub fn roots_of(root: &Path) -> Vec<PathBuf> {
     root.to_string_lossy().split(MULTI).filter(|s| !s.is_empty()).map(PathBuf::from).collect()
 }
 
+/// A card as the UI names it: "Sony card (S:)", "Sony card (Untitled)" (D10, M10), never a mount path.
 pub fn card_info(p: &Path) -> CardInfo {
     let s = p.display().to_string();
-    let drive = |r: &Path| r.display().to_string().trim_end_matches(['\\', '/']).to_string();
     let roots = roots_of(p);
     let label = if roots.len() > 1 {
         format!(
             "{} cards: {}",
             roots.len(),
-            roots.iter().map(|r| format!("{} {}", card::card_brand(r), drive(r))).collect::<Vec<_>>().join(" + ")
+            roots.iter().map(|r| format!("{} ({})", card::card_brand(r), card::volume_name(r))).collect::<Vec<_>>().join(" + ")
         )
     } else {
-        format!("{} card {}", card::card_brand(p), drive(p))
+        format!("{} card ({})", card::card_brand(p), card::volume_name(p))
     };
-    CardInfo { label, root: s }
+    let ids: Vec<String> = roots.iter().map(|r| card::volume_id(r).unwrap_or_default()).collect();
+    let id = if ids.iter().any(String::is_empty) { String::new() } else { ids.join("|") };
+    CardInfo { label, root: s, id }
 }
 
 #[derive(Serialize, Clone, specta::Type)]
@@ -79,7 +84,8 @@ pub struct Shot {
     pub size: u64,
     /// Display aspect ratio guess (refined by the UI once the preview loads).
     pub aspect: f32,
-    /// Import view: "new" | "imported" | "duplicate" | "off"
+    /// Import view: "new" | "imported" | "duplicate" | "gone" (imported before, deleted from the
+    /// library since) | "off"
     pub status: String,
     /// Import view: where it will land, relative to its library.
     pub target: Option<String>,
@@ -88,6 +94,16 @@ pub struct Shot {
     pub new_bytes: u64,
     /// Library view: the segment of its day this shot is in (`None`: the day folder itself).
     pub segment: Option<crate::segments::Segment>,
+    /// Library view: your flag, "pick" | "reject" (`None`: unflagged). Marks travel with the shot (ADR
+    /// 0010), so every view can show and change them without waiting for an analysis. They are stored
+    /// for the file in `thumb` (the RAW, else the JPEG; the clip).
+    pub flag: Option<String>,
+    /// Library view: your stars, 0 (none) to 5.
+    pub rating: u8,
+    /// Library view: your colour label, "Red" | "Yellow" | "Green" | "Blue" | "Purple".
+    pub label: Option<String>,
+    /// Library view: you have exported this shot before.
+    pub exported: bool,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -117,6 +133,14 @@ pub struct StreamDto {
     pub backup_free_bytes: Option<u64>,
     pub fits: bool,
     pub days: Vec<String>,
+    /// Which disk the destination / backup is on: the UI sums what the ticked shots need per disk.
+    pub dest_volume: Option<String>,
+    pub backup_volume: Option<String>,
+    /// The destination / backup drive in words ("photos drive (T7)").
+    pub dest_drive: String,
+    pub backup_drive: String,
+    /// Bytes the backup needs beyond mirroring new files: repairs of missing backup copies.
+    pub backup_repair_bytes: u64,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -129,6 +153,10 @@ pub struct ImportPreview {
     pub videos: StreamDto,
     pub new_shots: usize,
     pub total_shots: usize,
+    /// Everything else on the card: listed under "On the card but not imported".
+    pub leftovers: Vec<LeftoverGroup>,
+    /// Why importing can't start, in a sentence: a drive isn't connected, a disk is too full.
+    pub problems: Option<String>,
 }
 
 pub fn kind_str(k: Kind) -> &'static str {
@@ -192,6 +220,10 @@ pub fn make_shot(id: &str, files: &[&Item]) -> Shot {
         new_files: 0,
         new_bytes: 0,
         segment: None,
+        flag: None,
+        rating: 0,
+        label: None,
+        exported: false,
     }
 }
 
@@ -199,7 +231,20 @@ pub fn day_label(day: chrono::NaiveDate) -> String {
     day.format("%a %-d %b %Y").to_string()
 }
 
-pub fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings) -> ImportPreview {
+/// The import preview. `leftovers`: everything else on the card ([`leftover_groups`]).
+pub fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Settings, leftovers: Vec<LeftoverGroup>) -> ImportPreview {
+    preview_with(root, items, plan, settings, leftovers, &[])
+}
+
+/// [`preview_from`], with the files you chose to leave on the card ([`left_out_of`]).
+pub fn preview_with(
+    root: &Path,
+    items: &[Item],
+    plan: &Plan,
+    settings: &Settings,
+    leftovers: Vec<LeftoverGroup>,
+    left_out: &[PathBuf],
+) -> ImportPreview {
     let mut status: HashMap<&Path, (String, Option<String>)> = HashMap::new();
     let mut folder_exists: HashMap<String, bool> = HashMap::new();
     let roots: HashMap<Stream, PathBuf> = [(Stream::Photos, settings.photos.dest.clone()), (Stream::Videos, settings.videos.dest.clone())]
@@ -222,6 +267,7 @@ pub fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Setting
             Skip::AlreadyImported => "imported",
             Skip::Duplicate(_) => "duplicate",
             Skip::CompanionOff => "companion",
+            Skip::Gone => "gone",
             Skip::StreamOff | Skip::NotSelected => "off",
         };
         status.insert(i.path.as_path(), (st.into(), None));
@@ -274,8 +320,13 @@ pub fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Setting
             free_bytes: sum.free_bytes,
             backup: sum.backup.as_ref().map(|d| d.display().to_string()),
             backup_free_bytes: sum.backup_free_bytes,
-            fits: sum.fits(),
+            fits: sum.fits() && plan.shortfalls().is_empty(),
             days: sum.days.clone(),
+            dest_volume: sum.dest_volume.clone(),
+            backup_volume: sum.backup_volume.clone(),
+            dest_drive: sum.dest.as_deref().map(|d| crate::plan::drive_words(s, crate::plan::Drive::Library, d)).unwrap_or_default(),
+            backup_drive: sum.backup.as_deref().map(|d| crate::plan::drive_words(s, crate::plan::Drive::Backup, d)).unwrap_or_default(),
+            backup_repair_bytes: if sum.backup.is_some() { sum.backup_bytes.saturating_sub(sum.new_bytes) } else { 0 },
         }
     };
     ImportPreview {
@@ -302,18 +353,127 @@ pub fn preview_from(root: &Path, items: &[Item], plan: &Plan, settings: &Setting
         videos: stream(Stream::Videos),
         new_shots,
         total_shots: total,
-        verdict: verdict(&plan.skipped, &plan.copies, &[], false),
+        verdict: verdict(&Facts {
+            skipped: &plan.skipped,
+            pending: &plan.copies,
+            failures: &[],
+            after: None,
+            leftovers: &leftovers,
+            found: items.len(),
+            streams: streams_of(items, &plan.summary),
+            left_out,
+        }),
+        problems: plan.preflight().err(),
+        leftovers,
     }
+}
+
+/// How safe it is to format the card (J2-06): the grade decides the colour, the text says why.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
+pub enum VerdictLevel {
+    /// Two copies of everything (library and backup), verified when the import verified them.
+    Safe,
+    /// Everything is in the library, but only once, or not verified: amber, not "safe".
+    OneCopy,
+    /// Something is still only on the card.
+    NotSafe,
+    /// Nothing on the card.
+    Empty,
 }
 
 /// Is the card safe to format, and if not, what's only on it.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
 pub struct Verdict {
-    /// Every photo and clip on the card is in the library (and on its backup drive, when one is set).
+    /// Two copies of everything on the card that matters (`level == Safe`).
     pub safe: bool,
-    /// One line: "Safe to format: every photo and clip is in your library." / "Not safe to format:
-    /// 1 photo not ticked, 3 clips not backed up."
+    pub level: VerdictLevel,
+    /// One line: "Safe to format: 2 verified copies of every photo and clip (library and backup)." /
+    /// "Not safe to format: 1 photo not ticked, 6 proxy clips left on the card."
     pub text: String,
+}
+
+/// Files on the card an import leaves behind, one group per kind (J2-04, J11-10), as the UI lists
+/// them under "On the card but not imported".
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+pub struct LeftoverGroup {
+    /// "proxy", "audio", "unreadable", "ext:MXF": what "I don't need these" is remembered by.
+    pub key: String,
+    /// "Proxy clips (the camera's low-res copies)", "Audio files (WAV)", "MXF files", "Couldn't be read".
+    pub label: String,
+    pub files: usize,
+    pub bytes: u64,
+    /// The files (or unreadable folders), the first 200.
+    pub paths: Vec<String>,
+    /// You said you don't need these: they don't hold the card back from "safe".
+    pub accepted: bool,
+}
+
+/// Group the files an import leaves on a card ([`card::leftovers`]); `accepted` are the group keys
+/// the user said they don't need.
+pub fn leftover_groups(left: &[card::Leftover], accepted: &std::collections::HashSet<String>) -> Vec<LeftoverGroup> {
+    let mut groups: BTreeMap<String, Vec<&card::Leftover>> = BTreeMap::new();
+    for l in left {
+        groups.entry(l.group.clone()).or_default().push(l);
+    }
+    groups
+        .into_iter()
+        .map(|(key, files)| {
+            let exts: std::collections::BTreeSet<String> =
+                files.iter().filter_map(|f| f.path.extension().map(|e| e.to_string_lossy().to_ascii_uppercase())).collect();
+            let exts = exts.into_iter().collect::<Vec<_>>().join(", ");
+            let label = match key.as_str() {
+                "proxy" => "Proxy clips (the camera's low-res copies)".to_string(),
+                "audio" => format!("Audio files ({exts})"),
+                "unreadable" => "Couldn't be read".to_string(),
+                k => match k.trim_start_matches("ext:") {
+                    "" => "Files without an extension".to_string(),
+                    e => format!("{e} files"),
+                },
+            };
+            LeftoverGroup {
+                accepted: accepted.contains(&key),
+                label,
+                files: files.len(),
+                bytes: files.iter().map(|f| f.size).sum(),
+                paths: files.iter().take(200).map(|f| f.path.display().to_string()).collect(),
+                key,
+            }
+        })
+        .collect()
+}
+
+/// What a format verdict is worked out from.
+pub struct Facts<'a> {
+    /// What the plan left out (`skipped`), what's still to copy or was never reached (`pending`:
+    /// before an import, its new files; after one, the files a cancel or stop left), what failed.
+    pub skipped: &'a [(Item, Skip)],
+    pub pending: &'a [crate::plan::Copy],
+    pub failures: &'a [crate::plan::Failure],
+    /// `None`: before an import (a preview). `Some(verified)`: after one, and whether its copies
+    /// were re-read and checksum-matched.
+    pub after: Option<bool>,
+    /// Everything else on the card.
+    pub leftovers: &'a [LeftoverGroup],
+    /// Photos and clips on the card (files the import knows), and per stream whether it has a backup copy.
+    pub found: usize,
+    pub streams: Vec<(Stream, bool)>,
+    /// Files you chose to leave on the card ("Leave it out" on a damaged file, J2-13).
+    pub left_out: &'a [PathBuf],
+}
+
+/// The files you chose to leave on the card: the `file:<path>` entries among the accepted keys
+/// (the rest are leftover group keys).
+pub fn left_out_of(accepted: &[String]) -> Vec<PathBuf> {
+    accepted.iter().filter_map(|a| a.strip_prefix("file:")).map(PathBuf::from).collect()
+}
+
+/// Facts for a plan, before or after its import: which streams are on the card and backed up.
+pub fn streams_of(items: &[Item], plan_summary: &BTreeMap<Stream, crate::plan::StreamSummary>) -> Vec<(Stream, bool)> {
+    [Stream::Photos, Stream::Videos]
+        .into_iter()
+        .filter(|s| items.iter().any(|i| Stream::of(i.kind) == *s))
+        .map(|s| (s, plan_summary.get(&s).is_some_and(|x| x.backup.is_some())))
+        .collect()
 }
 
 /// Count shots (a photo with its JPEG twin, or a clip) in words: "3 photos", "1 clip", "2 photos and 1 clip".
@@ -334,21 +494,47 @@ fn shots_in_words<'a>(items: impl IntoIterator<Item = &'a Item>) -> String {
     }
 }
 
-/// The format verdict for a card: from what the plan left out (`skipped`), what's still to copy or
-/// was never reached (`pending`: before an import, its new files; after one, the files a cancel
-/// or stop left), and what failed. `after` = after an import (wording: "not copied" rather than
-/// "not imported yet").
-pub fn verdict(skipped: &[(Item, Skip)], pending: &[crate::plan::Copy], failures: &[crate::plan::Failure], after: bool) -> Verdict {
+/// "a", "a and b", "a, b and c".
+fn and_list(v: &[String]) -> String {
+    match v.len() {
+        0 => String::new(),
+        1 => v[0].clone(),
+        n => format!("{} and {}", v[..n - 1].join(", "), v[n - 1]),
+    }
+}
+
+/// The format verdict for a card. It can never be wrong in the optimistic direction: anything
+/// only on the card (not ticked, not copied, failed, a stream switched off, companions left,
+/// files Siftshot doesn't import, unreadable folders, shots deleted from the library since) makes
+/// it "Not safe"; two copies make it "Safe"; one copy, or copies not verified, are amber.
+pub fn verdict(f: &Facts) -> Verdict {
     use crate::plan::Stage;
+    let (skipped, pending, failures) = (f.skipped, f.pending, f.failures);
     let mut reasons: Vec<String> = vec![];
+    // Files you chose to leave on the card (a damaged file, J2-13) don't hold it back; they're said at the end.
+    let mut left_out = std::collections::HashSet::new();
     let mut add = |items: Vec<&Item>, what: &str| {
+        let items: Vec<&Item> = items
+            .into_iter()
+            .filter(|i| {
+                let out = f.left_out.contains(&i.path);
+                if out {
+                    left_out.insert(i.path.clone());
+                }
+                !out
+            })
+            .collect();
         if !items.is_empty() {
             reasons.push(format!("{} {what}", shots_in_words(items)));
         }
     };
     add(failures.iter().filter(|f| f.stage == Stage::NotCopied).map(|f| &f.item).collect(), "failed to copy");
-    add(pending.iter().filter(|c| !c.backup_only).map(|c| &c.item).collect(), if after { "not copied" } else { "not imported yet" });
+    add(
+        pending.iter().filter(|c| !c.backup_only).map(|c| &c.item).collect(),
+        if f.after.is_some() { "not copied" } else { "not imported yet" },
+    );
     add(skipped.iter().filter(|(_, s)| *s == Skip::NotSelected).map(|(i, _)| i).collect(), "not ticked");
+    add(skipped.iter().filter(|(_, s)| *s == Skip::Gone).map(|(i, _)| i).collect(), "imported before but no longer in your library");
     for (stream, name) in [(Stream::Photos, "Photos"), (Stream::Videos, "Videos")] {
         let off: Vec<&Item> =
             skipped.iter().filter(|(i, s)| *s == Skip::StreamOff && Stream::of(i.kind) == stream).map(|(i, _)| i).collect();
@@ -364,27 +550,85 @@ pub fn verdict(skipped: &[(Item, Skip)], pending: &[crate::plan::Copy], failures
     // Companions are files, not shots: count them as files of their kind.
     let companions = |k: Kind| skipped.iter().filter(|(i, s)| *s == Skip::CompanionOff && i.kind == k).count();
     let (jpegs, xmls) = (companions(Kind::Jpeg), companions(Kind::Sidecar));
+    let count = |n: usize, one: &str, many: &str| format!("{} {}", crate::plan::thousands(n), if n == 1 { one } else { many });
     if jpegs > 0 {
-        let n = crate::plan::thousands(jpegs);
-        reasons.push(if jpegs == 1 {
-            format!("{n} JPEG twin left on the card (RAW only)")
-        } else {
-            format!("{n} JPEG twins left on the card (RAW only)")
-        });
+        reasons.push(format!("{} left on the card (RAW only)", count(jpegs, "JPEG twin", "JPEG twins")));
     }
     if xmls > 0 {
-        let n = crate::plan::thousands(xmls);
-        reasons.push(if xmls == 1 {
-            format!("{n} clip XML file left on the card")
+        reasons.push(format!("{} left on the card", count(xmls, "clip XML file", "clip XML files")));
+    }
+    // Everything else on the card, unless you said you don't need it.
+    let open: Vec<&LeftoverGroup> = f.leftovers.iter().filter(|g| !g.accepted).collect();
+    let kinds: Vec<String> = open
+        .iter()
+        .filter(|g| g.key != "unreadable")
+        .map(|g| match g.key.as_str() {
+            "proxy" => count(g.files, "proxy clip", "proxy clips"),
+            "audio" => count(g.files, "audio file", "audio files"),
+            k => {
+                let e = k.trim_start_matches("ext:");
+                let e = if e.is_empty() { "other" } else { e };
+                count(g.files, &format!("{e} file"), &format!("{e} files"))
+            }
+        })
+        .collect();
+    if !kinds.is_empty() {
+        reasons.push(format!("{} left on the card", and_list(&kinds)));
+    }
+    if let Some(g) = open.iter().find(|g| g.key == "unreadable") {
+        reasons.push(format!("{} couldn't be read", count(g.files, "file or folder", "files or folders")));
+    }
+    if !reasons.is_empty() {
+        return Verdict { safe: false, level: VerdictLevel::NotSafe, text: format!("Not safe to format: {}.", reasons.join(", ")) };
+    }
+    if f.found == 0 {
+        return if f.leftovers.is_empty() {
+            Verdict { safe: false, level: VerdictLevel::Empty, text: "This card is empty: there's nothing on it to import.".into() }
         } else {
-            format!("{n} clip XML files left on the card")
-        });
+            Verdict { safe: true, level: VerdictLevel::Safe, text: "Safe to format: nothing on it but files you don't need.".into() }
+        };
     }
-    if reasons.is_empty() {
-        Verdict { safe: true, text: "Safe to format: every photo and clip is in your library.".into() }
+    let every = match (f.streams.iter().any(|s| s.0 == Stream::Photos), f.streams.iter().any(|s| s.0 == Stream::Videos)) {
+        (true, true) => "every photo and clip",
+        (false, true) => "every clip",
+        _ => "every photo",
+    };
+    let unbacked: Vec<Stream> = f.streams.iter().filter(|(_, b)| !b).map(|(s, _)| *s).collect();
+    let verified = f.after.is_none_or(|v| v);
+    let checked = if f.after == Some(true) { "verified " } else { "" };
+    let (level, text) = if unbacked.is_empty() {
+        if verified {
+            (VerdictLevel::Safe, format!("Safe to format: 2 {checked}copies of {every} (library and backup)."))
+        } else {
+            (
+                VerdictLevel::OneCopy,
+                format!("2 copies, not verified (Verify was off): {every} is in your library and on your backup drive."),
+            )
+        }
     } else {
-        Verdict { safe: false, text: format!("Not safe to format: {}.", reasons.join(", ")) }
-    }
+        let who = match (unbacked.len(), unbacked[0]) {
+            (2, _) => "there's",
+            (_, Stream::Photos) if f.streams.len() > 1 => "the photos have",
+            (_, Stream::Videos) if f.streams.len() > 1 => "the clips have",
+            _ => "there's",
+        };
+        if verified {
+            let one = if checked.is_empty() { "1 copy" } else { "1 verified copy" };
+            (
+                VerdictLevel::OneCopy,
+                format!("{one}, no backup: {every} is in your library, but {who} no backup copy. Formatting leaves one copy."),
+            )
+        } else {
+            (VerdictLevel::OneCopy, format!("1 copy, not verified (Verify was off): {every} is in your library, but {who} no backup copy."))
+        }
+    };
+    let text = if f.leftovers.iter().any(|g| g.accepted) { format!("{text} Files you don't need stay on the card.") } else { text };
+    let text = match left_out.len() {
+        0 => text,
+        1 => format!("{text} Except 1 file you chose to leave: it stays only on the card."),
+        n => format!("{text} Except {} files you chose to leave: they stay only on the card.", crate::plan::thousands(n)),
+    };
+    Verdict { safe: level == VerdictLevel::Safe, level, text }
 }
 
 #[derive(Serialize, specta::Type)]
@@ -468,10 +712,10 @@ pub fn day_items(dir: &Path) -> Vec<Item> {
     items
 }
 
-/// The shots in one library day, each with the segment it's in.
+/// The shots in one library day, each with the segment it's in and your marks (flag, stars, label).
 pub fn shots_in(dir: &Path) -> Vec<Shot> {
     let items = day_items(dir);
-    shots_from(&items)
+    let mut shots: Vec<Shot> = shots_from(&items)
         .iter()
         .map(|(id, files)| {
             let mut shot = make_shot(id, files);
@@ -483,7 +727,76 @@ pub fn shots_in(dir: &Path) -> Vec<Shot> {
                 .and_then(|n| crate::segments::Segment::parse(&n.to_string_lossy()));
             shot
         })
-        .collect()
+        .collect();
+    fill_marks(&mut shots);
+    shots
+}
+
+/// Fill in your marks (flag, stars, label, exported) from each shot's library, for shots made
+/// from library files (a day, search results). Shots outside a library keep none.
+pub fn fill_marks(shots: &mut [Shot]) {
+    type Marks = (HashMap<String, String>, HashMap<String, u8>, HashMap<String, String>, std::collections::HashSet<String>);
+    let mut libs: HashMap<PathBuf, Option<(PathBuf, Marks)>> = HashMap::new();
+    for shot in shots {
+        let file = Path::new(&shot.thumb);
+        let Some(dir) = file.parent() else { continue };
+        let lib = libs.entry(dir.to_path_buf()).or_insert_with(|| {
+            let root = crate::library::root_of(file)?;
+            let m = (
+                crate::library::load_flags(&root),
+                crate::library::load_ratings(&root),
+                crate::library::load_labels(&root),
+                crate::picks::exported_originals(&root),
+            );
+            Some((root, m))
+        });
+        let Some((root, (flags, ratings, labels, exported))) = lib else { continue };
+        let Ok(rel) = file.strip_prefix(&*root) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        shot.flag = flags.get(&rel).cloned();
+        shot.rating = ratings.get(&rel).copied().unwrap_or(0);
+        shot.label = labels.get(&rel).cloned();
+        shot.exported = exported.contains(&rel);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shots_in_carries_marks() {
+        // A library day with two photo pairs and a clip; marks set the way the app sets them.
+        let tmp = tempfile::tempdir().unwrap();
+        let card = crate::testkit::Card::new(&tmp.path().join("card"));
+        card.photo("DSC00001", "2026:11:08 10:00:00", 1, (320, 200), 1);
+        card.photo("DSC00002", "2026:11:08 10:05:00", 2, (320, 200), 1);
+        let lib = tmp.path().join("Photos");
+        let day = lib.join("2026").join("2026-11-08");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        for e in std::fs::read_dir(tmp.path().join("card/DCIM/100MSDCF")).unwrap().flatten() {
+            std::fs::copy(e.path(), day.join(e.file_name())).unwrap();
+        }
+        std::fs::write(day.join("C0001.MP4"), b"clip").unwrap();
+        crate::library::set_flag(&day.join("DSC00001.ARW"), Some("pick")).unwrap();
+        crate::library::set_rating(&day.join("DSC00001.ARW"), 3).unwrap();
+        crate::library::set_label(&day.join("DSC00002.ARW"), Some("Yellow")).unwrap();
+        crate::library::set_rating(&day.join("C0001.MP4"), 4).unwrap(); // clips are rated too (R19)
+        let shots = shots_in(&day);
+        let by = |n: &str| shots.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("{n} in the day"));
+        let a = by("DSC00001");
+        assert_eq!((a.flag.as_deref(), a.rating, a.label.as_deref()), (Some("pick"), 3, None));
+        let b = by("DSC00002");
+        assert_eq!((b.flag.as_deref(), b.rating, b.label.as_deref()), (None, 0, Some("Yellow")));
+        assert_eq!(by("C0001").rating, 4);
+        assert!(shots.iter().all(|s| !s.exported));
+        // Outside a library: no marks, no error.
+        let loose = tmp.path().join("loose");
+        std::fs::create_dir_all(&loose).unwrap();
+        std::fs::copy(day.join("DSC00001.ARW"), loose.join("DSC00001.ARW")).unwrap();
+        assert!(shots_in(&loose).iter().all(|s| s.flag.is_none() && s.rating == 0));
+    }
 }
 
 #[cfg(test)]
@@ -509,10 +822,17 @@ mod verdict_tests {
         c
     }
 
-    fn preview(c: &Card, s: &Settings) -> Verdict {
+    fn preview_of(c: &Card, s: &Settings, accepted: &[&str]) -> ImportPreview {
         let items = card::scan(&c.root);
+        let paths = items.iter().map(|i| i.path.clone()).collect();
+        let accepted: Vec<String> = accepted.iter().map(|a| a.to_string()).collect();
+        let groups = leftover_groups(&card::leftovers(&c.root, &paths), &accepted.iter().cloned().collect());
         let plan = crate::plan::build_from_items(&c.root, items.clone(), &PlanOptions::from_settings(s)).unwrap();
-        preview_from(&c.root, &items, &plan, s).verdict
+        preview_with(&c.root, &items, &plan, s, groups, &left_out_of(&accepted))
+    }
+
+    fn preview(c: &Card, s: &Settings) -> Verdict {
+        preview_of(c, s, &[]).verdict
     }
 
     fn import(c: &Card, opts: PlanOptions) -> crate::plan::Outcome {
@@ -521,8 +841,22 @@ mod verdict_tests {
         out
     }
 
+    /// After an import of the test card (photos and a clip), with or without backups and verification.
+    fn after_with(out: &crate::plan::Outcome, backed: bool, verified: bool, leftovers: &[LeftoverGroup]) -> Verdict {
+        verdict(&Facts {
+            skipped: &out.skipped,
+            pending: &out.untried,
+            failures: &out.failures,
+            after: Some(verified),
+            leftovers,
+            found: 7,
+            streams: vec![(Stream::Photos, backed), (Stream::Videos, backed)],
+            left_out: &[],
+        })
+    }
+
     fn after(out: &crate::plan::Outcome) -> Verdict {
-        verdict(&out.skipped, &out.untried, &out.failures, true)
+        after_with(out, false, true, &[])
     }
 
     #[test]
@@ -531,8 +865,162 @@ mod verdict_tests {
         let (c, s) = (card(t.path()), settings(t.path()));
         assert_eq!(preview(&c, &s).text, "Not safe to format: 3 photos and 1 clip not imported yet.");
         let out = import(&c, PlanOptions::from_settings(&s));
-        assert_eq!(after(&out), Verdict { safe: true, text: "Safe to format: every photo and clip is in your library.".into() });
-        assert!(preview(&c, &s).safe, "the same card, inserted again");
+        // One copy (no backup drive set): amber, never "safe" (J2-06).
+        assert_eq!(
+            after(&out),
+            Verdict {
+                safe: false,
+                level: VerdictLevel::OneCopy,
+                text: "1 verified copy, no backup: every photo and clip is in your library, but there's no backup copy. Formatting leaves one copy.".into()
+            }
+        );
+        let again = preview(&c, &s); // the same card, inserted again
+        assert_eq!(again.level, VerdictLevel::OneCopy);
+        assert_eq!(
+            again.text,
+            "1 copy, no backup: every photo and clip is in your library, but there's no backup copy. Formatting leaves one copy."
+        );
+    }
+
+    #[test]
+    fn graded_by_copies_and_verification() {
+        let t = tempfile::tempdir().unwrap();
+        let (c, mut s) = (card(t.path()), settings(t.path()));
+        s.photos.backup = Some(t.path().join("Backup/Photos"));
+        s.videos.backup = Some(t.path().join("Backup/Videos"));
+        let out = import(&c, PlanOptions::from_settings(&s));
+        let v = after_with(&out, true, true, &[]);
+        assert_eq!((v.safe, v.level), (true, VerdictLevel::Safe));
+        assert_eq!(v.text, "Safe to format: 2 verified copies of every photo and clip (library and backup).");
+        // Inserted again: both copies are there.
+        let again = preview(&c, &s);
+        assert_eq!((again.safe, again.text.as_str()), (true, "Safe to format: 2 copies of every photo and clip (library and backup)."));
+        // Copied with Verify off: two copies, but amber.
+        let v = after_with(&out, true, false, &[]);
+        assert_eq!(v.level, VerdictLevel::OneCopy);
+        assert_eq!(v.text, "2 copies, not verified (Verify was off): every photo and clip is in your library and on your backup drive.");
+        // Clips without a backup: amber, and says which.
+        let v = verdict(&Facts { streams: vec![(Stream::Photos, true), (Stream::Videos, false)], ..facts(&out) });
+        assert_eq!(
+            v.text,
+            "1 verified copy, no backup: every photo and clip is in your library, but the clips have no backup copy. Formatting leaves one copy."
+        );
+    }
+
+    fn facts_none() -> Facts<'static> {
+        Facts { skipped: &[], pending: &[], failures: &[], after: Some(true), leftovers: &[], found: 1, streams: vec![], left_out: &[] }
+    }
+
+    fn facts(out: &crate::plan::Outcome) -> Facts<'_> {
+        Facts {
+            skipped: &out.skipped,
+            pending: &out.untried,
+            failures: &out.failures,
+            after: Some(true),
+            leftovers: &[],
+            found: 7,
+            streams: vec![],
+            left_out: &[],
+        }
+    }
+
+    #[test]
+    fn shots_deleted_from_the_library_are_not_safe() {
+        let t = tempfile::tempdir().unwrap();
+        let (c, mut s) = (card(t.path()), settings(t.path()));
+        s.photos.backup = Some(t.path().join("Backup/Photos"));
+        s.videos.backup = Some(t.path().join("Backup/Videos"));
+        import(&c, PlanOptions::from_settings(&s));
+        assert!(preview(&c, &s).safe);
+        // DSC00003 (a lone RAW) is deleted from the library (and the backup) since.
+        for root in [t.path().join("Photos"), t.path().join("Backup/Photos")] {
+            let f = walkdir::WalkDir::new(&root).into_iter().flatten().find(|e| e.file_name() == "DSC00003.ARW").unwrap().into_path();
+            std::fs::remove_file(f).unwrap();
+        }
+        let p = preview_of(&c, &s, &[]);
+        assert_eq!(p.verdict.text, "Not safe to format: 1 photo imported before but no longer in your library.");
+        let shot = p.days.iter().flat_map(|d| &d.shots).find(|x| x.name == "DSC00003").unwrap();
+        assert_eq!(shot.status, "gone", "listed, not new: it isn't brought back unasked");
+        assert_eq!(p.new_shots, 0);
+        // Ticked, it's imported again.
+        let mut opts = PlanOptions::from_settings(&s);
+        opts.only_groups = Some([shot.id.clone()].into());
+        let out = import(&c, opts);
+        assert_eq!(out.copied, 1);
+        assert!(preview(&c, &s).safe);
+    }
+
+    #[test]
+    fn everything_else_on_the_card_counts() {
+        let t = tempfile::tempdir().unwrap();
+        let (c, mut s) = (card(t.path()), settings(t.path()));
+        s.photos.backup = Some(t.path().join("Backup/Photos"));
+        s.videos.backup = Some(t.path().join("Backup/Videos"));
+        std::fs::create_dir_all(c.root.join("PRIVATE/M4ROOT/SUB")).unwrap();
+        std::fs::write(c.root.join("PRIVATE/M4ROOT/SUB/C0001S03.MP4"), [0u8; 300]).unwrap();
+        std::fs::write(c.root.join("DCIM/100MSDCF/DSC00001.WAV"), [0u8; 100]).unwrap();
+        assert_eq!(
+            preview(&c, &s).text,
+            "Not safe to format: 3 photos and 1 clip not imported yet, 1 audio file and 1 proxy clip left on the card."
+        );
+        import(&c, PlanOptions::from_settings(&s));
+        let p = preview_of(&c, &s, &[]);
+        assert_eq!(p.verdict.text, "Not safe to format: 1 audio file and 1 proxy clip left on the card.");
+        let groups: Vec<(&str, &str, usize, u64)> =
+            p.leftovers.iter().map(|g| (g.key.as_str(), g.label.as_str(), g.files, g.bytes)).collect();
+        assert_eq!(groups, vec![("audio", "Audio files (WAV)", 1, 100), ("proxy", "Proxy clips (the camera's low-res copies)", 1, 300)]);
+        // "I don't need these", group by group.
+        assert_eq!(preview_of(&c, &s, &["proxy"]).verdict.text, "Not safe to format: 1 audio file left on the card.");
+        let v = preview_of(&c, &s, &["proxy", "audio"]).verdict;
+        assert!(v.safe);
+        assert_eq!(v.text, "Safe to format: 2 copies of every photo and clip (library and backup). Files you don't need stay on the card.");
+    }
+
+    /// J2-13: a file the card can't give back is said as such, and you can choose to leave it.
+    #[cfg(unix)]
+    #[test]
+    fn a_damaged_file_can_be_left_on_the_card() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let (c, mut s) = (card(t.path()), settings(t.path()));
+        s.photos.backup = Some(t.path().join("Backup/Photos"));
+        s.videos.backup = Some(t.path().join("Backup/Videos"));
+        let bad = c.root.join("DCIM/100MSDCF/DSC00003.ARW");
+        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&bad).is_ok() {
+            return; // running as root: every file reads
+        }
+        let out = crate::plan::execute(crate::plan::build(&c.root, &PlanOptions::from_settings(&s)).unwrap(), &Default::default());
+        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(out.failures.len(), 1);
+        assert_eq!(out.failures[0].cause, crate::plan::Cause::CardRead, "{:?}", out.failures[0].detail);
+        assert!(out.stopped.is_none(), "one bad file doesn't stop the import");
+        assert_eq!(after_with(&out, true, true, &[]).text, "Not safe to format: 1 photo failed to copy.");
+        // "Leave it out": the rest decides, and the verdict says what stays.
+        let left = [bad.clone()];
+        let v = verdict(&Facts { left_out: &left, ..after_facts(&out) });
+        assert!(v.safe, "{}", v.text);
+        assert_eq!(
+            v.text,
+            "Safe to format: 2 verified copies of every photo and clip (library and backup). Except 1 file you chose to leave: it stays only on the card."
+        );
+        // The card inserted again: the file is new, and left out it doesn't hold the card back.
+        let key = format!("file:{}", bad.display());
+        assert!(!preview(&c, &s).safe);
+        assert!(preview_of(&c, &s, &[key.as_str()]).verdict.safe);
+    }
+
+    fn after_facts(out: &crate::plan::Outcome) -> Facts<'_> {
+        Facts { streams: vec![(Stream::Photos, true), (Stream::Videos, true)], ..facts(out) }
+    }
+
+    #[test]
+    fn an_empty_card_says_so() {
+        let t = tempfile::tempdir().unwrap();
+        let c = Card::new(&t.path().join("card"));
+        let v = preview(&c, &settings(t.path()));
+        assert_eq!((v.safe, v.level), (false, VerdictLevel::Empty));
+        assert_eq!(v.text, "This card is empty: there's nothing on it to import.");
     }
 
     #[test]
@@ -576,7 +1064,7 @@ mod verdict_tests {
         std::fs::create_dir(&backup).unwrap();
         s.photos.backup = Some(backup.clone());
         let out = import(&c, PlanOptions::from_settings(&s));
-        assert!(after(&out).safe);
+        assert!(after_with(&out, true, true, &[]).safe);
         // A backup copy goes missing (a failed mirror): the card holds the only second copy.
         let lost = walkdir::WalkDir::new(&backup).into_iter().flatten().find(|e| e.file_type().is_file()).unwrap().into_path();
         std::fs::remove_file(&lost).unwrap();
@@ -586,8 +1074,13 @@ mod verdict_tests {
             item: card::scan(&c.root).into_iter().find(|i| i.kind == Kind::Raw).unwrap(),
             stage: Stage::BackupFailed,
             cause: crate::plan::Cause::BackupFull,
+            drive: "backup drive".into(),
             detail: "No space left on device".into(),
         };
-        assert_eq!(verdict(&[], &[], &[f], true).text, "Not safe to format: 1 photo not backed up.");
+        let failures = [f];
+        assert_eq!(
+            verdict(&Facts { failures: &failures, skipped: &[], pending: &[], ..facts_none() }).text,
+            "Not safe to format: 1 photo not backed up."
+        );
     }
 }

@@ -93,7 +93,10 @@ fn lightroom_develop_settings_win_unless_the_edit_is_newer() {
     let lr_edited = LR.replace("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+0.70\"");
     let w = Want { edit: edit(), ..Default::default() };
     let m = run(Some(&lr_edited), &w, Force::default());
-    assert!(m.xml.is_none() && m.kept[0].starts_with("develop"));
+    assert!(m.kept[0].starts_with("develop"));
+    // Only siftshot's own copy of the edit is written (so it travels); Lightroom's develop stays.
+    assert_eq!(m.changes, vec!["siftshot edit".to_string()]);
+    assert!(m.xml.unwrap().contains("crs:Exposure2012=\"+0.70\""));
     let forced = run(Some(&lr_edited), &w, Force { develop: true, ..Default::default() }).xml.unwrap();
     assert!(forced.contains("crs:Exposure2012=\"+0.50\""));
     // What siftshot wrote and Lightroom left alone can be refreshed…
@@ -102,7 +105,9 @@ fn lightroom_develop_settings_win_unless_the_edit_is_newer() {
     assert!(again.contains("crs:Exposure2012=\"+1.00\""));
     // …but not once Lightroom changed it.
     let touched = again.replace("crs:Exposure2012=\"+1.00\"", "crs:Exposure2012=\"+1.20\"");
-    assert!(run(Some(&touched), &w, Force::default()).xml.is_none());
+    let m = run(Some(&touched), &w, Force::default());
+    assert_eq!(m.changes, vec!["siftshot edit".to_string()]);
+    assert!(m.xml.unwrap().contains("crs:Exposure2012=\"+1.20\""));
 }
 
 #[test]
@@ -161,6 +166,28 @@ fn ai_keywords_live_under_siftshot_and_come_out_again() {
     let d = Doc::parse(&off).unwrap();
     assert_eq!(bag(&d, NS_LR, "hierarchicalSubject"), ["Places|Sydney"]);
     assert_eq!(bag(&d, NS_DC, "subject"), ["Sydney", "beach"]);
+}
+
+#[test]
+fn people_names_live_under_people_beside_ai_keywords() {
+    let w = Want { tags: Tags::Set(vec!["dance".into()]), people: Tags::Set(vec!["Maria".into(), "Juan".into()]), ..Default::default() };
+    let out = run(Some(LR), &w, Force::default()).xml.unwrap();
+    let d = Doc::parse(&out).unwrap();
+    assert_eq!(bag(&d, NS_LR, "hierarchicalSubject"), ["Places|Sydney", "siftshot|dance", "People|Maria", "People|Juan"]);
+    assert!(bag(&d, NS_DC, "subject").contains(&"Maria".to_string()));
+    // Names off: only the people keywords siftshot wrote come out; AI keywords stay.
+    let off = run(Some(&out), &Want { tags: Tags::Set(vec!["dance".into()]), ..Default::default() }, Force::default()).xml.unwrap();
+    let d = Doc::parse(&off).unwrap();
+    assert_eq!(bag(&d, NS_LR, "hierarchicalSubject"), ["Places|Sydney", "siftshot|dance"]);
+    assert!(!bag(&d, NS_DC, "subject").contains(&"Maria".to_string()));
+    // A name the user edited in Lightroom is left alone.
+    let edited = out.replace("People|Juan", "People|Juan Carlos");
+    let m = run(
+        Some(&edited),
+        &Want { people: Tags::Set(vec!["Maria".into()]), tags: Tags::Set(vec!["dance".into()]), ..Default::default() },
+        Force::default(),
+    );
+    assert!(m.kept.iter().any(|k| k.starts_with("people: edited in Lightroom")), "{:?}", m.kept);
 }
 
 #[test]
@@ -355,4 +382,221 @@ fn dust_spots_are_written_once_and_lightrooms_own_spots_are_kept() {
     let cleared = run(Some(&moved), &Want { frame: Some((1.5, 1)), ..Default::default() }, Force { develop: true, ..Default::default() });
     let c = cleared.xml.unwrap();
     assert!(!c.contains("RetouchAreas") && !c.contains("siftshot:Retouch"), "{c}");
+}
+
+// ---------- keywords and IPTC ----------
+
+fn kw(k: &[&str]) -> Want {
+    Want { keywords: Some(k.iter().map(|s| s.to_string()).collect()), ..Default::default() }
+}
+
+fn bags(xml: &str) -> (Vec<String>, Vec<String>) {
+    let d = Doc::parse(xml).unwrap();
+    (bag(&d, NS_LR, "hierarchicalSubject"), bag(&d, NS_DC, "subject"))
+}
+
+fn sv(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn keywords_are_written_the_way_lightroom_writes_them() {
+    // Lightroom keeps the whole path in lr:hierarchicalSubject and the keyword itself in dc:subject
+    // (the fixture: `Places|Sydney` → `Sydney`).
+    let out = run(None, &kw(&["Places|Australia|Sydney", " beach ", "Events | Wedding;Reception"]), Force::default()).xml.unwrap();
+    let (h, s) = bags(&out);
+    assert_eq!(h, sv(&["Events|Wedding Reception", "Places|Australia|Sydney", "beach"]));
+    assert_eq!(s, sv(&["Wedding Reception", "Sydney", "beach"]));
+    assert!(out.contains("<lr:hierarchicalSubject>\n    <rdf:Bag>\n     <rdf:li>Events|Wedding Reception</rdf:li>"), "{out}");
+    // Re-running changes nothing.
+    assert!(run(Some(&out), &kw(&["Places|Australia|Sydney", "beach", "Events|Wedding Reception"]), Force::default()).xml.is_none());
+}
+
+#[test]
+fn keywords_merge_with_lightroom_and_only_siftshots_go_again() {
+    let base = LR.to_string();
+    // Lightroom has Places|Sydney (+ flat Sydney, beach). siftshot adds one, and also wants Lightroom's.
+    let added = run(Some(&base), &kw(&["Places|Sydney", "Events|Wedding"]), Force::default());
+    assert_eq!(added.changes, ["keywords (+Events|Wedding)"]);
+    let x = added.xml.unwrap();
+    assert_eq!(bags(&x), (sv(&["Places|Sydney", "Events|Wedding"]), sv(&["Sydney", "beach", "Wedding"])));
+    // Removed in siftshot: only what siftshot wrote goes; Lightroom's Places|Sydney stays even when dropped.
+    let y = run(Some(&x), &kw(&[]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&y), (sv(&["Places|Sydney"]), sv(&["Sydney", "beach"])));
+    // And the sidecar is Lightroom's again, byte for byte, but for the date and siftshot's namespace.
+    let expect = LR.replace("xmp:MetadataDate=\"2026-07-05T22:30:55+10:00\"", &format!("xmp:MetadataDate=\"{NOW}\"")).replace(
+        "    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n",
+        &format!("    xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"\n    xmlns:siftshot=\"{NS_SIFT}\"\n"),
+    );
+    assert_eq!(y, expect);
+}
+
+#[test]
+fn a_keyword_lightroom_removed_stays_removed_unless_just_edited() {
+    let x = run(Some(LR), &kw(&["Events|Wedding"]), Force::default()).xml.unwrap();
+    // Lightroom takes it out (hierarchical and flat).
+    let lr_removed = x.replace("     <rdf:li>Events|Wedding</rdf:li>\n", "").replace("     <rdf:li>Wedding</rdf:li>\n", "");
+    assert_eq!(bags(&lr_removed).0, sv(&["Places|Sydney"]));
+    let m = run(Some(&lr_removed), &kw(&["Events|Wedding"]), Force::default());
+    assert!(m.changes.is_empty() && m.kept == ["keyword Events|Wedding: removed in Lightroom"], "{m:?}");
+    let back = run(Some(&lr_removed), &kw(&["Events|Wedding"]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&back).0, sv(&["Places|Sydney", "Events|Wedding"]));
+}
+
+#[test]
+fn a_shared_leaf_stays_while_another_path_ends_in_it() {
+    let x = run(None, &kw(&["Places|Sydney", "Bands|Sydney"]), Force::default()).xml.unwrap();
+    assert_eq!(bags(&x).1, sv(&["Sydney"]));
+    let y = run(Some(&x), &kw(&["Bands|Sydney"]), Force { keywords: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(bags(&y), (sv(&["Bands|Sydney"]), sv(&["Sydney"])));
+}
+
+fn iptc_want(i: crate::library::Iptc) -> Want {
+    Want { iptc: i, ..Default::default() }
+}
+
+#[test]
+fn iptc_fields_land_in_lightrooms_properties() {
+    let i = crate::library::Iptc {
+        title: Some("Fiesta & friends".into()),
+        caption: Some("First dance".into()),
+        headline: Some("Fiesta del Sol".into()),
+        creator: Some("Isaac".into()),
+        copyright: Some("© 2026 Isaac".into()),
+        location: Some("Town Hall".into()),
+        city: Some("Sydney".into()),
+        state: Some("NSW".into()),
+        country: Some("Australia".into()),
+    };
+    let out = run(None, &iptc_want(i.clone()), Force::default()).xml.unwrap();
+    // The forms the IPTC Photo Metadata standard gives (and Lightroom writes): language
+    // alternatives for title, caption and copyright, an ordered list of creators, simple text else.
+    for s in [
+        "<dc:title>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">Fiesta &amp; friends</rdf:li>\n    </rdf:Alt>\n   </dc:title>",
+        "<dc:description>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">First dance</rdf:li>",
+        "<dc:creator>\n    <rdf:Seq>\n     <rdf:li>Isaac</rdf:li>\n    </rdf:Seq>\n   </dc:creator>",
+        "<dc:rights>\n    <rdf:Alt>\n     <rdf:li xml:lang=\"x-default\">© 2026 Isaac</rdf:li>",
+        "photoshop:Headline=\"Fiesta del Sol\"",
+        "xmlns:Iptc4xmpCore=\"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/\"",
+        "Iptc4xmpCore:Location=\"Town Hall\"",
+        "photoshop:City=\"Sydney\"",
+        "photoshop:State=\"NSW\"",
+        "photoshop:Country=\"Australia\"",
+    ] {
+        assert!(out.contains(s), "missing {s:?} in\n{out}");
+    }
+    let d = Doc::parse(&out).unwrap();
+    assert_eq!(get_form(&d, NS_DC, "title", Form::Alt).as_deref(), Some("Fiesta & friends"));
+    assert!(run(Some(&out), &iptc_want(i), Force::default()).xml.is_none(), "idempotent");
+}
+
+#[test]
+fn lightrooms_title_wins_and_other_languages_survive() {
+    let with_fr = LR.replace(
+        "     <rdf:li xml:lang=\"x-default\">Bondi &amp; the &lt;baths&gt;</rdf:li>\n",
+        "     <rdf:li xml:lang=\"x-default\">Bondi &amp; the &lt;baths&gt;</rdf:li>\n     <rdf:li xml:lang=\"fr\">Bondi et les bains</rdf:li>\n",
+    );
+    let want = iptc_want(crate::library::Iptc { title: Some("Icebergs".into()), ..Default::default() });
+    let m = run(Some(&with_fr), &want, Force::default());
+    assert!(m.xml.is_none() && m.kept[0].starts_with("title: Lightroom's"), "{m:?}");
+    let out = run(Some(&with_fr), &want, Force { iptc: true, ..Default::default() }).xml.unwrap();
+    assert!(out.contains("<rdf:li xml:lang=\"x-default\">Icebergs</rdf:li>\n     <rdf:li xml:lang=\"fr\">Bondi et les bains</rdf:li>"));
+    // Cleared in siftshot: siftshot's value goes, the property with it (Lightroom clears by removing).
+    let cleared = run(Some(&out), &Want::default(), Force { iptc: true, ..Default::default() }).xml.unwrap();
+    assert!(!cleared.contains("Icebergs") && !cleared.contains("siftshot:Title"));
+}
+
+// ---------- siftshot's own edit travels in the sidecar (ADR 0020) ----------
+
+fn every_field() -> Edit {
+    use crate::dust::{Heal, Spot};
+    Edit {
+        angle: -3.125,
+        crop: Some([0.0625, 0.1, 0.8, 0.7]),
+        exposure: 1.37,
+        contrast: -12.0,
+        highlights: -55.5,
+        shadows: 40.25,
+        temp: 17.0,
+        tint: -3.5,
+        vibrance: 22.0,
+        saturation: -9.75,
+        lens: crate::lens::LensMode::Off,
+        spots: vec![
+            Spot { x: 0.31, y: 0.42, r: 0.0125, hard: 2.5, depth: 0.6, heal: None, auto: true },
+            Spot {
+                x: 0.7,
+                y: 0.2,
+                r: 0.004,
+                hard: 1.0,
+                depth: 0.9,
+                heal: Some(Heal { dx: 0.01, dy: -0.02, reach: 1.4, gain: [0.1, -0.05, 0.02], grad: [0.003, -0.001] }),
+                auto: false,
+            },
+        ],
+    }
+}
+
+#[test]
+fn every_edit_field_round_trips_through_the_sidecar() {
+    let e = every_field();
+    assert_eq!(e, e.sanitize(), "the example is in range, so nothing is clamped");
+    let w = Want { edit: e.clone(), frame: Some((1.5, 1)), ..Default::default() };
+    let xml = run(None, &w, Force::default()).xml.unwrap();
+    assert_eq!(carried(&xml).edit, Some(e.clone()));
+    // Into Lightroom's own sidecar: its develop settings stay Lightroom's (kept), and the edit still travels.
+    let lr_edited = LR.replace("crs:Exposure2012=\"0.00\"", "crs:Exposure2012=\"+1.00\"");
+    let m = run(Some(&lr_edited), &w, Force::default());
+    let xml = m.xml.unwrap();
+    assert!(xml.contains("crs:Exposure2012=\"+1.00\""), "Lightroom's value untouched");
+    assert_eq!(carried(&xml).edit, Some(e));
+    // Reset in siftshot: it's taken out again.
+    let xml = run(Some(&xml), &Want::default(), Force { develop: true, ..Default::default() }).xml.unwrap();
+    assert_eq!(carried(&xml).edit, None);
+}
+
+mod roundtrip {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn spot() -> impl Strategy<Value = crate::dust::Spot> {
+        let heal = proptest::option::of(
+            (-0.1f32..0.1, -0.1f32..0.1, 1.0f32..3.0, proptest::array::uniform3(-1.0f32..1.0), proptest::array::uniform2(-0.1f32..0.1))
+                .prop_map(|(dx, dy, reach, gain, grad)| crate::dust::Heal { dx, dy, reach, gain, grad }),
+        );
+        (0.0f32..1.0, 0.0f32..1.0, 0.0005f32..0.05, 1.0f32..8.0, 0.0f32..0.98, heal, any::<bool>())
+            .prop_map(|(x, y, r, hard, depth, heal, auto)| crate::dust::Spot { x, y, r, hard, depth, heal, auto })
+    }
+
+    fn edit() -> impl Strategy<Value = Edit> {
+        let tone = proptest::array::uniform8(-100.0f32..100.0);
+        let crop = proptest::option::of((0.0f32..0.5, 0.0f32..0.5, 0.05f32..0.5, 0.05f32..0.5).prop_map(|(x, y, w, h)| [x, y, w, h]));
+        (-45.0f32..45.0, crop, -4.0f32..4.0, tone, any::<bool>(), proptest::collection::vec(spot(), 0..6)).prop_map(
+            |(angle, crop, exposure, t, off, spots)| Edit {
+                angle,
+                crop,
+                exposure,
+                contrast: t[0],
+                highlights: t[1],
+                shadows: t[2],
+                temp: t[3],
+                tint: t[4],
+                vibrance: t[5],
+                saturation: t[6],
+                lens: if off { crate::lens::LensMode::Off } else { crate::lens::LensMode::Auto },
+                spots,
+            },
+        )
+    }
+
+    proptest! {
+        /// Whatever the edit, the sidecar gives back exactly the edit siftshot keeps (bit for bit).
+        #[test]
+        fn edits_survive_the_sidecar(e in edit()) {
+            let e = e.sanitize();
+            let w = Want { edit: e.clone(), frame: Some((1.5, 1)), ..Default::default() };
+            let back = run(None, &w, Force::default()).xml.map(|x| carried(&x).edit).unwrap_or_default();
+            prop_assert_eq!(back, (!e.is_identity()).then_some(e));
+        }
+    }
 }

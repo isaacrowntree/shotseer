@@ -237,15 +237,8 @@ pub fn run_exports_reorg(
             }
         }
     }
-    // Day renames: move the folder, record each file for Lightroom and undo, keep siftshot's indexes.
-    let store = siftshot::ml::Store::open(library).ok();
-    // Per-photo records keyed by library path: flags, ratings, labels, edits.
-    let mut records: Vec<(PathBuf, serde_json::Map<String, serde_json::Value>)> = siftshot::library::PER_PHOTO
-        .iter()
-        .map(|n| state.join(n))
-        .chain([siftshot::develop::edits_path(library)])
-        .filter_map(|p| Some((p.clone(), serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?)))
-        .collect();
+    // Day renames: move the folder, record each file for Lightroom and undo; every per-photo
+    // store follows through the registry (`photo_state`).
     for (from, to) in &plan.day_renames {
         if to.exists() {
             continue;
@@ -253,27 +246,18 @@ pub fn run_exports_reorg(
         let files: Vec<PathBuf> =
             walkdir::WalkDir::new(from).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
         std::fs::rename(from, to)?;
-        let rel = |p: &std::path::Path| p.strip_prefix(library).unwrap().to_string_lossy().replace('\\', "/");
         for f in files {
             let t = to.join(f.strip_prefix(from).unwrap());
             writeln!(log, "{}\t{}", f.display(), t.display())?;
-            for (_, map) in &mut records {
-                if let Some(v) = map.remove(&rel(&f)) {
-                    map.insert(rel(&t), v);
-                }
-            }
             moves.push((f, t));
         }
-        // The folder has moved: a failed AI index update (re-embedded later) must not stop the
-        // flags and other records, and the export record, from following it.
-        if let Some(st) = &store
-            && let Err(e) = st.rename_prefix(&rel(from), &rel(to))
-        {
-            eprintln!("  warning: AI index not updated for {}: {e:#}", to.display());
+        let rel = |p: &std::path::Path| siftshot::relpath::RelPath::from_abs(library, p);
+        // The folder has moved: a store that can't follow is reported, and the rest still follow.
+        if let (Some(f), Some(t)) = (rel(from), rel(to)) {
+            for e in siftshot::photo_state::rekey(library, &siftshot::photo_state::Moves::folder(f, t)) {
+                eprintln!("  warning: siftshot's records didn't follow to {}: {e}", to.display());
+            }
         }
-    }
-    for (p, map) in &records {
-        std::fs::write(p, serde_json::to_vec_pretty(map)?)?;
     }
     siftshot::picks::update_record(library, &moves)?;
     log.flush()?;

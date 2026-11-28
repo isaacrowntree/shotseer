@@ -223,3 +223,151 @@ impl Card {
         v
     }
 }
+
+/// A local download site for component tests (`SIFTSHOT_TEST_COMPONENTS`): plain HTTP/1.1 on
+/// 127.0.0.1, files served fast, slowly, or stalling midway. Never the internet.
+pub mod downloads {
+    use serde_json::{Value, json};
+    use std::collections::HashMap;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    /// How a file is sent.
+    #[derive(Clone, Copy, Debug)]
+    pub enum Serve {
+        /// All at once.
+        Fast,
+        /// `chunk` bytes every `every` (a download that takes a while).
+        Slow { chunk: usize, every: Duration },
+        /// The headers and the first `after` bytes, then nothing, ever (a dropped connection).
+        Stall { after: usize },
+    }
+
+    #[derive(Default)]
+    struct Shared {
+        routes: Mutex<HashMap<String, (Vec<u8>, Serve)>>,
+        hits: Mutex<HashMap<String, usize>>,
+        stop: AtomicBool,
+        open: AtomicUsize,
+    }
+
+    /// The site; stops when dropped.
+    pub struct Site {
+        pub port: u16,
+        shared: Arc<Shared>,
+    }
+
+    /// A URL nothing answers (a computer that's offline): port 1 on loopback refuses connections.
+    pub const OFFLINE: &str = "http://127.0.0.1:1";
+
+    impl Site {
+        pub fn start() -> Site {
+            let l = TcpListener::bind("127.0.0.1:0").expect("bind the test download site");
+            let port = l.local_addr().unwrap().port();
+            let shared = Arc::new(Shared::default());
+            let sh = shared.clone();
+            std::thread::spawn(move || {
+                for c in l.incoming() {
+                    if sh.stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let Ok(c) = c else { continue };
+                    let sh = sh.clone();
+                    std::thread::spawn(move || serve(c, &sh));
+                }
+            });
+            Site { port, shared }
+        }
+
+        pub fn url(&self, path: &str) -> String {
+            format!("http://127.0.0.1:{}{path}", self.port)
+        }
+
+        pub fn put(&self, path: &str, body: impl Into<Vec<u8>>, how: Serve) {
+            self.shared.routes.lock().unwrap().insert(path.to_string(), (body.into(), how));
+        }
+
+        /// How many times `path` was requested.
+        pub fn hits(&self, path: &str) -> usize {
+            self.shared.hits.lock().unwrap().get(path).copied().unwrap_or(0)
+        }
+
+        /// A component of the test feed: its check answer at `/<id>.json` and its files at
+        /// `/<id>/<name>` (served as given). Returns the feed row.
+        pub fn component(&self, id: &str, title: &str, version: &str, files: &[(&str, Vec<u8>, Serve)]) -> Value {
+            use sha2::Digest;
+            let mut list = vec![];
+            let mut size = 0;
+            for (name, body, how) in files {
+                let path = format!("/{id}/{name}");
+                self.put(&path, body.clone(), *how);
+                size += body.len();
+                let sha: String = sha2::Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
+                list.push(json!({ "url": self.url(&path), "name": name, "sha256": sha }));
+            }
+            self.put(&format!("/{id}.json"), json!({ "version": version, "size": size, "files": list }).to_string(), Serve::Fast);
+            json!({ "id": id, "title": title, "purpose": format!("{title} for the test"), "without": format!("Without it: no {title}."), "check": self.url(&format!("/{id}.json")) })
+        }
+    }
+
+    /// Write the feed file `SIFTSHOT_TEST_COMPONENTS` names.
+    pub fn write_feed(path: &Path, rows: &[Value]) {
+        std::fs::write(path, Value::Array(rows.to_vec()).to_string()).unwrap();
+    }
+
+    impl Drop for Site {
+        fn drop(&mut self) {
+            self.shared.stop.store(true, Ordering::SeqCst);
+            let _ = TcpStream::connect(("127.0.0.1", self.port)); // wake the accept loop
+        }
+    }
+
+    fn serve(c: TcpStream, sh: &Shared) {
+        sh.open.fetch_add(1, Ordering::SeqCst);
+        let _ = (|| -> std::io::Result<()> {
+            let mut r = BufReader::new(c.try_clone()?);
+            let mut line = String::new();
+            r.read_line(&mut line)?;
+            let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+            loop {
+                let mut h = String::new();
+                if r.read_line(&mut h)? == 0 || h == "\r\n" {
+                    break;
+                }
+            }
+            *sh.hits.lock().unwrap().entry(path.clone()).or_default() += 1;
+            let mut w = c;
+            let Some((body, how)) = sh.routes.lock().unwrap().get(&path).cloned() else {
+                return w.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            };
+            write!(w, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+            match how {
+                Serve::Fast => w.write_all(&body)?,
+                Serve::Slow { chunk, every } => {
+                    for part in body.chunks(chunk.max(1)) {
+                        if sh.stop.load(Ordering::SeqCst) {
+                            return Ok(());
+                        }
+                        w.write_all(part)?;
+                        w.flush()?;
+                        std::thread::sleep(every);
+                    }
+                }
+                Serve::Stall { after } => {
+                    w.write_all(&body[..after.min(body.len())])?;
+                    w.flush()?;
+                    // Hold the connection open, sending nothing, until the site stops.
+                    while !sh.stop.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                }
+            }
+            w.flush()
+        })();
+        sh.open.fetch_sub(1, Ordering::SeqCst);
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "metrics": {
+    "disk_cache_mb": 152.266812,
+    "mem_cache_mb_after": 83.079687,
+    "rss_now_mb": 880.264536,
+    "rss_peak_mb": 673.759232
+  },
+  "mode": "new",
+  "shots": 10000,
+  "workers": 8
+}

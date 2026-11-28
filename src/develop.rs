@@ -251,31 +251,80 @@ pub fn load_edits(library: &Path) -> HashMap<String, Edit> {
     all.into_iter().map(|(k, e)| (k, e.sanitize())).collect()
 }
 
+/// The file a photo's edit is kept under: a shot is one photo, so a RAW+JPEG pair's edit belongs to
+/// the RAW (marks are keyed the same way, and Lightroom reads the RAW's sidecar), whichever file the
+/// editor showed. Anything else is its own key.
+pub fn edit_key(file: &Path) -> PathBuf {
+    if crate::media::classify(file) == Some(crate::media::Kind::Jpeg)
+        && let Some(raw) = siblings(file).into_iter().find(|p| crate::media::classify(p) == Some(crate::media::Kind::Raw))
+    {
+        return raw;
+    }
+    file.to_path_buf()
+}
+
+/// Other files in the same folder with the same stem (any case).
+fn siblings(file: &Path) -> Vec<PathBuf> {
+    let (Some(dir), Some(stem)) = (file.parent(), file.file_stem().map(|s| s.to_string_lossy().to_lowercase())) else { return vec![] };
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p != file && p.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == stem))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// A photo's edit from a loaded edits map: under its shot's key, else (edits saved before keys
+/// followed the shot) under the pair's other file.
+pub fn edit_in(edits: &HashMap<String, Edit>, root: &Path, file: &Path) -> Option<Edit> {
+    let rel = |p: &Path| p.strip_prefix(root).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
+    let key = edit_key(file);
+    if let Some(e) = rel(&key).and_then(|r| edits.get(&r)) {
+        return Some(e.clone());
+    }
+    let mut others = vec![file.to_path_buf()];
+    if crate::media::classify(&key) == Some(crate::media::Kind::Raw) {
+        others.extend(siblings(&key).into_iter().filter(|p| crate::media::classify(p) == Some(crate::media::Kind::Jpeg)));
+    }
+    others.iter().filter_map(|p| rel(p)).find_map(|r| edits.get(&r).cloned())
+}
+
 pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
     let e = &e.sanitize();
     let root = crate::library::root_of(file).context("not in a siftshot library")?;
-    let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
+    let key = edit_key(file);
+    let rel = key.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let mut all = load_edits(&root);
+    // An edit saved under the pair's JPEG before (library data: moved to the shot's key, never lost).
+    let mut moved: Vec<String> = vec![];
+    if key != file
+        && let Ok(r) = file.strip_prefix(&root)
+    {
+        let old = r.to_string_lossy().replace('\\', "/");
+        if all.remove(&old).is_some() {
+            moved.push(old);
+        }
+    }
     if e.is_identity() {
         all.remove(&rel);
     } else {
-        all.insert(rel, e.clone());
+        all.insert(rel.clone(), e.clone());
     }
-    let p = edits_path(&root);
-    let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&all)?)?;
-    std::fs::rename(tmp, p)?;
-    crate::xmp::after_change(file, crate::xmp::Force { develop: true, ..Default::default() });
+    crate::photo_state::save(&edits_path(&root), &serde_json::to_vec_pretty(&all)?)?;
+    crate::records::touch(&root, &rel, crate::records::EDITS)?;
+    for old in &moved {
+        crate::records::touch(&root, old, crate::records::EDITS)?;
+    }
+    crate::xmp::after_change(&key, crate::xmp::Force { develop: true, ..Default::default() });
     Ok(())
 }
 
 pub fn edit_for(file: &Path) -> Edit {
-    crate::library::root_of(file)
-        .and_then(|root| {
-            let rel = file.strip_prefix(&root).ok()?.to_string_lossy().replace('\\', "/");
-            load_edits(&root).remove(&rel)
-        })
-        .unwrap_or_default()
+    crate::library::root_of(file).and_then(|root| edit_in(&load_edits(&root), &root, file)).unwrap_or_default()
 }
 
 // ---------- export ----------
@@ -292,7 +341,7 @@ pub fn export(path: &Path, e: &Edit, dest_dir: &Path, quality: u8, max_px: Optio
         n += 1;
     }
     let buf = crate::preview::encode_jpeg(&img, quality).context("encoding the JPEG")?;
-    std::fs::write(&out, &buf)?;
+    std::fs::write(&out, &buf)?; // an exported JPEG, not library state
     // Carry the camera metadata over (shot time keeps the export linked to its original).
     if let Some(m) = crate::media::read_meta(path) {
         use little_exif::exif_tag::ExifTag;

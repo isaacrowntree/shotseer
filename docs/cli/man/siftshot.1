@@ -34,6 +34,24 @@ Find sensor dust: per camera body, specks that stay put across a day\*(Aqs photo
 siftshot\-picks(1)
 Trace exports back to their originals (your picks) and report per shoot / per day
 .TP
+siftshot\-search(1)
+Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag
+.TP
+siftshot\-similar(1)
+Shots that look like a photo, or with \-\-duplicates near\-duplicates across the library (alike and taken close together), each group with the one to keep
+.TP
+siftshot\-collections(1)
+Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people
+.TP
+siftshot\-catalog(1)
+Refresh the library\*(Aqs catalog (kept off the drive, for browsing it unplugged), or with \-\-offline list the libraries that aren\*(Aqt plugged in
+.TP
+siftshot\-reattach(1)
+Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves
+.TP
+siftshot\-keywords(1)
+Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars
+.TP
 siftshot\-index(1)
 Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos
 .TP
@@ -60,6 +78,9 @@ Check for (and with \-\-install, fetch) the latest ffmpeg, AI runtime (CUDA on N
 .TP
 siftshot\-info(1)
 Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with
+.TP
+siftshot\-people(1)
+People: faces recognised and grouped into persons, all on this computer (see `siftshot people \-\-help`)
 .TP
 siftshot\-xmp(1)
 Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)

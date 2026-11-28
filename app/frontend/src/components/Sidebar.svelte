@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { app } from "../lib/state.svelte";
-  import { fmtN } from "../lib/format";
+  import { app, sameCard, shotsWords } from "../lib/state.svelte";
+  import { fmtBytes, fmtN } from "../lib/format";
   import Panel from "./Panel.svelte";
   import NavItem from "./NavItem.svelte";
   import DateTree from "./DateTree.svelte";
   import Icon from "./Icon.svelte";
+  import HealthBar from "./HealthBar.svelte"; // stream ONBOARD
+  import { people } from "../lib/people.svelte"; // stream PEOPLE
   import type { Stream } from "../lib/types";
 
   const v = $derived(app.view);
@@ -20,22 +22,49 @@
     <Panel id="devices" title="Devices">
       <ul id="cards" class="nav-list">
         {#each app.cards.length > 1 ? [app.allCards()!, ...app.cards] : app.cards as c (c.root)}
-          {@const n = app.imp && app.imp.card.root === c.root && app.imp.preview ? app.imp.preview.new_shots : 0}
+          {@const n = app.imp && sameCard(app.imp.card, c) && app.imp.preview && !app.imp.removed ? app.imp.preview.new_shots : 0}
           <li>
             <NavItem icon="card" current={v.kind === "import" && v.root === c.root} onclick={() => app.openImport(c)} attrs={{ "data-card": c.root }}>
               {c.label}
             </NavItem>
             {#if n}<span class="pill num">{fmtN(n)}</span>{/if}
+            <!-- J2-10: Eject from the window, on every card row (shown on hover or focus). -->
+            {#if !c.root.includes("|")}
+              <button class="eject" type="button" title={`Eject ${c.label}`} aria-label={`Eject ${c.label}`} data-eject={c.root}
+                disabled={!!app.running} onclick={() => app.ejectCard(c)}>⏏</button>
+            {/if}
           </li>
         {:else}
           <li class="nav-empty">Insert a camera card to import</li>
         {/each}
+        <!-- Stream SAFE-CARD: the copy's progress from any view (J2-12), then the last import (J2-11). -->
+        {#if app.running?.progress}
+          {@const r = app.running}
+          {@const pr = r.progress!}
+          <li class="importing" id="sidebar-import">
+            <button type="button" onclick={() => app.openImport(r.card)} title={`Back to ${r.card.label}`}>
+              <span>Importing {fmtN(pr.files_done)} / {fmtN(pr.files_total)} files{r.speed?.left != null ? ` · ${Math.max(1, Math.round(r.speed.left / 60))} min left` : ""}</span>
+              <span class="bar" class:stalled={r.speed?.stalled}><i style:width={`${pr.bytes_total ? (100 * pr.bytes_done) / pr.bytes_total : 0}%`}></i></span>
+            </button>
+          </li>
+        {:else if app.lastImport}
+          {@const l = app.lastImport}
+          <li class="importing last" id="sidebar-last-import">
+            <button type="button" onclick={() => (app.cards.some((c) => sameCard(c, l.card)) ? app.openImport(l.card) : app.showImported(l.done))}
+              title={l.done.verdict.text}>
+              <span>Last import: {shotsWords(l.done.photos, l.done.clips)}{l.done.bytes ? ` · ${fmtBytes(l.done.bytes)}` : ""}</span>
+              <span class="sub {l.done.verdict.level}">{l.done.stopped ? "Stopped early" : l.done.verdict.level === "Safe" ? `${l.card.label}: safe to format` : l.done.verdict.level === "OneCopy" ? `${l.card.label}: one copy only` : `${l.card.label}: not safe to format`}</span>
+            </button>
+          </li>
+        {/if}
       </ul>
     </Panel>
 
     <Panel id="library" title="Library">
       <form class="search" role="search" onsubmit={(e) => { e.preventDefault(); app.search(q); }}>
-        <input type="search" id="search" placeholder={app.ai.available ? "Search: surfing, sunset, salsa…" : "Search (local AI not installed)"} bind:value={q} disabled={!app.ai.available} aria-label="Search the library" />
+        <!-- stream ONBOARD (J12-08): never disabled; without the AI, focusing it offers the install. -->
+        <input type="search" id="search" placeholder={app.ai.available ? "Search: surfing, sunset, salsa…" : "Search (needs the AI download)"} bind:value={q} aria-label="Search the library"
+          onfocus={() => { if (!app.ai.available && !app.comp.installing) app.showToast("Searching by words needs the AI download (about 1.5 GB). Everything else works without it.", false, ["Install…", () => app.comp.show()]); }} />
       </form>
       <ul id="libraries" class="nav-list">
         {#each ["photos", "videos"] as const as s (s)}
@@ -47,29 +76,38 @@
             {#if treeStream === s && app.lib[s].length}<DateTree stream={s} />{/if}
           </li>
         {/each}
+        <li><NavItem icon="people" current={v.kind === "people"} onclick={() => { people.init(); app.navigate({ kind: "people" }); }}
+          count={people.status?.enabled && people.visible.length ? fmtN(people.visible.length) : ""} attrs={{ "data-people": "1" }}>People</NavItem></li>
       </ul>
     </Panel>
 
     <Panel id="sync-panel" title="Sync">
       <ul id="sync-nav" class="nav-list">
         <li><NavItem icon="sync" current={v.kind === "sync"} onclick={() => app.sync.show()} attrs={{ "data-sync": "1" }}>
-          {app.sync.status?.role === "main" ? "Main library" : app.sync.status?.role === "travel" ? `Send to ${app.sync.status.peers[0]?.[0] ?? "main library"}` : "Main library & travel"}
+          {app.sync.status?.role === "main" ? "Main library" : app.sync.status?.role === "travel" ? `Send to ${app.sync.status.peers[0]?.name ?? "main library"}` : "Main library & travel"}
         </NavItem></li>
       </ul>
     </Panel>
 
-    <Panel id="tidy" title="Tidy up" hidden={!app.tidy.old?.dumps.length} attrs={{ id: "tidy-section" }}>
+    <Panel id="tidy" title="Tidy up" hidden={!app.tidy.old?.library} attrs={{ id: "tidy-section" }}>
       <ul id="tidy" class="nav-list">
-        <li><NavItem icon="tidy" current={v.kind === "tidy"} onclick={() => app.tidy.show()} count={fmtN(app.tidy.old?.dumps.length ?? 0)}>Old imports</NavItem></li>
+        <li><NavItem icon="tidy" current={v.kind === "tidy"} onclick={() => app.tidy.show()} count={app.tidy.old?.dumps.length ? fmtN(app.tidy.old.dumps.length) : undefined}>Old imports</NavItem></li>
       </ul>
     </Panel>
   </nav>
+  {#if people.progress}
+    {@const [d, t] = people.progress}
+    <div class="ai" title="Siftshot is looking for faces in your photos, on this computer.">
+      <span>Finding people {fmtN(d)} / {fmtN(t)}</span><div class="bar"><i style:width={`${(100 * d) / Math.max(t, 1)}%`}></i></div>
+    </div>
+  {/if}
   {#if app.ai.progress}
     {@const [d, t] = app.ai.progress}
     <div class="ai" title="Siftshot is analysing your photos on this computer for search, tags and suggestions.">
       <span>Analysing photos {fmtN(d)} / {fmtN(t)}</span><div class="bar"><i style:width={`${(100 * d) / Math.max(t, 1)}%`}></i></div>
     </div>
   {/if}
+  <HealthBar />
   <button id="open-settings" class="settings" type="button" onclick={() => (app.settingsOpen = "normal")}>
     <Icon name="settings" />
     Settings
@@ -84,6 +122,18 @@
   .nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .nav-list > li { min-width: 0; position: relative; }
   .pill { position: absolute; right: 8px; top: 8px; background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; font-size: var(--step--1); pointer-events: none; }
+  .eject { position: absolute; right: 6px; top: 5px; width: 24px; height: 24px; border: 0; border-radius: 5px; background: var(--raised); color: var(--muted); cursor: default; opacity: 0; }
+  .nav-list > li:hover .eject, .eject:focus-visible { opacity: 1; }
+  .nav-list > li:hover .pill { opacity: 0; }
+  .eject:hover { color: var(--fg); }
+  .importing button { display: grid; gap: 4px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--muted); font-size: var(--step--1); text-align: left; cursor: default; border-radius: 6px; }
+  .importing button:hover { background: var(--raised); color: var(--fg); }
+  .importing .bar { height: 3px; border-radius: 99px; background: var(--well); overflow: hidden; }
+  .importing .bar i { display: block; height: 100%; background: var(--accent); }
+  .importing .bar.stalled i { background: var(--danger, oklch(0.65 0.2 25)); }
+  .importing .sub { color: var(--danger, oklch(0.65 0.2 25)); }
+  .importing .sub.Safe { color: var(--muted); }
+  .importing .sub.OneCopy { color: var(--warn, oklch(0.78 0.15 75)); }
   .nav-empty { padding: 6px 8px; color: var(--faint); font-size: var(--step--1); }
   .search input { width: 100%; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--well); color: var(--fg); margin: 2px 0 6px; }
   .search input:focus { outline: none; border-color: var(--accent); }

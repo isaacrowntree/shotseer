@@ -1,4 +1,4 @@
-//! SigLIP 2 image encoder on Apple Silicon through MLX (Apple's ML framework, on the GPU).
+//! SigLIP 2 image and text encoders on Apple Silicon through MLX (Apple's ML framework, on the GPU).
 //!
 //! Measured on an M3 Pro (2026-11-21, docs/adr/0004): MLX ~24 images/s, ONNX Runtime ~2.3/s
 //! (its Core ML backend falls back to the CPU for this model), and Core ML conversion of the
@@ -35,7 +35,7 @@ impl Siglip {
     pub fn load(path: &Path) -> Result<Siglip> {
         let raw = Array::load_safetensors(path).map_err(e).with_context(|| format!("loading {}", path.display()))?;
         let mut w: HashMap<String, Array> = HashMap::new();
-        let get = |k: &str| raw.get(&format!("vision_model.{k}")).ok_or_else(|| anyhow!("weights missing {k}"));
+        let get = |k: &str| raw.get(&format!("vision_model.{k}")).cloned().ok_or_else(|| anyhow!("weights missing {k}"));
         let f16 = |a: &Array| a.as_dtype(Dtype::Float16).map_err(e);
         // Linear layers as (in, out) so x @ W needs no transpose per call.
         let lin = |w: &mut HashMap<String, Array>, name: &str, weight: Array, bias: Array| -> Result<()> {
@@ -46,20 +46,11 @@ impl Siglip {
         // Patch embedding: conv(16×16, stride 16) == linear on flattened (c, ky, kx) patches.
         let pw = get("embeddings.patch_embedding.weight")?.reshape(&[D, 3 * PATCH * PATCH]).map_err(e)?;
         lin(&mut w, "patch", pw, get("embeddings.patch_embedding.bias")?.clone())?;
-        w.insert("pos".into(), f16(get("embeddings.position_embedding.weight")?)?);
-        for i in 0..LAYERS {
-            let p = format!("encoder.layers.{i}");
-            for n in ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.out_proj", "mlp.fc1", "mlp.fc2"] {
-                lin(&mut w, &format!("{i}.{n}"), get(&format!("{p}.{n}.weight"))?.clone(), get(&format!("{p}.{n}.bias"))?.clone())?;
-            }
-            for n in ["layer_norm1", "layer_norm2"] {
-                w.insert(format!("{i}.{n}.w"), f16(get(&format!("{p}.{n}.weight"))?)?);
-                w.insert(format!("{i}.{n}.b"), f16(get(&format!("{p}.{n}.bias"))?)?);
-            }
-        }
+        w.insert("pos".into(), f16(&get("embeddings.position_embedding.weight")?)?);
+        load_layers(&mut w, &get)?;
         for n in ["post_layernorm", "head.layernorm"] {
-            w.insert(format!("{n}.w"), f16(get(&format!("{n}.weight"))?)?);
-            w.insert(format!("{n}.b"), f16(get(&format!("{n}.bias"))?)?);
+            w.insert(format!("{n}.w"), f16(&get(&format!("{n}.weight"))?)?);
+            w.insert(format!("{n}.b"), f16(&get(&format!("{n}.bias"))?)?);
         }
         // Pooling head: one multi-head attention with packed q/k/v projections.
         let ipw = get("head.attention.in_proj_weight")?;
@@ -72,10 +63,26 @@ impl Siglip {
         lin(&mut w, "head.out", get("head.attention.out_proj.weight")?.clone(), get("head.attention.out_proj.bias")?.clone())?;
         lin(&mut w, "head.fc1", get("head.mlp.fc1.weight")?.clone(), get("head.mlp.fc1.bias")?.clone())?;
         lin(&mut w, "head.fc2", get("head.mlp.fc2.weight")?.clone(), get("head.mlp.fc2.bias")?.clone())?;
-        w.insert("probe".into(), f16(get("head.probe")?)?);
+        w.insert("probe".into(), f16(&get("head.probe")?)?);
         let all: Vec<&Array> = w.values().collect();
         mlx_rs::transforms::eval(all).map_err(e)?;
         Ok(Siglip { w })
+    }
+
+    /// The 12 pre-norm transformer layers, shared by both towers.
+    fn layers(&self, mut x: Array, bi: i32, n: i32) -> Result<Array> {
+        for i in 0..LAYERS {
+            let h = self.norm(&x, &format!("{i}.layer_norm1"))?;
+            let q = Self::heads(&self.linear(&h, &format!("{i}.self_attn.q_proj"))?, bi, n)?;
+            let k = Self::heads(&self.linear(&h, &format!("{i}.self_attn.k_proj"))?, bi, n)?;
+            let v = Self::heads(&self.linear(&h, &format!("{i}.self_attn.v_proj"))?, bi, n)?;
+            let a = Self::attend(&q, &k, &v, bi, n)?;
+            x = x.add(&self.linear(&a, &format!("{i}.self_attn.out_proj"))?).map_err(e)?;
+            let h = self.norm(&x, &format!("{i}.layer_norm2"))?;
+            let m = nn::gelu_approximate(self.linear(&h, &format!("{i}.mlp.fc1"))?).map_err(e)?;
+            x = x.add(&self.linear(&m, &format!("{i}.mlp.fc2"))?).map_err(e)?;
+        }
+        Ok(x)
     }
 
     fn p(&self, k: &str) -> &Array {
@@ -121,18 +128,8 @@ impl Siglip {
             .map_err(e)?
             .reshape(&[bi, n, 3 * PATCH * PATCH])
             .map_err(e)?;
-        let mut x = self.linear(&x, "patch")?.add(self.p("pos")).map_err(e)?;
-        for i in 0..LAYERS {
-            let h = self.norm(&x, &format!("{i}.layer_norm1"))?;
-            let q = Self::heads(&self.linear(&h, &format!("{i}.self_attn.q_proj"))?, bi, n)?;
-            let k = Self::heads(&self.linear(&h, &format!("{i}.self_attn.k_proj"))?, bi, n)?;
-            let v = Self::heads(&self.linear(&h, &format!("{i}.self_attn.v_proj"))?, bi, n)?;
-            let a = Self::attend(&q, &k, &v, bi, n)?;
-            x = x.add(&self.linear(&a, &format!("{i}.self_attn.out_proj"))?).map_err(e)?;
-            let h = self.norm(&x, &format!("{i}.layer_norm2"))?;
-            let m = nn::gelu_approximate(self.linear(&h, &format!("{i}.mlp.fc1"))?).map_err(e)?;
-            x = x.add(&self.linear(&m, &format!("{i}.mlp.fc2"))?).map_err(e)?;
-        }
+        let x = self.linear(&x, "patch")?.add(self.p("pos")).map_err(e)?;
+        let x = self.layers(x, bi, n)?;
         let x = self.norm(&x, "post_layernorm")?;
         // Attention pooling: the learned probe attends over all patches.
         let probe = mlx_rs::ops::broadcast_to(self.p("probe"), &[bi, 1, D]).map_err(e)?;
@@ -142,6 +139,66 @@ impl Siglip {
         let o = self.linear(&Self::attend(&q, &k, &v, bi, 1)?, "head.out")?;
         let m = self.linear(&nn::gelu_approximate(self.linear(&self.norm(&o, "head.layernorm")?, "head.fc1")?).map_err(e)?, "head.fc2")?;
         let out = o.add(&m).map_err(e)?.reshape(&[bi, D]).map_err(e)?.as_dtype(Dtype::Float32).map_err(e)?;
+        out.eval().map_err(e)?;
+        Ok(out.as_slice::<f32>().to_vec())
+    }
+}
+
+/// The encoder layers' weights (`encoder.layers.N.…` under the tower's prefix) as (in, out) fp16.
+fn load_layers(w: &mut HashMap<String, Array>, get: &dyn Fn(&str) -> Result<Array>) -> Result<()> {
+    for i in 0..LAYERS {
+        let p = format!("encoder.layers.{i}");
+        for n in ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.out_proj", "mlp.fc1", "mlp.fc2"] {
+            let (wt, b) = (get(&format!("{p}.{n}.weight"))?, get(&format!("{p}.{n}.bias"))?);
+            let wt = wt.t();
+            w.insert(format!("{i}.{n}.w"), wt.as_dtype(Dtype::Float16).map_err(e)?);
+            w.insert(format!("{i}.{n}.b"), b.as_dtype(Dtype::Float16).map_err(e)?);
+        }
+        for n in ["layer_norm1", "layer_norm2"] {
+            w.insert(format!("{i}.{n}.w"), get(&format!("{p}.{n}.weight"))?.as_dtype(Dtype::Float16).map_err(e)?);
+            w.insert(format!("{i}.{n}.b"), get(&format!("{p}.{n}.bias"))?.as_dtype(Dtype::Float16).map_err(e)?);
+        }
+    }
+    Ok(())
+}
+
+/// The text tower: token + position embeddings → the same 12 layers → final LayerNorm → the last
+/// position (SigLIP pools there; inputs are padded to 64) → a linear head.
+pub struct SiglipText(Siglip);
+
+/// Positions the text tower reads.
+const TEXT_LEN: i32 = 64;
+
+impl SiglipText {
+    /// Load `text_model.*` weights (any float type).
+    pub fn load(path: &Path) -> Result<SiglipText> {
+        let raw = Array::load_safetensors(path).map_err(e).with_context(|| format!("loading {}", path.display()))?;
+        let mut w: HashMap<String, Array> = HashMap::new();
+        let get = |k: &str| raw.get(&format!("text_model.{k}")).cloned().ok_or_else(|| anyhow!("weights missing {k}"));
+        let f16 = |a: &Array| a.as_dtype(Dtype::Float16).map_err(e);
+        w.insert("tok".into(), f16(&get("embeddings.token_embedding.weight")?)?);
+        w.insert("pos".into(), f16(&get("embeddings.position_embedding.weight")?)?);
+        load_layers(&mut w, &get)?;
+        w.insert("final.w".into(), f16(&get("final_layer_norm.weight")?)?);
+        w.insert("final.b".into(), f16(&get("final_layer_norm.bias")?)?);
+        w.insert("head.w".into(), f16(&get("head.weight")?.t())?);
+        w.insert("head.b".into(), f16(&get("head.bias")?)?);
+        let all: Vec<&Array> = w.values().collect();
+        mlx_rs::transforms::eval(all).map_err(e)?;
+        Ok(SiglipText(Siglip { w }))
+    }
+
+    /// Embed `b` inputs of 64 token ids each. Returns b × 768 (not normalised).
+    pub fn embed(&self, ids: &[i32], b: usize) -> Result<Vec<f32>> {
+        let m = &self.0;
+        let bi = b as i32;
+        let idx = Array::from_slice(ids, &[bi, TEXT_LEN]);
+        let x = m.p("tok").take_axis(&idx, 0).map_err(e)?.add(m.p("pos")).map_err(e)?;
+        let x = m.layers(x, bi, TEXT_LEN)?;
+        let x = m.norm(&x, "final")?;
+        let last = Array::from_slice(&[TEXT_LEN - 1], &[1]);
+        let x = x.take_axis(&last, 1).map_err(e)?.reshape(&[bi, D]).map_err(e)?;
+        let out = m.linear(&x, "head")?.as_dtype(Dtype::Float32).map_err(e)?;
         out.eval().map_err(e)?;
         Ok(out.as_slice::<f32>().to_vec())
     }
