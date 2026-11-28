@@ -197,7 +197,10 @@ type Lists = std::collections::BTreeMap<String, Vec<String>>;
 
 /// Every hand-picked list of a library.
 pub fn load_lists(library: &Path) -> Lists {
-    std::fs::read(library.join(crate::library::STATE_DIR).join(LISTS)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(library.join(crate::library::STATE_DIR).join(LISTS))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn save_lists(library: &Path, l: &Lists) -> Result<()> {
@@ -803,7 +806,8 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let lib = t.path();
         std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
-        set_list(lib, "best", &["2026/2026-11-20/C.JPG".into(), "2026/2026-11-08 Fiesta/A.JPG".into(), "2026/2026-11-20/C.JPG".into()]).unwrap();
+        set_list(lib, "best", &["2026/2026-11-20/C.JPG".into(), "2026/2026-11-08 Fiesta/A.JPG".into(), "2026/2026-11-20/C.JPG".into()])
+            .unwrap();
         assert_eq!(load_lists(lib)["best"].len(), 2, "no photo twice");
         let meta = Meta::load(lib);
         let q = Query { list: Some("best".into()), ..Default::default() };

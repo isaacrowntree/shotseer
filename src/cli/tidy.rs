@@ -1,7 +1,7 @@
 //! Old dumps and exports (`merge`, `exports-reorg`).
 
-use crate::*;
 use crate::cli::import::FailedOut;
+use crate::*;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -319,11 +319,7 @@ pub fn run_exports_reorg(
     }
     let mut o = ReorgOut {
         dry_run,
-        shoots: plan
-            .shoots
-            .iter()
-            .map(|sh| ShootOut { from: exports.join(&sh.from), to: sh.to.clone(), files: sh.files })
-            .collect(),
+        shoots: plan.shoots.iter().map(|sh| ShootOut { from: exports.join(&sh.from), to: sh.to.clone(), files: sh.files }).collect(),
         moves: plan.moves.iter().map(|(f, t)| MoveOut { from: f.clone(), to: t.clone() }).collect(),
         day_renames: plan.day_renames.iter().map(|(f, t)| MoveOut { from: f.clone(), to: t.clone() }).collect(),
         left: plan.left.clone(),

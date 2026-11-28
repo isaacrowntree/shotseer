@@ -888,7 +888,9 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Components { install, only, .. } => cli::components::components(install, only),
         Cmd::Sync { cmd } => cli::sync::sync_cmd(cmd),
         Cmd::People { cmd } => cli::people::run(cmd),
-        Cmd::Lightroom { cmd: LightroomCmd::Import { catalog, into, dry_run, yes, .. } } => cli::lightroom::import(&catalog, into, dry_run, yes),
+        Cmd::Lightroom { cmd: LightroomCmd::Import { catalog, into, dry_run, yes, .. } } => {
+            cli::lightroom::import(&catalog, into, dry_run, yes)
+        }
         Cmd::Tools { cmd } => match cmd {
             ToolsCmd::List => cli::tools::list(),
             ToolsCmd::Describe { tool, .. } => cli::tools::describe(&tool),
@@ -946,7 +948,9 @@ fn run(cmd: Cmd) -> Result<()> {
             cli::tidy::run_exports_reorg(&exports, &library, name_days, lightroom.as_deref(), verbose, dry_run, yes)
         }
         Cmd::Search { phrase, library, limit, .. } => cli::find::search(phrase, library, limit),
-        Cmd::Similar { file, limit, duplicates, library, window, min, .. } => cli::find::similar(file, limit, duplicates, library, window, min),
+        Cmd::Similar { file, limit, duplicates, library, window, min, .. } => {
+            cli::find::similar(file, limit, duplicates, library, window, min)
+        }
         Cmd::Collections { cmd, library } => cli::find::collections(cmd, library),
         Cmd::Catalog { library, offline, .. } => cli::find::catalog(library, offline),
         Cmd::Stats { library, .. } => cli::find::stats(library),

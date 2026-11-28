@@ -144,7 +144,9 @@ pub fn upload(
         None => {
             let s = server(server_url.clone());
             let p = nexxara(&s)?;
-            let Some(ed) = edition else { return Err(fail(Code::Usage, "say which gallery: --edition <id> (siftshot publish nexxara destinations)")) };
+            let Some(ed) = edition else {
+                return Err(fail(Code::Usage, "say which gallery: --edition <id> (siftshot publish nexxara destinations)"));
+            };
             let send = SendAs::parse(&send).ok_or_else(|| anyhow::anyhow!("--send takes original, full or web"))?;
             let mut photos: Vec<PathBuf> = files.iter().map(|f| f.canonicalize().unwrap_or_else(|_| f.clone())).collect();
             if let Some(d) = picks {

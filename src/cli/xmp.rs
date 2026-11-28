@@ -58,7 +58,12 @@ pub fn run(dir: &Path, ai_tags: bool, dry_run: bool) -> Result<()> {
                 (Ok(()), true) => o.created += 1,
                 (Ok(()), false) => o.updated += 1,
             }
-            o.sidecars.push(SidecarOut { sidecar: rel.clone(), action: verb.into(), changes: p.merged.changes.clone(), kept: p.merged.kept.clone() });
+            o.sidecars.push(SidecarOut {
+                sidecar: rel.clone(),
+                action: verb.into(),
+                changes: p.merged.changes.clone(),
+                kept: p.merged.kept.clone(),
+            });
         }
         for k in &p.merged.kept {
             say!("  kept   {rel}: {k}");
@@ -73,13 +78,7 @@ pub fn run(dir: &Path, ai_tags: bool, dry_run: bool) -> Result<()> {
         o.failed.push(SkippedOut { photo: photo.clone(), why: e.clone() });
     }
     let would = if dry_run { "would be " } else { "" };
-    say!(
-        "{} sidecars {would}created, {} {would}updated, {} skipped, {} failed.",
-        o.created,
-        o.updated,
-        o.skipped.len(),
-        o.failed.len()
-    );
+    say!("{} sidecars {would}created, {} {would}updated, {} skipped, {} failed.", o.created, o.updated, o.skipped.len(), o.failed.len());
     o.in_lightroom = r.plans.iter().filter(|p| p.creates() && siftshot::xmp::in_lightroom(&p.photo, &s) == Some(true)).count();
     if o.in_lightroom > 0 {
         say!(

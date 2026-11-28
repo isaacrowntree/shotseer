@@ -175,13 +175,18 @@ fn read_conn(conn: &Connection) -> Result<Catalog> {
     const FROM: &str = "FROM Adobe_images i JOIN AgLibraryFile f ON i.rootFile = f.id_local
          JOIN AgLibraryFolder fo ON f.folder = fo.id_local JOIN AgLibraryRootFolder r ON fo.rootFolder = r.id_local";
     type Row = (i64, String, Option<f64>, Option<f64>, Option<String>, Option<f64>, Option<i64>);
-    let full = format!("SELECT i.id_local, r.absolutePath || fo.pathFromRoot || f.idx_filename, i.pick, i.rating, i.colorLabels, i.touchTime, i.masterImage {FROM}");
-    let get = |r: &rusqlite::Row| -> rusqlite::Result<Row> { Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)) };
+    let full = format!(
+        "SELECT i.id_local, r.absolutePath || fo.pathFromRoot || f.idx_filename, i.pick, i.rating, i.colorLabels, i.touchTime, i.masterImage {FROM}"
+    );
+    let get =
+        |r: &rusqlite::Row| -> rusqlite::Result<Row> { Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)) };
     let photos: Vec<Row> = match rows(conn, &full, get) {
         Ok(v) => v,
         Err(e) => {
             // An older or different schema: the photos, flags and stars at least.
-            let basic = format!("SELECT i.id_local, r.absolutePath || fo.pathFromRoot || f.idx_filename, i.pick, i.rating, NULL, NULL, i.masterImage {FROM}");
+            let basic = format!(
+                "SELECT i.id_local, r.absolutePath || fo.pathFromRoot || f.idx_filename, i.pick, i.rating, NULL, NULL, i.masterImage {FROM}"
+            );
             let v = rows(conn, &basic, get).context("this doesn't look like a Lightroom Classic catalog (no photos table)")?;
             c.notes.push(format!("colour labels and change times not read ({e}): every Lightroom value counts as older than Siftshot's"));
             v
@@ -210,8 +215,9 @@ fn read_conn(conn: &Connection) -> Result<Catalog> {
         });
     }
     // Keywords, with their hierarchy ("Places|Sydney"; the unnamed root row is left out).
-    match rows(conn, "SELECT id_local, name, parent FROM AgLibraryKeyword", |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?)))
-    {
+    match rows(conn, "SELECT id_local, name, parent FROM AgLibraryKeyword", |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?))
+    }) {
         Ok(kw) => {
             let node: HashMap<i64, (Option<String>, Option<i64>)> = kw.into_iter().map(|(id, n, p)| (id, (n, p))).collect();
             let path = |mut id: i64| {
@@ -270,7 +276,8 @@ fn read_conn(conn: &Connection) -> Result<Catalog> {
             for (image, city, state, country, location, creator) in v {
                 if let Some(&i) = by_image.get(&image) {
                     let p = &mut c.photos[i].iptc;
-                    (p.city, p.state, p.country, p.location, p.creator) = (clean(city), clean(state), clean(country), clean(location), clean(creator));
+                    (p.city, p.state, p.country, p.location, p.creator) =
+                        (clean(city), clean(state), clean(country), clean(location), clean(creator));
                 }
             }
         }
@@ -278,7 +285,13 @@ fn read_conn(conn: &Connection) -> Result<Catalog> {
     }
     // Collections: static ones become hand-picked lists; sets give them their full names.
     match rows(conn, "SELECT id_local, name, parent, creationId, CAST(COALESCE(systemOnly, 0) AS INTEGER) FROM AgLibraryCollection", |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?))
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, Option<i64>>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, i64>(4)?,
+        ))
     }) {
         Ok(cols) => {
             let node: HashMap<i64, (Option<String>, Option<i64>)> = cols.iter().map(|(id, n, p, _, _)| (*id, (n.clone(), *p))).collect();
@@ -293,13 +306,14 @@ fn read_conn(conn: &Connection) -> Result<Catalog> {
                 parts.reverse();
                 parts.join(" / ")
             };
-            let members: Vec<(i64, i64)> = rows(conn, "SELECT collection, image FROM AgLibraryCollectionImage ORDER BY collection, positionInCollection", |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .unwrap_or_else(|e| {
-                c.notes.push(format!("collection members not read ({e})"));
-                vec![]
-            });
+            let members: Vec<(i64, i64)> =
+                rows(conn, "SELECT collection, image FROM AgLibraryCollectionImage ORDER BY collection, positionInCollection", |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap_or_else(|e| {
+                    c.notes.push(format!("collection members not read ({e})"));
+                    vec![]
+                });
             let mut of: HashMap<i64, Vec<i64>> = HashMap::new();
             for (col, image) in members {
                 of.entry(col).or_default().push(image);
@@ -407,9 +421,9 @@ fn locate(library: &Path, lib_dir: &str, lr_path: &str) -> Option<String> {
         }
     }
     let parts: Vec<&str> = lr_path.split('/').filter(|p| !p.is_empty()).collect();
-    (0..parts.len().saturating_sub(1)).map(|skip| parts[skip..].join("/")).find(|rel| {
-        !rel.starts_with(library::STATE_DIR) && !rel.contains(':') && library.join(rel).is_file()
-    })
+    (0..parts.len().saturating_sub(1))
+        .map(|skip| parts[skip..].join("/"))
+        .find(|rel| !rel.starts_with(library::STATE_DIR) && !rel.contains(':') && library.join(rel).is_file())
 }
 
 /// Work out what importing `cat` into `library` changes. Reads only.
@@ -524,7 +538,8 @@ pub fn plan(cat: &Catalog, library: &Path, catalog_id: &str) -> Result<Plan> {
         let id = format!("lightroom-{catalog_id}-{}", c.id);
         let rels: Vec<String> = c.images.iter().filter_map(|i| where_is.get(i).cloned()).collect();
         let missing = c.images.len() - rels.len();
-        let mut cp = CollectionPlan { name: c.name.clone(), id: id.clone(), photos: rels.len(), missing, action: String::new(), note: None, rels };
+        let mut cp =
+            CollectionPlan { name: c.name.clone(), id: id.clone(), photos: rels.len(), missing, action: String::new(), note: None, rels };
         if c.smart {
             cp.action = "skipped".into();
             cp.note = Some("a smart collection: its rules aren't translated (make it again with `siftshot collections add`)".into());
@@ -594,9 +609,7 @@ pub fn apply(plan: Plan, library: &Path) -> Result<Applied> {
 /// name), so importing it again updates the same collections.
 pub fn catalog_id(catalog: &Path) -> String {
     let from_db = open(catalog).ok().and_then(|o| {
-        o.conn
-            .query_row("SELECT value FROM Adobe_variablesTable WHERE name = 'Adobe_storeProviderID'", [], |r| r.get::<_, String>(0))
-            .ok()
+        o.conn.query_row("SELECT value FROM Adobe_variablesTable WHERE name = 'Adobe_storeProviderID'", [], |r| r.get::<_, String>(0)).ok()
     });
     let raw = from_db.unwrap_or_else(|| catalog.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
     raw.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(36).collect::<String>().to_lowercase()

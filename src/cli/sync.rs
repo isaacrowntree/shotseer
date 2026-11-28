@@ -156,7 +156,10 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 pair,
                 std::sync::Arc::new(move |e| {
                     if json {
-                        out::event("sync", &ServeEvent { event: "sync".into(), port: None, code: None, detail: serde_json::to_value(&e).ok() });
+                        out::event(
+                            "sync",
+                            &ServeEvent { event: "sync".into(), port: None, code: None, detail: serde_json::to_value(&e).ok() },
+                        );
                     } else {
                         println!("{}", serde_json::to_string(&e).unwrap_or_default());
                     }
@@ -170,7 +173,11 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                             &ServeEvent { event: "listening".into(), port: Some(sync::port()), code: Some(code.clone()), detail: None },
                         );
                     } else {
-                        println!("Main library \"{}\" listening on port {}. Pairing code (10 min): {code}", s.sync.device_name, sync::port());
+                        println!(
+                            "Main library \"{}\" listening on port {}. Pairing code (10 min): {code}",
+                            s.sync.device_name,
+                            sync::port()
+                        );
                     }
                 },
             )?;
@@ -186,11 +193,20 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 }
                 None => match sync::discover(4).as_slice() {
                     [one] => one.addr.clone(),
-                    [] => return Err(fail_hint(Code::Unreachable, "No main library found on the network.", "Give its address: siftshot sync pair CODE HOST")),
+                    [] => {
+                        return Err(fail_hint(
+                            Code::Unreachable,
+                            "No main library found on the network.",
+                            "Give its address: siftshot sync pair CODE HOST",
+                        ));
+                    }
                     many => {
                         return Err(fail(
                             Code::Usage,
-                            format!("Several main libraries found, give one address: {:?}", many.iter().map(|f| &f.addr).collect::<Vec<_>>()),
+                            format!(
+                                "Several main libraries found, give one address: {:?}",
+                                many.iter().map(|f| &f.addr).collect::<Vec<_>>()
+                            ),
                         ));
                     }
                 },
@@ -256,7 +272,11 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 // No choice given: a person at a terminal is asked; a script frees nothing.
                 None if rep.sent.is_empty() || !out::can_ask() => None,
                 None => out::confirm(
-                    &format!("Free {} on this computer ({} files the main library has verified)?", human_bytes(rep.freeable()), rep.sent.len()),
+                    &format!(
+                        "Free {} on this computer ({} files the main library has verified)?",
+                        human_bytes(rep.freeable()),
+                        rep.sent.len()
+                    ),
                     false,
                 )
                 .ok()
@@ -272,12 +292,13 @@ pub fn sync_cmd(cmd: SyncCmd) -> Result<()> {
                 remaining: rep.remaining,
                 stopped: rep.stopped.clone(),
                 kept_main: rep.kept_main.clone(),
-                then: then.map(|t| match t {
-                    ThenArg::Free => "free",
-                    ThenArg::Recent => "recent",
-                    ThenArg::Keep => "keep",
-                })
-                .map(str::to_string),
+                then: then
+                    .map(|t| match t {
+                        ThenArg::Free => "free",
+                        ThenArg::Recent => "recent",
+                        ThenArg::Keep => "keep",
+                    })
+                    .map(str::to_string),
                 freed: None,
             };
             if let Some(k) = keep {

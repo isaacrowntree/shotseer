@@ -36,7 +36,11 @@ fn ev(e: TetherEvent) {
 pub fn run(port: Option<u16>, no_usb: bool, show_password: bool) -> Result<()> {
     let mut s = Settings::load();
     let Some(staging) = tether::staging_dir(&s) else {
-        return Err(fail_hint(Code::NoLibrary, "No photo library set.", "Run `siftshot import --photos DIR --save` once, or choose it in the app."));
+        return Err(fail_hint(
+            Code::NoLibrary,
+            "No photo library set.",
+            "Run `siftshot import --photos DIR --save` once, or choose it in the app.",
+        ));
     };
     let mut changed = tether::ensure_password(&mut s.tether);
     if let Some(p) = port {
@@ -54,7 +58,13 @@ pub fn run(port: Option<u16>, no_usb: bool, show_password: bool) -> Result<()> {
     } else {
         "(hidden: see Siftshot ▸ Settings ▸ Tethering, or pass --show-password)".into()
     };
-    ev(TetherEvent { event: "ready".into(), host: Some(host.clone()), port: Some(t.port), user: Some(t.user.clone()), ..Default::default() });
+    ev(TetherEvent {
+        event: "ready".into(),
+        host: Some(host.clone()),
+        port: Some(t.port),
+        user: Some(t.user.clone()),
+        ..Default::default()
+    });
     say!("On the camera: MENU → Network → Transfer/Remote → FTP Transfer Func. → Server Setting:");
     say!("  Host Name  {host}\n  Port       {}\n  User       {}\n  Password   {password}", t.port, t.user);
     say!("  Secure Protocol Off, Passive Mode On. Then FTP Function On, and Auto FTP Transfer On to send each shot as you take it.");
@@ -71,7 +81,7 @@ pub fn run(port: Option<u16>, no_usb: bool, show_password: bool) -> Result<()> {
         }
         for e in &b.errors {
             eprintln!("  FAILED {e}");
-            ev(TetherEvent { event: "error".into(), message: Some(e.to_string()), ..Default::default() });
+            ev(TetherEvent { event: "error".into(), message: Some(e.clone()), ..Default::default() });
         }
     }));
     let keys = importer.clone();
@@ -198,7 +208,8 @@ pub fn segment(cmd: crate::SegmentCmd) -> Result<()> {
                 to
             } else {
                 let s = Settings::load();
-                let to = siftshot::segments::rename(&library, &day, number, name, place, siftshot::config::lightroom_catalog(&s).as_deref())?;
+                let to =
+                    siftshot::segments::rename(&library, &day, number, name, place, siftshot::config::lightroom_catalog(&s).as_deref())?;
                 say!("Renamed to {}", to.display());
                 to
             };

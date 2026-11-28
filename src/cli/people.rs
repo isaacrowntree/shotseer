@@ -93,9 +93,8 @@ pub fn run(cmd: PeopleCmd) -> Result<()> {
                     s.people.arcface_terms = None;
                     if !c && !dry_run {
                         eprintln!("{}", siftshot::components::ARCFACE_TERMS);
-                        out::confirm("Accept and use ArcFace?", yes).map_err(|e| {
-                            e.context("People not switched on (answer --commercial yes to use SFace, Apache-2.0, instead)")
-                        })?;
+                        out::confirm("Accept and use ArcFace?", yes)
+                            .map_err(|e| e.context("People not switched on (answer --commercial yes to use SFace, Apache-2.0, instead)"))?;
                         s.people.arcface_terms = Some(format!(
                             "{} @ {}",
                             siftshot::components::ARCFACE_TERMS_VERSION,
@@ -216,7 +215,10 @@ pub fn run(cmd: PeopleCmd) -> Result<()> {
             say!("{} into #{}", if dry_run { "Would merge" } else { "Merged" }, ids[0]);
             if out::json() {
                 let name = st.person(ids[0])?.and_then(|p| p.name);
-                out::emit("people merge", &ChangeOut { person: Some(ids[0]), name, others: ids[1..].to_vec(), faces: None, all: false, dry_run })?;
+                out::emit(
+                    "people merge",
+                    &ChangeOut { person: Some(ids[0]), name, others: ids[1..].to_vec(), faces: None, all: false, dry_run },
+                )?;
             }
         }
         PeopleCmd::Forget { person: who, all, library: l, yes, dry_run } => {

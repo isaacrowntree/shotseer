@@ -92,13 +92,24 @@ pub fn import(catalog: &std::path::Path, into: Option<PathBuf>, dry_run: bool, y
         photos: cat.photos.len(),
         matched: plan.matched,
         not_in_library: plan.not_in_library.clone(),
-        folders: plan.folders.iter().map(|f| FolderOut { lightroom: f.lightroom.clone(), library: f.library.clone(), photos: f.photos }).collect(),
+        folders: plan
+            .folders
+            .iter()
+            .map(|f| FolderOut { lightroom: f.lightroom.clone(), library: f.library.clone(), photos: f.photos })
+            .collect(),
         changes: plan.changes.iter().map(change).collect(),
         kept: plan.kept.iter().map(change).collect(),
         collections: plan
             .collections
             .iter()
-            .map(|c| CollectionOut { name: c.name.clone(), id: c.id.clone(), photos: c.photos, missing: c.missing, action: c.action.clone(), note: c.note.clone() })
+            .map(|c| CollectionOut {
+                name: c.name.clone(),
+                id: c.id.clone(),
+                photos: c.photos,
+                missing: c.missing,
+                action: c.action.clone(),
+                note: c.note.clone(),
+            })
             .collect(),
         virtual_copies: plan.virtual_copies,
         unknown_labels: plan.unknown_labels.clone(),
@@ -119,7 +130,11 @@ pub fn import(catalog: &std::path::Path, into: Option<PathBuf>, dry_run: bool, y
         let would = if dry_run { "would take" } else { "takes" };
         println!(
             "From Lightroom ({would}): {}",
-            if by.is_empty() { "nothing new".to_string() } else { by.iter().map(|(k, n)| format!("{n} {k}")).collect::<Vec<_>>().join(", ") }
+            if by.is_empty() {
+                "nothing new".to_string()
+            } else {
+                by.iter().map(|(k, n)| format!("{n} {k}")).collect::<Vec<_>>().join(", ")
+            }
         );
         for c in o.changes.iter().take(if dry_run { 40 } else { 0 }) {
             println!("  {} {}: {} → {}", c.photo, c.kind, short(&c.siftshot), short(&c.lightroom));
@@ -141,7 +156,10 @@ pub fn import(catalog: &std::path::Path, into: Option<PathBuf>, dry_run: bool, y
             );
         }
         if !o.not_in_library.is_empty() {
-            println!("{} photos aren't in the library (nothing is copied; import their folders first, then run this again).", o.not_in_library.len());
+            println!(
+                "{} photos aren't in the library (nothing is copied; import their folders first, then run this again).",
+                o.not_in_library.len()
+            );
         }
         if o.virtual_copies > 0 {
             println!("{} virtual copies left out (Siftshot has no virtual copies).", o.virtual_copies);
@@ -162,7 +180,15 @@ pub fn import(catalog: &std::path::Path, into: Option<PathBuf>, dry_run: bool, y
     }
     let work = !plan.changes.is_empty() || plan.collections.iter().any(|c| c.action == "new" || c.action == "updated");
     if work {
-        out::confirm(&format!("Take {} values and {} collections from Lightroom into {}?", plan.changes.len(), plan.collections.iter().filter(|c| c.action == "new" || c.action == "updated").count(), library.display()), yes)?;
+        out::confirm(
+            &format!(
+                "Take {} values and {} collections from Lightroom into {}?",
+                plan.changes.len(),
+                plan.collections.iter().filter(|c| c.action == "new" || c.action == "updated").count(),
+                library.display()
+            ),
+            yes,
+        )?;
         let a = lr::apply(plan, &library)?;
         say!("Done: {} values on {} photos, {} collections.", a.values, a.photos, a.collections);
     } else {

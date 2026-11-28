@@ -48,7 +48,7 @@ pub fn index(library: PathBuf, exports: Option<PathBuf>, limit: Option<usize>, t
     out::end_progress();
     let secs = t.elapsed().as_secs_f32();
     say!("Embedded {n} shots on {} in {:.0}s ({:.1}/s)", backend.name, secs, n as f32 / secs.max(0.001));
-    let mut o = IndexOut { embedded: n, backend: backend.name.to_string(), seconds: secs, ..Default::default() };
+    let mut o = IndexOut { embedded: n, backend: backend.name.clone(), seconds: secs, ..Default::default() };
     // [stream V: taste retrain] Without --exports: retrain from the export record and flags when they changed.
     if exports.is_none() {
         match ml::retrain_if_stale(&library)? {
@@ -82,7 +82,8 @@ pub fn index(library: PathBuf, exports: Option<PathBuf>, limit: Option<usize>, t
         let tagger = ml::Tagger::load()?;
         let mut emb = ml::Embedder::load()?;
         for (p, v) in tag.iter().zip(emb.embed(&tag)?) {
-            let tags: Vec<(String, f32)> = v.map(|v| tagger.describe(&v).into_iter().map(|t| (t.tag.to_string(), t.p)).collect()).unwrap_or_default();
+            let tags: Vec<(String, f32)> =
+                v.map(|v| tagger.describe(&v).into_iter().map(|t| (t.tag.clone(), t.p)).collect()).unwrap_or_default();
             say!("  {}: {}", p.display(), tags.iter().map(|(t, p)| format!("{t} {:.1}%", 100.0 * p)).collect::<Vec<_>>().join(", "));
             o.tags.push(TagsOut { file: p.clone(), tags });
         }

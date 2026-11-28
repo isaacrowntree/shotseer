@@ -1,9 +1,9 @@
 //! Sensor dust (`dust`): build each camera body's dust map from a day (or every day of a library).
 
 use crate::*;
-use siftshot::dust;
 use schemars::JsonSchema;
 use serde::Serialize;
+use siftshot::dust;
 use std::path::Path;
 
 #[derive(Serialize, JsonSchema)]
@@ -44,7 +44,15 @@ fn days(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-pub fn run_dust(dir: &Path, state: Option<&Path>, no_save: bool, remove: bool, dry_run: bool, yes: bool, sheet: Option<&Path>) -> Result<()> {
+pub fn run_dust(
+    dir: &Path,
+    state: Option<&Path>,
+    no_save: bool,
+    remove: bool,
+    dry_run: bool,
+    yes: bool,
+    sheet: Option<&Path>,
+) -> Result<()> {
     let json = out::json();
     let mut all = vec![];
     let mut removed: Vec<RemovedOut> = vec![];
@@ -79,7 +87,11 @@ pub fn run_dust(dir: &Path, state: Option<&Path>, no_save: bool, remove: bool, d
                 done.iter().filter(|r| r.spots > 0).count(),
                 done.iter().map(|r| r.healed).sum::<usize>()
             );
-            removed.extend(done.iter().filter(|r| r.spots > 0).map(|r| RemovedOut { photo: r.photo.clone(), spots: r.spots, healed: r.healed }));
+            removed.extend(done.iter().filter(|r| r.spots > 0).map(|r| RemovedOut {
+                photo: r.photo.clone(),
+                spots: r.spots,
+                healed: r.healed,
+            }));
         }
         if !json {
             println!("{} ({:.1}s)", day.display(), started.elapsed().as_secs_f32());
@@ -119,7 +131,11 @@ pub fn run_dust(dir: &Path, state: Option<&Path>, no_save: bool, remove: bool, d
     if json {
         out::emit(
             "dust",
-            &DustOut { days: all.iter().filter_map(|d| serde_json::to_value(d).ok()).collect(), dry_run, removed: remove.then_some(removed) },
+            &DustOut {
+                days: all.iter().filter_map(|d| serde_json::to_value(d).ok()).collect(),
+                dry_run,
+                removed: remove.then_some(removed),
+            },
         )?;
     }
     Ok(())

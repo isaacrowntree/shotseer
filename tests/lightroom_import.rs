@@ -43,7 +43,11 @@ const DAY: &str = "2025/2025-06-06";
 fn catalog(path: &Path, touched_ms: i64) {
     let c = Connection::open(path).unwrap();
     c.execute_batch(SCHEMA).unwrap();
-    c.execute("INSERT INTO Adobe_variablesTable VALUES (1, 'v1', 'Adobe_storeProviderID', NULL, 'A1B2C3D4-0000-1111-2222-333344445555')", []).unwrap();
+    c.execute(
+        "INSERT INTO Adobe_variablesTable VALUES (1, 'v1', 'Adobe_storeProviderID', NULL, 'A1B2C3D4-0000-1111-2222-333344445555')",
+        [],
+    )
+    .unwrap();
     c.execute("INSERT INTO AgLibraryRootFolder VALUES (10, 'r', 'D:/Photos/Library/', 'Library', NULL)", []).unwrap();
     c.execute("INSERT INTO AgLibraryFolder VALUES (20, 'f0', NULL, '', 10, NULL)", []).unwrap();
     c.execute(&format!("INSERT INTO AgLibraryFolder VALUES (21, 'f1', NULL, '{DAY}/', 10, NULL)"), []).unwrap();
@@ -72,7 +76,8 @@ fn catalog(path: &Path, touched_ms: i64) {
     // A virtual copy of DSC1: same file, its own (rejected) flag. Left out.
     c.execute("INSERT INTO Adobe_images (id_local, id_global, copyName, masterImage, pick, rootFile, touchTime) VALUES (199, 'vc', 'Copy 1', 101, -1, 1101, ?1)", [t]).unwrap();
     // Keywords: the unnamed root, Places › Sydney.
-    c.execute("INSERT INTO AgLibraryKeyword (id_local, id_global, genealogy, name, parent) VALUES (300, 'k0', '', NULL, NULL)", []).unwrap();
+    c.execute("INSERT INTO AgLibraryKeyword (id_local, id_global, genealogy, name, parent) VALUES (300, 'k0', '', NULL, NULL)", [])
+        .unwrap();
     c.execute("INSERT INTO AgLibraryKeyword (id_local, id_global, genealogy, name, lc_name, parent) VALUES (301, 'k1', '/6300/6301', 'Places', 'places', 300)", []).unwrap();
     c.execute("INSERT INTO AgLibraryKeyword (id_local, id_global, genealogy, name, lc_name, parent) VALUES (302, 'k2', '/6300/6301/6302', 'Sydney', 'sydney', 301)", []).unwrap();
     c.execute("INSERT INTO AgLibraryKeywordImage (image, tag) VALUES (101, 302)", []).unwrap();
@@ -83,10 +88,22 @@ fn catalog(path: &Path, touched_ms: i64) {
     // Collections.
     c.execute("INSERT INTO AgLibraryCollection VALUES (500, 'com.adobe.ag.library.group', '', NULL, 'Weddings', NULL, '')", []).unwrap();
     c.execute("INSERT INTO AgLibraryCollection VALUES (501, 'com.adobe.ag.library.collection', '', NULL, 'Best', 500, '')", []).unwrap();
-    c.execute("INSERT INTO AgLibraryCollection VALUES (502, 'com.adobe.ag.library.smart_collection', '', NULL, 'Five stars', NULL, '')", []).unwrap();
-    c.execute("INSERT INTO AgLibraryCollection VALUES (503, 'com.adobe.ag.library.collection', '', NULL, 'Quick Collection', NULL, 1.0)", []).unwrap();
+    c.execute(
+        "INSERT INTO AgLibraryCollection VALUES (502, 'com.adobe.ag.library.smart_collection', '', NULL, 'Five stars', NULL, '')",
+        [],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO AgLibraryCollection VALUES (503, 'com.adobe.ag.library.collection', '', NULL, 'Quick Collection', NULL, 1.0)",
+        [],
+    )
+    .unwrap();
     for (pos, image) in [(1, 103), (2, 101), (3, 109)] {
-        c.execute("INSERT INTO AgLibraryCollectionImage (collection, image, positionInCollection) VALUES (501, ?1, ?2)", params![image, pos.to_string()]).unwrap();
+        c.execute(
+            "INSERT INTO AgLibraryCollectionImage (collection, image, positionInCollection) VALUES (501, ?1, ?2)",
+            params![image, pos.to_string()],
+        )
+        .unwrap();
     }
     c.execute("INSERT INTO AgLibraryCollectionImage (collection, image, positionInCollection) VALUES (503, 104, '1')", []).unwrap();
 }
@@ -171,7 +188,15 @@ fn a_catalog_from_another_computer_comes_in_and_siftshots_newer_marks_stay() {
     assert_eq!(v["not_in_library"], serde_json::json!([format!("D:/Photos/Library/{DAY}/DSC9.ARW")]));
     assert_eq!(v["folders"][0]["lightroom"], format!("D:/Photos/Library/{DAY}/"));
     assert_eq!(v["folders"][0]["library"], DAY, "found by its folders, not its drive");
-    for (photo, kind) in [("DSC1.ARW", "flag"), ("DSC1.ARW", "stars"), ("DSC1.ARW", "label"), ("DSC1.ARW", "keywords"), ("DSC1.ARW", "iptc"), ("DSC2.ARW", "stars"), ("DSC3.ARW", "stars")] {
+    for (photo, kind) in [
+        ("DSC1.ARW", "flag"),
+        ("DSC1.ARW", "stars"),
+        ("DSC1.ARW", "label"),
+        ("DSC1.ARW", "keywords"),
+        ("DSC1.ARW", "iptc"),
+        ("DSC2.ARW", "stars"),
+        ("DSC3.ARW", "stars"),
+    ] {
         assert!(has(&v["changes"], photo, kind), "{photo} {kind}: {}", v["changes"]);
     }
     assert!(has(&v["kept"], "DSC2.ARW", "flag"), "Siftshot's newer pick stays: {}", v["kept"]);
@@ -242,13 +267,21 @@ fn an_open_catalog_is_read_from_a_copy_and_never_touched() {
     lock.push(".lock");
     fs::write(&lock, b"Lightroom").unwrap();
     let before = snapshot(s.lrcat.parent().unwrap());
-    let tmp_before = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("siftshot-lrcat-")).count();
+    let tmp_before = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("siftshot-lrcat-"))
+        .count();
     let (o, v) = s.import(&["--dry-run"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(v["read_a_copy"], true);
     assert_eq!(v["matched"], 4);
     assert_eq!(snapshot(s.lrcat.parent().unwrap()), before, "catalog, lock and folder untouched");
-    let tmp_after = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("siftshot-lrcat-")).count();
+    let tmp_after = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("siftshot-lrcat-"))
+        .count();
     assert!(tmp_after <= tmp_before, "the private copy is removed");
 }
 

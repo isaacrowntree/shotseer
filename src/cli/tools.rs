@@ -1,8 +1,8 @@
 //! External tools (`tools`, ADR 0021): list, describe, install, run, check.
 
 use crate::*;
-use std::io::Write as _;
 use siftshot::tools::{self, contract::Event, runner};
+use std::io::Write as _;
 
 fn find(spec: &str) -> Result<tools::Tool> {
     tools::find(spec).ok_or_else(|| {
@@ -103,10 +103,10 @@ pub fn describe(tool: &str) -> Result<()> {
 pub fn install(tool: &str, from: Option<String>, no_prepare: bool) -> Result<()> {
     let json = out::json();
     let k = tools::known(tool).ok_or_else(|| {
-        fail(Code::NotFound, format!(
-            "siftshot doesn't know a tool {tool:?} (known: {})",
-            tools::KNOWN.iter().map(|k| k.id).collect::<Vec<_>>().join(", ")
-        ))
+        fail(
+            Code::NotFound,
+            format!("siftshot doesn't know a tool {tool:?} (known: {})", tools::KNOWN.iter().map(|k| k.id).collect::<Vec<_>>().join(", ")),
+        )
     })?;
     let cancel = runner::Cancel::new();
     let say = |json: bool, v: InstallEvent, human: &str| {
@@ -124,9 +124,7 @@ pub fn install(tool: &str, from: Option<String>, no_prepare: bool) -> Result<()>
         total_bytes: None,
         installed: None,
     };
-    let t = tools::install::install(k, from.as_deref(), &cancel, &mut |l| {
-        say(json, ev("progress", Some("installing"), Some(l)), l)
-    })?;
+    let t = tools::install::install(k, from.as_deref(), &cancel, &mut |l| say(json, ev("progress", Some("installing"), Some(l)), l))?;
     if !no_prepare {
         let rep = runner::prepare(
             &t,

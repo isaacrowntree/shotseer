@@ -57,7 +57,11 @@ fn s(p: &Path) -> &str {
 
 fn stdout_json(o: &Output) -> Value {
     serde_json::from_slice(&o.stdout).unwrap_or_else(|e| {
-        panic!("stdout isn't one JSON document ({e}):\n{}\nstderr:\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+        panic!(
+            "stdout isn't one JSON document ({e}):\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        )
     })
 }
 
@@ -71,7 +75,11 @@ fn stderr_error(o: &Output) -> Value {
 }
 
 fn photos_in(dir: &Path) -> usize {
-    walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file() && !e.path().components().any(|c| c.as_os_str() == ".siftshot")).count()
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file() && !e.path().components().any(|c| c.as_os_str() == ".siftshot"))
+        .count()
 }
 
 /// J14-02: with no terminal, a missing photo library is a usage error (exit 2) saying how to give
@@ -158,7 +166,10 @@ fn usage_errors_exit_2() {
     // The help documents the exit codes and the environment.
     let o = sc.run(&["--help"]);
     let help = String::from_utf8_lossy(&o.stdout);
-    assert!(o.status.success() && help.contains("EXIT STATUS") && help.contains("SIFTSHOT_CONFIG") && help.contains("needs_confirmation"), "{help}");
+    assert!(
+        o.status.success() && help.contains("EXIT STATUS") && help.contains("SIFTSHOT_CONFIG") && help.contains("needs_confirmation"),
+        "{help}"
+    );
 }
 
 /// J14-04: `xmp` with a sidecar it couldn't write exits 1 (partly_failed), its JSON naming the photo.

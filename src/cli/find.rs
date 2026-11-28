@@ -133,7 +133,10 @@ pub struct NearGroup {
 }
 
 fn near(library: &std::path::Path, groups: &[ml::DupGroup]) -> Vec<NearGroup> {
-    groups.iter().map(|g| NearGroup { files: g.members.iter().map(|m| library.join(m)).collect(), keep: g.best, similarity: g.similarity }).collect()
+    groups
+        .iter()
+        .map(|g| NearGroup { files: g.members.iter().map(|m| library.join(m)).collect(), keep: g.best, similarity: g.similarity })
+        .collect()
 }
 
 pub fn similar(file: Option<PathBuf>, n: usize, duplicates: bool, library: Option<PathBuf>, window: u64, min: f32) -> Result<()> {
@@ -158,7 +161,8 @@ pub fn similar(file: Option<PathBuf>, n: usize, duplicates: bool, library: Optio
     }
     let file = file.ok_or_else(|| fail(Code::Usage, "name a photo, or pass --duplicates"))?;
     let file = std::fs::canonicalize(&file).map_err(|_| fail(Code::NotFound, format!("{} isn't there", file.display())))?;
-    let root = siftshot::library::root_of(&file).ok_or_else(|| fail(Code::NotALibrary, format!("{} is not in a siftshot library", file.display())))?;
+    let root = siftshot::library::root_of(&file)
+        .ok_or_else(|| fail(Code::NotALibrary, format!("{} is not in a siftshot library", file.display())))?;
     let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let store = ml::Store::open(&root)?;
     let hits = ml::similar(&store, &rel, n)?;
@@ -276,9 +280,7 @@ impl QueryArgs {
             let st = siftshot::people::Store::open(library).map_err(|_| none())?;
             self.people
                 .iter()
-                .map(|p| {
-                    siftshot::people::find_person(&st, p).map(|id| id.to_string()).map_err(|e| fail(Code::NotFound, format!("{e:#}")))
-                })
+                .map(|p| siftshot::people::find_person(&st, p).map(|id| id.to_string()).map_err(|e| fail(Code::NotFound, format!("{e:#}"))))
                 .collect::<Result<Vec<_>>>()?
         };
         let flag = |f: &FlagArg| match f {
@@ -302,7 +304,7 @@ impl QueryArgs {
             keywords: self.keywords,
             words: self.words,
             text: self.text,
-            people: people.into_iter().map(Into::into).collect(),
+            people,
             sharp: self.sharp,
             ..Default::default()
         })
@@ -521,7 +523,7 @@ pub fn catalog(library: Option<PathBuf>, offline: bool) -> Result<()> {
             }
             o.offline.push(OfflineOut {
                 root: c.root.clone(),
-                last_seen: c.seen.to_string(),
+                last_seen: c.seen.clone(),
                 days: days.iter().map(|d| (d.name.clone(), d.shots)).collect(),
                 files: c.files.len(),
             });
@@ -677,12 +679,23 @@ pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clea
     if files.is_empty() {
         return Err(fail(Code::Usage, "name the photos"));
     }
-    let fields = [&iptc.title, &iptc.caption, &iptc.headline, &iptc.creator, &iptc.copyright, &iptc.location, &iptc.city, &iptc.state, &iptc.country];
+    let fields = [
+        &iptc.title,
+        &iptc.caption,
+        &iptc.headline,
+        &iptc.creator,
+        &iptc.copyright,
+        &iptc.location,
+        &iptc.city,
+        &iptc.state,
+        &iptc.country,
+    ];
     let iptc_given = fields.iter().any(|v| v.is_some());
     let mut o = KeywordsOut { dry_run, photos: vec![] };
     for f in files {
         let f = std::fs::canonicalize(&f).map_err(|_| fail(Code::NotFound, format!("{} isn't there", f.display())))?;
-        let root = siftshot::library::root_of(&f).ok_or_else(|| fail(Code::NotALibrary, format!("{} is not in a siftshot library", f.display())))?;
+        let root = siftshot::library::root_of(&f)
+            .ok_or_else(|| fail(Code::NotALibrary, format!("{} is not in a siftshot library", f.display())))?;
         let rel = f.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
         // What it will have: worked out first, so a dry run shows exactly what a real run writes.
         let mut kw: Vec<String> = if clear { vec![] } else { siftshot::library::load_keywords(&root).remove(&rel).unwrap_or_default() };
@@ -708,7 +721,8 @@ pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clea
         }
         let (now, i) = if dry_run {
             let mut seen = std::collections::HashSet::new();
-            let kw: Vec<String> = kw.iter().filter_map(|k| siftshot::xmp::clean_keyword(k)).filter(|k| seen.insert(k.to_lowercase())).collect();
+            let kw: Vec<String> =
+                kw.iter().filter_map(|k| siftshot::xmp::clean_keyword(k)).filter(|k| seen.insert(k.to_lowercase())).collect();
             (kw, cur)
         } else {
             if clear || !add.is_empty() || !remove.is_empty() {
@@ -717,7 +731,10 @@ pub fn keywords(files: Vec<PathBuf>, add: Vec<String>, remove: Vec<String>, clea
             if iptc_given {
                 siftshot::library::set_iptc(&f, &cur)?;
             }
-            (siftshot::library::load_keywords(&root).remove(&rel).unwrap_or_default(), siftshot::library::load_iptc(&root).remove(&rel).unwrap_or_default())
+            (
+                siftshot::library::load_keywords(&root).remove(&rel).unwrap_or_default(),
+                siftshot::library::load_iptc(&root).remove(&rel).unwrap_or_default(),
+            )
         };
         say!(
             "{}{}: {}{}",
@@ -766,8 +783,8 @@ pub fn mark(files: Vec<PathBuf>, flag: Option<FlagArg>, stars: Option<u8>, label
     let mut o = MarkOut { dry_run, photos: vec![] };
     for f in files {
         let f = std::fs::canonicalize(&f).map_err(|_| fail(Code::NotFound, format!("{} isn't there", f.display())))?;
-        let root =
-            siftshot::library::root_of(&f).ok_or_else(|| fail(Code::NotALibrary, format!("{} is not in a siftshot library", f.display())))?;
+        let root = siftshot::library::root_of(&f)
+            .ok_or_else(|| fail(Code::NotALibrary, format!("{} is not in a siftshot library", f.display())))?;
         let rel = f.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
         if !dry_run {
             if let Some(fl) = flag {

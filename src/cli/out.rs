@@ -69,9 +69,15 @@ impl Exit {
         match self {
             Exit::Ok => "Done: everything asked for happened (including \"nothing new to do\").",
             Exit::Failed => "Failed, in part or in whole: the JSON (or the lines above) says which items; re-running retries just those.",
-            Exit::Usage => "Usage: unknown arguments, bad values, or a setting the command needs is missing (e.g. no library). Nothing changed.",
-            Exit::CantRun => "Can't run here: something outside the arguments is missing or in the way (no card, no models, Lightroom has the catalog open, not signed in, no space). Nothing changed.",
-            Exit::Refused => "Refused: the command would have to ask (no terminal, or --json) and --yes wasn't given, or you answered no. Nothing changed.",
+            Exit::Usage => {
+                "Usage: unknown arguments, bad values, or a setting the command needs is missing (e.g. no library). Nothing changed."
+            }
+            Exit::CantRun => {
+                "Can't run here: something outside the arguments is missing or in the way (no card, no models, Lightroom has the catalog open, not signed in, no space). Nothing changed."
+            }
+            Exit::Refused => {
+                "Refused: the command would have to ask (no terminal, or --json) and --yes wasn't given, or you answered no. Nothing changed."
+            }
             Exit::Cancelled => "Cancelled (Ctrl+C / SIGTERM): what finished is kept, the rest can be run again.",
         }
     }
@@ -237,7 +243,11 @@ pub fn confirm(question: &str, yes: bool) -> anyhow::Result<()> {
         return Ok(());
     }
     if !can_ask() {
-        return Err(fail_hint(Code::NeedsConfirmation, format!("{question} Not asked: no terminal to answer on."), "Pass --yes to go ahead."));
+        return Err(fail_hint(
+            Code::NeedsConfirmation,
+            format!("{question} Not asked: no terminal to answer on."),
+            "Pass --yes to go ahead.",
+        ));
     }
     end_progress();
     eprint!("{question} [y/N] ");

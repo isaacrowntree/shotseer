@@ -94,7 +94,8 @@ pub struct ToolEvent {
     pub event: String,
 }
 
-const DERIVED: Writes = Writes::Exempt("rebuilds derived data only (the AI index and taste model, faces found): safe to run again any time");
+const DERIVED: Writes =
+    Writes::Exempt("rebuilds derived data only (the AI index and taste model, faces found): safe to run again any time");
 
 contract! {
     "import" => import::ImportOut, Document, Writes::DryRun;
@@ -273,7 +274,6 @@ fn md(entries: &[Entry]) -> String {
     s
 }
 
-
 #[test]
 fn cli_docs_json() {
     let entries = entries();
@@ -301,8 +301,9 @@ fn cli_docs_json() {
         assert_eq!(v["type"], "object", "`siftshot {}`'s output isn't an object", e.command);
     }
     std::fs::write("docs/cli/json.md", md(&entries)).unwrap();
-    let all: serde_json::Map<String, serde_json::Value> = std::iter::once(("error".to_string(), serde_json::to_value(schema_for!(out::ErrorOut)).unwrap()))
-        .chain(entries.iter().map(|e| (e.command.to_string(), serde_json::to_value((e.schema)()).unwrap())))
-        .collect();
+    let all: serde_json::Map<String, serde_json::Value> =
+        std::iter::once(("error".to_string(), serde_json::to_value(schema_for!(out::ErrorOut)).unwrap()))
+            .chain(entries.iter().map(|e| (e.command.to_string(), serde_json::to_value((e.schema)()).unwrap())))
+            .collect();
     std::fs::write("docs/cli/json-schema.json", serde_json::to_string_pretty(&all).unwrap() + "\n").unwrap();
 }
