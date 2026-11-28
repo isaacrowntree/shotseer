@@ -94,11 +94,21 @@ async fn publish_cancel_then_resume(c: &mut Ctx) {
         .await;
     println!("publish: {said}");
     let photos = c.nexxara.photos();
-    assert_eq!(photos.len(), total, "every selected photo once: {said}");
+    // Photos with the same content as another selected one (the library has a few) are stored once
+    // and reported as already there: every selected photo is either sent or there, none twice.
+    let text = said.as_str().unwrap();
+    let num = |after: &str| -> usize {
+        text.split(", ").chain(text.split(". ")).find_map(|p| p.trim().strip_suffix(after).and_then(|n| n.trim().parse().ok())).unwrap_or(0)
+    };
+    let already = num(" already there");
+    let mut names: Vec<&str> = photos.iter().map(|p| p.file_name.as_str()).collect();
+    names.sort();
+    println!("publish: on Nexxara {names:?}");
+    assert_eq!(photos.len() + already, total, "every selected photo sent or already there: {said}");
     let mut hashes: Vec<_> = photos.iter().map(|p| p.content_hash.clone()).collect();
     hashes.sort();
     hashes.dedup();
-    assert_eq!(hashes.len(), total, "no photo twice");
+    assert_eq!(hashes.len(), photos.len(), "no content twice");
     assert!(photos.iter().all(|p| p.metadata["capturedAt"].as_str().is_some_and(|t| t.starts_with("2026-11-08T"))), "capture times went");
     assert!(photos.iter().all(|p| p.metadata.get("people").is_none()), "no names unless ticked");
     s.shot("21c-publish-done").await;
@@ -111,12 +121,13 @@ async fn publish_cancel_then_resume(c: &mut Ctx) {
 async fn publish_again_adds_nothing(c: &mut Ctx) {
     let s = &c.s;
     let n = c.nexxara.photos().len();
+    let total = s.js("return document.querySelectorAll('#main .tile.selected').length").await.as_u64().unwrap();
     let puts = c.nexxara.puts();
     s.click("#publish-go").await;
     let said = s
         .wait_js("document.querySelector('#publish-result')?.textContent", 60, |v| v.as_str().is_some_and(|t| t.starts_with("0 sent")))
         .await;
-    assert!(said.as_str().unwrap().contains(&format!("{n} already there")), "{said}");
+    assert!(said.as_str().unwrap().contains(&format!("{total} already there")), "{said}");
     assert_eq!(c.nexxara.photos().len(), n);
     assert_eq!(c.nexxara.puts(), puts, "nothing uploaded again");
     s.click("#publish-close").await;
