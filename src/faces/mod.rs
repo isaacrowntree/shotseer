@@ -235,6 +235,7 @@ impl Engine {
 
     /// Whole-picture scores (aesthetics, a feature print) where the engine has them; empty
     /// elsewhere, which switches those ranking terms off.
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] // only Vision reads the picture
     pub fn scene(&self, img: &RgbImage) -> anyhow::Result<Scene> {
         match self {
             Engine::Onnx(_) => Ok(Scene::default()),
