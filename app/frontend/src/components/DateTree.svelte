@@ -50,7 +50,7 @@
           </summary>
           <!-- Stream F: the month view by keyboard and screen reader (a link inside the summary would be a
                control inside a control). -->
-          <button class="day all" type="button" data-month-all={m.key} onclick={() => app.showMonth(stream, { key: m.key, label: m.label, year: yr.y, days: m.days })}>
+          <button class="day-row month-all" type="button" data-month-all={m.key} onclick={() => app.showMonth(stream, { key: m.key, label: m.label, year: yr.y, days: m.days })}>
             <span class="label">Whole month</span><span class="n">{fmtN(m.total)}</span>
           </button>
           {#each m.days as d (d.path)}
@@ -79,8 +79,8 @@
   .ml:hover { text-decoration: underline; text-underline-offset: 3px; }
   summary[aria-current="true"], .day[aria-current="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent-text); }
   .n { margin-left: auto; color: var(--muted); font-size: var(--step--1); }
-  .day { display: flex; align-items: center; width: 100%; min-height: var(--target); gap: 8px; padding: 4px 8px 4px 36px; border: 0; border-radius: var(--r2); background: none; text-align: left; cursor: default; font-size: var(--step--1); }
-  .day:hover { background: var(--raised); }
-  .day.all { color: var(--muted); }
-  .day .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .day, .day-row { display: flex; align-items: center; width: 100%; min-height: var(--target); gap: 8px; padding: 4px 8px 4px 36px; border: 0; border-radius: var(--r2); background: none; text-align: left; cursor: default; font-size: var(--step--1); }
+  .day:hover, .day-row:hover { background: var(--raised); }
+  .month-all { color: var(--muted); }
+  .day .label, .day-row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

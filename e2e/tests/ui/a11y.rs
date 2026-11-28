@@ -92,7 +92,7 @@ async fn open_day(s: &Session) {
     s.wait_js(ANALYSED, 30, TRUE).await;
 }
 
-/// J13-10: a tile's accessible name has its file name and every state it shows by colour or chip (flag,
+/// J13-10: a tile's accessible name (its words, read from its content) has its file name and every state it shows by colour or chip (flag,
 /// stars, label); the import's tick is in the name too (no checkbox nested inside a button).
 async fn tile_names_carry_every_state(c: &mut Ctx) {
     let s = &c.s;
@@ -103,7 +103,7 @@ async fn tile_names_carry_every_state(c: &mut Ctx) {
     s.press("3").await;
     s.press("7").await;
     let name = s
-        .wait_js(&format!("document.querySelector('{tile}').getAttribute('aria-label')"), 5, |v| {
+        .wait_js(&format!("document.querySelector('{tile} .words').textContent"), 5, |v| {
             v.as_str().is_some_and(|n| n.contains("Pick") && n.contains("3 stars") && n.contains("Yellow label"))
         })
         .await;
@@ -112,7 +112,7 @@ async fn tile_names_carry_every_state(c: &mut Ctx) {
     s.press("7").await;
     s.press("0").await;
     s.press("u").await;
-    s.wait_js(&format!("document.querySelector('{tile}').getAttribute('aria-label').includes('Pick')"), 5, |v| v == &json!(false)).await;
+    s.wait_js(&format!("document.querySelector('{tile} .words').textContent.includes('Pick')"), 5, |v| v == &json!(false)).await;
     // No checkbox (or any control) nested in a tile.
     let nested = s.js("return document.querySelectorAll('.tile [role=checkbox], .tile button, .tile [tabindex]').length").await;
     assert_eq!(nested, json!(0), "controls nested inside a tile");
@@ -154,8 +154,8 @@ async fn toasts_wait_and_name_their_key(c: &mut Ctx) {
     s.click_with("Shift", &b).await;
     s.press("x").await;
     s.wait_js("document.querySelector('#toast button kbd')?.textContent", 5, |v| v.as_str().is_some_and(|k| k.contains('Z'))).await;
-    let said = s.js("return (window.__announced || []).slice(-1)[0] || ''").await;
-    assert!(said.as_str().unwrap().contains("Undo") && said.as_str().unwrap().contains('Z'), "the toast's action and key are said: {said}");
+    // The toast's message, its action and its key are said (after the moment announcements settle).
+    s.wait_js("(window.__announced || []).slice(-1)[0] || ''", 5, |v| v.as_str().is_some_and(|t| t.contains("Undo") && t.contains('Z'))).await;
     // Held by the pointer past its 10 s.
     s.hover("#toast", (0.2, 0.5)).await;
     tokio::time::sleep(Duration::from_secs(11)).await;

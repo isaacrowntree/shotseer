@@ -34,7 +34,9 @@
   const selected = $derived(!!sel?.has(shot));
   const focus = $derived(!!sel?.isFocus(shot));
   const tabindex = $derived(sel ? (sel.tabStop(shot) ? 0 : -1) : 0);
-  // A click's mousedown focuses the tile (Windows, Linux): the click decides, not the focus.
+  // A click's mousedown focuses the tile (Windows, Linux): the click decides, not the focus. Marked on
+  // `mousedown`, the event that moves focus: `pointerdown` doesn't fire while another button counts as
+  // held (WebKitGTK still holds the secondary one after a context menu). (Same fix as branch fix-e-g-steps.)
   let pressing = false;
   function click(e: MouseEvent) {
     pressing = false;
@@ -74,23 +76,25 @@
 
 <button class="tile" class:instack class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} class:selected class:focus type="button"
   data-id={shot.id} data-key={shot.thumb} role={sel ? "option" : undefined} aria-selected={sel ? selected : undefined}
-  aria-label={words} {tabindex}
+  {tabindex}
   title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)}
-  onpointerdown={() => (pressing = true)} onclick={click} ondblclick={dblclick}
+  onmousedown={() => (pressing = true)} onclick={click} ondblclick={dblclick}
   onfocus={() => { if (!pressing) sel?.focused(shot); }}
   oncontextmenu={(e) => { pressing = false; sel?.context(shot); oncontextmenu?.(e); }}>
+  <span class="sr-only words">{words}</span>
   <img src={thumbUrl(shot.thumb, 400, undefined, retry)} alt="" loading="lazy" decoding="async" draggable="false"
     class:loaded onload={onload} onerror={() => { if (retry < 3) retry++; else loaded = true; }} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
-  <!-- Stream F: stars bottom left, apart from the format; the colour label is a strip along the bottom
+  <!-- Stream F: the tile's name is its words (every state it shows, J13-10), as text a screen reader reads;
+       what's drawn is hidden from it (it would be read twice). Stars bottom left, apart from the format; the colour label is a strip along the bottom
        edge; the format only when it isn't the view's usual kind; the name on hover or focus. -->
-  {#if marks?.rating}<span class="badge stars" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}
-  {#if marks?.label}<span class="badge label" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
-  {#if badges.length}<span class="badges">{#each badges as b (b)}<span class="badge">{b}</span>{/each}</span>{/if}
-  <span class="name">{shot.name}</span>
-  {#if reason}<span class="cull"><span class="chip reason" title={reason.title}>{reason.text}</span></span>{/if}
+  {#if marks?.rating}<span class="badge stars" aria-hidden="true" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}
+  {#if marks?.label}<span class="badge label" aria-hidden="true" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
+  {#if badges.length}<span class="badges" aria-hidden="true">{#each badges as b (b)}<span class="badge">{b}</span>{/each}</span>{/if}
+  <span class="name" aria-hidden="true">{shot.name}</span>
+  {#if reason}<span class="cull" aria-hidden="true"><span class="chip reason" title={reason.title}>{reason.text}</span></span>{/if}
   {#if marks || verdict || stack}
-    <span class="cull">
+    <span class="cull" aria-hidden="true">
       {#if marks?.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>
       {:else if marks?.flag === "reject"}<span class="chip rej" title="You rejected this (X)">Rejected</span>{/if}
       {#each chips.filter((c) => c.bad).slice(0, 2) as c (c.text)}<span class="chip soft" class:muted={!!marks?.flag} data-verdict={c.text} title={c.why}>{c.text}</span>{/each}

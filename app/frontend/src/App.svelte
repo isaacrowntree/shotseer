@@ -297,13 +297,13 @@
 <ContextMenu />
 
 <style>
-  .shell { display: grid; grid-template-columns: 15rem minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+  .shell { display: grid; grid-template-columns: min(15rem, 30vw) minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
   .shell > :global(.sidebar), .shell > .center, .shell > :global(.inspector) { grid-row: 2; }
   :global(:root.linux) .shell { grid-template-rows: minmax(0, 1fr); }
   :global(:root.linux) .shell > :global(.sidebar), :global(:root.linux) .shell > .center, :global(:root.linux) .shell > :global(.inspector) { grid-row: 1; }
   .shell > .center { grid-column: 2; }
   .shell.no-left { grid-template-columns: 0 minmax(0, 1fr) auto; }
-  .shell.no-right { grid-template-columns: 15rem minmax(0, 1fr) 0; }
+  .shell.no-right { grid-template-columns: min(15rem, 30vw) minmax(0, 1fr) 0; }
   .shell.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
   .shell.no-left > :global(.sidebar), .shell.no-right > :global(.inspector) { display: none; }
   .center { position: relative; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: var(--bg); }

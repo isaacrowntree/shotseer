@@ -1,6 +1,7 @@
 <script lang="ts">
   // Ctrl/⌘+/: every shortcut, grouped like Lightroom's module shortcuts. Non-modal: keys keep
   // working underneath; Esc (App's "escape": after any open dialog) or the shortcut again closes it.
+  import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { SCOPES, SHORTCUTS, keysOf } from "../lib/keys";
   import { platform } from "../lib/format";
@@ -9,7 +10,6 @@
   const groups = SCOPES.map((s) => ({ ...s, rows: SHORTCUTS.filter((x) => x.scope === s.id) }));
   // Stream F (J13-09): opening it moves focus into its list (a screen reader hears it open, and the
   // arrows scroll it); closing puts focus back where it was.
-  import { onMount } from "svelte";
   let cols: HTMLElement;
   onMount(() => {
     const was = document.activeElement as HTMLElement | null;

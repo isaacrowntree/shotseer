@@ -229,6 +229,7 @@ export class AppState {
   // hear each one (errors at once) through lib/announce.ts, never by the toast itself appearing.
   showToast(msg: string, err = false, action?: [string, () => void, string?]) {
     this.toast = { msg, err, action };
+    this.toastHeld = false; // a new toast isn't held by the last one's pointer or focus
     const key = action?.[2] ? keyOf(action[2], MAC) : "";
     announce(action ? `${msg} ${action[0]}${key ? `: ${key}` : ""}.` : msg, err);
     this.armToast();
@@ -246,7 +247,7 @@ export class AppState {
     }, ms ?? (t.action ? 10_000 : t.err ? 12_000 : 5_000));
   }
   holdToast(on: boolean) { this.toastHeld = on; if (!on) this.armToast(2000); }
-  hideToast() { this.toast = null; clearTimeout(this.toastTimer); }
+  hideToast() { this.toast = null; this.toastHeld = false; clearTimeout(this.toastTimer); }
 
   // ---------- library ----------
   // Shots from the camera's FTP transfer were filed: refresh the library and the open day.
