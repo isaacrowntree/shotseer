@@ -20,7 +20,7 @@ mod onnxpb;
 pub mod store;
 
 pub use model::{Model, Recognizer};
-pub use store::Store;
+pub use store::{PhotoFaces, Store, TravellingFace};
 
 use anyhow::{Context, Result, bail};
 use image::RgbImage;

@@ -121,7 +121,12 @@ pub fn write_atomic(p: &Path, bytes: &[u8]) -> Result<()> {
 
 /// Note that `kind` of the photo at `rel` changed now (called by every writer of a record).
 pub fn touch(root: &Path, rel: &str, kind: &str) -> Result<()> {
-    touch_at(root, rel, kind, now_ms())
+    touch_at(root, rel, kind, now_ms())?;
+    // The photo now has state: note what it is, so a move outside Siftshot can be re-attached.
+    if let Ok(r) = crate::relpath::RelPath::parse(rel) {
+        let _ = crate::photo_state::reattach::note(root, &[r]);
+    }
+    Ok(())
 }
 
 fn touch_at(root: &Path, rel: &str, kind: &str, ms: i64) -> Result<()> {

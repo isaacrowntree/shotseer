@@ -166,19 +166,18 @@ pub fn rename_day(library: &Path, day: &Path, name: Option<&str>, catalog: Optio
     Ok(to)
 }
 
-/// Rename a folder inside a library and carry everything that refers to its files along: flags,
-/// edits, the AI index, the import ledger, the hash cache, thumbnails, the export record, and the
-/// Lightroom Classic catalog (refused while Lightroom has it open; backed up first). XMP sidecars
+/// Rename a folder inside a library and carry everything that refers to its files along: every
+/// per-photo store in [`crate::photo_state::registry`] (marks, edits, faces and names, the AI index,
+/// the import ledger, the hash cache, clip thumbnails, the export record), and the Lightroom Classic catalog (refused while Lightroom has it open; backed up first). XMP sidecars
 /// move with their photos.
 pub fn rename_folder(library: &Path, from: &Path, to: &Path, catalog: Option<&Path>) -> Result<()> {
-    use crate::library::STATE_DIR;
     if to.exists() {
         bail!("{} already exists", to.display());
     }
     if !from.is_dir() {
         bail!("{} is not a folder", from.display());
     }
-    let rel = |p: &Path| p.strip_prefix(library).map(|r| r.to_string_lossy().replace('\\', "/")).ok();
+    let rel = |p: &Path| crate::relpath::RelPath::from_abs(library, p);
     let (Some(from_rel), Some(to_rel)) = (rel(from), rel(to)) else { bail!("both folders must be inside {}", library.display()) };
     let files: Vec<PathBuf> =
         walkdir::WalkDir::new(from).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
@@ -199,45 +198,10 @@ pub fn rename_folder(library: &Path, from: &Path, to: &Path, catalog: Option<&Pa
     std::fs::rename(from, to).with_context(|| format!("renaming {} to {}", from.display(), to.display()))?;
     let moves: Vec<(PathBuf, PathBuf)> = files.iter().map(|f| (f.clone(), to.join(f.strip_prefix(from).unwrap()))).collect();
 
-    // siftshot's own state, keyed by path inside the library. The folder has already moved, so
-    // each part is carried as far as it goes; a failure is reported, not left half-done silently.
-    let state = library.join(STATE_DIR);
-    let moved = |r: &str| -> Option<String> {
-        (r == from_rel || r.starts_with(&format!("{from_rel}/"))).then(|| format!("{to_rel}{}", &r[from_rel.len()..]))
-    };
-    let mut errors: Vec<String> = vec![];
-    errors.extend(crate::records::rekey(library, moved));
-    for (name, col) in [("imported.tsv", 1usize), ("hashes.tsv", 0usize)] {
-        let p = state.join(name);
-        let Ok(text) = std::fs::read_to_string(&p) else { continue };
-        let mut out = String::with_capacity(text.len());
-        for line in text.split_inclusive('\n') {
-            let body = line.trim_end_matches(['\n', '\r']);
-            let mut cols: Vec<String> = body.split('\t').map(str::to_string).collect();
-            if let Some(m) = cols.get(col).and_then(|c| moved(c)) {
-                cols[col] = m;
-            }
-            out.push_str(&cols.join("\t"));
-            out.push_str(&line[body.len()..]);
-        }
-        if let Err(e) = write_atomic(&p, out.as_bytes()) {
-            errors.push(format!("{}: {e}", p.display()));
-        }
-    }
-    if let Ok(st) = crate::ml::Store::open(library)
-        && let Err(e) = st.rename_prefix(&from_rel, &to_rel)
-    {
-        errors.push(format!("AI index: {e:#}"));
-    }
-    for (f, t) in &moves {
-        let (a, b) = (crate::library::Library::thumb_path(library, f), crate::library::Library::thumb_path(library, t));
-        if a.exists() {
-            let _ = std::fs::rename(a, b);
-        }
-    }
-    if let Err(e) = crate::picks::update_record(library, &moves) {
-        errors.push(format!("export record: {e:#}"));
-    }
+    // siftshot's own state, keyed by path inside the library, through the one registry
+    // (`photo_state`). The folder has already moved, so each store is carried as far as it goes;
+    // a failure is reported, not left half-done silently.
+    let errors = crate::photo_state::rekey(library, &crate::photo_state::Moves::folder(from_rel, to_rel));
     if let Some((c, backup)) = lr {
         let mut cat = crate::lightroom::Catalog::open_for_relink(&c)?;
         crate::lightroom::relink(&mut cat, &moves, &[library.to_path_buf()])
@@ -247,12 +211,6 @@ pub fn rename_folder(library: &Path, from: &Path, to: &Path, catalog: Option<&Pa
         bail!("renamed, but some of siftshot's records didn't follow: {}", errors.join("; "));
     }
     Ok(())
-}
-
-fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = p.with_extension("rename.tmp");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(tmp, p)
 }
 
 /// The characters a folder name can't have on Windows or macOS, removed.

@@ -41,6 +41,7 @@
 use crate::config::{Keep, Peer, Role, Settings};
 use crate::library::{self, Library, hash_file};
 use crate::media::classify;
+use crate::photo_state::PhotoStore as _;
 use crate::records::{self, Record, Records};
 use anyhow::{Result, anyhow, bail};
 use serde::de::DeserializeOwned;
@@ -169,6 +170,11 @@ pub struct FileReply {
 pub struct Meta {
     pub stream: Option<Stream>,
     pub photos: HashMap<String, Record>,
+    /// Every other registered per-photo store that travels (`photo_state`: the AI index, clip
+    /// thumbnails, and faces with names only when both computers let names travel), keyed like
+    /// `photos`. Taken in only where the main library has nothing for that photo yet.
+    #[serde(default)]
+    pub state: HashMap<String, crate::photo_state::Bundle>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -363,6 +369,8 @@ pub struct Receiver {
     roots: HashMap<Stream, PathBuf>,
     /// Each stream's backup folder (imports' backup drive): received files are mirrored there.
     backups: HashMap<Stream, PathBuf>,
+    /// What this computer takes in besides records (faces only when it lets names travel).
+    carry: crate::photo_state::Carry,
 }
 
 impl Receiver {
@@ -396,7 +404,7 @@ impl Receiver {
                 if where_.is_empty() { "no library folder is set there".to_string() } else { where_.join(", ") }
             );
         }
-        Ok(Receiver { libs, name, roots, backups })
+        Ok(Receiver { libs, name, roots, backups, carry: crate::photo_state::Carry::sync(s) })
     }
 
     /// The stream's library, if it is still the one that was opened (same folder, same id).
@@ -565,6 +573,23 @@ impl Receiver {
             }
         }
         recs.save()?;
+        // The other registered stores (records came above, with their log).
+        let bundles: std::collections::BTreeMap<crate::relpath::RelPath, crate::photo_state::Bundle> = m
+            .state
+            .iter()
+            .filter_map(|(rel, b)| {
+                let p = file(rel)?;
+                let mut b = b.clone();
+                b.remove(crate::photo_state::Records.name());
+                Some((crate::relpath::RelPath::from_abs(&root, &p)?, b))
+            })
+            .collect();
+        if !bundles.is_empty() {
+            let got = crate::photo_state::import(&root, &bundles, self.carry);
+            for e in got.errors {
+                log += &format!("{when}\t{from}\t\tstate\tnot taken in: {}\t\t\n", e.replace(['\t', '\n'], " "));
+            }
+        }
         if !log.is_empty() {
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(root.join(library::STATE_DIR).join("sync-log.tsv"))?;
             f.write_all(log.as_bytes())?;
@@ -1798,7 +1823,11 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
         let idx: Vec<usize> = (0..rep.sent.len()).filter(|&i| rep.sent[i].stream == st).collect();
         let with: Vec<(usize, Record)> = idx.iter().filter_map(|&i| recs.record(&rep.sent[i].rel).map(|r| (i, r))).collect();
         for chunk in with.chunks(2000) {
-            let m = Meta { stream: Some(st), photos: chunk.iter().map(|(i, r)| (rep.sent[*i].main_rel.clone(), r.clone())).collect() };
+            let m = Meta {
+                stream: Some(st),
+                photos: chunk.iter().map(|(i, r)| (rep.sent[*i].main_rel.clone(), r.clone())).collect(),
+                state: HashMap::new(),
+            };
             match c.post::<MetaReply>("/v2/meta", &m, RESPONSE_WAIT) {
                 Ok(r) => rep.kept_main.extend(r.kept),
                 Err(e) => {
@@ -1807,6 +1836,32 @@ pub fn push(addr: &str, peer: &Peer, s: &Settings, progress: Progress, cancel: &
                     }
                     rep.failed.push((format!("{} flags, keywords and edits ({} photos)", st.name(), chunk.len()), format!("{e:#}")));
                 }
+            }
+        }
+        // 5. Everything else registered that travels (AI index, clip thumbnails; faces and names
+        //    only when names may travel), in smaller batches: vectors and crops are bigger.
+        let rels: Vec<(usize, crate::relpath::RelPath)> =
+            idx.iter().filter_map(|&i| Some((i, crate::relpath::RelPath::parse(&rep.sent[i].rel).ok()?))).collect();
+        let (bundles, errors) =
+            crate::photo_state::export(&root, &rels.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>(), crate::photo_state::Carry::sync(s));
+        for e in errors {
+            rep.failed.push((format!("{} state to send", st.name()), e));
+        }
+        let mut with: Vec<(String, crate::photo_state::Bundle)> = rels
+            .iter()
+            .filter_map(|(i, r)| {
+                let mut b = bundles.get(r)?.clone();
+                b.remove(crate::photo_state::Records.name());
+                (!b.is_empty()).then(|| (rep.sent[*i].main_rel.clone(), b))
+            })
+            .collect();
+        while !with.is_empty() {
+            let chunk: Vec<(String, crate::photo_state::Bundle)> = with.drain(..with.len().min(200)).collect();
+            let n = chunk.len();
+            let m = Meta { stream: Some(st), photos: HashMap::new(), state: chunk.into_iter().collect() };
+            if let Err(e) = c.post::<MetaReply>("/v2/meta", &m, RESPONSE_WAIT) {
+                // Not the user's work (records went above): nothing is held back for it.
+                rep.failed.push((format!("{} AI index, thumbnails and faces ({n} photos)", st.name()), format!("{e:#}")));
             }
         }
     }
@@ -1961,8 +2016,9 @@ pub fn free(addr: &str, peer: &Peer, rep: &Report, keep: Keep, keep_days: u32) -
             continue;
         }
         // Bookkeeping for everything that went, even if something else couldn't be removed.
-        if let Err(e) = records::forget(&root, &gone) {
-            errors.push(format!("updating flags and edits in {}: {e:#}", root.display()));
+        let gone: Vec<crate::relpath::RelPath> = gone.iter().filter_map(|r| crate::relpath::RelPath::parse(r).ok()).collect();
+        for e in crate::photo_state::forget(&root, &gone) {
+            errors.push(format!("updating siftshot's records in {}: {e}", root.display()));
         }
         // Remove folders left empty (deepest first), never the library root.
         for d in dirs.iter().rev() {

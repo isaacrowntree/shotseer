@@ -175,7 +175,7 @@ fn stamp(md: &std::fs::Metadata) -> u128 {
     md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())
 }
 
-fn content_key(path: &Path, len: u64) -> Option<String> {
+pub(crate) fn content_key(path: &Path, len: u64) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut h = blake3::Hasher::new();
     h.update(&len.to_le_bytes());

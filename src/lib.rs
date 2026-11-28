@@ -38,10 +38,12 @@ pub mod ml;
 #[cfg(target_os = "macos")]
 pub mod mlx_siglip;
 pub mod people;
+pub mod photo_state;
 pub mod picks;
 pub mod plan;
 pub mod preview;
 pub mod records;
+pub mod relpath;
 pub mod segments;
 pub mod storage;
 pub mod sync;
