@@ -24,6 +24,9 @@ async fn click_selects_then_p(c: &mut Ctx) {
     s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.click(".day-card:last-of-type").await;
     s.wait_js("document.querySelectorAll('#main .tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 4).await;
+    // The selection steps that follow count and index the day's tiles: they start once its analysis is
+    // in, as a burst found later collapses under All and the tiles change under them.
+    s.wait_js(ANALYSED, 30, TRUE).await;
     let tile = tag(s, "document.querySelectorAll('#main .tile')[3]", "r13-tile").await;
     // Where does a real click put focus? (Chromium and WebKitGTK: the tile; macOS WebKit: nowhere.)
     s.js("window.__e2eFocus = null; document.addEventListener('mouseup', () => { const a = document.activeElement; window.__e2eFocus = a ? a.tagName + '.' + a.className : null; }, {capture: true, once: true}); return 1").await;
@@ -116,7 +119,10 @@ async fn pick_sets_never_toggles(c: &mut Ctx) {
 async fn filtered_flagging_keeps_selection(c: &mut Ctx) {
     let s = &c.s;
     let count = "document.querySelectorAll('#main .tile').length";
-    let all = s.js(&format!("return {count}")).await; // (All collapses bursts; the other filters don't)
+    // All collapses bursts (the other filters don't): its count is taken with the day's analysis in, or
+    // the step ends comparing All with a count from before the bursts were known.
+    s.wait_js(ANALYSED, 30, TRUE).await;
+    let all = s.js(&format!("return {count}")).await;
     s.click("#main [data-filter=unflagged]").await;
     let n = s.wait_js(count, 5, |v| v.as_u64().unwrap_or(0) > 3).await.as_u64().unwrap();
     s.click("#main .tile").await;
