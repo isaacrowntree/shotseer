@@ -50,6 +50,24 @@ pub fn rel<'a>(p: &'a Path, base: &Path) -> &'a Path {
     p.strip_prefix(base).unwrap_or(p)
 }
 
+/// An OS file lock that is released the moment it's dropped. Closing the file isn't enough: a
+/// process being spawned on another thread holds a copy of every open descriptor until it execs,
+/// and the lock belongs to the shared open file, so a plain close can leave it held for a moment
+/// and the next attempt is told another siftshot is busy. Released by the OS if the process dies.
+pub struct FileLock(std::fs::File);
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Take `path`'s lock without waiting: `None` while someone else holds it.
+pub fn try_lock_file(path: &Path) -> std::io::Result<Option<FileLock>> {
+    let f = std::fs::File::create(path)?;
+    Ok(f.try_lock().is_ok().then_some(FileLock(f)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,6 +88,21 @@ mod tests {
         assert_eq!(name(Path::new("/a/b.jpg")), "b.jpg");
         assert_eq!(rel(Path::new("/a/b/c"), Path::new("/a")), Path::new("b/c"));
         assert_eq!(rel(Path::new("/x/c"), Path::new("/a")), Path::new("/x/c"));
+    }
+
+    /// Free as soon as it's dropped, even while another copy of the descriptor is open (as in a
+    /// process being spawned on another thread). A plain close left it held and the next run said
+    /// "another siftshot is already finding people" (seen in `index_a_library_then_switch_models`).
+    #[test]
+    fn a_file_lock_is_released_while_a_copy_of_it_is_open() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("x.lock");
+        let held = try_lock_file(&path).unwrap().unwrap();
+        assert!(try_lock_file(&path).unwrap().is_none(), "a second taker waits");
+        let copy = held.0.try_clone().unwrap(); // what a child holds between fork and exec
+        drop(held);
+        assert!(try_lock_file(&path).unwrap().is_some(), "the lock outlived its holder");
+        drop(copy);
     }
 
     #[test]

@@ -44,10 +44,9 @@ pub fn index_library(library: &Path, limit: Option<usize>, mut progress: impl Fn
     // One indexer per library at a time (the app and the CLI may both try).
     // An OS lock: released by the OS if this process dies, so a crash never blocks indexing.
     std::fs::create_dir_all(library.join(crate::library::STATE_DIR))?;
-    let lock = std::fs::File::create(library.join(crate::library::STATE_DIR).join("index.lock"))?;
-    if lock.try_lock().is_err() {
+    let Some(_held) = crate::util::try_lock_file(&library.join(crate::library::STATE_DIR).join("index.lock"))? else {
         bail!("another siftshot is already indexing this library");
-    }
+    };
     // Photos moved outside Siftshot keep their vectors (and everything else) before the prune.
     let _ = crate::photo_state::reattach::run(library, crate::photo_state::reattach::Mode::Apply);
     let store = Store::open(library)?;

@@ -92,10 +92,9 @@ fn pending(id: &str) -> Option<String> {
 
 /// `<id>.lock`: one installer at a time, shared by the app and the CLI. None while another
 /// holds it (released when the returned file is dropped).
-fn lock_in(root: &Path, id: &str) -> Result<Option<std::fs::File>> {
+fn lock_in(root: &Path, id: &str) -> Result<Option<crate::util::FileLock>> {
     std::fs::create_dir_all(root)?;
-    let f = std::fs::File::create(root.join(format!("{id}.lock")))?;
-    Ok(f.try_lock().is_ok().then_some(f))
+    Ok(crate::util::try_lock_file(&root.join(format!("{id}.lock")))?)
 }
 
 /// Call once at startup (app and CLI), before anything loads a component: swaps in installs
