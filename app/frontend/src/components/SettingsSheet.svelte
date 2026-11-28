@@ -95,6 +95,7 @@
           <!-- stream C2: the camera's values, applied on Save without a restart -->
           <TetherSetup value={work.tether} info={tether} saved={app.settings?.tether ?? work.tether} />
           <label class="check"><input type="checkbox" id="set-tether-usb" bind:checked={work.tether.usb} />Also receive from a camera plugged in over USB</label>
+          <span class="hint">Siftshot then keeps each camera plugged in open (never an iPhone or iPad), so Lightroom's or Capture One's tethering and Photos can't use it while this is on.</span>
           {#if work.tether.usb}
             <div class="row tether"><span class="hint">
               {#if usb?.cameras.length}<b>{usb.cameras.map((c) => c.name).join(", ")} connected over USB</b>{#each usb.cameras as c, i (i)}{#if c.error}<br />{c.name}: {c.error}{/if}{/each}
