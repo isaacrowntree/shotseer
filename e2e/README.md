@@ -10,6 +10,10 @@ cargo xtask e2e --linux      # the Linux app in an OrbStack/Docker container (fr
 cargo xtask e2e <card-dir>   # a real card's folder instead of the synthetic one (adds the AI search check)
 ```
 
+`SIFTSHOT_E2E_STEPS=first_run,import_preview,import_run,video cargo xtask e2e --linux` runs only the listed steps (a
+step needs the earlier ones it builds on): a cheap loop for one step, e.g. when chasing a flaky one.
+`SIFTSHOT_E2E_REPEAT=<step>:<n>[,…]` runs those steps `n` times in a row in the same session.
+
 `cargo xtask e2e` builds the fixture card (`examples/fixture_card.rs`), the CLI and the app, then runs the test.
 It never touches your settings, library or cards: everything goes to the fixture folder's `run/` (settings,
 libraries, screenshots in `run/shots/`), the app runs with `SIFTSHOT_TEST_INSTANCE=1` (no single-instance hand-off

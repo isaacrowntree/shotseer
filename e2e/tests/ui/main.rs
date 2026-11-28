@@ -197,4 +197,7 @@ async fn tag(s: &Session, expr: &str, name: &str) -> String {
 
 const TRUE: fn(&Value) -> bool = |v| v == &json!(true);
 
+/// The day on screen has its analysis in (bursts known: All collapses them, so its tiles change then).
+const ANALYSED: &str = "!document.querySelector('#main .toolbar').textContent.includes('Analysing')";
+
 const TETHER_PASSWORD: &str = "e2e-secret";

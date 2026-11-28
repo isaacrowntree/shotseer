@@ -275,6 +275,12 @@ impl Session {
 
     // ---------- steps ----------
 
+    /// Whether the step `name` runs: all of them, unless `SIFTSHOT_E2E_STEPS` lists some
+    /// (`first_run,import_preview,import_run,video`: later steps need the earlier ones they build on).
+    pub fn wanted(&self, name: &str) -> bool {
+        steps_wanted(std::env::var("SIFTSHOT_E2E_STEPS").ok().as_deref(), name)
+    }
+
     pub fn begin(&mut self, name: &str) {
         println!("▶ {name}");
         self.current = Some((name.to_string(), Instant::now()));
@@ -338,14 +344,34 @@ fn token() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// `SIFTSHOT_E2E_STEPS` (comma-separated step names) picks the steps to run; unset or empty, all of them.
+fn steps_wanted(list: Option<&str>, name: &str) -> bool {
+    match list.map(str::trim).filter(|l| !l.is_empty()) {
+        None => true,
+        Some(l) => l.split(',').any(|s| s.trim() == name),
+    }
+}
+
 /// Run a step: `step!(ctx, name)` calls `name(&mut ctx).await` and records it.
 #[macro_export]
 macro_rules! step {
     ($c:expr, $f:ident) => {{
-        $c.s.begin(stringify!($f));
-        $f(&mut $c).await;
-        $c.s.passed();
+        let n = if $c.s.wanted(stringify!($f)) { $crate::repeats(stringify!($f)) } else { 0 };
+        for _ in 0..n {
+            $c.s.begin(stringify!($f));
+            $f(&mut $c).await;
+            $c.s.passed();
+        }
     }};
+}
+
+/// How many times to run the step `name`: `SIFTSHOT_E2E_REPEAT=<step>:<n>[,<step>:<n>…]` runs those steps `n`
+/// times in a row (to prove a fixed flaky step stays fixed); every other step once.
+pub fn repeats(name: &str) -> usize {
+    std::env::var("SIFTSHOT_E2E_REPEAT")
+        .ok()
+        .and_then(|v| v.split(',').find_map(|p| p.split_once(':').filter(|(s, _)| *s == name).and_then(|(_, n)| n.trim().parse().ok())))
+        .unwrap_or(1)
 }
 
 /// A step that reproduces a known bug: `xfail!(ctx, "R13", name, recover)` runs it, expects it to fail,
@@ -354,10 +380,12 @@ macro_rules! step {
 #[macro_export]
 macro_rules! xfail {
     ($c:expr, $bug:literal, $f:ident, $recover:ident) => {{
-        $c.s.begin(stringify!($f));
-        let failed = $crate::failed($f(&mut $c)).await;
-        $c.s.expected_failure($bug, failed);
-        $recover(&mut $c).await;
+        if $c.s.wanted(stringify!($f)) {
+            $c.s.begin(stringify!($f));
+            let failed = $crate::failed($f(&mut $c)).await;
+            $c.s.expected_failure($bug, failed);
+            $recover(&mut $c).await;
+        }
     }};
 }
 
@@ -365,4 +393,18 @@ macro_rules! xfail {
 pub async fn failed<F: std::future::Future<Output = ()>>(f: F) -> bool {
     use futures_util::FutureExt;
     std::panic::AssertUnwindSafe(f).catch_unwind().await.is_err()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::steps_wanted;
+
+    #[test]
+    fn step_list() {
+        assert!(steps_wanted(None, "video"));
+        assert!(steps_wanted(Some(" "), "video"));
+        assert!(steps_wanted(Some("import_run, video"), "video"));
+        assert!(!steps_wanted(Some("import_run,video"), "vid"));
+        assert!(!steps_wanted(Some("import_run"), "video"));
+    }
 }

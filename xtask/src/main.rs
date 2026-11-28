@@ -1041,8 +1041,11 @@ fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
     if real {
         c.args(["-e", "SIFTSHOT_E2E_REAL_CARD=1"]);
     }
-    if let Ok(keep) = std::env::var("SIFTSHOT_KEEP_BUILDS") {
-        c.arg("-e").arg(format!("SIFTSHOT_KEEP_BUILDS={keep}"));
+    // Passed through: the sweep switch, the steps to run and repeat (e2e/README.md).
+    for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "SIFTSHOT_E2E_REPEAT"] {
+        if let Ok(v) = std::env::var(k) {
+            c.arg("-e").arg(format!("{k}={v}"));
+        }
     }
     run(c.args(["siftshot-e2e-linux", "cargo", "xtask", "e2e"]))?;
     println!("screenshots: {}", w.join("run/shots").display());
