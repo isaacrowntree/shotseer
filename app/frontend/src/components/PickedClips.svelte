@@ -35,7 +35,7 @@
   <button class="btn ghost" type="button" id="picked-clips-btn" aria-expanded={open} disabled={!picks.length} onclick={() => (open = !open)}
     title="Copy the picked clips to a folder for your editor, or show them selected">Picked clips{#if picks.length}{" "}<span class="num">{picks.length}</span>{/if}…</button>
   {#if open}
-    <div class="pop" id="picked-clips" role="dialog" aria-label="Picked clips">
+    <div class="pop" id="picked-clips" role="group" aria-label="Picked clips for your editor">
       <p class="meta">{plural(picks.length, "picked clip")}. Each goes with its <code>.xmp</code> sidecar (your stars and flags) for Resolve, Premiere or Final Cut.</p>
       <label for="picked-clips-dest">Copy to</label>
       <span class="row"><input id="picked-clips-dest" type="text" bind:value={dest} placeholder="A folder your editor imports from" spellcheck="false" />
@@ -47,9 +47,11 @@
 </span>
 
 <style>
-  .clips { position: relative; }
-  .pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 360px; padding: 12px; border-radius: var(--r3); background: var(--raised); border: 1px solid var(--line); box-shadow: 0 8px 28px oklch(0 0 0 / 0.3); display: grid; gap: 8px; }
+  /* A row of its own at the end of the (wrapping, sticky) toolbar: never over the grid or the sidebar. */
+  .clips { display: contents; }
+  .pop { order: 99; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: var(--r2); background: var(--raised); border: 1px solid var(--line); }
   .row { display: flex; gap: 8px; align-items: center; }
-  input { flex: 1; min-width: 0; padding: 4px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
+  .row:has(input) { flex: 1; }
+  input { flex: 1; min-width: 24ch; padding: 4px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
   .meta { margin: 0; color: var(--muted); font-size: var(--step--1); }
 </style>

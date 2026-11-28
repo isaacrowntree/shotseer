@@ -35,45 +35,45 @@ export function lookAt(el: HTMLElement, [fx, fy]: [number, number]) {
  * `active()` says whether the element is zoomed now.
  */
 export function pannable(node: HTMLElement, active: () => boolean) {
-  let start: { x: number; y: number; left: number; top: number; id: number } | null = null;
+  // Pointer events, so a mouse and a pen pan alike (touch scrolls the zoomed element natively): the
+  // primary pointer, captured from the press, while its main button is down.
+  let start: { x: number; y: number; left: number; top: number } | null = null;
   let moved = false;
+  /** A pan really moved: the next click is the drag's own release (cleared there, or on the next press). */
+  let dragged = false;
   const down = (e: PointerEvent) => {
-    if (e.button !== 0 || !active()) return;
-    start = { x: e.clientX, y: e.clientY, left: node.scrollLeft, top: node.scrollTop, id: e.pointerId };
+    dragged = false; // a click the webview never sent can't eat a later real one
+    if (e.button !== 0 || !e.isPrimary || e.pointerType === "touch" || !active()) return;
+    start = { x: e.clientX, y: e.clientY, left: node.scrollLeft, top: node.scrollTop };
     moved = false;
+    try { node.setPointerCapture(e.pointerId); } catch { /* a synthetic or finished pointer */ }
+    // No text selection or native image drag (it would take the pointer away).
+    e.preventDefault();
   };
   const move = (e: PointerEvent) => {
-    if (!start || e.pointerId !== start.id) return;
+    if (!start || !e.isPrimary) return;
+    if (!(e.buttons & 1)) { end(); return; }
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
     if (!moved && Math.hypot(dx, dy) < 4) return;
-    if (!moved) { moved = true; node.classList.add("panning"); try { node.setPointerCapture(e.pointerId); } catch { /* gone */ } }
+    if (!moved) { moved = true; node.classList.add("panning"); }
     node.scrollLeft = start.left - dx;
     node.scrollTop = start.top - dy;
     e.preventDefault();
   };
-  const up = () => {
+  const end = () => {
     if (!start) return;
     start = null;
     node.classList.remove("panning");
-    // The click that follows a drag isn't a zoom.
-    if (moved) setTimeout(() => (moved = false), 0);
+    if (moved) dragged = true;
+    moved = false;
   };
-  const click = (e: MouseEvent) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } };
+  // The click that ends a drag isn't a zoom.
+  const click = (e: MouseEvent) => { if (dragged) { e.stopPropagation(); e.preventDefault(); dragged = false; } };
   const drag = (e: DragEvent) => { if (active()) e.preventDefault(); };
-  node.addEventListener("pointerdown", down);
-  node.addEventListener("pointermove", move);
-  node.addEventListener("pointerup", up);
-  node.addEventListener("pointercancel", up);
-  node.addEventListener("click", click, true);
-  node.addEventListener("dragstart", drag);
-  return {
-    destroy() {
-      node.removeEventListener("pointerdown", down);
-      node.removeEventListener("pointermove", move);
-      node.removeEventListener("pointerup", up);
-      node.removeEventListener("pointercancel", up);
-      node.removeEventListener("click", click, true);
-      node.removeEventListener("dragstart", drag);
-    },
-  };
+  const on: [string, EventListener, boolean?][] = [
+    ["pointerdown", down as EventListener], ["pointermove", move as EventListener], ["pointerup", end], ["pointercancel", end],
+    ["click", click as EventListener, true], ["dragstart", drag as EventListener],
+  ];
+  for (const [k, f, cap] of on) node.addEventListener(k, f, cap);
+  return { destroy() { end(); for (const [k, f, cap] of on) node.removeEventListener(k, f, cap); } };
 }

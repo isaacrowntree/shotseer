@@ -357,7 +357,8 @@ async fn cull_auto_advance_toggle(c: &mut Ctx) {
 /// of the burst keeps the zoom.
 async fn cull_drag_pans_and_zoom_stays_in_a_burst(c: &mut Ctx) {
     let s = &c.s;
-    let t = tag(s, &tile("BUR2"), "burst").await;
+    // The closed burst's tile (whichever frame stands for it).
+    let t = tag(s, "[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent.startsWith('BUR'))", "burst").await;
     s.press_on(&t, "s").await;
     s.wait_js(TILES, 10, |v| v == &json!(TILES_CLOSED + 3)).await;
     let b1 = tag(s, &tile("BUR1"), "bur1").await;
@@ -374,7 +375,10 @@ async fn cull_drag_pans_and_zoom_stays_in_a_burst(c: &mut Ctx) {
     let room = before[2].as_f64().unwrap() + before[3].as_f64().unwrap();
     assert!(room > 20.0, "the 100% picture is bigger than the stage: {before}");
     // Drag towards the top left: the view moves to the bottom right.
+    // What the drag sends (pointer id and buttons per event): printed, so a failure says what arrived.
+    s.js("window.__e2ePan = []; for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(k, (e) => window.__e2ePan.push(k + ':' + e.pointerId + ':' + e.buttons), true); return 1").await;
     s.drag("#viewer .viewer-stage", (0.5, 0.5), (-120.0, -120.0)).await;
+    println!("  events during the drag: {}", s.js("return window.__e2ePan").await);
     let after = s.wait_js(at, 5, |v| v != &before).await;
     let moved = (after[0].as_f64().unwrap() - before[0].as_f64().unwrap()) + (after[1].as_f64().unwrap() - before[1].as_f64().unwrap());
     assert!(moved > 10.0, "the drag panned: {before} → {after}");
@@ -529,6 +533,7 @@ async fn cull_picked_clips_for_the_editor(c: &mut Ctx) {
         json!(s.app(&["for-the-editor"]))
     ))
     .await;
+    s.shot("38-picked-clips").await;
     s.click("#picked-clips-copy").await;
     s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Copied 1 clip"))).await;
     wait_for(10, || out.join("C2039.MP4").is_file()).await;
