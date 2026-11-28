@@ -14,6 +14,7 @@ mod ai;
 mod card;
 mod data;
 mod develop;
+mod find;
 mod import;
 mod library;
 mod look;
@@ -123,6 +124,7 @@ async fn ui() {
     tether::steps(&mut c).await;
     look::steps(&mut c).await;
     data::steps(&mut c).await;
+    find::steps(&mut c).await; // stream G: search, collections, the photo menu
     card::steps(&mut c).await;
     tools::steps(&mut c).await;
     publish::steps(&mut c).await;

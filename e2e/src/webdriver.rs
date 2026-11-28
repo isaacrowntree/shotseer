@@ -3,7 +3,9 @@
 //! the focused element as a real keyboard and mouse would.
 
 use crate::keys::Key;
-use fantoccini::actions::{Actions, InputSource, KeyAction, KeyActions, MOUSE_BUTTON_LEFT, MouseActions, PointerAction};
+use fantoccini::actions::{
+    Actions, InputSource, KeyAction, KeyActions, MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MouseActions, PointerAction,
+};
 use fantoccini::key::Key as K;
 use fantoccini::{Client, ClientBuilder, Locator};
 use serde_json::{Value, json};
@@ -83,6 +85,17 @@ impl WebDriver {
             keys = keys.then(KeyAction::Up { value: *m });
         }
         self.c.perform_actions(Actions::from(keys).and(mouse)).await.unwrap_or_else(|e| panic!("click {css} with {k:?}: {e:?}"));
+        let _ = self.c.release_actions().await;
+    }
+
+    /// A right-click (the secondary button) at the element's centre: its context menu.
+    pub async fn context_click(&self, css: &str) {
+        let el = self.find(css).await;
+        let m = MouseActions::new("mouse".into())
+            .then(PointerAction::MoveToElement { element: el, duration: None, x: 0.0, y: 0.0 })
+            .then(PointerAction::Down { button: MOUSE_BUTTON_RIGHT })
+            .then(PointerAction::Up { button: MOUSE_BUTTON_RIGHT });
+        self.c.perform_actions(m).await.unwrap_or_else(|e| panic!("right-click {css}: {e:?}"));
         let _ = self.c.release_actions().await;
     }
 

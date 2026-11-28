@@ -11,19 +11,59 @@ fn library_or_default(library: Option<PathBuf>) -> Result<PathBuf> {
     Ok(l)
 }
 
-pub fn search(phrase: Vec<String>, library: Option<PathBuf>, n: usize) -> Result<()> {
+pub fn search(phrase: Vec<String>, library: Option<PathBuf>, n: usize, json: bool) -> Result<()> {
     let library = library_or_default(library)?;
-    let phrase = phrase.join(" ");
+    let input = phrase.join(" ");
     let t = std::time::Instant::now();
-    let how = if ml::text_available() {
-        "phrase (SigLIP 2 text encoder)"
-    } else {
-        "tag (no text encoder installed: siftshot components --install)"
-    };
-    let hits = collections::text_files(&library, &phrase, n)?;
-    println!("{} shots for {phrase:?} by {how} in {:.0?}", hits.len(), t.elapsed());
-    for r in hits {
-        println!("  {}", library.join(r).display());
+    let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &library)?;
+    let lib = library.clone();
+    let text = move |t: &str| collections::text_files(&lib, t, 2000);
+    let a = siftshot::find::search(&library, &cat, &input, chrono::Local::now().date_naive(), &text)?;
+    if json {
+        let rows: Vec<serde_json::Value> = a
+            .found
+            .iter()
+            .take(n)
+            .map(|f| {
+                serde_json::json!({
+                    "files": f.files.iter().map(|r| library.join(r)).collect::<Vec<_>>(),
+                    "taken": f.taken, "band": f.band, "why": f.why, "score": f.score,
+                })
+            })
+            .collect();
+        let out = serde_json::json!({
+            "query": a.parsed.query, "understood": a.parsed.understood,
+            "photos": a.shots, "analysed": a.analysed, "matches": a.found.len(), "results": rows,
+        });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+        return Ok(());
+    }
+    let read: Vec<String> = a.parsed.understood.iter().map(|u| u.label.clone()).collect();
+    if !read.is_empty() {
+        println!("Read as: {}", read.join(" · "));
+    }
+    let strong = a.found.iter().filter(|f| f.band != collections::Band::More).count();
+    println!(
+        "{strong} photos match ({} more might) in {:.0?}; {} of {} photos analysed by the AI",
+        a.found.len() - strong,
+        t.elapsed(),
+        a.analysed,
+        a.shots
+    );
+    let mut band = None;
+    for f in a.found.iter().take(n) {
+        if band != Some(f.band) {
+            band = Some(f.band);
+            println!(
+                "{}",
+                match f.band {
+                    collections::Band::Match => "\nMatches:",
+                    collections::Band::Looks => "\nLooks like it:",
+                    collections::Band::More => "\nMight match:",
+                }
+            );
+        }
+        println!("  {}", library.join(&f.files[0]).display());
     }
     Ok(())
 }
@@ -100,9 +140,18 @@ pub struct QueryArgs {
     /// Part of the folder name.
     #[arg(long)]
     folder: Option<String>,
-    /// A phrase ("kids on the beach").
+    /// Keywords, any of them (a parent takes its children: "Places" matches "Places|Sydney").
+    #[arg(long = "keyword")]
+    keywords: Vec<String>,
+    /// Words to find in day/segment names, file names, keywords, captions, places and text in the picture.
+    #[arg(long)]
+    words: Option<String>,
+    /// A phrase the picture should look like ("kids on the beach"; the AI).
     #[arg(long)]
     text: Option<String>,
+    /// Only photos the cull found sharp.
+    #[arg(long)]
+    sharp: bool,
     /// A person id (face identities).
     #[arg(long = "person")]
     people: Vec<String>,
@@ -119,8 +168,12 @@ impl QueryArgs {
             cameras: self.cameras,
             lenses: self.lenses,
             folder: self.folder,
+            keywords: self.keywords,
+            words: self.words,
             text: self.text,
             people: self.people,
+            sharp: self.sharp,
+            ..Default::default()
         }
     }
 }
@@ -145,19 +198,83 @@ pub fn collections(cmd: CollectionsCmd, library: Option<PathBuf>) -> Result<()> 
                 None => q.query(),
             };
             let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &library)?;
-            let marks = collections::Marks::load(&library);
             let lib = library.clone();
             let text = move |t: &str| collections::text_files(&lib, t, 2000);
-            let shots = collections::evaluate(&cat, &marks, &query, &text, &collections::NoPeople)?;
-            println!("{} shots", shots.len());
+            let people = siftshot::find::Directory::load(&library);
+            let shots = siftshot::find::run(&library, &cat, &query, &text, &people)?;
+            println!("{} photos", shots.len());
             for s in shots {
-                println!("  {}", library.join(&s[0]).display());
+                println!("  {}", library.join(&s.files[0]).display());
             }
         }
         CollectionsCmd::Remove { name } => {
             let c = find(&name).ok_or_else(|| anyhow::anyhow!("no collection {name:?}"))?;
             collections::remove(&library, &c.id)?;
             println!("Removed {}", c.name);
+        }
+    }
+    Ok(())
+}
+
+pub fn duplicates(places: Vec<PathBuf>, library: Option<PathBuf>, near: bool, json: bool) -> Result<()> {
+    let library = library_or_default(library)?;
+    let places = siftshot::duplicates::default_places(&library, &places);
+    let exact = siftshot::duplicates::exact(&places, &|| false)?;
+    let near = if near {
+        let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &library)?;
+        ml::library_near_duplicates(&library, &cat, ml::DupOptions::default())?
+    } else {
+        vec![]
+    };
+    if json {
+        let near: Vec<serde_json::Value> = near
+            .iter()
+            .map(|g| serde_json::json!({ "files": g.members.iter().map(|m| library.join(m)).collect::<Vec<_>>(), "keep": g.best, "similarity": g.similarity }))
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "places": places, "exact": exact, "near": near }))?);
+        return Ok(());
+    }
+    println!("Looked in: {}", places.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
+    let extra: usize = exact.iter().map(|g| g.files.len() - 1).sum();
+    println!("{} photos are in more than one place ({extra} extra copies). Nothing was changed.", exact.len());
+    for g in &exact {
+        println!("\n  keep  {}  ({})", g.files[0], g.keep);
+        for f in &g.files[1..] {
+            println!("  copy  {f}");
+        }
+    }
+    for g in &near {
+        println!("\n  look-alikes (≥ {:.3})", g.similarity);
+        for (i, m) in g.members.iter().enumerate() {
+            println!("  {} {}", if i == g.best { "keep" } else { "    " }, library.join(m).display());
+        }
+    }
+    Ok(())
+}
+
+pub fn stats(library: Option<PathBuf>, json: bool) -> Result<()> {
+    let library = library_or_default(library)?;
+    let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &library)?;
+    let s = siftshot::stats::of(&cat, &collections::Marks::load(&library));
+    if json {
+        println!("{}", serde_json::to_string_pretty(&s)?);
+        return Ok(());
+    }
+    let pct = |r: Option<f32>| r.map(|r| format!("{:.0}% kept", r * 100.0)).unwrap_or_else(|| "not flagged".into());
+    println!(
+        "{} photos, {} clips ({} to {}); {} picks, {} rejects: {}",
+        s.photos,
+        s.clips,
+        s.first.as_deref().unwrap_or("?"),
+        s.last.as_deref().unwrap_or("?"),
+        s.picks,
+        s.rejects,
+        pct(s.keep_rate)
+    );
+    for (title, list) in [("Cameras", &s.cameras), ("Lenses", &s.lenses), ("Focal lengths", &s.focal_lengths)] {
+        println!("\n{title}:");
+        for u in list.iter().take(15) {
+            println!("  {:>6}  {}  ({})", u.photos, u.name, pct(u.keep_rate));
         }
     }
     Ok(())

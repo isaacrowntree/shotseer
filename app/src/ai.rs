@@ -105,6 +105,7 @@ pub(crate) fn spawn_indexer(app: AppHandle) {
             // Photos moved outside Siftshot get their state back before anything prunes it (MOVE).
             reattach(&app, &lib);
             crate::people::spawn_people(app.clone()); // stream PEOPLE: faces of new shots too (when switched on)
+            crate::find::read_text_in_photos(); // stream G (G-X4): text in pictures, where there's a reader
             if !siftshot::ml::available() {
                 break;
             }

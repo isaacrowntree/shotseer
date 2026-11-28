@@ -23,6 +23,16 @@
   import ToolsPanel from "./ToolsPanel.svelte";
   import { grid } from "../lib/selection.svelte";
   import CropOverlay from "./CropOverlay.svelte";
+  import { revealLabel } from "../lib/menu.svelte"; // stream G
+  // stream G (G-X6): the aesthetic hint for the photo shown.
+  let aesthetic = $state<import("../lib/bindings").AestheticHint | null>(null);
+  let aestheticFor = $state("");
+  $effect(() => {
+    const s = app.viewer?.list[app.viewer.index];
+    if (!s || s.kind === "video") { aesthetic = null; return; }
+    const k = s.thumb;
+    commands.aestheticHint(k).then((h) => { aesthetic = h; aestheticFor = k; }).catch(() => (aesthetic = null));
+  });
   import { GlDevelop } from "../lib/gldevelop";
 
   const v = $derived(app.viewer!);
@@ -568,11 +578,16 @@
     <span class="exif" id="viewer-exif">{#each exif as [pre, val] (pre + val)}<span>{pre}<b>{val}</b></span>{/each}</span>
     {#if lensRep}<span class="exif" id="viewer-lens" title={lensRep.note}>Lens <b>{lensRep.lens ?? "unknown"}</b> · {lensRep.note}</span>{/if}
     {#if tags.length}<span class="tags">{#each tags as t (t.tag)}<button type="button" class="tag" title={`${Math.round(t.p * 100)}% · find more`} onclick={() => app.search(t.tag)}>{t.tag}</button>{/each}</span>{/if}
+    <!-- stream G (G-X6, named hunk): the aesthetic hint, apart from the technical verdicts. -->
+    {#if aesthetic && aestheticFor === shot.thumb}<span class="look aesthetic" id="viewer-aesthetic" title={`${aesthetic.words} (score ${aesthetic.score.toFixed(2)}). A hint only: it never changes picks or the cull.`}>{aesthetic.level[0].toUpperCase() + aesthetic.level.slice(1)} picture</span>{/if}
     {#if shot.kind !== "video"}<span class="look" title={shot.kind === "raw" ? "The camera's own rendering, from the preview built into the RAW. Lightroom renders the RAW its own way." : "The camera's own JPEG rendering."}>In-camera colour</span>{/if}
     <span class="spacer"></span>
     {#if shot.kind !== "video"}<KeyHints class="hint" items={["prev", "next", developing ? "before" : "zoom", ...(markable ? ["pick", "reject", "unflag", "rate", "label"] : []), "grid", "help"]} />{/if}
     {#if shot.kind === "video"}<KeyHints class="hint" items={["video-play", "video-back", "video-forward", "video-skip-forward", ...(markable ? ["rate", "pick", "reject"] : []), "help"]} />{/if}
-    <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>Show in folder</button>
+    <!-- stream G (named hunk): Find similar, the photo's day (J4-07), and the OS's own words (M11). -->
+    {#if shot.kind !== "video" && app.view.kind !== "library"}<button class="btn" type="button" id="viewer-day" onclick={() => { const s = shot; app.viewer = null; app.showDayOf(s); }}>Show its day</button>{/if}
+    {#if shot.kind !== "video"}<button class="btn" type="button" id="viewer-similar" onclick={() => { const s = shot; app.viewer = null; app.findSimilar(s); }}>Find similar</button>{/if}
+    <button class="btn" type="button" onclick={() => commands.reveal(shot.thumb)}>{revealLabel}</button>
   </footer>
   {#if toolsOpen && editable && !developing && app.panels}
     <ToolsPanel {shot} targets={toolTargets} before={toolBefore} onbefore={() => (toolBefore = !toolBefore)}

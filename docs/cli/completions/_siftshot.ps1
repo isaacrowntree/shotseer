@@ -31,9 +31,11 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
             [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
             [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
-            [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag')
+            [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Search the library as the app''s search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)')
             [CompletionResult]::new('similar', 'similar', [CompletionResultType]::ParameterValue, 'Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep')
             [CompletionResult]::new('collections', 'collections', [CompletionResultType]::ParameterValue, 'Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people')
+            [CompletionResult]::new('duplicates', 'duplicates', [CompletionResultType]::ParameterValue, 'The same photo in several places: exact copies (by content) across the library, every other catalogued library that''s plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted')
+            [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'What the library was shot with and what was kept: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo')
             [CompletionResult]::new('catalog', 'catalog', [CompletionResultType]::ParameterValue, 'Refresh the library''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren''t plugged in')
             [CompletionResult]::new('reattach', 'reattach', [CompletionResultType]::ParameterValue, 'Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves')
             [CompletionResult]::new('keywords', 'keywords', [CompletionResultType]::ParameterValue, 'Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars')
@@ -134,6 +136,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;search' {
             [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'At most this many')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the query as read and the results as JSON (for scripts and agents)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -174,9 +177,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--camera', '--camera', [CompletionResultType]::ParameterName, 'camera')
             [CompletionResult]::new('--lens', '--lens', [CompletionResultType]::ParameterName, 'lens')
             [CompletionResult]::new('--folder', '--folder', [CompletionResultType]::ParameterName, 'Part of the folder name')
-            [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A phrase ("kids on the beach")')
+            [CompletionResult]::new('--keyword', '--keyword', [CompletionResultType]::ParameterName, 'Keywords, any of them (a parent takes its children: "Places" matches "Places|Sydney")')
+            [CompletionResult]::new('--words', '--words', [CompletionResultType]::ParameterName, 'Words to find in day/segment names, file names, keywords, captions, places and text in the picture')
+            [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A phrase the picture should look like ("kids on the beach"; the AI)')
             [CompletionResult]::new('--person', '--person', [CompletionResultType]::ParameterName, 'A person id (face identities)')
             [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--sharp', '--sharp', [CompletionResultType]::ParameterName, 'Only photos the cull found sharp')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -190,9 +196,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--camera', '--camera', [CompletionResultType]::ParameterName, 'camera')
             [CompletionResult]::new('--lens', '--lens', [CompletionResultType]::ParameterName, 'lens')
             [CompletionResult]::new('--folder', '--folder', [CompletionResultType]::ParameterName, 'Part of the folder name')
-            [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A phrase ("kids on the beach")')
+            [CompletionResult]::new('--keyword', '--keyword', [CompletionResultType]::ParameterName, 'Keywords, any of them (a parent takes its children: "Places" matches "Places|Sydney")')
+            [CompletionResult]::new('--words', '--words', [CompletionResultType]::ParameterName, 'Words to find in day/segment names, file names, keywords, captions, places and text in the picture')
+            [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A phrase the picture should look like ("kids on the beach"; the AI)')
             [CompletionResult]::new('--person', '--person', [CompletionResultType]::ParameterName, 'A person id (face identities)')
             [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--sharp', '--sharp', [CompletionResultType]::ParameterName, 'Only photos the cull found sharp')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
@@ -224,6 +233,21 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;collections;help;help' {
+            break
+        }
+        'siftshot;duplicates' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--near', '--near', [CompletionResultType]::ParameterName, 'near')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;stats' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print JSON (for scripts and agents)')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;catalog' {
@@ -728,9 +752,11 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
             [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
             [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
-            [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Find shots by any phrase ("kids on the beach at sunset"); without the text encoder, by tag')
+            [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Search the library as the app''s search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)')
             [CompletionResult]::new('similar', 'similar', [CompletionResultType]::ParameterValue, 'Shots that look like a photo, or with --duplicates near-duplicates across the library (alike and taken close together), each group with the one to keep')
             [CompletionResult]::new('collections', 'collections', [CompletionResultType]::ParameterValue, 'Smart collections: saved queries over flags, stars, labels, dates, camera, lens, text, people')
+            [CompletionResult]::new('duplicates', 'duplicates', [CompletionResultType]::ParameterValue, 'The same photo in several places: exact copies (by content) across the library, every other catalogued library that''s plugged in, and the folders or cards given; with --near, also look-alikes taken close together in the library (needs the AI index). Shows only: nothing is ever deleted')
+            [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'What the library was shot with and what was kept: cameras, lenses and focal lengths by photo count, each with its keep rate (picks among flagged photos). From the catalog; reads no photo')
             [CompletionResult]::new('catalog', 'catalog', [CompletionResultType]::ParameterValue, 'Refresh the library''s catalog (kept off the drive, for browsing it unplugged), or with --offline list the libraries that aren''t plugged in')
             [CompletionResult]::new('reattach', 'reattach', [CompletionResultType]::ParameterValue, 'Find photos moved or renamed outside Siftshot (Finder, Explorer) and carry their edits, marks, faces and the rest to where they are now. Exact matches by content only; the app and `catalog` do this by themselves')
             [CompletionResult]::new('keywords', 'keywords', [CompletionResultType]::ParameterValue, 'Keywords (hierarchical: "Places|Sydney") and IPTC fields of photos, written to their Lightroom sidecars')
@@ -791,6 +817,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;collections;remove' {
+            break
+        }
+        'siftshot;help;duplicates' {
+            break
+        }
+        'siftshot;help;stats' {
             break
         }
         'siftshot;help;catalog' {

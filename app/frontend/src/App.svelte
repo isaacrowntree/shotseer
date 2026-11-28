@@ -27,6 +27,12 @@
   import SearchView from "./views/SearchView.svelte";
   import PeopleView from "./views/PeopleView.svelte"; // stream PEOPLE
   import ShortcutsSheet from "./components/ShortcutsSheet.svelte";
+  import ContextMenu from "./components/ContextMenu.svelte"; // stream G
+  import CollectionsView from "./views/CollectionsView.svelte"; // stream LIB, reachable from stream G's sidebar
+  import SimilarView from "./views/SimilarView.svelte"; // stream G
+  import DuplicatesView from "./views/DuplicatesView.svelte"; // stream G
+  import KeywordsSheet from "./components/KeywordsSheet.svelte"; // stream G
+  import { copyImage } from "./lib/menu.svelte"; // stream G
   import { bind, dispatch, run, setSingleKeys } from "./lib/keys";
   import { undo } from "./lib/undo";
   import { grid, tileEl, type Direction } from "./lib/selection.svelte";
@@ -54,7 +60,7 @@
   // WCAG 2.1.4: Settings → "Single-key shortcuts" (on by default; off: they need Alt/⌥).
   $effect(() => { setSingleKeys(app.settings?.single_key_shortcuts ?? true); });
   /** F7: the left panel (sidebar). F8 (app.panels): the right one (Edit, the import inspector). */
-  let sidebar = $state(store.get("sidebar", true));
+  // (app.sidebar: stream G's Find shows a hidden sidebar, J4-11.)
 
   // R10: the loupe takes focus (the grid behind it is inert, so Space/Enter/Tab can't reach hidden
   // tiles); closing it puts focus back on the shot it showed (the selection's focus).
@@ -139,7 +145,16 @@
     redo: () => {
       undo.redo().then((what) => app.showToast(what ? `Redone: ${what}` : "Nothing to redo")).catch((err) => app.showToast(String(err), true));
     },
-    sidebar: () => { sidebar = !sidebar; store.set("sidebar", sidebar); },
+    sidebar: () => { app.setSidebar(!app.sidebar); },
+    // Stream G: Ctrl/⌘+F, the search box (J4-11).
+    find: () => { app.focusSearch(); },
+    // Stream G: the keyword sheet for the selection, or the loupe's photo (J10-15).
+    keywords: () => {
+      const list = app.viewer ? [app.viewer.list[app.viewer.index]] : grid.sel?.targets() ?? [];
+      const photos = list.filter((s) => s && s.kind !== "video");
+      if (!photos.length || app.view.kind === "import") return false;
+      app.keywordsFor = photos;
+    },
     panels: () => { app.panels = !app.panels; },
     fullscreen: () => { toggleFullscreen(); },
     settings: () => { app.settingsOpen = "normal"; },
@@ -205,7 +220,19 @@
   const v = $derived(app.view);
 </script>
 
-<svelte:document onkeydown={keydown} onpointerup={pointerup} onkeyup={(e) => {
+<svelte:document oncopy={(e) => {
+  // Stream G (J5-03): Ctrl/⌘+C (and Edit ▸ Copy) copies the photo as it looks with its edit, unless
+  // text is selected or a field has focus (then it copies the text, as usual).
+  const t = e.target as HTMLElement;
+  if (t?.matches?.(TEXTLIKE) || (getSelection()?.toString() ?? "") !== "" || document.querySelector("dialog[open]")) return;
+  const s = current();
+  if (!s) return;
+  e.preventDefault();
+  copyImage(s);
+}} oncontextmenu={(e) => {
+  // M31: no WebKit default menu (Reload, Inspect…) outside text fields; our menus come from the tiles.
+  if (!(e.target as HTMLElement)?.matches?.(TEXTLIKE)) e.preventDefault();
+}} onkeydown={keydown} onpointerup={pointerup} onkeyup={(e) => {
   // A focused button acts on Space's keyup: on a tile (Space opens it) and while tethered (Space is
   // "new segment"), Space is the app's.
   const t = e.target as HTMLElement;
@@ -213,7 +240,7 @@
 }} />
 <svelte:window onmousedown={mouse} onmouseup={mouse} onauxclick={(e) => (e.button === 3 || e.button === 4) && e.preventDefault()} />
 
-<div class="shell" class:no-left={!sidebar} class:no-right={!app.panels}>
+<div class="shell" class:no-left={!app.sidebar} class:no-right={!app.panels}>
   <Titlebar />
   <Sidebar />
   <div class="center">
@@ -222,6 +249,9 @@
       {:else if v.kind === "tidy" && app.tidy.job && app.tidy.old}<TidyView />
       {:else if v.kind === "sync"}<SyncView />
       {:else if v.kind === "search"}<SearchView query={v.query} />
+      {:else if v.kind === "similar"}<SimilarView path={v.path} name={v.name} />
+      {:else if v.kind === "duplicates"}<DuplicatesView />
+      {:else if v.kind === "collections"}<CollectionsView open={v.id ?? null} />
       {:else if v.kind === "people"}<PeopleView person={v.person ?? null} />
       {:else if v.kind === "library" && v.day}{#key v.day.path}<DayView stream={v.stream} day={v.day} />{/key}
       {:else if v.kind === "library" && v.month}<MonthView stream={v.stream} month={v.month} />
@@ -242,8 +272,10 @@
 {#if app.stillRunning}<StillRunning />{/if}
 {#if app.publishOpen}<PublishSheet />{/if}
 {#if app.exportOpen}<ExportSheet />{/if}
+{#if app.keywordsFor}<KeywordsSheet />{/if}
 <Toast />
 <PrivacyNote />
+<ContextMenu />
 
 <style>
   .shell { display: grid; grid-template-columns: 240px minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); height: 100vh; }

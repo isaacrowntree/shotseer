@@ -15,7 +15,11 @@ export type View =
   | { kind: "tidy" }
   | { kind: "sync" }
   | { kind: "search"; query: string }
-  | { kind: "people"; person?: number | null }; // stream PEOPLE
+  | { kind: "people"; person?: number | null } // stream PEOPLE
+  // Stream G: photos that look like one photo; smart collections (and libraries not plugged in).
+  | { kind: "similar"; path: string; name: string }
+  | { kind: "collections"; id?: string | null }
+  | { kind: "duplicates" };
 
 export interface ImportState {
   card: CardInfo;
@@ -88,6 +92,8 @@ export class AppState {
   /** stream PUBLISH: the Publish sheet, with the day's picks and the selection (photos' main files). */
   publishOpen = $state<{ title: string; picks: string[]; selected: string[] } | null>(null);
   /** Stream D: the Export sheet (`current` is the loupe's photo, if any; paths are each shot's `view`). */
+  /** Stream G: the keyword sheet's photos (J10-15). */
+  keywordsFor = $state<Shot[] | null>(null);
   exportOpen = $state<{ title: string; current: string[]; picks: string[]; selected: string[]; event: string } | null>(null);
   /** stream ONBOARD (J1-07): the first close's explanation (where the icon is), else null. */
   stillRunning = $state<string | null>(null);
@@ -284,6 +290,36 @@ export class AppState {
     this.hideToast();
     this.navigate({ kind: "search", query: query.trim() });
   }
+  /** Stream G: photos that look like this one (the AI's own vectors; no text encoder needed). */
+  findSimilar(shot: Shot) {
+    if (!this.ai.available) {
+      this.showToast("Finding similar photos needs the AI download. Everything else works without it.", false, ["Install…", () => this.comp.show()]);
+      return;
+    }
+    this.hideToast();
+    this.navigate({ kind: "similar", path: shot.thumb, name: shot.name });
+  }
+  /** Stream G (J4-11): Ctrl/⌘+F and Edit ▸ Find: the search box, with the sidebar shown if it was hidden. */
+  /** F7: the left panel (sidebar) shown. */
+  sidebar = $state(store.get("sidebar", true));
+  setSidebar(on: boolean) { this.sidebar = on; store.set("sidebar", on); }
+  focusSearch() {
+    if (!this.sidebar) this.setSidebar(true);
+    setTimeout(() => { const el = document.getElementById("search") as HTMLInputElement | null; el?.focus(); el?.select(); });
+  }
+  /** Stream G: smart collections, and libraries that aren't plugged in. */
+  showCollections(id: string | null = null) {
+    this.hideToast();
+    this.navigate({ kind: "collections", id });
+  }
+  /** Stream G (J4-07): the day a photo was shot in, from anywhere (a search result, a collection). */
+  showDayOf(shot: Shot) {
+    const stream: Stream = shot.kind === "video" ? "videos" : "photos";
+    const dir = shot.thumb.replace(/[\\/][^\\/]*$/, "");
+    const day = this.lib[stream].find((d) => dir === d.path || dir.startsWith(d.path + "/") || dir.startsWith(d.path + "\\"));
+    if (!day) { this.showToast("That photo's day isn't in the library list (is its drive plugged in?)", true); return; }
+    this.showDay(stream, day);
+  }
   showDay(stream: Stream, day: LibDay) {
     this.hideToast();
     this.navigate({ kind: "library", stream, day });
@@ -357,6 +393,8 @@ export class AppState {
     else if (id === "view-videos") this.showLibrary("videos");
     else if (id === "back") this.back();
     else if (id === "forward") this.forward();
+    else if (id === "find") this.focusSearch(); // stream G (J4-11)
+    else if (id === "collections") this.showCollections();
     else if (id === "import") {
       const c = this.allCards() ?? this.cards[0];
       if (c) this.openImport(c);

@@ -547,6 +547,31 @@ pub fn scene(img: &RgbImage) -> anyhow::Result<Scene> {
     })
 }
 
+/// Stream G (G-X4, named hunk): the lines of text in a picture (race bibs, signs, name cards), by
+/// Vision's text recognition at its accurate level, without language correction (bib numbers and
+/// names aren't dictionary words). Lines Vision is unsure of (confidence < 0.3) are left out.
+pub fn text_lines(img: &RgbImage) -> anyhow::Result<Vec<String>> {
+    let _turn = VisionSlot::take();
+    autoreleasepool(|_| {
+        let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
+        let handler = handler(&cg);
+        // SAFETY: an objc2 Vision binding on objects this function holds (unsafe only as generated); no pointer, lifetime or thread requirements.
+        let r = unsafe { VNRecognizeTextRequest::new() };
+        r.setRecognitionLevel(VNRequestTextRecognitionLevel::Accurate);
+        r.setUsesLanguageCorrection(false);
+        perform(&handler, &[req!(r)])?;
+        let mut out = Vec::new();
+        for o in r.results().map(|a| a.to_vec()).unwrap_or_default() {
+            if let Some(c) = o.topCandidates(1).firstObject()
+                && c.confidence() >= 0.3
+            {
+                out.push(c.string().to_string());
+            }
+        }
+        Ok(out)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -15,6 +15,7 @@
   import SegmentName from "../components/SegmentName.svelte";
   import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
   import { people } from "../lib/people.svelte";
+  import { shotMenu } from "../lib/menu.svelte"; // stream G (named hunk): the photo menu
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
   // selection reset (R15); a tethered batch into this day reloads it in place (R7).
@@ -332,7 +333,8 @@
         {#each sec.shots as s (s.id)}
           {@const c = cull[s.id]}
           <Tile shot={s} {sel} marks={day.outside ? null : marks.of(s)}
-            verdict={c ?? null} collapsed={!allOpen && !expanded.has(c?.stack ?? -1)} onexpand={() => toggleStack(c?.stack ?? null)} />
+            verdict={c ?? null} collapsed={!allOpen && !expanded.has(c?.stack ?? -1)} onexpand={() => toggleStack(c?.stack ?? null)}
+            oncontextmenu={(e) => shotMenu(e, s, shots ?? [], { inDay: true })} />
         {/each}
       </Grid>
     {/each}
