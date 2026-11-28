@@ -1041,8 +1041,8 @@ fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
     if real {
         c.args(["-e", "SIFTSHOT_E2E_REAL_CARD=1"]);
     }
-    // Passed through: the sweep switch, the steps to run (e2e/README.md), GStreamer's log level.
-    for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "GST_DEBUG"] {
+    // Passed through: the sweep switch, the steps to run and repeat (e2e/README.md), GStreamer's log level.
+    for k in ["SIFTSHOT_KEEP_BUILDS", "SIFTSHOT_E2E_STEPS", "SIFTSHOT_E2E_REPEAT", "GST_DEBUG"] {
         if let Ok(v) = std::env::var(k) {
             c.arg("-e").arg(format!("{k}={v}"));
         }
