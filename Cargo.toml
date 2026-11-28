@@ -72,7 +72,7 @@ mlx-rs = { version = "0.34.0", features = ["metal-jit"] }
 libc = "0.2"
 # USB tethering (ImageCaptureCore).
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSRunLoop", "NSString", "NSURL", "NSValue", "block2", "NSObjCRuntime"] }
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSRunLoop", "NSString", "NSURL", "NSValue", "block2", "NSObjCRuntime", "NSFileManager"] }
 objc2-image-capture-core = "0.3.2"
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["CGImage", "CGBitmapContext", "CGContext", "CGColorSpace", "CGDataProvider"] }
 # Face checks and image scores (Apple Vision, src/faces/vision.rs).
@@ -87,8 +87,12 @@ objc2-core-media = { version = "0.3.2", features = ["CMTime"] }
 # Card insert/remove events instead of polling /Volumes.
 objc2-disk-arbitration = "0.3.2"
 
+# The Recycle Bin / freedesktop Trash, with Restore (src/trash.rs; macOS uses NSFileManager directly).
+[target."cfg(not(target_os = \"macos\"))".dependencies]
+trash = "5.4.0"
+
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_Threading"] }
 # USB tethering (Windows Portable Devices).
 windows = { version = "0.62.2", features = ["Win32_Devices_PortableDevices", "Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
 windows-core = "0.62.2" # #[implement] names it

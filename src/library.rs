@@ -365,7 +365,8 @@ pub fn forget(root: &Path, keys: &HashSet<String>) -> Result<usize> {
 
 /// The per-photo files in `.siftshot`, each a JSON object keyed by library-relative path (forward
 /// slashes): flags ("pick" | "reject"), ratings (1–5 stars; no entry = none) and colour labels
-/// (Lightroom's label names), keywords (hierarchical, `Places|Sydney`) and IPTC fields ([`Iptc`]). Folder renames, tidy and sync carry every one of them.
+/// (Lightroom's label names), keywords (hierarchical, `Places|Sydney`) and IPTC fields ([`Iptc`]). Folder renames, tidy and sync carry every one of them
+/// (through [`crate::records`], which adds the edit and each change's time).
 pub const PER_PHOTO: [&str; 5] = ["flags.json", "ratings.json", "labels.json", "keywords.json", "iptc.json"];
 
 /// Lightroom's colour labels (its default label set), as written to `xmp:Label`.
@@ -444,14 +445,14 @@ fn set_entry<T: serde::Serialize + serde::de::DeserializeOwned>(file: &Path, nam
     let rel = file.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let mut map: HashMap<String, T> = load_map(&root, name);
     match value {
-        Some(v) => map.insert(rel, v),
+        Some(v) => map.insert(rel.clone(), v),
         None => map.remove(&rel),
     };
     let p = root.join(STATE_DIR).join(name);
     let tmp = p.with_extension("tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(&map)?)?;
     std::fs::rename(tmp, p)?;
-    Ok(())
+    crate::records::touch(&root, &rel, name)
 }
 
 pub fn set_flag(file: &Path, flag: Option<&str>) -> Result<()> {

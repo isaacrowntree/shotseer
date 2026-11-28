@@ -46,8 +46,6 @@ pub(crate) struct AppState {
     /// Main library: the pairing code window and the Bonjour advertisement (kept alive while main).
     pub(crate) pair: Arc<Mutex<siftshot::sync::PairWindow>>,
     pub(crate) mdns: Mutex<Option<mdns_sd_handle::Handle>>,
-    /// Travel machine: the last sync's report (what the main library verifiably has).
-    pub(crate) last_sync: Mutex<Option<siftshot::sync::Report>>,
     pub(crate) sync_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// The camera FTP receiver (tethered shooting).
     pub(crate) tether: tether::Tether,
@@ -85,6 +83,19 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             tether::segment_rename,
             set_sync,
             pair_code,
+            pair_code_left,
+            list_merges,
+            lightroom_catalogs,
+            pick_catalog,
+            lightroom_held_choice,
+            rejects_to_trash_preview,
+            rejects_to_trash,
+            put_back,
+            sidecars_preview,
+            sidecars_write,
+            storage_report,
+            clear_cache,
+            sync_forget,
             pair_with,
             sync_push,
             sync_cancel,
@@ -116,6 +127,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             ack_open,
             cull_day,
             cull_cancel,
+            day_rename,
             set_flag,
             set_rating,
             set_label,
@@ -239,6 +251,7 @@ fn main() {
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
             tether::apply_tether(app.handle());
+            tidy::watch_lightroom_held(app.handle());
             // Test builds only (feature `e2e`): the UI test's bridge, when the test asks for it.
             #[cfg(feature = "e2e")]
             e2e_bridge::start(app.handle());

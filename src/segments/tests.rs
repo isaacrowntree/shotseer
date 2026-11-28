@@ -78,3 +78,34 @@ fn rename_carries_siftshots_records() {
     std::fs::create_dir_all(day.join("04")).unwrap();
     assert!(rename(lib, &day, 4, Some("Taken".into()), None, None).is_ok(), "different number, different folder");
 }
+
+/// J10-01: a day renamed in the app keeps its date, takes the new name, and carries its records.
+#[test]
+fn rename_day_keeps_the_date_and_carries_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = dir.path();
+    let state = lib.join(crate::library::STATE_DIR);
+    let day = lib.join("2026/2026-11-26");
+    std::fs::create_dir_all(&day).unwrap();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(day.join("DSC00001.ARW"), b"raw").unwrap();
+    std::fs::write(state.join("flags.json"), r#"{"2026/2026-11-26/DSC00001.ARW":"pick"}"#).unwrap();
+    std::fs::write(state.join("keywords.json"), r#"{"2026/2026-11-26/DSC00001.ARW":["beach"]}"#).unwrap();
+
+    let to = rename_day(lib, &day, Some("Smith: Wedding"), None).unwrap();
+    assert_eq!(to, lib.join("2026/2026-11-26 Smith Wedding"), "date kept, unsafe characters dropped");
+    assert!(to.join("DSC00001.ARW").exists() && !day.exists());
+    let flags = std::fs::read_to_string(state.join("flags.json")).unwrap();
+    assert!(flags.contains("2026/2026-11-26 Smith Wedding/DSC00001.ARW"), "{flags}");
+    let kw = std::fs::read_to_string(state.join("keywords.json")).unwrap();
+    assert!(kw.contains("2026/2026-11-26 Smith Wedding/DSC00001.ARW"), "{kw}");
+
+    // Only the case changes (one folder on case-insensitive drives).
+    let to2 = rename_day(lib, &to, Some("smith wedding"), None).unwrap();
+    assert_eq!(to2.file_name().unwrap(), "2026-11-26 smith wedding");
+    assert!(to2.join("DSC00001.ARW").exists());
+    // No name: back to the bare date.
+    let to3 = rename_day(lib, &to2, None, None).unwrap();
+    assert_eq!(to3, day);
+    assert!(rename_day(lib, &lib.join("2026"), Some("x"), None).is_err(), "not a day folder");
+}

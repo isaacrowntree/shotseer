@@ -92,6 +92,8 @@ async fn ui() {
     step!(c, tether_bar);
     step!(c, light_theme_and_layout);
     step!(c, accessibility_report);
+    step!(c, rename_day);
+    step!(c, rejects_to_trash_and_back);
     step!(c, tidy_up);
     step!(c, card_removed_and_reinserted);
     step!(c, second_card_same_slot);
@@ -1218,6 +1220,55 @@ async fn accessibility_report(c: &mut Ctx) {
     assert!(v.is_array(), "axe-core ran: {v}");
 }
 
+/// J10-01: a day is renamed in the app: the folder keeps its date and takes the name, and the
+/// library's records follow it.
+async fn rename_day(c: &mut Ctx) {
+    let s = &c.s;
+    s.click("#libraries li:first-child button").await;
+    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.click(".day-card:last-of-type").await;
+    s.click("#day-rename-btn").await;
+    s.wait_js("document.activeElement?.id", 5, |v| v == &json!("day-rename-input")).await;
+    for k in ["b", "e", "a", "c", "h"] {
+        s.press(k).await;
+    }
+    s.press("Enter").await;
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("beach"))).await;
+    let photos = s.run().join("Photos");
+    let renamed = std::fs::read_dir(&photos)
+        .unwrap()
+        .flatten()
+        .filter(|y| y.path().is_dir())
+        .flat_map(|y| std::fs::read_dir(y.path()).unwrap().flatten())
+        .any(|d| d.file_name().to_string_lossy().ends_with(" beach"));
+    assert!(renamed, "the day folder is called \"<date> beach\" on disk");
+}
+
+/// J9-05: rejects leave only through an explicit button and a confirm, to the OS Trash / Recycle
+/// Bin, and Put back brings them back (with their flag).
+async fn rejects_to_trash_and_back(c: &mut Ctx) {
+    let s = &c.s;
+    let files = |s: &Session| -> usize {
+        let p = s.run().join("Photos");
+        walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".siftshot")).count()
+    };
+    let before = files(s);
+    s.press_on(".tile", "x").await;
+    s.wait_js("document.querySelector('.tile').classList.contains('rejected')", 5, TRUE).await;
+    s.click("[data-filter=rejects]").await;
+    s.click("#trash-rejects").await;
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Put back"))).await;
+    let gone = files(s);
+    assert!(gone < before, "the reject's files went to the Trash ({before} → {gone})");
+    s.click("#toast button").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.starts_with("Put back"))).await;
+    assert_eq!(files(s), before, "Put back restored every file");
+    s.wait_js("document.querySelectorAll('.tile.rejected').length", 10, |v| v.as_u64().unwrap_or(0) >= 1).await;
+    s.click("[data-filter=all]").await;
+}
+
 /// Tidy up: the old dump is found, checked, merged into the library, then undone.
 async fn tidy_up(c: &mut Ctx) {
     let s = &c.s;
@@ -1227,6 +1278,11 @@ async fn tidy_up(c: &mut Ctx) {
     s.click("#tidy-foot .btn").await; // Check what would move
     let plan = s.wait_js("document.querySelector('.plan-cards')?.textContent", 60, Value::is_string).await;
     println!("tidy plan: {plan}");
+    // J9-03: the plan says what happens to the originals (one drive here: renamed, nothing deleted).
+    s.wait_js("document.querySelector('#tidy-plan .note')?.textContent", 5, |v| {
+        v.as_str().is_some_and(|t| t.contains("Nothing is copied or deleted"))
+    })
+    .await;
     s.shot("10-tidy-plan").await;
     s.click("#merge-btn").await;
     s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
@@ -1236,9 +1292,18 @@ async fn tidy_up(c: &mut Ctx) {
     assert!(merged.as_str().unwrap().starts_with('3'), "2 RAWs + 1 xmp merged: {merged}");
     let moved = c.old.join(format!("OLD_{}", c.arws.last().unwrap().file_name().unwrap().to_string_lossy()));
     assert!(!moved.exists(), "{} moved into the library", moved.display());
-    s.click("#tidy-foot .btn.ghost").await; // Undo
+    // J9-01: the tidy-up is listed (from its log) with Undo, even after leaving the screen.
+    s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| {
+        v.as_str().is_some_and(|t| t.contains("3 files") && t.contains("Undo"))
+    })
+    .await;
+    s.click("#tidy-foot .btn.ghost").await; // Undo tidy-up…
+    // J9-11: Undo asks first, and says Lightroom work since is kept.
+    s.wait_js("document.querySelector('#confirm')?.open", 5, TRUE).await;
+    s.click("#confirm button[value=go]").await;
     s.wait_js("document.querySelector('#toast')?.textContent", 30, |v| v.as_str().is_some_and(|s| s.contains("back"))).await;
     assert_eq!(std::fs::read_dir(&c.old).unwrap().flatten().filter(|e| e.path().is_file()).count(), 3, "undo put the dump back");
+    s.wait_js("document.querySelector('#tidy-past')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Undone"))).await;
 }
 
 // ---------- offload a card safely (stream SAFE-CARD) ----------

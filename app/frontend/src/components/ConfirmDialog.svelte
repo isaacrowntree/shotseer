@@ -4,10 +4,11 @@
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
   function close(go: boolean) {
-    const fn = c.onGo;
+    const fn = c.onGo, other = c.onCancel; // onCancel: a real second choice (SAFE-DATA), not Escape
     dlg.close();
     app.confirm = null;
     if (go) fn();
+    else other?.();
   }
 </script>
 
@@ -22,7 +23,7 @@
     {/if}
     <!-- The action is the default button (Mac HIG) when asked (J2-19); Esc still cancels. -->
     <!-- svelte-ignore a11y_autofocus -->
-    <footer><button class="btn" value="cancel" type="submit">Cancel</button><button class="btn primary" value="go" type="submit" autofocus={c.focusGo}>{c.go}</button></footer>
+    <footer><button class="btn" value="cancel" type="submit">{c.cancel ?? "Cancel"}</button><button class="btn primary" value="go" type="submit" autofocus={c.focusGo}>{c.go}</button></footer>
   </form>
 </dialog>
 

@@ -121,7 +121,7 @@ pub fn segment(cmd: crate::SegmentCmd) -> Result<()> {
             let library =
                 siftshot::library::root_of(&day.join("x")).ok_or_else(|| anyhow::anyhow!("that folder isn't in a siftshot library"))?;
             let s = Settings::load();
-            let to = siftshot::segments::rename(&library, &day, number, name, place, s.lightroom.as_deref())?;
+            let to = siftshot::segments::rename(&library, &day, number, name, place, siftshot::config::lightroom_catalog(&s).as_deref())?;
             println!("Renamed to {}", to.display());
             Ok(())
         }
