@@ -4,8 +4,9 @@
   import type { Marks } from "../lib/marks.svelte";
   import type { Selection } from "../lib/selection.svelte";
   import type { Cull, Shot } from "../lib/types";
+  import { kindName, verdictChips } from "../lib/stacks";
 
-  let { shot, onopen = null, sel = null, dim = false, reason = null, pick = null, marks = null, verdict = null, collapsed = true, onexpand = null, oncontextmenu = null }: {
+  let { shot, onopen = null, sel = null, dim = false, reason = null, pick = null, marks = null, verdict = null, stack = null, instack = false, onexpand = null, oncontextmenu = null }: {
     shot: Shot;
     /** Double-click or Enter (without a selection: a click too). */
     onopen?: (() => void) | null;
@@ -20,8 +21,10 @@
     marks?: Marks | null;
     /** The automatic verdict (library days, once analysed): chips only, never a reject (D3). */
     verdict?: Cull | null;
-    /** A burst's best frame stands for the collapsed burst. */
-    collapsed?: boolean;
+    /** stream E: this tile stands for a stack (closed), or is an open stack's first frame: its badge. */
+    stack?: { open: boolean; text: string; size: number; hidden: boolean } | null;
+    /** Part of an open stack (a bracket under the frames). */
+    instack?: boolean;
     onexpand?: (() => void) | null;
     /** Right-click (Control-click on the Mac): the tile joins the selection first (Stream G's menu). */
     oncontextmenu?: ((e: MouseEvent) => void) | null;
@@ -42,6 +45,8 @@
     if (onopen) onopen(); else sel.open(shot);
   }
   const rejected = $derived(marks?.flag === "reject");
+  /** Every verdict with its reason (J3-07, E-A4); kept, muted, once you've flagged the photo. */
+  const chips = $derived(verdictChips(verdict));
 
   let loaded = $state(false);
   // stream H: the thumbnail server cancels tiles scrolled past; the lazy image asks again when it's back in view.
@@ -57,7 +62,7 @@
   }
 </script>
 
-<button class="tile" class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} class:selected class:focus type="button"
+<button class="tile" class:instack class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} class:selected class:focus type="button"
   data-id={shot.id} data-key={shot.thumb} role={sel ? "option" : undefined} aria-selected={sel ? selected : undefined}
   aria-checked={pick ? pick.on : undefined} {tabindex}
   title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)}
@@ -72,24 +77,20 @@
     {#if marks?.rating}<span class="badge stars" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}</span>
   <span class="name">{shot.name}</span>
   {#if reason}<span class="cull"><span class="chip reason" title={reason.title}>{reason.text}</span></span>{/if}
-  {#if marks || verdict}
+  {#if marks || verdict || stack}
     <span class="cull">
       {#if marks?.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>
       {:else if marks?.flag === "reject"}<span class="chip rej" title="You rejected this (X)">Rejected</span>{/if}
-      {#if verdict && !marks?.flag}
-        {#if verdict.misfire}<span class="chip soft" title={verdict.reasons.join("; ")}>Misfire</span>
-        {:else if verdict.blurry}<span class="chip soft" title={verdict.reasons.join("; ")}>Soft</span>
-        {:else if verdict.eyes_closed}<span class="chip soft" title={verdict.reasons.join("; ")}>Eyes closed</span>
-        {:else if verdict.soft_face}<span class="chip soft" title={verdict.reasons.join("; ")}>Soft face</span>
-        {:else if verdict.suggested}<span class="chip sug" title="Suggested pick">★</span>{/if}
-      {/if}
+      {#each chips.filter((c) => c.bad).slice(0, 2) as c (c.text)}<span class="chip soft" class:muted={!!marks?.flag} data-verdict={c.text} title={c.why}>{c.text}</span>{/each}
+      {#if verdict?.suggested && !marks?.flag && !chips.some((c) => c.bad)}<span class="chip sug" title={`Suggested: ${chips.find((c) => c.text === "Suggested")?.why ?? ""}`} aria-label="Suggested"></span>{/if}
       {#if marks && shot.edited}<span class="chip exp edited" title="You edited this shot (its thumbnail shows the camera's picture)">Edited</span>{/if}<!-- stream D (named hunk, J5-09) -->
       {#if marks && shot.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
       {#if shot.made_by}<span class="chip tool" data-tool={shot.made_by} title={`Made by ${shot.made_by} from the photo before it`}>{shot.made_by}</span>{/if}
     </span>
-    {#if verdict && verdict.stack_size > 1 && verdict.best}
-      <span class="stack" aria-hidden="true" title={collapsed ? `Show all ${verdict.stack_size} frames of this burst (S)` : "Collapse this burst (S)"}
-        onclick={(e) => { e.stopPropagation(); onexpand?.(); }}>{collapsed ? `×${verdict.stack_size}` : "−"}</span>
+    {#if stack}
+      <span class="stack" class:hidden-best={stack.hidden} aria-hidden="true" data-stack-kind={shot.stack?.kind}
+        title={stack.open ? `Close this ${kindName(shot).toLowerCase()} (S)` : `${kindName(shot)}: ${stack.text}. Show all ${stack.size} frames (S)${stack.hidden ? "; the suggested frame is inside" : ""}`}
+        onclick={(e) => { e.stopPropagation(); onexpand?.(); }}>{stack.open ? "−" : `${shot.stack?.kind === "burst" ? "" : kindName(shot) + " "}${stack.text}`}</span>
     {/if}
   {/if}
   {#if pick}
@@ -135,11 +136,16 @@
   .tile.flag-pick { --pick-ring: inset 0 0 0 2px var(--accent); }
   .cull { position: absolute; right: 5px; top: 5px; display: flex; gap: 4px; }
   .chip { font: 600 0.625rem/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); backdrop-filter: blur(6px); }
-  .chip.pick-flag, .chip.sug { background: var(--accent); color: var(--accent-ink); }
+  .chip.pick-flag { background: var(--accent); color: var(--accent-ink); }
   .chip.rej { background: oklch(0.55 0.17 28 / 0.9); }
   .chip.exp { background: oklch(0.45 0.09 240 / 0.9); }
   .chip.tool { background: oklch(0.42 0.1 300 / 0.9); }
   .chip.soft { background: oklch(0.15 0 0 / 0.75); color: oklch(0.85 0.1 60); }
+  .chip.soft.muted { opacity: 0.6; }
+  /* stream E: a suggestion is a hollow dot, never a star (it isn't a rating or a pick). */
+  .chip.sug { width: 12px; height: 12px; padding: 0; border-radius: 50%; background: oklch(0.15 0 0 / 0.5); border: 2px solid var(--accent); box-sizing: border-box; align-self: center; }
+  .tile.instack { box-shadow: var(--pick-ring, 0 0 0 0 transparent), var(--sel-ring, 0 0 0 0 transparent), 0 4px 0 -1px var(--accent-soft, oklch(0.7 0.1 80 / 0.5)); }
+  .stack.hidden-best::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; border: 1.5px solid var(--accent); vertical-align: 0; }
   .stack { position: absolute; left: 5px; top: 5px; min-width: 26px; text-align: center; font: 700 0.6875rem/1 var(--font-ui); padding: 4px 6px; border-radius: 4px; background: oklch(0.15 0 0 / 0.75); color: oklch(0.97 0 0); cursor: default; }
   .stack:hover { background: var(--accent); color: var(--accent-ink); }
   .pick {

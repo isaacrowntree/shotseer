@@ -4,6 +4,7 @@
   import StreamPreset from "./StreamPreset.svelte";
   import PeopleSetup from "./PeopleSetup.svelte"; // stream PEOPLE
   import TetherSetup from "./TetherSetup.svelte"; // stream C2
+  import CullingProfile from "./CullingProfile.svelte"; // stream E (E-A5)
   import { people } from "../lib/people.svelte";
   import type { Settings, TetherInfo } from "../lib/types";
   import { commands } from "../lib/bindings";
@@ -110,6 +111,8 @@
         <label class="check"><input type="checkbox" id="set-single-keys" bind:checked={work.single_key_shortcuts} />Single-key shortcuts (P, X, 0–5, G…; off: hold {platform === "mac" ? "⌥" : "Alt"} with them)</label>
         <label class="check"><input type="checkbox" id="set-autostart" bind:checked={autostart} />{platform === "mac" ? "Open at login" : "Start with Windows (in the tray)"}</label>
         {#if app.info?.autostart_note}<span class="hint" id="autostart-note">{app.info.autostart_note}</span>{/if}
+        <!-- stream E (named hunk, E-A5): the culling profile -->
+        {#if !first}<CullingProfile />{/if}
         <!-- Storage (stream SAFE-DATA, named hunk: J9-13) -->
         <h2 id="set-storage">Storage</h2>
         {#if storage}

@@ -143,13 +143,12 @@ pub struct ComponentsDone {
     pub restart: bool,
 }
 
-#[derive(Serialize, specta::Type)]
+#[derive(Serialize, specta::Type, Debug, Clone)]
 #[serde(rename = "Cull")]
 /// A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here.
 pub struct CullDto {
     pub id: String,
-    pub stack: Option<usize>,
-    pub stack_size: usize,
+    /// The best frame of its stack (or not in one). Stacks themselves travel on `Shot` (`stacks`).
     pub best: bool,
     pub blurry: bool,
     pub misfire: bool,
@@ -159,7 +158,38 @@ pub struct CullDto {
     pub soft_face: bool,
     /// Suggested pick (never counted as a Pick: that's only your flag).
     pub suggested: bool,
+    /// A good frame the keep-about-N cut dropped by a little (E-A4).
+    pub close_call: bool,
+    /// Why, for every call (E-A4).
     pub reasons: Vec<String>,
+    /// On a group shot stack's best frame: each person's best face and the frames by how many look
+    /// good (E-A3).
+    pub faces: Option<GroupFaces>,
+}
+
+#[derive(Serialize, specta::Type, Debug, Clone, PartialEq)]
+pub struct GroupFaces {
+    pub people: Vec<PersonFace>,
+    pub frames: Vec<FrameGood>,
+}
+
+#[derive(Serialize, specta::Type, Debug, Clone, PartialEq)]
+pub struct PersonFace {
+    /// Their People name, if People knows them.
+    pub name: Option<String>,
+    /// "Person 2" when there's no name: numbered left to right.
+    pub number: u32,
+    /// The shot (id) with their best face, and the face's box (fractions of the picture).
+    pub shot: String,
+    pub rect: [f32; 4],
+    pub open: Option<bool>,
+}
+
+#[derive(Serialize, specta::Type, Debug, Clone, PartialEq)]
+pub struct FrameGood {
+    pub shot: String,
+    pub good: u32,
+    pub of: u32,
 }
 
 #[derive(Serialize, specta::Type)]

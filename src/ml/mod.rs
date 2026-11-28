@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 mod dupes;
 mod embed;
 mod index;
+pub mod profile;
 mod search;
 mod store;
 mod tags;

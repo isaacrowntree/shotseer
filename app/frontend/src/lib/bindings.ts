@@ -177,6 +177,38 @@ export const commands = {
 	cullDay: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Cull_Serialize[]>("cull_day", { path }, options),
 	/**  Stop analysing a day (the day view was left). */
 	cullCancel: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cull_cancel", { path }, options),
+	/**  Stack these photos by hand (`top` stands for them; default the first). Returns the stack id. */
+	stackPhotos: (paths: string[], top: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("stack_photos", { paths, top }, options),
+	/**  Take these photos out of their stacks. */
+	unstackPhotos: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("unstack_photos", { paths }, options),
+	/**
+	 *  A day's coverage list and who has a keeper, from the measurements the cull already has (a photo
+	 *  not analysed yet counts as not seen sharp).
+	 */
+	coverageDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<DayCoverage_Serialize>("coverage_day", { day }, options),
+	/**  Keep a day's coverage list (a typed or pasted list of names). */
+	coverageSet: (day: string, names: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("coverage_set", { day, names }, options),
+	/**  `reference` and `other` show the same moment from two cameras: line `other`'s clock up. */
+	clocksMatch: (reference: string, other: string, options?: InvokeOptions) => __TAURI_INVOKE<LinedUp>("clocks_match", { reference, other }, options),
+	/**  Every camera's clock as the camera wrote it again. */
+	clocksReset: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clocks_reset", { day }, options),
+	/**
+	 *  E-A1: score frames that just arrived from the camera (a tether batch), faces included, against
+	 *  the rest of their day's burst: what the tether bar shows while a reshoot is still possible.
+	 */
+	cullLive: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<LiveCall[]>("cull_live", { paths }, options),
+	profileInfo: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileInfo_Serialize>("profile_info", undefined, options),
+	profileReset: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileInfo_Serialize>("profile_reset", undefined, options),
+	/**  Save the profile to a file (a save dialog asks where). None: cancelled. */
+	profileExport: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("profile_export", undefined, options),
+	/**  Use a profile from a file (another machine, a second shooter). None: cancelled. */
+	profileImport: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileInfo_Serialize | null>("profile_import", undefined, options),
+	profileLearning: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ProfileInfo_Serialize>("profile_learning", { on }, options),
+	/**
+	 *  E-A6: give `others` the exposure, temperature and tint that make them look like `reference`
+	 *  (their contrast, colour and crop stay). Returns each photo's edit before and after, for Undo.
+	 */
+	matchSet: (reference: string, others: string[], options?: InvokeOptions) => __TAURI_INVOKE<Matched_Serialize[]>("match_set", { reference, others }, options),
 	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus_Serialize>("ai_status", undefined, options),
 	shotTags: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<TagScore[]>("shot_tags", { path }, options),
 	/**  Find shots by tag across the whole library ("surfing", "sunset", "salsa"). */
@@ -905,6 +937,30 @@ export type Copied = {
 /**  Where a watermark sits. */
 export type Corner = "top_left" | "top_right" | "bottom_left" | "bottom_right" | "centre";
 
+export type Covered = Covered_Serialize | Covered_Deserialize;
+
+export type Covered_Deserialize = {
+	name: string,
+	status: Status,
+	/**  The best frame for them: the keeper, else the candidate, else a frame they're in. */
+	shot?: string | null,
+	/**  Photos of the day they're in. */
+	photos: number,
+	/**  In words: "covered by DSC09812", "eyes closed in all 3 photos". */
+	note: string,
+};
+
+export type Covered_Serialize = {
+	name: string,
+	status: Status,
+	/**  The best frame for them: the keeper, else the candidate, else a frame they're in. */
+	shot: string | null,
+	/**  Photos of the day they're in. */
+	photos: number,
+	/**  In words: "covered by DSC09812", "eyes closed in all 3 photos". */
+	note: string,
+};
+
 /**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull = Cull_Serialize | Cull_Deserialize;
 
@@ -914,8 +970,7 @@ export type CullFacesEvent = string;
 /**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull_Deserialize = {
 	id: string,
-	stack?: number | null,
-	stack_size: number,
+	/**  The best frame of its stack (or not in one). Stacks themselves travel on `Shot` (`stacks`). */
 	best: boolean,
 	blurry: boolean,
 	misfire: boolean,
@@ -925,14 +980,21 @@ export type Cull_Deserialize = {
 	soft_face: boolean,
 	/**  Suggested pick (never counted as a Pick: that's only your flag). */
 	suggested: boolean,
+	/**  A good frame the keep-about-N cut dropped by a little (E-A4). */
+	close_call: boolean,
+	/**  Why, for every call (E-A4). */
 	reasons: string[],
+	/**
+	 *  On a group shot stack's best frame: each person's best face and the frames by how many look
+	 *  good (E-A3).
+	 */
+	faces?: GroupFaces_Deserialize | null,
 };
 
 /**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull_Serialize = {
 	id: string,
-	stack: number | null,
-	stack_size: number,
+	/**  The best frame of its stack (or not in one). Stacks themselves travel on `Shot` (`stacks`). */
 	best: boolean,
 	blurry: boolean,
 	misfire: boolean,
@@ -942,7 +1004,36 @@ export type Cull_Serialize = {
 	soft_face: boolean,
 	/**  Suggested pick (never counted as a Pick: that's only your flag). */
 	suggested: boolean,
+	/**  A good frame the keep-about-N cut dropped by a little (E-A4). */
+	close_call: boolean,
+	/**  Why, for every call (E-A4). */
 	reasons: string[],
+	/**
+	 *  On a group shot stack's best frame: each person's best face and the frames by how many look
+	 *  good (E-A3).
+	 */
+	faces: GroupFaces_Serialize | null,
+};
+
+/**  A day's coverage as the day view shows it. */
+export type DayCoverage = DayCoverage_Serialize | DayCoverage_Deserialize;
+
+/**  A day's coverage as the day view shows it. */
+export type DayCoverage_Deserialize = {
+	/**  The day's list. */
+	names: string[],
+	/**  Names People knows (for suggestions). */
+	known: string[],
+	people: Covered_Deserialize[],
+};
+
+/**  A day's coverage as the day view shows it. */
+export type DayCoverage_Serialize = {
+	/**  The day's list. */
+	names: string[],
+	/**  Names People knows (for suggestions). */
+	known: string[],
+	people: Covered_Serialize[],
 };
 
 export type DayGroup = DayGroup_Serialize | DayGroup_Deserialize;
@@ -1274,6 +1365,12 @@ export type FoundShot_Serialize = {
 	why: Why[],
 };
 
+export type FrameGood = {
+	shot: string,
+	good: number,
+	of: number,
+};
+
 /**  What freeing did. */
 export type Freed = {
 	files: number,
@@ -1285,6 +1382,18 @@ export type Freed = {
 	changed_here: number,
 	/**  Kept here: the main library couldn't confirm the file right now. */
 	not_on_main: number,
+};
+
+export type GroupFaces = GroupFaces_Serialize | GroupFaces_Deserialize;
+
+export type GroupFaces_Deserialize = {
+	people: PersonFace_Deserialize[],
+	frames: FrameGood[],
+};
+
+export type GroupFaces_Serialize = {
+	people: PersonFace_Serialize[],
+	frames: FrameGood[],
 };
 
 /**  The healed core: where the source patch is and how it is matched to the target. */
@@ -1779,8 +1888,50 @@ export type LightroomLibrary = {
 	folders: ([string, number])[],
 };
 
+/**  What [`line_up`] did. */
+export type LinedUp = {
+	/**  The body whose clock moved. */
+	body: string,
+	/**  Its offset now (ms, added to its times; f64 on the wire). */
+	offset_ms: number,
+	/**  The body it was lined up with. */
+	with: string,
+};
+
+/**
+ *  What a frame that just arrived from the camera shows (E-A1): blinks, missed focus, misfires,
+ *  while a reshoot is still possible.
+ */
+export type LiveCall = {
+	name: string,
+	path: string,
+	/**  "Eyes closed", "Soft", "Focus missed the face", "Misfire" (empty: nothing wrong). */
+	calls: string[],
+	/**  The reasons behind the calls, with their numbers. */
+	reasons: string[],
+};
+
 /**  Travel machine: its main library appeared on the network (its name). */
 export type MainFoundEvent = string;
+
+/**  What matching changed on one photo. */
+export type Matched = Matched_Serialize | Matched_Deserialize;
+
+/**  What matching changed on one photo. */
+export type Matched_Deserialize = {
+	path: string,
+	/**  Its edit before (for Undo) and after. */
+	before: Edit_Deserialize,
+	after: Edit_Deserialize,
+};
+
+/**  What matching changed on one photo. */
+export type Matched_Serialize = {
+	path: string,
+	/**  Its edit before (for Undo) and after. */
+	before: Edit_Serialize,
+	after: Edit_Serialize,
+};
 
 /**  A tray or Mac menu item the UI handles (its id). */
 export type MenuEvent = string;
@@ -1965,6 +2116,8 @@ export type Meta_Deserialize = {
 	 *  clock is in. Most cameras don't write it.
 	 */
 	offset_minutes?: number | null,
+	/**  EXIF BodySerialNumber, when the camera writes it (tells two bodies of one model apart). */
+	serial?: string | null,
 };
 
 /**  Camera metadata shown in the viewer (all optional; RAW and JPEG both carry it). */
@@ -1993,6 +2146,8 @@ export type Meta_Serialize = {
 	 *  clock is in. Most cameras don't write it.
 	 */
 	offset_minutes: number | null,
+	/**  EXIF BodySerialNumber, when the camera writes it (tells two bodies of one model apart). */
+	serial: string | null,
 };
 
 export type Model = "arcface" | "sface";
@@ -2322,6 +2477,30 @@ export type PersonCard_Serialize = {
 	image: string | null,
 };
 
+export type PersonFace = PersonFace_Serialize | PersonFace_Deserialize;
+
+export type PersonFace_Deserialize = {
+	/**  Their People name, if People knows them. */
+	name?: string | null,
+	/**  "Person 2" when there's no name: numbered left to right. */
+	number: number,
+	/**  The shot (id) with their best face, and the face's box (fractions of the picture). */
+	shot: string,
+	rect: [number, number, number, number],
+	open?: boolean | null,
+};
+
+export type PersonFace_Serialize = {
+	/**  Their People name, if People knows them. */
+	name: string | null,
+	/**  "Person 2" when there's no name: numbered left to right. */
+	number: number,
+	/**  The shot (id) with their best face, and the face's box (fractions of the picture). */
+	shot: string,
+	rect: [number, number, number, number],
+	open: boolean | null,
+};
+
 /**  One person as the UI and the CLI show them. */
 export type Person_Deserialize = {
 	id: number,
@@ -2493,6 +2672,45 @@ export type ProblemReport_Serialize = {
 	/**  The end of the log (and the newest crash report, if unseen), home folder taken out. */
 	logs: string,
 	log_path: string | null,
+};
+
+/**  What the profile is, as Settings and the CLI show it. */
+export type ProfileInfo = ProfileInfo_Serialize | ProfileInfo_Deserialize;
+
+/**  What the profile is, as Settings and the CLI show it. */
+export type ProfileInfo_Deserialize = {
+	/**  The file. */
+	path: string,
+	/**  It has learned something (enough picks): suggestions follow it. */
+	learned: boolean,
+	/**  Picks and shots it learned from. */
+	picks: number,
+	trained_on: number,
+	/**  The share of a day it keeps (None: the default 15%). */
+	keep_share?: number | null,
+	/**  Learns from this library's picks (off for an imported profile, until switched on). */
+	learning: boolean,
+	/**  Learns only from flags set since (unix ms, f64 on the wire): after a reset. */
+	since_ms?: number | null,
+	from?: string | null,
+};
+
+/**  What the profile is, as Settings and the CLI show it. */
+export type ProfileInfo_Serialize = {
+	/**  The file. */
+	path: string,
+	/**  It has learned something (enough picks): suggestions follow it. */
+	learned: boolean,
+	/**  Picks and shots it learned from. */
+	picks: number,
+	trained_on: number,
+	/**  The share of a day it keeps (None: the default 15%). */
+	keep_share: number | null,
+	/**  Learns from this library's picks (off for an imported profile, until switched on). */
+	learning: boolean,
+	/**  Learns only from flags set since (unix ms, f64 on the wire): after a reset. */
+	since_ms: number | null,
+	from: string | null,
 };
 
 export type Progress = {
@@ -3052,6 +3270,11 @@ export type Shot_Deserialize = {
 	 *  it is listed right after that photo.
 	 */
 	made_by?: string | null,
+	/**
+	 *  Library view: its stack (ADR 0019, `stacks`): a burst or bracket, your stack, or a photo with
+	 *  what tools made from it. `None`: shown on its own.
+	 */
+	stack?: StackRef | null,
 };
 
 export type Shot_Serialize = {
@@ -3100,6 +3323,11 @@ export type Shot_Serialize = {
 	 *  it is listed right after that photo.
 	 */
 	made_by: string | null,
+	/**
+	 *  Library view: its stack (ADR 0019, `stacks`): a burst or bracket, your stack, or a photo with
+	 *  what tools made from it. `None`: shown on its own.
+	 */
+	stack: StackRef | null,
 };
 
 /**  What writing the sidecars of a folder would do (the preview before "Write sidecars"). */
@@ -3180,12 +3408,49 @@ export type Spot_Serialize = {
 	auto: boolean,
 };
 
+export type StackKindName = 
+/**  Frames of one moment (found from shot times). */
+"burst" | 
+/**  Exposure-stepped frames: no best frame, no "softer than the rest" (J3-04). */
+"bracket" | 
+/**  Your own stack. */
+"manual" | 
+/**  A photo and what tools made from it. */
+"tool";
+
+/**  A shot's place in its stack, on [`crate::browse::Shot`]. */
+export type StackRef = {
+	id: string,
+	kind: StackKindName,
+	/**
+	 *  Stands for the stack before any analysis or pick (your stack's top, a tool's original, a
+	 *  burst's first frame).
+	 */
+	top: boolean,
+	/**  How many shots are in it, and this one's place (0-based, in the order shown). */
+	size: number,
+	index: number,
+};
+
 /**  What happened to a file that didn't make it. */
 export type Stage = 
 /**  Not in the library: only on the card. */
 "NotCopied" | 
 /**  In the library, but its backup copy wasn't made. */
 "BackupFailed";
+
+/**  Where a person stands in a shoot. */
+export type Status = 
+/**  A pick of yours has them sharp with their eyes open. */
+"covered" | 
+/**  A frame has them sharp with eyes open, but you haven't picked it (nor rejected it). */
+"not_picked" | 
+/**  They appear, but never sharp with their eyes open (blinking, soft, or only in rejects). */
+"no_good_frame" | 
+/**  Not in any photo yet (as far as People has looked). */
+"not_seen" | 
+/**  People has nobody of that name: can't be checked. */
+"unknown";
 
 /**  One saved state of a photo's edit. */
 export type Step = Step_Serialize | Step_Deserialize;

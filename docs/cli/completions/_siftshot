@@ -95,6 +95,188 @@ _arguments "${_arguments_options[@]}" : \
 ':dir:_files' \
 && ret=0
 ;;
+(coverage)
+_arguments "${_arguments_options[@]}" : \
+'--names=[The names, comma-separated or one per line ("Ann, Ben, Grandma")]:NAMES:_default' \
+'--save[Keep --names as the day'\''s list]' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':day:_files' \
+&& ret=0
+;;
+(stack)
+_arguments "${_arguments_options[@]}" : \
+'--top=[]:TOP:_files' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files:_files' \
+&& ret=0
+;;
+(unstack)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files:_files' \
+&& ret=0
+;;
+(clocks)
+_arguments "${_arguments_options[@]}" : \
+'--library=[The library (default\: the one the first photo is in, else the configured one)]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__clocks_commands" \
+"*::: :->clocks" \
+&& ret=0
+
+    case $state in
+    (clocks)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-clocks-command-$line[1]:"
+        case $line[1] in
+            (match)
+_arguments "${_arguments_options[@]}" : \
+'--library=[The library (default\: the one the first photo is in, else the configured one)]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':reference:_files' \
+':other:_files' \
+&& ret=0
+;;
+(reset)
+_arguments "${_arguments_options[@]}" : \
+'--library=[The library (default\: the one the first photo is in, else the configured one)]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__clocks__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-clocks-help-command-$line[1]:"
+        case $line[1] in
+            (match)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reset)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(profile)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__profile_commands" \
+"*::: :->profile" \
+&& ret=0
+
+    case $state in
+    (profile)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-profile-command-$line[1]:"
+        case $line[1] in
+            (reset)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(export)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file:_files' \
+&& ret=0
+;;
+(import)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file:_files' \
+&& ret=0
+;;
+(learn)
+_arguments "${_arguments_options[@]}" : \
+'--library=[]:LIBRARY:_files' \
+'--json[]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':on:(on off)' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__profile__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-profile-help-command-$line[1]:"
+        case $line[1] in
+            (reset)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(export)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(import)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(learn)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (dust)
 _arguments "${_arguments_options[@]}" : \
 '--state=[Keep the cache in this folder instead of the library'\''s .siftshot]:DIR:_files' \
@@ -987,6 +1169,74 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(coverage)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(stack)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(unstack)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(clocks)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__clocks_commands" \
+"*::: :->clocks" \
+&& ret=0
+
+    case $state in
+    (clocks)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-clocks-command-$line[1]:"
+        case $line[1] in
+            (match)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reset)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(profile)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__profile_commands" \
+"*::: :->profile" \
+&& ret=0
+
+    case $state in
+    (profile)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-profile-command-$line[1]:"
+        case $line[1] in
+            (reset)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(export)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(import)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(learn)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (dust)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1303,6 +1553,11 @@ _siftshot_commands() {
 'organize:Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported' \
 'merge:Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves' \
 'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks' \
+'coverage:Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People'\''s names, the cull'\''s eyes and focus, your picks). DAY is a library day folder; without --names, its saved list' \
+'stack:Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in' \
+'unstack:Take photos out of their stacks (yours, a burst, a tool'\''s); they stay out of automatic stacks' \
+'clocks:Camera clocks\: line up a second body from one moment both saw, so bursts and culling work across cameras. \`clocks LIBRARY\` lists the offsets' \
+'profile:Your culling profile (the taste model suggestions follow)\: show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account' \
 'dust:Find sensor dust\: per camera body, specks that stay put across a day'\''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library'\''s .siftshot' \
 'picks:Trace exports back to their originals (your picks) and report per shoot / per day' \
 'search:Search the library as the app'\''s search box does\: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)' \
@@ -1334,6 +1589,49 @@ _siftshot_commands() {
 _siftshot__subcmd__catalog_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot catalog commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks_commands] )) ||
+_siftshot__subcmd__clocks_commands() {
+    local commands; commands=(
+'match:REFERENCE and OTHER show the same moment from two bodies\: OTHER'\''s body clock is moved to match' \
+'reset:Forget every offset' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot clocks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks__subcmd__help_commands] )) ||
+_siftshot__subcmd__clocks__subcmd__help_commands() {
+    local commands; commands=(
+'match:REFERENCE and OTHER show the same moment from two bodies\: OTHER'\''s body clock is moved to match' \
+'reset:Forget every offset' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot clocks help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__clocks__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot clocks help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks__subcmd__help__subcmd__match_commands] )) ||
+_siftshot__subcmd__clocks__subcmd__help__subcmd__match_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot clocks help match commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks__subcmd__help__subcmd__reset_commands] )) ||
+_siftshot__subcmd__clocks__subcmd__help__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot clocks help reset commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks__subcmd__match_commands] )) ||
+_siftshot__subcmd__clocks__subcmd__match_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot clocks match commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__clocks__subcmd__reset_commands] )) ||
+_siftshot__subcmd__clocks__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot clocks reset commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__collections_commands] )) ||
 _siftshot__subcmd__collections_commands() {
@@ -1412,6 +1710,11 @@ _siftshot__subcmd__config_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot config commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__coverage_commands] )) ||
+_siftshot__subcmd__coverage_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot coverage commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__cull_commands] )) ||
 _siftshot__subcmd__cull_commands() {
     local commands; commands=()
@@ -1439,6 +1742,11 @@ _siftshot__subcmd__help_commands() {
 'organize:Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported' \
 'merge:Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves' \
 'cull:Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks' \
+'coverage:Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People'\''s names, the cull'\''s eyes and focus, your picks). DAY is a library day folder; without --names, its saved list' \
+'stack:Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in' \
+'unstack:Take photos out of their stacks (yours, a burst, a tool'\''s); they stay out of automatic stacks' \
+'clocks:Camera clocks\: line up a second body from one moment both saw, so bursts and culling work across cameras. \`clocks LIBRARY\` lists the offsets' \
+'profile:Your culling profile (the taste model suggestions follow)\: show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account' \
 'dust:Find sensor dust\: per camera body, specks that stay put across a day'\''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library'\''s .siftshot' \
 'picks:Trace exports back to their originals (your picks) and report per shoot / per day' \
 'search:Search the library as the app'\''s search box does\: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)' \
@@ -1470,6 +1778,24 @@ _siftshot__subcmd__help_commands() {
 _siftshot__subcmd__help__subcmd__catalog_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help catalog commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__clocks_commands] )) ||
+_siftshot__subcmd__help__subcmd__clocks_commands() {
+    local commands; commands=(
+'match:REFERENCE and OTHER show the same moment from two bodies\: OTHER'\''s body clock is moved to match' \
+'reset:Forget every offset' \
+    )
+    _describe -t commands 'siftshot help clocks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__clocks__subcmd__match_commands] )) ||
+_siftshot__subcmd__help__subcmd__clocks__subcmd__match_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help clocks match commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__clocks__subcmd__reset_commands] )) ||
+_siftshot__subcmd__help__subcmd__clocks__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help clocks reset commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__collections_commands] )) ||
 _siftshot__subcmd__help__subcmd__collections_commands() {
@@ -1510,6 +1836,11 @@ _siftshot__subcmd__help__subcmd__components_commands() {
 _siftshot__subcmd__help__subcmd__config_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help config commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__coverage_commands] )) ||
+_siftshot__subcmd__help__subcmd__coverage_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help coverage commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__cull_commands] )) ||
 _siftshot__subcmd__help__subcmd__cull_commands() {
@@ -1613,6 +1944,36 @@ _siftshot__subcmd__help__subcmd__picks_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help picks commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__help__subcmd__profile_commands] )) ||
+_siftshot__subcmd__help__subcmd__profile_commands() {
+    local commands; commands=(
+'reset:Forget what it learned\: it learns again only from picks made from now on' \
+'export:Save the profile to FILE' \
+'import:Use the profile in FILE (it stays as it is until learning is switched on)' \
+'learn:Learn from this library'\''s picks (on) or keep the profile as it is (off)' \
+    )
+    _describe -t commands 'siftshot help profile commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__profile__subcmd__export_commands] )) ||
+_siftshot__subcmd__help__subcmd__profile__subcmd__export_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help profile export commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__profile__subcmd__import_commands] )) ||
+_siftshot__subcmd__help__subcmd__profile__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help profile import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__profile__subcmd__learn_commands] )) ||
+_siftshot__subcmd__help__subcmd__profile__subcmd__learn_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help profile learn commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__profile__subcmd__reset_commands] )) ||
+_siftshot__subcmd__help__subcmd__profile__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help profile reset commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__help__subcmd__publish_commands] )) ||
 _siftshot__subcmd__help__subcmd__publish_commands() {
     local commands; commands=(
@@ -1694,6 +2055,11 @@ _siftshot__subcmd__help__subcmd__segment__subcmd__rename_commands() {
 _siftshot__subcmd__help__subcmd__similar_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help similar commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__stack_commands] )) ||
+_siftshot__subcmd__help__subcmd__stack_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help stack commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__stats_commands] )) ||
 _siftshot__subcmd__help__subcmd__stats_commands() {
@@ -1782,6 +2148,11 @@ _siftshot__subcmd__help__subcmd__tools__subcmd__list_commands() {
 _siftshot__subcmd__help__subcmd__tools__subcmd__run_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help tools run commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__unstack_commands] )) ||
+_siftshot__subcmd__help__subcmd__unstack_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help unstack commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__watch_commands] )) ||
 _siftshot__subcmd__help__subcmd__watch_commands() {
@@ -1918,6 +2289,73 @@ _siftshot__subcmd__people__subcmd__setup_commands() {
 _siftshot__subcmd__picks_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot picks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile_commands] )) ||
+_siftshot__subcmd__profile_commands() {
+    local commands; commands=(
+'reset:Forget what it learned\: it learns again only from picks made from now on' \
+'export:Save the profile to FILE' \
+'import:Use the profile in FILE (it stays as it is until learning is switched on)' \
+'learn:Learn from this library'\''s picks (on) or keep the profile as it is (off)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot profile commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__export_commands] )) ||
+_siftshot__subcmd__profile__subcmd__export_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile export commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__help_commands] )) ||
+_siftshot__subcmd__profile__subcmd__help_commands() {
+    local commands; commands=(
+'reset:Forget what it learned\: it learns again only from picks made from now on' \
+'export:Save the profile to FILE' \
+'import:Use the profile in FILE (it stays as it is until learning is switched on)' \
+'learn:Learn from this library'\''s picks (on) or keep the profile as it is (off)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot profile help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__help__subcmd__export_commands] )) ||
+_siftshot__subcmd__profile__subcmd__help__subcmd__export_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile help export commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__profile__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__help__subcmd__import_commands] )) ||
+_siftshot__subcmd__profile__subcmd__help__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile help import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__help__subcmd__learn_commands] )) ||
+_siftshot__subcmd__profile__subcmd__help__subcmd__learn_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile help learn commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__help__subcmd__reset_commands] )) ||
+_siftshot__subcmd__profile__subcmd__help__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile help reset commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__import_commands] )) ||
+_siftshot__subcmd__profile__subcmd__import_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__learn_commands] )) ||
+_siftshot__subcmd__profile__subcmd__learn_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile learn commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__profile__subcmd__reset_commands] )) ||
+_siftshot__subcmd__profile__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot profile reset commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish_commands] )) ||
 _siftshot__subcmd__publish_commands() {
@@ -2131,6 +2569,11 @@ _siftshot__subcmd__similar_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot similar commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__stack_commands] )) ||
+_siftshot__subcmd__stack_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot stack commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__stats_commands] )) ||
 _siftshot__subcmd__stats_commands() {
     local commands; commands=()
@@ -2310,6 +2753,11 @@ _siftshot__subcmd__tools__subcmd__list_commands() {
 _siftshot__subcmd__tools__subcmd__run_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot tools run commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__unstack_commands] )) ||
+_siftshot__subcmd__unstack_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot unstack commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__watch_commands] )) ||
 _siftshot__subcmd__watch_commands() {

@@ -65,6 +65,19 @@
   const count = $derived(st.in_segment == null ? "" : ` (${st.in_segment} in ${t.segment ? "this segment" : "the day folder"})`);
   async function unlock() { try { await commands.tetherUnlock(); } catch (e) { app.showToast(String(e), true); } }
   async function pause(on: boolean) { try { await commands.tetherPause(on); } catch (e) { app.showToast(String(e), true); } await app.refreshTether(); }
+  // stream E (E-A1): each batch is scored on arrival (blinks, missed focus, misfires, against the rest of
+  // its burst), shown here while a reshoot is still possible.
+  type LiveCall = { name: string; path: string; calls: string[]; reasons: string[] };
+  let calls = $state<LiveCall[] | null>(null);
+  $effect(() => {
+    const off = events.tetherBatch.listen(({ payload }) => {
+      const paths = payload.paths ?? [];
+      if (!paths.length) return;
+      commands.cullLive(paths).then((c) => { if (c.length) calls = c.slice(-4); }).catch(() => {});
+    });
+    return () => { off.then((f) => f()); };
+  });
+  const bad = $derived((calls ?? []).filter((c) => c.calls.length));
   // A new segment flashes where shots now go (J7-17).
   let flash = $state(false);
   $effect(() => { void t.segment?.number; flash = true; const i = setTimeout(() => (flash = false), 1200); return () => clearTimeout(i); });
@@ -79,6 +92,9 @@
   {#if failed}<button class="btn ghost" type="button" id="tether-settings" onclick={() => (app.settingsOpen = "tether")}>Open Settings</button>{/if}
   {#if st.ftp_problem}<span class="problem" id="tether-ftp-problem" title={st.ftp_problem}>FTP: {st.ftp_problem}</span>{/if}
   {#if st.last_shot_ms != null}<span class="last" id="tether-last">Last shot {ago(st.last_shot_ms)}{count}</span>{/if}
+  {#if calls}<span class="calls" id="tether-calls" class:warn={bad.length > 0} role="status" title={bad.flatMap((c) => c.reasons.map((r) => `${c.name}: ${r}`)).join("\n")}>
+    {#if bad.length}{#each bad as c (c.path)}<span class="call" data-name={c.name}><b>{c.name}</b> {c.calls.join(", ").toLowerCase()}</span>{/each}
+    {:else}{calls.length === 1 ? `${calls[0].name} looks good` : `Last ${calls.length} look good`}{/if}</span>{/if}
   {#if st.filing}<span class="problem" id="tether-filing" title={st.filing.reason}>{st.filing.waiting} waiting to be filed: {st.filing.reason}</span>{/if}
   {#if st.left_out}<span class="last" id="tether-left-out" title="Already in the library, or left out by your import rules (JPEGs when RAW only). Kept in the library's .siftshot/tether/left-out folder.">{st.left_out} left out</span>{/if}
   <span class="where" class:flash title="Where new shots go">
@@ -115,6 +131,9 @@
   @keyframes pulse { 50% { opacity: .35; } }
   .src { color: var(--muted); font-weight: 400; }
   .last { color: var(--muted); white-space: nowrap; }
+  .calls { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 46ch; display: inline-flex; gap: 10px; }
+  .calls.warn { color: var(--danger); }
+  .call b { font-weight: 600; }
   .where { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .where b { color: var(--fg); font-weight: 600; }
   .sep { color: var(--faint); }

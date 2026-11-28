@@ -14,7 +14,7 @@ mod stores;
 #[cfg(test)]
 mod tests;
 
-pub use stores::{AiIndex, ClipThumbs, ExportRecord, HashCache, Identity, Ledger, People, Records, ToolOutputs};
+pub use stores::{AiIndex, ClipThumbs, CoverageLists, ExportRecord, HashCache, Identity, Ledger, People, Records, Stacks, ToolOutputs};
 
 use crate::relpath::RelPath;
 use anyhow::Result;
@@ -140,11 +140,13 @@ pub trait PhotoStore: Sync {
 pub fn registry() -> &'static [&'static dyn PhotoStore] {
     &[
         &Records,
+        &Stacks,
         &People,
         &AiIndex,
         &ClipThumbs,
         &ExportRecord,
         &ToolOutputs,
+        &CoverageLists,
         &crate::develop::history::History,
         &crate::ocr::TextInPhotos,
         &Ledger,
@@ -159,6 +161,7 @@ pub const NOT_PER_PHOTO: &[(&str, &str)] = &[
     ("collections.json", "saved queries over the library"),
     ("library-settings.json", "choices for the whole library (keyword suggestions on or off)"),
     ("taste.json", "a model learned from all picks; retrained when they change"),
+    ("clocks.json", "each camera body's clock offset (E-A7 timeline): belongs to the bodies, not a photo"),
     ("dust-v*/", "rebuildable cache of each day's dust (by day, not by photo)"),
     ("vectors.f16", "rebuildable flat copy of the AI index, rebuilt when the index changes"),
     ("index.lock", "a lock"),

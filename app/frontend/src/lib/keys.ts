@@ -5,13 +5,14 @@
 // Plain data with no imports, so node can read it for the website page.
 // Components supply what a shortcut does with `bind({ id: handler })`; App dispatches.
 
-export type Scope = "video" | "global" | "grid" | "photo" | "loupe" | "develop" | "import" | "tethered";
+export type Scope = "video" | "global" | "grid" | "photo" | "loupe" | "compare" | "develop" | "import" | "tethered";
 
 export const SCOPES: { id: Scope; title: string; note?: string }[] = [
   { id: "global", title: "Anywhere", note: "On the Mac, ⌘ is the modifier (Control-click is the context menu)." },
   { id: "grid", title: "Grid", note: "Click selects, Ctrl-click (⌘-click on the Mac) adds or removes one, Shift-click selects a range; double-click opens." },
   { id: "photo", title: "Flag, rate and label", note: "In the grid (every selected photo) and in the loupe. With Caps Lock on, each of these also goes to the next photo, as in Lightroom." },
   { id: "loupe", title: "Loupe" },
+  { id: "compare", title: "Compare and Survey", note: "Choosing within a burst or a selection: the Select on the left, the Candidate on the right, zoom and position shared." },
   { id: "develop", title: "Edit (develop)" },
   { id: "video", title: "Video player", note: "While the player has focus. 0 – 5 rate the clip and Shift+0 – 5 rate it and go on, as for photos; ← → still go to the previous or next shot." },
   { id: "import", title: "Import" },
@@ -108,9 +109,22 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "select-none", scope: "grid", label: "Select none", combos: [{ key: "d", mod: true }] },
   { id: "open", scope: "grid", label: "Open the selected photo in the loupe (while tethered Space starts a segment instead)", hint: "view",
     combos: [{ key: " " }, { key: "enter" }] },
-  { id: "bursts", scope: "grid", label: "Show every frame of every burst, or collapse them again", hint: "bursts", combos: [{ key: "s" }] },
+  { id: "bursts", scope: "grid", label: "Open or close the selected stack (a burst, a bracket, yours)", hint: "stack", combos: [{ key: "s" }] },
+  { id: "bursts-all", scope: "grid", label: "Open every stack in the day, or close them all again", combos: [{ key: "s", shift: true }] },
+  { id: "stack", scope: "grid", label: "Stack the selected photos (the focused one on top)", hint: "stack", combos: [{ key: "g", mod: true }] },
+  { id: "unstack", scope: "grid", label: "Take the selected photos out of their stack", combos: [{ key: "g", mod: true, shift: true }] },
+  { id: "compare", scope: "global", label: "Compare: the selected stack or photos side by side (Lightroom's C)", hint: "compare", combos: [{ key: "c" }] },
+  { id: "survey", scope: "global", label: "Survey: every frame of the stack or selection at once (Lightroom's N)", hint: "survey", combos: [{ key: "n" }] },
   { id: "bigger", scope: "grid", label: "Bigger thumbnails", combos: [{ key: "=", mod: true, shift: "any" }, { key: "+", mod: true, shift: "any" }, { key: "=" }], show: ["mod+=", "="] },
   { id: "smaller", scope: "grid", label: "Smaller thumbnails", combos: [{ key: "-", mod: true }, { key: "-" }], show: ["mod+-", "-"] },
+
+  // ---- compare and survey (stream E; before the mark keys: Shift+P here keeps only the candidate) ----
+  { id: "compare-prev", scope: "compare", label: "Previous candidate", combos: [{ key: "arrowleft" }] },
+  { id: "compare-next", scope: "compare", label: "Next candidate", combos: [{ key: "arrowright" }] },
+  { id: "compare-swap", scope: "compare", label: "Make the candidate the Select (the one to beat)", hint: "make select", combos: [{ key: "arrowup" }] },
+  { id: "compare-flip", scope: "compare", label: "Before/after: the Select and the Candidate in one place, flipped (again: back)", hint: "flip", combos: [{ key: "\\" }] },
+  { id: "compare-keep", scope: "compare", label: "Pick the candidate and reject the rest of the set (one undo step)", hint: "keep only this", combos: [{ key: "p", shift: true }] },
+  { id: "compare-drop", scope: "compare", label: "Survey: leave the focused frame out of the survey", combos: [{ key: "delete" }] },
 
   // ---- flag, rate, label ----
   { id: "pick", scope: "photo", label: "Flag as a pick (U clears it)", hint: "pick", combos: [{ key: "p" }] },

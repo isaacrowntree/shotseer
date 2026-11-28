@@ -29,6 +29,11 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('organize', 'organize', [CompletionResultType]::ParameterValue, 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported')
             [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves')
             [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
+            [CompletionResult]::new('coverage', 'coverage', [CompletionResultType]::ParameterValue, 'Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People''s names, the cull''s eyes and focus, your picks). DAY is a library day folder; without --names, its saved list')
+            [CompletionResult]::new('stack', 'stack', [CompletionResultType]::ParameterValue, 'Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in')
+            [CompletionResult]::new('unstack', 'unstack', [CompletionResultType]::ParameterValue, 'Take photos out of their stacks (yours, a burst, a tool''s); they stay out of automatic stacks')
+            [CompletionResult]::new('clocks', 'clocks', [CompletionResultType]::ParameterValue, 'Camera clocks: line up a second body from one moment both saw, so bursts and culling work across cameras. `clocks LIBRARY` lists the offsets')
+            [CompletionResult]::new('profile', 'profile', [CompletionResultType]::ParameterValue, 'Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account')
             [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
             [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
             [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Search the library as the app''s search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)')
@@ -113,6 +118,127 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--no-faces', '--no-faces', [CompletionResultType]::ParameterName, 'Skip the face checks (closed eyes, soft faces)')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;coverage' {
+            [CompletionResult]::new('--names', '--names', [CompletionResultType]::ParameterName, 'The names, comma-separated or one per line ("Ann, Ben, Grandma")')
+            [CompletionResult]::new('--save', '--save', [CompletionResultType]::ParameterName, 'Keep --names as the day''s list')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;stack' {
+            [CompletionResult]::new('--top', '--top', [CompletionResultType]::ParameterName, 'top')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;unstack' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;clocks' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the configured one)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'REFERENCE and OTHER show the same moment from two bodies: OTHER''s body clock is moved to match')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;clocks;match' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the configured one)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;clocks;reset' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'The library (default: the one the first photo is in, else the configured one)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;clocks;help' {
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'REFERENCE and OTHER show the same moment from two bodies: OTHER''s body clock is moved to match')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;clocks;help;match' {
+            break
+        }
+        'siftshot;clocks;help;reset' {
+            break
+        }
+        'siftshot;clocks;help;help' {
+            break
+        }
+        'siftshot;profile' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on')
+            [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Save the profile to FILE')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE (it stays as it is until learning is switched on)')
+            [CompletionResult]::new('learn', 'learn', [CompletionResultType]::ParameterValue, 'Learn from this library''s picks (on) or keep the profile as it is (off)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;profile;reset' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;profile;export' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;profile;import' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;profile;learn' {
+            [CompletionResult]::new('--library', '--library', [CompletionResultType]::ParameterName, 'library')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'json')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;profile;help' {
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on')
+            [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Save the profile to FILE')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE (it stays as it is until learning is switched on)')
+            [CompletionResult]::new('learn', 'learn', [CompletionResultType]::ParameterValue, 'Learn from this library''s picks (on) or keep the profile as it is (off)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;profile;help;reset' {
+            break
+        }
+        'siftshot;profile;help;export' {
+            break
+        }
+        'siftshot;profile;help;import' {
+            break
+        }
+        'siftshot;profile;help;learn' {
+            break
+        }
+        'siftshot;profile;help;help' {
             break
         }
         'siftshot;dust' {
@@ -750,6 +876,11 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('organize', 'organize', [CompletionResultType]::ParameterValue, 'Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported')
             [CompletionResult]::new('merge', 'merge', [CompletionResultType]::ParameterValue, 'Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves')
             [CompletionResult]::new('cull', 'cull', [CompletionResultType]::ParameterValue, 'Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks')
+            [CompletionResult]::new('coverage', 'coverage', [CompletionResultType]::ParameterValue, 'Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People''s names, the cull''s eyes and focus, your picks). DAY is a library day folder; without --names, its saved list')
+            [CompletionResult]::new('stack', 'stack', [CompletionResultType]::ParameterValue, 'Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in')
+            [CompletionResult]::new('unstack', 'unstack', [CompletionResultType]::ParameterValue, 'Take photos out of their stacks (yours, a burst, a tool''s); they stay out of automatic stacks')
+            [CompletionResult]::new('clocks', 'clocks', [CompletionResultType]::ParameterValue, 'Camera clocks: line up a second body from one moment both saw, so bursts and culling work across cameras. `clocks LIBRARY` lists the offsets')
+            [CompletionResult]::new('profile', 'profile', [CompletionResultType]::ParameterValue, 'Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account')
             [CompletionResult]::new('dust', 'dust', [CompletionResultType]::ParameterValue, 'Find sensor dust: per camera body, specks that stay put across a day''s photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library''s .siftshot')
             [CompletionResult]::new('picks', 'picks', [CompletionResultType]::ParameterValue, 'Trace exports back to their originals (your picks) and report per shoot / per day')
             [CompletionResult]::new('search', 'search', [CompletionResultType]::ParameterValue, 'Search the library as the app''s search box does: "sharp picks of Anna at the beach, 85mm, 2025" is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)')
@@ -786,6 +917,45 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;cull' {
+            break
+        }
+        'siftshot;help;coverage' {
+            break
+        }
+        'siftshot;help;stack' {
+            break
+        }
+        'siftshot;help;unstack' {
+            break
+        }
+        'siftshot;help;clocks' {
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'REFERENCE and OTHER show the same moment from two bodies: OTHER''s body clock is moved to match')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget every offset')
+            break
+        }
+        'siftshot;help;clocks;match' {
+            break
+        }
+        'siftshot;help;clocks;reset' {
+            break
+        }
+        'siftshot;help;profile' {
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Forget what it learned: it learns again only from picks made from now on')
+            [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Save the profile to FILE')
+            [CompletionResult]::new('import', 'import', [CompletionResultType]::ParameterValue, 'Use the profile in FILE (it stays as it is until learning is switched on)')
+            [CompletionResult]::new('learn', 'learn', [CompletionResultType]::ParameterValue, 'Learn from this library''s picks (on) or keep the profile as it is (off)')
+            break
+        }
+        'siftshot;help;profile;reset' {
+            break
+        }
+        'siftshot;help;profile;export' {
+            break
+        }
+        'siftshot;help;profile;import' {
+            break
+        }
+        'siftshot;help;profile;learn' {
             break
         }
         'siftshot;help;dust' {

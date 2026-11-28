@@ -381,5 +381,17 @@ pub fn names_in(store: &Store, photo: &Path) -> Result<Vec<String>> {
     st.query_map([rel], |r| r.get(0))?.collect::<rusqlite::Result<_>>().context("reading names")
 }
 
+/// The named, visible faces in a photo, with their boxes (fractions of the upright picture): for
+/// the cull's coverage list and best face per person (stream E).
+pub fn named_faces_in(store: &Store, photo: &Path) -> Result<Vec<([f32; 4], String)>> {
+    let rel = store.rel(photo);
+    let mut st = store.conn.prepare(
+        "SELECT f.x, f.y, f.w, f.h, p.name FROM faces f JOIN persons p ON p.id = f.person WHERE f.rel = ?1 AND p.name IS NOT NULL AND p.hidden = 0 ORDER BY f.x",
+    )?;
+    st.query_map([rel], |r| Ok(([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?], r.get(4)?)))?
+        .collect::<rusqlite::Result<_>>()
+        .context("reading faces")
+}
+
 #[cfg(test)]
 mod tests;

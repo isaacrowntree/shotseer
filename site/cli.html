@@ -38,6 +38,17 @@
       <a class="chip" href="#siftshot-organize">siftshot organize</a>
       <a class="chip" href="#siftshot-merge">siftshot merge</a>
       <a class="chip" href="#siftshot-cull">siftshot cull</a>
+      <a class="chip" href="#siftshot-coverage">siftshot coverage</a>
+      <a class="chip" href="#siftshot-stack">siftshot stack</a>
+      <a class="chip" href="#siftshot-unstack">siftshot unstack</a>
+      <a class="chip" href="#siftshot-clocks">siftshot clocks</a>
+      <a class="chip" href="#siftshot-clocks-match">siftshot clocks match</a>
+      <a class="chip" href="#siftshot-clocks-reset">siftshot clocks reset</a>
+      <a class="chip" href="#siftshot-profile">siftshot profile</a>
+      <a class="chip" href="#siftshot-profile-reset">siftshot profile reset</a>
+      <a class="chip" href="#siftshot-profile-export">siftshot profile export</a>
+      <a class="chip" href="#siftshot-profile-import">siftshot profile import</a>
+      <a class="chip" href="#siftshot-profile-learn">siftshot profile learn</a>
       <a class="chip" href="#siftshot-dust">siftshot dust</a>
       <a class="chip" href="#siftshot-picks">siftshot picks</a>
       <a class="chip" href="#siftshot-search">siftshot search</a>
@@ -108,6 +119,11 @@
       <li><a href="#siftshot-organize"><code>organize</code></a> Move an existing folder (e.g. an old DCIM dump) into the dated library layout. Duplicates already in the library are left where they are and reported</li>
       <li><a href="#siftshot-merge"><code>merge</code></a> Merge old camera dumps (100MSDCF, DCIM…) into the library, exports beside it, keeping a Lightroom Classic catalog pointing at everything that moves</li>
       <li><a href="#siftshot-cull"><code>cull</code></a> Find stacks (bursts, brackets), blurry frames, misfires, closed eyes and soft faces in a folder; suggest picks</li>
+      <li><a href="#siftshot-coverage"><code>coverage</code></a> Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People's names, the cull's eyes and focus, your picks). DAY is a library day folder; without --names, its saved list</li>
+      <li><a href="#siftshot-stack"><code>stack</code></a> Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in</li>
+      <li><a href="#siftshot-unstack"><code>unstack</code></a> Take photos out of their stacks (yours, a burst, a tool's); they stay out of automatic stacks</li>
+      <li><a href="#siftshot-clocks"><code>clocks</code></a> Camera clocks: line up a second body from one moment both saw, so bursts and culling work across cameras. `clocks LIBRARY` lists the offsets</li>
+      <li><a href="#siftshot-profile"><code>profile</code></a> Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account</li>
       <li><a href="#siftshot-dust"><code>dust</code></a> Find sensor dust: per camera body, specks that stay put across a day's photos (smooth areas only). DIR is a day folder or a library (every day in it). Results are cached in the library's .siftshot</li>
       <li><a href="#siftshot-picks"><code>picks</code></a> Trace exports back to their originals (your picks) and report per shoot / per day</li>
       <li><a href="#siftshot-search"><code>search</code></a> Search the library as the app's search box does: &quot;sharp picks of Anna at the beach, 85mm, 2025&quot; is read into filters (people, flags, stars, labels, dates, camera, focal length, sharp) and words, found in names, keywords, captions, places and text in the picture, then by what the pictures look like (the AI, when installed)</li>
@@ -239,6 +255,171 @@
       <dd>Print the full report as JSON</dd>
       <dt><code>--no-faces</code></dt>
       <dd>Skip the face checks (closed eyes, soft faces)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-coverage">
+    <h2><a href="#siftshot-coverage">siftshot coverage</a></h2>
+    <p>Who must appear in a shoot and who has no sharp, eyes-open keeper yet (People's names, the cull's eyes and focus, your picks). DAY is a library day folder; without --names, its saved list</p>
+    <pre class="usage">siftshot coverage [OPTIONS] &lt;DAY&gt;</pre>
+    <dl>
+      <dt><code>&lt;DAY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--names &lt;NAMES&gt;</code></dt>
+      <dd>The names, comma-separated or one per line (&quot;Ann, Ben, Grandma&quot;)</dd>
+      <dt><code>--save</code></dt>
+      <dd>Keep --names as the day's list</dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-stack">
+    <h2><a href="#siftshot-stack">siftshot stack</a></h2>
+    <p>Stack photos by hand (the first, or --top, stands for them); they leave any stack they were in</p>
+    <pre class="usage">siftshot stack [OPTIONS] &lt;FILES&gt; &lt;FILES&gt;...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--top &lt;TOP&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-unstack">
+    <h2><a href="#siftshot-unstack">siftshot unstack</a></h2>
+    <p>Take photos out of their stacks (yours, a burst, a tool's); they stay out of automatic stacks</p>
+    <pre class="usage">siftshot unstack &lt;FILES&gt;...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-clocks">
+    <h2><a href="#siftshot-clocks">siftshot clocks</a></h2>
+    <p>Camera clocks: line up a second body from one moment both saw, so bursts and culling work across cameras. `clocks LIBRARY` lists the offsets</p>
+    <pre class="usage">siftshot clocks [OPTIONS] [COMMAND]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd>The library (default: the one the first photo is in, else the configured one)</dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-clocks-match"><code>match</code></a> REFERENCE and OTHER show the same moment from two bodies: OTHER's body clock is moved to match</li>
+      <li><a href="#siftshot-clocks-reset"><code>reset</code></a> Forget every offset</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-clocks-match">
+    <h2><a href="#siftshot-clocks-match">siftshot clocks match</a></h2>
+    <p>REFERENCE and OTHER show the same moment from two bodies: OTHER's body clock is moved to match</p>
+    <pre class="usage">siftshot clocks match [OPTIONS] &lt;REFERENCE&gt; &lt;OTHER&gt;</pre>
+    <dl>
+      <dt><code>&lt;REFERENCE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>&lt;OTHER&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd>The library (default: the one the first photo is in, else the configured one)</dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-clocks-reset">
+    <h2><a href="#siftshot-clocks-reset">siftshot clocks reset</a></h2>
+    <p>Forget every offset</p>
+    <pre class="usage">siftshot clocks reset [OPTIONS]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd>The library (default: the one the first photo is in, else the configured one)</dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-profile">
+    <h2><a href="#siftshot-profile">siftshot profile</a></h2>
+    <p>Your culling profile (the taste model suggestions follow): show it, reset it, save it to a file or use one from another computer or a second shooter. One file, no account</p>
+    <pre class="usage">siftshot profile [OPTIONS] [COMMAND]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-profile-reset"><code>reset</code></a> Forget what it learned: it learns again only from picks made from now on</li>
+      <li><a href="#siftshot-profile-export"><code>export</code></a> Save the profile to FILE</li>
+      <li><a href="#siftshot-profile-import"><code>import</code></a> Use the profile in FILE (it stays as it is until learning is switched on)</li>
+      <li><a href="#siftshot-profile-learn"><code>learn</code></a> Learn from this library's picks (on) or keep the profile as it is (off)</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-profile-reset">
+    <h2><a href="#siftshot-profile-reset">siftshot profile reset</a></h2>
+    <p>Forget what it learned: it learns again only from picks made from now on</p>
+    <pre class="usage">siftshot profile reset [OPTIONS]</pre>
+    <dl>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-profile-export">
+    <h2><a href="#siftshot-profile-export">siftshot profile export</a></h2>
+    <p>Save the profile to FILE</p>
+    <pre class="usage">siftshot profile export [OPTIONS] &lt;FILE&gt;</pre>
+    <dl>
+      <dt><code>&lt;FILE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-profile-import">
+    <h2><a href="#siftshot-profile-import">siftshot profile import</a></h2>
+    <p>Use the profile in FILE (it stays as it is until learning is switched on)</p>
+    <pre class="usage">siftshot profile import [OPTIONS] &lt;FILE&gt;</pre>
+    <dl>
+      <dt><code>&lt;FILE&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-profile-learn">
+    <h2><a href="#siftshot-profile-learn">siftshot profile learn</a></h2>
+    <p>Learn from this library's picks (on) or keep the profile as it is (off)</p>
+    <pre class="usage">siftshot profile learn [OPTIONS] &lt;ON&gt;</pre>
+    <dl>
+      <dt><code>&lt;ON&gt;</code></dt>
+      <dd> <span class="muted">(one of <code>on</code>, <code>off</code>)</span></dd>
+      <dt><code>--library &lt;LIBRARY&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd></dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help</dd>
     </dl>

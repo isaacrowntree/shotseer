@@ -1090,6 +1090,9 @@ pub fn target_in(photo: &Path, names: &[String]) -> Target {
                 None => "Lightroom reads JPEG/HEIC/TIFF metadata only from inside the file, which siftshot never modifies".into(),
             });
         }
+        // stream E (J11-01): a clip's stars, flag and label go beside it as `<clip>.xmp` too, which
+        // Premiere Pro, Bridge and Lightroom read (Sony's `<clip>M01.XML` has another name).
+        Some(Kind::Video) => {}
         _ => return Target::Skip("not a photo".into()),
     }
     // An existing sidecar keeps its spelling (DSC00611.XMP); a new one is `<stem>.xmp`.

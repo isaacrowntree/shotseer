@@ -478,3 +478,96 @@ impl PhotoStore for ToolOutputs {
         tsv_forget(lib, crate::tools::outputs::FILE, 0, rels)
     }
 }
+
+// ---------- stacks: your stacks and unstacks (ADR 0019) ----------
+
+/// Your stacks and the photos you took out of automatic ones (`stacks.tsv`, column 0: the photo).
+pub struct Stacks;
+
+impl PhotoStore for Stacks {
+    fn name(&self) -> &'static str {
+        "stacks"
+    }
+    fn entries(&self) -> &'static [&'static str] {
+        &["stacks.tsv"]
+    }
+    fn user_state(&self) -> bool {
+        true
+    }
+    fn travels(&self) -> Travels {
+        Travels::Always
+    }
+    fn keys(&self, lib: &Path) -> BTreeSet<RelPath> {
+        tsv_keys(lib, crate::stacks::FILE, 0)
+    }
+    fn rekey(&self, lib: &Path, moves: &Moves) -> Result<()> {
+        tsv_rekey(lib, crate::stacks::FILE, 0, moves)
+    }
+    fn forget(&self, lib: &Path, rels: &[RelPath]) -> Result<()> {
+        tsv_forget(lib, crate::stacks::FILE, 0, rels)
+    }
+    fn export(&self, lib: &Path, rels: &[RelPath]) -> Result<BTreeMap<RelPath, Value>> {
+        let m = crate::stacks::load(lib);
+        Ok(rels
+            .iter()
+            .filter_map(|r| m.get(r.as_str()).map(|(id, top)| (r.clone(), serde_json::json!({ "stack": id, "top": top }))))
+            .collect())
+    }
+    fn import(&self, lib: &Path, items: &BTreeMap<RelPath, Value>) -> Result<usize> {
+        let mut m = crate::stacks::load(lib);
+        let mut n = 0;
+        for (r, v) in items {
+            let Some(id) = v.get("stack").and_then(Value::as_str).filter(|s| !s.is_empty() && !s.contains(['\t', '\n'])) else { continue };
+            if m.contains_key(r.as_str()) {
+                continue; // never replaces what this library has
+            }
+            m.insert(r.as_str().to_string(), (id.to_string(), v.get("top").and_then(Value::as_bool).unwrap_or(false)));
+            n += 1;
+        }
+        if n > 0 {
+            crate::stacks::save(lib, &m)?;
+        }
+        Ok(n)
+    }
+}
+
+// ---------- coverage lists: who must appear, per day folder (E-A2) ----------
+
+/// Each day's coverage list (`coverage.json`, keyed by the day folder): follows renames of its day.
+pub struct CoverageLists;
+
+impl PhotoStore for CoverageLists {
+    fn name(&self) -> &'static str {
+        "coverage-lists"
+    }
+    fn entries(&self) -> &'static [&'static str] {
+        &["coverage.json"]
+    }
+    fn user_state(&self) -> bool {
+        false
+    }
+    fn travels(&self) -> Travels {
+        Travels::Never("a shoot's list, kept by its day folder (not by any photo)")
+    }
+    fn keys(&self, _lib: &Path) -> BTreeSet<RelPath> {
+        BTreeSet::new() // folders, not photos: nothing for re-attaching to look for
+    }
+    fn rekey(&self, lib: &Path, moves: &Moves) -> Result<()> {
+        let m = crate::coverage::load(lib);
+        let mut changed = false;
+        let out: BTreeMap<String, Vec<String>> = m
+            .into_iter()
+            .map(|(k, v)| match moves.map_str(&k) {
+                Some(to) => {
+                    changed = true;
+                    (to, v)
+                }
+                None => (k, v),
+            })
+            .collect();
+        if changed { crate::coverage::save(lib, &out) } else { Ok(()) }
+    }
+    fn forget(&self, _lib: &Path, _rels: &[RelPath]) -> Result<()> {
+        Ok(()) // photos leaving don't change who must appear
+    }
+}

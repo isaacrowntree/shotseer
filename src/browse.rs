@@ -109,6 +109,9 @@ pub struct Shot {
     /// Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
     /// it is listed right after that photo.
     pub made_by: Option<String>,
+    /// Library view: its stack (ADR 0019, `stacks`): a burst or bracket, your stack, or a photo with
+    /// what tools made from it. `None`: shown on its own.
+    pub stack: Option<crate::stacks::StackRef>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -182,6 +185,19 @@ pub fn shots_from(items: &[Item]) -> Vec<(String, Vec<&Item>)> {
     for i in items {
         groups.entry(i.shot_id()).or_default().push(i);
     }
+    // A clip's own `<clip>.xmp` (stream E, J11-01) belongs to the clip, not a shot of its own.
+    let lone_xmp: Vec<String> = groups
+        .iter()
+        .filter(|(k, v)| v.iter().all(|i| i.kind == Kind::Xmp) && groups.contains_key(&format!("{k}#video")))
+        .map(|(k, _)| k.clone())
+        .collect();
+    for k in lone_xmp {
+        if let Some(x) = groups.remove(&k)
+            && let Some(clip) = groups.get_mut(&format!("{k}#video"))
+        {
+            clip.extend(x);
+        }
+    }
     let mut v: Vec<_> = groups.into_iter().collect();
     v.sort_by(|a, b| a.1[0].taken.cmp(&b.1[0].taken).then(a.0.cmp(&b.0)));
     v
@@ -231,6 +247,7 @@ pub fn make_shot(id: &str, files: &[&Item]) -> Shot {
         exported: false,
         edited: false,
         made_by: None,
+        stack: None,
     }
 }
 
@@ -719,10 +736,17 @@ pub fn day_items(dir: &Path) -> Vec<Item> {
     items
 }
 
-/// The shots in one library day, each with the segment it's in and your marks (flag, stars, label).
+/// The shots in one library day, each with the segment it's in, your marks (flag, stars, label) and
+/// its stack (`stacks`: bursts and brackets from shot times, your stacks, a tool's outputs with their
+/// original), in the order the day shows them: by time on the library's timeline (`timeline`), each
+/// stack's frames together.
 pub fn shots_in(dir: &Path) -> Vec<Shot> {
     let items = day_items(dir);
-    let mut shots: Vec<Shot> = shots_from(&items)
+    let root = crate::library::root_of(&dir.join("x"));
+    let offsets = root.as_deref().map(crate::timeline::load).unwrap_or_default();
+    let groups = shots_from(&items);
+    let mut moments = Vec::with_capacity(groups.len());
+    let mut shots: Vec<Shot> = groups
         .iter()
         .map(|(id, files)| {
             let mut shot = make_shot(id, files);
@@ -732,55 +756,34 @@ pub fn shots_in(dir: &Path) -> Vec<Shot> {
                 .filter(|p| *p != dir)
                 .and_then(|p| p.file_name())
                 .and_then(|n| crate::segments::Segment::parse(&n.to_string_lossy()));
+            let main = files.iter().find(|f| f.path.display().to_string() == shot.thumb).copied().unwrap_or(files[0]);
+            moments.push(crate::stacks::Moment::of(root.as_deref(), main, files, &offsets));
             shot
         })
         .collect();
     fill_marks(&mut shots);
-    place_tool_outputs(&mut shots);
+    if let Some(root) = &root {
+        stack_shots(root, &mut shots, &moments, !offsets.is_empty());
+    }
     shots
 }
 
-/// Mark the photos a tool made (`made_by`) and move each right after the photo it came from, so
-/// they sit side by side until stacks exist.
-pub fn place_tool_outputs(shots: &mut Vec<Shot>) {
-    let Some(root) = shots.first().and_then(|s| crate::library::root_of(Path::new(&s.thumb))) else { return };
-    let links = crate::tools::outputs::load(&root);
-    if links.is_empty() {
-        return;
+/// Put `shots` (with their `moments`, one each) in stack order with each one's [`crate::stacks::StackRef`],
+/// and mark the photos a tool made (`made_by`).
+pub fn stack_shots(root: &Path, shots: &mut Vec<Shot>, moments: &[crate::stacks::Moment], across_bodies: bool) {
+    let links = crate::tools::outputs::load(root);
+    let made_from: HashMap<String, String> = links.values().map(|l| (l.output.clone(), l.original.clone())).collect();
+    for (s, m) in shots.iter_mut().zip(moments) {
+        s.made_by = m.rel.as_ref().and_then(|r| links.get(r)).map(|l| l.tool.clone());
     }
-    let rel = |s: &Shot| Path::new(&s.thumb).strip_prefix(&root).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
-    let mut originals: Vec<(usize, String)> = vec![]; // output index → original rel
-    for (i, s) in shots.iter_mut().enumerate() {
-        if let Some(l) =
-            Path::new(&s.thumb).strip_prefix(&root).ok().map(|r| r.to_string_lossy().replace('\\', "/")).and_then(|r| links.get(&r))
-        {
-            s.made_by = Some(l.tool.clone());
-            originals.push((i, l.original.clone()));
+    let (order, refs) = crate::stacks::assign(moments, &crate::stacks::load(root), &made_from, across_bodies);
+    let mut taken: Vec<Option<Shot>> = std::mem::take(shots).into_iter().map(Some).collect();
+    for (i, r) in refs.into_iter().enumerate() {
+        if let Some(s) = taken[i].as_mut() {
+            s.stack = r;
         }
     }
-    let mut outs: Vec<Shot> = vec![];
-    let mut want: Vec<String> = vec![];
-    for (i, orig) in originals.into_iter().rev() {
-        outs.push(shots.remove(i));
-        want.push(orig);
-    }
-    // Back in, each after its original (or where it was by time if the original isn't in this list).
-    for (shot, orig) in outs.into_iter().zip(want).rev() {
-        let at = shots.iter().position(|s| rel(s).as_deref() == Some(orig.as_str()));
-        match at {
-            Some(j) => {
-                let mut k = j + 1;
-                while k < shots.len() && shots[k].made_by.is_some() {
-                    k += 1;
-                }
-                shots.insert(k, shot);
-            }
-            None => {
-                let k = shots.iter().position(|s| s.taken > shot.taken).unwrap_or(shots.len());
-                shots.insert(k, shot);
-            }
-        }
-    }
+    *shots = order.into_iter().filter_map(|i| taken[i].take()).collect();
 }
 
 /// Fill in your marks (flag, stars, label, exported) from each shot's library, for shots made
@@ -853,6 +856,9 @@ mod tests {
         let b = by("DSC00002");
         assert_eq!((b.flag.as_deref(), b.rating, b.label.as_deref()), (None, 0, Some("Yellow")));
         assert_eq!(by("C0001").rating, 4);
+        // stream E (J11-01): the clip's rating went into its own sidecar, which is part of the clip's shot.
+        assert!(std::fs::read_to_string(day.join("C0001.xmp")).unwrap().contains("xmp:Rating=\"4\""));
+        assert_eq!(shots.iter().filter(|s| s.name == "C0001").count(), 1, "one shot: the clip with its sidecar");
         assert!(shots.iter().all(|s| !s.exported));
         assert_eq!(shots.iter().filter(|s| s.edited).map(|s| s.name.as_str()).collect::<Vec<_>>(), ["DSC00002"]);
         // Outside a library: no marks, no error.

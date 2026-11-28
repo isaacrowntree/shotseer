@@ -6,7 +6,7 @@ import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
 import { marks } from "./marks.svelte";
 import type {
-  AppInfo, AppUpdate, Batch, CardInfo, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
+  AppInfo, AppUpdate, Batch, CardInfo, Cull, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
 
 export type View =
@@ -67,6 +67,13 @@ export class AppState {
   tidy = new TidyFeature(this);
   /** The loupe: the list it steps through and where it is (marks come from lib/marks.svelte.ts). */
   viewer = $state<{ list: Shot[]; index: number } | null>(null);
+  /** stream E: Compare (C) and Survey (N) over a stack or a selection: the frames, the Select (the one
+   *  to beat, left) and the Candidate (right), which frames Survey still shows. */
+  compare = $state<{ list: Shot[]; select: number; candidate: number; survey: boolean; dropped: string[] } | null>(null);
+  /** stream E: the automatic verdicts of the day on screen (by shot id), for the loupe and Compare. */
+  dayCull = $state<Record<string, Cull>>({});
+  /** stream E: each day's last verdicts this session, so a revisit groups and marks with them from the first paint. */
+  cullCache = new Map<string, Record<string, Cull>>();
   /** Tab: side panels shown. */
   panels = $state(true);
   /** Ctrl/⌘+/: the shortcuts overlay. */
@@ -176,6 +183,7 @@ export class AppState {
   private future: View[] = [];
   navigate(v: View) {
     this.viewer = null; // a new page starts in the grid
+    this.compare = null;
     const cur = this.view;
     const same = JSON.stringify($state.snapshot(cur)) === JSON.stringify(v);
     if (!same) {

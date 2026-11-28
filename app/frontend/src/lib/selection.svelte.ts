@@ -26,7 +26,9 @@ export class Selection {
   private prev: string[] = [];
 
   /** `list`: the shots the grid shows, in order (filters and collapsed bursts applied). */
-  constructor(readonly list: () => Shot[]) {}
+  /** `loupe`: what the loupe steps through when opened from here (stream E: every frame of every stack,
+   *  J3-03); the shown shots by default. */
+  constructor(readonly list: () => Shot[], readonly loupe: () => Shot[] = list) {}
 
   has(s: Shot) { return this.ids.has(keyOf(s)); }
   isFocus(s: Shot) { return this.focus === keyOf(s); }
@@ -132,7 +134,7 @@ export class Selection {
 
   /** Open the loupe on `s` (default: the focus) with the grid's shots. */
   open(s?: Shot | null): boolean {
-    const list = this.list();
+    const list = this.loupe();
     const shot = s ?? this.focusShot() ?? (this.ids.size ? this.targets()[0] : null);
     if (!shot) return false;
     if (!this.has(shot)) this.only(shot); else this.anchor = this.focus = keyOf(shot);
@@ -197,8 +199,8 @@ export function tileEl(key: string): HTMLElement | null {
  * current one while the view is mounted (App's keys, the mark keys), follows the list (R14) and the
  * loupe (its photo is the focus).
  */
-export function useSelection(list: () => Shot[]): Selection {
-  const sel = new Selection(list);
+export function useSelection(list: () => Shot[], loupe?: () => Shot[]): Selection {
+  const sel = new Selection(list, loupe);
   $effect(() => {
     grid.sel = sel;
     return () => { if (grid.sel === sel) grid.sel = null; };
