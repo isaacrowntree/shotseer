@@ -1230,7 +1230,18 @@ pub fn after_change(photo: &Path, force: Force) {
     }
     if let Err(e) = write_through(photo, force, s.xmp.ai_tags) {
         eprintln!("warning: Lightroom sidecar for {} not updated: {e:#}", photo.display());
+        if let Some(f) = ON_FAILED.get() {
+            f(photo, &format!("{e:#}"));
+        }
     }
+}
+
+type FailedHook = Box<dyn Fn(&Path, &str) + Send + Sync>;
+static ON_FAILED: std::sync::OnceLock<FailedHook> = std::sync::OnceLock::new();
+
+/// Called when a sidecar write that followed a mark or edit failed (J6-03): the photo and why.
+pub fn on_failed(f: impl Fn(&Path, &str) + Send + Sync + 'static) {
+    let _ = ON_FAILED.set(Box::new(f));
 }
 
 // ---------- photos Lightroom already has (J6-02) ----------
@@ -1374,4 +1385,150 @@ pub fn refresh(dir: &Path, ai_tags: bool) -> Result<Refresh> {
         }
     }
     Ok(out)
+}
+
+// ---------- writing a day's sidecars on demand (J6-04) ----------
+
+/// What writing the sidecars of a folder would do (the preview before "Write sidecars").
+#[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
+pub struct SidecarSummary {
+    pub create: usize,
+    pub update: usize,
+    /// New sidecars for photos the Lightroom catalog already has (J6-02: save Lightroom's metadata first).
+    pub create_in_catalog: usize,
+    /// Values Lightroom set in a sidecar that Siftshot leaves as Lightroom's.
+    pub kept_lightroom: usize,
+    /// Photos Lightroom can't take a sidecar for (JPEG, HEIC): their marks stay in Siftshot.
+    pub skipped: usize,
+    /// Photos whose pick, stars or label Lightroom set and Siftshot has none of: brought in first.
+    pub from_lightroom: usize,
+    pub errors: Vec<(String, String)>,
+}
+
+/// Plan a folder's sidecars and count what would happen. Reads only.
+pub fn preview_dir(dir: &Path) -> Result<SidecarSummary> {
+    let s = crate::config::Settings::load();
+    let r = refresh(dir, s.xmp.ai_tags)?;
+    let mut out = SidecarSummary { skipped: r.skipped.len(), from_lightroom: read_back_plan(dir)?.len(), ..Default::default() };
+    for p in &r.plans {
+        if p.creates() {
+            out.create += 1;
+            if in_lightroom(&p.photo, &s) == Some(true) {
+                out.create_in_catalog += 1;
+            }
+        } else if p.changes() {
+            out.update += 1;
+        }
+        out.kept_lightroom += p.merged.kept.len();
+    }
+    out.errors = r.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect();
+    Ok(out)
+}
+
+/// Bring Lightroom's marks in (for photos Siftshot has none for), then write a folder's sidecars
+/// (the user asked, after the preview). Returns (sidecars written, photos given Lightroom's marks,
+/// every failure with its reason).
+pub fn write_dir(dir: &Path) -> Result<(usize, usize, Vec<(String, String)>)> {
+    let brought = read_back(dir)?;
+    let s = crate::config::Settings::load();
+    let r = refresh(dir, s.xmp.ai_tags)?;
+    let mut n = 0;
+    let mut errors: Vec<(String, String)> = r.errors.into_iter().map(|(p, e)| (p.display().to_string(), e)).collect();
+    for p in r.plans.iter().filter(|p| p.changes()) {
+        match apply(p) {
+            Ok(()) => n += 1,
+            Err(e) => errors.push((p.sidecar.display().to_string(), format!("{e:#}"))),
+        }
+    }
+    // Anything held for Lightroom in this folder is written now too.
+    HELD.lock().unwrap_or_else(|p| p.into_inner()).retain(|h| !h.starts_with(dir));
+    Ok((n, brought, errors))
+}
+
+// ---------- Lightroom's marks read back (J6-01) ----------
+
+/// Marks Lightroom set in a sidecar (not values Siftshot wrote there).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LightroomMarks {
+    /// "pick" / "reject"
+    pub flag: Option<String>,
+    pub rating: Option<u8>,
+    pub label: Option<String>,
+}
+
+/// Lightroom's own pick, stars and label in a sidecar: a value counts only if it isn't neutral and
+/// isn't exactly what Siftshot last wrote (`siftshot:` markers).
+pub fn lightroom_marks(xml: &str) -> LightroomMarks {
+    let Ok(d) = Doc::parse(xml) else { return LightroomMarks::default() };
+    let theirs = |uri: &str, local: &str, marker: &str| -> Option<String> {
+        let v = get(&d, uri, local)?.trim().to_string();
+        let ours = get(&d, NS_SIFT, marker).map(|s| s.trim().to_string());
+        (!v.is_empty() && ours.as_deref() != Some(v.as_str())).then_some(v)
+    };
+    LightroomMarks {
+        flag: theirs(NS_XMPDM, "pick", "Pick").and_then(|v| match v.as_str() {
+            "1" => Some("pick".to_string()),
+            "-1" => Some("reject".to_string()),
+            _ => None,
+        }),
+        rating: theirs(NS_XMP, "Rating", "Rating").and_then(|v| v.parse::<u8>().ok()).filter(|r| (1..=5).contains(r)),
+        label: theirs(NS_XMP, "Label", "Label")
+            .and_then(|v| crate::library::LABELS.iter().find(|l| l.eq_ignore_ascii_case(&v)).map(|l| l.to_string())),
+    }
+}
+
+/// Photos under `dir` whose sidecar holds a Lightroom mark Siftshot doesn't have (only the marks
+/// Siftshot lacks: a mark made in Siftshot is never replaced). Reads only.
+pub fn read_back_plan(dir: &Path) -> Result<Vec<(PathBuf, LightroomMarks)>> {
+    let root = if dir.join(crate::library::STATE_DIR).is_dir() {
+        dir.to_path_buf()
+    } else {
+        crate::library::root_of(&dir.join("x")).with_context(|| format!("{} is not in a siftshot library", dir.display()))?
+    };
+    let (flags, ratings, labels) =
+        (crate::library::load_flags(&root), crate::library::load_ratings(&root), crate::library::load_labels(&root));
+    let mut out = vec![];
+    let photos = walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|e| !crate::library::skip_dir(e))
+        .flatten()
+        .filter(|e| e.file_type().is_file() && crate::media::classify(e.path()) == Some(crate::media::Kind::Raw))
+        .map(|e| e.into_path());
+    for photo in photos {
+        let Target::Sidecar(sidecar, _) = target(&photo) else { continue };
+        let Ok(xml) = std::fs::read_to_string(&sidecar) else { continue };
+        let rel = photo.strip_prefix(&root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let mut m = lightroom_marks(&xml);
+        if flags.contains_key(&rel) {
+            m.flag = None;
+        }
+        if ratings.contains_key(&rel) {
+            m.rating = None;
+        }
+        if labels.contains_key(&rel) {
+            m.label = None;
+        }
+        if m != LightroomMarks::default() {
+            out.push((photo, m));
+        }
+    }
+    Ok(out)
+}
+
+/// Bring Lightroom's marks into Siftshot for the photos under `dir` that have none of their own.
+/// Returns how many photos got a mark.
+pub fn read_back(dir: &Path) -> Result<usize> {
+    let plan = read_back_plan(dir)?;
+    for (photo, m) in &plan {
+        if let Some(f) = &m.flag {
+            crate::library::set_flag(photo, Some(f))?;
+        }
+        if let Some(r) = m.rating {
+            crate::library::set_rating(photo, r)?;
+        }
+        if let Some(l) = &m.label {
+            crate::library::set_label(photo, Some(l))?;
+        }
+    }
+    Ok(plan.len())
 }

@@ -59,6 +59,8 @@ events! {
     /// A Lightroom sidecar wasn't created because Lightroom's catalog already has the photo (J6-02):
     /// the photo, so the UI can ask once (Settings `xmp.in_catalog`).
     "lightroom-held" => LightroomHeldEvent(String);
+    /// A Lightroom sidecar that followed a mark or edit couldn't be written (J6-03): (photo, why).
+    "lightroom-failed" => LightroomFailedEvent(String, String);
     /// Main library: what the sync server did.
     "sync-server" => SyncServerEvent(siftshot::sync::ServerEvent);
     "sync-error" => SyncErrorEvent(String);

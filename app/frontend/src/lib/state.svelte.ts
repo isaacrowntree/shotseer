@@ -101,6 +101,7 @@ export class AppState {
     events.mergeProgress.listen(({ payload: p }) => { if (this.tidy.job) this.tidy.job.progress = p; });
     events.mergeDone.listen(({ payload: d }) => this.tidy.onDone(d));
     events.lightroomHeld.listen(() => this.tidy.onLightroomHeld()); // SAFE-DATA: J6-02
+    events.lightroomFailed.listen(({ payload: [p, why] }) => this.showToast(`Lightroom won't see this change to ${p.split(/[\\/]/).pop()}: its sidecar couldn't be saved (${why}). It's kept in Siftshot.`, true)); // SAFE-DATA: J6-03
     // A file/folder/link opened from outside: each one is acted on once, whether it arrives as this
     // event or is waiting at startup (take_pending_open).
     events.openPath.listen(({ payload: p }) => { commands.ackOpen(p).catch(() => {}); this.openOnce(p); });

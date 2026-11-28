@@ -358,11 +358,16 @@ pub(crate) async fn pick_catalog(app: AppHandle) -> Option<String> {
     r
 }
 
-/// Tell the UI when a sidecar is held because Lightroom already has the photo (J6-02).
+/// Tell the UI when a sidecar is held because Lightroom already has the photo (J6-02), or when
+/// one couldn't be written (J6-03).
 pub(crate) fn watch_lightroom_held(app: &AppHandle) {
     let app = app.clone();
+    let app2 = app.clone();
     siftshot::xmp::on_held(move |p| {
         let _ = LightroomHeldEvent(p.display().to_string()).emit(&app);
+    });
+    siftshot::xmp::on_failed(move |p, why| {
+        let _ = LightroomFailedEvent(p.display().to_string(), why.to_string()).emit(&app2);
     });
 }
 
@@ -417,4 +422,31 @@ pub(crate) async fn rejects_to_trash(day: String) -> Res<siftshot::trash::Trashe
 #[specta::specta]
 pub(crate) async fn put_back(log: String) -> Res<(usize, Vec<(String, String)>)> {
     tauri::async_runtime::spawn_blocking(move || siftshot::trash::put_back(Path::new(&log)).map_err(err)).await.map_err(err)?
+}
+
+// ---------- Lightroom sidecars for a day, on demand (J6-04) ----------
+
+/// What "Write Lightroom sidecars" would do for a folder. Reads only.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sidecars_preview(dir: String) -> Res<siftshot::xmp::SidecarSummary> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = local_path(&dir).ok_or("Not a local folder.")?;
+        siftshot::xmp::preview_dir(&dir).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Bring Lightroom's marks in, then write a folder's sidecars. Returns (sidecars written, photos
+/// given Lightroom's marks, each failure with its reason).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sidecars_write(dir: String) -> Res<(usize, usize, Vec<(String, String)>)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = local_path(&dir).ok_or("Not a local folder.")?;
+        siftshot::xmp::write_dir(&dir).map_err(err)
+    })
+    .await
+    .map_err(err)?
 }

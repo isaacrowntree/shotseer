@@ -85,6 +85,8 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
             rejects_to_trash_preview,
             rejects_to_trash,
             put_back,
+            sidecars_preview,
+            sidecars_write,
             sync_forget,
             pair_with,
             sync_push,

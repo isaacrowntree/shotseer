@@ -46,6 +46,13 @@ export const commands = {
 	rejectsToTrash: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<Trashed_Serialize>("rejects_to_trash", { day }, options),
 	/**  Put a batch back from the Trash (its log from `rejects_to_trash`). */
 	putBack: (log: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, ([string, string])[]]>("put_back", { log }, options),
+	/**  What "Write Lightroom sidecars" would do for a folder. Reads only. */
+	sidecarsPreview: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<SidecarSummary>("sidecars_preview", { dir }, options),
+	/**
+	 *  Bring Lightroom's marks in, then write a folder's sidecars. Returns (sidecars written, photos
+	 *  given Lightroom's marks, each failure with its reason).
+	 */
+	sidecarsWrite: (dir: string, options?: InvokeOptions) => __TAURI_INVOKE<[number, number, ([string, string])[]]>("sidecars_write", { dir }, options),
 	/**
 	 *  Forget a paired computer: on a travel machine its main library, on the main library a travel
 	 *  computer (its secret is revoked: it can't send again without pairing).
@@ -186,6 +193,7 @@ export const events = {
 	exportProgress: makeEvent<ExportProgressEvent, ExportProgressEvent>("export-progress"),
 	importDone: makeEvent<ImportDoneEvent_Serialize, ImportDoneEvent_Deserialize>("import-done"),
 	importProgress: makeEvent<ImportProgressEvent, ImportProgressEvent>("import-progress"),
+	lightroomFailed: makeEvent<LightroomFailedEvent, LightroomFailedEvent>("lightroom-failed"),
 	lightroomHeld: makeEvent<LightroomHeldEvent, LightroomHeldEvent>("lightroom-held"),
 	mainFound: makeEvent<MainFoundEvent, MainFoundEvent>("main-found"),
 	menu: makeEvent<MenuEvent, MenuEvent>("menu"),
@@ -1019,6 +1027,9 @@ export type LibDay_Serialize = {
 	cover: string | null,
 };
 
+/**  A Lightroom sidecar that followed a mark or edit couldn't be written (J6-03): (photo, why). */
+export type LightroomFailedEvent = [string, string];
+
 /**
  *  A Lightroom sidecar wasn't created because Lightroom's catalog already has the photo (J6-02):
  *  the photo, so the UI can ask once (Settings `xmp.in_catalog`).
@@ -1748,6 +1759,21 @@ export type Shot_Serialize = {
 	label: string | null,
 	/**  Library view: you have exported this shot before. */
 	exported: boolean,
+};
+
+/**  What writing the sidecars of a folder would do (the preview before "Write sidecars"). */
+export type SidecarSummary = {
+	create: number,
+	update: number,
+	/**  New sidecars for photos the Lightroom catalog already has (J6-02: save Lightroom's metadata first). */
+	create_in_catalog: number,
+	/**  Values Lightroom set in a sidecar that Siftshot leaves as Lightroom's. */
+	kept_lightroom: number,
+	/**  Photos Lightroom can't take a sidecar for (JPEG, HEIC): their marks stay in Siftshot. */
+	skipped: number,
+	/**  Photos whose pick, stars or label Lightroom set and Siftshot has none of: brought in first. */
+	from_lightroom: number,
+	errors: ([string, string])[],
 };
 
 /**  One dust spot to take out, in sensor coordinates. */

@@ -224,6 +224,34 @@
       };
     } catch (e) { app.showToast(String(e), true); }
   }
+  // ---- Write this day's Lightroom sidecars (stream SAFE-DATA, named hunk, J6-04): preview first.
+  async function writeSidecars() {
+    try {
+      const p = await commands.sidecarsPreview(path);
+      const lines = [
+        p.from_lightroom ? `${fmtN(p.from_lightroom)} photos get the pick, stars or label Lightroom gave them (Siftshot had none)` : "",
+        p.create ? `${fmtN(p.create)} new sidecars` : "", p.update ? `${fmtN(p.update)} updated` : "",
+        p.kept_lightroom ? `${fmtN(p.kept_lightroom)} values Lightroom set are kept as Lightroom's` : "",
+        p.skipped ? `${fmtN(p.skipped)} JPEG/HEIC photos can't have one (their marks stay in Siftshot)` : "",
+        p.errors.length ? `${fmtN(p.errors.length)} can't be read: ${p.errors[0][1]}` : "",
+      ].filter(Boolean);
+      if (!p.create && !p.update && !p.from_lightroom) { app.showToast(`Lightroom's sidecars for this day are up to date.${lines.length ? " " + lines.join("; ") + "." : ""}`); return; }
+      app.confirm = {
+        title: "Keep this day in step with Lightroom?",
+        body: `${lines.join("; ")}.${p.create_in_catalog ? ` Lightroom's catalog already has ${fmtN(p.create_in_catalog)} of these photos: in Lightroom, use Metadata › Save Metadata to Files on them first, then Read Metadata from Files after this.` : " In Lightroom, use Metadata › Read Metadata from Files to see them."}`,
+        items: [{ k: "Folder", v: [path] }],
+        go: p.create + p.update ? `Write ${fmtN(p.create + p.update)} sidecars` : "Bring in Lightroom's marks",
+        onGo: async () => {
+          try {
+            const [n, brought, errs] = await commands.sidecarsWrite(path);
+            if (brought) await load();
+            const done = [n ? `Wrote ${fmtN(n)} Lightroom sidecars` : "", brought ? `${fmtN(brought)} photos have Lightroom's marks now` : ""].filter(Boolean).join("; ") || "Nothing to do";
+            app.showToast(errs.length ? `${done}; ${errs.length} failed: ${errs[0][0].split(/[\\/]/).pop()}: ${errs[0][1]}` : `${done}.`, !!errs.length);
+          } catch (e) { app.showToast(String(e), true); }
+        },
+      };
+    } catch (e) { app.showToast(String(e), true); }
+  }
   function renameKey(e: KeyboardEvent) {
     if (e.key === "Enter") { e.preventDefault(); saveRename(); }
     else if (e.key === "Escape") { e.preventDefault(); renaming = false; }
@@ -256,6 +284,7 @@
     {#if counts.stacks}<button class="btn ghost" type="button" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Show every frame of every burst (${kbd("bursts")})`}>{allOpen ? "Collapse bursts" : "Show all frames"} <kbd>{kbd("bursts")}</kbd></button>{/if}
   {/if}
   <Zoom />
+  {#if !day.outside && stream === "photos"}<button class="btn ghost" type="button" id="write-sidecars" onclick={writeSidecars} title="Save picks, stars, labels, keywords and edits beside each RAW for Lightroom">Lightroom sidecars…</button>{/if}
   <button class="btn ghost" type="button" onclick={() => commands.openPath(path)}>Open folder</button>
 </div>
 

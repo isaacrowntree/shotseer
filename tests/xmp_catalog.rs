@@ -80,6 +80,21 @@ fn sidecars_for_photos_lightroom_has_wait_for_the_users_choice() {
     assert!(fs::read_to_string(day.join("IN_LR.xmp")).unwrap().contains("xmpDM:pick=\"1\""));
     assert!(siftshot::xmp::held().is_empty());
 
+    // J6-04: the day's preview counts what writing would do, and names the catalog photos.
+    fs::remove_file(day.join("IN_LR.xmp")).unwrap();
+    let p = siftshot::xmp::preview_dir(&day).unwrap();
+    assert_eq!((p.create, p.create_in_catalog), (1, 1), "{p:?}");
+    // J6-01: the stars and label Lightroom gave HAS_XMP (Siftshot has only its flag) come in first;
+    // Siftshot's own reject isn't replaced by Lightroom's neutral pick.
+    assert_eq!(p.from_lightroom, 1, "{p:?}");
+    let (n, brought, errors) = siftshot::xmp::write_dir(&day).unwrap();
+    assert!(errors.is_empty() && n == 1 && brought == 1, "{errors:?}");
+    assert_eq!(siftshot::library::load_ratings(&lib).get("2026/2026-11-21/HAS_XMP.ARW"), Some(&3));
+    assert_eq!(siftshot::library::load_labels(&lib).get("2026/2026-11-21/HAS_XMP.ARW").map(String::as_str), Some("Red"));
+    assert_eq!(siftshot::library::load_flags(&lib).get("2026/2026-11-21/HAS_XMP.ARW").map(String::as_str), Some("reject"));
+    assert_eq!(siftshot::xmp::preview_dir(&day).unwrap().from_lightroom, 0, "brought in once");
+    assert!(day.join("IN_LR.xmp").exists());
+
     // "Only for new photos": nothing is created for a catalog photo, and nobody is asked again.
     fs::remove_file(day.join("IN_LR.xmp")).unwrap();
     s.xmp.in_catalog = siftshot::config::InCatalog::New;
@@ -88,4 +103,16 @@ fn sidecars_for_photos_lightroom_has_wait_for_the_users_choice() {
     assert!(!day.join("IN_LR.xmp").exists());
     assert_eq!(told.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert!(siftshot::xmp::held().is_empty());
+
+    // J6-03: a sidecar that can't be written is reported (the app shows why), the mark is kept.
+    let failed = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let f2 = failed.clone();
+    siftshot::xmp::on_failed(move |p, why| f2.lock().unwrap().push((p.to_path_buf(), why.to_string())));
+    fs::write(day.join("BAD.ARW"), b"not really a photo").unwrap();
+    fs::create_dir(day.join("BAD.xmp")).unwrap(); // something in the sidecar's place that isn't a file
+    siftshot::library::set_flag(&day.join("BAD.ARW"), Some("pick")).unwrap();
+    let got = failed.lock().unwrap().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, day.join("BAD.ARW"));
+    assert_eq!(siftshot::library::load_flags(&lib).get("2026/2026-11-21/BAD.ARW").map(String::as_str), Some("pick"));
 }

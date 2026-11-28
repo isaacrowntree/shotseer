@@ -33,6 +33,14 @@ pub fn run(dir: &Path, ai_tags: bool, dry_run: bool) -> Result<()> {
     }
     let would = if dry_run { "would be " } else { "" };
     println!("{created} sidecars {would}created, {updated} {would}updated, {} skipped, {failed} failed.", r.skipped.len());
+    let s = Settings::load();
+    let in_catalog = r.plans.iter().filter(|p| p.creates() && siftshot::xmp::in_lightroom(&p.photo, &s) == Some(true)).count();
+    if in_catalog > 0 {
+        println!(
+            "Lightroom's catalog already has {in_catalog} of the photos getting a new sidecar: save their metadata there first \
+             (Metadata > Save Metadata to Files), or Read Metadata from Files may replace work that's only in the catalog."
+        );
+    }
     if dry_run {
         println!(
             "Dry run: nothing written. For photos Lightroom already has, save their metadata there first \
