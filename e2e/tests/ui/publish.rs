@@ -97,8 +97,12 @@ async fn publish_cancel_then_resume(c: &mut Ctx) {
     // Photos with the same content as another selected one (the library has a few) are stored once
     // and reported as already there: every selected photo is either sent or there, none twice.
     let text = said.as_str().unwrap();
+    // "17 sent, 2 already there." → 2 (the tethered copies of a shot have its exact bytes).
     let num = |after: &str| -> usize {
-        text.split(", ").chain(text.split(". ")).find_map(|p| p.trim().strip_suffix(after).and_then(|n| n.trim().parse().ok())).unwrap_or(0)
+        text.find(after)
+            .map(|i| text[..i].chars().rev().take_while(char::is_ascii_digit).collect::<String>().chars().rev().collect::<String>())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0)
     };
     let already = num(" already there");
     let mut names: Vec<&str> = photos.iter().map(|p| p.file_name.as_str()).collect();
