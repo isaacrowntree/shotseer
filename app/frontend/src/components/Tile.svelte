@@ -6,6 +6,7 @@
   import type { Cull, Shot } from "../lib/types";
   import { kindName, verdictChips } from "../lib/stacks";
   import { shotWords } from "../lib/announce"; // stream F
+  import { getContext } from "svelte";
 
   let { shot, onopen = null, sel = null, dim = false, reason = null, pick = null, marks = null, verdict = null, stack = null, instack = false, onexpand = null, oncontextmenu = null }: {
     shot: Shot;
@@ -60,7 +61,9 @@
   let retry = $state(0);
   let measured = $state<number | null>(null);
   const ar = $derived(measured ?? (shot.aspect || 1.5));
-  const badges = $derived(({ "raw+jpeg": ["RAW", "JPG"], raw: ["RAW"], jpeg: ["JPG"], video: ["VIDEO"] } as Record<string, string[]>)[shot.kind] ?? []);
+  // Stream F: format badges only where the shot isn't the view's usual kind (a JPEG among RAW+JPEGs).
+  const usual = getContext<(() => string | null) | undefined>("usual-kind");
+  const badges = $derived(usual?.() === shot.kind ? [] : ({ "raw+jpeg": ["RAW", "JPG"], raw: ["RAW"], jpeg: ["JPG"], video: ["VIDEO"] } as Record<string, string[]>)[shot.kind] ?? []);
 
   function onload(e: Event) {
     const img = e.currentTarget as HTMLImageElement;
@@ -79,9 +82,11 @@
   <img src={thumbUrl(shot.thumb, 400, undefined, retry)} alt="" loading="lazy" decoding="async" draggable="false"
     class:loaded onload={onload} onerror={() => { if (retry < 3) retry++; else loaded = true; }} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
-  <span class="badges">{#each badges as b (b)}<span class="badge">{b}</span>{/each}
-    {#if marks?.label}<span class="badge label" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
-    {#if marks?.rating}<span class="badge stars" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}</span>
+  <!-- Stream F: stars bottom left, apart from the format; the colour label is a strip along the bottom
+       edge; the format only when it isn't the view's usual kind; the name on hover or focus. -->
+  {#if marks?.rating}<span class="badge stars" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}
+  {#if marks?.label}<span class="badge label" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
+  {#if badges.length}<span class="badges">{#each badges as b (b)}<span class="badge">{b}</span>{/each}</span>{/if}
   <span class="name">{shot.name}</span>
   {#if reason}<span class="cull"><span class="chip reason" title={reason.title}>{reason.text}</span></span>{/if}
   {#if marks || verdict || stack}
@@ -123,18 +128,19 @@
   .tile.selected { --sel-ring: 0 0 0 4px var(--bg), 0 0 0 6px color-mix(in oklch, var(--fg) 55%, transparent); }
   .tile.selected.focus { --sel-ring: 0 0 0 4px var(--bg), 0 0 0 6px var(--fg); }
   .tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 8px; }
-  .badges { position: absolute; left: 5px; bottom: 5px; display: flex; gap: 3px; }
+  .badges { position: absolute; right: 5px; bottom: 9px; display: flex; gap: 3px; }
   .badge {
     font: 600 var(--step--2)/1 var(--font-ui); letter-spacing: 0.04em; padding: 3px 5px; border-radius: var(--r1);
-    background: oklch(0.15 0 0 / 0.72); color: oklch(0.95 0 0); backdrop-filter: blur(6px);
+    background: var(--scrim); color: var(--scrim-fg); backdrop-filter: blur(6px);
   }
-  .badge.stars { color: oklch(0.9 0.14 90); letter-spacing: 0.08em; }
-  .badge.label { width: 10px; padding: 3px 0; background: var(--label); }
+  .badge.stars { position: absolute; left: 5px; bottom: 9px; color: oklch(0.9 0.14 90); letter-spacing: 0.08em; }
+  .badge.label { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; padding: 0; border-radius: 0; background: var(--label); backdrop-filter: none; }
+  .tile:hover .badges, .tile:focus-visible .badges { opacity: 0; }
   .tile.dim img { filter: grayscale(0.6) brightness(0.55); }
   .tile.unpicked img { opacity: 0.38; }
   .name {
-    position: absolute; right: 5px; bottom: 5px; font: 500 var(--step--2)/1 var(--font-mono); color: oklch(0.95 0 0 / 0.85);
-    background: oklch(0.15 0 0 / 0.6); padding: 3px 4px; border-radius: var(--r1); opacity: 0; transition: opacity 0.15s;
+    position: absolute; right: 5px; bottom: 9px; font: 500 var(--step--2)/1 var(--font-mono); color: var(--scrim-fg);
+    background: var(--scrim); padding: 3px 4px; border-radius: var(--r1); opacity: 0; transition: opacity 0.15s;
   }
   .tile:hover .name, .tile:focus-visible .name { opacity: 1; }
   .video-mark { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%; background: oklch(0.15 0 0 / 0.55); display: grid; place-items: center; }
@@ -142,7 +148,7 @@
   .tile.rejected img { opacity: 0.35; filter: grayscale(0.7); }
   .tile.flag-pick { --pick-ring: inset 0 0 0 2px var(--accent); }
   .cull { position: absolute; right: 5px; top: 5px; display: flex; gap: 4px; }
-  .chip { font: 600 var(--step--2)/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: var(--r1); background: oklch(0.15 0 0 / 0.75); color: oklch(0.95 0 0); backdrop-filter: blur(6px); }
+  .chip { font: 600 var(--step--2)/1 var(--font-ui); letter-spacing: 0.03em; padding: 4px 6px; border-radius: var(--r1); background: var(--scrim); color: var(--scrim-fg); backdrop-filter: blur(6px); }
   .chip.pick-flag { background: var(--accent); color: var(--accent-ink); }
   .chip.rej { background: oklch(0.55 0.17 28 / 0.9); }
   .chip.exp { background: oklch(0.45 0.09 240 / 0.9); }
@@ -161,4 +167,13 @@
   }
   .pick[data-on="true"] { background: var(--accent); border-color: var(--accent); }
   .pick[data-on="true"]::after { content: ""; width: 10px; height: 5px; border: 2px solid var(--accent-ink); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+  /* Windows Contrast themes (J13-03): shadows and backgrounds are dropped, so the rings become outlines
+     and the label keeps its own colour. */
+  @media (forced-colors: active) {
+    .tile.selected { outline: 3px solid Highlight; outline-offset: 2px; }
+    .tile.flag-pick { border: 3px solid Highlight; }
+    .tile:focus-visible { outline: 3px dashed CanvasText; outline-offset: 6px; }
+    .badge.label { forced-color-adjust: none; border-top: 1px solid CanvasText; }
+    .chip, .badge, .stack, .name { border: 1px solid CanvasText; }
+  }
 </style>

@@ -69,7 +69,8 @@ export const SHORTCUTS: Shortcut[] = [
     combos: [{ key: " ", shift: "any" }, { key: "t", mod: true, shift: true }] },
 
   // ---- anywhere ----
-  { id: "help", scope: "global", label: "Show these keyboard shortcuts", hint: "shortcuts", combos: [{ key: "/", mod: true, shift: "any" }] },
+  // Stream F (J13-09): F1 (Windows, Linux) and ? as well, where people look for help.
+  { id: "help", scope: "global", label: "Show these keyboard shortcuts", hint: "shortcuts", combos: [{ key: "/", mod: true, shift: "any" }, { key: "f1", mac: false }, { key: "?", shift: "any" }] },
   { id: "undo", scope: "global", label: "Undo the last flag, rating, label or edit", hint: "undo", combos: [{ key: "z", mod: true }] },
   { id: "redo", scope: "global", label: "Redo what was undone", hint: "redo",
     combos: [{ key: "z", mod: true, shift: true, mac: true }, { key: "y", mod: true, mac: false }, { key: "z", mod: true, shift: true, mac: false }] },

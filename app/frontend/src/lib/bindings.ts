@@ -3143,6 +3143,11 @@ export type Settings_Deserialize = {
 	 *  input and stray key presses can't flag or rate by accident).
 	 */
 	single_key_shortcuts?: boolean,
+	/**
+	 *  The window's text size in percent, 100–200 (stream F, WCAG 1.4.4: every size in the UI is relative
+	 *  to it; the OS's text size doesn't reach a web view on every platform).
+	 */
+	text_scale?: number,
 	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
 	people?: PeopleSettings_Deserialize,
 	/**  Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet. */
@@ -3182,6 +3187,11 @@ export type Settings_Serialize = {
 	 *  input and stray key presses can't flag or rate by accident).
 	 */
 	single_key_shortcuts: boolean,
+	/**
+	 *  The window's text size in percent, 100–200 (stream F, WCAG 1.4.4: every size in the UI is relative
+	 *  to it; the OS's text size doesn't reach a web view on every platform).
+	 */
+	text_scale: number,
 	/**  People: faces recognised and grouped into persons, as a filter (see `people`). Off until switched on. */
 	people: PeopleSettings_Serialize,
 	/**  Publishing to Nexxara (see `publish`): where, and the last choices made in the Publish sheet. */

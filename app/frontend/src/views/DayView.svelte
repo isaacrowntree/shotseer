@@ -1,6 +1,6 @@
 <script lang="ts">
   import { mark as perfMark } from "../lib/perf";
-  import { onMount, tick, untrack } from "svelte";
+  import { onMount, setContext, tick, untrack } from "svelte";
   import { app } from "../lib/state.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
@@ -19,7 +19,7 @@
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   import { Representatives, compareSet, membersOf, openCompare, stackId, summary } from "../lib/stacks"; // stream E
   import { undo } from "../lib/undo";
-  import { announce } from "../lib/announce"; // stream F
+  import { announce, usualKind } from "../lib/announce"; // stream F
   import Coverage from "../components/Coverage.svelte"; // stream E: E-A2
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
   // selection reset (R15); a tethered batch into this day reloads it in place (R7).
@@ -27,6 +27,8 @@
   const path = untrack(() => day.path);
 
   let shots = $state<Shot[] | null>(app.dayCache.get(path) ?? null);
+  const usual = $derived(usualKind(shots ?? []));
+  setContext("usual-kind", () => usual); // stream F: tiles badge only the unusual format
   let loadError = $state<string | null>(null);
   /** Automatic verdicts by shot id: replaced as a whole by each analysis reply, never touched by marks. */
   let cull = $state<Record<string, Cull>>(app.cullCache.get(path) ?? {});
@@ -471,7 +473,9 @@
   .segment-head:first-child { margin-top: 4px; }
   .segment-head .num { font: 600 var(--step-1) var(--font-display); color: var(--accent-text); min-width: 2ch; }
   .sub { color: var(--muted); font-weight: 400; }
-  .days :global(.day-keys) { padding-top: 24px; }
+  /* Stream F (J13-09, J3-10): the hint bar stays on screen at the bottom of the pane, not after the last tile. */
+  .days :global(.day-keys) { position: sticky; bottom: 0; z-index: 3; margin: 24px -24px -24px; padding: 8px 24px; background: var(--bg); border-top: 1px solid var(--line); }
+  .days.tethered :global(.day-keys) { position: static; } /* the tether bar floats there */
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
   .stale, .none { margin: 12px 24px 0; color: var(--muted); }
   .done { margin: 4px 0 14px; padding: 10px 14px; border-radius: var(--r2); background: var(--raised); }

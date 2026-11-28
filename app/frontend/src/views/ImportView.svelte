@@ -8,6 +8,9 @@
   import Zoom from "../components/Zoom.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
   import type { Shot } from "../lib/types";
+  import KeyHints from "../components/KeyHints.svelte"; // stream F (J13-09)
+  import { setContext } from "svelte";
+  import { usualKind } from "../lib/announce";
 
   const imp = $derived(app.imp!);
   const p = $derived(imp.preview);
@@ -15,6 +18,8 @@
   // Stream SAFE-CARD: photos and clips, never "shots" or files (D10).
   const count = (shots: Shot[]) => shotsWords(shots.filter((x) => x.stream === "photos").length, shots.filter((x) => x.stream === "videos").length);
   const all = $derived(p ? p.days.flatMap((d) => d.shots) : []);
+  const usual = $derived(usualKind(all));
+  setContext("usual-kind", () => usual); // stream F: tiles badge only the unusual format
   const fresh = $derived(all.filter((x) => x.status === "new"));
   const gone = $derived(all.filter((x) => x.status === "gone").length);
   const verdict = $derived(imp.done?.verdict ?? p?.verdict ?? null);
@@ -146,6 +151,8 @@
         </Grid>
       </section>
     {/each}
+    <!-- Stream F (J13-09): how to tick and untick without the mouse, on screen. -->
+    <KeyHints class="import-keys" items={["move", "import-toggle", ["open", 1], "help"]} />
   </div>
 {/if}
 {#if p && p.leftovers.length}
@@ -164,6 +171,7 @@
 {/if}
 
 <style>
+  .days :global(.import-keys) { position: sticky; bottom: 0; z-index: 3; margin: 24px -24px 0; padding: 8px 24px; background: var(--bg); border-top: 1px solid var(--line); }
   .banner { margin: 0 24px 8px; padding: 8px 12px; border-radius: var(--r2); background: var(--well); font-weight: 600; }
   .banner.tip { font-weight: 400; color: var(--muted); display: flex; gap: 12px; align-items: center; }
   .chip-verdict { font-size: var(--step--1); font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--well); color: var(--danger, oklch(0.65 0.2 25)); white-space: nowrap; }

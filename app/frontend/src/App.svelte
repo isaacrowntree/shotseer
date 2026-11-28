@@ -307,5 +307,5 @@
   .shell.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
   .shell.no-left > :global(.sidebar), .shell.no-right > :global(.inspector) { display: none; }
   .center { position: relative; min-width: 0; min-height: 0; display: grid; overflow: hidden; background: var(--bg); }
-  .main { overflow: auto; min-width: 0; min-height: 0; outline: none; scroll-padding-top: var(--day-head-top, 64px); }
+  .main { overflow: auto; min-width: 0; min-height: 0; outline: none; scroll-padding-top: var(--day-head-top, 64px); scroll-padding-bottom: 3rem; /* stream F: never under the pinned hint bar (WCAG 2.4.11) */ }
 </style>

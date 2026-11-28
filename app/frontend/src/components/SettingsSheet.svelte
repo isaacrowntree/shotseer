@@ -155,7 +155,8 @@
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
   .sheet[open] { animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
-  form { display: grid; max-height: calc(100vh - 48px); grid-template-rows: auto 1fr auto; }
+  form { display: grid; max-height: calc(100vh - 50px); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .sheet[open] { overflow: hidden; } /* stream F: one scroller, the body */
   header { padding: 20px 24px 6px; }
   h1 { margin: 0 0 4px; font: 600 var(--step-3)/1.2 var(--font-display); }
   header p { margin: 0; color: var(--muted); max-width: 60ch; }

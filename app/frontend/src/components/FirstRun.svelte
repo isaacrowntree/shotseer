@@ -240,7 +240,7 @@
 <style>
   .sheet { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); color: var(--fg); box-shadow: 0 30px 80px oklch(0 0 0 / 0.45); }
   .sheet::backdrop { background: oklch(0.1 0 0 / 0.55); backdrop-filter: blur(3px); }
-  .sheet[open] { display: grid; grid-template-rows: auto 1fr auto; }
+  .sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; } /* stream F: one scroller, the body */
   @media (prefers-reduced-motion: no-preference) { .sheet[open] { animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); } }
   @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
   header { padding: 16px 24px 0; }

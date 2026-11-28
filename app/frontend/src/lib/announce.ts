@@ -80,3 +80,13 @@ export function shotWords(s: { name: string; kind: string; edited?: boolean; exp
   ];
   return w.filter(Boolean).join(", ");
 }
+
+/** The kind most of `shots` are ("raw+jpeg", "raw", "jpeg", "video"): a tile shows its format badge only
+ *  when it differs (stream F: the tile overlay shows what's unusual, not the same badge 300 times). */
+export function usualKind(shots: { kind: string }[]): string | null {
+  const n = new Map<string, number>();
+  for (const s of shots) n.set(s.kind, (n.get(s.kind) ?? 0) + 1);
+  let best: string | null = null, most = 0;
+  for (const [k, c] of n) if (c > most) { best = k; most = c; }
+  return best;
+}
