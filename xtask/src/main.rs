@@ -924,6 +924,9 @@ fn e2e_linux(card: Option<PathBuf>) -> Result<()> {
     if let Ok(keep) = std::env::var("SIFTSHOT_KEEP_BUILDS") {
         c.arg("-e").arg(format!("SIFTSHOT_KEEP_BUILDS={keep}"));
     }
+    if let Ok(r) = std::env::var("SIFTSHOT_E2E_REPEAT") {
+        c.arg("-e").arg(format!("SIFTSHOT_E2E_REPEAT={r}"));
+    }
     run(c.args(["siftshot-e2e-linux", "cargo", "xtask", "e2e"]))?;
     println!("screenshots: {}", w.join("run/shots").display());
     Ok(())

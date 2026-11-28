@@ -978,13 +978,19 @@ async fn filtered_flagging_keeps_selection(c: &mut Ctx) {
     let s = &c.s;
     let count = "document.querySelectorAll('#main .tile').length";
     let all = s.js(&format!("return {count}")).await; // (All collapses bursts; the other filters don't)
+    // DEBUG (temporary): what each key saw.
+    s.js("window.__kl = []; if (!window.__klOn) { window.__klOn = 1; const d = (e) => { const a = document.activeElement; return [e.type, e.key, e.target?.tagName + '.' + (e.target?.className ?? ''), a?.tagName + '.' + (a?.className ?? ''), e.defaultPrevented, document.querySelectorAll('#main .tile').length, [...document.querySelectorAll('#main .tile')].map((t, i) => t.getAttribute('aria-selected') === 'true' ? i : -1).filter(i => i >= 0).join(' '), !!a?.isConnected]; }; document.addEventListener('keydown', (e) => window.__kl.push(d(e)), true); window.addEventListener('keydown', (e) => window.__kl.push(d(e))); } return 1").await;
     s.click("#main [data-filter=unflagged]").await;
     let n = s.wait_js(count, 5, |v| v.as_u64().unwrap_or(0) > 3).await.as_u64().unwrap();
     s.click("#main .tile").await;
     s.press("p").await;
     s.wait_js(count, 5, |v| v.as_u64() == Some(n - 1)).await;
     s.press("p").await;
-    s.wait_js(count, 3, |v| v.as_u64() == Some(n - 2)).await;
+    s.js(&format!("window.__kl.push(['n', {n}]); return 1")).await;
+    if siftshot_e2e::failed(async { s.wait_js(count, 3, |v| v.as_u64() == Some(n - 2)).await; }).await {
+        println!("  FLAKE n={n}: {}", s.js("return JSON.stringify(window.__kl)").await);
+        panic!("FLAKE");
+    }
     s.wait_js(&tiles_where(SELECTED), 3, |v| v == &json!([0])).await;
     // Under Picks, U takes them back out one after the other.
     s.click("#main [data-filter=picks]").await;

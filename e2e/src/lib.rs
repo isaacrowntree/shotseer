@@ -341,10 +341,21 @@ fn token() -> String {
 #[macro_export]
 macro_rules! step {
     ($c:expr, $f:ident) => {{
-        $c.s.begin(stringify!($f));
-        $f(&mut $c).await;
-        $c.s.passed();
+        for _ in 0..$crate::repeats(stringify!($f)) {
+            $c.s.begin(stringify!($f));
+            $f(&mut $c).await;
+            $c.s.passed();
+        }
     }};
+}
+
+/// How many times to run the step `name`: `SIFTSHOT_E2E_REPEAT=<step>:<n>[,<step>:<n>…]` runs those steps `n`
+/// times in a row (to prove a fixed flaky step stays fixed); every other step once.
+pub fn repeats(name: &str) -> usize {
+    std::env::var("SIFTSHOT_E2E_REPEAT")
+        .ok()
+        .and_then(|v| v.split(',').find_map(|p| p.split_once(':').filter(|(s, _)| *s == name).and_then(|(_, n)| n.trim().parse().ok())))
+        .unwrap_or(1)
 }
 
 /// A step that reproduces a known bug: `xfail!(ctx, "R13", name, recover)` runs it, expects it to fail,
