@@ -15,6 +15,10 @@
   import { kindName, verdictChips } from "../lib/stacks";
   import KeyHints from "./KeyHints.svelte";
   import type { Shot } from "../lib/types";
+  import { commands } from "../lib/bindings";
+  import { pannable } from "../lib/cull.svelte"; // stream E2: drag pans the zoomed panes (J3-13)
+  import { preload, stampOf } from "../lib/editstamps.svelte"; // stream E2: the effective edit, as in the loupe
+  import { SvelteSet } from "svelte/reactivity";
 
   const c = $derived(app.compare!);
   const shown = $derived(c.list.filter((s) => !c.dropped.includes(s.thumb)));
@@ -76,6 +80,42 @@
     for (const [j, p] of panes.entries()) if (p && j !== i && a) { p.scrollLeft = a.scrollLeft; p.scrollTop = a.scrollTop; }
     requestAnimationFrame(() => (syncing = false));
   }
+  // Stream E2: every picture here shows its effective edit (Siftshot's, else Lightroom's read back),
+  // the camera's picture until the edited one has loaded.
+  const ready = new SvelteSet<string>();
+  const asked = new Set<string>();
+  function pic(s: Shot, w: number): string {
+    const st = stampOf(s);
+    if (!st) return thumbUrl(s.view, w);
+    const url = thumbUrl(s.view, w, undefined, 0, st);
+    if (ready.has(url)) return url;
+    if (!asked.has(url)) { asked.add(url); preload(url).then((ok) => { if (ok) ready.add(url); }); }
+    return thumbUrl(s.view, w);
+  }
+  const edited = (s: Shot, w: number) => { const st = stampOf(s); return !!st && ready.has(thumbUrl(s.view, w, undefined, 0, st)); };
+
+  /** E-A7: the Select and the Candidate show the same moment from two cameras: the Candidate's camera
+   *  clock is lined up with the Select's (bursts and the day's order follow), one undo step. */
+  async function sameMoment() {
+    if (c.survey) return;
+    const ref = sel, other = cand;
+    try {
+      const l = await commands.clocksMatch(ref.thumb, other.thumb);
+      const day = app.view.kind === "library" && app.view.day ? app.view.day.path : null;
+      const reload = () => { if (day) app.dayChanged = { path: day, n: (app.dayChanged?.n ?? 0) + 1 }; };
+      reload();
+      const put = (ms: number | null) => async () => { await commands.clocksRestore(ref.thumb, l.body, ms); reload(); };
+      undo.push(`lined up ${l.body} with ${l.with}`, put(l.before_ms ?? null), put(l.offset_ms));
+      app.showToast(`Lined up ${l.body} with ${l.with}: ${clockWords(l.offset_ms)}. ${other.name} and ${ref.name} are the same moment now.`, false,
+        ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
+    } catch (e) { app.showToast(String(e), true); }
+  }
+  /** An offset in words: "1 h 3 min 20.5 s later". */
+  function clockWords(ms: number): string {
+    const a = Math.abs(ms) / 1000, h = Math.floor(a / 3600), m = Math.floor((a % 3600) / 60), sec = +(a % 60).toFixed(1);
+    const parts = [h && `${h} h`, m && `${m} min`, (sec || (!h && !m)) && `${sec} s`].filter(Boolean).join(" ");
+    return `${parts} ${ms >= 0 ? "later" : "earlier"}`;
+  }
   onMount(() => bind({
     ...markKeys(() => (app.compare ? [app.compare.list[app.compare.candidate]] : [])),
     "compare-prev": () => step(-1),
@@ -104,6 +144,7 @@
       <button type="button" id="survey-mode" aria-pressed={c.survey} onclick={() => { c.survey = true; flip = null; }}>Survey <kbd>{kbd("survey")}</kbd></button>
     </div>
     {#if !c.survey}<button class="btn ghost" type="button" id="compare-flip" aria-pressed={flipped} onclick={toggleFlip}>Before/after <kbd>{kbd("compare-flip")}</kbd></button>{/if}
+    {#if !c.survey}<button class="btn ghost" type="button" id="compare-same-moment" onclick={sameMoment} title="These two show the same moment from two cameras: line the Candidate's camera clock up with the Select's (one timeline, bursts across cameras)">Same moment</button>{/if}
     <button class="btn ghost" type="button" id="compare-keep" onclick={keepOnly} title="Pick the candidate and reject the rest (one undo step)">Keep only {cand.name} <kbd>{kbd("compare-keep")}</kbd></button>
   </header>
   {#if faces}
@@ -120,7 +161,7 @@
         {@const v = app.dayCull[s.id]}
         {@const m = marks.of(s)}
         <button type="button" class="cell" class:cand={s.thumb === cand.thumb} class:rej={m.flag === "reject"} data-key={s.thumb} onclick={() => (c.candidate = c.list.indexOf(s))} style:--ar={(s.aspect || 1.5).toFixed(3)}>
-          <img src={thumbUrl(s.view, 1280)} alt={s.name} draggable="false" />
+          <img src={pic(s, 1280)} alt={s.name} draggable="false" />
           <span class="cap">{s.name}{#if m.flag === "pick"} · Pick{:else if m.flag === "reject"} · Rejected{/if}{#if m.rating} · {stars(m.rating)}{/if}
             {#if v?.suggested}<span class="dot" title="Suggested" aria-label="Suggested"></span>{/if}</span>
         </button>
@@ -136,10 +177,10 @@
             {#if m.flag === "pick"}<span class="flag pick">Pick</span>{:else if m.flag === "reject"}<span class="flag rej">Rejected</span>{/if}
             {#if m.rating}<span class="stars">{stars(m.rating)}</span>{/if}
             {#if v?.suggested}<span class="dot" title="Suggested" aria-label="Suggested"></span>{/if}</figcaption>
-          <div class="view" class:zoomed={zoom} bind:this={panes[i]} onscroll={() => scrolled(i)}>
+          <div class="view" class:zoomed={zoom} bind:this={panes[i]} onscroll={() => scrolled(i)} use:pannable={() => zoom}>
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z zooms by keyboard) -->
             <div class="frame" style:--ar={(s.aspect || 1.5).toFixed(3)}>
-              <img src={thumbUrl(s.view, 2560)} alt={s.name} draggable="false" onclick={toggleZoom} />
+              <img src={pic(s, 2560)} alt={s.name} draggable="false" onclick={toggleZoom} data-edited={edited(s, 2560) ? "" : undefined} />
               {#if faces && !zoom}{#each faces.people.filter((p) => p.shot === s.id) as p (p.number)}
                 <span class="box" style:left={`${p.rect[0] * 100}%`} style:top={`${p.rect[1] * 100}%`} style:width={`${p.rect[2] * 100}%`} style:height={`${p.rect[3] * 100}%`} title={`${p.name ?? `Person ${p.number}`}: best face here`}></span>
               {/each}{/if}
@@ -153,7 +194,7 @@
       {#each c.list as s, i (s.thumb)}
         {@const m = marks.of(s)}
         <button type="button" role="option" tabindex="-1" class="film" class:rej={m.flag === "reject"} aria-selected={i === c.candidate} data-select={i === c.select} onclick={() => { if (i !== c.select) c.candidate = i; }} style:--ar={(s.aspect || 1.5).toFixed(3)} title={s.name}>
-          <img src={thumbUrl(s.thumb, 240)} alt="" draggable="false" />{#if app.dayCull[s.id]?.suggested}<span class="dot"></span>{/if}
+          <img src={thumbUrl(s.thumb, 240, stampOf(s) ? "edit" : undefined, 0, stampOf(s))} alt="" draggable="false" />{#if app.dayCull[s.id]?.suggested}<span class="dot"></span>{/if}
         </button>
       {/each}
     </div>
@@ -183,6 +224,7 @@
   .view.zoomed .frame { width: auto; max-width: none; max-height: none; }
   .frame img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
   .view.zoomed img { width: auto; height: auto; cursor: zoom-out; }
+  .view.zoomed:global(.panning) img { cursor: grabbing; }
   .box { position: absolute; border: 2px solid var(--accent); border-radius: var(--r1); pointer-events: none; }
   .why { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: var(--step--1); color: oklch(0.8 0 0); }
   .why li.bad b { color: oklch(0.85 0.1 60); }

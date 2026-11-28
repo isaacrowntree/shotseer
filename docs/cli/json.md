@@ -279,6 +279,7 @@ Besides `schema` and `command`:
 
 | field | type | |
 |---|---|---|
+| `before_ms` | number or null (may be absent) | Its offset before (ms; None: it had none), for Undo ([`restore`]). |
 | `body` | string | The body whose clock moved. |
 | `dry_run` | boolean |  |
 | `library` | string |  |

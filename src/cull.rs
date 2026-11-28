@@ -97,6 +97,9 @@ pub struct Options {
     pub face_vs_stack: f32,
     /// …or below this share of the frame's own sharpness (both at the same scale).
     pub face_vs_frame: f32,
+    /// A main face's eyes are soft below this share of the sharpest part of the same head (focus on
+    /// the ear, the hair or the jaw, not the eye: `Face::eye_sharpness` against `head_sharpness`).
+    pub eyes_vs_head: f32,
     /// In a stack, how much open eyes and a sharp main face weigh against overall sharpness.
     pub w_eyes: f32,
     pub w_face: f32,
@@ -122,6 +125,7 @@ impl Default for Options {
             eyes_closed: 0.5,
             face_vs_stack: 0.33,
             face_vs_frame: 0.0,
+            eyes_vs_head: 0.35,
             w_eyes: 0.3,
             w_face: 0.3,
             w_aesthetic: 0.15,
@@ -293,6 +297,15 @@ pub struct Subjects {
     pub closed: usize,
     /// The largest main face's sharpness, if it could be measured.
     pub sharpness: Option<f32>,
+    /// The largest main face's eye-region sharpness and its head's sharpest region, if measured.
+    pub eyes: Option<(f32, f32)>,
+}
+
+impl Subjects {
+    /// How sharp the eyes are against the sharpest part of the head (1: the eyes are), if measured.
+    pub fn eyes_share(&self) -> Option<f32> {
+        self.eyes.filter(|(_, h)| *h > 0.0).map(|(e, h)| (e / h).min(1.0))
+    }
 }
 
 /// The main subjects of a photo whose faces were measured (None: not measured).
@@ -301,8 +314,10 @@ pub fn subjects(s: &Signals, o: &Options) -> Option<Subjects> {
     let main: Vec<Face> = main_faces(&set.faces, s.aspect).into_iter().map(|k| set.faces[k].clone()).collect();
     let judged: Vec<&Face> = main.iter().filter(|f| f.closed.is_some()).collect();
     let closed = judged.iter().filter(|f| f.closed.unwrap_or(0.0) >= o.eyes_closed).count();
-    let sharpness = main.iter().max_by(|a, b| a.h.total_cmp(&b.h)).and_then(|f| f.sharpness);
-    Some(Subjects { judged: judged.len(), closed, sharpness, faces: main })
+    let largest = main.iter().max_by(|a, b| a.h.total_cmp(&b.h));
+    let sharpness = largest.and_then(|f| f.sharpness);
+    let eyes = largest.and_then(|f| f.eye_sharpness.zip(f.head_sharpness));
+    Some(Subjects { judged: judged.len(), closed, sharpness, eyes, faces: main })
 }
 
 /// A stack to analyse (from [`groups`], or the library's own stacks: `crate::stacks`): shot indices
@@ -467,6 +482,17 @@ pub fn analyse_groups(signals: &[Option<Signals>], groups: &[Group], o: &Options
                     v.reasons.push("focus missed the face: the frame is sharper elsewhere (behind or in front of it)".into());
                 }
             }
+            // The face is sharp enough, but its eyes aren't: the focus landed beside them.
+            if !v.blurry
+                && !v.soft_face
+                && let Some(share) = m.eyes_share().filter(|e| *e < o.eyes_vs_head)
+            {
+                v.soft_face = true;
+                v.reasons.push(format!(
+                    "focus on the ear, not the eye: the eyes are {}% as sharp as the sharpest part of the head",
+                    pct(share, 1.0)
+                ));
+            }
         }
         // Best frame: sharpest relative to the burst, with a small preference for later frames.
         // Measured on 596 bursts where you exported some frames but not others: this matches your
@@ -483,6 +509,9 @@ pub fn analyse_groups(signals: &[Option<Signals>], groups: &[Group], o: &Options
                 }
                 if let Some(fs) = m.sharpness.filter(|_| max_face > 0.0) {
                     r -= o.w_face * (1.0 - (fs / max_face).sqrt());
+                }
+                if let Some(e) = m.eyes_share().filter(|e| *e < o.eyes_vs_head) {
+                    r -= o.w_face * (1.0 - e);
                 }
                 let q: Vec<f32> = m.faces.iter().filter_map(|f| f.quality).collect();
                 if !q.is_empty() {
@@ -650,7 +679,7 @@ fn cache_key(p: &Path) -> String {
 
 impl Cache {
     pub fn path() -> PathBuf {
-        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("cull-v4.json") // v4: faces, aspect
+        dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("siftshot").join("cull-v5.json") // v5: eye-region sharpness
     }
     pub fn load() -> Cache {
         Self::load_from(&Self::path())
@@ -713,16 +742,40 @@ pub fn key_of(p: &Path) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cancelled;
 
+/// How far a day's measuring is: `progress(done, of)` is called once before the first photo and after
+/// each one (photos already measured count as done), from whichever thread measured it (J3-12).
+pub type Progress<'a> = &'a (dyn Fn(usize, usize) + Sync);
+
+/// No one is watching.
+pub fn no_progress(_: usize, _: usize) {}
+
 /// Measure the photos `have` has no signals for, in parallel with `measure`, checking `cancel` before
 /// each photo. Returns what was measured (also when cancelled, so finished work can still be cached)
 /// and whether it was cancelled.
-pub fn measure_missing<F>(paths: &[PathBuf], have: &[Option<Signals>], cancel: &AtomicBool, measure: F) -> (Vec<(usize, Signals)>, bool)
+pub fn measure_missing<F>(
+    paths: &[PathBuf],
+    have: &[Option<Signals>],
+    cancel: &AtomicBool,
+    measure: F,
+    progress: Progress,
+) -> (Vec<(usize, Signals)>, bool)
 where
     F: Fn(&Path) -> Option<Signals> + Sync,
 {
     let todo: Vec<usize> = (0..paths.len()).filter(|&i| have[i].is_none()).collect();
-    let fresh: Vec<(usize, Signals)> =
-        todo.par_iter().filter_map(|&i| if cancel.load(Ordering::Relaxed) { None } else { measure(&paths[i]).map(|s| (i, s)) }).collect();
+    let done = std::sync::atomic::AtomicUsize::new(paths.len() - todo.len());
+    progress(done.load(Ordering::Relaxed), paths.len());
+    let fresh: Vec<(usize, Signals)> = todo
+        .par_iter()
+        .filter_map(|&i| {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let s = measure(&paths[i]);
+            progress(done.fetch_add(1, Ordering::Relaxed) + 1, paths.len());
+            s.map(|s| (i, s))
+        })
+        .collect();
     (fresh, cancel.load(Ordering::Relaxed))
 }
 
@@ -734,6 +787,7 @@ pub fn measure_day<F>(
     paths: &[PathBuf],
     cancel: &AtomicBool,
     measure: F,
+    progress: Progress,
 ) -> Result<Vec<Option<Signals>>, Cancelled>
 where
     F: Fn(&Path) -> Option<Signals> + Sync,
@@ -741,7 +795,7 @@ where
     let keys: Vec<String> = paths.iter().map(|p| key_of(p)).collect();
     let lock = || cache.lock().unwrap_or_else(|p| p.into_inner());
     let mut have = lock().get_or_insert_with(Cache::load).lookup(&keys);
-    let (fresh, cancelled) = measure_missing(paths, &have, cancel, measure);
+    let (fresh, cancelled) = measure_missing(paths, &have, cancel, measure, progress);
     if !fresh.is_empty() {
         let mut guard = lock();
         let c = guard.get_or_insert_with(Cache::load);
@@ -793,6 +847,8 @@ mod tests {
             eye_px: 60.0,
             pitch: None,
             quality: None,
+            eye_sharpness: None,
+            head_sharpness: None,
         }
     }
 
@@ -927,6 +983,33 @@ mod tests {
     }
 
     #[test]
+    fn focus_on_the_ear_not_the_eye_is_called_with_its_numbers() {
+        // E-A4: two frames of one moment, faces equally sharp overall; in the first the eyes are a
+        // fifth as sharp as the ear (the focus point slipped), in the second they're the sharpest.
+        let eyes =
+            |e: f32, h: f32| Some(vec![Face { eye_sharpness: Some(e), head_sharpness: Some(h), ..face(0.3, Some(0.1), Some(200.0)) }]);
+        let s = vec![shot(0, 100.0, eyes(40.0, 200.0)), shot(300, 100.0, eyes(190.0, 200.0))];
+        let r = analyse(&s, &Options::default());
+        assert!(r.verdicts[0].soft_face && !r.verdicts[0].pick, "{:?}", r.verdicts[0]);
+        assert_eq!(r.verdicts[0].reasons, ["focus on the ear, not the eye: the eyes are 20% as sharp as the sharpest part of the head"]);
+        assert_eq!(r.stacks[0].best, 1, "the frame with sharp eyes is the burst's best");
+        assert!(!r.verdicts[1].soft_face && r.verdicts[1].pick);
+        // Even as the later frame (the burst's usual preference), the soft-eyed one loses.
+        let s = vec![shot(0, 100.0, eyes(190.0, 200.0)), shot(300, 100.0, eyes(40.0, 200.0))];
+        assert_eq!(analyse(&s, &Options::default()).stacks[0].best, 0);
+        // A single shot is called too; faces measured before this measure (None) are never called.
+        let r = analyse(&[shot(0, 100.0, eyes(30.0, 200.0))], &Options::default());
+        assert!(r.verdicts[0].soft_face && r.verdicts[0].reasons[0].contains("15% as sharp"), "{:?}", r.verdicts[0]);
+        assert!(!analyse(&[shot(0, 100.0, Some(vec![face(0.3, Some(0.1), Some(200.0))]))], &Options::default()).verdicts[0].soft_face);
+        // A whole soft face is still "focus missed the face", not this.
+        let s = vec![
+            shot(0, 100.0, Some(vec![Face { eye_sharpness: Some(10.0), head_sharpness: Some(12.0), ..face(0.3, Some(0.1), Some(40.0)) }])),
+            shot(300, 100.0, eyes(190.0, 200.0)),
+        ];
+        assert!(analyse(&s, &Options::default()).verdicts[0].reasons[0].starts_with("focus missed the face"));
+    }
+
+    #[test]
     fn each_persons_best_face_in_a_group_burst() {
         // E-A3: Ann (left) blinks in frame 1; Ben (right) blinks in frame 0 and is sharpest in frame 2.
         let pair = |ann: (f32, f32), ben: (f32, f32)| {
@@ -975,17 +1058,29 @@ mod tests {
         let (_dir, paths, cache) = day(6, 2);
         let calls = std::sync::atomic::AtomicUsize::new(0);
         let gate = Mutex::new(()); // one probe at a time: two probing threads would see each other's try_lock
-        let got = measure_day(&cache, &paths, &AtomicBool::new(false), |_| {
-            let _probe = gate.lock().unwrap();
-            assert!(cache.try_lock().is_ok(), "the cache is locked while measuring");
-            calls.fetch_add(1, Ordering::Relaxed);
-            shot(5, 2.0, None)
-        })
+        let seen = Mutex::new(vec![]);
+        let got = measure_day(
+            &cache,
+            &paths,
+            &AtomicBool::new(false),
+            |_| {
+                let _probe = gate.lock().unwrap();
+                assert!(cache.try_lock().is_ok(), "the cache is locked while measuring");
+                calls.fetch_add(1, Ordering::Relaxed);
+                shot(5, 2.0, None)
+            },
+            &|done, of| seen.lock().unwrap().push((done, of)),
+        )
         .unwrap();
         assert_eq!(calls.load(Ordering::Relaxed), 4, "cached photos are not measured again");
+        // J3-12: progress from the cached two, one step per photo measured, to all six.
+        let mut seen = seen.into_inner().unwrap();
+        assert_eq!(seen[0], (2, 6), "the cached photos count as done from the start");
+        seen.sort();
+        assert_eq!(seen, [(2, 6), (3, 6), (4, 6), (5, 6), (6, 6)]);
         assert!(got.iter().all(Option::is_some));
         // Stored: a second pass measures nothing.
-        let again = measure_day(&cache, &paths, &AtomicBool::new(false), |_| panic!("measured twice")).unwrap();
+        let again = measure_day(&cache, &paths, &AtomicBool::new(false), |_| panic!("measured twice"), &no_progress).unwrap();
         assert_eq!(again, got);
     }
 
@@ -994,13 +1089,19 @@ mod tests {
         let (_dir, paths, cache) = day(400, 0);
         let cancel = AtomicBool::new(false);
         let calls = std::sync::atomic::AtomicUsize::new(0);
-        let r = measure_day(&cache, &paths, &cancel, |_| {
-            // The day is left after its first photo.
-            if calls.fetch_add(1, Ordering::Relaxed) == 0 {
-                cancel.store(true, Ordering::Relaxed);
-            }
-            shot(0, 1.0, None)
-        });
+        let r = measure_day(
+            &cache,
+            &paths,
+            &cancel,
+            |_| {
+                // The day is left after its first photo.
+                if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                shot(0, 1.0, None)
+            },
+            &no_progress,
+        );
         assert_eq!(r, Err(Cancelled));
         let n = calls.load(Ordering::Relaxed);
         // Photos already being measured on other threads finish; nothing new starts.
@@ -1009,7 +1110,7 @@ mod tests {
         let kept = cache.lock().unwrap().as_ref().unwrap().lookup(&keys).iter().filter(|s| s.is_some()).count();
         assert_eq!(kept, n, "finished measurements are cached");
         // Cancelled before it starts: nothing is measured.
-        let r = measure_day(&cache, &paths, &AtomicBool::new(true), |_| panic!("measured after a cancel"));
+        let r = measure_day(&cache, &paths, &AtomicBool::new(true), |_| panic!("measured after a cancel"), &no_progress);
         assert_eq!(r, Err(Cancelled));
     }
 }

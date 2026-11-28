@@ -9,6 +9,7 @@ import { run, type Handler } from "./keys";
 import { grid } from "./selection.svelte";
 import { undo } from "./undo";
 import { announce } from "./announce"; // stream F
+import { cull } from "./cull.svelte"; // stream E: the Auto-advance toggle
 import { app } from "./state.svelte";
 import type { Shot } from "./types";
 
@@ -86,9 +87,10 @@ class MarksStore {
 
 export const marks = new MarksStore();
 
-/** Shift (or Caps Lock, Lightroom's auto advance): on to the next photo afterwards. */
+/** Shift, the Auto-advance toggle (stream E, J3-10) or Caps Lock (Lightroom's auto advance, mirrored by
+ *  the toggle): on to the next photo afterwards. */
 function advance(e: KeyboardEvent, always = false) {
-  if (!always && !e.getModifierState?.("CapsLock")) return;
+  if (!always && !cull.autoAdvance && !e.getModifierState?.("CapsLock")) return;
   if (app.compare) { run("compare-next", e); return; }
   if (app.viewer) { run("next", e); return; }
   grid.sel?.move("arrowright", false);

@@ -263,6 +263,8 @@ mod tests {
             eye_px: 60.0,
             pitch: None,
             quality: None,
+            eye_sharpness: None,
+            head_sharpness: None,
         }
     }
 

@@ -3,7 +3,10 @@
 //! reasons in the loupe (J3-07, E-A4), Compare and Survey with before/after (J3-14), stacks made and
 //! undone by hand (ADR 0019), suggested rejects in one undo step (J3-05), progress and Day done
 //! (J3-11, J3-15), the coverage list (E-A2), matching exposure and white balance (E-A6) and the
-//! culling profile in Settings (E-A5).
+//! culling profile in Settings (E-A5). Stream E2: the analysis' progress in the toolbar (J3-12),
+//! Auto-advance (J3-10), drag-to-pan with the zoom kept through a burst (J3-13), Compare with the
+//! effective edit, two cameras lined up from Compare (E-A7), Show latest while tethering and picked
+//! clips handed to an editor (J11-02).
 
 use super::*;
 use siftshot::testkit::{Exif, burst_frame, photo_in, picture};
@@ -22,6 +25,12 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, cull_coverage_list);
     step!(c, cull_match_exposure);
     step!(c, cull_profile_in_settings);
+    step!(c, cull_auto_advance_toggle);
+    step!(c, cull_drag_pans_and_zoom_stays_in_a_burst);
+    step!(c, cull_compare_shows_the_edit);
+    step!(c, cull_same_moment_lines_up_two_cameras);
+    step!(c, cull_show_latest_while_tethering);
+    step!(c, cull_picked_clips_for_the_editor);
 }
 
 /// The test day: a burst of four (the third out of focus), two single shots, a bracket of three.
@@ -75,6 +84,13 @@ async fn cull_stacks_from_the_first_paint(c: &mut Ctx) {
     s.wait_js(TILES, 20, |v| v.as_u64().is_some_and(|n| n > 0)).await;
     let analysing = "document.querySelector('#main .toolbar').textContent.includes('Analysing')";
     s.wait_js(analysing, 5, TRUE).await;
+    // J3-12: how far the analysis is, not just "Analysing…".
+    let p = s
+        .wait_js("document.querySelector('#cull-progress')?.textContent", 20, |v| {
+            v.as_str().is_some_and(|t| t.starts_with("Analysing: checking focus") && t.ends_with("of 9"))
+        })
+        .await;
+    println!("  progress: {p}");
     assert_eq!(s.js(&format!("return {TILES}")).await, json!(TILES_CLOSED), "grouped before the analysis replies");
     assert_eq!(s.js(&format!("return {}?.querySelector('.stack')?.textContent", tile("BUR1"))).await, json!("×4"));
     assert_eq!(s.js(&format!("return {}?.querySelector('.stack')?.textContent", tile("BRK1"))).await, json!("Bracket ×3"));
@@ -311,4 +327,213 @@ async fn cull_profile_in_settings(c: &mut Ctx) {
         .await;
     s.click("#settings button[value=cancel]").await;
     s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
+}
+
+/// J3-10: Auto-advance is a visible toggle in the loupe (and the day toolbar): on, a star goes on to
+/// the next photo without Caps Lock; off, it stays.
+async fn cull_auto_advance_toggle(c: &mut Ctx) {
+    let s = &c.s;
+    let t = tag(s, &tile("ONE1"), "one1").await;
+    s.press_on(&t, "Enter").await;
+    let title = "document.querySelector('#viewer-title')?.textContent";
+    s.wait_js(title, 10, |v| v.as_str().is_some_and(|t| t.starts_with("ONE1"))).await;
+    s.wait_js("document.querySelector('#loupe-advance')?.getAttribute('aria-pressed')", 5, |v| v == &json!("false")).await;
+    s.click("#loupe-advance").await;
+    s.wait_js("document.querySelector('#loupe-advance').getAttribute('aria-pressed')", 5, |v| v == &json!("true")).await;
+    s.press("1").await;
+    s.wait_js(title, 10, |v| v.as_str().is_some_and(|t| t.starts_with("ONE2"))).await;
+    s.press("Mod+z").await; // ONE1's star
+    s.click("#loupe-advance").await;
+    s.wait_js("document.querySelector('#loupe-advance').getAttribute('aria-pressed')", 5, |v| v == &json!("false")).await;
+    s.press("1").await;
+    s.wait_js("document.querySelector('#viewer-marks .stars')?.textContent", 5, |v| v == &json!("★")).await;
+    assert!(s.js(&format!("return {title}")).await.as_str().unwrap().starts_with("ONE2"), "off: it stays on the photo");
+    s.press("0").await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+}
+
+/// J3-13: zoomed in, a drag pans (it isn't a click: the zoom stays), and stepping to the next frame
+/// of the burst keeps the zoom.
+async fn cull_drag_pans_and_zoom_stays_in_a_burst(c: &mut Ctx) {
+    let s = &c.s;
+    let t = tag(s, &tile("BUR2"), "burst").await;
+    s.press_on(&t, "s").await;
+    s.wait_js(TILES, 10, |v| v == &json!(TILES_CLOSED + 3)).await;
+    let b1 = tag(s, &tile("BUR1"), "bur1").await;
+    s.press_on(&b1, "Enter").await;
+    s.wait_js("document.querySelector('#viewer-title')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.starts_with("BUR1"))).await;
+    s.click("#viewer-img").await;
+    let zoomed = "(() => { const st = document.querySelector('#viewer .viewer-stage'), i = document.querySelector('#viewer-img'); \
+                  return st.classList.contains('zoomed') && !st.classList.contains('loading') && i.src.includes('w=8192') && i.complete && i.naturalWidth > 0; })()";
+    s.wait_js(zoomed, 20, TRUE).await;
+    let at = "(() => { const st = document.querySelector('#viewer .viewer-stage'); return [st.scrollLeft, st.scrollTop, st.scrollWidth - st.clientWidth, st.scrollHeight - st.clientHeight]; })()";
+    tokio::time::sleep(Duration::from_millis(300)).await; // the zoom's own scroll lands on the next frame
+    let before = s.js(&format!("return {at}")).await;
+    println!("  zoomed: {before}");
+    let room = before[2].as_f64().unwrap() + before[3].as_f64().unwrap();
+    assert!(room > 20.0, "the 100% picture is bigger than the stage: {before}");
+    // Drag towards the top left: the view moves to the bottom right.
+    s.drag("#viewer .viewer-stage", (0.5, 0.5), (-120.0, -120.0)).await;
+    let after = s.wait_js(at, 5, |v| v != &before).await;
+    let moved = (after[0].as_f64().unwrap() - before[0].as_f64().unwrap()) + (after[1].as_f64().unwrap() - before[1].as_f64().unwrap());
+    assert!(moved > 10.0, "the drag panned: {before} → {after}");
+    s.wait_js(zoomed, 2, TRUE).await; // the drag's release wasn't taken as a click (zoom out)
+    s.press("ArrowRight").await;
+    s.wait_js("document.querySelector('#viewer-title')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.starts_with("BUR2"))).await;
+    s.wait_js(zoomed, 20, TRUE).await;
+    s.shot("35-zoom-kept-in-burst").await;
+    s.press("Escape").await; // zoom out
+    s.wait_js("!document.querySelector('#viewer .viewer-stage.zoomed')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let t = tag(s, &tile("BUR1"), "burst").await;
+    s.press_on(&t, "s").await;
+    s.wait_js(TILES, 10, |v| v == &json!(TILES_CLOSED)).await;
+}
+
+/// Stream D2's edit-aware pictures in Compare: a photo with an edit shows it (here, the exposure and
+/// white balance matched from another frame).
+async fn cull_compare_shows_the_edit(c: &mut Ctx) {
+    let s = &c.s;
+    let one = tag(s, &tile("ONE2"), "one2").await;
+    let two = tag(s, &tile("ONE1"), "one1").await;
+    s.click(&one).await;
+    s.click_with("Mod", &two).await;
+    s.click("#match-look").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Matched exposure"))).await;
+    s.press("c").await;
+    s.wait_js("document.querySelectorAll('#compare .pane').length", 10, |v| v == &json!(2)).await;
+    let src = s
+        .wait_js("[...document.querySelectorAll('#compare .pane')].find(p => p.dataset.key.includes('ONE2'))?.querySelector('img[data-edited]')?.src", 30, Value::is_string)
+        .await;
+    assert!(src.as_str().unwrap().contains("&e="), "drawn with its edit: {src}");
+    let plain = s
+        .js("return [...document.querySelectorAll('#compare .pane')].find(p => p.dataset.key.includes('ONE1'))?.querySelector('img').src")
+        .await;
+    assert!(!plain.as_str().unwrap().contains("&e="), "the unedited one as shot: {plain}");
+    s.shot("36-compare-edited").await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#compare')", 5, TRUE).await;
+    s.press("Mod+z").await;
+    wait_for(10, || {
+        !std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("edits.json")).unwrap_or_default().contains("ONE2")
+    })
+    .await;
+}
+
+fn clocks(c: &Ctx) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(c.s.run().join("Photos").join(".siftshot").join("clocks.json")).unwrap_or_default())
+        .unwrap_or(json!({}))
+}
+
+/// E-A7: two frames of the same moment from two cameras (one's clock 1 h 3 min slow) are picked in
+/// Compare as "the same moment": that camera's clock is lined up (kept in `clocks.json`), the day
+/// reorders, and Undo puts the clock back.
+async fn cull_same_moment_lines_up_two_cameras(c: &mut Ctx) {
+    let s = &c.s;
+    let dir = day_dir(c);
+    let d = &c.day[..10].replace('-', ":");
+    photo_in(&dir, "KISSA", &picture(51, 1200, 800), &Exif::at(&format!("{d} 15:30:00")).body("ILCE-7M5", "111"));
+    photo_in(&dir, "KISSB", &picture(52, 1200, 800), &Exif::at(&format!("{d} 14:26:40")).body("ILCE-7M4", "222"));
+    let rel = format!("{}/{}", c.year, dir.file_name().unwrap().to_string_lossy());
+    let b = json!({ "imported": 2, "days": [rel], "skipped": 0, "errors": [], "segment": null, "paths": [] });
+    s.js(&format!("window.__TAURI__.event.emit('tether-batch', {b}); return 1")).await;
+    s.wait_js(&format!("!!{}", tile("KISSB")), 20, TRUE).await;
+    let names = "[...document.querySelectorAll('#main .tile .name')].map(e => e.textContent)";
+    let order = s.js(&format!("return {names}")).await;
+    assert_eq!(order[0], json!("KISSB"), "before: the slow camera's frame comes first: {order}");
+    let a = tag(s, &tile("KISSA"), "kissa").await;
+    let b = tag(s, &tile("KISSB"), "kissb").await;
+    s.click(&a).await;
+    s.click_with("Mod", &b).await;
+    s.press("c").await;
+    s.wait_js("document.querySelectorAll('#compare .pane').length", 10, |v| v == &json!(2)).await;
+    s.click("#compare-same-moment").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("same moment now"))).await;
+    let o = clocks(c);
+    let moved: Vec<f64> = o.as_object().unwrap().values().filter_map(Value::as_f64).filter(|v| *v != 0.0).collect();
+    assert_eq!(moved.len(), 1, "one camera's clock moved: {o}");
+    assert!((moved[0].abs() - 3_800_000.0).abs() < 1.0, "by 1 h 3 min 20 s: {o}");
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#compare')", 5, TRUE).await;
+    // One moment now: the two frames sit together (a burst across cameras).
+    let together = format!("[{}, {}].find(t => t)?.querySelector('.stack')?.textContent", tile("KISSA"), tile("KISSB"));
+    s.wait_js(&together, 20, |v| v == &json!("×2")).await;
+    s.press("Mod+z").await;
+    wait_for(10, || clocks(c).as_object().is_some_and(|o| o.values().all(|v| v.as_f64() == Some(0.0)))).await;
+    s.wait_js(&format!("{names}[0]"), 20, |v| v == &json!("KISSB")).await;
+}
+
+/// Turn tethering on or off in Settings (as the tether area does).
+async fn switch_tethering(s: &Session) {
+    s.press("Mod+,").await;
+    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.click("#set-tether").await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.wait_js("document.querySelector('#toast').hidden", 10, TRUE).await;
+}
+
+/// "Show latest": while tethering, the loupe follows each new frame from the camera.
+async fn cull_show_latest_while_tethering(c: &mut Ctx) {
+    let s = &c.s;
+    switch_tethering(s).await;
+    s.wait_js("!!document.querySelector('.tether-bar')", 10, TRUE).await;
+    let t = tag(s, &tile("ONE1"), "one1").await;
+    s.press_on(&t, "Enter").await;
+    let title = "document.querySelector('#viewer-title')?.textContent";
+    s.wait_js(title, 10, |v| v.as_str().is_some_and(|t| t.starts_with("ONE1"))).await;
+    s.click("#show-latest").await;
+    s.wait_js("document.querySelector('#show-latest').getAttribute('aria-pressed')", 5, |v| v == &json!("true")).await;
+    let dir = day_dir(c);
+    let d = &c.day[..10].replace('-', ":");
+    photo_in(&dir, "LATE1", &picture(61, 1200, 800), &Exif::at(&format!("{d} 15:45:00")));
+    let rel = format!("{}/{}", c.year, dir.file_name().unwrap().to_string_lossy());
+    let b = json!({ "imported": 1, "days": [rel], "skipped": 0, "errors": [], "segment": null, "paths": [] });
+    s.js(&format!("window.__TAURI__.event.emit('tether-batch', {b}); return 1")).await;
+    s.wait_js(title, 20, |v| v.as_str().is_some_and(|t| t.starts_with("LATE1"))).await;
+    s.shot("37-show-latest").await;
+    s.click("#show-latest").await;
+    s.wait_js("document.querySelector('#show-latest').getAttribute('aria-pressed')", 5, |v| v == &json!("false")).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    switch_tethering(s).await;
+    s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
+}
+
+/// J11-02: on the Videos day, the picked clips go to a folder for the editor, with their sidecars.
+async fn cull_picked_clips_for_the_editor(c: &mut Ctx) {
+    let s = &c.s;
+    let clip = walk_files(&s.run().join("Videos"))
+        .into_iter()
+        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
+        .expect("C2039.MP4 imported");
+    let rel: Vec<String> = clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
+    s.wait_js("!!document.querySelector('#viewer .player video')", 20, TRUE).await;
+    s.press("g").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    let t = tag(s, "[...document.querySelectorAll('#main .tile')].find(e => e.dataset.key?.endsWith('C2039.MP4'))", "c2039").await;
+    s.press_on(&t, "p").await;
+    s.wait_js("document.querySelector('#picked-clips-btn')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("Picked clips 1")))
+        .await;
+    let out = s.run().join("for-the-editor");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    s.click("#picked-clips-btn").await;
+    s.wait_js("!!document.querySelector('#picked-clips-dest')", 5, TRUE).await;
+    s.js(&format!(
+        "const t = document.querySelector('#picked-clips-dest'); t.value = {}; t.dispatchEvent(new Event('input', {{bubbles: true}})); return 1",
+        json!(s.app(&["for-the-editor"]))
+    ))
+    .await;
+    s.click("#picked-clips-copy").await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Copied 1 clip"))).await;
+    wait_for(10, || out.join("C2039.MP4").is_file()).await;
+    assert_eq!(std::fs::metadata(out.join("C2039.MP4")).unwrap().len(), std::fs::metadata(&clip).unwrap().len());
+    assert!(clip.is_file(), "the library's clip stays");
+    s.press_on(&t, "u").await;
+    s.wait_js("document.querySelector('#picked-clips-btn')?.disabled", 10, TRUE).await;
 }

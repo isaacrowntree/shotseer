@@ -717,7 +717,7 @@ fn app_run(scratch: &Path, card: &CardSlot, settings: &Path, script: &str, brows
         let _ = c.kill();
     }
     let thumbs_mb = dir_size(&home.join("Library/Caches/siftshot/thumbs")) as f64 / 1e6;
-    let cull_mb = std::fs::metadata(home.join("Library/Caches/siftshot/cull-v4.json")).map(|m| m.len() as f64 / 1e6).unwrap_or(0.0);
+    let cull_mb = std::fs::metadata(home.join("Library/Caches/siftshot/cull-v5.json")).map(|m| m.len() as f64 / 1e6).unwrap_or(0.0);
     let metrics = run_metrics(script, launched, &marks, &samples, thumbs_mb, cull_mb);
     let errors: Vec<&str> =
         marks.iter().map(|m| m.name.as_str()).filter(|n| n.starts_with("timeout:") || n.starts_with("script_error")).collect();

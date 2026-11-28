@@ -78,7 +78,7 @@ pub fn caches_in(cache: &Path, data: &Path) -> Vec<CacheUse> {
     vec![
         c("thumbs", "Thumbnails", cache.join("siftshot").join("thumbs"), true),
         c("storyboards", "Clip storyboards", cache.join("siftshot").join("storyboards"), true),
-        c("cull", "Culling analysis", cache.join("siftshot").join("cull-v4.json"), true),
+        c("cull", "Culling analysis", cache.join("siftshot").join("cull-v5.json"), true),
         c("components", "Components (ffmpeg, AI runtime and models)", data.join("siftshot").join("components"), false),
         c("models", "Exported AI models", data.join("siftshot").join("models"), false),
     ]

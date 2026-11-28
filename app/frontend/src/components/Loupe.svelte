@@ -37,6 +37,8 @@
   });
   import { GlDevelop } from "../lib/gldevelop";
   import { compareSet, kindName, openCompare, stackId, verdictChips } from "../lib/stacks"; // stream E
+  import { filmWindow, lookAt, pannable, viewFractions } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
+  import CullToggles from "./CullToggles.svelte"; // stream E2: Auto-advance, Show latest
 
   const v = $derived(app.viewer!);
   const shot = $derived(v.list[v.index]);
@@ -444,9 +446,14 @@
     changed({ ...NO_EDIT, ...h.edit }, true);
   }
 
+  // stream E2 (J3-13): zoomed in, stepping within a burst keeps the zoom and the point looked at.
+  let zoomFrom: Shot | null = null;
   $effect(() => {
     const s = shot;
+    const keep = untrack(() => zoomed && !!zoomFrom && zoomFrom !== s && s.kind !== "video" && !!stackId(s) && stackId(zoomFrom) === stackId(s) ? viewFractions(stage) : null);
+    zoomFrom = s;
     zoomed = false; loadingFull = false; meta = null; lensRep = null;
+    if (keep) untrack(() => zoomTo(keep));
     src = thumbUrl(s.thumb, 400); // instant from cache, then sharpen
     const big = new Image();
     big.src = thumbUrl(s.kind === "video" ? s.thumb : s.view, 2560);
@@ -477,9 +484,10 @@
     return () => { live = false; };
   });
   const shown = $derived(!developing && !zoomed && editedSrc ? editedSrc : src);
+  const win = $derived(filmWindow(v.list.length, v.index)); // stream E2: long days don't draw every frame
   $effect(() => {
     const i = v.index;
-    const el = strip?.children[i] as HTMLElement | undefined;
+    const el = strip?.children[i - win[0]] as HTMLElement | undefined;
     if (el && strip) strip.scrollLeft = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
   });
 
@@ -519,14 +527,17 @@
     if (shot.kind === "video") return;
     if (zoomed) { unzoom(); return; }
     const r = img.getBoundingClientRect();
-    const fx = e ? (e.clientX - r.left) / r.width : 0.5, fy = e ? (e.clientY - r.top) / r.height : 0.5;
+    zoomTo(e ? [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] : [0.5, 0.5]);
+  }
+  /** 100% with the point at these fractions of the picture in the middle. */
+  function zoomTo(f: [number, number]) {
     const s = shot, full = new Image();
     full.src = thumbUrl(s.view, 8192); // 100% is the file's own pixels, as shot (for checking focus), edited or not
     zoomed = true; loadingFull = true;
     full.onload = () => {
       if (shot !== s) return;
       src = full.src; loadingFull = false;
-      requestAnimationFrame(() => { stage.scrollLeft = fx * img.naturalWidth - stage.clientWidth / 2; stage.scrollTop = fy * img.naturalHeight - stage.clientHeight / 2; });
+      requestAnimationFrame(() => lookAt(stage, f));
     };
   }
   // ---- keys (the table is lib/keys.ts) ----
@@ -609,9 +620,10 @@
     {#if editable}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>{/if}
         {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>
           <button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !developing} onclick={toggleTools}>Tools</button>{/if}
+    {#if markable}<CullToggles latest />{/if}
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
-  <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage}>
+  <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage} use:pannable={() => zoomed}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z and Space zoom by keyboard) -->
     {#if shot.kind === "video"}
       {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} />{/key}
@@ -654,7 +666,8 @@
   {/if}
   <div class="filmstrip" id="filmstrip" aria-hidden="true" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>
-    {#each v.list as s, i (s.id + i)}
+    {#each v.list.slice(win[0], win[1]) as s, k (s.id + (win[0] + k))}
+      {@const i = win[0] + k}
       {@const sid = stackId(s)}
       <button class="film" class:dim={dimmed(i)} class:rej={!s.status && markStore.of(s).flag === "reject"} class:pick={!s.status && markStore.of(s).flag === "pick"}
         class:stacked={!!sid} class:stack-start={!!sid && (i === 0 || stackId(v.list[i - 1]) !== sid)} class:stack-end={!!sid && (i === v.list.length - 1 || stackId(v.list[i + 1]) !== sid)}
@@ -688,6 +701,7 @@
   .viewer-stage img { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; cursor: zoom-in; }
   .viewer-stage.zoomed { overflow: auto; }
   .viewer-stage.zoomed img { position: static; width: auto; height: auto; max-width: none; max-height: none; cursor: zoom-out; }
+  .viewer-stage.zoomed:global(.panning) img { cursor: grabbing; } /* stream E2: drag pans */
   .viewer-stage.loading::after { content: "Loading full size…"; position: absolute; left: 50%; top: 50%; translate: -50% -50%; padding: 6px 12px; border-radius: var(--r2); background: oklch(0 0 0 / 0.6); color: oklch(0.9 0 0); font-size: var(--step--1); }
   .nav { position: absolute; top: 45%; translate: 0 -50%; width: 40px; height: 60px; border: 0; border-radius: var(--r2); font-size: 1.875rem; line-height: 1; background: oklch(1 0 0 / 0.05); color: oklch(0.94 0 0); cursor: default; }
   .nav:hover { background: oklch(1 0 0 / 0.12); }

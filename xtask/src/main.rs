@@ -310,6 +310,8 @@ fn shortcuts(check: bool) -> Result<()> {
     // Stream A2 (named hunk): the key table's matching (layouts, the Mac's ⌘, single-key switch).
     if check {
         run(Command::new(&node).current_dir(&fe).arg("scripts/keys-test.mjs"))?;
+        // Stream E2 (named hunk): the loupe filmstrip's window.
+        run(Command::new(&node).current_dir(&fe).arg("scripts/cull-test.mjs"))?;
     }
     Ok(())
 }
