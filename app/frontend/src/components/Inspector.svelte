@@ -136,7 +136,11 @@
               <h3>{g.title} <span class="num">({fmtN(g.count)})</span></h3>
               {#each g.reasons as [reason, files] (reason)}
                 <p class="reason">{reason}</p>
-                <ul>{#each files as f (f.path)}<li>{f.name} <span class="detail">{f.detail}</span></li>{/each}</ul>
+                <ul>{#each files as f (f.path)}<li>{f.name} <span class="detail">{f.detail}</span>
+                  {#if g.stage === "NotCopied"}
+                    {#if imp.accepted.includes(`file:${f.path}`)}<span class="hint">Left on the card</span>
+                    {:else}<button class="link leave" type="button" title="Leave this file on the card: it stops holding the card back from 'safe to format'" onclick={() => app.leaveOut(f.path)}>Leave it out</button>{/if}
+                  {/if}</li>{/each}</ul>
               {/each}
             {/each}
             <div class="row">
@@ -146,6 +150,7 @@
           </details>
         {/if}
         {#if d.days.length}
+          <button class="btn" type="button" id="show-imported" onclick={() => app.showImported(d)}>Show in library</button>
           <!-- Every day this import filled, each opening in the library (J2-11). -->
           <ul class="days-done" id="imported-days" aria-label="Imported days">
             {#each d.days as day, i (day.path)}
@@ -187,6 +192,7 @@
   .days-done li { display: flex; justify-content: space-between; gap: 8px; }
   .link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-align: left; }
   .link:hover { text-decoration: underline; }
+  .leave { margin-left: 6px; font: inherit; font-family: var(--font-ui); }
   .failures .detail { color: var(--muted); font-family: var(--font-ui); }
   .stopped { color: var(--danger, oklch(0.65 0.2 25)); }
   .note { color: var(--muted); font-size: var(--step--1); }

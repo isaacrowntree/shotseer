@@ -431,6 +431,21 @@ export class AppState {
     // A finished import's verdict follows the choice too.
     if (imp.done && imp.preview && this.imp === imp) imp.done = { ...imp.done, verdict: imp.preview.verdict };
   }
+  /** "Leave it out": a file that won't copy (damaged on the card) stays there by your choice and
+   *  stops holding the card back (J2-13). Its shot is unticked when nothing else of it is new. */
+  async leaveOut(path: string) {
+    const imp = this.imp;
+    if (!imp) return;
+    imp.accepted = [...new Set([...imp.accepted, `file:${path}`])];
+    const left = new Set(imp.accepted.filter((k) => k.startsWith("file:")).map((k) => k.slice(5)));
+    const shot = imp.preview?.days.flatMap((d) => d.shots).find((x) => x.files.some((f) => f.path === path));
+    if (shot && imp.sel?.has(shot.id) && shot.new_files <= shot.files.filter((f) => left.has(f.path)).length) {
+      const s = new Set(imp.sel);
+      s.delete(shot.id);
+      imp.sel = s;
+    }
+    await this.acceptLeftovers(`file:${path}`, true);
+  }
   toggleShot(id: string) {
     const imp = this.imp;
     if (!imp?.sel || imp.progress) return;

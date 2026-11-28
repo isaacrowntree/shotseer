@@ -23,6 +23,14 @@
   // J2-18: shots after midnight that belong to the day before (the day starts at 4 am, say).
   const rolled = (day: string, shots: Shot[]) => shots.filter((x) => x.taken.slice(0, 10) !== day).length;
   const startHour = $derived(app.settings?.day_starts_at_hour ?? 0);
+  // B2: why a dimmed tile isn't new, on the tile.
+  const REASONS: Record<string, { text: string; title: string }> = {
+    imported: { text: "In library", title: "Imported before: it's in your library" },
+    duplicate: { text: "Duplicate", title: "The same photo or clip is already in your library (another name or card)" },
+    gone: { text: "Deleted from library", title: "Imported before, then deleted from your library: tick it to import it again" },
+    off: { text: "Not importing", title: "Its stream (Photos or Videos) is switched off for this import" },
+    companion: { text: "Left on card", title: "A companion file you chose not to import (RAW only, no XML)" },
+  };
   const sections = $derived.by(() => {
     if (!p) return [];
     const out: { day: string; shots: Shot[]; newIds: string[]; folder: string; exists: boolean; targets: string[]; video: string; videoExists: boolean }[] = [];
@@ -125,7 +133,7 @@
         </header>
         <Grid>
           {#each sec.shots as s (s.id)}
-            <Tile shot={s} dim={s.status !== "new"} onopen={() => (app.viewer = { list: flat, index: flat.indexOf(s) })}
+            <Tile shot={s} dim={s.status !== "new"} reason={REASONS[s.status] ?? null} onopen={() => (app.viewer = { list: flat, index: flat.indexOf(s) })}
               pick={s.status === "new" || s.status === "gone" ? { on: imp.sel?.has(s.id) ?? false, toggle: () => app.toggleShot(s.id) } : null} />
           {/each}
         </Grid>

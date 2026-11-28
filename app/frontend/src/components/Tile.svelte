@@ -4,7 +4,7 @@
   import type { Marks } from "../lib/marks.svelte";
   import type { Cull, Shot } from "../lib/types";
 
-  let { shot, onopen, dim = false, pick = null, marks = null, verdict = null, collapsed = true, onexpand = null }: {
+  let { shot, onopen, dim = false, pick = null, marks = null, verdict = null, collapsed = true, onexpand = null, reason = null }: {
     shot: Shot;
     onopen: () => void;
     dim?: boolean;
@@ -16,6 +16,8 @@
     /** A burst's best frame stands for the collapsed burst. */
     collapsed?: boolean;
     onexpand?: (() => void) | null;
+    /** Stream SAFE-CARD (B2): why a dimmed import tile isn't new ("In library", "Duplicate"…). */
+    reason?: { text: string; title: string } | null;
   } = $props();
   const rejected = $derived(marks?.flag === "reject");
 
@@ -40,6 +42,7 @@
     {#if marks?.label}<span class="badge label" style:--label={LABEL_COLORS[marks.label]} title={`${marks.label} label`}></span>{/if}
     {#if marks?.rating}<span class="badge stars" title={`${marks.rating} star${marks.rating === 1 ? "" : "s"}`}>{stars(marks.rating)}</span>{/if}</span>
   <span class="name">{shot.name}</span>
+  {#if reason}<span class="cull"><span class="chip reason" title={reason.title}>{reason.text}</span></span>{/if}
   {#if marks || verdict}
     <span class="cull">
       {#if marks?.flag === "pick"}<span class="chip pick-flag" title="Your pick (P)">Pick</span>

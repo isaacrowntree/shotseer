@@ -26,6 +26,11 @@
               {c.label}
             </NavItem>
             {#if n}<span class="pill num">{fmtN(n)}</span>{/if}
+            <!-- J2-10: Eject from the window, on every card row (shown on hover or focus). -->
+            {#if !c.root.includes("|")}
+              <button class="eject" type="button" title={`Eject ${c.label}`} aria-label={`Eject ${c.label}`} data-eject={c.root}
+                disabled={!!app.running} onclick={() => app.ejectCard(c)}>⏏</button>
+            {/if}
           </li>
         {:else}
           <li class="nav-empty">Insert a camera card to import</li>
@@ -104,6 +109,10 @@
   .nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .nav-list > li { min-width: 0; position: relative; }
   .pill { position: absolute; right: 8px; top: 8px; background: var(--accent); color: var(--accent-ink); border-radius: 99px; padding: 0 7px; font-weight: 600; font-size: var(--step--1); pointer-events: none; }
+  .eject { position: absolute; right: 6px; top: 5px; width: 24px; height: 24px; border: 0; border-radius: 5px; background: var(--raised); color: var(--muted); cursor: default; opacity: 0; }
+  .nav-list > li:hover .eject, .eject:focus-visible { opacity: 1; }
+  .nav-list > li:hover .pill { opacity: 0; }
+  .eject:hover { color: var(--fg); }
   .importing button { display: grid; gap: 4px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--muted); font-size: var(--step--1); text-align: left; cursor: default; border-radius: 6px; }
   .importing button:hover { background: var(--raised); color: var(--fg); }
   .importing .bar { height: 3px; border-radius: 99px; background: var(--well); overflow: hidden; }
