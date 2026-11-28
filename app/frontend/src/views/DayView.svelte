@@ -28,9 +28,9 @@
   let analysing = $state(false);
   let expanded = $state<Set<number>>(new Set());
   let allOpen = $state(false);
-  type Filter = "all" | "picks" | "rejects" | "unflagged" | "rated" | "suggested";
+  type Filter = "all" | "picks" | "rejects" | "unflagged" | "rated" | "edited" | "suggested";
   let filter = $state<Filter>("all");
-  const FILTERS: [Filter, string][] = [["all", "All"], ["picks", "Picks"], ["rejects", "Rejects"], ["unflagged", "Unflagged"], ["rated", "Rated"], ["suggested", "Suggested rejects"]];
+  const FILTERS: [Filter, string][] = [["all", "All"], ["picks", "Picks"], ["rejects", "Rejects"], ["unflagged", "Unflagged"], ["rated", "Rated"], ["edited", "Edited"], ["suggested", "Suggested rejects"]];
   // ---- Dust filter (stream DUST, named hunk): photos showing sensor dust; found on demand (the
   // day's analysis is cached after the first time).
   let dustOnly = $state(false), dustBusy = $state(false);
@@ -123,6 +123,7 @@
       if (filter === "rejects") return m.flag === "reject";
       if (filter === "unflagged") return !m.flag;
       if (filter === "rated") return m.rating > 0;
+      if (filter === "edited") return s.edited; // stream D (J5-09)
       return !m.flag && suggestedReject(cull[s.id]);
     });
   });
@@ -174,12 +175,7 @@
     bursts: () => { allOpen = !allOpen; expanded = new Set(); },
     export: () => {
       if (app.viewer) return false;
-      const s = target()[0];
-      if (!s) return false;
-      if (s.kind === "video") { app.showToast("Clips can't be exported here: only photos."); return; }
-      commands.exportPhotos([s.view], 92)
-        .then(([out]) => app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => commands.reveal(out)]))
-        .catch((err) => app.showToast(String(err), true));
+      openExport();
     },
   }));
   const dn = $derived(dayName(day.name));
@@ -239,6 +235,14 @@
       picks: (shots ?? []).filter((s) => photo(s) && s.flag === "pick").map((s) => s.thumb),
       selected: sel.targets().filter(photo).map((s) => s.thumb),
     };
+  }
+  // stream D (named hunk): the Export sheet for the day's picks or the selection (J5-03).
+  function openExport() {
+    const photo = (s: Shot) => s.kind !== "video";
+    const selected = sel.targets().filter(photo).map((s) => s.view);
+    const picks = (shots ?? []).filter((s) => photo(s) && marks.of(s).flag === "pick").map((s) => s.view);
+    if (!selected.length && !picks.length) { app.showToast("Select photos or pick some to export (clips can't be exported here)."); return; }
+    app.exportOpen = { title: dn.event || dn.date, current: [], picks, selected, event: dn.event };
   }
   async function writeSidecars() {
     try {
@@ -301,6 +305,7 @@
   {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
   {#if !day.outside && stream === "photos"}<button class="btn ghost" type="button" id="write-sidecars" onclick={writeSidecars} title="Save picks, stars, labels, keywords and edits beside each RAW for Lightroom">Lightroom sidecars…</button>{/if}
+  {#if stream === "photos" && shots?.length}<button class="btn ghost" type="button" id="export-btn" onclick={openExport} title={`Export picks or the selection as JPEGs (${kbd("export")})`}>Export…</button>{/if}
   {#if !day.outside && stream === "photos" && shots?.length}<button class="btn ghost" type="button" id="publish-btn" onclick={openPublish} title="Send picks or the selection to a Nexxara gallery">Publish…</button>{/if}
   <button class="btn ghost" type="button" onclick={() => commands.openPath(path)}>Open folder</button>
 </div>

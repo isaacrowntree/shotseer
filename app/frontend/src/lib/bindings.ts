@@ -201,15 +201,36 @@ export const commands = {
 	/**  Render an edit for the live preview (decoded once per photo, ~1600 px), as a data URL. */
 	developPreview: (path: string, edit: Edit_Deserialize, max: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("develop_preview", { path, edit, max }, options),
 	getEdit: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Edit_Serialize>("get_edit", { path }, options),
-	/**  Runs on the writer thread, in the order edits were made (see `serial_writes`). */
-	saveEdit: (path: string, edit: Edit_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_edit", { path, edit }, options),
+	/**
+	 *  Runs on the writer thread, in the order edits were made (see `serial_writes`). Returns what
+	 *  changed, in words ("Exposure +0.70 EV"), for the undo toast.
+	 */
+	saveEdit: (path: string, edit: Edit_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_edit", { path, edit }, options),
 	/**
 	 *  The rotation that levels a photo and how sure it is (`angle` null: "No horizon found").
 	 *  Measured on the photo as shot, so the result replaces the edit's angle rather than adding to it.
 	 */
 	autoStraighten: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Level_Serialize>("auto_straighten", { path }, options),
-	/**  Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/. */
-	exportPhotos: (paths: string[], quality: number, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("export_photos", { paths, quality }, options),
+	/**
+	 *  Export photos with their edits (J5-03…J5-08): each photo's result (a failure doesn't stop the
+	 *  rest), progress as `export-progress`, Cancel between photos (`export_cancel`). `dest` None:
+	 *  the exports folder by year and day.
+	 */
+	exportPhotos: (paths: string[], options: Options_Deserialize, dest: string | null, _options?: InvokeOptions) => __TAURI_INVOKE<ExportReport_Serialize>("export_photos", { paths, options, dest }, _options),
+	/**  Stop the running export after the photo it's on. */
+	exportCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("export_cancel", undefined, options),
+	exportPlan: (path: string, size: Size, dest: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ExportPlan_Serialize>("export_plan", { path, size, dest }, options),
+	/**  A photo's edit history, newest last. */
+	editHistory: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Step_Serialize[]>("edit_history", { path }, options),
+	/**
+	 *  Paste `tools` from `from` onto each photo's saved edit. Returns each photo's edit from before,
+	 *  for Undo. Writer thread, so it lands after any edit still being saved.
+	 */
+	pasteEdit: (paths: string[], from: Edit_Deserialize, tools: Tool[], options?: InvokeOptions) => __TAURI_INVOKE<([string, Edit_Serialize])[]>("paste_edit", { paths, from, tools }, options),
+	/**  Several photos' edits at once (undoing a paste). Writer thread. */
+	saveEdits: (edits: ([string, Edit_Deserialize])[], options?: InvokeOptions) => __TAURI_INVOKE<null>("save_edits", { edits }, options),
+	/**  Choose a picture for the export watermark (PNG with transparency, or JPEG). */
+	pickImage: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_image", undefined, options),
 	/**
 	 *  The day's dust specks on one photo for the "Visualize spots" overlay, and its orientation
 	 *  (the preview places the edit's sensor-coordinate spots with it).
@@ -344,6 +365,17 @@ export const events = {
 	toolProgress: makeEvent<ToolProgressEvent_Serialize, ToolProgressEvent_Deserialize>("tool-progress"),
 	updatesAvailable: makeEvent<UpdatesAvailableEvent_Serialize, UpdatesAvailableEvent_Deserialize>("updates-available"),
 };
+
+/* Constants */
+export const COPY_TOOLS = [{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"}] as const;
+
+export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
+
+export const PROCESS = 1 as const;
+
+export const PROCESSES = [{"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805}] as const;
+
+export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
 
 /* Types */
 /**  Who Siftshot is signed in as at a destination. */
@@ -699,6 +731,13 @@ export type Change = {
 	y: number,
 };
 
+/**  What happens when a file of that name is already in the folder. */
+export type Clash = 
+/**  Write `name_1.jpg` beside it. */
+"keep_both" | "replace" | 
+/**  Leave the existing file; this photo isn't exported again. */
+"skip";
+
 export type Collection = Collection_Serialize | Collection_Deserialize;
 
 export type Collection_Deserialize = {
@@ -808,6 +847,9 @@ export type ComponentsDone_Serialize = {
 };
 
 export type ComponentsProgressEvent = ComponentProgress;
+
+/**  Where a watermark sits. */
+export type Corner = "top_left" | "top_right" | "bottom_left" | "bottom_right" | "centre";
 
 /**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull = Cull_Serialize | Cull_Deserialize;
@@ -972,6 +1014,11 @@ export type Edit_Deserialize = {
 	lens?: LensMode,
 	/**  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else. */
 	spots?: Spot_Deserialize[],
+	/**
+	 *  The develop process version this edit renders with ([`PROCESSES`]); new edits get [`PROCESS`],
+	 *  edits saved without one are version 1.
+	 */
+	process?: number,
 };
 
 export type Edit_Serialize = {
@@ -993,10 +1040,89 @@ export type Edit_Serialize = {
 	lens?: LensMode,
 	/**  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else. */
 	spots?: Spot_Serialize[],
+	/**
+	 *  The develop process version this edit renders with ([`PROCESSES`]); new edits get [`PROCESS`],
+	 *  edits saved without one are version 1.
+	 */
+	process?: number,
+};
+
+/**
+ *  What the Export sheet says before exporting: where the files go and, for one photo, its pixel
+ *  size at that size (J5-17: a RAW exports at its built-in preview's size; `small` under 3000 px).
+ */
+export type ExportPlan = ExportPlan_Serialize | ExportPlan_Deserialize;
+
+/**
+ *  What the Export sheet says before exporting: where the files go and, for one photo, its pixel
+ *  size at that size (J5-17: a RAW exports at its built-in preview's size; `small` under 3000 px).
+ */
+export type ExportPlan_Deserialize = {
+	folder?: string | null,
+	width?: number | null,
+	height?: number | null,
+	raw_preview: boolean,
+	small: boolean,
+};
+
+/**
+ *  What the Export sheet says before exporting: where the files go and, for one photo, its pixel
+ *  size at that size (J5-17: a RAW exports at its built-in preview's size; `small` under 3000 px).
+ */
+export type ExportPlan_Serialize = {
+	folder: string | null,
+	width: number | null,
+	height: number | null,
+	raw_preview: boolean,
+	small: boolean,
 };
 
 /**  Photos exported so far, of how many. */
 export type ExportProgressEvent = [number, number];
+
+/**  What an export did: every photo's result, the folders written to. */
+export type ExportReport = ExportReport_Serialize | ExportReport_Deserialize;
+
+/**  What an export did: every photo's result, the folders written to. */
+export type ExportReport_Deserialize = {
+	results: ExportResult_Deserialize[],
+	folders: string[],
+	written: number,
+	skipped: number,
+	failed: number,
+	cancelled: boolean,
+};
+
+/**  What an export did: every photo's result, the folders written to. */
+export type ExportReport_Serialize = {
+	results: ExportResult_Serialize[],
+	folders: string[],
+	written: number,
+	skipped: number,
+	failed: number,
+	cancelled: boolean,
+};
+
+/**  One photo's export. */
+export type ExportResult = ExportResult_Serialize | ExportResult_Deserialize;
+
+/**  One photo's export. */
+export type ExportResult_Deserialize = {
+	photo: string,
+	/**  The file written (or, when skipped, the one already there). */
+	out?: string | null,
+	skipped: boolean,
+	error?: string | null,
+};
+
+/**  One photo's export. */
+export type ExportResult_Serialize = {
+	photo: string,
+	/**  The file written (or, when skipped, the one already there). */
+	out: string | null,
+	skipped: boolean,
+	error: string | null,
+};
 
 /**  One face of a person (for corrections). */
 export type FaceCard = {
@@ -1208,6 +1334,31 @@ export type InCatalog =
 "write" | 
 /**  Only photos Lightroom doesn't have yet get a new sidecar. */
 "new";
+
+/**  Which metadata goes into the file. The shot time always does: it links an export to its original. */
+export type Include = Include_Serialize | Include_Deserialize;
+
+/**  Which metadata goes into the file. The shot time always does: it links an export to its original. */
+export type Include_Deserialize = {
+	/**  Camera, lens and exposure settings. */
+	camera?: boolean,
+	/**  Title, caption, creator and copyright (the photo's IPTC in Siftshot). */
+	caption?: boolean,
+	keywords?: boolean,
+	/**  The IPTC place (sublocation, city, state, country). Siftshot never writes GPS into exports. */
+	location?: boolean,
+};
+
+/**  Which metadata goes into the file. The shot time always does: it links an export to its original. */
+export type Include_Serialize = {
+	/**  Camera, lens and exposure settings. */
+	camera: boolean,
+	/**  Title, caption, creator and copyright (the photo's IPTC in Siftshot). */
+	caption: boolean,
+	keywords: boolean,
+	/**  The IPTC place (sublocation, city, state, country). Siftshot never writes GPS into exports. */
+	location: boolean,
+};
 
 /**  A photo's IPTC fields as Lightroom shows them (Metadata panel, IPTC); empty ones aren't set. */
 export type Iptc = Iptc_Serialize | Iptc_Deserialize;
@@ -1725,6 +1876,15 @@ export type Meta_Serialize = {
 
 export type Model = "arcface" | "sface";
 
+/**  How exported files are named. */
+export type Naming = 
+/**  The photo's own name (`DSC09811.jpg`). */
+{ kind: "original" } | 
+/**  The photo's name and a suffix (`DSC09811-web.jpg`). */
+{ kind: "suffix"; text: string } | 
+/**  A name and a number in export order (`Fiesta del Sol-001.jpg`), counting from `start`. */
+{ kind: "sequence"; name: string; start: number };
+
 /**  A day of an offline library (like [`crate::browse::Day`], from the catalog). */
 export type OfflineDay = OfflineDay_Serialize | OfflineDay_Deserialize;
 
@@ -1836,6 +1996,35 @@ export type OldImports_Serialize = {
 
 /**  A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`. */
 export type OpenPathEvent = string;
+
+/**  Everything about one export. */
+export type Options = Options_Serialize | Options_Deserialize;
+
+/**  Everything about one export. */
+export type Options_Deserialize = {
+	size?: Size,
+	/**  JPEG quality, 30…100. */
+	quality?: number,
+	/**  A light unsharp mask after resizing, for screens (CPU only: it's an export step, not a develop tool). */
+	sharpen?: boolean,
+	include?: Include_Deserialize,
+	watermark?: Watermark | null,
+	naming?: Naming,
+	clash?: Clash,
+};
+
+/**  Everything about one export. */
+export type Options_Serialize = {
+	size: Size,
+	/**  JPEG quality, 30…100. */
+	quality: number,
+	/**  A light unsharp mask after resizing, for screens (CPU only: it's an export step, not a develop tool). */
+	sharpen: boolean,
+	include: Include_Serialize,
+	watermark: Watermark | null,
+	naming: Naming,
+	clash: Clash,
+};
 
 /**  A paired computer. */
 export type Peer = Peer_Serialize | Peer_Deserialize;
@@ -2655,6 +2844,8 @@ export type Shot_Deserialize = {
 	label?: string | null,
 	/**  Library view: you have exported this shot before. */
 	exported: boolean,
+	/**  Library view: the shot has an edit (J5-09: the Edited filter and badge). */
+	edited: boolean,
 	/**
 	 *  Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
 	 *  it is listed right after that photo.
@@ -2701,6 +2892,8 @@ export type Shot_Serialize = {
 	label: string | null,
 	/**  Library view: you have exported this shot before. */
 	exported: boolean,
+	/**  Library view: the shot has an edit (J5-09: the Edited filter and badge). */
+	edited: boolean,
 	/**
 	 *  Library view: the tool that made this photo from another one (ADR 0021, `tools::outputs`);
 	 *  it is listed right after that photo.
@@ -2739,6 +2932,15 @@ export type SignInDone_Serialize = {
 	error: string | null,
 	cancelled: boolean,
 };
+
+/**  How big the exported JPEG is. Always of the **cropped** photo, never enlarged. */
+export type Size = 
+/**  Every pixel the crop has. */
+{ kind: "full" } | 
+/**  The long edge at most `px`. */
+{ kind: "long_edge"; px: number } | 
+/**  Inside a `w`×`h` box (Instagram's 1080×1350 portrait). */
+{ kind: "fit"; w: number; h: number };
 
 /**  One dust spot to take out, in sensor coordinates. */
 export type Spot = Spot_Serialize | Spot_Deserialize;
@@ -2783,6 +2985,27 @@ export type Stage =
 "NotCopied" | 
 /**  In the library, but its backup copy wasn't made. */
 "BackupFailed";
+
+/**  One saved state of a photo's edit. */
+export type Step = Step_Serialize | Step_Deserialize;
+
+/**  One saved state of a photo's edit. */
+export type Step_Deserialize = {
+	/**  When it was saved (seconds since 1970, UTC). */
+	at: number,
+	/**  What changed, in words. */
+	what: string,
+	edit: Edit_Deserialize,
+};
+
+/**  One saved state of a photo's edit. */
+export type Step_Serialize = {
+	/**  When it was saved (seconds since 1970, UTC). */
+	at: number,
+	/**  What changed, in words. */
+	what: string,
+	edit: Edit_Serialize,
+};
 
 /**  Scrub thumbnails: one sprite of up to 100 frames (10 × 10) spread over the clip. */
 export type Storyboard = {
@@ -3275,6 +3498,9 @@ export type TetherUsbEvent_Serialize = UsbStatus_Serialize;
 /**  A message to show briefly (Mac menu actions). */
 export type ToastEvent = string;
 
+/**  What a copy can carry from one edit to others. */
+export type Tool = "light" | "colour" | "lens" | "straighten" | "crop" | "dust";
+
 export type ToolControl = ToolControl_Serialize | ToolControl_Deserialize;
 
 export type ToolControl_Deserialize = { kind: "slider"; min: number; max: number; step: number; default: number; unit?: string | null; integer: boolean } | { kind: "switch"; default: boolean } | { kind: "choice"; options: string[]; default: string } | { kind: "text"; default: string };
@@ -3622,6 +3848,16 @@ export type ViewSpeck = {
 	depth: number,
 	/**  Confirmed in this very photo (else predicted from the day's map). */
 	seen: boolean,
+};
+
+/**  A picture (a PNG logo with transparency, or any JPEG/PNG) laid over each export. */
+export type Watermark = {
+	image: string,
+	corner: Corner,
+	/**  Its width as a share of the export's width (0.02…0.6). */
+	size: number,
+	/**  0…1. */
+	opacity: number,
 };
 
 /**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */

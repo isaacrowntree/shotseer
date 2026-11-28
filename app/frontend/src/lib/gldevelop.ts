@@ -1,7 +1,7 @@
 // Develop on the GPU: the same straighten/crop/tone maths as src/develop/mod.rs (which renders
 // exports), as a WebGL2 fragment shader, so every slider move redraws within a frame.
 import type { Edit } from "./types";
-import type { LensCorrection } from "./bindings";
+import { PROCESSES, type LensCorrection } from "./bindings";
 import { LENS_GLSL, LensGl } from "./glens";
 import { SPOTS_FS, spotTexels, markVecs, type Mark } from "./gldust";
 
@@ -15,7 +15,7 @@ uniform vec2 size;      // source w, h
 uniform vec2 outSize;   // output w, h
 uniform vec4 crop;      // x, y, w, h (0..1)
 uniform float k, sn, cs;
-uniform float gain, con, hi, sh, sat, vib;
+uniform float gain, con, hi, sh, sat, vib, toneK;
 uniform vec3 wb;
 out vec4 o;
 const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
@@ -38,7 +38,7 @@ void main() {
   float ld = srgb(l);
   float ws = pow(clamp(1.0 - ld / 0.5, 0.0, 1.0), 2.0);
   float wh = pow(clamp((ld - 0.5) / 0.5, 0.0, 1.0), 2.0);
-  float ld2 = clamp(ld + sh * 0.35 * ws + hi * 0.35 * wh, 0.0, 1.0);
+  float ld2 = clamp(ld + sh * toneK * ws + hi * toneK * wh, 0.0, 1.0);
   l3 *= lin(ld2) / l;
   c = srgb3(l3);
   c = (c - 0.5) * (1.0 + con) + 0.5;
@@ -49,6 +49,11 @@ void main() {
   o = vec4(clamp(y + (c - y) * amt, 0.0, 1.0), 1.0);
   if (viz == 1) o = vec4(vizView(s), 1.0);
 }`;
+
+/** The process version's constants (develop::process: unknown → the newest known, 0 → the first). */
+export function processOf(v: number | undefined) {
+  return PROCESSES[Math.min(Math.max(v ?? 1, 1), PROCESSES.length) - 1];
+}
 
 /** Scale that makes a W×H image rotated by `deg` still fill a W×H frame (develop::fill_scale). */
 function fillScale(w: number, h: number, deg: number) {
@@ -100,7 +105,7 @@ export class GlDevelop {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["src", "size", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "wb", "spotTex", "nSpots", "viz", "nMarks", "marks"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["src", "size", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "spotTex", "nSpots", "viz", "nMarks", "marks"]) this.u[n] = gl.getUniformLocation(p, n);
     this.lens = new LensGl(gl, p);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -169,7 +174,10 @@ export class GlDevelop {
     gl.uniform1f(u.sn, Math.sin(a));
     gl.uniform1f(u.cs, Math.cos(a));
     gl.uniform1f(u.gain, 2 ** e.exposure);
-    gl.uniform3f(u.wb, 1 + 0.004 * e.temp, 1 - 0.004 * e.tint, 1 - 0.004 * e.temp);
+    // The edit's own process version (develop::Process): a retune never changes a saved edit.
+    const pv = processOf(e.process);
+    gl.uniform3f(u.wb, 1 + pv.wb * e.temp, 1 - pv.wb * e.tint, 1 - pv.wb * e.temp);
+    gl.uniform1f(u.toneK, pv.tone);
     gl.uniform1f(u.con, e.contrast / 100);
     gl.uniform1f(u.hi, e.highlights / 100);
     gl.uniform1f(u.sh, e.shadows / 100);

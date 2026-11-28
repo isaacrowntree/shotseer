@@ -25,17 +25,17 @@ pub struct Slider {
     pub label: &'static str,
     /// Panel section: "Straighten", "Light" or "Colour".
     pub group: &'static str,
-    pub min: f32,
-    pub max: f32,
+    pub min: f64,
+    pub max: f64,
     /// One arrow-key step; Shift is a tenth of it, Alt/⌥ ten of them.
-    pub step: f32,
+    pub step: f64,
     /// Decimals shown in the typed value.
     pub decimals: u8,
     /// Shown after the number ("°", " EV").
     pub unit: &'static str,
 }
 
-const fn slider(id: &'static str, label: &'static str, group: &'static str, lim: f32, step: f32, decimals: u8, unit: &'static str) -> Slider {
+const fn slider(id: &'static str, label: &'static str, group: &'static str, lim: f64, step: f64, decimals: u8, unit: &'static str) -> Slider {
     Slider { id, label, group, min: -lim, max: lim, step, decimals, unit }
 }
 
@@ -177,7 +177,7 @@ impl Edit {
         let mut e = self.clone();
         for s in SLIDERS {
             if let Some(v) = e.value_mut(s.id) {
-                *v = if v.is_finite() { v.clamp(s.min, s.max) } else { 0.0 };
+                *v = if v.is_finite() { v.clamp(s.min as f32, s.max as f32) } else { 0.0 };
             }
         }
         e.crop = self.crop.and_then(clamp_crop);
@@ -579,7 +579,7 @@ mod tests {
         for s in SLIDERS {
             let mut e = Edit::default();
             *e.value_mut(s.id).unwrap_or_else(|| panic!("{} is an Edit field", s.id)) = 1e9;
-            assert_eq!(e.sanitize().value(s.id), Some(s.max), "{}", s.id);
+            assert_eq!(e.sanitize().value(s.id), Some(s.max as f32), "{}", s.id);
             *e.value_mut(s.id).unwrap() = f32::NAN;
             assert_eq!(e.sanitize().value(s.id), Some(0.0));
             assert!(s.min == -s.max && s.step > 0.0);

@@ -13,11 +13,12 @@ export type {
 } from "./bindings";
 // stream SAFE-CARD: what's left on a card, the graded verdict, the days an import filled.
 export type { ImportedDay, LeftoverGroup, Verdict, VerdictLevel } from "./bindings";
-import type { LibDay_Serialize as LibDayWire, Edit_Serialize as Edit } from "./bindings";
+import { PROCESS, type LibDay_Serialize as LibDayWire, type Edit_Serialize as Edit } from "./bindings";
 
 /** A library day; `outside` marks days the UI adds from folders outside the library. */
 export type LibDay = LibDayWire & { outside?: boolean };
 
-export const NO_EDIT: Edit = { angle: 0, crop: null, exposure: 0, contrast: 0, highlights: 0, shadows: 0, temp: 0, tint: 0, vibrance: 0, saturation: 0 };
+/** No edit, made with today's develop process version (a new edit: develop::PROCESS). */
+export const NO_EDIT: Edit = { angle: 0, crop: null, exposure: 0, contrast: 0, highlights: 0, shadows: 0, temp: 0, tint: 0, vibrance: 0, saturation: 0, process: PROCESS };
 // stream ONBOARD: first run, components health, problem reports.
 export type { ComponentProblem, LibraryFound_Serialize as LibraryFound, LightroomLibrary, Problem, ProblemReport_Serialize as ProblemReport } from "./bindings";

@@ -1,7 +1,8 @@
 <script module lang="ts">
   import type { Edit as EditT } from "../lib/types";
-  /** Ctrl/⌘+Shift+C: the develop settings to paste (light and colour, never the crop). */
-  let copied: Partial<EditT> | null = null;
+  import type { Tool } from "../lib/bindings";
+  /** Copy settings (Ctrl/⌘+Shift+C): the edit and the tools to paste from it (stream D, J5-10). */
+  let copied: { edit: EditT; tools: Tool[]; from: string } | null = $state(null);
 </script>
 
 <script lang="ts">
@@ -9,7 +10,7 @@
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
   import { marks as markStore } from "../lib/marks.svelte";
-  import { commands, type LensReport } from "../lib/bindings";
+  import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
   import { LABEL_COLORS, fmtBytes, fmtN, kbd, stars, store } from "../lib/format";
   import { onMount, untrack } from "svelte";
@@ -75,9 +76,15 @@
   const editLoaded = $derived(editFor === shot);
   let cropping = $state(false);
   let cropShot: Shot | null = null; // the photo the crop being drawn belongs to
+  let cropStart: Edit | null = null; // the edit when crop mode began: Esc goes back to it (J5-12)
   let ruler = $state(false);
   let aspect = $state("free");
+  let portrait = $state(false);
+  let custom = $state<[number, number]>([3, 2]);
   let exporting = $state(false);
+  let autoBusy = $state(false);
+  let history = $state<Step_Serialize[]>([]);
+  let sizeNote = $state<string | null>(null);
   let devSrc = $state<string | null>(null);
   let box = $state<{ left: number; top: number; width: number; height: number } | null>(null);
   let crop = $state<[number, number, number, number]>([0, 0, 1, 1]);
@@ -105,26 +112,51 @@
   let pendingSave: { path: string; edit: Edit } | null = null;
   /** Each photo's settings as last saved, so a save can be undone (Ctrl/⌘+Z). */
   const saved = new Map<string, Edit>();
-  /** Save the pending edit now; resolves once it is stored (or failed: the toast says so). */
+  /** A change in progress (a slider being dragged): saved as it goes, but one undo step from where it
+   *  began, pushed when it ends (stream D: one drag = one undo step). */
+  let gesture: { path: string; name: string; from: Edit } | null = null;
+  /** Save the pending edit now; resolves once it is stored (or failed: the toast says so). With
+   *  `end` (the default) the change in progress ends and becomes one undo step. */
   let lastSave: Promise<void> = Promise.resolve();
-  function flushSave(): Promise<void> {
+  function flushSave(end = true): Promise<void> {
     clearTimeout(saveTimer);
     const p = pendingSave;
     pendingSave = null;
-    if (!p) return lastSave;
-    const was = saved.get(p.path) ?? { ...NO_EDIT };
-    saved.set(p.path, p.edit);
-    lastSave = commands.saveEdit(p.path, p.edit).then(() => {}, (e) => app.showToast(`Couldn't save the edit: ${e}`, true));
-    const put = (e: Edit) => async () => {
-      await commands.saveEdit(p.path, e);
-      saved.set(p.path, e);
-      // Still on that photo with its settings loaded: show it.
-      if (app.viewer && editFor && editFor.view === p.path && shot === editFor) {
-        edit = { ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender();
+    let words: Promise<string> | null = null;
+    if (p) {
+      saved.set(p.path, p.edit);
+      const sh = v.list.find((x) => x.view === p.path);
+      if (sh) sh.edited = !noEdit(p.edit); // the grid's Edited badge and filter (J5-09)
+      words = commands.saveEdit(p.path, p.edit);
+      lastSave = words.then(() => { if (editFor?.view === p.path) refreshAfterSave(p.path); }, (e) => app.showToast(`Couldn't save the edit: ${e}`, true));
+    }
+    const g = gesture;
+    if (end && g) {
+      gesture = null;
+      const to = saved.get(g.path) ?? { ...NO_EDIT };
+      if (JSON.stringify(to) !== JSON.stringify(g.from)) {
+        const put = (e: Edit) => async () => {
+          await commands.saveEdit(g.path, e);
+          saved.set(g.path, e);
+          // Still on that photo with its settings loaded: show it.
+          if (app.viewer && editFor && editFor.view === g.path && shot === editFor) {
+            edit = { ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); refreshAfterSave(g.path);
+          }
+        };
+        const step = undo.push(`edit (${g.name})`, put(g.from), put(to));
+        words?.then((w) => { step.what = `${w} (${g.name})`; }, () => {});
       }
-    };
-    undo.push(`edit (${p.path.split(/[\\/]/).pop()})`, put(was), put(p.edit));
+    }
     return lastSave;
+  }
+  const noEdit = (e: Edit) => SLIDERS.every((x) => !e[x.id]) && !e.crop && (e.lens ?? "auto") === "auto" && !e.spots?.length;
+  /** The history list and the export size follow each save. */
+  function refreshAfterSave(path: string) {
+    commands.editHistory(path).then((h) => { if (editFor?.view === path) history = h; }).catch(() => {});
+    commands.exportPlan(path, { kind: "full" }, null).then((pl) => {
+      if (editFor?.view !== path) return;
+      sizeNote = pl.width && pl.height ? `Exports at ${pl.width} × ${pl.height} px${pl.raw_preview ? " (the camera's preview inside the RAW)" : ""}${pl.small ? ": small for print" : ""}` : null;
+    }).catch(() => {});
   }
   /** A crop being drawn is kept (like Lightroom) when you step, close or leave Develop. */
   function commitCrop() {
@@ -137,8 +169,19 @@
     const e = { ...($state.snapshot(edit) as Edit), crop: c[2] > 0.999 && c[3] > 0.999 ? null : ([...c] as [number, number, number, number]) };
     if (s === shot) edit = e;
     clearTimeout(saveTimer);
+    if (!gesture) gesture = { path: s.view, name: s.name, from: saved.get(s.view) ?? { ...NO_EDIT } };
     pendingSave = { path: s.view, edit: e };
     saveTimer = setTimeout(flushSave, 400);
+  }
+  /** Esc while cropping: the crop and angle as they were when crop mode began (J5-12). */
+  function cancelCrop() {
+    if (!cropping) return;
+    const s = cropShot, start = cropStart;
+    cropping = false; ruler = false; cropShot = null; cropStart = null;
+    if (!s || editFor !== s || s !== shot || !start) { queueRender(); return; }
+    crop = start.crop ?? [0, 0, 1, 1];
+    if (start.angle !== edit.angle || JSON.stringify(start.crop) !== JSON.stringify(edit.crop)) changed({ ...edit, angle: start.angle, crop: start.crop }, true);
+    else queueRender();
   }
   $effect(() => () => { commitCrop(); flushSave(); }); // leaving the viewer
   let lastShot: Shot | null = null;
@@ -147,7 +190,7 @@
     untrack(() => {
       commitCrop();
       flushSave();
-      if (s !== lastShot) { lastShot = s; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; }
+      if (s !== lastShot) { lastShot = s; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; }
     });
     if (!developing || !editable) { devSrc = null; return; }
     glShot = null;
@@ -170,6 +213,7 @@
         if (!saved.has(s.view)) saved.set(s.view, { ...edit });
         crop = e.crop ?? [0, 0, 1, 1];
         queueRender();
+        refreshAfterSave(s.view);
       }).catch((e) => { if (shot === s) app.showToast(`Couldn't read the edit: ${e}`, true); });
     } else untrack(queueRender);
   });
@@ -193,7 +237,7 @@
       if (shot === s) { edit = { ...NO_EDIT, ...e }; queueRender(); }
       const n = (e.spots ?? []).filter((x) => x.auto).length;
       app.showToast(n ? `Removed ${n} dust spot${n === 1 ? "" : "s"}` : "No dust found on this photo");
-      undo.push(`remove dust (${s.name})`, async () => {
+      undo.push(`Remove dust (${s.name})`, async () => {
         await commands.saveEdit(s.view, was);
         saved.set(s.view, was);
         if (app.viewer && shot === s) { edit = { ...was }; queueRender(); }
@@ -214,13 +258,17 @@
       try { const url = await commands.developPreview(s.view, e, 1600); if (seq === renderSeq && shot === s) devSrc = url; } catch (err) { app.showToast(String(err), true); }
     }, 50);
   }
-  function changed(e: Edit) {
+  /** A change from the panel: `commit` false while a slider is still moving (saved as it goes,
+   *  without an undo step), true when the change is complete (one undo step from where it began). */
+  function changed(e: Edit, commit = true) {
     if (!editLoaded) return;
+    if (!gesture) gesture = { path: shot.view, name: shot.name, from: saved.get(shot.view) ?? { ...NO_EDIT } };
     edit = e;
     queueRender();
     clearTimeout(saveTimer);
     pendingSave = { path: shot.view, edit: $state.snapshot(e) as Edit };
-    saveTimer = setTimeout(flushSave, 400);
+    if (commit) flushSave();
+    else saveTimer = setTimeout(() => flushSave(false), 400);
   }
   export function toggleDevelop() {
     if (!editable) return;
@@ -233,13 +281,18 @@
     if (!editable) { clipNote(); return; }
     if (!developing) toggleDevelop();
     if (cropping) commitCrop();
-    else { crop = edit.crop ?? [0, 0, 1, 1]; cropShot = shot; cropping = true; }
+    else {
+      crop = edit.crop ?? [0, 0, 1, 1]; cropShot = shot; cropStart = $state.snapshot(edit) as Edit; cropping = true;
+      const fa = frameAspect();
+      portrait = !!fa && crop[2] * fa < crop[3] - 1e-6 ? true : (aspect === "free" ? !!fa && fa < 1 : portrait);
+    }
     queueRender();
   }
-  /** Esc: out of crop, then out of Edit (one per press); E (`all`): straight back to the plain loupe. */
+  /** Esc: out of crop (cancelling it, J5-12), then out of Edit (one per press); E (`all`): straight
+   *  back to the plain loupe (a crop being drawn is kept). */
   export function leaveTools(all = false) {
     let left = false;
-    if (cropping) { toggleCrop(); left = true; if (!all) return true; }
+    if (cropping) { if (all) commitCrop(); else { cancelCrop(); return true; } left = true; }
     if (developing) { toggleDevelop(); left = true; }
     return left;
   }
@@ -250,21 +303,49 @@
   }
   const clipNote = () => app.showToast("Clips can't be edited here: Edit, crop and export are for photos.");
   function setAspect(a: string) {
-    aspect = a;
     if (!cropping) toggleCrop();
-    const r = aspectRatio();
-    const fa = frameAspect();
+    if (aspect !== a && a !== "free" && a !== "custom") { const fa = frameAspect(); portrait = !!fa && fa < 1; }
+    aspect = a;
+    fitAspect();
+  }
+  /** The largest rectangle of the chosen aspect inside the frame, centred where the crop is. */
+  function fitAspect() {
+    const r = aspectRatio(), fa = frameAspect();
     if (!r || !fa) return;
-    const frame = fa;
-    // Largest centred rectangle of that aspect inside the frame.
-    let w = 1, h = frame / r;
-    if (h > 1) { h = 1; w = r / frame; }
-    crop = [(1 - w) / 2, (1 - h) / 2, w, h];
+    let w = 1, h = fa / r;
+    if (h > 1) { h = 1; w = r / fa; }
+    const cx = crop[0] + crop[2] / 2, cy = crop[1] + crop[3] / 2;
+    const x = Math.min(Math.max(cx - w / 2, 0), 1 - w), y = Math.min(Math.max(cy - h / 2, 0), 1 - h);
+    crop = [x, y, w, h];
+  }
+  /** X while cropping: the frame turns between landscape and portrait. */
+  function swapCrop() {
+    if (!cropping) toggleCrop();
+    if (aspect === "free") { aspect = "original"; }
+    if (aspect === "custom") custom = [custom[1], custom[0]];
+    else portrait = !portrait;
+    fitAspect();
+  }
+  function setCustom(w: number, h: number) {
+    if (!(w > 0) || !(h > 0)) return;
+    custom = [w, h];
+    if (aspect !== "custom") aspect = "custom";
+    if (!cropping) toggleCrop();
+    fitAspect();
+  }
+  /** Arrow keys while cropping move the frame (Shift: ten times as far). */
+  function nudge(e: KeyboardEvent) {
+    const d = e.shiftKey ? 0.05 : 0.005;
+    const [dx, dy] = e.key === "ArrowLeft" ? [-d, 0] : e.key === "ArrowRight" ? [d, 0] : e.key === "ArrowUp" ? [0, -d] : [0, d];
+    crop = [Math.min(Math.max(crop[0] + dx, 0), 1 - crop[2]), Math.min(Math.max(crop[1] + dy, 0), 1 - crop[3]), crop[2], crop[3]];
   }
   function aspectRatio() {
     if (aspect === "free") return null;
-    if (aspect === "original") return frameAspect();
-    return +aspect;
+    const fa = frameAspect();
+    if (aspect === "custom") return custom[0] / custom[1];
+    const r = aspect === "original" ? (fa ? Math.max(fa, 1 / fa) : null) : +aspect;
+    if (!r) return null;
+    return portrait ? 1 / r : r;
   }
   // Where the image is drawn inside its box (object-fit: contain), for the crop overlay.
   function frameAspect() {
@@ -285,11 +366,12 @@
     if (ruler && !cropping) toggleCrop();
   }
   function level(delta: number) {
-    const a = Math.max(-15, Math.min(15, Math.round((edit.angle + delta) * 10) / 10));
+    const a = Math.max(-45, Math.min(45, Math.round((edit.angle + delta) * 10) / 10));
     changed({ ...edit, angle: a });
     ruler = false;
   }
-  /** Export exactly what's on screen: a crop being drawn is kept and the edit saved first (R5). */
+  /** Export opens the Export sheet for this photo, the picks or the selection: a crop being drawn is
+   *  kept and the edit saved first, so the export is exactly what's on screen (R5). */
   async function exportThis() {
     if (exporting) return;
     exporting = true;
@@ -297,10 +379,47 @@
     try {
       commitCrop();
       await flushSave();
-      const [out] = await commands.exportPhotos([s.view], 92);
-      app.showToast(`Exported ${out.split(/[\\/]/).pop()}`, false, ["Show", () => commands.reveal(out)]);
+      const photo = (x: Shot) => x.kind !== "video";
+      const sel = grid.sel?.targets() ?? [];
+      app.exportOpen = {
+        title: s.name,
+        current: [s.view],
+        picks: v.list.filter((x) => photo(x) && markStore.of(x).flag === "pick").map((x) => x.view),
+        selected: sel.length > 1 && sel.some((x) => x.thumb === s.thumb) ? sel.filter(photo).map((x) => x.view) : [],
+        event: dayEvent(),
+      };
     } catch (e) { app.showToast(String(e), true); }
     exporting = false;
+  }
+  /** The day's event name ("Fiesta del Sol"), for sequence names. */
+  function dayEvent() {
+    const d = app.view.kind === "library" ? app.view.day : null;
+    return d ? d.name.replace(/^\d{4}-\d{2}-\d{2}\s*/, "") : "";
+  }
+  /** Auto straighten: the angle that levels the horizon (or verticals), replacing the edit's. */
+  async function autoStraighten() {
+    if (!editLoaded || autoBusy) return;
+    const s = shot;
+    autoBusy = true;
+    try {
+      const l = await commands.autoStraighten(s.view);
+      if (shot !== s) return;
+      if (l.angle == null) app.showToast("No horizon or upright lines found: use the Straighten tool or the Angle slider.");
+      else { changed({ ...edit, angle: Math.round(l.angle * 10) / 10 }, true); app.showToast(`Straightened ${l.angle > 0 ? "+" : ""}${l.angle.toFixed(1)}°`); }
+    } catch (e) { app.showToast(`Couldn't straighten: ${e}`, true); } finally { autoBusy = false; }
+  }
+  /** Reset: light, colour, crop and straighten; dust spots and the lens choice stay (J5-16). */
+  function resetEdit() {
+    if (!editLoaded) return;
+    crop = [0, 0, 1, 1];
+    changed({ ...NO_EDIT, spots: edit.spots ?? [], lens: edit.lens ?? "auto" }, true);
+    app.showToast(`Reset light, colour, crop and straighten (${shot.name})`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
+  }
+  /** History: go back to a saved step (as a new change, so Undo returns). */
+  function goToStep(h: Step_Serialize) {
+    if (!editLoaded) return;
+    crop = h.edit.crop ?? [0, 0, 1, 1];
+    changed({ ...NO_EDIT, ...h.edit }, true);
   }
 
   $effect(() => {
@@ -351,27 +470,47 @@
     };
   }
   // ---- keys (the table is lib/keys.ts) ----
-  const TONE = ["exposure", "contrast", "highlights", "shadows", "temp", "tint", "vibrance", "saturation"] as const;
-  async function copySettings() {
+  let copyTools = $state<CopyTool[]>(store.get("copyTools", COPY_TOOLS.filter((t) => t.on).map((t) => t.tool)));
+  const toolNames = (t: CopyTool[]) => COPY_TOOLS.filter((x) => t.includes(x.tool)).map((x) => x.label.toLowerCase()).join(", ");
+  async function copySettings(tools: CopyTool[] = copyTools) {
     if (!editable) return;
-    const e = editLoaded ? ($state.snapshot(edit) as Edit) : await commands.getEdit(shot.view);
-    copied = Object.fromEntries(TONE.map((k) => [k, e[k]]));
-    app.showToast("Develop settings copied (light and colour)");
+    copyTools = tools; store.set("copyTools", tools);
+    const e = editLoaded ? ($state.snapshot(edit) as Edit) : { ...NO_EDIT, ...(await commands.getEdit(shot.view)) };
+    copied = { edit: e, tools, from: shot.name };
+    app.showToast(tools.length ? `Copied ${toolNames(tools)} from ${shot.name}` : "Nothing ticked to copy");
   }
+  /** Where a paste goes: the selection when this photo is in it, else this photo. */
+  const pasteTargets = $derived.by(() => {
+    const t = (grid.sel?.targets() ?? []).filter((x) => x.kind !== "video");
+    return t.length > 1 && t.some((x) => x.thumb === shot.thumb) ? t : [shot];
+  });
   async function pasteSettings() {
-    if (!editable || !copied) return;
-    if (developing && editLoaded) { changed({ ...edit, ...copied }); return; }
-    // Edit closed: straight to this photo's saved settings.
-    const s = shot, cur = { ...NO_EDIT, ...(await commands.getEdit(s.view)) };
-    pendingSave = { path: s.view, edit: { ...cur, ...copied } };
-    if (!saved.has(s.view)) saved.set(s.view, cur);
-    flushSave();
+    if (!editable || !copied?.tools.length) return;
+    const c = copied, targets = pasteTargets, s = shot;
+    commitCrop();
+    await flushSave();
+    const paths = targets.map((x) => x.view);
+    const before = await commands.pasteEdit(paths, c.edit, c.tools);
+    const reload = async () => {
+      for (const [p] of before) saved.delete(p);
+      if (app.viewer && shot === s && editFor === s) {
+        const e = { ...NO_EDIT, ...(await commands.getEdit(s.view)) };
+        saved.set(s.view, e); edit = e; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); refreshAfterSave(s.view);
+      }
+    };
+    await reload();
+    const what = `Paste ${toolNames(c.tools)} (${targets.length === 1 ? targets[0].name : `${targets.length} photos`})`;
+    undo.push(what, async () => { await commands.saveEdits(before); await reload(); }, async () => { await commands.pasteEdit(paths, c.edit, c.tools); await reload(); });
+    app.showToast(`Pasted ${toolNames(c.tools)} onto ${targets.length === 1 ? targets[0].name : `${targets.length} photos`}`, false, ["Undo", () => { undo.pop().catch(() => {}); }]);
   }
   onMount(() => bind({
     zoom: () => { if (developing || shot.kind === "video") return false; zoom(); },
     "zoom-space": () => { if (developing || shot.kind === "video") return false; zoom(); },
     before: () => { if (!editable) { clipNote(); return; } if (toolsOpen && toolSrc) { toolBefore = !toolBefore; return; } if (!developing) return false; before = !before; if (!before) queueRender(); },
-    reset: () => { if (!developing || !editable || !editLoaded) return false; crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); },
+    reset: () => { if (!developing || !editable || !editLoaded) return false; resetEdit(); },
+    "crop-done": () => { if (!cropping) return false; toggleCrop(); },
+    "crop-swap": () => { if (!cropping) return false; swapCrop(); },
+    "crop-nudge": (e) => { if (!cropping) return false; nudge(e); },
     "copy-settings": () => { copySettings().catch((e) => app.showToast(String(e), true)); },
     "paste-settings": () => { pasteSettings().catch((e) => app.showToast(String(e), true)); },
     export: () => { if (!editable) { app.showToast("Clips can't be exported here: only photos."); return; } if (exporting) return false; exportThis(); },
@@ -402,8 +541,9 @@
     {#if before}<span class="before" id="viewer-before">Before</span>{/if}
     {#if toolsOpen && toolSrc}<span class="before" id="viewer-tool-state">{toolBefore ? "Before" : "Tool preview"}</span>{/if}
     <span class="spacer"></span>
-    {#if developing && editable && !glFailed}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
-      <button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}
+    {#if developing && editable}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
+      {#if !glFailed}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}{/if}
+    {#if editable}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>{/if}
         {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>
           <button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !developing} onclick={toggleTools}>Tools</button>{/if}
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
@@ -436,8 +576,12 @@
       onpreview={(s) => { toolSrc = s; toolBefore = false; }} ondone={toolDone} />
   {/if}
   {#if developing && editable && app.panels}
-    <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {exporting} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
-      {ruler} onruler={toggleRuler} onreset={() => { crop = [0, 0, 1, 1]; changed({ ...NO_EDIT }); }} onexport={exportThis} />
+    <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
+      onswap={swapCrop} oncustom={setCustom} {ruler} onruler={toggleRuler} onreset={resetEdit} onexport={exportThis}
+      onauto={autoStraighten} {autoBusy} lensNote={lensRep ? `${lensRep.lens ?? "Lens not identified"}: ${lensRep.note}` : null}
+      {before} onbefore={() => { before = !before; if (!before) queueRender(); }} {history} onhistory={goToStep}
+      oncopy={(t) => { copySettings(t).catch((e) => app.showToast(String(e), true)); }} onpaste={() => { pasteSettings().catch((e) => app.showToast(String(e), true)); }}
+      pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} />
   {/if}
   <div class="filmstrip" id="filmstrip" role="listbox" aria-label="Filmstrip" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>

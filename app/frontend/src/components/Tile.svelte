@@ -83,6 +83,7 @@
         {:else if verdict.soft_face}<span class="chip soft" title={verdict.reasons.join("; ")}>Soft face</span>
         {:else if verdict.suggested}<span class="chip sug" title="Suggested pick">★</span>{/if}
       {/if}
+      {#if marks && shot.edited}<span class="chip exp edited" title="You edited this shot (its thumbnail shows the camera's picture)">Edited</span>{/if}<!-- stream D (named hunk, J5-09) -->
       {#if marks && shot.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
       {#if shot.made_by}<span class="chip tool" data-tool={shot.made_by} title={`Made by ${shot.made_by} from the photo before it`}>{shot.made_by}</span>{/if}
     </span>
