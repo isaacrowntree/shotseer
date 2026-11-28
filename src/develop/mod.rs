@@ -10,7 +10,80 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
+pub mod export;
+pub mod history;
+
+// ---------- sliders and process versions (defined once: the UI's tables are generated) ----------
+
+/// One develop slider: what the panel shows and the range `Edit::sanitize` holds it to. The panel's
+/// table is generated from this (`SLIDERS` in bindings.ts, `cargo xtask gen`), so the UI and the
+/// renderer can never disagree about a range.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Slider {
+    /// The `Edit` field it sets.
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Panel section: "Straighten", "Light" or "Colour".
+    pub group: &'static str,
+    pub min: f32,
+    pub max: f32,
+    /// One arrow-key step; Shift is a tenth of it, Alt/⌥ ten of them.
+    pub step: f32,
+    /// Decimals shown in the typed value.
+    pub decimals: u8,
+    /// Shown after the number ("°", " EV").
+    pub unit: &'static str,
+}
+
+const fn slider(id: &'static str, label: &'static str, group: &'static str, lim: f32, step: f32, decimals: u8, unit: &'static str) -> Slider {
+    Slider { id, label, group, min: -lim, max: lim, step, decimals, unit }
+}
+
+/// Every develop slider, in panel order. All are centred on zero (zero = untouched).
+pub const SLIDERS: &[Slider] = &[
+    slider("angle", "Angle", "Straighten", 45.0, 0.1, 1, "°"),
+    slider("exposure", "Exposure", "Light", 4.0, 0.05, 2, " EV"),
+    slider("contrast", "Contrast", "Light", 100.0, 1.0, 0, ""),
+    slider("highlights", "Highlights", "Light", 100.0, 1.0, 0, ""),
+    slider("shadows", "Shadows", "Light", 100.0, 1.0, 0, ""),
+    slider("temp", "Temperature", "Colour", 100.0, 1.0, 0, ""),
+    slider("tint", "Tint", "Colour", 100.0, 1.0, 0, ""),
+    slider("vibrance", "Vibrance", "Colour", 100.0, 1.0, 0, ""),
+    slider("saturation", "Saturation", "Colour", 100.0, 1.0, 0, ""),
+];
+
+/// The develop maths' tunable constants for one process version. A saved edit keeps the version it
+/// was made with, so retuning the maths (a new row here, mirrored by `gldevelop.ts` through the
+/// generated `PROCESSES`) never changes how an existing edit renders or exports (ADR 0001, 0019).
+/// Never edit a row that has shipped: add one and bump [`PROCESS`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Process {
+    pub version: u32,
+    /// White balance gain per unit of Temperature / Tint (linear light).
+    pub wb: f32,
+    /// How far Highlights / Shadows at ±100 move display luminance.
+    pub tone: f32,
+}
+
+/// Every process version, oldest first (`version` = index + 1).
+pub const PROCESSES: &[Process] = &[Process { version: 1, wb: 0.004, tone: 0.35 }];
+
+/// The process version new edits are made with.
+pub const PROCESS: u32 = PROCESSES.len() as u32;
+
+/// The constants of process `v` (an unknown newer one, e.g. from a newer copy over sync, renders as
+/// the newest this build knows; 0 as the first).
+pub fn process(v: u32) -> &'static Process {
+    let i = (v.max(1) as usize).min(PROCESSES.len()) - 1;
+    &PROCESSES[i]
+}
+
+/// Edits saved before process versions existed were made with the first.
+fn first_process() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
 pub struct Edit {
     /// Straighten, degrees (positive = clockwise), −45…45.
@@ -33,32 +106,84 @@ pub struct Edit {
     /// Dust spots taken out (sensor coordinates; `dust::remove`), before everything else.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub spots: Vec<crate::dust::Spot>,
+    /// The develop process version this edit renders with ([`PROCESSES`]); new edits get [`PROCESS`],
+    /// edits saved without one are version 1.
+    #[serde(default = "first_process")]
+    #[specta(optional)]
+    pub process: u32,
+}
+
+impl Default for Edit {
+    fn default() -> Edit {
+        Edit {
+            angle: 0.0,
+            crop: None,
+            exposure: 0.0,
+            contrast: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+            temp: 0.0,
+            tint: 0.0,
+            vibrance: 0.0,
+            saturation: 0.0,
+            lens: crate::lens::LensMode::default(),
+            spots: vec![],
+            process: PROCESS,
+        }
+    }
 }
 
 impl Edit {
+    /// Nothing changed (whatever process version it names).
     pub fn is_identity(&self) -> bool {
-        *self == Edit::default()
+        Edit { process: PROCESS, ..self.clone() } == Edit::default()
     }
 
-    /// Every value in its range, NaN/∞ → neutral, the crop inside the frame (or none). Applied
-    /// wherever edits come in (loaded, saved, received over sync), so a damaged or hostile
-    /// edits.json can't ask the renderer for a 5 TB image.
+    /// A slider's value by its [`Slider::id`].
+    pub fn value(&self, id: &str) -> Option<f32> {
+        Some(match id {
+            "angle" => self.angle,
+            "exposure" => self.exposure,
+            "contrast" => self.contrast,
+            "highlights" => self.highlights,
+            "shadows" => self.shadows,
+            "temp" => self.temp,
+            "tint" => self.tint,
+            "vibrance" => self.vibrance,
+            "saturation" => self.saturation,
+            _ => return None,
+        })
+    }
+
+    fn value_mut(&mut self, id: &str) -> Option<&mut f32> {
+        Some(match id {
+            "angle" => &mut self.angle,
+            "exposure" => &mut self.exposure,
+            "contrast" => &mut self.contrast,
+            "highlights" => &mut self.highlights,
+            "shadows" => &mut self.shadows,
+            "temp" => &mut self.temp,
+            "tint" => &mut self.tint,
+            "vibrance" => &mut self.vibrance,
+            "saturation" => &mut self.saturation,
+            _ => return None,
+        })
+    }
+
+    /// Every value in its range ([`SLIDERS`]), NaN/∞ → neutral, the crop inside the frame (or none),
+    /// a known process version. Applied wherever edits come in (loaded, saved, received over sync),
+    /// so a damaged or hostile edits.json can't ask the renderer for a 5 TB image.
     pub fn sanitize(&self) -> Edit {
-        let r = |v: f32, lim: f32| if v.is_finite() { v.clamp(-lim, lim) } else { 0.0 };
-        Edit {
-            angle: r(self.angle, 45.0),
-            crop: self.crop.and_then(clamp_crop),
-            exposure: r(self.exposure, 4.0),
-            contrast: r(self.contrast, 100.0),
-            highlights: r(self.highlights, 100.0),
-            shadows: r(self.shadows, 100.0),
-            temp: r(self.temp, 100.0),
-            tint: r(self.tint, 100.0),
-            vibrance: r(self.vibrance, 100.0),
-            saturation: r(self.saturation, 100.0),
-            lens: self.lens,
-            spots: self.spots.iter().filter_map(crate::dust::Spot::sanitize).take(crate::dust::remove::MAX_SPOTS).collect(),
+        let mut e = self.clone();
+        for s in SLIDERS {
+            if let Some(v) = e.value_mut(s.id) {
+                *v = if v.is_finite() { v.clamp(s.min, s.max) } else { 0.0 };
+            }
         }
+        e.crop = self.crop.and_then(clamp_crop);
+        e.spots = self.spots.iter().filter_map(crate::dust::Spot::sanitize).take(crate::dust::remove::MAX_SPOTS).collect();
+        e.process = self.process.clamp(1, PROCESS);
+        e
     }
 }
 
@@ -130,8 +255,14 @@ fn bilinear(img: &RgbImage, x: f32, y: f32) -> [u8; 3] {
     o
 }
 
-/// Tone and colour, per pixel. Works in linear light for exposure/WB, display space for contrast.
+/// Tone and colour, per pixel, with the edit's process version. Works in linear light for
+/// exposure/WB, display space for contrast.
 pub fn tone(img: &mut RgbImage, e: &Edit) {
+    tone_with(img, e, process(e.process));
+}
+
+/// [`tone`] with the given process constants (mirrored in `gldevelop.ts`).
+pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
     if e.exposure == 0.0
         && e.contrast == 0.0
         && e.highlights == 0.0
@@ -146,7 +277,8 @@ pub fn tone(img: &mut RgbImage, e: &Edit) {
     // A 3×256 → output LUT isn't enough (channels interact), so do it per pixel; it's cheap.
     let lin: Vec<f32> = (0..256).map(|v| srgb_to_lin(v as f32 / 255.0)).collect();
     let gain = 2f32.powf(e.exposure);
-    let (wr, wg, wb) = (1.0 + 0.004 * e.temp, 1.0 - 0.004 * e.tint, 1.0 - 0.004 * e.temp);
+    let (wr, wg, wb) = (1.0 + p.wb * e.temp, 1.0 - p.wb * e.tint, 1.0 - p.wb * e.temp);
+    let k = p.tone;
     let (hi, sh, con) = (e.highlights / 100.0, e.shadows / 100.0, e.contrast / 100.0);
     let (sat, vib) = (e.saturation / 100.0, e.vibrance / 100.0);
     // powf is most of the cost; tables are exact to well under one 8-bit step.
@@ -180,7 +312,7 @@ pub fn tone(img: &mut RgbImage, e: &Edit) {
             let ld = enc(l);
             let ws = (1.0 - ld / 0.5).clamp(0.0, 1.0).powi(2);
             let wh = ((ld - 0.5) / 0.5).clamp(0.0, 1.0).powi(2);
-            let ld2 = (ld + sh * 0.35 * ws + hi * 0.35 * wh).clamp(0.0, 1.0);
+            let ld2 = (ld + sh * k * ws + hi * k * wh).clamp(0.0, 1.0);
             let ratio = dec(ld2) / l;
             r *= ratio;
             g *= ratio;
@@ -232,6 +364,27 @@ pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
     let mut out = if g.angle == 0.0 && g.crop.is_none() { src } else { geometry(&src, e) };
     tone(&mut out, e);
     Some(out)
+}
+
+/// The largest image [`render`] is asked for (a full-size export).
+pub const FULL: u32 = 16384;
+
+/// Render an edit at an export size: the source is decoded large enough that the **cropped** frame
+/// still has the size's pixels (a 2048 px export of a 50% crop decodes ~4096 px), then the output
+/// is resized to the size (Lanczos3; never enlarged). Sizes act on the cropped output, never the
+/// source (J5-01). Exports and Publish's rendered JPEGs both come through here.
+pub fn render_sized(path: &Path, e: &Edit, size: &export::Size) -> Option<RgbImage> {
+    let g = e.sanitize();
+    let [_, _, cw, ch] = g.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    let decode = match size.long_edge() {
+        None => FULL,
+        // The output's long side is at least decode × min(cw, ch) (whichever side of the frame is long);
+        // a little more, so the final resize sets the exact size rather than the decoder's rounding.
+        Some(n) => ((n as f32 / cw.min(ch) * 1.02).ceil() as u32 + 4).clamp(1, FULL),
+    };
+    let img = render(path, &g, decode)?;
+    let (w, h) = size.fit(img.width(), img.height());
+    Some(if (w, h) == img.dimensions() { img } else { crate::preview::resize(&img, w, h, fast_image_resize::FilterType::Lanczos3) })
 }
 
 /// The rotation that levels a photo, when one is found with confidence (`horizon::level_photo`).
@@ -293,12 +446,15 @@ pub fn edit_in(edits: &HashMap<String, Edit>, root: &Path, file: &Path) -> Optio
     others.iter().filter_map(|p| rel(p)).find_map(|r| edits.get(&r).cloned())
 }
 
-pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
+/// Save a photo's edit (under its shot's key) and note it in the photo's history. Returns what
+/// changed, in words ("Exposure +0.70 EV"), for undo labels.
+pub fn save_edit(file: &Path, e: &Edit) -> Result<String> {
     let e = &e.sanitize();
     let root = crate::library::root_of(file).context("not in a siftshot library")?;
     let key = edit_key(file);
     let rel = key.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let mut all = load_edits(&root);
+    let was = edit_in(&all, &root, file).unwrap_or_default();
     // An edit saved under the pair's JPEG before (library data: moved to the shot's key, never lost).
     let mut moved: Vec<String> = vec![];
     if key != file
@@ -319,63 +475,20 @@ pub fn save_edit(file: &Path, e: &Edit) -> Result<()> {
     for old in &moved {
         crate::records::touch(&root, old, crate::records::EDITS)?;
     }
+    let what = history::record(&root, &rel, &was, e, chrono::Utc::now().timestamp())?;
     crate::xmp::after_change(&key, crate::xmp::Force { develop: true, ..Default::default() });
-    Ok(())
+    Ok(what)
+}
+
+/// A photo's edit history, newest last (`history`).
+pub fn history_of(file: &Path) -> Vec<history::Step> {
+    let Some(root) = crate::library::root_of(file) else { return vec![] };
+    let key = edit_key(file);
+    key.strip_prefix(&root).map(|r| history::steps(&root, &r.to_string_lossy().replace('\\', "/"))).unwrap_or_default()
 }
 
 pub fn edit_for(file: &Path) -> Edit {
     crate::library::root_of(file).and_then(|root| edit_in(&load_edits(&root), &root, file)).unwrap_or_default()
-}
-
-// ---------- export ----------
-
-/// Render full size and write a JPEG with the camera's metadata. Returns the written path.
-pub fn export(path: &Path, e: &Edit, dest_dir: &Path, quality: u8, max_px: Option<u32>) -> Result<PathBuf> {
-    let img = render(path, e, max_px.unwrap_or(16384)).context("could not read the photo")?;
-    std::fs::create_dir_all(dest_dir)?;
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let mut out = dest_dir.join(format!("{stem}.jpg"));
-    let mut n = 1;
-    while out.exists() {
-        out = dest_dir.join(format!("{stem}_{n}.jpg"));
-        n += 1;
-    }
-    let buf = crate::preview::encode_jpeg(&img, quality).context("encoding the JPEG")?;
-    std::fs::write(&out, &buf)?; // an exported JPEG, not library state
-    // Carry the camera metadata over (shot time keeps the export linked to its original).
-    if let Some(m) = crate::media::read_meta(path) {
-        use little_exif::exif_tag::ExifTag;
-        use little_exif::rational::uR64;
-        let mut md = little_exif::metadata::Metadata::new();
-        let r = |v: f64| uR64 { nominator: (v * 10000.0).round() as u32, denominator: 10000 };
-        if let Some(t) = m.taken {
-            md.set_tag(ExifTag::DateTimeOriginal(t.format("%Y:%m:%d %H:%M:%S").to_string()));
-        }
-        if let Some(v) = m.make {
-            md.set_tag(ExifTag::Make(v));
-        }
-        if let Some(v) = m.model {
-            md.set_tag(ExifTag::Model(v));
-        }
-        if let Some(v) = m.lens {
-            md.set_tag(ExifTag::LensModel(v));
-        }
-        if let Some(v) = m.iso {
-            md.set_tag(ExifTag::ISO(vec![v.min(u16::MAX as u32) as u16]));
-        }
-        if let Some(v) = m.aperture {
-            md.set_tag(ExifTag::FNumber(vec![r(v)]));
-        }
-        if let Some(v) = m.shutter {
-            md.set_tag(ExifTag::ExposureTime(vec![r(v)]));
-        }
-        if let Some(v) = m.focal {
-            md.set_tag(ExifTag::FocalLength(vec![r(v)]));
-        }
-        md.set_tag(ExifTag::Software("siftshot".into()));
-        md.write_to_file(&out).context("writing metadata")?;
-    }
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -420,5 +533,70 @@ mod tests {
         let mut b = img.clone();
         tone(&mut b, &bright);
         assert!(b.get_pixel(5, 5)[0] >= img.get_pixel(5, 5)[0]);
+    }
+
+    /// A photo's tone edit as process version 1 renders it, sampled: frozen. If this fails, the
+    /// maths of a shipped version changed: put the old maths back and add a new process version.
+    const V1_GOLDEN: [[u8; 3]; 6] = [[0, 0, 0], [13, 253, 92], [170, 150, 123], [255, 7, 132], [255, 255, 231], [94, 125, 80]];
+
+    fn tone_sample(e: &Edit, table: &[Process]) -> Vec<[u8; 3]> {
+        let src = RgbImage::from_fn(64, 48, |x, y| image::Rgb([(x * 4) as u8, (y * 5) as u8, ((x + y) * 2) as u8]));
+        let mut img = src.clone();
+        let i = (e.process.max(1) as usize).min(table.len()) - 1;
+        tone_with(&mut img, e, &table[i]);
+        [(0, 0), (10, 40), (32, 24), (50, 5), (63, 47), (20, 20)].iter().map(|&(x, y)| img.get_pixel(x, y).0).collect()
+    }
+
+    fn graded(process: u32) -> Edit {
+        Edit { exposure: 0.6, contrast: 20.0, highlights: -40.0, shadows: 35.0, temp: 25.0, tint: -10.0, vibrance: 15.0, saturation: 10.0, process, ..Default::default() }
+    }
+
+    /// LightCraft study: a retune never changes a saved edit. An edit saved with version 1 renders
+    /// the same with today's table, with a table that gained a retuned version 2, and matches the
+    /// frozen samples; edits saved before versions existed load as version 1.
+    #[test]
+    fn saved_edits_render_the_same_after_a_retune_bump() {
+        let v1 = graded(1);
+        let now = tone_sample(&v1, PROCESSES);
+        let close = |a: &[[u8; 3]], b: &[[u8; 3]]| a.iter().zip(b).all(|(p, q)| (0..3).all(|k| (p[k] as i32 - q[k] as i32).abs() <= 1));
+        assert!(close(&now, &V1_GOLDEN), "version 1 renders as it shipped: {now:?}");
+        let bumped = [PROCESSES[0], Process { version: 2, wb: 0.006, tone: 0.5 }];
+        assert_eq!(tone_sample(&v1, &bumped), now, "a new version leaves version-1 edits alone");
+        assert_ne!(tone_sample(&graded(2), &bumped), now, "edits made with the new version use it");
+        // Saved before process versions: version 1, whatever PROCESS is now.
+        let old: Edit = serde_json::from_str(r#"{"exposure":0.6}"#).unwrap();
+        assert_eq!(old.process, 1);
+        assert_eq!(Edit::default().process, PROCESS);
+        // A version this build doesn't know (a newer copy over sync) renders as the newest it knows.
+        assert_eq!(process(99).version, PROCESS);
+        assert!(Edit { process: 99, ..Default::default() }.sanitize().process == PROCESS);
+        assert!(Edit { process: 1, ..Default::default() }.is_identity(), "no change is no change, whatever the version");
+    }
+
+    /// Sliders are defined once: every one names an `Edit` field, and sanitize holds each to its range.
+    #[test]
+    fn sliders_drive_the_ranges() {
+        for s in SLIDERS {
+            let mut e = Edit::default();
+            *e.value_mut(s.id).unwrap_or_else(|| panic!("{} is an Edit field", s.id)) = 1e9;
+            assert_eq!(e.sanitize().value(s.id), Some(s.max), "{}", s.id);
+            *e.value_mut(s.id).unwrap() = f32::NAN;
+            assert_eq!(e.sanitize().value(s.id), Some(0.0));
+            assert!(s.min == -s.max && s.step > 0.0);
+        }
+        assert_eq!(SLIDERS.iter().find(|s| s.id == "angle").map(|s| s.max), Some(45.0), "±45° everywhere");
+    }
+
+    /// J5-01 at the render level: `render_sized` crops first, then scales the output.
+    #[test]
+    fn render_sized_scales_after_the_crop() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("a.jpg");
+        std::fs::write(&p, crate::preview::encode_jpeg(&crate::testkit::picture(3, 3000, 2000), 90).unwrap()).unwrap();
+        let e = Edit { angle: -3.0, crop: Some([0.2, 0.0, 2.0 / 3.0, 1.0]), ..Default::default() };
+        let img = render_sized(&p, &e, &export::Size::LongEdge { px: 1024 }).unwrap();
+        assert_eq!(img.dimensions(), (1024, 1024));
+        let full = render_sized(&p, &e, &export::Size::Full).unwrap();
+        assert_eq!(full.dimensions(), (2000, 2000));
     }
 }

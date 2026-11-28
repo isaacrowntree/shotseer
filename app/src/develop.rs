@@ -11,6 +11,12 @@ macro_rules! develop_commands {
             develop::save_edit,
             develop::auto_straighten,
             develop::export_photos,
+            develop::export_cancel,
+            develop::export_plan,
+            develop::edit_history,
+            develop::paste_edit,
+            develop::save_edits,
+            develop::pick_image,
             develop::dust_photo,
             develop::remove_dust,
             develop::remove_dust_day,
@@ -65,12 +71,52 @@ pub(crate) async fn get_edit(path: String) -> siftshot::develop::Edit {
         .unwrap_or_default()
 }
 
-/// Runs on the writer thread, in the order edits were made (see `serial_writes`).
+/// Runs on the writer thread, in the order edits were made (see `serial_writes`). Returns what
+/// changed, in words ("Exposure +0.70 EV"), for the undo toast.
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn save_edit(path: String, edit: siftshot::develop::Edit) -> Res<()> {
+pub(crate) fn save_edit(path: String, edit: siftshot::develop::Edit) -> Res<String> {
     let p = local_path(&path).ok_or("Not a local file.")?;
     siftshot::develop::save_edit(&p, &edit).map_err(err)
+}
+
+/// Several photos' edits at once (undoing a paste). Writer thread.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn save_edits(edits: Vec<(String, siftshot::develop::Edit)>) -> Res<()> {
+    for (path, e) in &edits {
+        let p = local_path(path).ok_or("Not a local file.")?;
+        siftshot::develop::save_edit(&p, e).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// Paste `tools` from `from` onto each photo's saved edit. Returns each photo's edit from before,
+/// for Undo. Writer thread, so it lands after any edit still being saved.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn paste_edit(
+    paths: Vec<String>,
+    from: siftshot::develop::Edit,
+    tools: Vec<siftshot::develop::history::Tool>,
+) -> Res<Vec<(String, siftshot::develop::Edit)>> {
+    let mut before = vec![];
+    for path in paths {
+        let p = local_path(&path).ok_or("Not a local file.")?;
+        let was = siftshot::develop::edit_for(&p);
+        siftshot::develop::save_edit(&p, &siftshot::develop::history::paste(&was, &from, &tools)).map_err(err)?;
+        before.push((path, was));
+    }
+    Ok(before)
+}
+
+/// A photo's edit history, newest last.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn edit_history(path: String) -> Vec<siftshot::develop::history::Step> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).map(|p| siftshot::develop::history_of(&p)).unwrap_or_default())
+        .await
+        .unwrap_or_default()
 }
 
 /// The rotation that levels a photo and how sure it is (`angle` null: "No horizon found").
@@ -86,31 +132,157 @@ pub(crate) async fn auto_straighten(path: String) -> siftshot::horizon::Level {
         .unwrap_or(none)
 }
 
-/// Export edited photos as JPEGs into Exports/{year}/{the library day's folder name}/.
+/// Set by Cancel in the Export sheet; the running export stops after the current photo.
+static EXPORT_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Where a photo's export goes: the chosen folder, else `<exports>/<year>/<the library day's folder>`
+/// (exports: Settings, else beside the library).
+fn export_dir(p: &Path, chosen: Option<&str>, s: &Settings) -> Res<PathBuf> {
+    if let Some(c) = chosen.filter(|c| !c.trim().is_empty()) {
+        return local_path(c).ok_or_else(|| "That folder isn't on this computer.".to_string());
+    }
+    let root = siftshot::library::root_of(p).ok_or("This photo isn't in a Siftshot library: choose a folder to export to.")?;
+    let exports_root = s.exports.clone().unwrap_or_else(|| root.parent().unwrap_or(&root).join("Exports"));
+    let day = p.parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    let year = day.get(..4).filter(|y| y.chars().all(|c| c.is_ascii_digit())).unwrap_or("Undated").to_string();
+    Ok(exports_root.join(year).join(day))
+}
+
+/// One photo's export.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub(crate) struct ExportResult {
+    pub photo: String,
+    /// The file written (or, when skipped, the one already there).
+    pub out: Option<String>,
+    pub skipped: bool,
+    pub error: Option<String>,
+}
+
+/// What an export did: every photo's result, the folders written to.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub(crate) struct ExportReport {
+    pub results: Vec<ExportResult>,
+    pub folders: Vec<String>,
+    pub written: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub cancelled: bool,
+}
+
+/// Export photos with their edits (J5-03…J5-08): each photo's result (a failure doesn't stop the
+/// rest), progress as `export-progress`, Cancel between photos (`export_cancel`). `dest` None:
+/// the exports folder by year and day.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn export_photos(app: AppHandle, paths: Vec<String>, quality: u8) -> Res<Vec<String>> {
+pub(crate) async fn export_photos(
+    app: AppHandle,
+    paths: Vec<String>,
+    options: siftshot::develop::export::Options,
+    dest: Option<String>,
+) -> Res<ExportReport> {
+    EXPORT_CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let s = Settings::load();
-        let mut out = vec![];
-        for (i, p) in paths.iter().enumerate() {
-            let p = local_path(p).ok_or("Not a local file.")?;
-            let root = siftshot::library::root_of(&p).ok_or("This photo isn't in a siftshot library")?;
-            let exports_root = s.exports.clone().unwrap_or_else(|| root.parent().unwrap_or(&root).join("Exports"));
-            let day = p.parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-            let year = day.get(..4).filter(|y| y.chars().all(|c| c.is_ascii_digit())).unwrap_or("Undated").to_string();
-            let dest = exports_root.join(&year).join(&day);
-            let edit = siftshot::develop::edit_for(&p);
-            let written = siftshot::develop::export(&p, &edit, &dest, quality, None).map_err(err)?;
-            let taken = siftshot::media::read_meta(&p).and_then(|m| m.taken);
-            let _ = siftshot::picks::append_record(&root, &written, &p, &format!("{year}/{day}"), taken);
+        let mut rep = ExportReport { results: vec![], folders: vec![], written: 0, skipped: 0, failed: 0, cancelled: false };
+        let _ = ExportProgressEvent(0, paths.len()).emit(&app);
+        for (i, path) in paths.iter().enumerate() {
+            if EXPORT_CANCEL.load(std::sync::atomic::Ordering::SeqCst) {
+                rep.cancelled = true;
+                break;
+            }
+            let one = || -> Res<siftshot::develop::export::Outcome> {
+                let p = local_path(path).ok_or("Not a local file.")?;
+                let dir = export_dir(&p, dest.as_deref(), &s)?;
+                let edit = siftshot::develop::edit_for(&p);
+                let out = siftshot::develop::export::export(&p, &edit, &dir, &options, i).map_err(err)?;
+                if let (siftshot::develop::export::Outcome::Written(w), Some(root)) = (&out, siftshot::library::root_of(&p)) {
+                    let shoot = dir.strip_prefix(dir.parent().and_then(Path::parent).unwrap_or(&dir)).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+                    let taken = siftshot::media::read_meta(&p).and_then(|m| m.taken);
+                    let _ = siftshot::picks::append_record(&root, w, &p, &shoot, taken);
+                }
+                Ok(out)
+            };
+            let r = match one() {
+                Ok(siftshot::develop::export::Outcome::Written(w)) => {
+                    rep.written += 1;
+                    ExportResult { photo: path.clone(), out: Some(w.display().to_string()), skipped: false, error: None }
+                }
+                Ok(siftshot::develop::export::Outcome::Skipped(w)) => {
+                    rep.skipped += 1;
+                    ExportResult { photo: path.clone(), out: Some(w.display().to_string()), skipped: true, error: None }
+                }
+                Err(e) => {
+                    rep.failed += 1;
+                    ExportResult { photo: path.clone(), out: None, skipped: false, error: Some(e) }
+                }
+            };
+            if let Some(dir) = r.out.as_deref().and_then(|o| Path::new(o).parent()).map(|d| d.display().to_string())
+                && !rep.folders.contains(&dir)
+            {
+                rep.folders.push(dir);
+            }
+            rep.results.push(r);
             let _ = ExportProgressEvent(i + 1, paths.len()).emit(&app);
-            out.push(written.display().to_string());
         }
-        Ok(out)
+        Ok(rep)
     })
     .await
     .map_err(err)?
+}
+
+/// Stop the running export after the photo it's on.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn export_cancel() {
+    EXPORT_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// What the Export sheet says before exporting: where the files go and, for one photo, its pixel
+/// size at that size (J5-17: a RAW exports at its built-in preview's size; `small` under 3000 px).
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub(crate) struct ExportPlan {
+    pub folder: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub raw_preview: bool,
+    pub small: bool,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn export_plan(path: String, size: siftshot::develop::export::Size, dest: Option<String>) -> ExportPlan {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = local_path(&path);
+        let folder = p.as_deref().and_then(|p| export_dir(p, dest.as_deref(), &Settings::load()).ok()).map(|d| d.display().to_string());
+        let raw_preview = p.as_deref().is_some_and(|p| siftshot::media::classify(p) == Some(siftshot::media::Kind::Raw));
+        let full = p.as_deref().and_then(siftshot::develop::export::source_size);
+        let wh = p.as_deref().and_then(|p| siftshot::develop::export::planned_size(p, &siftshot::develop::edit_for(p), &size));
+        ExportPlan {
+            folder,
+            width: wh.map(|w| w.0),
+            height: wh.map(|w| w.1),
+            raw_preview,
+            small: raw_preview && full.is_some_and(|(w, h)| w.max(h) < 3000),
+        }
+    })
+    .await
+    .unwrap_or(ExportPlan { folder: None, width: None, height: None, raw_preview: false, small: false })
+}
+
+/// Choose a picture for the export watermark (PNG with transparency, or JPEG).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn pick_image(app: AppHandle) -> Option<String> {
+    let r = app
+        .dialog()
+        .file()
+        .set_title("Choose a watermark picture")
+        .add_filter("Picture", &["png", "jpg", "jpeg"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string());
+    crate::platform::leave_cards();
+    r
 }
 
 // ---------- dust (stream DUST: named hunk) ----------

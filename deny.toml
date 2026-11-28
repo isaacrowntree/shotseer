@@ -16,7 +16,7 @@ unmaintained = "workspace"
 # Every ignore carries its reason; revisit them when the upstream fix lands (docs/research/oss-conventions-2026-11-27.md).
 ignore = [
   # quick-xml 0.37 (DoS on crafted XML) comes only through little_exif, which siftshot uses solely to *write* EXIF
-  # into JPEGs it has just encoded itself (src/develop.rs export): no untrusted XML reaches it. little_exif
+  # into JPEGs it has just encoded itself (src/develop/export.rs): no untrusted XML reaches it. little_exif
   # 0.6.23 (latest) still requires ^0.37.5.
   { id = "RUSTSEC-2026-0194", reason = "unreachable: little_exif only writes EXIF into our own exports" },
   { id = "RUSTSEC-2026-0195", reason = "unreachable: little_exif only writes EXIF into our own exports" },

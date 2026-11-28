@@ -1,4 +1,4 @@
-// Develop on the GPU: the same straighten/crop/tone maths as src/develop.rs (which renders
+// Develop on the GPU: the same straighten/crop/tone maths as src/develop/mod.rs (which renders
 // exports), as a WebGL2 fragment shader, so every slider move redraws within a frame.
 import type { Edit } from "./types";
 import type { LensCorrection } from "./bindings";

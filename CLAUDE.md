@@ -48,7 +48,7 @@ Rust workspace, MIT OR Apache-2.0 (ADR 0017), one version (root `Cargo.toml` `[w
 - Keyboard shortcuts live in one table, `app/frontend/src/lib/keys.ts` (Lightroom Classic's defaults): components `bind({ id: handler })`, App dispatches. Hint bars, the Ctrl/⌘+/ overlay and `site/shortcuts.html` come from it; after changing it run `cargo xtask shortcuts` (`check` fails on a stale page). Never hard-code a key elsewhere.
 - **Flaky tests are fixed, never just logged or retried.** Find the shared state (process-wide env vars, OS locks, ports, the clock, other test threads spawning processes) and make the test own its inputs; prove it with repeated full-suite runs under load.
 - **Every per-photo store registers with `photo_state::registry()`** (ADR 0020): implement `PhotoStore` (re-key, forget, export, import) and write only through `photo_state::save`; anything else in `.siftshot` goes in `NOT_PER_PHOTO` with its reason. Movers never touch a store directly. Keys are `RelPath` (`RelPath::from_abs` / `parse`), converted at the edges. `photo_state::tests` fail on an unregistered entry or an unsafe write.
-- The develop maths exists twice: `src/develop.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (WebGL preview). Change both; the UI e2e checks they match.
+- The develop maths exists twice: `src/develop/mod.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (WebGL preview). Change both; the UI e2e checks they match.
 
 ## Build and test
 

@@ -29,7 +29,7 @@ Contributions are welcome: bug reports, cards and files that siftshot gets wrong
   `cargo xtask gen` (it also rewrites the shortcuts page and the notices) and commit the result.
 - **Commands and UI steps are listed per module.** A new Tauri command goes in its module's `<module>_commands!`
   list (a test fails on one that's missing); a new UI test step in its area's `steps` (`e2e/tests/ui/<area>.rs`).
-- **Develop maths lives twice**: `src/develop.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (the WebGL
+- **Develop maths lives twice**: `src/develop/mod.rs` (exports) and `app/frontend/src/lib/gldevelop.ts` (the WebGL
   preview). Change both; the UI test checks they match.
 - **Describe it in your own words.** A couple of honest sentences about what broke and what you did beats a
   generated summary. Use whatever tools you like to write the code; make sure the description is something you

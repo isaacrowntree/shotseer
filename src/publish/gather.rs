@@ -135,7 +135,11 @@ impl Context {
                 let key = format!("blake3:{}", h.finalize().to_hex());
                 let (q, max) = if send == SendAs::Original { SendAs::Full.render() } else { send.render() };
                 std::fs::create_dir_all(scratch)?;
-                let out = crate::develop::export(photo, &edit, scratch, q, max).context("rendering the JPEG")?;
+                let size = max.map_or(crate::develop::export::Size::Full, |px| crate::develop::export::Size::LongEdge { px });
+                let opts = crate::develop::export::Options::render(size, q);
+                let out = match crate::develop::export::export(photo, &edit, scratch, &opts, 0).context("rendering the JPEG")? {
+                    crate::develop::export::Outcome::Written(p) | crate::develop::export::Outcome::Skipped(p) => p,
+                };
                 (out, true, key)
             }
         };
