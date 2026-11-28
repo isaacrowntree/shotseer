@@ -89,7 +89,10 @@
   </section>
   <section>
     <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" id="develop-crop" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>{cropping ? "↵" : kbd("crop")}</kbd></button></div>
-    <div class="seg aspects" role="group" aria-label="Aspect ratio">
+    <!-- A click on a ratio leaves the focus where it was, so Enter then finishes the crop (crop-done)
+         instead of pressing the ratio again; from the keyboard (Tab) the buttons work as usual. -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div class="seg aspects" role="group" aria-label="Aspect ratio" onmousedown={(e) => e.preventDefault()}>
       <button type="button" aria-pressed={aspect === "free"} onclick={() => onaspect("free")}>Free</button>
       <button type="button" aria-pressed={aspect === "original"} onclick={() => onaspect("original")}>Original</button>
       {#each RATIOS as [id, a, b] (id)}<button type="button" data-ratio={id} aria-pressed={aspect === id} onclick={() => onaspect(id)}>{portrait && a !== b ? `${b}:${a}` : `${a}:${b}`}</button>{/each}
@@ -99,7 +102,7 @@
       {#if aspect === "custom"}
         <span class="custom"><input type="text" inputmode="decimal" aria-label="Custom ratio width" value={custom[0]} onchange={(e) => oncustom(+e.currentTarget.value, custom[1])} onkeydown={(e) => e.stopPropagation()} />:<input type="text" inputmode="decimal" aria-label="Custom ratio height" value={custom[1]} onchange={(e) => oncustom(custom[0], +e.currentTarget.value)} onkeydown={(e) => e.stopPropagation()} /></span>
       {/if}
-      <button class="btn small" type="button" id="develop-swap" disabled={aspect === "free" || aspect === "1"} onclick={onswap} title={`Turn the frame between landscape and portrait (${kbd("crop-swap")} while cropping)`}>{portrait ? "Portrait" : "Landscape"} ⇄</button>
+      <button class="btn small" type="button" id="develop-swap" onmousedown={(e) => e.preventDefault()} disabled={aspect === "free" || aspect === "1"} onclick={onswap} title={`Turn the frame between landscape and portrait (${kbd("crop-swap")} while cropping)`}>{portrait ? "Portrait" : "Landscape"} ⇄</button>
     </div>
     {@render slider(angle)}
     <div class="croprow">
