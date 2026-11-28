@@ -219,12 +219,14 @@ export class AppState {
   }
 
   // ---------- toast ----------
+  // A toast with an action stays until it's used, replaced or you go elsewhere: an offer that times
+  // out under you is lost (J5-04, stream F's rule "action toasts persist"; F's Toast adds Dismiss).
   showToast(msg: string, err = false, action?: [string, () => void]) {
     this.toast = { msg, err, action };
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = null), action ? 9000 : 3500);
+    if (!action) this.toastTimer = setTimeout(() => (this.toast = null), 3500);
   }
-  hideToast() { this.toast = null; }
+  hideToast() { this.toast = null; clearTimeout(this.toastTimer); }
 
   // ---------- library ----------
   // Shots from the camera's FTP transfer were filed: refresh the library and the open day.
