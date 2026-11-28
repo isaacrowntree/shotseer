@@ -213,7 +213,7 @@
           <li data-component={r.id}>
             <label class="check" class:off={!can || !needsMet(r)}>
               <input type="checkbox" checked={picked.has(r.id) && can && needsMet(r)} disabled={!can || !needsMet(r) || c.installing} onchange={(e) => toggle(r, (e.currentTarget as HTMLInputElement).checked)} />
-              <span><b>{r.title}</b>{#if can} · {gb(r.size)}{:else if r.built_in} · built in{:else if r.installed || r.action === "system"} · already here{:else if r.problem} · unavailable now{/if}
+              <span><b>{r.title}</b>{#if can}{` · ${gb(r.size)}`}{:else if r.built_in}{" · built in"}{:else if r.installed || r.action === "system"}{" · already here"}{:else if r.problem}{" · unavailable now"}{/if}
                 <span class="muted">{r.purpose}.</span>
                 {#if can}<span class="muted">{r.without}</span>{/if}
                 {#if can && !needsMet(r)}<span class="muted">Needs the {c.rows?.find((o) => o.id === r.needs)?.title ?? r.needs}: tick it first.</span>{/if}
