@@ -40,6 +40,12 @@ LightCraft reads `crs:`, ratings, labels and keywords and keeps flags in `lc:fla
 `lc:flag` (owned by namespace URI) and leaves `lc:settings` byte for byte. "Open in Lightroom / LightCraft" for the
 selection when installed.
 
+**Long-term companion:** the owner expects LightCraft to grow to match Lightroom and to use it alongside Siftshot
+(Siftshot culls, imports, tethers and syncs; LightCraft develops). So the LightCraft handoff is first-class, not a
+courtesy: a round-trip test reads and writes sidecars with LightCraft's own XMP code at a pinned revision, so a change
+on either side that would lose the other's work fails `check`; Siftshot follows LightCraft's metadata fields as they
+evolve; and "Open in LightCraft" ships alongside "Open in Lightroom".
+
 ## Consequences
 
 - Plan items outside "Build" go to ROADMAP as "left to the editor", with this ADR as the reason.
