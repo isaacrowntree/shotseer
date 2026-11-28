@@ -294,21 +294,36 @@ stands on its own and satisfies every job. **Data-safety findings come before an
   H (told: J4-03), C2 (J7, live-applied credentials first), D (J5, the export crop size bug first), E (J3, J11 handoff),
   F (J13, empty states), G (J4, J10 entry points, J12 naming/Help), LIB UI and PEOPLE (J4, J10).
 
-## Codegen and macros (2026-11-28, stream CODEGEN; next free slot)
+## Rust quality: codegen, macros and maturity (2026-11-28, stream RUSTQ; next free slot)
 
-Every merge today conflicted in the same hand-kept lists. Rule: a Rust macro where Rust can generate the
-code at compile time; a generated, checked file only where another language needs it. Each item ends a
-class of merge conflict or forgotten registration.
+Every merge today conflicted in the same hand-kept lists. Order of preference (what experienced Rust
+projects do): functions → generics/traits → derives from well-known crates → our own `macro_rules!` for
+real repetition → own proc macros only as a last resort (compile time, IDE and debugging cost). No
+link-time registration (`inventory`/`linkme`): fragile and not portable. Generated, checked files only
+where another language needs the output.
 
 | Item | Today | Change |
 |---|---|---|
-| App commands | one long `tauri_specta::collect_commands!` list in `app/src/main.rs` every stream edits | per-module `commands!` lists (or an attribute + `inventory`) gathered in one line; a test that every `#[tauri::command]` is registered |
-| UI test steps | `step!`/`xfail!` lines appended at one spot in `e2e/tests/ui.rs` | `#[step(order = …)]` attribute registering steps (inventory); order kept explicit |
-| Settings | a field in `config.rs` + default + Settings form + bindings type | one `settings!` declaration expanding to struct, defaults, form metadata and the specta type |
-| Per-photo stores | `PER_PHOTO` + edits + people.db + caches listed by hand in each mover | `register_store!` (stream MOVE's registry) so a store can't exist unregistered |
-| Hook pairs, JSON maps | repeated `OnceLock` hook + setter pairs (`xmp::on_failed`, `on_held`, …), per-store `load_map`/`save_map` | a small `hook!` macro; one typed `JsonStore<T>` |
-| Generated files | `bindings.ts`, shell completions, notices conflict on every merge | `.gitattributes` `merge=ours` driver + `cargo xtask gen` after merge, verified by `check` |
-| CLAUDE.md tables | module table and test hooks kept by hand | generated from module docs / a hooks list, checked by `check` (like the shortcuts page) |
+| App commands | one long `collect_commands!` list in `app/src/main.rs` every stream edits | per-module `macro_rules!` command lists joined in one line; a test that every `#[tauri::command]` is registered |
+| UI test steps | `step!`/`xfail!` lines appended at one spot in `e2e/tests/ui.rs` | per-area step lists in separate files, joined explicitly in order |
+| Settings | field + default + form + bindings type in four places | serde `#[serde(default)]` + `specta::Type` derives; form metadata from one table |
+| Per-photo stores | listed by hand in each mover | a `PhotoStore` trait every store implements (stream MOVE), test that none is unregistered |
+| Hooks, JSON maps | repeated `OnceLock` hook/setter pairs (`xmp::on_failed`, `on_held`…), per-store `load_map`/`save_map` | generic `Hook<F>` and `JsonStore<T>`; then remove the globals in favour of a passed context |
+| Generated files | `bindings.ts`, completions, notices conflict on every merge | `.gitattributes` merge driver + `cargo xtask gen` after merge, verified by `check` |
+| CLAUDE.md tables | module table and test hooks by hand | generated from module docs / a hooks list, checked by `check` |
+
+Maturity items (audit, then fix the highest-value ones):
+1. **Types hold the rules**: `RelPath` newtype for library-relative paths (MOVE starts it); enums/option
+   structs instead of `bool` parameters (`xmp::write_through(photo, force, ai_tags, people)`); parse, don't validate.
+2. **Errors**: `thiserror` types in the library, `anyhow` + context at the app/CLI edge; clippy `unwrap_used`/`expect_used` outside tests.
+3. **No hidden global state**: statics with mutable state replaced by a context passed in (testability).
+4. **`unsafe`**: every block with `// SAFETY:`; `unsafe_op_in_unsafe_fn`; Miri where it can run.
+5. **Tests beyond examples**: proptest round trips (edits ↔ XMP, rel paths); `cargo-fuzz` targets for XMP, the ONNX protobuf reader, EXIF and sync request bodies (untrusted bytes); `insta` snapshots for structured output.
+6. **`tracing`** instead of `eprintln!` logs: spans and levels, feeding the Windows log and Report a Problem (ONBOARD).
+7. **`[workspace.lints]`**: one lint policy (selected pedantic, `missing_docs` on public items).
+8. **Compile time**: `cargo build --timings`; split the `siftshot` crate along its module seams (media/ml/xmp/sync/people…), heavy deps behind features. Target dirs reached 15–40 GB per worktree.
+9. **Supply chain**: `cargo audit` beside `cargo deny`.
+10. **Release profile and benches**: LTO/codegen-units/panic strategy measured; `divan` or `criterion` benches guarding the perf numbers.
 
 ## Deferred (with reasons; added to ROADMAP)
 
