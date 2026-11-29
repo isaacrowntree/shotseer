@@ -108,6 +108,11 @@ pub struct Edit {
     pub tint: f32,
     pub vibrance: f32,
     pub saturation: f32,
+    /// Quarter turns clockwise, 0–3 (the 90° rotate buttons), applied as the photo's orientation
+    /// (`preview::turn`): straighten and crop act on the turned frame.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    #[specta(optional)]
+    pub quarter: u8,
     /// Lens correction: automatic (default) or off (`crate::lens`, ADR 0016).
     #[specta(optional)]
     pub lens: crate::lens::LensMode,
@@ -136,6 +141,7 @@ impl Default for Edit {
             tint: 0.0,
             vibrance: 0.0,
             saturation: 0.0,
+            quarter: 0,
             lens: crate::lens::LensMode::default(),
             spots: vec![],
             process: PROCESS,
@@ -201,10 +207,15 @@ impl Edit {
             }
         }
         e.crop = self.crop.and_then(clamp_crop);
+        e.quarter = self.quarter % 4;
         e.spots = self.spots.iter().filter_map(crate::dust::Spot::sanitize).take(crate::dust::remove::MAX_SPOTS).collect();
         e.process = self.process.clamp(1, PROCESS);
         e
     }
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
 }
 
 /// A crop (x, y, w, h as fractions of the frame) clamped inside the frame: x, y in 0…1, w, h > 0,
@@ -390,7 +401,21 @@ pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
 
 /// Render an edit on a photo at most `max` px on the long edge.
 pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
-    let (src, o) = crate::preview::decode_unoriented(&pixels_of(path), max, max)?;
+    let (src, o) = decode_for_render(path, max)?;
+    Some(render_decoded(path, src, o, e))
+}
+
+/// The pixels [`render`] starts from: the photo's (or its JPEG twin's, [`pixels_of`]) as stored, at most
+/// `max` px, with their EXIF orientation. Callers that render one photo many times (the Edit preview)
+/// keep this and call [`render_decoded`].
+pub fn decode_for_render(path: &Path, max: u32) -> Option<(RgbImage, u16)> {
+    crate::preview::decode_unoriented(&pixels_of(path), max, max)
+}
+
+/// [`render`] from already decoded pixels (as stored, with orientation `o`): the one render path, so
+/// the Edit preview and exports can't drift apart.
+pub fn render_decoded(path: &Path, src: RgbImage, o: u16, e: &Edit) -> RgbImage {
+    let o = crate::preview::turn(o, e.quarter % 4);
     let mut src = crate::preview::orient(src, o);
     // Dust first, on the sensor's own pixels (spots are in sensor coordinates), then the lens, then
     // straighten and crop act on the corrected frame.
@@ -400,7 +425,7 @@ pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
     let g = e.sanitize();
     let mut out = if g.angle == 0.0 && g.crop.is_none() { src } else { geometry(&src, e) };
     tone(&mut out, e);
-    Some(out)
+    out
 }
 
 /// The largest image [`render`] is asked for (a full-size export).
@@ -649,6 +674,30 @@ pub fn on_saved(f: impl Fn(&Path, Option<&str>) + Send + Sync + 'static) {
 
 #[cfg(test)]
 mod tests {
+    /// A quarter turn renders the photo turned (portrait from landscape), the crop a share of the turned
+    /// frame, and the export plan says the turned size.
+    #[test]
+    fn a_quarter_turn_renders_turned_and_crops_the_turned_frame() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.jpg");
+        // Left half dark, right half light.
+        let img = RgbImage::from_fn(300, 200, |x, _| if x < 150 { image::Rgb([20, 20, 20]) } else { image::Rgb([230, 230, 230]) });
+        std::fs::write(&p, crate::preview::encode_jpeg(&img, 95).unwrap()).unwrap();
+        let right = Edit { quarter: 1, ..Default::default() };
+        let out = render(&p, &right, FULL).unwrap();
+        assert_eq!(out.dimensions(), (200, 300));
+        assert!(out.get_pixel(100, 30)[0] < 60 && out.get_pixel(100, 270)[0] > 200, "turned right: the left half is on top");
+        let left = Edit { quarter: 3, ..Default::default() };
+        assert!(render(&p, &left, FULL).unwrap().get_pixel(100, 30)[0] > 200, "turned left: the right half is on top");
+        let top = Edit { quarter: 1, crop: Some([0.0, 0.0, 1.0, 0.5]), ..Default::default() };
+        let out = render(&p, &top, FULL).unwrap();
+        assert_eq!(out.dimensions(), (200, 150));
+        assert!(out.pixels().all(|px| px[0] < 60), "the crop is a share of the turned frame");
+        assert_eq!(export::planned_size(&p, &right, &export::Size::Full), Some((200, 300)));
+        assert_eq!(history::describe(&Edit::default(), &right), "Rotate right");
+        assert_eq!(history::describe(&Edit { quarter: 2, ..Default::default() }, &right), "Rotate left");
+    }
+
     /// A RAW+JPEG shot renders from the camera's Fine JPEG beside the RAW (the RAW's built-in one is
     /// compressed far harder); a JPEG cut to another aspect is passed over, since edits are fractions
     /// of the frame.

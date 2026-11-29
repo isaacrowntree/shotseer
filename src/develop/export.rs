@@ -351,6 +351,7 @@ fn encode_jpeg(img: &RgbImage, quality: u8, space: icc::Space) -> Option<Vec<u8>
 pub fn planned_size(photo: &Path, edit: &Edit, size: &Size) -> Option<(u32, u32)> {
     let (w, h) = source_size(&super::pixels_of(photo))?;
     let g = edit.sanitize();
+    let (w, h) = if g.quarter % 2 == 1 { (h, w) } else { (w, h) };
     let [_, _, cw, ch] = g.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let (ow, oh) = (((w as f32 * cw).round() as u32).max(1), ((h as f32 * ch).round() as u32).max(1));
     Some(size.fit(ow, oh))

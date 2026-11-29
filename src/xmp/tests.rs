@@ -636,6 +636,7 @@ fn every_field() -> Edit {
         tint: -3.5,
         vibrance: 22.0,
         saturation: -9.75,
+        quarter: 3,
         lens: crate::lens::LensMode::Off,
         spots: vec![
             Spot { x: 0.31, y: 0.42, r: 0.0125, hard: 2.5, depth: 0.6, heal: None, auto: true },
@@ -706,6 +707,8 @@ mod roundtrip {
                 tint: t[4],
                 vibrance: t[5],
                 saturation: t[6],
+                // The 8th tone value picks a quarter turn too (0–3).
+                quarter: (t[7].abs() as u8) % 4,
                 lens: if off { crate::lens::LensMode::Off } else { crate::lens::LensMode::Auto },
                 spots,
                 process: crate::develop::PROCESS,

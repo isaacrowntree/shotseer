@@ -1,12 +1,15 @@
 <script lang="ts">
   // Lightroom-style crop frame over the straightened image: drag inside to move, handles to resize,
   // rule-of-thirds grid, optional aspect lock. Works in 0..1 coordinates of the frame.
-  let { rect, crop = $bindable(), aspect = null, ruler = false, onlevel }: {
+  let { rect, crop = $bindable(), aspect = null, ruler = false, onlevel, onorient }: {
     rect: { left: number; top: number; width: number; height: number };
     crop: [number, number, number, number];
     aspect?: number | null; // width / height of the output, in pixels
     ruler?: boolean; // Straighten tool active: drag draws a line instead of moving the frame
     onlevel?: (delta: number) => void;
+    /** A corner drag turned a locked ratio between landscape and portrait (Lightroom's snap): the
+     *  owner turns its ratio to match; the crop already has the new shape. */
+    onorient?: () => void;
   } = $props();
   // Straighten tool: draw along something that should be level (or upright).
   let line = $state<null | { x0: number; y0: number; x1: number; y1: number }>(null);
@@ -26,14 +29,29 @@
     if (Math.abs(a) > 45) a -= Math.sign(a) * 90; // near-vertical: deviation from upright
     return -a; // positive Edit angle turns the picture clockwise
   }
-  let drag: null | { mode: string; x0: number; y0: number; c0: [number, number, number, number] } = null;
+  let drag: null | { mode: string; x0: number; y0: number; c0: [number, number, number, number]; turned: boolean } = null;
   const ar = $derived(aspect ? aspect / (rect.width / rect.height) : null); // aspect in normalised units
+
+  /** Lightroom's snap: dragging a corner of a locked-ratio frame past the diagonal turns it between
+   *  landscape and portrait. The shape the pointer draws from the opposite corner decides, with 10%
+   *  either way before it turns (so it doesn't flicker on the diagonal). Square ratios never turn. */
+  function turnedNow(m: string, dx: number, dy: number, c0: [number, number, number, number], turned: boolean) {
+    if (!aspect || Math.abs(aspect - 1) < 1e-3 || m.length !== 2) return turned;
+    const [x, y, w, h] = c0;
+    const px = m.includes("e") ? x + w + dx : x + dx, ax = m.includes("e") ? x : x + w;
+    const py = m.includes("s") ? y + h + dy : y + dy, ay = m.includes("s") ? y : y + h;
+    const sw = Math.abs(px - ax) * rect.width, sh = Math.abs(py - ay) * rect.height;
+    const landscape = (aspect > 1) !== turned;
+    if (landscape && sh > sw * 1.1) return !turned;
+    if (!landscape && sw > sh * 1.1) return !turned;
+    return turned;
+  }
 
   function down(e: PointerEvent, mode: string) {
     if (ruler || e.ctrlKey || e.metaKey) return; // let the overlay draw a straighten line
     e.preventDefault(); e.stopPropagation();
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
-    drag = { mode, x0: e.clientX, y0: e.clientY, c0: [...crop] as [number, number, number, number] };
+    drag = { mode, x0: e.clientX, y0: e.clientY, c0: [...crop] as [number, number, number, number], turned: false };
   }
   function move(e: PointerEvent) {
     if (line) {
@@ -52,6 +70,8 @@
       if (m.includes("n")) { const ny = Math.min(Math.max(0, y + dy), y + h - 0.05); h += y - ny; y = ny; }
       if (m.includes("s")) h = Math.min(Math.max(0.05, h + dy), 1 - y);
       if (ar) {
+        drag.turned = turnedNow(m, dx, dy, drag.c0, drag.turned);
+        const ar = drag.turned ? 1 / aspect! / (rect.width / rect.height) : aspect! / (rect.width / rect.height);
         // Keep the aspect: follow the dragged dimension, fit inside the frame.
         if (m === "n" || m === "s") w = h * ar; else h = w / ar;
         if (x + w > 1) { w = 1 - x; h = w / ar; }
@@ -68,6 +88,7 @@
 <div class="overlay" style:left={`${rect.left}px`} style:top={`${rect.top}px`} style:width={`${rect.width}px`} style:height={`${rect.height}px`}
   class:ruler onpointerdown={lineDown} onpointermove={move} role="presentation"
   onpointerup={() => {
+    if (drag?.turned) onorient?.();
     drag = null;
     if (line) {
       const dx = line.x1 - line.x0, dy = line.y1 - line.y0;

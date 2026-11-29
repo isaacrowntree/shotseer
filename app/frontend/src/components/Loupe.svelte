@@ -40,9 +40,9 @@
     const k = s.thumb;
     commands.aestheticHint(k).then((h) => { aesthetic = h; aestheticFor = k; }).catch(() => (aesthetic = null));
   });
-  import { GlDevelop, clampCrop } from "../lib/gldevelop";
+  import { GlDevelop, clampCrop, turn } from "../lib/gldevelop";
   import { compareSet, kindName, openCompare, stackId, verdictChips } from "../lib/stacks"; // stream E
-  import { filmWindow, lookAt, pannable, viewFractions } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
+  import { editZoomable, filmWindow, lookAt, pannable, pinchable, viewFractions } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
   import CullToggles from "./CullToggles.svelte"; // stream E2: Auto-advance, Show latest
 
   const v = $derived(app.viewer!);
@@ -111,7 +111,13 @@
   let history = $state<Step_Serialize[]>([]);
   let sizeNote = $state<string | null>(null);
   let devSrc = $state<string | null>(null);
-  let box = $state<{ left: number; top: number; width: number; height: number } | null>(null);
+  type Box = { left: number; top: number; width: number; height: number };
+  /** Where the picture is drawn to fit the stage (measured). */
+  let fit = $state<Box | null>(null);
+  /** Pinch zoom in Edit (cropping, spots): screen = o + k · fitted point. k = 1 is the whole photo. */
+  let ez = $state({ k: 1, ox: 0, oy: 0 });
+  /** Where the picture is on screen now, for the crop and spot overlays (their pointer maths use it). */
+  const box = $derived<Box | null>(fit && ez.k > 1 ? { left: ez.ox + ez.k * fit.left, top: ez.oy + ez.k * fit.top, width: ez.k * fit.width, height: ez.k * fit.height } : fit);
   let crop = $state<[number, number, number, number]>([0, 0, 1, 1]);
   let renderTimer: ReturnType<typeof setTimeout> | undefined, saveTimer: ReturnType<typeof setTimeout> | undefined, renderSeq = 0;
   const editable = $derived(shot.kind !== "video");
@@ -294,14 +300,15 @@
     if (!spotTool || !box) return null;
     const c = clampCrop(edit.crop);
     let w: number, h: number;
-    if (gpu && gl?.w) { w = gl.w; h = gl.h; }
+    if (gpu && gl?.w) { const odd = (edit.quarter ?? 0) % 2 === 1; w = odd ? gl.h : gl.w; h = odd ? gl.w : gl.h; }
     else if (img?.naturalWidth) { const [, , cw, ch] = c ?? [0, 0, 1, 1]; w = img.naturalWidth / cw; h = img.naturalHeight / ch; }
     else return null;
-    return { w, h, orientation: orient, angle: edit.angle, crop: c,
+    // The turned photo reads as if the camera had written the turned orientation (preview::turn).
+    return { w, h, orientation: turn(orient, edit.quarter ?? 0), angle: edit.angle, crop: c,
       lens: (edit.lens ?? "auto") !== "off" && lensCorr ? { lut: lensCorr.lut, center: lensCorr.center } : null };
   });
   /** The sensor's width / height (for source offsets). */
-  const sensorAspect = $derived(spotView ? (orient >= 5 ? spotView.h / spotView.w : spotView.w / spotView.h) : 1.5);
+  const sensorAspect = $derived(spotView ? (spotView.orientation >= 5 ? spotView.h / spotView.w : spotView.w / spotView.h) : 1.5);
   export function toggleSpotTool() {
     if (!editable) { clipNote(); return; }
     if (!developing) toggleDevelop();
@@ -452,6 +459,7 @@
     return left;
   }
   /** D: Edit on (never off: Lightroom's D doesn't toggle). */
+  export function isDeveloping() { return developing; }
   export function setDevelop(on: boolean) {
     if (!editable) { clipNote(); return; }
     if (developing !== on) toggleDevelop();
@@ -472,6 +480,23 @@
     const cx = crop[0] + crop[2] / 2, cy = crop[1] + crop[3] / 2;
     const x = Math.min(Math.max(cx - w / 2, 0), 1 - w), y = Math.min(Math.max(cy - h / 2, 0), 1 - h);
     crop = [x, y, w, h];
+  }
+  /** A corner drag snapped the frame between landscape and portrait: the ratio turns with it (the
+   *  crop already has its new shape, so no refit). */
+  function cropTurned() {
+    if (aspect === "custom") custom = [custom[1], custom[0]];
+    else portrait = !portrait;
+  }
+  /** Rotate 90° right (1) or left (-1): one undo step ("Rotate right"); a crop turns with the photo
+   *  (it's a share of the turned frame), as does a locked ratio's orientation. */
+  export function rotate(dir: 1 | -1) {
+    if (!editable) { clipNote(); return; }
+    commitCrop();
+    const c = clampCrop(edit.crop);
+    const crop: [number, number, number, number] | null = !c ? null
+      : dir > 0 ? [1 - c[1] - c[3], c[0], c[3], c[2]] : [c[1], 1 - c[0] - c[2], c[3], c[2]];
+    if (aspect !== "free" && aspect !== "1") { if (aspect === "custom") custom = [custom[1], custom[0]]; else portrait = !portrait; }
+    changed({ ...edit, quarter: ((((edit.quarter ?? 0) + dir) % 4) + 4) % 4, crop }, true);
   }
   /** X while cropping: the frame turns between landscape and portrait. */
   function swapCrop() {
@@ -504,18 +529,44 @@
   }
   // Where the image is drawn inside its box (object-fit: contain), for the crop overlay.
   function frameAspect() {
-    if (gpu && gl?.w) return gl.w / gl.h;
+    if (gpu && gl?.w) { const odd = (edit.quarter ?? 0) % 2 === 1; return odd ? gl.h / gl.w : gl.w / gl.h; }
     return img?.naturalWidth ? img.naturalWidth / img.naturalHeight : null;
   }
   function measure() {
+    if (ez.k > 1) return;
     const el: HTMLElement | undefined = gpu ? canvas : img;
     const nw = gpu ? canvas!.width : img?.naturalWidth, nh = gpu ? canvas!.height : img?.naturalHeight;
     if (!el || !stage || !nw || !nh) return;
     const r = el.getBoundingClientRect(), sr = stage.getBoundingClientRect();
     const s2 = Math.min(r.width / nw, r.height / nh);
     const w = nw * s2, h = nh * s2;
-    box = { left: r.left - sr.left + (r.width - w) / 2, top: r.top - sr.top + (r.height - h) / 2, width: w, height: h };
+    fit = { left: r.left - sr.left + (r.width - w) / 2, top: r.top - sr.top + (r.height - h) / 2, width: w, height: h };
   }
+  /** Pinch in Edit: zoom by `f` about a point on screen (from 1×, the whole photo, to 8×). */
+  function editZoom(f: number, x: number, y: number) {
+    if (!fit || !stage) return;
+    const sr = stage.getBoundingClientRect(), px = x - sr.left, py = y - sr.top;
+    const k = Math.min(8, Math.max(1, ez.k * f));
+    if (k === 1) { ez = { k: 1, ox: 0, oy: 0 }; return; }
+    const g = k / ez.k;
+    ez = clampPan({ k, ox: px - g * (px - ez.ox), oy: py - g * (py - ez.oy) });
+  }
+  /** Two-finger scroll in Edit while zoomed: move around the photo. */
+  function editPan(dx: number, dy: number) {
+    if (ez.k > 1) ez = clampPan({ ...ez, ox: ez.ox - dx, oy: ez.oy - dy });
+  }
+  /** The zoomed photo always covers the stage's middle (no panning off into nothing). */
+  function clampPan(z: { k: number; ox: number; oy: number }) {
+    if (!fit || !stage) return z;
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const clamp = (o: number, start: number, size: number, view: number) => {
+      const lo = view / 2 - (start + size) * 1, hi = view / 2 - start;
+      return Math.min(hi, Math.max(lo, o));
+    };
+    const l = z.k * fit.left, t = z.k * fit.top, w = z.k * fit.width, h = z.k * fit.height;
+    return { k: z.k, ox: clamp(z.ox, l, w, W), oy: clamp(z.oy, t, h, H) };
+  }
+  const zoomStyle = $derived(developing && ez.k > 1 && box ? `left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;right:auto;bottom:auto;object-fit:fill` : undefined);
   function toggleRuler() {
     ruler = !ruler;
     if (ruler && !cropping) toggleCrop();
@@ -605,7 +656,7 @@
     const s = shot;
     const keep = untrack(() => zoomed && !!zoomFrom && zoomFrom !== s && s.kind !== "video" && !!stackId(s) && stackId(zoomFrom) === stackId(s) ? viewFractions(stage) : null);
     zoomFrom = s;
-    zoomed = false; loadingFull = false; meta = null; lensRep = null;
+    zoomed = false; loadingFull = false; meta = null; lensRep = null; ez = { k: 1, ox: 0, oy: 0 };
     if (keep) untrack(() => zoomTo(keep));
     src = thumbUrl(s.thumb, 400); // instant from cache, then sharpen
     const big = new Image();
@@ -679,8 +730,18 @@
   function zoom(e?: MouseEvent) {
     if (shot.kind === "video") return;
     if (zoomed) { unzoom(); return; }
+    zoomAt(e?.clientX, e?.clientY);
+  }
+  /** 100% around a point on screen (the centre without one). */
+  function zoomAt(x?: number, y?: number) {
     const r = img.getBoundingClientRect();
-    zoomTo(e ? [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] : [0.5, 0.5]);
+    zoomTo(x !== undefined && y !== undefined ? [Math.min(1, Math.max(0, (x - r.left) / r.width)), Math.min(1, Math.max(0, (y - r.top) / r.height))] : [0.5, 0.5]);
+  }
+  /** A trackpad pinch: spread to 100% where the fingers are, pinch back to the whole photo. */
+  function pinch(dir: 1 | -1, x: number, y: number) {
+    if (developing || shot.kind === "video" || !img) return;
+    if (dir > 0 && !zoomed) zoomAt(x, y);
+    else if (dir < 0) unzoom();
   }
   /** 100% with the point at these fractions of the picture in the middle. */
   function zoomTo(f: [number, number]) {
@@ -734,6 +795,8 @@
     reset: () => { if (!developing || !editable || !editLoaded) return false; resetEdit(); },
     "crop-done": () => { if (!cropping) return false; toggleCrop(); },
     "crop-swap": () => { if (!cropping) return false; swapCrop(); },
+    "rotate-left": () => { if (!developing || !editable) return false; rotate(-1); },
+    "rotate-right": () => { if (!developing || !editable) return false; rotate(1); },
     "crop-nudge": (e) => { if (!cropping) return false; nudge(e); },
     "copy-settings": () => { copySettings().catch((e) => app.showToast(String(e), true)); },
     "paste-settings": () => { pasteSettings().catch((e) => app.showToast(String(e), true)); },
@@ -760,7 +823,7 @@
   const dimmed = (i: number) => { const s = v.list[i]; return !!s.status && (s.status !== "new" || (app.imp?.sel ? !app.imp.sel.has(s.id) : false)); };
 </script>
 
-<svelte:window onresize={measure} />
+<svelte:window onresize={() => { ez = { k: 1, ox: 0, oy: 0 }; measure(); }} />
 
 <section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">
@@ -783,15 +846,15 @@
     {#if markable}<CullToggles latest />{/if}
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
-  <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage} use:pannable={() => zoomed}>
+  <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage} use:pannable={() => zoomed} use:pinchable={pinch} use:editZoomable={{ active: () => developing && shot.kind !== "video", zoom: editZoom, pan: editPan }}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z and Space zoom by keyboard) -->
     {#if shot.kind === "video"}
       {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} start={moments.get(shot.view) ?? 0} />{/key}
     {:else}
-    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc && !before ? devSrc : toolsOpen && toolSrc && !toolBefore ? toolSrc : shown} data-edited={shown === editedSrc && editedSrc ? "" : undefined} draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    <img id="viewer-img" alt={shot.name} class:under={gpu} style={zoomStyle} src={developing && devSrc && !before ? devSrc : toolsOpen && toolSrc && !toolBefore ? toolSrc : shown} data-edited={shown === editedSrc && editedSrc ? "" : undefined} draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
     {/if}
-    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
-    {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
+    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} style={zoomStyle} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
+    {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} onorient={cropTurned} />{/if}
     {#if spotTool && box && spotView && !before && editLoaded}<SpotOverlay rect={box} view={spotView} spots={(edit.spots ?? []) as SpotT[]} {brush} bind:selected={spotSel}
       shown={spotsShown} done={spotsDone} aspect={sensorAspect} onadd={addSpot} onmove={moveSpot} onsource={sourceSpot} onwheel={resizeBy} />{/if}
   </div>
@@ -820,7 +883,7 @@
   {/if}
   {#if developing && editable && app.panels}
     <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
-      onswap={swapCrop} oncustom={setCustom} {ruler} onruler={toggleRuler} onreset={resetEdit} onexport={exportThis}
+      onswap={swapCrop} onrotate={rotate} oncustom={setCustom} {ruler} onruler={toggleRuler} onreset={resetEdit} onexport={exportThis}
       onauto={autoStraighten} {autoBusy} lensNote={lensRep ? `${lensRep.lens ?? "Lens not identified"}: ${lensRep.note}` : null}
       {before} onbefore={() => { before = !before; if (!before) queueRender(); }} {history} onhistory={goToStep}
       oncopy={(t) => { copySettings(t).catch((e) => app.showToast(String(e), true)); }} onpaste={() => { pasteSettings().catch((e) => app.showToast(String(e), true)); }}

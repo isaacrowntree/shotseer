@@ -86,6 +86,9 @@ async fn picks_filter_counts_flags_only(c: &mut Ctx) {
     assert!(suggested.as_u64().unwrap_or(0) >= 3, "the analysis suggests picks here (else this step proves nothing): {suggested}");
     s.press_on("#main .tile:nth-child(2)", "p").await;
     s.wait_js("document.querySelector('#day-counts').textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("2 picks"))).await;
+    // The counts read as one line: a page-wide `.progress` rule once laid them out as a grid, one word per row.
+    let rows = s.js("const e = document.querySelector('#day-counts'), cs = getComputedStyle(e), lh = parseFloat(cs.lineHeight) || 1.5 * parseFloat(cs.fontSize); return cs.display !== 'grid' && e.getBoundingClientRect().height < 1.8 * lh").await;
+    assert_eq!(rows, json!(true), "the day's counts are on one line");
     s.click("#main [data-filter=picks]").await;
     s.wait_js("document.querySelectorAll('#main .tile').length", 5, |v| v.as_u64() == Some(2)).await;
     s.shot("13-picks-filter").await;

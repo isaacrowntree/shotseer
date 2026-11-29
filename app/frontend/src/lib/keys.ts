@@ -79,7 +79,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "fullscreen", scope: "global", label: "Full screen on or off", hint: "full screen", combos: [{ key: "f" }] },
   { id: "grid", scope: "global", label: "Grid", hint: "grid", combos: [{ key: "g" }] },
   { id: "loupe", scope: "global", label: "Loupe: the selected photo large (from Edit: back to the plain loupe)", hint: "loupe", combos: [{ key: "e" }] },
-  { id: "develop", scope: "global", label: "Edit (develop) the selected photo", hint: "edit", combos: [{ key: "d" }] },
+  { id: "develop", scope: "global", label: "Edit (develop) the selected photo (again: back to the loupe)", hint: "edit", combos: [{ key: "d" }] },
   { id: "crop", scope: "global", label: "Crop and straighten (opens Edit; again: done)", hint: "crop", combos: [{ key: "r" }] },
   { id: "zoom", scope: "global", label: "Zoom to 100% and back (or click the photo)", hint: "zoom", combos: [{ key: "z" }] },
   { id: "escape", scope: "global", label: "Step back: out of zoom, then crop or Edit, then the loupe, then full screen (an open dialog first)", hint: "back",
@@ -97,6 +97,8 @@ export const SHORTCUTS: Shortcut[] = [
 
   // ---- while cropping (before the loupe's and the flags' keys, which they share) ----
   { id: "crop-done", scope: "develop", label: "Crop: done (keep it)", hint: "done", combos: [{ key: "enter" }] },
+  { id: "rotate-left", scope: "develop", label: "Rotate the photo 90° left", hint: "rotate left", combos: [{ key: "[", mod: true, alt: true }] },
+  { id: "rotate-right", scope: "develop", label: "Rotate the photo 90° right", hint: "rotate right", combos: [{ key: "]", mod: true, alt: true }] },
   { id: "crop-swap", scope: "develop", label: "Crop: swap the frame between landscape and portrait", hint: "swap", combos: [{ key: "x" }] },
   { id: "crop-nudge", scope: "develop", label: "Crop: move the frame a little (Shift: further)",
     combos: [{ key: "arrowleft", shift: "any" }, { key: "arrowright", shift: "any" }, { key: "arrowup", shift: "any" }, { key: "arrowdown", shift: "any" }], show: ["← → ↑ ↓"] },

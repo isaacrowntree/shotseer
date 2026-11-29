@@ -432,7 +432,7 @@
   {#if !day.outside && dn.iso}<button class="btn ghost small" type="button" id="day-rename-btn" onclick={startRename} title="Rename this day: everything you did to its photos follows">Rename…</button>{/if}
   {/if}
   <span class="meta num">{day.outside ? `${plural(shots?.length ?? 0, stream === "videos" ? "clip" : "photo")} · not in your library` : plural(day.shots, stream === "videos" ? "clip" : "photo")}</span>
-  {#if shots?.length}<span class="meta num progress" id="day-counts">{#if counts.stacks}{plural(counts.stacks, "stack")} · {/if}<button type="button" class="link" id="count-left" onclick={() => (filter = "unflagged")} title="Photos without a flag yet (every frame of every stack)">{fmtN(counts.left)} left</button> · <button type="button" class="link" onclick={() => (filter = "picks")}>{plural(counts.picks, "pick")}</button> · <button type="button" class="link" onclick={() => (filter = "rejects")}>{plural(counts.rejects, "reject")}</button></span>{/if}
+  {#if shots?.length}<span class="meta num counts" id="day-counts">{#if counts.stacks}{plural(counts.stacks, "stack")} · {/if}<button type="button" class="link" id="count-left" onclick={() => (filter = "unflagged")} title="Photos without a flag yet (every frame of every stack)">{fmtN(counts.left)} left</button> · <button type="button" class="link" onclick={() => (filter = "picks")}>{plural(counts.picks, "pick")}</button> · <button type="button" class="link" onclick={() => (filter = "rejects")}>{plural(counts.rejects, "reject")}</button></span>{/if}
   {#if analysing}<span class="meta num" id="cull-progress">{progress.focus && progress.focus[1] ? `Analysing: checking focus ${fmtN(progress.focus[0])} of ${fmtN(progress.focus[1])}` : "Analysing…"}</span>
   {:else if facesPending && progress.faces}<span class="meta num" id="cull-progress" data-stage="faces">Checking faces {fmtN(progress.faces[0])} of {fmtN(progress.faces[1])}</span>
   {:else if progress.ready}<span class="meta" id="cull-progress" data-stage="ready">Hints ready</span>{/if}
@@ -511,8 +511,8 @@
   .btn[aria-pressed="true"] { color: var(--fg); background: var(--raised); }
   .stale, .none { margin: 12px 24px 0; color: var(--muted); }
   .done { margin: 4px 0 14px; padding: 10px 14px; border-radius: var(--r2); background: var(--raised); }
-  .progress .link { color: inherit; text-decoration: none; }
-  .progress .link:hover { text-decoration: underline; }
+  .counts .link { color: inherit; text-decoration: none; }
+  .counts .link:hover { text-decoration: underline; }
   .link { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); text-decoration: underline; cursor: default; }
   .day-rename { display: inline-flex; gap: 8px; align-items: center; }
   .day-rename input[type=text] { width: 24ch; padding: 4px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }

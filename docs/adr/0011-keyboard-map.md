@@ -54,3 +54,8 @@ Not now: a Photo Mechanic keymap preset; F6 for toasts (F6 is Lightroom's filmst
 
 One table, documented departures, menus that can't drift from the keys. Users of Capture One get Lightroom's map, not
 theirs (not compared yet).
+
+## Addendum (2026-11-30, owner): D toggles Edit
+
+Lightroom's D only enters Develop. In Siftshot, D pressed in Edit goes back to the loupe (keeping a crop being
+drawn, as E does): the owner reached for D to leave Edit on the first real night's edit.

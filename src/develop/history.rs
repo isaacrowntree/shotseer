@@ -92,6 +92,14 @@ pub fn describe(old: &Edit, new: &Edit) -> String {
             parts.push(format!("{} {}", s.label, signed(b, s.decimals, s.unit)));
         }
     }
+    if old.quarter % 4 != new.quarter % 4 {
+        let d = (new.quarter + 4 - old.quarter % 4) % 4;
+        parts.push(match d {
+            1 => "Rotate right".into(),
+            3 => "Rotate left".into(),
+            _ => "Rotate 180°".into(),
+        });
+    }
     if old.crop != new.crop {
         parts.push(if new.crop.is_some() { "Crop".into() } else { "Crop removed".into() });
     }
@@ -189,7 +197,11 @@ pub fn paste(onto: &Edit, from: &Edit, tools: &[Tool]) -> Edit {
             Tool::Light => group("Light", &mut e),
             Tool::Colour => group("Colour", &mut e),
             Tool::Straighten => e.angle = from.angle,
-            Tool::Crop => e.crop = from.crop,
+            // The crop is a share of the turned frame, so the turn goes with it.
+            Tool::Crop => {
+                e.crop = from.crop;
+                e.quarter = from.quarter;
+            }
             Tool::Lens => e.lens = from.lens,
             // "Remove dust"'s spots and the hand ones are copied apart; the other kind stays the photo's own.
             Tool::Dust => e.spots = from.auto_spots().chain(e.hand_spots()).copied().collect(),

@@ -41,23 +41,20 @@ pub(crate) static DEV_CACHE: std::sync::Mutex<Option<(String, image::RgbImage, u
 pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit, max: u32) -> Res<String> {
     tauri::async_runtime::spawn_blocking(move || {
         let local = local_path(&path).ok_or("Not a local file.")?;
-        let (mut src, o) = {
+        // The decoded pixels are kept for the photo (as stored, with their orientation), so each change
+        // only renders; the render itself is the library's one path (develop::render_decoded).
+        let (src, o) = {
             let mut c = DEV_CACHE.lock().unwrap_or_else(|p| p.into_inner());
             match c.as_ref() {
                 Some((p, img, o)) if *p == path => (img.clone(), *o),
                 _ => {
-                    let m = max.clamp(400, 2400);
-                    let (img, o) = siftshot::preview::decode_unoriented(&local, m, m).ok_or("Couldn't read this photo")?;
-                    let img = siftshot::preview::orient(img, o);
+                    let (img, o) = siftshot::develop::decode_for_render(&local, max.clamp(400, 2400)).ok_or("Couldn't read this photo")?;
                     *c = Some((path.clone(), img.clone(), o));
                     (img, o)
                 }
             }
         };
-        siftshot::develop::spots(&mut src, &edit, o);
-        let src = siftshot::lens::apply(&local, edit.lens, src); // as develop::render
-        let mut out = siftshot::develop::geometry(&src, &edit);
-        siftshot::develop::tone(&mut out, &edit);
+        let out = siftshot::develop::render_decoded(&local, src, o, &edit);
         let buf = siftshot::preview::encode_jpeg(&out, 88).ok_or("Couldn't encode the preview")?;
         use base64::Engine as _;
         Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf)))

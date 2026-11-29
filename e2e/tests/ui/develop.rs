@@ -10,6 +10,9 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, develop_export);
     step!(c, crop_and_straighten);
     step!(c, crop_esc_cancels_enter_keeps);
+    step!(c, crop_pinch_zoom);
+    step!(c, crop_corner_turns_portrait);
+    step!(c, rotate_quarter_turns);
     step!(c, gpu_matches_export);
     step!(c, export_sheet_sizes);
     step!(c, text_watermark_in_its_corner);
@@ -165,8 +168,7 @@ async fn gpu_matches_export(c: &mut Ctx) {
         TRUE,
     )
     .await;
-    s.js("window.__parity = null; (async () => { const cv = document.querySelector('#viewer-canvas'), path = cv.dataset.path; const edit = await window.__TAURI__.core.invoke('get_edit', {path}); const url = await window.__TAURI__.core.invoke('develop_preview', {path, edit, max: 2400}); const im = new Image(); im.src = url; await im.decode(); const W = 96, H = Math.round(W * cv.height / cv.width); const shrink = (src, w, h) => { let cur = src, cw = src.width || src.naturalWidth, ch = src.height || src.naturalHeight; do { cw = Math.max(w, Math.round(cw / 2)); ch = Math.max(h, Math.round(ch / 2)); const k = document.createElement('canvas'); k.width = cw; k.height = ch; const g = k.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, cw, ch); cur = k; } while (cw > w || ch > h); return cur.getContext('2d').getImageData(0, 0, w, h).data; }; const px = (src) => shrink(src, W, H); const a = px(cv), b = px(im); let d = 0; const sg = [0, 0, 0]; for (let i = 0; i < a.length; i += 4) { for (let k = 0; k < 3; k++) { d += Math.abs(a[i+k] - b[i+k]); sg[k] += (a[i+k] - b[i+k]) / (W * H); } } window.__gpuUrl = cv.toDataURL('image/png'); window.__rustUrl = url; window.__parity = {diff: d / (W * H * 3), signed: sg.map(v => +v.toFixed(2)), angle: edit.angle, exposure: edit.exposure, gpu: [cv.width, cv.height], rust: [im.naturalWidth, im.naturalHeight]}; })().catch(e => window.__parity = {error: String(e)}); return 1").await;
-    let parity = s.wait_js("window.__parity", 30, |v| !v.is_null()).await;
+    let parity = parity(s).await;
     println!("gpu vs rust: {parity}");
     if std::env::var("SIFTSHOT_E2E_DUMP").is_ok() {
         use base64::Engine as _;
@@ -230,6 +232,112 @@ async fn crop_esc_cancels_enter_keeps(c: &mut Ctx) {
         |v| v.as_str() == Some(&before.to_string()),
     )
     .await;
+}
+
+/// Cropping on a trackpad: a pinch zooms the photo and the crop frame together, around the fingers, and
+/// pinching back returns to the whole photo; nothing is saved by zooming. WebDriver can't make a trackpad
+/// pinch, so this sends the ctrl+wheel event a pinch arrives as (WebKit's `gesture*` path is the same
+/// zoom function), at the overlay's centre.
+async fn crop_pinch_zoom(c: &mut Ctx) {
+    let s = &c.s;
+    let path = dev_path(s).await;
+    let before = saved_edit(s, &path).await["crop"].clone();
+    s.press("r").await;
+    s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
+    // While cropping, the Crop button is pressed (yellow) with its key hint on it: WCAG 2.2 AA there too
+    // (the grey hint on the yellow was unreadable), in both themes.
+    for theme in ["dark", "light"] {
+        s.js(&format!("document.documentElement.dataset.theme = '{theme}'; return 1")).await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let v = s.axe(".develop").await;
+        assert!(v.as_array().is_some_and(|l| l.is_empty()), "Edit while cropping ({theme}): {}", serde_json::to_string_pretty(&v).unwrap());
+    }
+    s.js("delete document.documentElement.dataset.theme; return 1").await;
+    let rect = |sel: &str| {
+        format!(
+            "(() => {{ const r = document.querySelector('{sel}').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()"
+        )
+    };
+    let pic = "[data-pinch-pic]";
+    s.js("document.querySelector('.viewer-stage :is(canvas, img):not(.under)').dataset.pinchPic = ''; return true").await;
+    let fit = s.js(&format!("return {}", rect(".overlay"))).await;
+    let pinch = |dy: i32| {
+        format!(
+            "const o = document.querySelector('.overlay').getBoundingClientRect(); document.querySelector('.viewer-stage').dispatchEvent(new WheelEvent('wheel', {{ deltaY: {dy}, ctrlKey: true, clientX: o.left + o.width / 2, clientY: o.top + o.height / 2, bubbles: true, cancelable: true }})); return true"
+        )
+    };
+    s.js(&pinch(-100)).await;
+    let zoomed = s.wait_js(&rect(".overlay"), 5, |v| v[2].as_f64().unwrap_or(0.0) > fit[2].as_f64().unwrap() * 2.0).await;
+    let shown = s.js(&format!("return {}", rect(pic))).await;
+    for i in 0..4 {
+        let (a, b) = (zoomed[i].as_f64().unwrap(), shown[i].as_f64().unwrap());
+        assert!((a - b).abs() < 2.0, "the crop frame sits on the zoomed photo: overlay {zoomed}, photo {shown}");
+    }
+    // Around the fingers: the overlay's centre stays where it was.
+    let centre = |r: &Value, i: usize| r[i].as_f64().unwrap() + r[i + 2].as_f64().unwrap() / 2.0;
+    assert!((centre(&zoomed, 0) - centre(&fit, 0)).abs() < 3.0 && (centre(&zoomed, 1) - centre(&fit, 1)).abs() < 3.0, "{fit} → {zoomed}");
+    s.js(&pinch(400)).await;
+    s.wait_js(&rect(".overlay"), 5, |v| (v[2].as_f64().unwrap_or(0.0) - fit[2].as_f64().unwrap()).abs() < 1.0).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('.overlay')", 5, TRUE).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(saved_edit(s, &path).await["crop"], before, "zooming saved nothing");
+    s.js("document.querySelectorAll('[data-pinch-pic]').forEach((e) => delete e.dataset.pinchPic); return true").await;
+}
+
+/// The GPU preview against the export renderer (Rust) for the photo in Edit, both shrunk to 96 px wide:
+/// `{diff, signed, angle, exposure, gpu, rust}` (or `{error}`).
+async fn parity(s: &Session) -> Value {
+    s.js("window.__parity = null; (async () => { const cv = document.querySelector('#viewer-canvas'), path = cv.dataset.path; const edit = await window.__TAURI__.core.invoke('get_edit', {path}); const url = await window.__TAURI__.core.invoke('develop_preview', {path, edit, max: 2400}); const im = new Image(); im.src = url; await im.decode(); const W = 96, H = Math.round(W * cv.height / cv.width); const shrink = (src, w, h) => { let cur = src, cw = src.width || src.naturalWidth, ch = src.height || src.naturalHeight; do { cw = Math.max(w, Math.round(cw / 2)); ch = Math.max(h, Math.round(ch / 2)); const k = document.createElement('canvas'); k.width = cw; k.height = ch; const g = k.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(cur, 0, 0, cw, ch); cur = k; } while (cw > w || ch > h); return cur.getContext('2d').getImageData(0, 0, w, h).data; }; const px = (src) => shrink(src, W, H); const a = px(cv), b = px(im); let d = 0; const sg = [0, 0, 0]; for (let i = 0; i < a.length; i += 4) { for (let k = 0; k < 3; k++) { d += Math.abs(a[i+k] - b[i+k]); sg[k] += (a[i+k] - b[i+k]) / (W * H); } } window.__gpuUrl = cv.toDataURL('image/png'); window.__rustUrl = url; window.__parity = {diff: d / (W * H * 3), signed: sg.map(v => +v.toFixed(2)), angle: edit.angle, exposure: edit.exposure, gpu: [cv.width, cv.height], rust: [im.naturalWidth, im.naturalHeight]}; })().catch(e => window.__parity = {error: String(e)}); return 1").await;
+    s.wait_js("window.__parity", 30, |v| !v.is_null()).await
+}
+
+/// Rotate 90°: the key turns the photo (one undo step, "Rotate right"), the GPU preview still matches the
+/// export renderer turned, and undo turns it back.
+async fn rotate_quarter_turns(c: &mut Ctx) {
+    let s = &c.s;
+    let path = dev_path(s).await;
+    s.press("Mod+Alt+]").await;
+    s.wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).quarter ?? 0)()"), 10, |v| {
+        v == &json!(1)
+    })
+    .await;
+    let p = parity(s).await;
+    println!("gpu vs rust, turned: {p}");
+    assert!(p["diff"].as_f64().is_some_and(|d| d < 2.0), "turned, the GPU preview matches the export renderer: {p}");
+    s.press("Mod+z").await;
+    s.wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).quarter ?? 0)()"), 10, |v| {
+        v == &json!(0)
+    })
+    .await;
+}
+
+/// Lightroom's snap: with a ratio locked (3:2 on a landscape photo), dragging a corner past the diagonal
+/// turns the frame to portrait (2:3) and the ratio with it; Esc leaves the saved crop as it was. Real mouse.
+async fn crop_corner_turns_portrait(c: &mut Ctx) {
+    let s = &c.s;
+    let path = dev_path(s).await;
+    let before = saved_edit(s, &path).await["crop"].clone();
+    s.press("r").await;
+    s.wait_js("!!document.querySelector('.overlay .frame')", 10, TRUE).await;
+    s.click(".develop .aspects button[data-ratio='1.5']").await;
+    let frame = "(() => { const r = document.querySelector('.overlay .frame').getBoundingClientRect(); return [r.width, r.height]; })()";
+    let wide = s.wait_js(frame, 5, |v| v[0].as_f64().unwrap_or(0.0) > v[1].as_f64().unwrap_or(1.0) * 1.3).await;
+    // The bottom-right corner pulled far to the left, height kept: a tall shape from the top-left corner.
+    let w = wide[0].as_f64().unwrap();
+    s.drag(".overlay .handle.se", (0.5, 0.5), (-0.65 * w, 0.0)).await;
+    let tall = s.wait_js(frame, 5, |v| v[1].as_f64().unwrap_or(0.0) > v[0].as_f64().unwrap_or(1.0) * 1.3).await;
+    let ratio = s.js("return document.querySelector(\".develop .aspects button[data-ratio='1.5']\").textContent").await;
+    assert_eq!(ratio, json!("2:3"), "the ratio turned with the frame ({wide} → {tall})");
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('.overlay')", 5, TRUE).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(saved_edit(s, &path).await["crop"], before, "Esc kept the crop as it was");
+    // D toggles Edit: out to the loupe, and in again.
+    s.press("d").await;
+    s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 5, TRUE).await;
+    s.press("d").await;
+    s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
 }
 
 /// J5-01: every export preset gives the right pixel size for a cropped and straightened photo: the
@@ -379,6 +487,13 @@ async fn zoom_and_back(c: &mut Ctx) {
     s.wait_js("document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 2560)
         .await;
     s.shot("07b-viewer-100").await;
+    // A second click zooms back out (the pan once captured the pointer on every press, so the click
+    // landed on the stage, not the picture, and was lost), and a third zooms in again.
+    s.click("#viewer-img").await;
+    s.wait_js("!document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, TRUE).await;
+    s.click("#viewer-img").await;
+    s.wait_js("document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 2560)
+        .await;
     s.press("Escape").await;
     s.wait_js("!!document.querySelector('#viewer') && !document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, TRUE)
         .await;

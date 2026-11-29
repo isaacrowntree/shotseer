@@ -11,13 +11,13 @@
   type SliderDef = (typeof SLIDERS)[number];
   type Key = SliderDef["id"];
   let {
-    edit, disabled = false, cropping, aspect, portrait, custom, ruler, onchange, oncrop, onaspect, onswap, oncustom, onruler, onreset, onexport,
+    edit, disabled = false, cropping, aspect, portrait, custom, ruler, onchange, oncrop, onaspect, onswap, onrotate, oncustom, onruler, onreset, onexport,
     onauto, autoBusy = false, lensNote = null, before, onbefore, history = [], onhistory, oncopy, onpaste, pasteCount = 0, canPaste = false, sizeNote = null,
     origin = null,
     spotTool = false, spotsShown = true, brush = 0.012, handCount = 0, spotSelected = false, onspottool, onspotsshown, ondeletespot,
   }: {
     edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; portrait: boolean; custom: [number, number]; ruler: boolean;
-    onchange: (e: Edit, commit: boolean) => void; oncrop: () => void; onaspect: (a: string) => void; onswap: () => void;
+    onchange: (e: Edit, commit: boolean) => void; oncrop: () => void; onaspect: (a: string) => void; onswap: () => void; onrotate: (dir: 1 | -1) => void;
     oncustom: (w: number, h: number) => void; onruler: () => void; onreset: () => void; onexport: () => void;
     onauto: () => void; autoBusy?: boolean; lensNote?: string | null; before: boolean; onbefore: () => void;
     history?: Step[]; onhistory: (s: Step) => void; oncopy: (tools: Tool[]) => void; onpaste: () => void;
@@ -101,7 +101,9 @@
     {#if lensNote}<p class="note" id="develop-lens-note">{lensOff ? "Off: the photo as the camera made it." : lensNote}</p>{/if}
   </section>
   <section>
-    <div class="head"><h3>Crop &amp; straighten</h3><button class="btn ghost small" type="button" id="develop-crop" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>{cropping ? "↵" : kbd("crop")}</kbd></button></div>
+    <div class="head"><h3>Crop &amp; straighten</h3>
+      <span class="rotate"><button class="btn ghost small" type="button" id="develop-rotate-left" {disabled} onclick={() => onrotate(-1)} title={`Rotate left 90° (${kbd("rotate-left")})`} aria-label="Rotate left 90°">⟲</button><button class="btn ghost small" type="button" id="develop-rotate-right" {disabled} onclick={() => onrotate(1)} title={`Rotate right 90° (${kbd("rotate-right")})`} aria-label="Rotate right 90°">⟳</button></span>
+      <button class="btn ghost small" type="button" id="develop-crop" aria-pressed={cropping} onclick={oncrop}>{cropping ? "Done" : "Crop"} <kbd>{cropping ? "↵" : kbd("crop")}</kbd></button></div>
     <!-- A click on a ratio leaves the focus where it was, so Enter then finishes the crop (crop-done)
          instead of pressing the ratio again; from the keyboard (Tab) the buttons work as usual. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (mousedown only keeps focus where it was; the buttons are the controls) -->
@@ -194,6 +196,7 @@
   .aspects { flex-wrap: wrap; background: oklch(1 0 0 / 0.05); }
   .aspects button { color: oklch(0.82 0 0); font-size: var(--step--1); padding: 3px 7px; }
   .aspects button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .rotate { display: inline-flex; gap: 2px; margin-left: auto; margin-right: 6px; }
   .croprow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .custom { display: inline-flex; gap: 4px; align-items: center; }
   .custom input { width: 42px; padding: 2px 4px; border-radius: var(--r1); border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; text-align: center; }
@@ -202,6 +205,8 @@
   .btn.small { padding: 4px 10px; font-size: var(--step--1); background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
   .btn.small.primary { background: var(--accent); color: var(--accent-ink); }
   .btn.small[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  /* A key hint on the yellow takes its ink, as on a primary button (the grey hint was unreadable there). */
+  .btn.small[aria-pressed="true"] kbd { color: var(--accent-ink); border-color: color-mix(in oklch, var(--accent-ink) 45%, transparent); }
   .history ol { margin: 0; padding: 0 0 0 18px; display: grid; gap: 2px; max-height: 180px; overflow: auto; font-size: var(--step--1); }
   .history li::marker { color: oklch(0.55 0 0); }
   .link { border: 0; background: none; padding: 0; color: oklch(0.88 0 0); font: inherit; text-align: left; cursor: default; }

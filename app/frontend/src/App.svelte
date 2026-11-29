@@ -180,13 +180,16 @@
     back: () => { app.back(); },
     forward: () => { app.forward(); },
     reveal: () => { const s = current(); if (!s) return false; commands.reveal(s.thumb).catch((err) => app.showToast(String(err), true)); },
-    // ---- views (Lightroom: G grid, E loupe, D develop, R crop, Z zoom; none of them toggles) ----
+    // ---- views (Lightroom: G grid, E loupe, D develop, R crop, Z zoom; only D toggles, the owner's choice) ----
     grid: () => { if (!app.viewer) return false; if (loupe) loupe.close(); else app.viewer = null; },
     loupe: () => {
       if (!app.viewer) { if (!gridFocus()) return false; grid.sel?.open(); return; }
       loupe?.leaveTools(true);
     },
     develop: () => {
+      // D toggles Edit (owner's choice, 2026-11-30; Lightroom's D only enters): in Edit, back to the loupe,
+      // keeping a crop being drawn, as E does.
+      if (app.viewer && loupe?.isDeveloping()) { loupe.leaveTools(true); return; }
       if (!app.viewer && !gridFocus()) return false;
       const s = current();
       if (!s) return false;

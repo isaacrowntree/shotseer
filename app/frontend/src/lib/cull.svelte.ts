@@ -37,7 +37,7 @@ export function lookAt(el: HTMLElement, [fx, fy]: [number, number]) {
 export function pannable(node: HTMLElement, active: () => boolean) {
   // Pointer events, so a mouse and a pen pan alike (touch scrolls the zoomed element natively): the
   // primary pointer, captured from the press, while its main button is down.
-  let start: { x: number; y: number; left: number; top: number } | null = null;
+  let start: { x: number; y: number; left: number; top: number; id: number } | null = null;
   let moved = false;
   /** A pan really moved: the next click is the drag's own release (cleared there, or on the next press). */
   let dragged = false;
@@ -50,9 +50,10 @@ export function pannable(node: HTMLElement, active: () => boolean) {
    *  secondary button as still held after a context menu (stream E2's UI test saw buttons 2, then 3). */
   const press = (e: PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary || e.pointerType === "touch" || !active()) return;
-    start = { x: e.clientX, y: e.clientY, left: node.scrollLeft, top: node.scrollTop };
+    start = { x: e.clientX, y: e.clientY, left: node.scrollLeft, top: node.scrollTop, id: e.pointerId };
     moved = false;
-    try { node.setPointerCapture(e.pointerId); } catch { /* a synthetic or finished pointer */ }
+    // The pointer is captured only once the press moves (below): captured from the press, the release
+    // and so the click land on this node, never on the picture, and a click there (zoom back out) was lost.
     // No text selection or native image drag (it would take the pointer away).
     e.preventDefault();
   };
@@ -62,7 +63,10 @@ export function pannable(node: HTMLElement, active: () => boolean) {
     if (!(e.buttons & 1)) { end(); return; }
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
     if (!moved && Math.hypot(dx, dy) < 4) return;
-    if (!moved) { moved = true; node.classList.add("panning"); }
+    if (!moved) {
+      moved = true; node.classList.add("panning");
+      try { node.setPointerCapture(start.id); } catch { /* a synthetic or finished pointer */ }
+    }
     node.scrollLeft = start.left - dx;
     node.scrollTop = start.top - dy;
     e.preventDefault();
@@ -83,4 +87,62 @@ export function pannable(node: HTMLElement, active: () => boolean) {
   ];
   for (const [k, f, cap] of on) node.addEventListener(k, f, cap);
   return { destroy() { end(); for (const [k, f, cap] of on) node.removeEventListener(k, f, cap); } };
+}
+
+/** A trackpad pinch on `node`, once per gesture: `dir` +1 spreading the fingers (zoom in), -1 pinching
+ *  (zoom out), at the point between them. WebKit on macOS sends `gesture*` events with a scale; other
+ *  engines (and WebKit for some trackpads) send `wheel` with `ctrlKey` set. The page itself never zooms. */
+export function pinchable(node: HTMLElement, on: (dir: 1 | -1, x: number, y: number) => void) {
+  let fired = false, acc = 0, idle: ReturnType<typeof setTimeout> | undefined;
+  type Gesture = Event & { scale: number; clientX: number; clientY: number };
+  const gstart = (e: Event) => { e.preventDefault(); fired = false; };
+  const gchange = (e: Event) => {
+    e.preventDefault();
+    const g = e as Gesture;
+    if (fired || Math.abs(g.scale - 1) < 0.12) return;
+    fired = true;
+    on(g.scale > 1 ? 1 : -1, g.clientX, g.clientY);
+  };
+  const gend = (e: Event) => { e.preventDefault(); fired = false; };
+  const wheel = (e: WheelEvent) => {
+    if (!e.ctrlKey) return; // a plain scroll pans the zoomed picture
+    e.preventDefault();
+    // One gesture is a run of wheel events; it ends when they stop.
+    clearTimeout(idle);
+    idle = setTimeout(() => { fired = false; acc = 0; }, 250);
+    if (fired) return;
+    acc += e.deltaY;
+    if (Math.abs(acc) < 12) return;
+    fired = true;
+    on(acc < 0 ? 1 : -1, e.clientX, e.clientY);
+  };
+  const on_: [string, EventListener][] = [["gesturestart", gstart], ["gesturechange", gchange], ["gestureend", gend], ["wheel", wheel as EventListener]];
+  for (const [k, f] of on_) node.addEventListener(k, f, { passive: false });
+  return { destroy() { clearTimeout(idle); for (const [k, f] of on_) node.removeEventListener(k, f); } };
+}
+
+/** Pinch and two-finger scroll in Edit (cropping, spots), continuous: `zoom(factor, x, y)` about the point
+ *  between the fingers, `pan(dx, dy)` for a plain scroll while zoomed. WebKit on macOS sends `gesture*`
+ *  with a running scale; other engines send `wheel` with `ctrlKey` for a pinch. Only while `active()`;
+ *  the page itself never zooms. */
+export function editZoomable(node: HTMLElement, o: { active: () => boolean; zoom: (f: number, x: number, y: number) => void; pan: (dx: number, dy: number) => void }) {
+  let opts = o, last = 1;
+  type Gesture = Event & { scale: number; clientX: number; clientY: number };
+  const gstart = (e: Event) => { if (!opts.active()) return; e.preventDefault(); last = 1; };
+  const gchange = (e: Event) => {
+    if (!opts.active()) return;
+    e.preventDefault();
+    const g = e as Gesture;
+    if (g.scale > 0) { opts.zoom(g.scale / last, g.clientX, g.clientY); last = g.scale; }
+  };
+  const wheel = (e: WheelEvent) => {
+    // A plain scroll something on top already used (the Spot tool sizes its spot) isn't a pan.
+    if (!opts.active() || (!e.ctrlKey && e.defaultPrevented)) return;
+    e.preventDefault();
+    if (e.ctrlKey) opts.zoom(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+    else opts.pan(e.deltaX, e.deltaY);
+  };
+  const on: [string, EventListener][] = [["gesturestart", gstart], ["gesturechange", gchange], ["gestureend", gstart], ["wheel", wheel as EventListener]];
+  for (const [k, f] of on) node.addEventListener(k, f, { passive: false });
+  return { update(n: typeof o) { opts = n; }, destroy() { for (const [k, f] of on) node.removeEventListener(k, f); } };
 }

@@ -390,6 +390,19 @@ pub fn orient(img: RgbImage, o: u16) -> RgbImage {
     }
 }
 
+/// The EXIF orientation that shows a photo stored with orientation `o` turned `quarter` times a
+/// quarter clockwise (the edit's 90° rotation): every render path, spot mapping included, then takes the
+/// turned photo as if the camera had written that orientation. Each orientation is a rotation (clockwise
+/// quarters, `rotate90` first) followed by an optional horizontal flip; turning a flipped one turns it the
+/// other way under the flip. Mirrored in `app/frontend/src/lib/gldevelop.ts` (`turn`).
+pub fn turn(o: u16, quarter: u8) -> u16 {
+    const CODES: [(u8, bool); 8] = [(0, false), (0, true), (2, false), (2, true), (1, true), (1, false), (3, true), (3, false)];
+    let (r, f) = CODES[usize::from(o.clamp(1, 8) - 1)];
+    let q = quarter % 4;
+    let r = if f { (r + 4 - q) % 4 } else { (r + q) % 4 };
+    CODES.iter().position(|&c| c == (r, f)).map_or(1, |i| i as u16 + 1)
+}
+
 /// Encode RGB as JPEG (SIMD encoder; ~3× faster than `image`'s).
 pub fn encode_jpeg(img: &RgbImage, quality: u8) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(img.as_raw().len() / 8);
@@ -397,4 +410,21 @@ pub fn encode_jpeg(img: &RgbImage, quality: u8) -> Option<Vec<u8>> {
     enc.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
     enc.encode(img.as_raw(), u16::try_from(img.width()).ok()?, u16::try_from(img.height()).ok()?, jpeg_encoder::ColorType::Rgb).ok()?;
     Some(out)
+}
+
+#[cfg(test)]
+mod turn_tests {
+    /// `turn` agrees with the pixels: orienting by `turn(o, q)` is orienting by `o` then turning q
+    /// quarters clockwise, for every orientation and quarter.
+    #[test]
+    fn turning_an_orientation_matches_rotating_its_pixels() {
+        let img = image::RgbImage::from_fn(3, 2, |x, y| image::Rgb([(x * 40) as u8, (y * 90) as u8, (x + 3 * y) as u8]));
+        for o in 1..=8u16 {
+            let mut want = super::orient(img.clone(), o);
+            for q in 0..4u8 {
+                assert_eq!(super::orient(img.clone(), super::turn(o, q)), want, "orientation {o}, {q} quarter(s)");
+                want = image::imageops::rotate90(&want);
+            }
+        }
+    }
 }

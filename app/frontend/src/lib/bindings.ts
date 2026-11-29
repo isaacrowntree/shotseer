@@ -1315,6 +1315,11 @@ export type Edit_Deserialize = {
 	tint?: number,
 	vibrance?: number,
 	saturation?: number,
+	/**
+	 *  Quarter turns clockwise, 0–3 (the 90° rotate buttons), applied as the photo's orientation
+	 *  (`preview::turn`): straighten and crop act on the turned frame.
+	 */
+	quarter?: number,
 	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
 	lens?: LensMode,
 	/**
@@ -1345,6 +1350,11 @@ export type Edit_Serialize = {
 	tint: number,
 	vibrance: number,
 	saturation: number,
+	/**
+	 *  Quarter turns clockwise, 0–3 (the 90° rotate buttons), applied as the photo's orientation
+	 *  (`preview::turn`): straighten and crop act on the turned frame.
+	 */
+	quarter?: number,
 	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
 	lens?: LensMode,
 	/**

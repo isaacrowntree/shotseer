@@ -11,7 +11,9 @@ in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
 const FS = `#version 300 es
 precision highp float;
 uniform sampler2D src;
-uniform vec2 size;      // source w, h
+uniform vec2 size;      // source w, h (upright)
+uniform vec2 fsize;     // the frame: the source turned by the edit's quarter turns
+uniform int quarter;    // quarter turns clockwise, 0-3 (develop::Edit::quarter)
 uniform vec2 outSize;   // output w, h
 uniform vec4 crop;      // x, y, w, h (0..1)
 uniform float k, sn, cs;
@@ -30,8 +32,12 @@ ${LENS_GLSL}
 void main() {
   // Output pixel centre -> frame coords -> centred -> un-zoom -> un-rotate -> source (as develop::geometry).
   vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
-  vec2 f = (crop.xy * size + px - size / 2.0) / k;
-  vec2 s = vec2(f.x * cs - f.y * sn, f.x * sn + f.y * cs) + size / 2.0;
+  vec2 f = (crop.xy * fsize + px - fsize / 2.0) / k;
+  vec2 s = vec2(f.x * cs - f.y * sn, f.x * sn + f.y * cs) + fsize / 2.0;
+  // The turned frame -> the upright source (develop::render turns the orientation: preview::turn).
+  if (quarter == 1) s = vec2(s.y, fsize.x - s.x);
+  else if (quarter == 2) s = fsize - s;
+  else if (quarter == 3) s = vec2(fsize.y - s.y, s.x);
   vec3 c, l3 = lensSample(s) * gain * wb; // dust (inside srcAt), then the lens, in linear light: as develop::render
   // Tone (as develop::tone).
   float l = max(dot(l3, LUM), 1e-6);
@@ -70,6 +76,9 @@ export class GlDevelop {
   private tex: WebGLTexture;
   private spotTex: WebGLTexture;
   private spotKey = "";
+  /** The frame drawn (the source turned by the edit's quarter turns), set by `render`. */
+  fw = 0;
+  fh = 0;
   /** EXIF orientation of the photo shown: spots are in sensor coordinates, the image upright. */
   orientation = 1;
   /** "Visualize spots": the high-contrast dust view, with rings round `marks`. */
@@ -99,7 +108,7 @@ export class GlDevelop {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["src", "size", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "spotTex", "nSpots", "viz", "nMarks", "marks"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "spotTex", "nSpots", "viz", "nMarks", "marks"]) this.u[n] = gl.getUniformLocation(p, n);
     this.lens = new LensGl(gl, p);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -155,16 +164,21 @@ export class GlDevelop {
   render(e: Edit, withCrop: boolean) {
     if (!this.w) return;
     const gl = this.gl, u = this.u, { w, h } = this;
+    const q = (((e.quarter ?? 0) % 4) + 4) % 4;
+    const [fw, fh] = q % 2 ? [h, w] : [w, h];
+    this.fw = fw; this.fh = fh;
     const [cx, cy, cw, ch] = (withCrop && clampCrop(e.crop)) || [0, 0, 1, 1];
-    const ow = Math.max(1, Math.round(w * cw)), oh = Math.max(1, Math.round(h * ch));
+    const ow = Math.max(1, Math.round(fw * cw)), oh = Math.max(1, Math.round(fh * ch));
     if (this.canvas.width !== ow || this.canvas.height !== oh) { this.canvas.width = ow; this.canvas.height = oh; }
     gl.viewport(0, 0, ow, oh);
     const a = (-e.angle * Math.PI) / 180;
     gl.uniform1i(u.src, 0);
     gl.uniform2f(u.size, w, h);
+    gl.uniform2f(u.fsize, fw, fh);
+    gl.uniform1i(u.quarter, q);
     gl.uniform2f(u.outSize, ow, oh);
     gl.uniform4f(u.crop, cx, cy, cw, ch);
-    gl.uniform1f(u.k, fillScale(w, h, e.angle));
+    gl.uniform1f(u.k, fillScale(fw, fh, e.angle));
     gl.uniform1f(u.sn, Math.sin(a));
     gl.uniform1f(u.cs, Math.cos(a));
     gl.uniform1f(u.gain, 2 ** e.exposure);
@@ -185,4 +199,14 @@ export class GlDevelop {
   dispose() {
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
+}
+
+/** The EXIF orientation that shows a photo stored with orientation `o` turned `quarter` quarters clockwise
+ *  (as `preview::turn` in Rust): a rotation (clockwise quarters) then an optional horizontal flip. */
+export function turn(o: number, quarter: number): number {
+  const codes: [number, boolean][] = [[0, false], [0, true], [2, false], [2, true], [1, true], [1, false], [3, true], [3, false]];
+  const [r, f] = codes[Math.min(Math.max(o || 1, 1), 8) - 1];
+  const q = ((quarter % 4) + 4) % 4;
+  const r2 = f ? (r + 4 - q) % 4 : (r + q) % 4;
+  return codes.findIndex(([a, b]) => a === r2 && b === f) + 1;
 }
