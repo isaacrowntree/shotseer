@@ -4,7 +4,9 @@
 //! table against the clap definitions both ways and writes docs/cli/json.md from it, so a new
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
-use crate::cli::{ai, aiedit, components, cull, dust, find, handoff, import, lightroom, out, people, places, sync, tether, tidy, tools, xmp};
+use crate::cli::{
+    ai, aiedit, components, cull, dust, find, handoff, import, lightroom, out, people, places, sync, tether, tidy, tools, xmp,
+};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Serialize;
 use std::fmt::Write as _;

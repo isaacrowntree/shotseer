@@ -38,15 +38,7 @@ pub struct Slider {
     pub unit: &'static str,
 }
 
-const fn range(
-    id: &'static str,
-    label: &'static str,
-    group: &'static str,
-    min: f64,
-    max: f64,
-    step: f64,
-    unit: &'static str,
-) -> Slider {
+const fn range(id: &'static str, label: &'static str, group: &'static str, min: f64, max: f64, step: f64, unit: &'static str) -> Slider {
     Slider { id, label, group, min, max, step, decimals: 0, unit }
 }
 

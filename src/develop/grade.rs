@@ -75,7 +75,13 @@ impl Mask {
             let dx = (x - e.cx * w) / (e.rx * l);
             let dy = (y - e.cy * h) / (e.ry * l);
             let r = (dx * dx + dy * dy).sqrt();
-            let t = if e.feather > 0.0 { ((r - 1.0) / e.feather + 1.0).clamp(0.0, 1.0) } else if r > 1.0 { 1.0 } else { 0.0 };
+            let t = if e.feather > 0.0 {
+                ((r - 1.0) / e.feather + 1.0).clamp(0.0, 1.0)
+            } else if r > 1.0 {
+                1.0
+            } else {
+                0.0
+            };
             m = m.min(t * t * (3.0 - 2.0 * t));
         }
         m
@@ -227,7 +233,13 @@ mod tests {
             let mx = r.max(g).max(b);
             let mn = r.min(g).min(b);
             let d = mx - mn + 1e-9;
-            let hh = if mx == r { ((g - b) / d).rem_euclid(6.0) } else if mx == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 } * 60.0;
+            let hh = if mx == r {
+                ((g - b) / d).rem_euclid(6.0)
+            } else if mx == g {
+                (b - r) / d + 2.0
+            } else {
+                (r - g) / d + 4.0
+            } * 60.0;
             let sat = if mx > 0.0 { (mx - mn) / (mx + 1e-9) } else { 0.0 };
             let purple = band(hh, 275.0, 40.0).max(band(hh, 310.0, 35.0));
             let skin = band(hh, 25.0, 25.0) * ((sat - 0.12) / 0.2).clamp(0.0, 1.0);
@@ -304,9 +316,33 @@ mod tests {
     fn grading_matches_the_prototype() {
         let src = frame();
         let frames = [
-            Proto { ev: 1.1, highlights: 0.6, blacks: 0.4, purple_sat: -0.25, skin_lum: 0.12, vignette: Some((0.55, 0.47, 0.26, 0.32, 1.4, 0.6)), ..Default::default() },
-            Proto { ev: 0.25, highlights: 0.4, blacks: 0.4, purple_sat: -0.2, skin_lum: 0.08, vignette: Some((0.6, 0.6, 0.28, 0.38, 1.5, 0.6)), ..Default::default() },
-            Proto { ev: 2.1, highlights: 0.4, blacks: 0.5, purple_sat: -0.3, skin_lum: 0.1, vignette: Some((0.6, 0.52, 0.28, 0.32, 1.3, 0.6)), ..Default::default() },
+            Proto {
+                ev: 1.1,
+                highlights: 0.6,
+                blacks: 0.4,
+                purple_sat: -0.25,
+                skin_lum: 0.12,
+                vignette: Some((0.55, 0.47, 0.26, 0.32, 1.4, 0.6)),
+                ..Default::default()
+            },
+            Proto {
+                ev: 0.25,
+                highlights: 0.4,
+                blacks: 0.4,
+                purple_sat: -0.2,
+                skin_lum: 0.08,
+                vignette: Some((0.6, 0.6, 0.28, 0.38, 1.5, 0.6)),
+                ..Default::default()
+            },
+            Proto {
+                ev: 2.1,
+                highlights: 0.4,
+                blacks: 0.5,
+                purple_sat: -0.3,
+                skin_lum: 0.1,
+                vignette: Some((0.6, 0.52, 0.28, 0.32, 1.3, 0.6)),
+                ..Default::default()
+            },
             Proto { ev: 0.15, highlights: 0.4, blacks: 0.2, vignette: Some((0.5, 0.6, 0.33, 0.42, 1.0, 0.6)), ..Default::default() },
             Proto { purple_lum: -0.3, purple_sat: 0.2, skin_lum: -0.15, ..Default::default() },
         ];
@@ -366,6 +402,9 @@ mod tests {
         let wild = Mask { ellipses: vec![Ellipse { cx: f32::NAN, cy: 0.5, rx: 1.0, ry: 1.0, feather: 0.5 }], ev: 1.0 };
         assert_eq!(wild.sanitize(), None);
         let big = Mask { ellipses: vec![Ellipse { cx: 9.0, cy: 0.5, rx: 50.0, ry: 0.0, feather: 7.0 }; 20], ev: 99.0 }.sanitize().unwrap();
-        assert_eq!((big.ellipses.len(), big.ev, big.ellipses[0].cx, big.ellipses[0].rx, big.ellipses[0].ry), (MAX_ELLIPSES, 4.0, 1.5, 2.0, 0.01));
+        assert_eq!(
+            (big.ellipses.len(), big.ev, big.ellipses[0].cx, big.ellipses[0].rx, big.ellipses[0].ry),
+            (MAX_ELLIPSES, 4.0, 1.5, 2.0, 0.01)
+        );
     }
 }

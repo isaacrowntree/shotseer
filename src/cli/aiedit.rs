@@ -142,10 +142,12 @@ fn photos(targets: &[PathBuf], picks: bool) -> Result<Vec<PathBuf>> {
         } else {
             there(t)?;
             let k = siftshot::develop::edit_key(t);
-            if picks && siftshot::library::root_of(&k).is_some_and(|r| {
-                let rel = k.strip_prefix(&r).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-                siftshot::library::load_flags(&r).get(&rel).map(String::as_str) != Some("pick")
-            }) {
+            if picks
+                && siftshot::library::root_of(&k).is_some_and(|r| {
+                    let rel = k.strip_prefix(&r).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+                    siftshot::library::load_flags(&r).get(&rel).map(String::as_str) != Some("pick")
+                })
+            {
                 continue;
             }
             out.push(k);
@@ -179,7 +181,11 @@ fn stem(f: &Path) -> String {
 pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathBuf>) -> Result<()> {
     let files = photos(&targets, picks)?;
     if files.is_empty() {
-        return Err(fail_hint(Code::NotFound, "no photos to look at", if picks { "No picks there: flag some, or drop --picks." } else { "Name a day folder or photos." }));
+        return Err(fail_hint(
+            Code::NotFound,
+            "no photos to look at",
+            if picks { "No picks there: flag some, or drop --picks." } else { "Name a day folder or photos." },
+        ));
     }
     let dir = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("siftshot-look-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"))));
     std::fs::create_dir_all(&dir)?;
@@ -229,7 +235,11 @@ pub fn suggest_edit(file: PathBuf, params: Option<String>, auto: bool, reason: O
     there(&file)?;
     let file = siftshot::develop::edit_key(&file);
     if params.is_none() && !auto {
-        return Err(fail_hint(Code::Usage, "nothing to suggest", "Pass --params '<json>' (the look's fields), --auto, or both (--auto, then your changes)."));
+        return Err(fail_hint(
+            Code::Usage,
+            "nothing to suggest",
+            "Pass --params '<json>' (the look's fields), --auto, or both (--auto, then your changes).",
+        ));
     }
     let now = siftshot::develop::effective_edit(&file);
     let (mut look, mut why) = (Look::of(&now), String::new());
@@ -262,18 +272,24 @@ pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32) -> R
     there(&file)?;
     let file = siftshot::develop::edit_key(&file);
     let edit = if suggested {
-        suggest::preview(&file).ok_or_else(|| fail_hint(Code::NotFound, format!("{} has no suggestion", file.display()), "Store one with suggest-edit first."))?
+        suggest::preview(&file).ok_or_else(|| {
+            fail_hint(Code::NotFound, format!("{} has no suggestion", file.display()), "Store one with suggest-edit first.")
+        })?
     } else {
         siftshot::develop::effective_edit(&file)
     };
-    let s = suggest::see_with(&file, &edit, &[], size.clamp(128, 8192)).ok_or_else(|| fail(Code::Failed, format!("couldn't render {}", file.display())))?;
+    let s = suggest::see_with(&file, &edit, &[], size.clamp(128, 8192))
+        .ok_or_else(|| fail(Code::Failed, format!("couldn't render {}", file.display())))?;
     if let Some(d) = out_file.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(d)?;
     }
     std::fs::write(&out_file, siftshot::preview::encode_jpeg(&s.image, 88).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?)?;
     say!("{}", out_file.display());
     if out::json() {
-        out::emit("render", &RenderOut { file, out: out_file, width: s.image.width(), height: s.image.height(), suggested, stats: s.stats })?;
+        out::emit(
+            "render",
+            &RenderOut { file, out: out_file, width: s.image.width(), height: s.image.height(), suggested, stats: s.stats },
+        )?;
     }
     Ok(())
 }
@@ -293,7 +309,12 @@ pub fn suggestions(day: PathBuf) -> Result<()> {
         println!("no suggestions");
     }
     for r in &rows {
-        println!("{}{}: {}", r.file.display(), if r.status.stale { " (stale: the crop changed since)" } else { "" }, r.status.suggestion.reason);
+        println!(
+            "{}{}: {}",
+            r.file.display(),
+            if r.status.stale { " (stale: the crop changed since)" } else { "" },
+            r.status.suggestion.reason
+        );
     }
     Ok(())
 }
@@ -332,8 +353,9 @@ pub fn apply_suggestion(files: Vec<PathBuf>, day: Option<PathBuf>, dry_run: bool
     for f in ready {
         if dry_run {
             let now = siftshot::develop::effective_edit(f);
-            let st = suggest::get(f).expect("checked");
-            done.push(DoneRow { file: f.clone(), what: siftshot::develop::history::describe(&now, &st.suggestion.look.onto(&now)) });
+            if let Some(st) = suggest::get(f) {
+                done.push(DoneRow { file: f.clone(), what: siftshot::develop::history::describe(&now, &st.suggestion.look.onto(&now)) });
+            }
             continue;
         }
         match suggest::apply(f) {
@@ -382,8 +404,13 @@ pub fn subjects(file: PathBuf, set: Option<String>, dry_run: bool, yes: bool) ->
     let mut list = subjects::get(&file);
     let changing = set.is_some();
     if let Some(j) = set {
-        let given: Vec<Subject> = serde_json::from_str(&j)
-            .map_err(|e| fail_hint(Code::Usage, format!("--set isn't a list of subjects: {e}"), r#"--set '[{"x":0.4,"y":0.5,"r":0.1}]' (x, y fractions of the cropped frame; r a share of its long edge); '[]' clears."#))?;
+        let given: Vec<Subject> = serde_json::from_str(&j).map_err(|e| {
+            fail_hint(
+                Code::Usage,
+                format!("--set isn't a list of subjects: {e}"),
+                r#"--set '[{"x":0.4,"y":0.5,"r":0.1}]' (x, y fractions of the cropped frame; r a share of its long edge); '[]' clears."#,
+            )
+        })?;
         if dry_run {
             list = given;
         } else {

@@ -888,6 +888,7 @@ fn grading_tools_map_to_lightroom_fields() {
     }
     assert!(m.kept.iter().any(|k| k.contains("subject mask")), "{:?}", m.kept);
     // An edit without them writes none of them.
-    let plain = run(None, &Want { edit: Edit { exposure: 0.5, ..Default::default() }, ..Default::default() }, Force::default()).xml.unwrap();
+    let plain =
+        run(None, &Want { edit: Edit { exposure: 0.5, ..Default::default() }, ..Default::default() }, Force::default()).xml.unwrap();
     assert!(!plain.contains("Blacks2012") && !plain.contains("AdjustmentPurple"), "{plain}");
 }

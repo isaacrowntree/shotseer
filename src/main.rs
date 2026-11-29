@@ -1299,7 +1299,9 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Edit { files, .. } => cli::handoff::edit(&files),
         Cmd::Editors => cli::handoff::editors(),
         Cmd::Look { targets, picks, size, out, .. } => cli::aiedit::look(targets, picks, size, out),
-        Cmd::SuggestEdit { file, params, auto, reason, dry_run, yes, .. } => cli::aiedit::suggest_edit(file, params, auto, reason, dry_run, yes),
+        Cmd::SuggestEdit { file, params, auto, reason, dry_run, yes, .. } => {
+            cli::aiedit::suggest_edit(file, params, auto, reason, dry_run, yes)
+        }
         Cmd::Render { file, suggested, out, size, .. } => cli::aiedit::render(file, suggested, out, size),
         Cmd::Suggestions { day, .. } => cli::aiedit::suggestions(day),
         Cmd::ApplySuggestion { files, day, dry_run, yes, .. } => cli::aiedit::apply_suggestion(files, day, dry_run, yes),

@@ -27,6 +27,8 @@
   import { grid } from "../lib/selection.svelte";
   import CropOverlay from "./CropOverlay.svelte";
   import SpotOverlay from "./SpotOverlay.svelte"; // stream DUST2: the Spot tool (J5-11)
+  import SubjectOverlay from "./SubjectOverlay.svelte"; // stream AIEDIT: subjects marked by hand
+  import type { Subject, SuggestionView_Serialize as SuggestionView } from "../lib/bindings";
   import type { SpotView } from "../lib/gldust";
   import type { LensCorrection, Spot_Serialize as SpotT } from "../lib/bindings";
   import { revealLabel } from "../lib/menu.svelte"; // stream G
@@ -222,7 +224,7 @@
     untrack(() => {
       commitCrop();
       flushSave();
-      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; spotSel = -1; orient = 1; lensCorr = null; }
+      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; spotSel = -1; orient = 1; lensCorr = null; suggestion = null; showSuggestion = false; subjects = []; subjectsFor = null; subjSel = -1; }
     });
     if (!developing || !editable) { devSrc = null; return; }
     glShot = null;
@@ -306,6 +308,7 @@
     if (!editable) { clipNote(); return; }
     if (!developing) toggleDevelop();
     if (cropping) commitCrop();
+    if (subjectTool) { subjectTool = false; subjSel = -1; }
     spotTool = !spotTool;
     if (!spotTool) spotSel = -1;
     // The CPU route needs the lens table too, to place spots where the render draws them.
@@ -395,16 +398,144 @@
     });
   }
   // ---- end Spot tool
+
+  // ---- Suggested edits and marked subjects (stream AIEDIT, ADR 0019 addendum) ----
+  // An agent (or `suggest-edit --auto`) leaves the colour/subject half of an edit with its reason; here
+  // the owner sees it over the photo (Y), applies it (Shift+Y: one undo step, the crop kept) or dismisses it.
+  let suggestion = $state<SuggestionView | null>(null);
+  let showSuggestion = $state(false);
+  /** What the view draws: the suggestion while it is shown, else the edit. */
+  const drawnEdit = (): Edit => (showSuggestion && suggestion ? ({ ...NO_EDIT, ...suggestion.edit } as Edit) : ($state.snapshot(edit) as Edit));
+  function loadSuggestion(s: Shot) {
+    commands.getSuggestion(s.view).then((g) => { if (shot === s) { suggestion = g; if (!g) showSuggestion = false; queueRender(); } }).catch(() => {});
+  }
+  $effect(() => {
+    const s = shot, on = developing && editable, has = s.suggestion;
+    untrack(() => { if (on && has) loadSuggestion(s); else if (!has) { suggestion = null; showSuggestion = false; } });
+  });
+  function toggleSuggestion() {
+    if (!suggestion) return false;
+    showSuggestion = !showSuggestion;
+    announce(showSuggestion ? `Showing the suggested edit: ${suggestion.status.suggestion.reason}` : "Showing the photo's edit");
+    queueRender();
+  }
+  /** After an apply or its undo: the panel shows what is saved now. */
+  async function reloadEdit(s: Shot) {
+    const e = { ...NO_EDIT, ...(await commands.getEdit(s.view)) } as Edit;
+    saved.set(s.view, e);
+    if (app.viewer && shot === s && editFor === s) { edit = { ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); refreshAfterSave(s.view); }
+    s.edited = !noEdit(e);
+  }
+  async function applySuggestion() {
+    if (!suggestion || suggestion.status.stale || !editLoaded) return false;
+    commitCrop();
+    await flushSave();
+    const s = shot;
+    try {
+      const a = await commands.applySuggestion(s.view);
+      s.suggestion = null; suggestion = null; showSuggestion = false;
+      await reloadEdit(s);
+      const what = `Suggested edit applied (${s.name})`;
+      undo.push(what, async () => {
+        await commands.saveEdit(s.view, a.before);
+        await commands.restoreSuggestion(s.view, a.suggestion);
+        s.suggestion = "ready";
+        await reloadEdit(s);
+        if (shot === s) loadSuggestion(s);
+      }, async () => {
+        await commands.applySuggestion(s.view);
+        s.suggestion = null;
+        if (shot === s) { suggestion = null; showSuggestion = false; }
+        await reloadEdit(s);
+      });
+      app.showToast(what, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
+      announce(what);
+    } catch (e) { app.showToast(`Couldn't apply the suggestion: ${e}`, true); }
+  }
+  async function dismissSuggestion() {
+    if (!suggestion) return;
+    const s = shot;
+    try {
+      const was = await commands.dismissSuggestion(s.view);
+      s.suggestion = null; suggestion = null; showSuggestion = false; queueRender();
+      if (was) undo.push(`Suggested edit dismissed (${s.name})`, async () => {
+        await commands.restoreSuggestion(s.view, was);
+        s.suggestion = "ready";
+        if (shot === s) loadSuggestion(s);
+      }, async () => {
+        await commands.dismissSuggestion(s.view);
+        s.suggestion = null;
+        if (shot === s) { suggestion = null; showSuggestion = false; queueRender(); }
+      });
+      announce("Suggestion dismissed");
+    } catch (e) { app.showToast(`Couldn't dismiss the suggestion: ${e}`, true); }
+  }
+
+  // Subjects marked by hand: in the cropped output's coordinates (the overlay covers just that).
+  let subjectTool = $state(false), subjects = $state<Subject[]>([]), subjectsFor = $state<Shot | null>(null), subjSel = $state(-1), subjectsDone = $state(0);
+  $effect(() => {
+    const s = shot;
+    if (!(developing && editable)) return;
+    untrack(() => {
+      if (subjectsFor === s) return;
+      commands.getSubjects(s.view).then((l) => { if (shot === s) { subjects = l; subjectsFor = s; } }).catch(() => {});
+    });
+  });
+  $effect(() => { if (subjSel >= subjects.length) subjSel = -1; });
+  export function toggleSubjectTool() {
+    if (!editable) { clipNote(); return; }
+    if (!developing) toggleDevelop();
+    if (cropping) commitCrop();
+    if (spotTool) { spotTool = false; spotSel = -1; }
+    subjectTool = !subjectTool;
+    if (!subjectTool) subjSel = -1;
+    announce(subjectTool ? `Subjects on. ${subjects.length === 1 ? "1 subject" : `${subjects.length} subjects`} marked. Click the photo to mark one.` : "Subjects off");
+  }
+  let subjectQueue: Promise<unknown> = Promise.resolve();
+  /** Each finished change is saved (one after another) and is one undo step. */
+  let subjectGesture: Subject[] | null = null;
+  function subjectsChanged(next: Subject[], words: string, commit: boolean) {
+    const s = shot;
+    if (subjectsFor !== s) return;
+    if (!subjectGesture) subjectGesture = $state.snapshot(subjects) as Subject[];
+    subjects = next;
+    if (!commit) return;
+    const was = subjectGesture, now = $state.snapshot(next) as Subject[];
+    subjectGesture = null;
+    const aspect = gpu && gl?.w ? gl.w / gl.h : null;
+    const put = (l: Subject[]) => async () => {
+      if (shot === s) subjects = l;
+      const kept = await commands.setSubjects(s.view, l, aspect);
+      if (shot === s) subjects = kept;
+    };
+    subjectQueue = subjectQueue.then(put(now)).catch((e) => app.showToast(`Couldn't mark the subject: ${e}`, true)).finally(() => { subjectsDone++; });
+    undo.push(`${words} (${s.name})`, put(was), put(now));
+    announce(`${words}. ${now.length === 1 ? "1 subject" : `${now.length} subjects`} marked.`);
+  }
+  function resizeSubject(f: number) {
+    const i = subjSel, sub = subjects[i];
+    if (!sub) return false;
+    const next = subjects.map((x) => ({ ...x }));
+    next[i] = { ...sub, r: Math.min(Math.max(sub.r * f, 0.01), 1) };
+    subjectsChanged(next, "Subject resized", true);
+  }
+  function deleteSubject() {
+    const i = subjSel;
+    if (i < 0 || !subjects[i]) return false;
+    subjSel = -1;
+    subjectsChanged(subjects.filter((_, j) => j !== i), "Subject removed", true);
+  }
+  // ---- end suggested edits and subjects
   function queueRender() {
     if (gl && glShot === shot) {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { gl?.render($state.snapshot(edit) as Edit, !cropping); measure(); });
+      frame = requestAnimationFrame(() => { gl?.render(drawnEdit(), !cropping); measure(); });
       return;
     }
     clearTimeout(renderTimer);
     renderTimer = setTimeout(async () => {
       const s = shot, seq = ++renderSeq;
-      const e = cropping ? { ...$state.snapshot(edit), crop: null } : ($state.snapshot(edit) as Edit);
+      const e = cropping ? { ...drawnEdit(), crop: null } : drawnEdit();
       try { const url = await commands.developPreview(s.view, e, 1600); if (seq === renderSeq && shot === s) devSrc = url; } catch (err) { app.showToast(String(err), true); }
     }, 50);
   }
@@ -424,13 +555,14 @@
     if (!editable) return;
     if (developing) commitCrop();
     developing = !developing; store.set("developing", developing);
-    if (!developing) { flushSave(); devSrc = null; before = false; spotTool = false; spotSel = -1; }
+    if (!developing) { flushSave(); devSrc = null; before = false; spotTool = false; spotSel = -1; subjectTool = false; subjSel = -1; showSuggestion = false; }
     else if (toolsOpen) { toolsOpen = false; store.set("toolsOpen", false); toolSrc = null; }
   }
   export function toggleCrop() {
     if (!editable) { clipNote(); return; }
     if (!developing) toggleDevelop();
     if (spotTool) { spotTool = false; spotSel = -1; }
+    if (subjectTool) { subjectTool = false; subjSel = -1; }
     if (cropping) commitCrop();
     else {
       crop = edit.crop ?? [0, 0, 1, 1]; cropShot = shot; cropStart = $state.snapshot(edit) as Edit; cropping = true;
@@ -447,6 +579,7 @@
   export function leaveTools(all = false) {
     let left = false;
     if (spotTool) { spotTool = false; spotSel = -1; if (!all) return true; left = true; }
+    if (subjectTool) { subjectTool = false; subjSel = -1; if (!all) return true; left = true; }
     if (cropping) { if (all) commitCrop(); else { cancelCrop(); return true; } left = true; }
     if (developing) { toggleDevelop(); left = true; }
     return left;
@@ -746,10 +879,15 @@
     redo: () => { commitCrop(); flushSave(); return false; },
     // stream DUST2 (J5-11): the Spot tool's keys (Lightroom's Q, H, [ ], Delete).
     "spot-tool": () => { toggleSpotTool(); },
+    // stream AIEDIT: subjects and the suggested edit.
+    "subject-tool": () => { toggleSubjectTool(); },
+    "suggestion-show": () => { if (!developing || !suggestion) return false; return toggleSuggestion(); },
+    "suggestion-apply": () => { if (!developing || !suggestion) return false; applySuggestion(); },
     "spot-overlay": () => { if (!spotTool) return false; spotsShown = !spotsShown; announce(spotsShown ? "Spots shown" : "Spots hidden"); },
-    "spot-smaller": () => { if (!spotTool) return false; resizeBy(1 / 1.25); },
-    "spot-bigger": () => { if (!spotTool) return false; resizeBy(1.25); },
-    "spot-delete": () => { if (!spotTool || spotSel < 0) return false; return deleteSpot(); },
+    // [ ] and Delete act on the Subjects tool's selected mark while it is on (stream AIEDIT).
+    "spot-smaller": () => { if (subjectTool) return subjSel < 0 ? false : resizeSubject(1 / 1.25); if (!spotTool) return false; resizeBy(1 / 1.25); },
+    "spot-bigger": () => { if (subjectTool) return subjSel < 0 ? false : resizeSubject(1.25); if (!spotTool) return false; resizeBy(1.25); },
+    "spot-delete": () => { if (subjectTool) return subjSel < 0 ? false : deleteSubject(); if (!spotTool || spotSel < 0) return false; return deleteSpot(); },
   }));
   const exif = $derived(meta ? [
     meta.model && ["", meta.model], meta.lens && ["", meta.lens], meta.focal && ["", `${Math.round(meta.focal)} mm`],
@@ -772,6 +910,7 @@
       {#if marks.label}<span class="label" style:--label={LABEL_COLORS[marks.label]}>{marks.label}</span>{/if}
     </span>{/if}
     {#if before}<span class="before" id="viewer-before">Before</span>{/if}
+    {#if showSuggestion && suggestion && !before}<span class="before" id="viewer-suggestion">Suggested edit</span>{/if}
     {#if toolsOpen && toolSrc}<span class="before" id="viewer-tool-state">{toolBefore ? "Before" : "Tool preview"}</span>{/if}
     <span class="spacer"></span>
     {#if developing && editable}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
@@ -794,6 +933,7 @@
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
     {#if spotTool && box && spotView && !before && editLoaded}<SpotOverlay rect={box} view={spotView} spots={(edit.spots ?? []) as SpotT[]} {brush} bind:selected={spotSel}
       shown={spotsShown} done={spotsDone} aspect={sensorAspect} onadd={addSpot} onmove={moveSpot} onsource={sourceSpot} onwheel={resizeBy} />{/if}
+    {#if subjectTool && box && !before && !cropping && subjectsFor === shot}<SubjectOverlay rect={box} {subjects} bind:selected={subjSel} done={subjectsDone} onchange={subjectsChanged} />{/if}
   </div>
   <button class="nav prev" id="viewer-prev" type="button" aria-label="Previous" onclick={() => step(-1)}>‹</button>
   <button class="nav next" id="viewer-next" type="button" aria-label="Next" onclick={() => step(1)}>›</button>
@@ -826,7 +966,9 @@
       oncopy={(t) => { copySettings(t).catch((e) => app.showToast(String(e), true)); }} onpaste={() => { pasteSettings().catch((e) => app.showToast(String(e), true)); }}
       pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} {origin}
       {spotTool} {spotsShown} {brush} {handCount} spotSelected={spotSel >= 0} onspottool={toggleSpotTool} onspotsshown={() => (spotsShown = !spotsShown)}
-      ondeletespot={() => { deleteSpot(); }} />
+      ondeletespot={() => { deleteSpot(); }}
+      {suggestion} {showSuggestion} onsuggestion={() => { toggleSuggestion(); }} onapplysuggestion={() => { applySuggestion(); }} ondismisssuggestion={() => { dismissSuggestion(); }}
+      {subjectTool} subjectCount={subjects.length} onsubjecttool={toggleSubjectTool} />
   {/if}
   <div class="filmstrip" id="filmstrip" aria-hidden="true" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>

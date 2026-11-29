@@ -119,3 +119,39 @@ evolve; and "Open in LightCraft" ships alongside "Open in Lightroom".
   maintained, small: glyph outlines and coverage only). `fontdue` (similar, its own layout) and `cosmic-text`
   (full shaping and font fallback, many more crates) were the alternatives; a watermark is one short line, so
   shaping isn't worth its weight. A character the font lacks is refused by name, never drawn as a box.
+
+## Addendum (2026-11-30, stream AIEDIT): Siftshot is the editor an AI agent drives
+
+**Decision (owner, 2026-11-30).** The workflow is: (1) the owner culls and does all geometry in Siftshot's UI
+(crop, rotate, straighten, resize); (2) an agent, through the CLI, does colour and subjects on the picks, inside the
+owner's crop: exposure for the people, white balance and tint, purple/magenta tamed, skin right, highlight roll-off
+for light trails, and a subject-centred vignette; the agent looks at each frame and chooses its parameters; (3) the
+library shows the agent's suggested edits and the owner applies them or not, per photo or a whole day.
+
+**This supersedes "colour science left to Lightroom" for these tools only.** Process 2 adds Blacks, Highlight
+roll-off, purple/magenta saturation and luminance, skin luminance and a subject mask (ellipses in the cropped
+output, darkening outside them in EV). Camera profiles and calibration, tone and RGB curves, full HSL and
+colour-grading panels, and general local adjustments stay with Lightroom/LightCraft as above.
+
+- **The maths is the prototype the owner approved** on four real frames (docs/research/aiedit/prototype-grade.py,
+  prototype-params.json), in `develop::grade` and `gldevelop.ts`; `grade::tests::grading_matches_the_prototype`
+  holds the two together on synthetic frames, the UI test the GPU to the Rust renderer. Process 1 is unchanged;
+  process 2 renders process 1's tools identically, so an old edit taking up a grading tool moves to process 2
+  without changing what it showed.
+- **The agent's half never touches geometry.** A suggestion is a `Look` (every develop value but crop, straighten,
+  spots and lens; unknown fields refused). It records the geometry it was made for: a crop or straighten changed
+  since makes it stale, said in the UI and CLI, and it is never applied (its mask would be misplaced).
+- **Suggestions are proposals, not edits.** `suggestions.json` is a registered per-photo store (ADR 0020) that
+  follows moves but doesn't travel; applying merges the look into the effective edit as one saved change (one undo
+  step, "Suggested edit applied (DSC01049)"), after which it is the edit and travels as edits do.
+- **Subjects can be marked by hand** (Edit › Subjects, O) when the subject isn't obvious: `subjects.json`, a
+  registered store that travels (the owner's work), in the cropped output's coordinates with the geometry they were
+  marked under, read back through today's geometry so they survive crop changes. They win over detected faces for
+  `look` and `suggest-edit --auto`.
+- **The CLI is the agent's interface** (CLAUDE.md "Editing as an agent"): `look` → `suggest-edit` → `render
+  --suggested` → check → the owner applies (or `apply-suggestion`). `suggest-edit --auto` is the non-agent default
+  computed from faces (or marked subjects) and frame stats; an agent refines it.
+- **Lightroom sees what it has fields for:** `Blacks2012`, HSL `SaturationAdjustmentPurple/Magenta`,
+  `LuminanceAdjustmentPurple/Magenta`, `LuminanceAdjustmentOrange` (skin). Highlight roll-off and the subject mask
+  have no clean equivalent (a Lightroom radial gradient is in uncropped coordinates with its own falloff): they
+  travel in `siftshot:Edit` only, and the sidecar write says so.

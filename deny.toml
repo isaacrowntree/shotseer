@@ -20,6 +20,10 @@ ignore = [
   # 0.6.23 (latest) still requires ^0.37.5.
   { id = "RUSTSEC-2026-0194", reason = "unreachable: little_exif only writes EXIF into our own exports" },
   { id = "RUSTSEC-2026-0195", reason = "unreachable: little_exif only writes EXIF into our own exports" },
+  # curve25519-dalek 4.1.3 (AVX-512 backend miscomputes) comes only through spake2 0.4 (sync pairing). 4.x picks that
+  # backend only when compiled with nightly; siftshot builds on stable, so the serial/AVX2 backends run. spake2's only
+  # newer release is 0.5.0-pre.0 (curve25519-dalek 5): move when it's released (found by stream AIEDIT, 2026-11-30).
+  { id = "RUSTSEC-2026-0620", reason = "unreachable: curve25519-dalek 4.x uses AVX-512 only on nightly; we build on stable" },
   # chrono declared unmaintained (2026-09); no patched version. Moving to jiff touches most modules: a follow-up.
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fix; migration to jiff is a follow-up" },
 ]

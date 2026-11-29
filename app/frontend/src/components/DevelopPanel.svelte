@@ -6,7 +6,7 @@
   // (`commit` true), which is what saving and undo listen to.
   import type { Edit } from "../lib/types";
   import type { EditOrigin } from "../lib/bindings";
-  import { COPY_TOOLS, SLIDERS, type Step_Serialize as Step, type Tool } from "../lib/bindings";
+  import { COPY_TOOLS, SLIDERS, type Step_Serialize as Step, type SuggestionView_Serialize as SuggestionView, type Tool } from "../lib/bindings";
   import { kbd } from "../lib/format";
   type SliderDef = (typeof SLIDERS)[number];
   type Key = SliderDef["id"];
@@ -15,6 +15,7 @@
     onauto, autoBusy = false, lensNote = null, before, onbefore, history = [], onhistory, oncopy, onpaste, pasteCount = 0, canPaste = false, sizeNote = null,
     origin = null,
     spotTool = false, spotsShown = true, brush = 0.012, handCount = 0, spotSelected = false, onspottool, onspotsshown, ondeletespot,
+    suggestion = null, showSuggestion = false, onsuggestion, onapplysuggestion, ondismisssuggestion, subjectTool = false, subjectCount = 0, onsubjecttool,
   }: {
     edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; portrait: boolean; custom: [number, number]; ruler: boolean;
     onchange: (e: Edit, commit: boolean) => void; oncrop: () => void; onaspect: (a: string) => void; onswap: () => void;
@@ -27,6 +28,10 @@
     /** Stream DUST2 (J5-11): the Spot tool, its circles shown, the next spot's size, the hand spots. */
     spotTool?: boolean; spotsShown?: boolean; brush?: number; handCount?: number; spotSelected?: boolean;
     onspottool: () => void; onspotsshown: () => void; ondeletespot: () => void;
+    /** Stream AIEDIT: the photo's suggested edit (an agent's or `--auto`'s), shown with Y, applied with Shift+Y. */
+    suggestion?: SuggestionView | null; showSuggestion?: boolean; onsuggestion: () => void; onapplysuggestion: () => void; ondismisssuggestion: () => void;
+    /** Stream AIEDIT: subjects marked by hand (they win over detected faces for suggestions). */
+    subjectTool?: boolean; subjectCount?: number; onsubjecttool: () => void;
   } = $props();
   const lightroom = $derived(origin?.source === "lightroom");
   const lrTitle = $derived(lightroom
@@ -92,6 +97,20 @@
       <p class="muted">Click a step to go back to it (Undo takes you forward again).</p>
     </section>
   {/if}
+  {#if suggestion}
+    {@const st = suggestion.status}
+    <!-- Stream AIEDIT: a suggested edit waiting for the owner (ADR 0019 addendum). -->
+    <section class="suggested" id="develop-suggestion" data-stale={st.stale ? "" : undefined} aria-label="Suggested edit">
+      <div class="head"><h3>Suggested edit</h3><span class="muted">{st.suggestion.by === "agent" ? "by an agent" : "automatic"}</span></div>
+      <p class="note" id="develop-suggestion-reason">{st.suggestion.reason}</p>
+      {#if st.stale}<p class="note warn" id="develop-suggestion-stale">Stale: the crop or straighten changed since it was made, so its vignette would be misplaced. Ask for a new one, or dismiss it.</p>{/if}
+      <div class="croprow">
+        <button class="btn small" type="button" id="develop-suggestion-show" aria-pressed={showSuggestion} onclick={onsuggestion}>{showSuggestion ? "Showing it" : "Show it"} <kbd>{kbd("suggestion-show")}</kbd></button>
+        <button class="btn small primary" type="button" id="develop-suggestion-apply" disabled={st.stale} onclick={onapplysuggestion}>Apply <kbd>{kbd("suggestion-apply")}</kbd></button>
+        <button class="btn small" type="button" id="develop-suggestion-dismiss" onclick={ondismisssuggestion}>Dismiss</button>
+      </div>
+    </section>
+  {/if}
   <section class="lens">
     <div class="head"><h3>Lens correction</h3>
       <div class="seg aspects" role="group" aria-label="Lens correction">
@@ -139,6 +158,15 @@
       </div>
       <p class="muted">Tab moves between spots; arrows move one, {MOD === "⌘" ? "⌥" : "Alt"} + arrows its source.</p>
     {/if}
+  </section>
+  <!-- Stream AIEDIT: subjects marked by hand. -->
+  <section class="subjects-panel" id="develop-subjects">
+    <div class="head"><h3>Subjects</h3>
+      <button class="btn small" type="button" id="develop-subject-tool" aria-pressed={subjectTool} onclick={onsubjecttool}
+        title="Mark who the photo is about: suggested edits light them and centre the vignette on them">Mark <kbd>{kbd("subject-tool")}</kbd></button>
+    </div>
+    <p class="note" id="develop-subject-count">{subjectCount === 0 ? "None marked: suggestions use the faces found." : subjectCount === 1 ? "1 subject marked." : `${subjectCount} subjects marked.`}</p>
+    {#if subjectTool}<p class="muted">Click a subject to mark it, or drag to size the mark; drag a mark to move it. Tab moves between marks; arrows move one, <kbd>{kbd("spot-smaller")}</kbd> <kbd>{kbd("spot-bigger")}</kbd> size it, <kbd>{kbd("spot-delete")}</kbd> removes it.</p>{/if}
   </section>
   {#each GROUPS as g (g)}
     <section>
@@ -198,6 +226,8 @@
   .custom { display: inline-flex; gap: 4px; align-items: center; }
   .custom input { width: 42px; padding: 2px 4px; border-radius: var(--r1); border: 1px solid oklch(1 0 0 / 0.2); background: oklch(0 0 0 / 0.25); color: inherit; font: inherit; text-align: center; }
   .note { margin: 0; font-size: var(--step--1); color: oklch(0.75 0 0); }
+  .note.warn { color: oklch(0.85 0.12 75); }
+  .suggested { background: oklch(0.26 0.03 250); }
   .muted { margin: 0; font-size: var(--step--1); color: oklch(0.65 0 0); }
   .btn.small { padding: 4px 10px; font-size: var(--step--1); background: oklch(1 0 0 / 0.06); border-color: oklch(1 0 0 / 0.1); color: oklch(0.9 0 0); }
   .btn.small.primary { background: var(--accent); color: var(--accent-ink); }

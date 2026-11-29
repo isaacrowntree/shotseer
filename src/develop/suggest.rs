@@ -305,11 +305,8 @@ pub fn stats(img: &image::RgbImage, subjects: &[Subject]) -> Stats {
     }
     lums.sort_by(|a, b| a.total_cmp(b));
     let at = |q: f32| lums.get(((lums.len() as f32 - 1.0) * q) as usize).copied().unwrap_or(0.0);
-    let (rb, g) = if mid > 0.0 {
-        ((r_sum / b_sum.max(1e-6)) as f32, (g_sum / ((r_sum + b_sum) / 2.0).max(1e-6)) as f32)
-    } else {
-        (1.0, 1.0)
-    };
+    let (rb, g) =
+        if mid > 0.0 { ((r_sum / b_sum.max(1e-6)) as f32, (g_sum / ((r_sum + b_sum) / 2.0).max(1e-6)) as f32) } else { (1.0, 1.0) };
     Stats {
         mean: lums.iter().sum::<f32>() / n,
         median: at(0.5),
@@ -423,7 +420,8 @@ pub fn faces_in_output(faces: &[crate::faces::Face], g: &Geometry, aspect: f32) 
     faces
         .iter()
         .filter_map(|f| {
-            let corners = [(f.x, f.y), (f.x + f.w, f.y), (f.x, f.y + f.h), (f.x + f.w, f.y + f.h)].map(|(x, y)| g.from_source(aspect, x, y));
+            let corners =
+                [(f.x, f.y), (f.x + f.w, f.y), (f.x, f.y + f.h), (f.x + f.w, f.y + f.h)].map(|(x, y)| g.from_source(aspect, x, y));
             let x0 = corners.iter().map(|c| c.0).fold(f32::MAX, f32::min);
             let x1 = corners.iter().map(|c| c.0).fold(f32::MIN, f32::max);
             let y0 = corners.iter().map(|c| c.1).fold(f32::MAX, f32::min);
@@ -436,10 +434,7 @@ pub fn faces_in_output(faces: &[crate::faces::Face], g: &Geometry, aspect: f32) 
 /// Faces as subjects (a circle round each box) in an output of `out_aspect` = width / height.
 pub fn subjects_of(faces: &[FaceBox], out_aspect: f32) -> Vec<Subject> {
     let (ow, oh) = (out_aspect.max(1e-3), 1.0f32);
-    faces
-        .iter()
-        .map(|f| Subject { x: f.x + f.w / 2.0, y: f.y + f.h / 2.0, r: 0.5 * (f.w * ow).max(f.h * oh) / ow.max(oh) })
-        .collect()
+    faces.iter().map(|f| Subject { x: f.x + f.w / 2.0, y: f.y + f.h / 2.0, r: 0.5 * (f.w * ow).max(f.h * oh) / ow.max(oh) }).collect()
 }
 
 /// What `look` and `--auto` see of a photo: its effective edit rendered (cropped) at `size`, its
@@ -545,10 +540,14 @@ mod tests {
     #[test]
     fn apply_keeps_the_owners_geometry() {
         let (_t, _lib, jpg) = library();
-        let owner = Edit { angle: 2.0, crop: Some([0.1, 0.1, 0.8, 0.7]), contrast: 10.0, lens: crate::lens::LensMode::Off, ..Default::default() };
+        let owner =
+            Edit { angle: 2.0, crop: Some([0.1, 0.1, 0.8, 0.7]), contrast: 10.0, lens: crate::lens::LensMode::Off, ..Default::default() };
         crate::develop::save_edit(&jpg, &owner).unwrap();
-        let look = Look::overlay(&Look::of(&owner), &serde_json::json!({"exposure": 1.1, "purple_sat": -25, "blacks": -40,
-            "mask": {"ellipses": [{"cx": 0.55, "cy": 0.47, "rx": 0.26, "ry": 0.32}], "ev": 1.4}}))
+        let look = Look::overlay(
+            &Look::of(&owner),
+            &serde_json::json!({"exposure": 1.1, "purple_sat": -25, "blacks": -40,
+            "mask": {"ellipses": [{"cx": 0.55, "cy": 0.47, "rx": 0.26, "ry": 0.32}], "ev": 1.4}}),
+        )
         .unwrap();
         assert_eq!(look.contrast, 10.0, "what the agent didn't send stays");
         suggest(&jpg, &look, "faces +1.1 EV", "agent").unwrap();
@@ -561,7 +560,7 @@ mod tests {
         assert_eq!(now.mask.as_ref().map(|m| m.ellipses[0].feather), Some(0.6), "feather defaults to the prototype's");
         assert!(a.what.contains("settings") || a.what.contains("Exposure"), "{}", a.what);
         assert!(get(&jpg).is_none(), "applied: gone");
-        assert_eq!(crate::develop::history_of(&jpg).len(), 2 + 0, "one step for the apply (after the owner's)");
+        assert_eq!(crate::develop::history_of(&jpg).len(), 2, "one step for the apply (after the owner's)");
         // Undo: the edit back and the suggestion back.
         crate::develop::save_edit(&jpg, &a.before).unwrap();
         restore(&jpg, &a.suggestion).unwrap();
@@ -614,7 +613,13 @@ mod tests {
     fn auto_brightens_faces_and_centres_the_mask() {
         let img = image::RgbImage::from_fn(300, 200, |x, y| {
             let face = (x as f32 - 200.0).hypot(y as f32 - 80.0) < 20.0;
-            if face { image::Rgb([60, 40, 30]) } else if x < 80 { image::Rgb([120, 30, 160]) } else { image::Rgb([20, 20, 22]) }
+            if face {
+                image::Rgb([60, 40, 30])
+            } else if x < 80 {
+                image::Rgb([120, 30, 160])
+            } else {
+                image::Rgb([20, 20, 22])
+            }
         });
         let subj = [Subject { x: 200.0 / 300.0, y: 80.0 / 200.0, r: 20.0 / 300.0 }];
         let st = stats(&img, &subj);

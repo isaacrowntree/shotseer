@@ -43,7 +43,13 @@ impl Scratch {
         for (i, name) in ["DSC01049.JPG", "DSC01050.JPG"].iter().enumerate() {
             let img = image::RgbImage::from_fn(900, 600, |x, y| {
                 let d = (x as f32 - 500.0).hypot(y as f32 - 280.0);
-                if d < 60.0 { image::Rgb([70, 48, 38]) } else if x < 200 { image::Rgb([90, 25, 120]) } else { image::Rgb([18 + i as u8, 18, 24]) }
+                if d < 60.0 {
+                    image::Rgb([70, 48, 38])
+                } else if x < 200 {
+                    image::Rgb([90, 25, 120])
+                } else {
+                    image::Rgb([18 + i as u8, 18, 24])
+                }
             });
             let f = day.join(name);
             fs::write(&f, siftshot::preview::encode_jpeg(&img, 90).unwrap()).unwrap();
@@ -175,7 +181,11 @@ fn suggest_render_apply_keeps_the_crop_and_stale_is_skipped() {
 fn auto_centres_the_mask_on_marked_subjects() {
     let sc = Scratch::new();
     let (_, a, _) = sc.library();
-    assert!(sc.run(&["subjects", s(&a), "--set", r#"[{"x":0.7,"y":0.3,"r":0.05},{"x":0.8,"y":0.4,"r":0.05}]"#, "--yes", "--json"]).status.success());
+    assert!(
+        sc.run(&["subjects", s(&a), "--set", r#"[{"x":0.7,"y":0.3,"r":0.05},{"x":0.8,"y":0.4,"r":0.05}]"#, "--yes", "--json"])
+            .status
+            .success()
+    );
     let v = json(&sc.run(&["suggest-edit", s(&a), "--auto", "--dry-run", "--json"]));
     let e = &v["look"]["mask"]["ellipses"][0];
     assert!((e["cx"].as_f64().unwrap() - 0.75).abs() < 1e-3 && (e["cy"].as_f64().unwrap() - 0.35).abs() < 1e-3, "{v}");
