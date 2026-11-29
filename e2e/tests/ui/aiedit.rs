@@ -12,9 +12,15 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, suggested_edit_badge_apply_dismiss_undo);
 }
 
-/// The library's last day in the grid, read again (a suggestion made outside shows its badge).
+/// The day these steps use (index among the photo library's day cards), chosen once: the first, from
+/// the last card back, with at least five photos (the library also has short days other areas made).
+static DAY_CARD: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+
+const PHOTO_TILES: &str = "[...document.querySelectorAll('#main .tile')].filter(t => !t.querySelector('.video-mark'))";
+
+/// The photo library's day in the grid, read again (a suggestion made outside shows its badge).
 async fn day_again(s: &Session) {
-    for _ in 0..3 {
+    for _ in 0..4 {
         if s.js("return !!document.querySelector('#viewer')").await != json!(true) {
             break;
         }
@@ -22,21 +28,35 @@ async fn day_again(s: &Session) {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
-    if s.js("return !!document.querySelector('.day-card')").await != json!(true) {
-        if s.js("return !!document.querySelector('#main .toolbar .btn.ghost')").await == json!(true) {
-            s.click("#main .toolbar .btn.ghost").await; // All days
-        } else {
+    s.click("#libraries li:first-child button").await;
+    let n = s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await.as_i64().unwrap();
+    let open = |i: i64| async move {
+        let card = tag(s, &format!("document.querySelectorAll('.day-card')[{i}]"), "aiedit-day").await;
+        s.click(&card).await;
+        s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+        s.js(&format!("return {PHOTO_TILES}.length")).await.as_u64().unwrap_or(0)
+    };
+    let mut k = DAY_CARD.load(std::sync::atomic::Ordering::SeqCst);
+    if k < 0 {
+        for i in (0..n).rev() {
+            if open(i).await >= 5 {
+                k = i;
+                break;
+            }
             s.click("#libraries li:first-child button").await;
+            s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
         }
-        s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+        assert!(k >= 0, "a day with five photos");
+        DAY_CARD.store(k, std::sync::atomic::Ordering::SeqCst);
+    } else {
+        open(k).await;
     }
-    s.click(".day-card:last-of-type").await;
-    s.wait_js("document.querySelectorAll('#main .tile img.loaded').length", 20, |v| v.as_u64().unwrap_or(0) >= 4).await;
+    s.wait_js(&format!("{PHOTO_TILES}.slice(0, 5).every(t => t.querySelector('img.loaded'))"), 20, TRUE).await;
 }
 
 /// The `k`th photo tile of the day (clips left out), tagged `name`.
 async fn photo_tile(s: &Session, k: usize, name: &str) -> String {
-    tag(s, &format!("[...document.querySelectorAll('#main .tile')].filter(t => !t.querySelector('.video-mark'))[{k}]"), name).await
+    tag(s, &format!("{PHOTO_TILES}[{k}]"), name).await
 }
 
 /// Open a tile in Edit; its path as the app passes it to commands.
@@ -93,6 +113,11 @@ async fn subjects_marked_by_hand_reach_look(c: &mut Ctx) {
     let s = &c.s;
     day_again(s).await;
     let tile = photo_tile(s, 3, "subject-tile").await;
+    let path = edit_tile(s, &tile).await;
+    // A clean start (the step can be repeated: SIFTSHOT_E2E_REPEAT), then the photo opened again.
+    cli(s, &["subjects", "--set", "[]", "--yes"], &path);
+    day_again(s).await;
+    let tile = photo_tile(s, 3, "subject-tile-2").await;
     let path = edit_tile(s, &tile).await;
     let none = cli(s, &["subjects"], &path);
     assert_eq!(none["subjects"], json!([]), "{none}");
