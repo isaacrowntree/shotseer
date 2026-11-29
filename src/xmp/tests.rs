@@ -346,7 +346,7 @@ fn dust_spots_map_to_lightroom_spots_in_sensor_space() {
         r: 0.002,
         hard: 1.0,
         depth: 0.9,
-        heal: Some(Heal { dx: -0.029258, dy: -0.000397, reach: 1.4, gain: [0.0; 3], grad: [0.0; 2] }),
+        heal: Some(Heal { dx: -0.029258, dy: -0.000397, reach: 1.4, gain: [0.0; 3], grad: [0.0; 2], fixed: false }),
         auto: true,
     };
     let s = lr_spots(&[healed], 1.5)[0];
@@ -388,6 +388,114 @@ fn dust_spots_are_written_once_and_lightrooms_own_spots_are_kept() {
     let cleared = run(Some(&moved), &Want { frame: Some((1.5, 1)), ..Default::default() }, Force { develop: true, ..Default::default() });
     let c = cleared.xml.unwrap();
     assert!(!c.contains("RetouchAreas") && !c.contains("siftshot:Retouch"), "{c}");
+}
+
+// ---------- Lightroom's spot removal read back as hand spots (J5-11) ----------
+
+/// A Lightroom sidecar (the fixture) with `areas` (the `rdf:li` items of `crs:RetouchAreas`) added.
+fn with_retouch(areas: &str) -> String {
+    LR.replace(
+        "   <crs:Look>",
+        &format!("   <crs:RetouchAreas>\n    <rdf:Seq>\n{areas}\n    </rdf:Seq>\n   </crs:RetouchAreas>\n   <crs:Look>"),
+    )
+}
+
+/// One area as ACR writes it (§1 of docs/research/dust/lightroom-retouch-areas.md), with its masks.
+fn area(kind: &str, source: (f64, f64), masks: &str) -> String {
+    format!(
+        "     <rdf:li>\n      <rdf:Description crs:SpotType=\"{kind}\" crs:SourceState=\"sourceSetExplicitly\" crs:Method=\"gaussian\" crs:SourceX=\"{}\" crs:OffsetY=\"{}\" crs:Opacity=\"1.000000\" crs:Feather=\"0.000000\" crs:Seed=\"+2\">\n      <crs:Masks>\n       <rdf:Seq>\n{masks}\n       </rdf:Seq>\n      </crs:Masks>\n      </rdf:Description>\n     </rdf:li>",
+        source.0, source.1
+    )
+}
+
+fn ellipse(x: f64, y: f64, size: f64) -> String {
+    format!(
+        "        <rdf:li crs:What=\"Mask/Ellipse\" crs:MaskValue=\"1.000000\" crs:X=\"{x}\" crs:Y=\"{y}\" crs:SizeX=\"{size}\" crs:SizeY=\"{size}\" crs:Alpha=\"0.000000\" crs:CenterValue=\"1.000000\" crs:PerimeterValue=\"0.000000\"/>"
+    )
+}
+
+/// Lightroom's heal and clone circles read back as hand spots: the same sensor coordinates, the disc's
+/// radius, the source where Lightroom put it (absolute in the sidecar, an offset of the long edge in
+/// siftshot), whatever the orientation; brush strokes and the Remove tool are said, not carried.
+#[test]
+fn lightroom_heal_circles_read_back_as_hand_spots() {
+    let paint = "        <rdf:li>\n         <rdf:Description crs:What=\"Mask/Paint\" crs:MaskValue=\"1\" crs:Radius=\"0.004\" crs:Flow=\"1\">\n          <crs:Dabs><rdf:Seq><rdf:li>d 0.80 0.33</rdf:li><rdf:li>d 0.81 0.34</rdf:li></rdf:Seq></crs:Dabs>\n         </rdf:Description>\n        </rdf:li>";
+    let xml = with_retouch(
+        &[
+            area("heal", (0.260958, 0.189526), &ellipse(0.290216, 0.190122, 0.005845)),
+            area("clone", (0.62, 0.5), &ellipse(0.6, 0.45, 0.01)),
+            area("clone", (0.823435, 0.341533), paint),
+            "     <rdf:li>\n      <rdf:Description crs:SpotType=\"heal_patchmatch\" crs:Opacity=\"1\">\n       <crs:Masks><rdf:Seq>\n"
+                .to_string()
+                + &ellipse(0.1, 0.1, 0.01)
+                + "\n       </rdf:Seq></crs:Masks>\n      </rdf:Description>\n     </rdf:li>",
+        ]
+        .join("\n"),
+    );
+    assert!(Doc::parse(&xml).is_ok());
+    // Landscape 3:2 as stored; and the same file shown upright as a portrait (orientation 6).
+    for frame in [(1.5, 1u16), (2.0 / 3.0, 6)] {
+        let r = lightroom_edit(&xml, Some(frame)).expect("spots are an edit");
+        let sp = &r.edit.spots;
+        assert_eq!(sp.len(), 2, "{sp:?}");
+        let (heal, clone) = (sp[0], sp[1]);
+        assert!(!heal.auto && heal.depth == 0.0 && (heal.x - 0.290216).abs() < 1e-6 && (heal.y - 0.190122).abs() < 1e-6, "{heal:?}");
+        assert!((heal.r - 0.005845).abs() < 1e-6, "SizeX is the radius over the long edge: {heal:?}");
+        let h = heal.heal.unwrap();
+        assert!(h.fixed && (h.reach - crate::dust::remove::HAND_REACH).abs() < 1e-6);
+        assert!((h.dx - (0.260958 - 0.290216)).abs() < 1e-6 && (h.dy - (0.189526 - 0.190122) / 1.5).abs() < 1e-6, "{h:?}");
+        let c = clone.heal.unwrap();
+        assert!((c.dx - 0.02).abs() < 1e-6 && (c.dy - 0.05 / 1.5).abs() < 1e-6 && c.gain == [0.0; 3], "a clone copies: {c:?}");
+        assert_eq!(
+            r.not_carried,
+            ["Lightroom's brushed spot removal (1)", "Lightroom's Remove tool (its fill isn't in the sidecar) (1)"],
+            "{frame:?}"
+        );
+    }
+    // Without the photo's size the source can't be placed: said, not guessed.
+    let r = lightroom_edit(&xml, None).unwrap();
+    assert!(r.edit.spots.is_empty() && r.not_carried.iter().any(|n| n.starts_with("spot removal (2)")), "{:?}", r.not_carried);
+    // Erased (inverted, inactive, value 0) masks aren't spots.
+    let off =
+        with_retouch(&area("heal", (0.2, 0.2), &ellipse(0.3, 0.3, 0.01).replace("crs:MaskValue=\"1.000000\"", "crs:MaskValue=\"0\"")));
+    assert_eq!(lightroom_edit(&off, Some((1.5, 1))).map(|r| r.edit.spots.len()).unwrap_or(0), 0);
+}
+
+/// ACR before 17 wrote the circles a second time as `crs:RetouchInfo` strings; a sidecar with only
+/// those reads the same; `rdf:parseType="Resource"` items read as `rdf:Description` ones.
+#[test]
+fn lightroom_retouch_info_and_resource_items_read_back() {
+    let info = LR.replace(
+        "   <crs:Look>",
+        "   <crs:RetouchInfo>\n    <rdf:Seq>\n     <rdf:li>centerX = 0.290216, centerY = 0.190122, radius = 0.005845, sourceState = sourceSetExplicitly, sourceX = 0.260958, sourceY = 0.189526, spotType = heal</rdf:li>\n    </rdf:Seq>\n   </crs:RetouchInfo>\n   <crs:Look>",
+    );
+    let s = lightroom_edit(&info, Some((1.5, 1))).unwrap().edit.spots;
+    assert_eq!(s.len(), 1);
+    assert!((s[0].x - 0.290216).abs() < 1e-6 && (s[0].heal.unwrap().dx - (0.260958 - 0.290216)).abs() < 1e-6, "{s:?}");
+    let resource = with_retouch(
+        "     <rdf:li rdf:parseType=\"Resource\">\n      <crs:SpotType>clone</crs:SpotType>\n      <crs:SourceX>0.5</crs:SourceX>\n      <crs:OffsetY>0.5</crs:OffsetY>\n      <crs:Masks><rdf:Seq><rdf:li rdf:parseType=\"Resource\"><crs:What>Mask/Ellipse</crs:What><crs:X>0.4</crs:X><crs:Y>0.5</crs:Y><crs:SizeX>0.02</crs:SizeX><crs:SizeY>0.02</crs:SizeY></rdf:li></rdf:Seq></crs:Masks>\n     </rdf:li>",
+    );
+    let s = lightroom_edit(&resource, Some((1.5, 1))).unwrap().edit.spots;
+    assert_eq!(s.len(), 1, "{resource}");
+    assert!((s[0].heal.unwrap().dx - 0.1).abs() < 1e-6);
+}
+
+/// A hand spot siftshot writes to `crs:RetouchAreas` reads back as the same spot (its disc as
+/// Lightroom's size, its source where it was).
+#[test]
+fn hand_spots_round_trip_through_lightrooms_retouch_areas() {
+    use crate::dust::{Heal, Spot};
+    let hand = Spot {
+        heal: Some(Heal { dx: 0.03, dy: -0.01, reach: crate::dust::remove::HAND_REACH, ..Default::default() }),
+        ..Spot::hand(0.4, 0.6, 0.012)
+    };
+    let w = Want { edit: Edit { spots: vec![hand], ..Default::default() }, frame: Some((1.5, 1)), ..Default::default() };
+    let out = run(Some(LR), &w, Force { develop: true, ..Default::default() }).xml.unwrap();
+    let back = lightroom_edit(&out, Some((1.5, 1))).unwrap().edit.spots;
+    assert_eq!(back.len(), 1);
+    let (b, h) = (back[0], back[0].heal.unwrap());
+    assert!((b.x - 0.4).abs() < 1e-6 && (b.y - 0.6).abs() < 1e-6 && (b.r - 0.012).abs() < 1e-6, "{b:?}");
+    assert!((h.dx - 0.03).abs() < 1e-5 && (h.dy + 0.01).abs() < 1e-5, "{h:?}");
 }
 
 // ---------- keywords and IPTC ----------
@@ -537,7 +645,7 @@ fn every_field() -> Edit {
                 r: 0.004,
                 hard: 1.0,
                 depth: 0.9,
-                heal: Some(Heal { dx: 0.01, dy: -0.02, reach: 1.4, gain: [0.1, -0.05, 0.02], grad: [0.003, -0.001] }),
+                heal: Some(Heal { dx: 0.01, dy: -0.02, reach: 1.4, gain: [0.1, -0.05, 0.02], grad: [0.003, -0.001], fixed: true }),
                 auto: false,
             },
         ],
@@ -569,8 +677,15 @@ mod roundtrip {
 
     fn spot() -> impl Strategy<Value = crate::dust::Spot> {
         let heal = proptest::option::of(
-            (-0.1f32..0.1, -0.1f32..0.1, 1.0f32..3.0, proptest::array::uniform3(-1.0f32..1.0), proptest::array::uniform2(-0.1f32..0.1))
-                .prop_map(|(dx, dy, reach, gain, grad)| crate::dust::Heal { dx, dy, reach, gain, grad }),
+            (
+                -0.1f32..0.1,
+                -0.1f32..0.1,
+                1.0f32..3.0,
+                proptest::array::uniform3(-1.0f32..1.0),
+                proptest::array::uniform2(-0.1f32..0.1),
+                any::<bool>(),
+            )
+                .prop_map(|(dx, dy, reach, gain, grad, fixed)| crate::dust::Heal { dx, dy, reach, gain, grad, fixed }),
         );
         (0.0f32..1.0, 0.0f32..1.0, 0.0005f32..0.05, 1.0f32..8.0, 0.0f32..0.98, heal, any::<bool>())
             .prop_map(|(x, y, r, hard, depth, heal, auto)| crate::dust::Spot { x, y, r, hard, depth, heal, auto })

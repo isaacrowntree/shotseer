@@ -28,6 +28,7 @@ pub mod aperture;
 pub mod body;
 pub mod decode;
 pub mod fix;
+pub mod hand;
 mod line;
 pub mod remove;
 pub mod report;

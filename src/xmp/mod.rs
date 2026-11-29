@@ -481,9 +481,16 @@ pub struct LightroomEdit {
 }
 
 /// Read Lightroom's `crs:` basics from a sidecar. `frame` is the photo as siftshot shows it (width /
-/// height, EXIF orientation), needed only for a crop. `None`: nothing siftshot can show (no settings,
-/// all neutral, or a packet whose settings are already in the pixels, `crs:AlreadyApplied`).
+/// height, EXIF orientation), needed only for a crop and heal spots. `None`: nothing siftshot can
+/// show (no settings, all neutral, or a packet whose settings are already in the pixels,
+/// `crs:AlreadyApplied`). Heal spots come back unmatched in colour (see [`lightroom_edit_for`]).
 pub fn lightroom_edit(xml: &str, frame: Option<(f64, u16)>) -> Option<LightroomEdit> {
+    lightroom_edit_parts(xml, frame).map(|(l, _)| l)
+}
+
+/// [`lightroom_edit`], with which of its spots are Lightroom heals (colour matched to their
+/// surround when rendered) rather than clones.
+fn lightroom_edit_parts(xml: &str, frame: Option<(f64, u16)>) -> Option<(LightroomEdit, Vec<bool>)> {
     let d = Doc::parse(xml).ok()?;
     let crs = |k: &str| get(&d, NS_CRS, k);
     if crs("AlreadyApplied").is_some_and(|v| v.trim().eq_ignore_ascii_case("true")) {
@@ -528,18 +535,210 @@ pub fn lightroom_edit(xml: &str, frame: Option<(f64, u16)>) -> Option<LightroomE
             None => not_carried.push("crop: couldn't read the photo's size".into()),
         }
     }
+    let (spots, heals) = lightroom_spots(&d, frame, &mut not_carried);
+    e.spots = spots;
     let edit = e.sanitize();
-    (!edit.is_identity() || !not_carried.is_empty()).then_some(LightroomEdit { edit, not_carried })
+    (!edit.is_identity() || !not_carried.is_empty()).then_some((LightroomEdit { edit, not_carried }, heals))
 }
 
 /// [`lightroom_edit`] for a photo, from its sidecar (raws and DNGs: the files Lightroom keeps a sidecar
-/// for). Reads only; decodes the photo only when the sidecar has a crop.
+/// for). Reads only; decodes the photo only when the sidecar has a crop or spots, and then matches
+/// Lightroom's heal spots to their surround in colour, as Lightroom does (cached per photo and
+/// sidecar, since every render asks).
 pub fn lightroom_edit_for(photo: &Path) -> Option<LightroomEdit> {
     let Target::Sidecar(sidecar, _) = target(photo) else { return None };
     let xml = std::fs::read_to_string(sidecar).ok()?;
+    let spotted = xml.contains("RetouchAreas") || xml.contains("RetouchInfo");
     let cropped = xml.contains("HasCrop")
         && Doc::parse(&xml).ok().is_some_and(|d| get(&d, NS_CRS, "HasCrop").is_some_and(|v| v.trim().eq_ignore_ascii_case("true")));
-    lightroom_edit(&xml, if cropped { frame_of(photo) } else { None })
+    let (mut l, heals) = lightroom_edit_parts(&xml, if cropped || spotted { frame_of(photo) } else { None })?;
+    if heals.iter().any(|h| *h) {
+        l.edit.spots = matched_heals(photo, &xml, &l.edit.spots, &heals);
+    }
+    Some(l)
+}
+
+/// Lightroom's heal spots matched in colour to their surround (`dust::hand`, the hand spot's own
+/// matching, source kept where Lightroom put it); clones as they are. Unreadable photo: unmatched.
+fn matched_heals(photo: &Path, xml: &str, spots: &[crate::dust::Spot], heals: &[bool]) -> Vec<crate::dust::Spot> {
+    type Key = (PathBuf, Option<std::time::SystemTime>, [u8; 32]);
+    static CACHE: std::sync::Mutex<Vec<(Key, Vec<crate::dust::Spot>)>> = std::sync::Mutex::new(Vec::new());
+    let key = (photo.to_path_buf(), std::fs::metadata(photo).and_then(|m| m.modified()).ok(), *blake3::hash(xml.as_bytes()).as_bytes());
+    if let Some((_, v)) = CACHE.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(k, _)| *k == key) {
+        return v.clone();
+    }
+    let Some(shot) = crate::dust::load(photo) else { return spots.to_vec() };
+    let out: Vec<crate::dust::Spot> = spots
+        .iter()
+        .zip(heals)
+        .map(|(s, &heal)| match (heal, s.heal) {
+            (true, Some(h)) => crate::dust::hand::heal(&shot.img, s, spots, Some([h.dx, h.dy])).unwrap_or(*s),
+            _ => *s,
+        })
+        .collect();
+    let mut c = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if c.len() >= 32 {
+        c.remove(0);
+    }
+    c.push((key, out.clone()));
+    out
+}
+
+// ---------- Lightroom's spot removal read back (crs:RetouchAreas, crs:RetouchInfo) ----------
+
+/// A struct field (attribute, or a child element holding only text) of `e`; `scope` is the one `e` sits in.
+fn field(e: &Elem, scope: &doc::Scope, uri: &str, local: &str) -> Option<String> {
+    let sc = scope.with(e);
+    if let Some(a) = e.attrs.iter().find(|a| sc.resolve(&a.name) == (uri.to_string(), local)) {
+        return Some(a.value());
+    }
+    e.child_elems()
+        .find(|(_, c)| sc.with(c).resolve(&c.name) == (uri.to_string(), local) && c.child_elems().next().is_none())
+        .map(|(_, c)| c.text())
+}
+
+/// The items of the `rdf:Seq` / `Bag` / `Alt` inside property element `p` (in `scope`): each item's
+/// struct (the `rdf:li` itself with `rdf:parseType="Resource"` or attributes, else its
+/// `rdf:Description`), with the scope it sits in.
+fn items<'a>(p: &'a Elem, scope: &doc::Scope) -> Vec<(&'a Elem, doc::Scope)> {
+    let sc = scope.with(p);
+    let is = |e: &Elem, s: &doc::Scope, names: &[&str]| {
+        let (u, l) = s.with(e).resolve(&e.name);
+        u == RDF && names.contains(&l)
+    };
+    let Some((_, seq)) = p.child_elems().find(|(_, c)| is(c, &sc, &["Seq", "Bag", "Alt"])) else { return vec![] };
+    let ssc = sc.with(seq);
+    seq.child_elems()
+        .filter(|(_, li)| is(li, &ssc, &["li"]))
+        .map(|(_, li)| {
+            let lsc = ssc.with(li);
+            match li.child_elems().find(|(_, c)| is(c, &lsc, &["Description"])) {
+                Some((_, d)) => (d, lsc),
+                None => (li, ssc.clone()),
+            }
+        })
+        .collect()
+}
+
+/// Lightroom's spot removal as siftshot's hand spots (J5-11; docs/research/dust/lightroom-retouch-areas.md):
+/// heal and clone circles (`crs:RetouchAreas`, else the older `crs:RetouchInfo`) are in the same
+/// sensor coordinates as siftshot's spots, their size is the disc's radius over the long edge (where
+/// a hand spot's feather ends too) and their source is absolute (`SourceX`, `OffsetY`). Brush strokes
+/// (`Mask/Paint`) and the Remove tool (`heal_patchmatch`, whose fill isn't in the XMP) aren't carried,
+/// and are said. `frame`: the photo as shown (aspect, orientation), for the source offset. Returns the
+/// spots and, for each, whether it is a heal (colour matched) rather than a clone.
+fn lightroom_spots(d: &Doc, frame: Option<(f64, u16)>, not_carried: &mut Vec<String>) -> (Vec<crate::dust::Spot>, Vec<bool>) {
+    let mut circles: Vec<(f64, f64, f64, f64, f64, bool)> = vec![];
+    let (mut brushes, mut removes, mut other) = (0usize, 0usize, 0usize);
+    let mut found_areas = false;
+    let num_of = |v: Option<String>| v.and_then(|v| num(&v));
+    for (path, scope) in d.descriptions() {
+        let desc = d.elem(&path);
+        for (_, p) in desc.child_elems() {
+            if scope.with(p).resolve(&p.name) != (NS_CRS.to_string(), "RetouchAreas") {
+                continue;
+            }
+            found_areas = true;
+            for (area, asc) in items(p, &scope) {
+                let f = |k: &str| field(area, &asc, NS_CRS, k);
+                let kind = f("SpotType").unwrap_or_default().trim().to_ascii_lowercase();
+                if kind == "heal_patchmatch" {
+                    removes += 1;
+                    continue;
+                }
+                if kind != "heal" && kind != "clone" {
+                    other += 1;
+                    continue;
+                }
+                let asc2 = asc.with(area);
+                let masks: Vec<(&Elem, doc::Scope)> = area
+                    .child_elems()
+                    .find(|(_, c)| asc2.with(c).resolve(&c.name) == (NS_CRS.to_string(), "Masks"))
+                    .map(|(_, m)| items(m, &asc2))
+                    .unwrap_or_default();
+                let live: Vec<&(&Elem, doc::Scope)> = masks
+                    .iter()
+                    .filter(|(m, ms)| {
+                        let g = |k: &str| field(m, ms, NS_CRS, k);
+                        !g("MaskActive").is_some_and(|v| v.trim().eq_ignore_ascii_case("false"))
+                            && !g("MaskInverted").is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+                            && num_of(g("MaskValue")).is_none_or(|v| v > 0.0)
+                    })
+                    .collect();
+                let ellipse = match live.as_slice() {
+                    [(m, ms)] if field(m, ms, NS_CRS, "What").is_some_and(|w| w.trim() == "Mask/Ellipse") => Some((m, ms)),
+                    _ => None,
+                };
+                let Some((m, ms)) = ellipse else {
+                    brushes += 1;
+                    continue;
+                };
+                let g = |k: &str| num_of(field(m, ms, NS_CRS, k));
+                let (Some(x), Some(y), Some(sx), Some(sy)) = (g("X"), g("Y"), num_of(f("SourceX")), num_of(f("OffsetY"))) else {
+                    other += 1;
+                    continue;
+                };
+                let size = g("SizeX").unwrap_or(0.0).max(g("SizeY").unwrap_or(0.0));
+                circles.push((x, y, size, sx, sy, kind == "heal"));
+            }
+        }
+    }
+    if !found_areas {
+        // ACR before 17 wrote the circles again as strings (the same values); newer ones write none.
+        let info = d.descriptions().into_iter().find_map(|(path, scope)| {
+            d.elem(&path)
+                .child_elems()
+                .find(|(_, c)| scope.with(c).resolve(&c.name) == (NS_CRS.to_string(), "RetouchInfo"))
+                .map(|(_, c)| items(c, &scope).into_iter().map(|(li, _)| li.text()).collect::<Vec<_>>())
+        });
+        for line in info.unwrap_or_default() {
+            let kv: HashMap<String, f64> = line
+                .split(',')
+                .filter_map(|p| p.split_once('=').and_then(|(k, v)| Some((k.trim().to_ascii_lowercase(), num(v.trim())?))))
+                .collect();
+            let kind =
+                line.split(',').find_map(|p| p.split_once('=').filter(|(k, _)| k.trim() == "spotType").map(|(_, v)| v.trim().to_string()));
+            match (kv.get("centerx"), kv.get("centery"), kv.get("radius"), kv.get("sourcex"), kv.get("sourcey")) {
+                (Some(&x), Some(&y), Some(&r), Some(&sx), Some(&sy)) => circles.push((x, y, r, sx, sy, kind.as_deref() != Some("clone"))),
+                _ => other += usize::from(!line.trim().is_empty()),
+            }
+        }
+    }
+    for (n, what) in [
+        (brushes, "Lightroom's brushed spot removal"),
+        (removes, "Lightroom's Remove tool (its fill isn't in the sidecar)"),
+        (other, "spot removal siftshot can't read"),
+    ] {
+        if n > 0 {
+            not_carried.push(format!("{what} ({n})"));
+        }
+    }
+    if circles.is_empty() {
+        return (vec![], vec![]);
+    }
+    let Some((aspect, o)) = frame else {
+        not_carried.push(format!("spot removal ({}): couldn't read the photo's size", circles.len()));
+        return (vec![], vec![]);
+    };
+    let aspect = if (5..=8).contains(&o) { 1.0 / aspect } else { aspect }; // the sensor's
+    let (fw, fh) = if aspect >= 1.0 { (1.0, 1.0 / aspect) } else { (aspect, 1.0) }; // fractions of the long edge
+    let mut spots = vec![];
+    let mut heals = vec![];
+    for (x, y, size, sx, sy, heal) in circles {
+        let mut s = crate::dust::Spot::hand(x as f32, y as f32, size as f32);
+        s.heal = Some(crate::dust::Heal {
+            dx: ((sx - x) * fw) as f32,
+            dy: ((sy - y) * fh) as f32,
+            reach: crate::dust::remove::HAND_REACH,
+            fixed: true,
+            ..Default::default()
+        });
+        if let Some(s) = s.sanitize() {
+            spots.push(s);
+            heals.push(heal);
+        }
+    }
+    (spots, heals)
 }
 
 fn fmt_int(v: f64) -> String {
@@ -1015,7 +1214,7 @@ pub struct LrSpot {
 /// Lightroom's heal spots for siftshot's dust spots (docs/research/dust/lightroom-retouch-areas.md).
 /// Both are in sensor coordinates (unoriented, uncropped), so the centre carries over as is. The
 /// radius is where the speck takes less than 0.5 % of the light (1.2–3.5 half-depth radii), so
-/// Lightroom's disc covers all of it; feather 0.5. The source is siftshot's heal source, or else
+/// Lightroom's disc covers all of it (a hand spot's own disc as it is); feather 0.5. The source is siftshot's heal source, or else
 /// 2.5 radii beside the spot towards the frame's centre (Lightroom takes texture from it and
 /// matches the colour to the spot's own surround). `aspect` is the sensor's width / height.
 pub fn lr_spots(spots: &[crate::dust::Spot], aspect: f64) -> Vec<LrSpot> {
@@ -1028,7 +1227,8 @@ pub fn lr_spots(spots: &[crate::dust::Spot], aspect: f64) -> Vec<LrSpot> {
             let hard = s.hard as f64;
             let reach = if a > 0.005 { ((a / 0.005).log2()).powf(1.0 / (2.0 * hard)) } else { 1.0 };
             let heal_reach = s.heal.map(|h| 1.5 * h.reach as f64).unwrap_or(0.0);
-            let size = s.r as f64 * reach.clamp(1.2, 3.5).max(heal_reach);
+            // A hand spot's disc is already all it touches (its feather ends at `r`).
+            let size = if s.auto || s.depth > 0.0 { s.r as f64 * reach.clamp(1.2, 3.5).max(heal_reach) } else { s.r as f64 };
             let (x, y) = (s.x as f64, s.y as f64);
             let (sx, sy) = match s.heal {
                 Some(h) => (x + h.dx as f64 / fw, y + h.dy as f64 / fh),

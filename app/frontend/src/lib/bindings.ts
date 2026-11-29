@@ -319,6 +319,19 @@ export const commands = {
 	dustDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<DaySummary>("dust_day", { day }, options),
 	/**  Every camera body's dust across the library's analysed days (appearing / gone specks). */
 	dustBodyMaps: (library: string, options?: InvokeOptions) => __TAURI_INVOKE<BodyMap_Serialize[]>("dust_body_maps", { library }, options),
+	/**
+	 *  The Spot tool (J5-11): a spot placed, moved or resized by hand, with its source: `source` is
+	 *  where the user dragged it (offset from the centre, fractions of the long edge), else a source
+	 *  dragged before stays and an automatic one is chosen again from nearby clean texture. `others`:
+	 *  the edit's other spots, which the source keeps clear of. Not saved: the panel saves the edit,
+	 *  so each action is one undo step.
+	 */
+	placeSpot: (path: string, spot: Spot_Deserialize, others: Spot_Deserialize[], source: [number, number] | null, options?: InvokeOptions) => __TAURI_INVOKE<Spot_Serialize>("place_spot", { path, spot, others, source }, options),
+	/**
+	 *  "Save frame" (J5-18): the clip's frame at `at` seconds as a JPEG beside the clip, with the clip's
+	 *  metadata (its shot time moved on by `at`, camera, caption, keywords, place). Returns the file.
+	 */
+	saveFrame: (path: string, at: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_frame", { path, at }, options),
 	/**  The photo's lens and what siftshot does about it: the info panel's lens line. */
 	lensReport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LensReport_Serialize | null>("lens_report", { path }, options),
 	/**
@@ -460,7 +473,7 @@ export const events = {
 };
 
 /* Constants */
-export const COPY_TOOLS = [{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"}] as const;
+export const COPY_TOOLS = [{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"},{"label":"Spots by hand","on":false,"tool":"spots"}] as const;
 
 export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
 
@@ -1269,7 +1282,11 @@ export type Edit_Deserialize = {
 	saturation?: number,
 	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
 	lens?: LensMode,
-	/**  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else. */
+	/**
+	 *  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else: those
+	 *  "Remove dust" placed (`auto`, replaced when it runs again) and those placed by hand with the
+	 *  Spot tool (J5-11, `dust::hand`), which stay through Remove dust and Reset.
+	 */
 	spots?: Spot_Deserialize[],
 	/**
 	 *  The develop process version this edit renders with ([`PROCESSES`]); new edits get [`PROCESS`],
@@ -1295,7 +1312,11 @@ export type Edit_Serialize = {
 	saturation: number,
 	/**  Lens correction: automatic (default) or off (`crate::lens`, ADR 0016). */
 	lens?: LensMode,
-	/**  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else. */
+	/**
+	 *  Dust spots taken out (sensor coordinates; `dust::remove`), before everything else: those
+	 *  "Remove dust" placed (`auto`, replaced when it runs again) and those placed by hand with the
+	 *  Spot tool (J5-11, `dust::hand`), which stay through Remove dust and Reset.
+	 */
 	spots?: Spot_Serialize[],
 	/**
 	 *  The develop process version this edit renders with ([`PROCESSES`]); new edits get [`PROCESS`],
@@ -1505,6 +1526,11 @@ export type Heal_Deserialize = {
 	gain?: [number, number, number],
 	/**  …and its slope per radius along the sensor's x and y (a sky gradient). */
 	grad?: [number, number],
+	/**
+	 *  The source was dragged there by hand (a hand spot's): it stays put when the spot moves,
+	 *  instead of being chosen again.
+	 */
+	fixed?: boolean,
 };
 
 /**  The healed core: where the source patch is and how it is matched to the target. */
@@ -1518,6 +1544,11 @@ export type Heal_Serialize = {
 	gain: [number, number, number],
 	/**  …and its slope per radius along the sensor's x and y (a sky gradient). */
 	grad: [number, number],
+	/**
+	 *  The source was dragged there by hand (a hand spot's): it stays put when the spot moves,
+	 *  instead of being chosen again.
+	 */
+	fixed?: boolean,
 };
 
 /**  One address the camera's "Host Name" could be, with its adapter's name ("en0", "Wi-Fi"). */
@@ -4470,7 +4501,11 @@ export type TetherUsbEvent_Serialize = UsbStatus_Serialize;
 export type ToastEvent = string;
 
 /**  What a copy can carry from one edit to others. */
-export type Tool = "light" | "colour" | "lens" | "straighten" | "crop" | "dust";
+export type Tool = "light" | "colour" | "lens" | "straighten" | "crop" | 
+/**  The spots "Remove dust" placed. */
+"dust" | 
+/**  The spots placed by hand with the Spot tool (J5-11). */
+"spots";
 
 export type ToolControl = ToolControl_Serialize | ToolControl_Deserialize;
 

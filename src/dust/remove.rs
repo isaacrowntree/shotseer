@@ -52,12 +52,24 @@ pub struct Heal {
     pub gain: [f32; 3],
     /// …and its slope per radius along the sensor's x and y (a sky gradient).
     pub grad: [f32; 2],
+    /// The source was dragged there by hand (a hand spot's): it stays put when the spot moves,
+    /// instead of being chosen again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub fixed: bool,
 }
 
 /// Most spots an edit keeps (the preview uploads them as a texture).
 pub const MAX_SPOTS: usize = 256;
 
 impl Spot {
+    /// A spot placed by hand at sensor fractions (`x`, `y`) with radius `r` (of the long edge): it
+    /// divides nothing (depth 0) and heals its whole disc from a source ([`find_source`]), so it
+    /// takes out whatever is there, a speck "Remove dust" missed or anything else small.
+    pub fn hand(x: f32, y: f32, r: f32) -> Spot {
+        Spot { x, y, r, hard: 1.0, depth: 0.0, heal: None, auto: false }
+    }
+
     /// Every value in range; `None` for a spot that isn't a spot (NaN position or radius).
     pub fn sanitize(&self) -> Option<Spot> {
         let f = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
@@ -71,6 +83,7 @@ impl Spot {
                 reach: f(h.reach, 0.0, 4.0, 0.0),
                 gain: h.gain.map(|g| f(g, -2.0, 2.0, 0.0)),
                 grad: h.grad.map(|g| f(g, -2.0, 2.0, 0.0)),
+                fixed: h.fixed,
             };
             (h.reach > 0.0 && (h.dx != 0.0 || h.dy != 0.0)).then_some(h)
         });
@@ -303,132 +316,242 @@ fn solve3(m: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
     }))
 }
 
+/// A hand spot heals out to this many radii, feathered to 1.5 × that: the disc drawn on screen
+/// (radius `r`) is where the feather ends.
+pub const HAND_REACH: f32 = 2.0 / 3.0;
+
+/// A spot's surround on an unoriented image, to match heal sources against.
+struct Target<'a> {
+    img: &'a RgbImage,
+    w: usize,
+    h: usize,
+    p: Placed,
+    rout: f32,
+    /// The ring round the speck (radii from the centre along x and y, log colour with the speck's
+    /// own darkening divided out) and the core's pixel offsets.
+    ring: Vec<(f32, f32, [f32; 3])>,
+    core: Vec<(i64, i64)>,
+    cxi: i64,
+    cyi: i64,
+    lut: Vec<f32>,
+    others: Vec<Placed>,
+}
+
+impl<'a> Target<'a> {
+    /// The surround of spot `s` healed out to `reach` radii (the ring starts where the feather ends).
+    fn new(img: &'a RgbImage, s: &Spot, others: &[Spot], reach: f32) -> Target<'a> {
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let p = place(s, w, h, 1);
+        let rin = 1.5 * reach * p.r;
+        let rout = rin + (0.6 * rin).max(3.0);
+        let others: Vec<Placed> = others.iter().filter(|o| **o != *s).filter_map(Spot::sanitize).map(|o| place(&o, w, h, 1)).collect();
+        let lut: Vec<f32> = (0..256).map(|v| srgb_to_lin(v as f32 / 255.0).max(1e-4).ln()).collect();
+        let (cxi, cyi) = (p.cx.floor() as i64, p.cy.floor() as i64);
+        let mut t = Target { img, w, h, p, rout, ring: vec![], core: vec![], cxi, cyi, lut, others };
+        let ro = rout.ceil() as i64;
+        for dy in -ro..=ro {
+            for dx in -ro..=ro {
+                let (x, y) = (cxi + dx, cyi + dy);
+                let (fx, fy) = (x as f32 + 0.5 - p.cx, y as f32 + 0.5 - p.cy);
+                let d = fx.hypot(fy);
+                if d < rin {
+                    t.core.push((dx, dy));
+                } else if d < rout
+                    && let Some(v) = t.at(x, y)
+                    && !t.near_other(x as f32 + 0.5, y as f32 + 0.5)
+                {
+                    let lift = p.a * super::profile(d / p.r, p.hard);
+                    t.ring.push((fx / p.r, fy / p.r, v.map(|c| c + lift)));
+                }
+            }
+        }
+        t
+    }
+
+    fn at(&self, x: i64, y: i64) -> Option<[f32; 3]> {
+        if x < 0 || y < 0 || x >= self.w as i64 || y >= self.h as i64 {
+            return None;
+        }
+        Some(self.img.get_pixel(x as u32, y as u32).0.map(|v| self.lut[v as usize]))
+    }
+
+    fn near_other(&self, x: f32, y: f32) -> bool {
+        self.others.iter().any(|o| (x - o.cx).hypot(y - o.cy) < o.r * o.rc.max(1.5) + 1.0)
+    }
+
+    /// The source pixel for ring sample `q` at offset (`ox`, `oy`).
+    fn src(&self, q: &(f32, f32, [f32; 3]), ox: i64, oy: i64) -> Option<[f32; 3]> {
+        let p = &self.p;
+        self.at(
+            self.cxi + ox + (q.0 * p.r + p.cx - self.cxi as f32 - 0.5).round() as i64,
+            self.cyi + oy + (q.1 * p.r + p.cy - self.cyi as f32 - 0.5).round() as i64,
+        )
+    }
+
+    /// Plane fit of the log ratio target / source over the ring (mean of the channels) for a source
+    /// at (`ox`, `oy`) px: the fit's residual and coefficients (offset, slope along x and y per
+    /// radius). None when too little of the ring has a source inside the frame.
+    fn fit(&self, ox: i64, oy: i64) -> Option<(f32, [f64; 3])> {
+        let (mut ata, mut atb, mut n) = ([[0f64; 3]; 3], [0f64; 3], 0usize);
+        let mut diffs = Vec::with_capacity(self.ring.len());
+        for q in &self.ring {
+            let Some(sv) = self.src(q, ox, oy) else { continue };
+            let d = [q.2[0] - sv[0], q.2[1] - sv[1], q.2[2] - sv[2]];
+            let b = [1.0, q.0 as f64, q.1 as f64];
+            let y = lum(&d) as f64;
+            for r in 0..3 {
+                atb[r] += b[r] * y;
+                for c in 0..3 {
+                    ata[r][c] += b[r] * b[c];
+                }
+            }
+            diffs.push((q.0, q.1, d));
+            n += 1;
+        }
+        if n < self.ring.len() * 3 / 4 || n == 0 {
+            return None;
+        }
+        let co = solve3(ata, atb)?;
+        let sse = diffs.iter().map(|(u, v, d)| (lum(d) as f64 - co[0] - co[1] * *u as f64 - co[2] * *v as f64).powi(2) as f32).sum::<f32>()
+            / n as f32;
+        Some((sse, co))
+    }
+
+    /// The heal from a source at (`ox`, `oy`) px with plane fit `co`: per channel, the mean log ratio
+    /// once the shared gradient is taken out.
+    fn heal(&self, ox: i64, oy: i64, co: [f64; 3], reach: f32, fixed: bool) -> Heal {
+        let mut gain = [0f32; 3];
+        let mut n = 0f32;
+        for q in &self.ring {
+            let Some(sv) = self.src(q, ox, oy) else { continue };
+            let slope = co[1] as f32 * q.0 + co[2] as f32 * q.1;
+            for c in 0..3 {
+                gain[c] += q.2[c] - sv[c] - slope;
+            }
+            n += 1.0;
+        }
+        let long = self.w.max(self.h) as f32;
+        Heal {
+            dx: ox as f32 / long,
+            dy: oy as f32 / long,
+            reach,
+            gain: gain.map(|g| g / n.max(1.0)),
+            grad: [co[1] as f32, co[2] as f32],
+            fixed,
+        }
+    }
+
+    /// Is a source disc at (`sx`, `sy`) px inside the frame and clear of the other spots?
+    fn clear(&self, sx: f32, sy: f32) -> bool {
+        let rout = self.rout;
+        if sx - rout < 0.0 || sy - rout < 0.0 || sx + rout >= self.w as f32 || sy + rout >= self.h as f32 {
+            return false;
+        }
+        !((0..16).any(|j| {
+            let t = j as f32 * std::f32::consts::TAU / 16.0;
+            self.near_other(sx + rout * t.cos(), sy + rout * t.sin())
+        }) || self.near_other(sx, sy))
+    }
+
+    /// The candidate sources: 24 directions at three distances, nearest first.
+    fn candidates(&self) -> impl Iterator<Item = (f32, i64, i64)> + '_ {
+        [2.2f32, 3.0, 4.2].into_iter().flat_map(move |k| {
+            (0..24).map(move |i| {
+                let ang = i as f32 * std::f32::consts::TAU / 24.0 + k;
+                (k, (k * self.rout * ang.cos()).round() as i64, (k * self.rout * ang.sin()).round() as i64)
+            })
+        })
+    }
+}
+
+fn lum(v: &[f32; 3]) -> f32 {
+    (v[0] + v[1] + v[2]) / 3.0
+}
+
+fn spread(v: &[f32]) -> f32 {
+    let m = v.iter().sum::<f32>() / v.len().max(1) as f32;
+    (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len().max(1) as f32).sqrt()
+}
+
+/// Of the candidate patches round the spot (inside the frame, clear of the other spots), the one
+/// whose ring matches the target's ring best once a smooth gain (per channel, plus a shared
+/// gradient) is taken out, and whose texture is as busy as the target's surround.
+fn best_source(t: &Target, reach: f32) -> Option<Heal> {
+    let target_tex = spread(&t.ring.iter().map(|q| lum(&q.2)).collect::<Vec<_>>());
+    let mut best: Option<(f32, i64, i64, [f64; 3])> = None;
+    for (k, ox, oy) in t.candidates() {
+        if !t.clear(t.p.cx + ox as f32, t.p.cy + oy as f32) {
+            continue;
+        }
+        let Some((sse, co)) = t.fit(ox, oy) else { continue };
+        let src_core: Vec<f32> = t.core.iter().filter_map(|&(dx, dy)| t.at(t.cxi + ox + dx, t.cyi + oy + dy)).map(|v| lum(&v)).collect();
+        let score = sse + (spread(&src_core) - target_tex).powi(2) + 1e-6 * k;
+        if best.is_none_or(|b| score < b.0) {
+            best = Some((score, ox, oy, co));
+        }
+    }
+    let (_, ox, oy, co) = best?;
+    Some(t.heal(ox, oy, co, reach, false))
+}
+
 /// Find where to heal spot `s` from (`None`: divide only), on an unoriented image: of a few dozen
 /// patches around it (not overlapping it or `others`), the one whose ring around the speck
 /// matches the target's ring best once a smooth gain (per channel, plus a shared gradient) is
 /// taken out, and whose texture is as busy as the target's. That gain is what makes a source
 /// from further up a sky gradient blend in.
 pub fn find_heal(img: &RgbImage, s: &Spot, others: &[Spot]) -> Option<Heal> {
-    let (w, h) = (img.width() as usize, img.height() as usize);
-    let long = w.max(h) as f32;
-    let p = place(s, w, h, 1);
+    let p = place(s, img.width() as usize, img.height() as usize, 1);
     let reach = heal_reach(p.a, p.hard);
-    let rin = 1.5 * reach * p.r;
-    let rout = rin + (0.6 * rin).max(3.0);
-    let others: Vec<Placed> = others.iter().filter(|o| **o != *s).filter_map(Spot::sanitize).map(|o| place(&o, w, h, 1)).collect();
-    let near_other = |x: f32, y: f32| others.iter().any(|o| (x - o.cx).hypot(y - o.cy) < o.r * o.rc.max(1.5) + 1.0);
-    let lut: Vec<f32> = (0..256).map(|v| srgb_to_lin(v as f32 / 255.0).max(1e-4).ln()).collect();
-    let at = |x: i64, y: i64| -> Option<[f32; 3]> {
-        if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
-            return None;
-        }
-        Some(img.get_pixel(x as u32, y as u32).0.map(|v| lut[v as usize]))
-    };
-    let (cxi, cyi) = (p.cx.floor() as i64, p.cy.floor() as i64);
-    let ro = rout.ceil() as i64;
-    // The target's ring (own speck divided out) and the offsets of the core.
-    let mut ring: Vec<(f32, f32, [f32; 3])> = vec![];
-    let mut core: Vec<(i64, i64)> = vec![];
-    for dy in -ro..=ro {
-        for dx in -ro..=ro {
-            let (x, y) = (cxi + dx, cyi + dy);
-            let (fx, fy) = (x as f32 + 0.5 - p.cx, y as f32 + 0.5 - p.cy);
-            let d = fx.hypot(fy);
-            if d < rin {
-                core.push((dx, dy));
-            } else if d < rout
-                && let Some(v) = at(x, y)
-                && !near_other(x as f32 + 0.5, y as f32 + 0.5)
-            {
-                let lift = p.a * super::profile(d / p.r, p.hard);
-                ring.push((fx / p.r, fy / p.r, v.map(|c| c + lift)));
-            }
-        }
-    }
-    if ring.len() < 12 {
+    let t = Target::new(img, s, others, reach);
+    if t.ring.len() < 12 {
         return None;
     }
-    let lum = |v: &[f32; 3]| (v[0] + v[1] + v[2]) / 3.0;
-    let spread = |v: &[f32]| {
-        let m = v.iter().sum::<f32>() / v.len().max(1) as f32;
-        (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len().max(1) as f32).sqrt()
-    };
-    let target_tex = spread(&ring.iter().map(|q| lum(&q.2)).collect::<Vec<_>>());
     // In texture, dividing keeps the photo's own detail (its noise is lost in the texture), and
     // any patch would be different detail: heal only what is fully opaque there.
+    let target_tex = spread(&t.ring.iter().map(|q| lum(&q.2)).collect::<Vec<_>>());
     if target_tex > TEXTURED && s.depth < OPAQUE {
         return None;
     }
-    let mut best: Option<(f32, i64, i64, [f64; 3])> = None;
-    for k in [2.2f32, 3.0, 4.2] {
-        for i in 0..24 {
-            let ang = i as f32 * std::f32::consts::TAU / 24.0 + k;
-            let (ox, oy) = ((k * rout * ang.cos()).round() as i64, (k * rout * ang.sin()).round() as i64);
-            let (sx, sy) = (p.cx + ox as f32, p.cy + oy as f32);
-            if sx - rout < 0.0 || sy - rout < 0.0 || sx + rout >= w as f32 || sy + rout >= h as f32 {
-                continue;
-            }
-            if (0..16).any(|j| {
-                let t = j as f32 * std::f32::consts::TAU / 16.0;
-                near_other(sx + rout * t.cos(), sy + rout * t.sin())
-            }) || near_other(sx, sy)
-            {
-                continue;
-            }
-            // Plane fit of the log ratio target/source over the ring (mean of the channels).
-            let (mut ata, mut atb, mut n) = ([[0f64; 3]; 3], [0f64; 3], 0usize);
-            let mut diffs = Vec::with_capacity(ring.len());
-            for q in &ring {
-                let Some(sv) = at(
-                    cxi + ox + (q.0 * p.r + p.cx - cxi as f32 - 0.5).round() as i64,
-                    cyi + oy + (q.1 * p.r + p.cy - cyi as f32 - 0.5).round() as i64,
-                ) else {
-                    continue;
-                };
-                let d = [q.2[0] - sv[0], q.2[1] - sv[1], q.2[2] - sv[2]];
-                let b = [1.0, q.0 as f64, q.1 as f64];
-                let y = lum(&d) as f64;
-                for r in 0..3 {
-                    atb[r] += b[r] * y;
-                    for c in 0..3 {
-                        ata[r][c] += b[r] * b[c];
-                    }
-                }
-                diffs.push((q.0, q.1, d));
-                n += 1;
-            }
-            if n < ring.len() * 3 / 4 {
-                continue;
-            }
-            let Some(co) = solve3(ata, atb) else { continue };
-            let sse: f32 =
-                diffs.iter().map(|(u, v, d)| (lum(d) as f64 - co[0] - co[1] * *u as f64 - co[2] * *v as f64).powi(2) as f32).sum::<f32>()
-                    / n as f32;
-            let src_core: Vec<f32> = core.iter().filter_map(|&(dx, dy)| at(cxi + ox + dx, cyi + oy + dy)).map(|v| lum(&v)).collect();
-            let score = sse + (spread(&src_core) - target_tex).powi(2) + 1e-6 * k;
-            if best.is_none_or(|b| score < b.0) {
-                best = Some((score, ox, oy, co));
-            }
-        }
+    best_source(&t, reach)
+}
+
+/// Where a hand spot heals from, on an unoriented image: the nearby patch of clean texture that
+/// matches its surround best (as [`find_heal`] chooses, in texture too: whatever is under a hand
+/// spot goes), colour matched to the surround. When no patch can be matched (a spot at the edge,
+/// or on a tiny image), the nearest patch inside the frame, unmatched.
+pub fn find_source(img: &RgbImage, s: &Spot, others: &[Spot]) -> Heal {
+    let t = Target::new(img, s, others, HAND_REACH);
+    if t.ring.len() >= 12
+        && let Some(h) = best_source(&t, HAND_REACH)
+    {
+        return h;
     }
-    let (_, ox, oy, co) = best?;
-    // Per channel: the mean log ratio once the shared gradient is taken out.
-    let mut gain = [0f32; 3];
-    let mut n = 0f32;
-    for q in &ring {
-        let Some(sv) = at(
-            cxi + ox + (q.0 * p.r + p.cx - cxi as f32 - 0.5).round() as i64,
-            cyi + oy + (q.1 * p.r + p.cy - cyi as f32 - 0.5).round() as i64,
-        ) else {
-            continue;
-        };
-        let slope = co[1] as f32 * q.0 + co[2] as f32 * q.1;
-        for c in 0..3 {
-            gain[c] += q.2[c] - sv[c] - slope;
-        }
-        n += 1.0;
-    }
-    Some(Heal { dx: ox as f32 / long, dy: oy as f32 / long, reach, gain: gain.map(|g| g / n.max(1.0)), grad: [co[1] as f32, co[2] as f32] })
+    let (ox, oy) = t
+        .candidates()
+        .map(|(_, ox, oy)| (ox, oy))
+        .find(|&(ox, oy)| t.clear(t.p.cx + ox as f32, t.p.cy + oy as f32))
+        // Nothing clear: towards the frame's centre, out of the disc.
+        .unwrap_or_else(|| {
+            let d = (2.2 * t.rout).max(2.0);
+            let (vx, vy) = (t.w as f32 / 2.0 - t.p.cx, t.h as f32 / 2.0 - t.p.cy);
+            let n = vx.hypot(vy).max(1e-3);
+            if n < 1e-2 { (d.round() as i64, 0) } else { ((vx / n * d).round() as i64, (vy / n * d).round() as i64) }
+        });
+    let co = t.fit(ox, oy).map(|f| f.1).unwrap_or([0.0; 3]);
+    t.heal(ox, oy, co, HAND_REACH, false)
+}
+
+/// A hand spot's heal from a source chosen by hand, `dx`, `dy` from the spot's centre (fractions
+/// of the long edge, sensor axes): colour matched to the spot's surround where the ring allows,
+/// and kept there when the spot moves (`fixed`).
+pub fn heal_from(img: &RgbImage, s: &Spot, others: &[Spot], dx: f32, dy: f32) -> Heal {
+    let t = Target::new(img, s, others, HAND_REACH);
+    let long = t.w.max(t.h) as f32;
+    let (ox, oy) = ((dx * long).round() as i64, (dy * long).round() as i64);
+    // A source on the spot itself would heal it from itself: at least a pixel off.
+    let (ox, oy) = if ox == 0 && oy == 0 { (1, 0) } else { (ox, oy) };
+    let co = if t.ring.len() >= 12 { t.fit(ox, oy).map(|f| f.1).unwrap_or([0.0; 3]) } else { [0.0; 3] };
+    t.heal(ox, oy, co, HAND_REACH, true)
 }
 
 #[cfg(test)]
@@ -541,7 +664,7 @@ mod tests {
             r: 0.01,
             hard: 2.0,
             depth: 0.6,
-            heal: Some(Heal { dx: 0.02, dy: -0.01, reach: 1.3, gain: [0.1, -0.05, 0.02], grad: [0.03, -0.04] }),
+            heal: Some(Heal { dx: 0.02, dy: -0.01, reach: 1.3, gain: [0.1, -0.05, 0.02], grad: [0.03, -0.04], fixed: false }),
             auto: true,
         };
         let p = place(&s, 400, 300, 6);

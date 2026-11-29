@@ -240,3 +240,43 @@ fn exports_embed_their_colour_profile() {
     assert_eq!(icc::icc_in_jpeg(&std::fs::read(g).unwrap()).as_deref(), Some(icc::DISPLAY_P3), "P3 in, P3 out");
     assert!(icc::is_display_p3(icc::DISPLAY_P3) && !icc::is_display_p3(icc::SRGB));
 }
+
+/// J5-18: "Save frame" writes the clip's frame at the player's time as a JPEG beside the clip, with
+/// the clip's shot time moved on by that time and its camera; a second save never overwrites the first.
+#[test]
+fn save_frame_writes_the_frame_beside_the_clip_with_its_time() {
+    if crate::video::ffmpeg().is_none() {
+        eprintln!("ffmpeg not found: save_frame not checked");
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    crate::testkit::Card::new(t.path()).video("C0001", "2026-10-30T10:00:00+10:00", 3);
+    let clip = t.path().join("M4ROOT/CLIP/C0001.MP4");
+    let xml = t.path().join("M4ROOT/CLIP/C0001M01.XML");
+    let named = std::fs::read_to_string(&xml)
+        .unwrap()
+        .replace("</NonRealTimeMeta>", "\t<Device manufacturer=\"Sony\" modelName=\"ILCE-7M4\" serialNo=\"1\"/>\n</NonRealTimeMeta>");
+    std::fs::write(&xml, named).unwrap();
+    if crate::video::frame(&clip, 64).is_none() {
+        eprintln!("the test clip couldn't be made (no libx264?): save_frame not checked");
+        return;
+    }
+    let f = save_frame(&clip, 2.5).unwrap();
+    assert_eq!(f.parent(), clip.parent(), "beside the clip");
+    assert_eq!(f.file_name().unwrap().to_string_lossy(), "C0001_frame_0m02-500s.jpg");
+    assert_eq!(dims(&f), (1280, 720), "the frame at its full size");
+    let m = crate::media::read_meta(&f).expect("metadata");
+    let clip_time = chrono::NaiveDateTime::parse_from_str("2026-10-30 10:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
+    assert_eq!(m.taken, Some(clip_time + chrono::Duration::seconds(2)), "the clip's (camera-local) time, 2.5 s on");
+    assert_eq!(m.subsec_ms, Some(500));
+    assert_eq!((m.make.as_deref(), m.model.as_deref()), (Some("Sony"), Some("ILCE-7M4")), "the clip's camera");
+    // Another frame from the same moment: a new name, the first kept.
+    let g = save_frame(&clip, 2.5).unwrap();
+    assert_ne!(f, g);
+    assert!(f.exists() && g.exists());
+    // Later in the clip, a different picture (testsrc2 moves).
+    let h = save_frame(&clip, 5.0).unwrap();
+    let (a, b) = (image::open(&f).unwrap().to_rgb8(), image::open(&h).unwrap().to_rgb8());
+    let diff = a.pixels().zip(b.pixels()).filter(|(p, q)| p.0.iter().zip(q.0).any(|(x, y)| x.abs_diff(y) > 40)).count();
+    assert!(diff > 1000, "the frame at 5 s isn't the one at 2.5 s: {diff} pixels differ");
+}

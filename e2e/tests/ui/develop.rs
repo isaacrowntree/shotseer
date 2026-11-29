@@ -16,6 +16,11 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, edited_thumbnail_in_the_grid);
     step!(c, zoom_and_back);
     step!(c, paste_to_selection);
+    step!(c, spot_tool_places_a_spot);
+    step!(c, spot_tool_moves_resizes_and_removes);
+    step!(c, hand_spots_gpu_matches_rust);
+    step!(c, exports_folder_from_settings);
+    step!(c, save_frame_beside_the_clip);
 }
 
 /// D opens the develop panel; exposure re-renders the preview on the GPU (WebGL2).
@@ -433,4 +438,302 @@ async fn paste_to_selection(c: &mut Ctx) {
     // Back to one selected photo, as the next areas expect.
     s.click(&src).await;
     s.wait_js("document.querySelectorAll('#main .tile.selected').length", 5, |v| v.as_u64() == Some(1)).await;
+}
+
+// ---------- the Spot tool (stream DUST2, J5-11) ----------
+
+/// The photo's spots placed by hand (`get_edit`'s `spots` without `auto`).
+async fn hand_spots(s: &Session, path: &Value) -> Vec<Value> {
+    let e = saved_edit(s, path).await;
+    e["spots"].as_array().cloned().unwrap_or_default().into_iter().filter(|p| p["auto"] != json!(true)).collect()
+}
+
+/// Wait until the saved hand spots satisfy `ok`; returns them.
+async fn wait_spots(s: &Session, path: &Value, ok: impl Fn(&[Value]) -> bool, what: &str) -> Vec<Value> {
+    for _ in 0..100 {
+        let h = hand_spots(s, path).await;
+        if ok(&h) {
+            return h;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("{what}: hand spots are {:?}", hand_spots(s, path).await);
+}
+
+/// J5-11: Q turns the Spot tool on (Edit opens on the straightened, cropped photo); a click on the
+/// busiest texture of the view puts a hand spot there, with its source chosen nearby; its circle sits
+/// where the click was (the view ⇄ sensor mapping through the crop, the straighten angle and the
+/// lens); the count is said and shown; axe finds nothing on the tool in either theme.
+async fn spot_tool_places_a_spot(c: &mut Ctx) {
+    let s = &c.s;
+    let tile = tag(s, "document.querySelectorAll('#main .tile')[2]", "spot-tile").await;
+    s.double_click(&tile).await;
+    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
+    s.press("q").await;
+    s.wait_js("!!document.querySelector('.develop') && !document.querySelector('.develop').inert && document.querySelector('#develop-spot-tool')?.getAttribute('aria-pressed') === 'true'", 10, TRUE).await;
+    let path = dev_path(s).await;
+    let e = saved_edit(s, &path).await;
+    assert!(e["angle"].as_f64().unwrap() < -2.9 && !e["crop"].is_null(), "the straightened, cropped photo: {e}");
+    let before = hand_spots(s, &path).await.len();
+    s.wait_js("(() => { const v = document.querySelector('#viewer-canvas'); return !!document.querySelector('.spots') && !!v && !v.classList.contains('under') && v.width > 0; })()", 20, TRUE).await;
+    // The busiest 1/40 × 1/40 cell of the view's middle (texture: whatever the heal puts there differs).
+    let at = s.js("const cv = document.querySelector('#viewer-canvas'), W = 160, H = Math.round(W * cv.height / cv.width); const k = document.createElement('canvas'); k.width = W; k.height = H; const g = k.getContext('2d'); g.drawImage(cv, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data; let best = null; for (let y = Math.round(H * 0.25); y < H * 0.75; y += 2) for (let x = Math.round(W * 0.25); x < W * 0.75; x += 2) { let m = 0, q = 0, n = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const p = ((y + j) * W + x + i) * 4, l = d[p] + d[p + 1] + d[p + 2]; m += l; q += l * l; n++; } const v = q / n - (m / n) ** 2; if (!best || v > best.v) best = {v, x: (x + 0.5) / W, y: (y + 0.5) / H}; } return best").await;
+    let (fx, fy) = (at["x"].as_f64().unwrap(), at["y"].as_f64().unwrap());
+    println!("  busiest texture at {fx:.3}, {fy:.3} (variance {})", at["v"]);
+    // A press and release without moving: a click at that point of the overlay (which covers the view).
+    spot_op(s, s.drag(".spots", (fx, fy), (0.0, 0.0))).await;
+    let h = wait_spots(s, &path, |h| h.len() == before + 1, "a spot added").await;
+    let spot = h.last().unwrap();
+    println!("  spot: {spot}");
+    let heal = &spot["heal"];
+    assert!(heal.is_object() && (heal["dx"].as_f64().unwrap() != 0.0 || heal["dy"].as_f64().unwrap() != 0.0), "a source: {spot}");
+    assert!(spot["depth"].as_f64() == Some(0.0) && heal["fixed"] != json!(true), "chosen automatically: {spot}");
+    // Its circle is where the click was.
+    let off = s
+        .wait_js(&format!("(() => {{ const o = document.querySelector('.spots').getBoundingClientRect(), b = [...document.querySelectorAll('.spots .spot')].at(-1)?.getBoundingClientRect(); return b ? Math.hypot(b.left + b.width / 2 - (o.left + {fx} * o.width), b.top + b.height / 2 - (o.top + {fy} * o.height)) : null; }})()"), 10, |v| v.is_number())
+        .await;
+    assert!(off.as_f64().unwrap() < 3.0, "the spot's circle sits where the click was: {off} px off");
+    s.wait_js("document.querySelector('#develop-spot-count')?.textContent ?? ''", 5, |v| {
+        v.as_str().is_some_and(|t| t.contains(&format!("{} spot", before + 1)))
+    })
+    .await;
+    // Said once the live region settles (a moment after the change).
+    s.wait_js("window.__announced.join(' | ')", 5, |v| {
+        v.as_str().is_some_and(|t| t.contains("Spot added") && t.contains("placed by hand"))
+    })
+    .await;
+    let name = s.js("return document.querySelector('.spots .spot')?.getAttribute('aria-label')").await;
+    assert!(name.as_str().is_some_and(|n| n.starts_with("Spot 1 of ")), "{name}");
+    s.shot("07i-spot-tool").await;
+    let bad = super::a11y::axe_both_themes(s, "spot tool").await;
+    assert!(bad.is_empty(), "accessibility violations:\n{}", bad.join("\n"));
+}
+
+/// Run a Spot tool action and wait until it is done and saved, its undo step named (the overlay's `data-done`).
+async fn spot_op<F: std::future::Future<Output = ()>>(s: &Session, act: F) {
+    let n = s.js("return +document.querySelector('.spots').dataset.done").await.as_i64().unwrap();
+    act.await;
+    s.wait_js(&format!("+(document.querySelector('.spots')?.dataset.done ?? -1) > {n}"), 20, TRUE).await;
+}
+
+/// The last undo label (the toast after Mod+z names what was undone).
+async fn undo_says(s: &Session, words: &str) {
+    s.press("Mod+z").await;
+    s.wait_js("document.querySelector('#toast')?.textContent ?? ''", 10, |v| v.as_str().is_some_and(|t| t.contains(words))).await;
+}
+
+/// J5-11: each action on a hand spot is one undo step with its own words: a drag moves the spot (its
+/// source chosen again), `]` makes it bigger, dragging the dashed source sets it by hand, H hides the
+/// circles, arrows on the focused spot move it, Delete removes it; undo and redo take each back.
+async fn spot_tool_moves_resizes_and_removes(c: &mut Ctx) {
+    let s = &c.s;
+    let path = dev_path(s).await;
+    let n = hand_spots(s, &path).await.len();
+    let last = || async { hand_spots(s, &path).await.last().cloned().unwrap() };
+    let a = last().await;
+    let spot = tag(s, "[...document.querySelectorAll('.spots .spot')].at(-1)", "the-spot").await;
+    // Move: a drag on the circle.
+    spot_op(s, s.drag(&spot, (0.5, 0.5), (40.0, 24.0))).await;
+    let moved = wait_spots(s, &path, |h| h.len() == n && h[n - 1]["x"] != a["x"], "moved").await[n - 1].clone();
+    println!("  moved: {} → {}", a["x"], moved["x"]);
+    undo_says(s, "Spot moved").await;
+    wait_spots(s, &path, |h| h[n - 1]["x"] == a["x"], "move undone").await;
+    s.press("Mod+Shift+z").await;
+    wait_spots(s, &path, |h| h[n - 1]["x"] == moved["x"], "move redone").await;
+    // Bigger: ] with the spot selected.
+    let r0 = moved["r"].as_f64().unwrap();
+    spot_op(s, s.press("]")).await;
+    let big = wait_spots(s, &path, |h| h[n - 1]["r"].as_f64().is_some_and(|r| r > r0 * 1.2), "bigger").await[n - 1].clone();
+    assert!(big["heal"].is_object(), "still healed: {big}");
+    undo_says(s, "Spot resized").await;
+    wait_spots(s, &path, |h| h[n - 1]["r"].as_f64() == Some(r0), "resize undone").await;
+    s.press("Mod+Shift+z").await;
+    wait_spots(s, &path, |h| h[n - 1]["r"].as_f64().is_some_and(|r| r > r0 * 1.2), "resize redone").await;
+    // The source, dragged by hand: kept where it was put.
+    s.wait_js("!!document.querySelector('.spots .source')", 5, TRUE).await;
+    spot_op(s, s.drag(".spots .source", (0.5, 0.5), (-36.0, 30.0))).await;
+    let src = wait_spots(s, &path, |h| h[n - 1]["heal"]["fixed"] == json!(true), "source set by hand").await[n - 1].clone();
+    println!("  source: {} → {}", big["heal"], src["heal"]);
+    undo_says(s, "Spot source moved").await;
+    wait_spots(s, &path, |h| h[n - 1]["heal"]["fixed"] != json!(true), "source undone").await;
+    s.press("Mod+Shift+z").await;
+    wait_spots(s, &path, |h| h[n - 1]["heal"]["fixed"] == json!(true), "source redone").await;
+    // H hides the circles (the spots stay), H again shows them.
+    s.press("h").await;
+    s.wait_js("document.querySelectorAll('.spots .spot').length", 5, |v| v == &json!(0)).await;
+    s.press("h").await;
+    s.wait_js("document.querySelectorAll('.spots .spot').length", 5, |v| v.as_u64() == Some(n as u64)).await;
+    // The keyboard: the focused spot moves with an arrow; its dragged source stays put.
+    let x0 = src["x"].as_f64().unwrap();
+    let spot = tag(s, "[...document.querySelectorAll('.spots .spot')].at(-1)", "the-spot-keys").await;
+    spot_op(s, s.press_on(&spot, "ArrowRight")).await;
+    let keyed =
+        wait_spots(s, &path, |h| h[n - 1]["x"].as_f64().is_some_and(|x| (x - x0).abs() > 1e-4), "moved by a key").await[n - 1].clone();
+    assert_eq!(keyed["heal"]["dx"], src["heal"]["dx"], "a dragged source stays where it was put");
+    // Delete removes the selected spot; undo brings it back.
+    spot_op(s, s.press("Delete")).await;
+    wait_spots(s, &path, |h| h.len() == n - 1, "removed").await;
+    s.wait_js("window.__announced.join(' | ')", 5, |v| v.as_str().is_some_and(|t| t.contains("Spot removed"))).await;
+    undo_says(s, "Spot removed").await;
+    wait_spots(s, &path, |h| h.len() == n, "removal undone").await;
+    // History lists the steps in words.
+    let hist = s.js("return await window.__TAURI__.core.invoke('edit_history', {path: document.querySelector('#viewer-canvas').dataset.path}).then(h => h.map(x => x.what))").await;
+    for w in ["Spot added", "Spot moved", "Spot resized", "Spot source moved", "Spot removed"] {
+        assert!(hist.as_array().unwrap().iter().any(|h| h.as_str() == Some(w)), "{w} in the history: {hist}");
+    }
+}
+
+/// J5-11: hand spots render the same on the GPU (the preview) and in Rust (exports, thumbnails): a patch
+/// round the spot compared at its own place in both renders, and the spot visibly changed it. The
+/// spot sits on the busiest texture; its source is dragged to the smoothest place nearby, so the heal
+/// changes the photo a lot there while the two renders (each sampling its own size of the photo) can
+/// only differ by their resampling of a smooth patch.
+async fn hand_spots_gpu_matches_rust(c: &mut Ctx) {
+    let s = &c.s;
+    s.wait_js("(() => { const v = document.querySelector('#viewer-canvas'); return !!v && !v.classList.contains('under') && v.width > 0 && document.querySelectorAll('.spots .spot').length > 0; })()", 10, TRUE).await;
+    let path = dev_path(s).await;
+    let n = hand_spots(s, &path).await.len();
+    // Select the spot (its source shows), then find the smoothest place near it on the view.
+    let spot = tag(s, "[...document.querySelectorAll('.spots .spot')].at(-1)", "parity-spot").await;
+    s.click(&spot).await;
+    s.wait_js("!!document.querySelector('.spots .source')", 5, TRUE).await;
+    let by = s.js("const cv = document.querySelector('#viewer-canvas'), o = document.querySelector('.spots').getBoundingClientRect(); const b = document.querySelector('[data-e2e=parity-spot]').getBoundingClientRect(), q = document.querySelector('.spots .source').getBoundingClientRect(); const cx = (b.left + b.width / 2 - o.left) / o.width, cy = (b.top + b.height / 2 - o.top) / o.height; const W = 160, H = Math.round(W * cv.height / cv.width); const k = document.createElement('canvas'); k.width = W; k.height = H; const g = k.getContext('2d'); g.drawImage(cv, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data; let best = null; for (let y = 6; y < H - 6; y++) for (let x = 6; x < W - 6; x++) { const dist = Math.hypot(x / W - cx, (y / H - cy) * H / W); if (dist < 0.05 || dist > 0.15) continue; let m = 0, s2 = 0, n = 0; for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const p = ((y + j) * W + x + i) * 4, l = d[p] + d[p + 1] + d[p + 2]; m += l; s2 += l * l; n++; } const v = s2 / n - (m / n) ** 2; if (!best || v < best.v) best = {v, x: (x + 0.5) / W, y: (y + 0.5) / H}; } return {dx: o.left + best.x * o.width - (q.left + q.width / 2), dy: o.top + best.y * o.height - (q.top + q.height / 2), v: best.v}").await;
+    println!("  source to the smoothest place nearby: {by}");
+    spot_op(s, s.drag(".spots .source", (0.5, 0.5), (by["dx"].as_f64().unwrap(), by["dy"].as_f64().unwrap()))).await;
+    wait_spots(s, &path, |h| h.len() == n && h[n - 1]["heal"]["fixed"] == json!(true), "source on the smooth place").await;
+    // A moment for the last save to be drawn.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    s.js("window.__spotParity = null; (async () => { const cv = document.querySelector('#viewer-canvas'), path = cv.dataset.path; const edit = await window.__TAURI__.core.invoke('get_edit', {path}); const bare = {...edit, spots: edit.spots.filter(p => p.auto)}; const load = async (e) => { const im = new Image(); im.src = await window.__TAURI__.core.invoke('develop_preview', {path, edit: e, max: 2400}); await im.decode(); return im; }; const [rust, plain] = [await load(edit), await load(bare)]; const o = document.querySelector('.spots').getBoundingClientRect(); const P = 12; const patch = (src, cx, cy, r) => { const W = src.naturalWidth || src.width, H = src.naturalHeight || src.height; const k = document.createElement('canvas'); k.width = P; k.height = P; const g = k.getContext('2d'); g.imageSmoothingQuality = 'high'; const R = Math.max(2, 1.5 * r * W); g.drawImage(src, cx * W - R, cy * H - R, 2 * R, 2 * R, 0, 0, P, P); return g.getImageData(0, 0, P, P).data; }; const res = []; for (const b of document.querySelectorAll('.spots .spot')) { const r = b.getBoundingClientRect(), d = parseFloat(b.style.getPropertyValue('--d')) / 2; const cx = (r.left + r.width / 2 - o.left) / o.width, cy = (r.top + r.height / 2 - o.top) / o.height, rad = d / o.width; if (cx < 0.05 || cy < 0.05 || cx > 0.95 || cy > 0.95) continue; const a = patch(cv, cx, cy, rad), ru = patch(rust, cx, cy, rad), pl = patch(plain, cx, cy, rad); let dg = 0, dp = 0; const sg = [0, 0, 0]; for (let i = 0; i < a.length; i += 4) for (let k = 0; k < 3; k++) { dg += Math.abs(a[i + k] - ru[i + k]); dp += Math.abs(ru[i + k] - pl[i + k]); sg[k] += (a[i + k] - ru[i + k]) / (P * P); } res.push({gpuVsRust: dg / (P * P * 3), spotEffect: dp / (P * P * 3), signed: sg.map(v => +v.toFixed(2)), at: [+cx.toFixed(3), +cy.toFixed(3)], r: rad}); } window.__spotParity = {spots: res, gpu: [cv.width, cv.height], rust: [rust.naturalWidth, rust.naturalHeight]}; })().catch(e => window.__spotParity = {error: String(e)}); return 1").await;
+    let r = s.wait_js("window.__spotParity", 30, |v| !v.is_null()).await;
+    println!("  hand spots, gpu vs rust: {r}");
+    let spots = r["spots"].as_array().unwrap_or_else(|| panic!("{r}"));
+    assert!(!spots.is_empty(), "a spot inside the view: {r}");
+    let bias = if s.route.platform == siftshot_e2e::Platform::Linux { 1.5 } else { 1.0 };
+    for p in spots {
+        assert!(p["gpuVsRust"].as_f64().is_some_and(|d| d < 3.0), "the preview's spot matches the export renderer's: {p}");
+        assert!(p["signed"].as_array().is_some_and(|v| v.iter().all(|x| x.as_f64().unwrap_or(9.0).abs() < bias + 0.5)), "{p}");
+        assert!(
+            p["spotEffect"].as_f64().is_some_and(|d| d > 3.0 * p["gpuVsRust"].as_f64().unwrap() && d > 3.0),
+            "the spot changed the photo there: {p}"
+        );
+    }
+    // Out of the tool (Q again) and Edit, back to the grid, as the next steps expect.
+    s.press("q").await;
+    s.wait_js("!document.querySelector('.spots')", 5, TRUE).await;
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+}
+
+// ---------- small leftovers (stream DUST2) ----------
+
+/// Settings › Exports go to: an export without a folder of its own lands there, by year and day;
+/// "Beside the library" puts it back.
+async fn exports_folder_from_settings(c: &mut Ctx) {
+    let s = &c.s;
+    let elsewhere = s.app(&["Exports elsewhere"]);
+    s.press("Mod+,").await;
+    s.wait_js("!!document.querySelector('#settings[open] #set-exports')", 5, TRUE).await;
+    s.js(&format!(
+        "const i = document.querySelector('#set-exports'); i.value = {}; i.dispatchEvent(new Event('change', {{bubbles: true}})); return 1",
+        json!(elsewhere)
+    ))
+    .await;
+    s.wait_js("!!document.querySelector('#set-exports-default')", 5, TRUE).await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
+    let tile = tag(s, "document.querySelectorAll('#main .tile')[3]", "exports-tile").await;
+    s.double_click(&tile).await;
+    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
+    s.press("Mod+Shift+e").await;
+    s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
+    s.click("#export-what-current").await;
+    s.click("#export-preset-sharing").await;
+    let folder = s
+        .wait_js("document.querySelector('#export-folder')?.textContent ?? ''", 10, |v| {
+            v.as_str().is_some_and(|t| t.contains("Exports elsewhere"))
+        })
+        .await;
+    println!("  export folder: {folder}");
+    s.click("#export-go").await;
+    s.wait_js("(() => { const r = document.querySelector('#export-result'); return !!r && !document.querySelector('#export-progress') && r.textContent.includes('exported'); })()", 60, TRUE).await;
+    let local = s.run().join("Exports elsewhere");
+    let jpgs: Vec<PathBuf> = walk_files(&local).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect();
+    assert_eq!(jpgs.len(), 1, "one export under {}: {jpgs:?}", local.display());
+    let rel = jpgs[0].strip_prefix(&local).unwrap();
+    assert_eq!(rel.components().count(), 3, "by year and day: {}", rel.display());
+    s.click("#export-close").await;
+    s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    // Back beside the library.
+    s.press("Mod+,").await;
+    s.wait_js("!!document.querySelector('#settings[open] #set-exports-default')", 5, TRUE).await;
+    s.click("#set-exports-default").await;
+    s.wait_js("document.querySelector('#set-exports').value === '' && !document.querySelector('#set-exports-default')", 5, TRUE).await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
+    let saved = s.js("return (await window.__TAURI__.core.invoke('app_info')).settings.exports ?? null").await;
+    assert!(saved.is_null(), "the default again: {saved}");
+}
+
+/// J5-18: Save frame on a clip writes the frame on screen as a JPEG beside the clip, with the clip's
+/// time moved on to the frame; the day shows it.
+async fn save_frame_beside_the_clip(c: &mut Ctx) {
+    let s = &c.s;
+    let clip = walk_files(&s.run().join("Videos"))
+        .into_iter()
+        .find(|p| p.file_name().is_some_and(|n| n == "C2039.MP4"))
+        .expect("C2039.MP4 imported");
+    let rel: Vec<String> = clip.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+    s.js(&format!("window.__TAURI__.event.emit('open-path', {}); return 1", json!(s.app(&rel)))).await;
+    s.wait_js("!!document.querySelector('#viewer .player video') && document.querySelector('.player video').readyState >= 1", 30, TRUE)
+        .await;
+    // Ten frames on (the player's `.` key), paused: the frame at 0.4 s.
+    for _ in 0..10 {
+        s.press_on(".player", ".").await;
+    }
+    let at = s
+        .wait_js("document.querySelector('.player video').currentTime", 10, |v| v.as_f64().is_some_and(|t| t > 0.2))
+        .await
+        .as_f64()
+        .unwrap();
+    s.click("#viewer-save-frame").await;
+    let toast = s
+        .wait_js("document.querySelector('#toast')?.textContent ?? ''", 60, |v| {
+            v.as_str().is_some_and(|t| t.contains("Saved the frame") || t.contains("Couldn't"))
+        })
+        .await;
+    println!("  {toast} (player at {at:.2} s)");
+    assert!(toast.as_str().unwrap().contains("Saved the frame"), "{toast}");
+    let dir = clip.parent().unwrap();
+    let frames: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("C2039_frame_")))
+        .collect();
+    assert_eq!(frames.len(), 1, "one frame beside the clip: {frames:?}");
+    let info = s.siftshot_info(&frames[0]);
+    assert!(info.contains("taken: Some("), "it carries the clip's time: {info}");
+    let (w, h) = siftshot::preview::jpeg_size(&std::fs::read(&frames[0]).unwrap()).unwrap();
+    assert!(w >= 640 && h >= 360, "the frame at the clip's size: {w}×{h}");
+    // The day has it (it was shot within a second of the clip's start, so it stacks with the clip).
+    let name = frames[0].file_name().unwrap().to_string_lossy().into_owned();
+    let day_rel: Vec<String> =
+        dir.strip_prefix(s.run()).unwrap().components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let day = s.app(&day_rel.iter().map(String::as_str).collect::<Vec<_>>());
+    let listed = s
+        .js(&format!(
+            "return (await window.__TAURI__.core.invoke('library_day', {{path: {}}})).flatMap(x => x.files.map(f => f.name))",
+            json!(day)
+        ))
+        .await;
+    assert!(listed.as_array().is_some_and(|l| l.iter().any(|n| n.as_str() == Some(&name))), "the day lists {name}: {listed}");
+    s.press("g").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    // The library's day as the next areas expect it: without the frame.
+    std::fs::remove_file(&frames[0]).unwrap();
 }

@@ -111,7 +111,9 @@ pub struct Edit {
     /// Lens correction: automatic (default) or off (`crate::lens`, ADR 0016).
     #[specta(optional)]
     pub lens: crate::lens::LensMode,
-    /// Dust spots taken out (sensor coordinates; `dust::remove`), before everything else.
+    /// Dust spots taken out (sensor coordinates; `dust::remove`), before everything else: those
+    /// "Remove dust" placed (`auto`, replaced when it runs again) and those placed by hand with the
+    /// Spot tool (J5-11, `dust::hand`), which stay through Remove dust and Reset.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub spots: Vec<crate::dust::Spot>,
     /// The develop process version this edit renders with ([`PROCESSES`]); new edits get [`PROCESS`],
@@ -145,6 +147,16 @@ impl Edit {
     /// Nothing changed (whatever process version it names).
     pub fn is_identity(&self) -> bool {
         Edit { process: PROCESS, ..self.clone() } == Edit::default()
+    }
+
+    /// The spots placed by hand (the Spot tool), in the edit's order.
+    pub fn hand_spots(&self) -> impl Iterator<Item = &crate::dust::Spot> {
+        self.spots.iter().filter(|s| !s.auto)
+    }
+
+    /// The spots "Remove dust" placed.
+    pub fn auto_spots(&self) -> impl Iterator<Item = &crate::dust::Spot> {
+        self.spots.iter().filter(|s| s.auto)
     }
 
     /// A slider's value by its [`Slider::id`].
@@ -736,6 +748,97 @@ mod tests {
         assert_eq!(img.dimensions(), (1024, 1024));
         let full = render_sized(&p, &e, &export::Size::Full).unwrap();
         assert_eq!(full.dimensions(), (2000, 2000));
+    }
+
+    /// J5-11: Lightroom's heal circles come back as hand spots every render uses, matched in colour to
+    /// their surround as Lightroom heals (the source is darker here, so a plain copy would leave a dark
+    /// disc); a clone copies as it is.
+    #[test]
+    fn lightroom_heal_spots_render_matched_in_colour() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = t.path().join("Photos");
+        let day = lib.join("2026/2026-11-29");
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        std::fs::create_dir_all(&day).unwrap();
+        // Brighter to the right; a dark speck at the centre.
+        let img = RgbImage::from_fn(1200, 800, |x, y| {
+            let v = 60.0 + 120.0 * x as f32 / 1200.0;
+            let d = (x as f32 - 600.0).hypot(y as f32 - 400.0);
+            let v = if d < 10.0 { v * 0.3 } else { v };
+            image::Rgb([v as u8, v as u8, v as u8])
+        });
+        let raw = day.join("DSC00612.ARW");
+        let jpeg = crate::preview::encode_jpeg(&img, 95).unwrap();
+        std::fs::write(&raw, crate::testkit::raw_bytes("2026:11:29 10:00:00", Some(&jpeg), b"raw")).unwrap();
+        let area = |kind: &str| {
+            format!(
+                "   <crs:RetouchAreas>\n    <rdf:Seq>\n     <rdf:li>\n      <rdf:Description crs:SpotType=\"{kind}\" crs:SourceState=\"sourceSetExplicitly\" crs:Method=\"gaussian\" crs:SourceX=\"0.4\" crs:OffsetY=\"0.5\" crs:Opacity=\"1\" crs:Feather=\"0.5\" crs:Seed=\"2\">\n      <crs:Masks>\n       <rdf:Seq>\n        <rdf:li crs:What=\"Mask/Ellipse\" crs:MaskValue=\"1\" crs:X=\"0.5\" crs:Y=\"0.5\" crs:SizeX=\"0.02\" crs:SizeY=\"0.02\" crs:Alpha=\"0\" crs:CenterValue=\"1\" crs:PerimeterValue=\"0\"/>\n       </rdf:Seq>\n      </crs:Masks>\n      </rdf:Description>\n     </rdf:li>\n    </rdf:Seq>\n   </crs:RetouchAreas>\n   <crs:Look>"
+            )
+        };
+        let lr = include_str!("../../tests/fixtures/xmp/lightroom-arw.xmp");
+        let centre = |e: &Edit| {
+            let out = render(&raw, e, 1200).unwrap();
+            let (w, h) = out.dimensions();
+            out.get_pixel(w / 2, h / 2)[1] as f32
+        };
+        let surround = 60.0 + 120.0 * 0.5;
+        std::fs::write(day.join("DSC00612.xmp"), lr.replacen("   <crs:Look>", &area("heal"), 1)).unwrap();
+        let (e, from, not) = initial_edit(&raw);
+        assert_eq!((from, e.spots.len(), not.len()), (EditSource::Lightroom, 1, 0), "{not:?}");
+        let h = e.spots[0].heal.unwrap();
+        assert!(h.fixed && (h.dx + 0.1).abs() < 2e-3 && h.dy.abs() < 2e-3, "Lightroom's source kept: {h:?}");
+        assert!(h.gain[1] > 0.1, "a darker source is lifted to the spot's surround: {h:?}");
+        let healed = centre(&e);
+        assert!((healed - surround).abs() < 8.0, "healed to {healed}, surround {surround}");
+        assert!(centre(&Edit::default()) < 0.5 * surround, "the speck is there without the edit");
+        // A clone copies the darker source as it is.
+        std::fs::write(day.join("DSC00612.xmp"), lr.replacen("   <crs:Look>", &area("clone"), 1)).unwrap();
+        let c = effective_edit(&raw);
+        assert_eq!(c.spots[0].heal.unwrap().gain, [0.0; 3]);
+        let copied = centre(&c);
+        assert!(copied < surround - 6.0 && copied > 0.6 * surround, "copied {copied}");
+    }
+
+    /// J5-11: a spot placed by hand (its source chosen by `dust::hand`) is in every render: the export,
+    /// the edited thumbnail's render and Copy picture take the speck out; the edit without it doesn't.
+    #[test]
+    fn exports_and_thumbnails_take_hand_spots_out() {
+        let t = tempfile::tempdir().unwrap();
+        let lib = t.path().join("Photos");
+        let day = lib.join("2026/2026-11-29");
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        std::fs::create_dir_all(&day).unwrap();
+        let img = RgbImage::from_fn(900, 600, |x, y| {
+            let v = 90.0 + 60.0 * y as f32 / 600.0;
+            let d = (x as f32 - 300.0).hypot(y as f32 - 200.0);
+            let v = if d < 6.0 { 20.0 } else { v };
+            image::Rgb([v as u8, v as u8, (v * 1.1) as u8])
+        });
+        let jpg = day.join("IMG_0001.JPG");
+        std::fs::write(&jpg, crate::preview::encode_jpeg(&img, 95).unwrap()).unwrap();
+        let spot = crate::dust::hand::place(&jpg, &crate::dust::Spot::hand(300.0 / 900.0, 200.0 / 600.0, 12.0 / 900.0), &[], None).unwrap();
+        save_edit(&jpg, &Edit { spots: vec![spot], ..Default::default() }).unwrap();
+        let at = |i: &RgbImage| {
+            let (w, h) = i.dimensions();
+            i.get_pixel(w / 3, h / 3)[1] as f32
+        };
+        let want = 90.0 + 60.0 / 3.0;
+        let e = effective_edit(&jpg);
+        assert_eq!(e.hand_spots().count(), 1);
+        let out = t.path().join("out");
+        let o = export::Options { size: export::Size::Full, ..Default::default() };
+        let f = match export::export(&jpg, &e, &out, &o, 0).unwrap() {
+            export::Outcome::Written(f) => f,
+            export::Outcome::Skipped(f) => panic!("skipped {}", f.display()),
+        };
+        let exported = image::open(&f).unwrap().to_rgb8();
+        assert!((at(&exported) - want).abs() < 6.0, "exported: {} vs {want}", at(&exported));
+        let thumb = render_sized(&jpg, &e, &export::Size::LongEdge { px: 450 }).unwrap();
+        assert!((at(&thumb) - want).abs() < 8.0, "thumbnail render: {}", at(&thumb));
+        assert!((at(&crate::share::picture(&jpg).unwrap()) - want).abs() < 8.0, "Copy picture");
+        assert!(at(&render(&jpg, &Edit::default(), 900).unwrap()) < 40.0, "the speck is in the photo");
+        // The stamp follows the hand spot, so tiles redraw.
+        assert_ne!(stamp(&e), stamp(&Edit::default()));
     }
 
     /// One rule for every render: with no Siftshot edit, Lightroom's develop settings read back from

@@ -23,6 +23,8 @@ macro_rules! develop_commands {
             develop::remove_dust_day,
             develop::dust_day,
             develop::dust_body_maps,
+            develop::place_spot,
+            develop::save_frame,
         ] $($rest)*)
     };
 }
@@ -317,6 +319,19 @@ pub(crate) async fn export_plan(path: String, size: siftshot::develop::export::S
     .unwrap_or(ExportPlan { folder: None, width: None, height: None, raw_preview: false, small: false })
 }
 
+/// "Save frame" (J5-18): the clip's frame at `at` seconds as a JPEG beside the clip, with the clip's
+/// metadata (its shot time moved on by `at`, camera, caption, keywords, place). Returns the file.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_frame(path: String, at: f64) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = local_path(&path).ok_or("Not a local file.")?;
+        siftshot::develop::export::save_frame(&p, at).map(|f| f.display().to_string()).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
 /// Choose a picture for the export watermark (PNG with transparency, or JPEG).
 #[tauri::command]
 #[specta::specta]
@@ -357,6 +372,27 @@ pub(crate) async fn remove_dust(path: String) -> Res<siftshot::develop::Edit> {
         let p = local_path(&path).ok_or("Not a local file.")?;
         siftshot::dust::fix::remove_photo(&p, None).map_err(err)?;
         Ok(siftshot::develop::edit_for(&p))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// The Spot tool (J5-11): a spot placed, moved or resized by hand, with its source: `source` is
+/// where the user dragged it (offset from the centre, fractions of the long edge), else a source
+/// dragged before stays and an automatic one is chosen again from nearby clean texture. `others`:
+/// the edit's other spots, which the source keeps clear of. Not saved: the panel saves the edit,
+/// so each action is one undo step.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn place_spot(
+    path: String,
+    spot: siftshot::dust::Spot,
+    others: Vec<siftshot::dust::Spot>,
+    source: Option<[f32; 2]>,
+) -> Res<siftshot::dust::Spot> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = local_path(&path).ok_or("Not a local file.")?;
+        siftshot::dust::hand::place(&p, &spot, &others, source).map_err(err)
     })
     .await
     .map_err(err)?
