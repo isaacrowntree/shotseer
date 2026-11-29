@@ -58,6 +58,9 @@ _siftshot() {
             siftshot,editors)
                 cmd="siftshot__subcmd__editors"
                 ;;
+            siftshot,export)
+                cmd="siftshot__subcmd__export"
+                ;;
             siftshot,exports-reorg)
                 cmd="siftshot__subcmd__exports__subcmd__reorg"
                 ;;
@@ -258,6 +261,9 @@ _siftshot() {
                 ;;
             siftshot__subcmd__help,editors)
                 cmd="siftshot__subcmd__help__subcmd__editors"
+                ;;
+            siftshot__subcmd__help,export)
+                cmd="siftshot__subcmd__help__subcmd__export"
                 ;;
             siftshot__subcmd__help,exports-reorg)
                 cmd="siftshot__subcmd__help__subcmd__exports__subcmd__reorg"
@@ -893,7 +899,7 @@ _siftshot() {
 
     case "${cmd}" in
         siftshot)
-            opts="-h -V --help --version import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment watermark config sync components info tools publish places people xmp lightroom edit look suggest-edit render suggestions apply-suggestion dismiss-suggestion subjects editors open-in help"
+            opts="-h -V --help --version import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment export watermark config sync components info tools publish places people xmp lightroom edit look suggest-edit render suggestions apply-suggestion dismiss-suggestion subjects editors open-in help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1518,6 +1524,36 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__export)
+            opts="-n -y -h --picks --out --size --quality --sharpen --no-watermark --replace --skip-existing --dry-run --yes --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --picks)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --out)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --size)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --quality)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__exports__subcmd__reorg)
             opts="-n -y -h --exports --library --name-days --lightroom --verbose --dry-run --yes --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -1545,7 +1581,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help)
-            opts="import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment watermark config sync components info tools publish places people xmp lightroom edit look suggest-edit render suggestions apply-suggestion dismiss-suggestion subjects editors open-in help"
+            opts="import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment export watermark config sync components info tools publish places people xmp lightroom edit look suggest-edit render suggestions apply-suggestion dismiss-suggestion subjects editors open-in help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1839,6 +1875,20 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help__subcmd__editors)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__export)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )

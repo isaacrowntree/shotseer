@@ -52,6 +52,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
             [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
+            [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits')
             [CompletionResult]::new('watermark', 'watermark', [CompletionResultType]::ParameterValue, 'Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
@@ -647,6 +648,24 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;segment;help;help' {
+            break
+        }
+        'siftshot;export' {
+            [CompletionResult]::new('--picks', '--picks', [CompletionResultType]::ParameterName, 'Also the photos picked under this folder (a day, a segment or a library)')
+            [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'The folder the JPEGs go to (made if missing)')
+            [CompletionResult]::new('--size', '--size', [CompletionResultType]::ParameterName, 'full, web (2560 px), sharing (2048) or a long edge in pixels')
+            [CompletionResult]::new('--quality', '--quality', [CompletionResultType]::ParameterName, 'JPEG quality, 30 to 100')
+            [CompletionResult]::new('--sharpen', '--sharpen', [CompletionResultType]::ParameterName, 'A light sharpen for screens after resizing')
+            [CompletionResult]::new('--no-watermark', '--no-watermark', [CompletionResultType]::ParameterName, 'Leave your watermarks off')
+            [CompletionResult]::new('--replace', '--replace', [CompletionResultType]::ParameterName, 'Replace a file of the same name (default: keep both, `photo-2.jpg`)')
+            [CompletionResult]::new('--skip-existing', '--skip-existing', [CompletionResultType]::ParameterName, 'Leave a file of the same name alone and skip that photo')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be written; write nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be written; write nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'siftshot;watermark' {
@@ -1416,6 +1435,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
             [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
+            [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits')
             [CompletionResult]::new('watermark', 'watermark', [CompletionResultType]::ParameterValue, 'Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
@@ -1587,6 +1607,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;segment;rename' {
+            break
+        }
+        'siftshot;help;export' {
             break
         }
         'siftshot;help;watermark' {

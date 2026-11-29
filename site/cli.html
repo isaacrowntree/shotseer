@@ -78,6 +78,7 @@
       <a class="chip" href="#siftshot-segment">siftshot segment</a>
       <a class="chip" href="#siftshot-segment-list">siftshot segment list</a>
       <a class="chip" href="#siftshot-segment-rename">siftshot segment rename</a>
+      <a class="chip" href="#siftshot-export">siftshot export</a>
       <a class="chip" href="#siftshot-watermark">siftshot watermark</a>
       <a class="chip" href="#siftshot-watermark-list">siftshot watermark list</a>
       <a class="chip" href="#siftshot-watermark-add">siftshot watermark add</a>
@@ -175,6 +176,7 @@
       <li><a href="#siftshot-tether"><code>tether</code></a> Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera's FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)</li>
       <li><a href="#siftshot-phone"><code>phone</code></a> Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones</li>
       <li><a href="#siftshot-segment"><code>segment</code></a> A day's segments: numbered sub-folders (&quot;01 Ceremony&quot;, &quot;02&quot;) started while tethered, named now or later</li>
+      <li><a href="#siftshot-export"><code>export</code></a> Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits</li>
       <li><a href="#siftshot-watermark"><code>watermark</code></a> Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on</li>
       <li><a href="#siftshot-config"><code>config</code></a> Show the saved settings and where they live (passwords and keys left out)</li>
       <li><a href="#siftshot-sync"><code>sync</code></a> Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</li>
@@ -1058,6 +1060,39 @@
       <dd>Its place (&quot;Botanic Garden&quot;)</dd>
       <dt><code>-n, --dry-run</code></dt>
       <dd>Show the new folder name; rename nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-export">
+    <h2><a href="#siftshot-export">siftshot export</a></h2>
+    <p>Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits</p>
+    <pre class="usage">siftshot export [OPTIONS] --out &lt;OUT&gt; [FILES]...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd>Photos to export</dd>
+      <dt><code>--picks &lt;PICKS&gt;</code></dt>
+      <dd>Also the photos picked under this folder (a day, a segment or a library)</dd>
+      <dt><code>--out &lt;OUT&gt;</code></dt>
+      <dd>The folder the JPEGs go to (made if missing)</dd>
+      <dt><code>--size &lt;SIZE&gt;</code></dt>
+      <dd>full, web (2560 px), sharing (2048) or a long edge in pixels <span class="muted">(default: <code>full</code>)</span></dd>
+      <dt><code>--quality &lt;QUALITY&gt;</code></dt>
+      <dd>JPEG quality, 30 to 100 <span class="muted">(default: <code>92</code>)</span></dd>
+      <dt><code>--sharpen</code></dt>
+      <dd>A light sharpen for screens after resizing</dd>
+      <dt><code>--no-watermark</code></dt>
+      <dd>Leave your watermarks off</dd>
+      <dt><code>--replace</code></dt>
+      <dd>Replace a file of the same name (default: keep both, `photo-2.jpg`)</dd>
+      <dt><code>--skip-existing</code></dt>
+      <dd>Leave a file of the same name alone and skip that photo</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would be written; write nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>

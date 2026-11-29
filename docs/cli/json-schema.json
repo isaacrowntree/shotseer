@@ -1231,6 +1231,96 @@
     "title": "ErrorOut",
     "type": "object"
   },
+  "export": {
+    "$defs": {
+      "ExportedOut": {
+        "description": "One photo's result.",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "What a Lightroom edit couldn't carry, when the edit was Lightroom's read back.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "out": {
+            "description": "The JPEG written (or, in a dry run, where it would go).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Kept: a file of that name was there and `--skip-existing` left it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "photo",
+          "skipped"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`export`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "failed": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "folder": {
+        "type": "string"
+      },
+      "results": {
+        "items": {
+          "$ref": "#/$defs/ExportedOut"
+        },
+        "type": "array"
+      },
+      "skipped": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "watermarks": {
+        "description": "The names of the watermarks laid (empty with `--no-watermark` or none on).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "written": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "folder",
+      "written",
+      "skipped",
+      "failed",
+      "watermarks",
+      "results",
+      "dry_run"
+    ],
+    "title": "ExportOut",
+    "type": "object"
+  },
   "exports-reorg": {
     "$defs": {
       "MoveOut": {

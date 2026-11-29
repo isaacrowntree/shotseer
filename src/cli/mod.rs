@@ -9,6 +9,7 @@ pub mod cull;
 #[cfg(test)]
 mod docs;
 pub mod dust;
+pub mod export;
 pub mod find;
 pub mod handoff;
 pub mod import;

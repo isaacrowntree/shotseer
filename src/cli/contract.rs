@@ -5,7 +5,8 @@
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
 use crate::cli::{
-    ai, aiedit, components, cull, dust, find, handoff, import, lightroom, out, people, places, sync, tether, tidy, tools, watermark, xmp,
+    ai, aiedit, components, cull, dust, export, find, handoff, import, lightroom, out, people, places, sync, tether, tidy, tools,
+    watermark, xmp,
 };
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Serialize;
@@ -138,6 +139,7 @@ contract! {
     "phone pair" => tether::PhonePairOut, Document, Writes::DryRun;
     "phone forget" => tether::PhoneForgetOut, Document, Writes::DryRun;
     "watermark list" => watermark::WatermarkListOut, Document, Writes::No;
+    "export" => export::ExportOut, Document, Writes::DryRun;
     "watermark add" => watermark::WatermarkChangeOut, Document, Writes::DryRun;
     "watermark set" => watermark::WatermarkChangeOut, Document, Writes::DryRun;
     "watermark remove" => watermark::WatermarkRemoveOut, Document, Writes::DryRun;

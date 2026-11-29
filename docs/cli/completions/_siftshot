@@ -776,6 +776,26 @@ esac
     ;;
 esac
 ;;
+(export)
+_arguments "${_arguments_options[@]}" : \
+'--picks=[Also the photos picked under this folder (a day, a segment or a library)]:PICKS:_files' \
+'--out=[The folder the JPEGs go to (made if missing)]:OUT:_files' \
+'--size=[full, web (2560 px), sharing (2048) or a long edge in pixels]:SIZE:_default' \
+'--quality=[JPEG quality, 30 to 100]:QUALITY:_default' \
+'--sharpen[A light sharpen for screens after resizing]' \
+'--no-watermark[Leave your watermarks off]' \
+'(--skip-existing)--replace[Replace a file of the same name (default\: keep both, \`photo-2.jpg\`)]' \
+'--skip-existing[Leave a file of the same name alone and skip that photo]' \
+'-n[Say what would be written; write nothing]' \
+'--dry-run[Say what would be written; write nothing]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files -- Photos to export:_files' \
+&& ret=0
+;;
 (watermark)
 _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
@@ -2032,6 +2052,10 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(export)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (watermark)
 _arguments "${_arguments_options[@]}" : \
 ":: :_siftshot__subcmd__help__subcmd__watermark_commands" \
@@ -2399,6 +2423,7 @@ _siftshot_commands() {
 'tether:Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source)\: the camera'\''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with \`siftshot phone pair\`)' \
 'phone:Phones as a tether source (Shutterdrop on iOS or Android)\: pairing and the paired phones' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
+'export:Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does\: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits' \
 'watermark:Your watermarks\: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on' \
 'config:Show the saved settings and where they live (passwords and keys left out)' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
@@ -2606,6 +2631,11 @@ _siftshot__subcmd__editors_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot editors commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__export_commands] )) ||
+_siftshot__subcmd__export_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot export commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__exports-reorg_commands] )) ||
 _siftshot__subcmd__exports-reorg_commands() {
     local commands; commands=()
@@ -2641,6 +2671,7 @@ _siftshot__subcmd__help_commands() {
 'tether:Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source)\: the camera'\''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with \`siftshot phone pair\`)' \
 'phone:Phones as a tether source (Shutterdrop on iOS or Android)\: pairing and the paired phones' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
+'export:Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does\: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits' \
 'watermark:Your watermarks\: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on' \
 'config:Show the saved settings and where they live (passwords and keys left out)' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
@@ -2779,6 +2810,11 @@ _siftshot__subcmd__help__subcmd__edit_commands() {
 _siftshot__subcmd__help__subcmd__editors_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help editors commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__export_commands] )) ||
+_siftshot__subcmd__help__subcmd__export_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help export commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__exports-reorg_commands] )) ||
 _siftshot__subcmd__help__subcmd__exports-reorg_commands() {

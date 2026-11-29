@@ -422,6 +422,43 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         cmd: SegmentCmd,
     },
+    /// Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each
+    /// with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes
+    /// the photos or their edits.
+    Export {
+        /// Photos to export.
+        files: Vec<PathBuf>,
+        /// Also the photos picked under this folder (a day, a segment or a library).
+        #[arg(long)]
+        picks: Option<PathBuf>,
+        /// The folder the JPEGs go to (made if missing).
+        #[arg(long)]
+        out: PathBuf,
+        /// full, web (2560 px), sharing (2048) or a long edge in pixels.
+        #[arg(long, default_value = "full")]
+        size: String,
+        /// JPEG quality, 30 to 100.
+        #[arg(long, default_value_t = 92)]
+        quality: u8,
+        /// A light sharpen for screens after resizing.
+        #[arg(long)]
+        sharpen: bool,
+        /// Leave your watermarks off.
+        #[arg(long)]
+        no_watermark: bool,
+        /// Replace a file of the same name (default: keep both, `photo-2.jpg`).
+        #[arg(long, conflicts_with = "skip_existing")]
+        replace: bool,
+        /// Leave a file of the same name alone and skip that photo.
+        #[arg(long)]
+        skip_existing: bool,
+        /// Say what would be written; write nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
     /// Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by
     /// Export and Publish while on.
     Watermark {
@@ -1414,6 +1451,16 @@ fn run(cmd: Cmd) -> Result<()> {
             }
             NexxaraCmd::Jobs => cli::publish::jobs(),
         },
+        Cmd::Export { files, picks, out, size, quality, sharpen, no_watermark, replace, skip_existing, dry_run, yes } => {
+            let clash = if replace {
+                siftshot::develop::export::Clash::Replace
+            } else if skip_existing {
+                siftshot::develop::export::Clash::Skip
+            } else {
+                siftshot::develop::export::Clash::KeepBoth
+            };
+            cli::export::run(files, picks, out, size, quality, sharpen, no_watermark, clash, dry_run, yes)
+        }
         Cmd::Watermark { cmd } => match cmd {
             WatermarkCmd::List => cli::watermark::list(),
             WatermarkCmd::Add { picture, text, name, look, off, dry_run } => {

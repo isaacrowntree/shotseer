@@ -111,6 +111,7 @@ The error object, `error`:
 | [`siftshot phone pair`](#phone-pair) | one object | yes, `--dry-run` |
 | [`siftshot phone forget`](#phone-forget) | one object | yes, `--dry-run` |
 | [`siftshot watermark list`](#watermark-list) | one object | no |
+| [`siftshot export`](#export) | one object | yes, `--dry-run` |
 | [`siftshot watermark add`](#watermark-add) | one object | yes, `--dry-run` |
 | [`siftshot watermark set`](#watermark-set) | one object | yes, `--dry-run` |
 | [`siftshot watermark remove`](#watermark-remove) | one object | yes, `--dry-run` |
@@ -741,6 +742,23 @@ Besides `schema` and `command`:
 |---|---|---|
 | `folder` | string | Where Siftshot keeps its copies of watermark pictures. |
 | `watermarks` | array of SavedWatermark | In order (numbered from 1 by `list`, `set`, `remove`); later ones are drawn over earlier ones. |
+
+
+### export
+
+`siftshot export --json`: one object. `export`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `failed` | integer |  |
+| `folder` | string |  |
+| `results` | array of ExportedOut |  |
+| `skipped` | integer |  |
+| `watermarks` | array of string | The names of the watermarks laid (empty with `--no-watermark` or none on). |
+| `written` | integer |  |
 
 
 ### watermark-add
