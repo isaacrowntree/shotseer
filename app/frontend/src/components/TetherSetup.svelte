@@ -1,29 +1,41 @@
 <script lang="ts">
-  // Settings › tethering (stream C2): the camera's values, editable and applied to the running
-  // receiver on Save (no restart), every address this computer can be reached on, short steps per
-  // brand (D9), and the camera's connection test answered live from the receiver's status.
+  // Settings › tethering (stream C2): where shots come from (FTP, USB or a phone running Shutterdrop),
+  // the camera's values, editable and applied to the running receiver on Save (no restart), every
+  // address this computer can be reached on, short steps per brand (D9), and the camera's connection
+  // test answered live from the receiver's status; for phones, the pairing code and the paired phones.
   import { app } from "../lib/state.svelte";
   import { commands, events } from "../lib/bindings";
-  import type { TetherStatus_Serialize as TetherStatus } from "../lib/bindings";
+  import type { TetherStatus_Serialize as TetherStatus, PhoneInfo, UsbStatus } from "../lib/bindings";
   import type { Settings, TetherInfo } from "../lib/types";
   type TetherSettings = Settings["tether"];
 
-  let { value, info, saved }: { value: TetherSettings; info: TetherInfo | null; saved: TetherSettings } = $props();
+  let { value, info, saved, usb }: { value: TetherSettings; info: TetherInfo | null; saved: TetherSettings; usb: UsbStatus | null } = $props();
 
   // The status as the receiver reports it, live while the sheet is open.
   let live = $state<TetherStatus | null>(null);
   // `info` is fetched as the sheet opens, so it is newer than the last `tetherInfo` the app holds.
   const st = $derived(live ?? info?.status ?? app.tether?.status ?? null);
+  // Phones: paired phones and the code, refreshed as the receiver reports (a phone pairs, pings, sends).
+  let phoneLive = $state<PhoneInfo | null>(null);
+  const phone = $derived(phoneLive ?? info?.phone ?? null);
+  const refreshPhone = () => commands.tetherInfo().then((t) => { if (t.phone) phoneLive = t.phone; }).catch(() => {});
   $effect(() => {
-    const off = events.tetherStatus.listen(({ payload }) => (live = payload));
+    const off = events.tetherStatus.listen(({ payload }) => {
+      live = payload;
+      if (payload.source === "phone") refreshPhone();
+    });
     return () => { off.then((f) => f()); };
   });
+  let now = $state(Date.now());
+  $effect(() => { const i = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(i); });
 
   // Ticked for the first time: make the password now, so it can be typed into the camera before Save.
   $effect(() => {
     if (value.enabled && !value.password) commands.tetherNewPassword().then((p) => { if (!value.password) value.password = p; }).catch(() => {});
   });
-  const dirty = $derived(value.port !== saved.port || value.user !== saved.user || value.password !== saved.password || value.enabled !== saved.enabled);
+  const dirty = $derived(value.port !== saved.port || value.user !== saved.user || value.password !== saved.password || value.enabled !== saved.enabled
+    || value.source !== saved.source || value.phone_port !== saved.phone_port);
+  const phoneOn = $derived(saved.enabled && saved.source === "phone");
   // The port the camera should use: what's listened on now, unless a new one was typed.
   const port = $derived(value.port !== saved.port || !info ? value.port : info.port);
 
@@ -56,6 +68,20 @@
   }
   async function unlock() { try { await commands.tetherUnlock(); } catch (e) { app.showToast(String(e), true); } }
 
+  // Phones.
+  async function pair() { try { await commands.tetherPhonePair(); await refreshPhone(); } catch (e) { app.showToast(String(e), true); } }
+  async function stopPairing() { try { await commands.tetherPhoneStopPairing(); await refreshPhone(); } catch (e) { app.showToast(String(e), true); } }
+  async function forget(id: string, name: string) {
+    try { await commands.tetherPhoneForget(id); app.showToast(`Forgot ${name}: it pairs again with a new code`); await refreshPhone(); } catch (e) { app.showToast(String(e), true); }
+  }
+  const pairing = $derived(phone?.pairing && phone.pairing.until_ms > now ? phone.pairing : null);
+  const spaced = (c: string) => (c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c);
+  function ago(ms: number | null | undefined): string {
+    if (ms == null) return "no shot yet";
+    const s = Math.max(0, Math.round((now - ms) / 1000));
+    return `last shot ${s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} days`} ago`;
+  }
+
   // The camera's connection test, answered by the receiver (J7-03, J7-08).
   const test = $derived.by((): [string, string] => {
     if (!st || !saved.enabled) return ["off", "Save, then run the camera's connection test: the answer shows here."];
@@ -72,10 +98,20 @@
       case "gave-up": return ["gave-up", `The camera at ${s.address} connected but gave up before logging in: turn its secure protocol (FTPS, SFTP) off.`];
       case "out-of-reach": return ["out-of-reach", `A shot from ${s.address} stopped mid-transfer: the camera sends it again when back in range.`];
       case "failed": return ["failed", `Not receiving: ${s.reason}`];
+      case "pairing": return ["pairing", `Pairing code ${s.code} shown: enter it in Shutterdrop.`];
+      case "unpaired": return ["unpaired", `A phone at ${s.address} isn't paired here.`];
+      case "code-burned": return ["code-burned", `Too many wrong codes from ${s.address}: show a new one.`];
     }
   });
 </script>
 
+<fieldset class="sources" id="set-tether-source">
+  <legend>From</legend>
+  <label><input type="radio" name="tether-source" id="set-tether-source-ftp" value="ftp" bind:group={value.source} />Camera over FTP (Wi-Fi or LAN)</label>
+  <label><input type="radio" name="tether-source" id="set-tether-source-usb" value="usb" bind:group={value.source} />Camera on USB</label>
+  <label><input type="radio" name="tether-source" id="set-tether-source-phone" value="phone" bind:group={value.source} />Phone (Shutterdrop)</label>
+</fieldset>
+{#if value.source === "ftp"}
 <div class="tether" id="set-tether-section">
   <div class="row"><label for="set-tether-brand">Camera</label>
     <select id="set-tether-brand" bind:value={brand}>
@@ -107,9 +143,57 @@
   </ol>
   <span class="hint">Changes to the port, user or password apply when you Save; no restart. In Lightroom Classic, new shots appear after Library › Synchronize Folder on the day.</span>
 </div>
+{:else if value.source === "usb"}
+<div class="tether" id="set-usb-section">
+  <span class="hint">Siftshot keeps each camera plugged in open (never an iPhone or iPad), so Lightroom's or Capture One's tethering and Photos can't use it while USB is chosen.</span>
+  <span class="hint" id="set-usb-status">
+    {#if usb?.cameras.length}<b>{usb.cameras.map((c) => c.name).join(", ")} connected over USB</b>{#each usb.cameras as c, i (i)}{#if c.error}<br />{c.name}: {c.error}{/if}{/each}
+    {:else if usb && !usb.available}<b>Not receiving over USB: {usb.error}</b>
+    {:else}No camera on USB yet.{#if usb?.error} ({usb.error}){/if}{/if}</span>
+  <span class="hint">Nikon Z: Network menu → USB data connection → MTP/PTP; plug in and shoot (the first shots can take up to a minute on a Mac).
+    Sony, Canon and Fujifilm bodies may send new shots over USB only to their own tethering software (Sony PC Remote, Canon EOS Utility, Fujifilm USB tether shooting):
+    if nothing arrives, choose FTP.</span>
+</div>
+{:else}
+<div class="tether" id="set-phone-section">
+  <ol class="steps">
+    <li>Install Shutterdrop on the phone (iPhone or Android) and join the same Wi-Fi as this computer.</li>
+    <li>{phoneOn ? "" : "Save, then: "}in Shutterdrop, tap <b>{phone?.name ?? "this computer"}</b> and type the code:
+      {#if pairing}
+        <span class="pairing" role="status"><b class="code mono" id="set-phone-code" data-code={pairing.code}>{spaced(pairing.code)}</b>
+          <span class="hint">works once, for {Math.max(1, Math.ceil((pairing.until_ms - now) / 60000))} min{pairing.wrong ? ` · ${pairing.wrong} wrong ${pairing.wrong === 1 ? "try" : "tries"}` : ""}</span></span>
+        <button class="btn small" type="button" id="set-phone-stop" onclick={stopPairing}>Stop pairing</button>
+      {:else}
+        <button class="btn small" type="button" id="set-phone-pair" onclick={pair}>Show a pairing code</button>
+      {/if}</li>
+    <li>Tap the preview to shoot: each shot is filed here a moment later, and called on arrival.</li>
+  </ol>
+  <div class="row"><span class="label" id="set-phone-list-label">Paired phones</span>
+    <ul class="phones" id="set-phone-list" aria-labelledby="set-phone-list-label">
+      {#each phone?.phones ?? [] as p (p.id)}
+        <li data-id={p.id}><b>{p.name}</b> <span class="hint">{phone?.online.includes(p.name) ? "connected · " : ""}{ago(p.last_ms)}</span>
+          <button class="btn small ghost" type="button" onclick={() => forget(p.id, p.name)} aria-label={`Forget ${p.name}`}>Forget</button></li>
+      {:else}<li class="hint">None yet.</li>{/each}
+    </ul></div>
+  <dl class="values">
+    <dt><label for="set-phone-port">Port</label></dt>
+    <dd><input id="set-phone-port" class="mono" type="number" min="0" max="65535" bind:value={value.phone_port} />
+      {#if phone && phone.port !== value.phone_port}<span class="hint"> listening on <b class="mono">{phone.port}</b></span>{/if}</dd>
+  </dl>
+  <span class="hint">Phones find this computer over Bonjour; each phone gets its own key when it pairs, and Forget stops it at once. Shots travel unencrypted on your Wi-Fi, as with a camera's FTP transfer.</span>
+</div>
+{/if}
 
 <style>
   .tether { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r3); }
+  .sources { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: 0; }
+  .sources legend { color: var(--muted); font-size: var(--step--1); padding: 0; margin-bottom: 4px; }
+  .sources label { display: inline-flex; align-items: center; gap: 6px; }
+  .pairing { display: inline-flex; align-items: baseline; gap: 8px; }
+  .code { font-size: var(--step-2); letter-spacing: 0.08em; color: var(--fg); }
+  .phones { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .phones li { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .label { color: var(--muted); font-size: var(--step--1); }
   .row { display: grid; gap: 5px; }
   .row label { color: var(--muted); font-size: var(--step--1); }
   .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; }

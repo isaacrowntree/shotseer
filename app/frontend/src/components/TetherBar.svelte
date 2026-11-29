@@ -24,9 +24,12 @@
   let now = $state(Date.now());
   $effect(() => { const i = setInterval(() => (now = Date.now()), 1000); return () => clearInterval(i); });
 
-  const failed = $derived(["failed", "login-refused", "locked", "gave-up"].includes(st.state.state));
+  const failed = $derived(["failed", "login-refused", "locked", "gave-up", "unpaired", "code-burned"].includes(st.state.state));
+  // A phone (Shutterdrop) or a camera: the bar's words say which.
+  const isPhone = $derived(st.source === "phone");
+  const spaced = (c: string) => (c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c);
   // Something to check on the camera, not a broken receiver (J7-04, J7-10).
-  const caution = $derived(["out-of-reach", "usb-no-shot-yet", "trying"].includes(st.state.state));
+  const caution = $derived(["out-of-reach", "usb-no-shot-yet", "trying", "pairing"].includes(st.state.state));
   function ago(ms: number): string {
     const s = Math.max(0, Math.round((now - ms) / 1000));
     return s < 60 ? `${s} s ago` : s < 3600 ? `${Math.floor(s / 60)} min ago` : `${Math.floor(s / 3600)} h ago`;
@@ -36,32 +39,41 @@
     switch (s.state) {
       case "off": return "Off";
       case "paused": return "Paused";
-      case "waiting": return "Waiting for camera";
+      case "waiting": return isPhone ? "Waiting for phone" : "Waiting for camera";
       case "trying": return `Camera at ${s.address} logging in…`;
       case "connected": return `Connected · ${s.via.join(", ")}`;
       case "usb-no-shot-yet": return `${s.cameras.join(", ")} on USB: take a test shot`;
       case "login-refused": return s.user != null ? `Unknown user "${s.user}" · ${s.address}` : `Wrong password · ${s.address}`;
       case "locked": return `Locked (${Math.max(1, Math.ceil((s.until_ms - now) / 60000))} min) · ${s.address}`;
       case "gave-up": return `Camera gave up before logging in · ${s.address}`;
-      case "out-of-reach": return `Camera out of reach? · ${s.address}`;
+      case "out-of-reach": return `${isPhone ? "Phone" : "Camera"} out of reach? · ${s.address}`;
       case "failed": return `Failed: ${s.reason}`;
+      case "pairing": return `Pairing code ${spaced(s.code)}`;
+      case "unpaired": return `Phone not paired here · ${s.address}`;
+      case "code-burned": return `Too many wrong codes · ${s.address}`;
     }
   });
+  const paired = $derived((t.phone?.phones ?? []).map((p) => p.name));
   const hint = $derived.by(() => {
     const s = st.state;
     switch (s.state) {
-      case "waiting": return t.host ? `On the camera: Host ${t.host}, Port ${t.port}, User ${t.user}` : "No network: join Wi-Fi or plug in Ethernet";
+      case "waiting":
+        if (isPhone) return paired.length ? `Open Shutterdrop on ${paired.join(" or ")}` : "Pair a phone in Settings › Tethering";
+        return t.host ? `On the camera: Host ${t.host}, Port ${t.port}, User ${t.user}` : "No network: join Wi-Fi or plug in Ethernet";
+      case "pairing": return `In Shutterdrop, tap ${t.phone?.name ?? "this computer"} and type ${spaced(s.code)}${s.wrong ? ` (${s.wrong} wrong ${s.wrong === 1 ? "try" : "tries"} so far)` : ""}`;
+      case "unpaired": return "A phone sent a shot without a key from this computer: pair it again in Settings › Tethering";
+      case "code-burned": return "The code no longer works: show a new one in Settings › Tethering";
       case "login-refused": return s.user != null ? `Siftshot expects the user "${t.user}"` : "The camera's password doesn't match Settings";
       case "locked": return "Too many wrong passwords from this camera: it's turned away for 5 minutes, or let it try again now";
       case "gave-up": return "It connected and closed without logging in: on the camera, turn Secure Protocol (FTPS/SFTP) off";
-      case "out-of-reach": return "A shot stopped mid-transfer. The camera sends it again when back in range: check its transfer list";
+      case "out-of-reach": return isPhone ? "A shot stopped mid-transfer. The phone keeps it and sends it again when back in range" : "A shot stopped mid-transfer. The camera sends it again when back in range: check its transfer list";
       case "usb-no-shot-yet": return "Sony, Canon and Fujifilm cameras may not send over USB to Siftshot: if no shot arrives, use FTP (Settings)";
       case "paused": return "Cameras are turned away until you resume";
       default: return "";
     }
   });
   // Shown on the bar, not only as a tooltip, where the photographer has something to do.
-  const why = $derived(["gave-up", "out-of-reach", "usb-no-shot-yet"].includes(st.state.state) ? hint : "");
+  const why = $derived(["gave-up", "out-of-reach", "usb-no-shot-yet", "unpaired"].includes(st.state.state) ? hint : "");
   const count = $derived(st.in_segment == null ? "" : ` (${st.in_segment} in ${t.segment ? "this segment" : "the day folder"})`);
   async function unlock() { try { await commands.tetherUnlock(); } catch (e) { app.showToast(String(e), true); } }
   async function pause(on: boolean) { try { await commands.tetherPause(on); } catch (e) { app.showToast(String(e), true); } await app.refreshTether(); }
@@ -84,8 +96,8 @@
 </script>
 
 <div class="tether-bar chrome" class:failed class:caution role="region" aria-label="Tethered shoot">
-  <span class="live" id="tether-status" data-state={st.state.state} title={hint} role="status">
-    <i></i>{words}{#if st.state.state === "waiting"} <span class="src mono">{t.host ?? ""}:{t.port}</span>{/if}
+  <span class="live" id="tether-status" data-state={st.state.state} data-port={isPhone ? t.phone?.port : t.port} title={hint} role="status">
+    <i></i>{words}{#if st.state.state === "waiting"} <span class="src mono">{t.host ?? ""}:{isPhone ? (t.phone?.port ?? "") : t.port}</span>{/if}
   </span>
   {#if why}<span class="why" id="tether-why">{why}</span>{/if}
   {#if st.state.state === "locked"}<button class="btn ghost" type="button" id="tether-unlock" onclick={unlock}>Let the camera try again</button>{/if}
@@ -118,7 +130,8 @@
     max-width: calc(100% - 32px); padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: var(--r3);
     background: color-mix(in oklch, var(--panel) 88%, transparent); backdrop-filter: blur(14px); box-shadow: 0 16px 40px oklch(0 0 0 / 0.35); }
   .tether-bar.failed { border-color: var(--danger); }
-  .live { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 46ch; }
+  /* The status never gives way to the notes beside it (its own width is capped). */
+  .live { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 46ch; }
   .live i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .live[data-state="connected"] i { animation: pulse 1.6s ease-in-out infinite; }
   .live[data-state="waiting"] { color: var(--muted); }

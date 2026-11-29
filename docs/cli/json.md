@@ -22,7 +22,8 @@ output is in [json-schema.json](json-schema.json); the tables below list each on
   keeps them); `SIFTSHOT_CONFIG=<file>` gives a script its own settings file.
 - **Progress** is redrawn only on a terminal, on stderr; logs and pipes get none.
 - **Secrets are never printed**: `config` hides passwords and keys, `tether` shows the camera's FTP password
-  only on a terminal (or with `--show-password`) and never in JSON; sync keys and sign-in tokens never appear.
+  only on a terminal (or with `--show-password`) and never in JSON (nor a phone pairing code: `phone pair` is the
+  command for that); sync keys and sign-in tokens never appear.
 
 ## Exit status
 
@@ -106,6 +107,9 @@ The error object, `error`:
 | [`siftshot exports-reorg`](#exports-reorg) | one object | yes, `--dry-run` |
 | [`siftshot watch`](#watch) | JSON lines | yes, no dry run: imports each card as `import` does: run `import --dry-run` on the card to preview |
 | [`siftshot tether`](#tether) | JSON lines | yes, no dry run: receives and files the camera's shots while it runs: that's the job |
+| [`siftshot phone status`](#phone-status) | one object | no |
+| [`siftshot phone pair`](#phone-pair) | one object | yes, `--dry-run` |
+| [`siftshot phone forget`](#phone-forget) | one object | yes, `--dry-run` |
 | [`siftshot segment list`](#segment-list) | one object | no |
 | [`siftshot segment rename`](#segment-rename) | one object | yes, `--dry-run` |
 | [`siftshot config`](#config) | one object | no |
@@ -653,8 +657,9 @@ Besides `schema` and `event`:
 
 ### tether
 
-`siftshot tether --json`: one object per line. One line of `tether --json`: "ready" (where the camera connects; never the password), "received",
-"filed", "segment", "usb", "error".
+`siftshot tether --json`: one object per line. One line of `tether --json`: "ready" (where the camera or phone connects, `message` the source:
+"ftp", "usb", "phone"; never the password or pairing code), "received", "filed", "segment", "usb",
+"phone" (pairings, refusals, stalled shots), "error".
 
 Besides `schema` and `event`:
 
@@ -668,6 +673,47 @@ Besides `schema` and `event`:
 | `message` | string or null (may be absent) |  |
 | `port` | integer or null (may be absent) |  |
 | `user` | string or null (may be absent) |  |
+
+
+### phone-status
+
+`siftshot phone status --json`: one object. `phone status`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `enabled` | boolean | Tethering is switched on in Settings. |
+| `pairing_until_ms` | number or null (may be absent) | A pairing code is shown until then (milliseconds since 1970); the code itself only from `phone pair`. |
+| `phones` | array of PairedPhone |  |
+| `port` | integer | The port phones send to. |
+| `source` | TetherSource | The source tethering uses (Settings). |
+
+
+### phone-pair
+
+`siftshot phone pair --json`: one object. `phone pair`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `code` | string or null (may be absent) | The 6-digit code to type in Shutterdrop (null in a dry run). |
+| `dry_run` | boolean |  |
+| `receiver_on` | boolean | The receiver taking it: Phone is the source and tethering is on (else run `siftshot tether --source phone`). |
+| `until_ms` | number or null (may be absent) | It works until then (milliseconds since 1970), once. |
+
+
+### phone-forget
+
+`siftshot phone forget --json`: one object. `phone forget`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `forgotten` | array of PairedPhone |  |
 
 
 ### segment-list

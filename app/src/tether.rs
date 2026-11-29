@@ -1,5 +1,5 @@
-//! Receiving shots from the camera while shooting (the camera's FTP transfer, and cameras on USB;
-//! `siftshot::tether`).
+//! Receiving shots while shooting, from one source at a time: the camera's FTP transfer, a camera
+//! on USB, or a phone running Shutterdrop (`siftshot::tether`, `tether::phone`).
 
 use crate::prelude::*;
 
@@ -14,11 +14,16 @@ macro_rules! tether_commands {
             tether::tether_new_password,
             tether::tether_unlock,
             tether::tether_pause,
+            tether::tether_phone_pair,
+            tether::tether_phone_stop_pairing,
+            tether::tether_phone_forget,
             tether::segment_rename,
         ] $($rest)*)
     };
 }
+use siftshot::config::TetherSource;
 use siftshot::segments::Segment;
+use siftshot::tether::phone::{self, PairingCode, PhoneControl, PhoneInfo, Phones};
 use siftshot::tether::{self, TetherInfo};
 pub(crate) use tether_commands;
 
@@ -39,6 +44,28 @@ pub(crate) struct Tether {
     usb: Mutex<Option<Arc<tether::usb::UsbReceiver>>>,
     /// What the tether bar says (decision D6), from the receiver's signals.
     tracker: Mutex<tether::Tracker>,
+    /// The phone receiver now serving (only while Phone is the source and tethering is on).
+    phone: Mutex<Option<PhoneRun>>,
+}
+
+/// The phone receiver's thread, its switch, and its Bonjour advertisement.
+struct PhoneRun {
+    wanted: u16,
+    port: u16,
+    name: String,
+    control: PhoneControl,
+    thread: std::thread::JoinHandle<()>,
+    /// Withdrawn when dropped.
+    advert: Option<phone::Advert>,
+}
+
+impl PhoneRun {
+    /// Stop serving and advertising; the port is free once this returns.
+    fn stop(self) {
+        drop(self.advert);
+        self.control.stop();
+        let _ = self.thread.join();
+    }
 }
 
 /// The FTP thread now serving.
@@ -65,6 +92,21 @@ fn track(app: &AppHandle, f: impl FnOnce(&mut tether::Tracker)) {
     let _ = TetherStatusEvent(st).emit(app);
 }
 
+/// [`track`], sending the status only if it changed (the phone receiver's once-a-second check).
+fn track_if_changed(app: &AppHandle, f: impl FnOnce(&mut tether::Tracker)) {
+    let state = app.state::<AppState>();
+    let (before, after) = {
+        let mut t = lock(&state.tether.tracker);
+        let now = std::time::SystemTime::now();
+        let before = t.status(now);
+        f(&mut t);
+        (before, t.status(now))
+    };
+    if before != after {
+        let _ = TetherStatusEvent(after).emit(app);
+    }
+}
+
 /// Something stopped the FTP receiver (or it never started): the bar turns red with the reason.
 fn fail(app: &AppHandle, reason: String) {
     let t = &app.state::<AppState>().tether;
@@ -84,15 +126,27 @@ pub(crate) fn apply_tether(app: &AppHandle) {
     test_tether(&mut s);
     let t = &state.tether;
     let enabled = s.tether.enabled;
+    let source = s.tether.source;
     if !enabled {
         t.paused.store(false, Ordering::SeqCst);
     }
     let paused = t.paused.load(Ordering::SeqCst);
-    t.usb_on.store(enabled && s.tether.usb && !paused, Ordering::Relaxed);
+    t.usb_on.store(enabled && source == TetherSource::Usb && !paused, Ordering::Relaxed);
     if let Some(c) = lock(&t.control).as_ref() {
         c.set_on(enabled && !paused);
     }
+    if let Some(p) = lock(&t.phone).as_ref() {
+        p.control.set_on(!paused);
+    }
+    // One source at a time: the others let go (their ports free, Bonjour withdrawn).
+    if !enabled || source != TetherSource::Phone {
+        stop_phone(app);
+    }
+    if source != TetherSource::Ftp {
+        stop_ftp(app);
+    }
     track(app, |t| {
+        t.set_source(source);
         t.set_on(enabled);
         t.set_paused(paused);
     });
@@ -131,9 +185,110 @@ pub(crate) fn apply_tether(app: &AppHandle) {
             }
         }
     };
-    // USB doesn't depend on FTP: a port that's taken still leaves a USB camera working.
-    start_usb(app, &s);
-    start_ftp(app, &s, control, staging, importer);
+    match source {
+        TetherSource::Ftp => start_ftp(app, &s, control, staging, importer),
+        TetherSource::Usb => {
+            *lock(&t.error) = None;
+            track(app, |t| t.set_failed(None));
+            start_usb(app, &s);
+        }
+        TetherSource::Phone => start_phone(app, &s, staging, importer, paused),
+    }
+}
+
+/// Stop the FTP part (another source was chosen): its port is let go.
+fn stop_ftp(app: &AppHandle) {
+    let t = &app.state::<AppState>().tether;
+    if let Some(old) = lock(&t.ftp).take() {
+        if let Some(c) = lock(&t.control).as_ref() {
+            c.stop();
+        }
+        let _ = old.thread.join();
+        *lock(&t.error) = None;
+        track(app, |t| t.set_failed(None));
+    }
+}
+
+/// Stop the phone receiver: its port is let go and its Bonjour advertisement withdrawn.
+fn stop_phone(app: &AppHandle) {
+    let t = &app.state::<AppState>().tether;
+    let old = lock(&t.phone).take();
+    if let Some(old) = old {
+        old.stop();
+        *lock(&t.error) = None;
+        track(app, |t| t.set_failed(None));
+    }
+}
+
+/// A shot arrived from any source: say so, and hand it to the importer.
+fn arrived(app: &AppHandle, importer: &tether::Importer, p: PathBuf) {
+    let _ = TetherReceivedEvent(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).emit(app);
+    track(app, |t| t.received(std::time::SystemTime::now()));
+    importer.uploaded(p);
+}
+
+/// Start the phone receiver (Shutterdrop's protocol), or restart it on a new port. It's advertised
+/// over Bonjour only while it runs, and never under test (loopback only: no Local Network prompt).
+/// With no phone paired yet, pairing opens straight away (as Shutterdrop's own receiver does).
+fn start_phone(app: &AppHandle, s: &Settings, staging: PathBuf, importer: Arc<tether::Importer>, paused: bool) {
+    let t = &app.state::<AppState>().tether;
+    let wanted = s.tether.phone_port;
+    let mut run = lock(&t.phone);
+    if run.as_ref().is_some_and(|r| r.wanted == wanted && !r.thread.is_finished()) {
+        return;
+    }
+    if let Some(old) = run.take() {
+        old.stop();
+    }
+    let ip = if loopback_only() { [127, 0, 0, 1] } else { [0, 0, 0, 0] };
+    let listener = match phone::bind(std::net::SocketAddr::from((ip, wanted))) {
+        Ok(l) => l,
+        Err(e) => {
+            drop(run);
+            return fail(app, format!("{e:#}"));
+        }
+    };
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(wanted);
+    *lock(&t.error) = None;
+    track(app, |t| t.set_failed(None));
+    let name = phone::instance_name(&s.sync.device_name);
+    let phones = Phones::beside_settings();
+    if phones.list().is_empty() && phones.pairing().is_none() {
+        let _ = phones.open_pairing();
+    }
+    let control = PhoneControl::new(phones.clone(), &name);
+    control.set_on(!paused);
+    let (app3, app4, app5, c2, st) = (app.clone(), app.clone(), app.clone(), control.clone(), staging.clone());
+    let thread = std::thread::spawn(move || {
+        let on_upload = move |p: PathBuf| arrived(&app3, &importer, p);
+        // Phones ping every 8 s: the bar hears only what changes.
+        let on_event = move |e: phone::PhoneEvent| track_if_changed(&app4, |t| t.phone(&e, std::time::SystemTime::now()));
+        if let Err(e) = phone::serve_bound(listener, &c2, &st, tether::STALL, on_upload, on_event) {
+            fail(&app5, format!("{e:#}"));
+        }
+    });
+    // The pairing window lives in a file the CLI can open too, and phones drop off when they stop
+    // pinging: check both every second while serving.
+    let (app6, c3) = (app.clone(), control.clone());
+    std::thread::spawn(move || {
+        while !c3.is_stopped() {
+            let p = c3.phones().pairing();
+            track_if_changed(&app6, |t| t.set_pairing(p));
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+    let advert = if loopback_only() {
+        None
+    } else {
+        match phone::advertise(&name, port) {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::warn!("siftshot: phones can't find this computer over Bonjour: {e:#}");
+                None
+            }
+        }
+    };
+    *run = Some(PhoneRun { wanted, port, name, control, thread, advert });
 }
 
 /// Start the FTP part, or restart it on a new port (the old one is let go first, so going back
@@ -160,11 +315,7 @@ fn start_ftp(app: &AppHandle, s: &Settings, control: tether::Control, staging: P
     track(app, |t| t.set_failed(None));
     let (app3, app4, app5) = (app.clone(), app.clone(), app.clone());
     let thread = std::thread::spawn(move || {
-        let on_upload = move |p: PathBuf| {
-            let _ = TetherReceivedEvent(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).emit(&app3);
-            track(&app3, |t| t.received(std::time::SystemTime::now()));
-            importer.uploaded(p);
-        };
+        let on_upload = move |p: PathBuf| arrived(&app3, &importer, p);
         let on_event = move |e: tether::FtpEvent| {
             let lock_ends = matches!(e, tether::FtpEvent::Locked(..));
             track(&app4, |t| t.ftp(&e, std::time::SystemTime::now()));
@@ -191,13 +342,11 @@ fn start_usb(app: &AppHandle, s: &Settings) {
     let t = &app.state::<AppState>().tether;
     let mut usb = lock(&t.usb);
     let importer = lock(&t.importer).clone();
-    let (true, None, Some(importer), Some(staging)) = (s.tether.usb, usb.as_ref(), importer, tether::staging_dir(s)) else { return };
+    let (TetherSource::Usb, None, Some(importer), Some(staging)) = (s.tether.source, usb.as_ref(), importer, tether::staging_dir(s)) else {
+        return;
+    };
     let app2 = app.clone();
-    let rx = Arc::new(tether::usb::UsbReceiver::start(staging, t.usb_on.clone(), move |p| {
-        let _ = TetherReceivedEvent(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).emit(&app2);
-        track(&app2, |t| t.received(std::time::SystemTime::now()));
-        importer.uploaded(p);
-    }));
+    let rx = Arc::new(tether::usb::UsbReceiver::start(staging, t.usb_on.clone(), move |p| arrived(&app2, &importer, p)));
     *usb = Some(rx.clone());
     // Cameras plugged in or out: the Settings status line and the tether bar follow.
     let app3 = app.clone();
@@ -221,7 +370,8 @@ fn start_usb(app: &AppHandle, s: &Settings) {
 /// so the rest of the run isn't tethered). The hook's port (0: one the OS picks, shown by
 /// `tether_info`) is used while the settings keep the default port, and its login while the
 /// settings have no password yet; a port or login typed in Settings is used as typed (the live
-/// login and port steps). "New" password gives the hook's password.
+/// login and port steps). "New" password gives the hook's password. Phones: on a port the OS
+/// picks (loopback, never advertised) while the settings keep the default phone port.
 fn test_tether_on() -> bool {
     std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() && std::env::var_os("SIFTSHOT_TEST_TETHER").is_some()
 }
@@ -230,9 +380,14 @@ fn test_hook() -> Option<(u16, String, String)> {
 }
 fn test_tether(s: &mut Settings) {
     let Some((port, user, password)) = test_hook() else { return };
-    s.tether.usb = false;
+    if s.tether.source == TetherSource::Usb {
+        s.tether.source = TetherSource::Ftp;
+    }
     if s.tether.port == siftshot::config::TetherSettings::default().port {
         s.tether.port = port;
+    }
+    if s.tether.phone_port == siftshot::config::TetherSettings::default().phone_port {
+        s.tether.phone_port = 0;
     }
     if s.tether.password.is_empty() {
         s.tether.user = user;
@@ -272,6 +427,20 @@ pub(crate) fn tether_info(state: State<AppState>) -> TetherInfo {
     };
     let ftp = lock(&t.ftp);
     let serving = ftp.as_ref().filter(|f| !f.thread.is_finished());
+    let phone = (s.tether.source == TetherSource::Phone).then(|| {
+        let run = lock(&t.phone);
+        let run = run.as_ref().filter(|r| !r.thread.is_finished());
+        let phones = Phones::beside_settings();
+        PhoneInfo {
+            port: run.map(|r| r.port).unwrap_or(s.tether.phone_port),
+            name: run.map(|r| r.name.clone()).unwrap_or_else(|| phone::instance_name(&s.sync.device_name)),
+            advertised: run.is_some_and(|r| r.advert.is_some()),
+            pairing: phones.pairing(),
+            phones: phones.list(),
+            online: lock(&t.tracker).phones_online(std::time::SystemTime::now()).into_iter().map(|(n, _)| n).collect(),
+        }
+    });
+    let phone_serving = lock(&t.phone).as_ref().is_some_and(|r| !r.thread.is_finished());
     TetherInfo {
         host: if loopback_only() { Some("127.0.0.1".into()) } else { tether::local_ip().map(|i| i.to_string()) },
         addresses,
@@ -281,11 +450,15 @@ pub(crate) fn tether_info(state: State<AppState>) -> TetherInfo {
         status,
         user: s.tether.user,
         password: s.tether.password,
-        running: s.tether.enabled && (serving.is_some() || lock(&t.importer).is_some()) && !t.paused.load(Ordering::SeqCst),
+        running: s.tether.enabled
+            && (serving.is_some() || phone_serving || lock(&t.importer).is_some())
+            && !t.paused.load(Ordering::SeqCst),
         error: lock(&t.error).clone(),
         segment: s.tether.segment,
         segment_day: s.tether.segment_day,
-        usb: (s.tether.enabled && s.tether.usb)
+        source: s.tether.source,
+        phone,
+        usb: (s.tether.enabled && s.tether.source == TetherSource::Usb)
             .then(|| t.usb.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|u| u.status()))
             .flatten(),
     }
@@ -314,6 +487,37 @@ pub(crate) fn tether_unlock(app: AppHandle) {
 pub(crate) fn tether_pause(app: AppHandle, paused: bool) {
     app.state::<AppState>().tether.paused.store(paused, Ordering::SeqCst);
     apply_tether(&app);
+}
+
+/// Phones: show a new pairing code (any code shown before stops working). Works whether or not the
+/// receiver is running: the code lives beside the settings.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn tether_phone_pair(app: AppHandle) -> Res<PairingCode> {
+    let code = Phones::beside_settings().open_pairing().map_err(err)?;
+    let c = code.clone();
+    track(&app, |t| t.set_pairing(Some(c)));
+    Ok(code)
+}
+
+/// Phones: stop showing the code.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn tether_phone_stop_pairing(app: AppHandle) -> Res<()> {
+    Phones::beside_settings().close_pairing().map_err(err)?;
+    track(&app, |t| t.set_pairing(None));
+    Ok(())
+}
+
+/// Phones: forget one (its token stops working at once; it pairs again with a new code).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn tether_phone_forget(id: String) -> Res<()> {
+    let gone = Phones::beside_settings().forget(Some(&id)).map_err(err)?;
+    if gone.is_empty() {
+        return Err("That phone isn't paired.".into());
+    }
+    Ok(())
 }
 
 fn importer(state: &AppState) -> Res<Arc<tether::Importer>> {

@@ -71,6 +71,10 @@
       <a class="chip" href="#siftshot-exports-reorg">siftshot exports-reorg</a>
       <a class="chip" href="#siftshot-watch">siftshot watch</a>
       <a class="chip" href="#siftshot-tether">siftshot tether</a>
+      <a class="chip" href="#siftshot-phone">siftshot phone</a>
+      <a class="chip" href="#siftshot-phone-status">siftshot phone status</a>
+      <a class="chip" href="#siftshot-phone-pair">siftshot phone pair</a>
+      <a class="chip" href="#siftshot-phone-forget">siftshot phone forget</a>
       <a class="chip" href="#siftshot-segment">siftshot segment</a>
       <a class="chip" href="#siftshot-segment-list">siftshot segment list</a>
       <a class="chip" href="#siftshot-segment-rename">siftshot segment rename</a>
@@ -154,7 +158,8 @@
       <li><a href="#siftshot-index"><code>index</code></a> Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos</li>
       <li><a href="#siftshot-exports-reorg"><code>exports-reorg</code></a> File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync</li>
       <li><a href="#siftshot-watch"><code>watch</code></a> Wait for a camera card in the terminal and offer to import it (what the tray does)</li>
-      <li><a href="#siftshot-tether"><code>tether</code></a> Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)</li>
+      <li><a href="#siftshot-tether"><code>tether</code></a> Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera's FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)</li>
+      <li><a href="#siftshot-phone"><code>phone</code></a> Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones</li>
       <li><a href="#siftshot-segment"><code>segment</code></a> A day's segments: numbered sub-folders (&quot;01 Ceremony&quot;, &quot;02&quot;) started while tethered, named now or later</li>
       <li><a href="#siftshot-config"><code>config</code></a> Show the saved settings and where they live (passwords and keys left out)</li>
       <li><a href="#siftshot-sync"><code>sync</code></a> Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</li>
@@ -917,20 +922,77 @@
   </article>
   <article class="cli-cmd" id="siftshot-tether">
     <h2><a href="#siftshot-tether">siftshot tether</a></h2>
-    <p>Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS).</p>
+    <p>Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera's FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`).</p>
     <p>USB needs no setup in siftshot. On the camera, Nikon Z: Network menu → USB data connection → MTP/PTP. Sony, Canon and Fujifilm bodies may report new shots only to their own tethering software: use their FTP transfer if nothing arrives (docs/research/tethering.md).</p>
     <pre class="usage">siftshot tether [OPTIONS]</pre>
     <dl>
       <dt><code>--port &lt;PORT&gt;</code></dt>
       <dd>Port for the camera to connect to (saved; default 2121)</dd>
-      <dt><code>--no-usb</code></dt>
-      <dd>FTP only this time: leave cameras on USB alone (`&quot;usb&quot;: false` under `tether` in the settings does it for good)</dd>
+      <dt><code>--source &lt;SOURCE&gt;</code></dt>
+      <dd>Receive from this source this time (`&quot;source&quot;` under `tether` in the settings does it for good) <span class="muted">(one of <code>ftp</code>, <code>usb</code>, <code>phone</code>)</span></dd>
       <dt><code>--show-password</code></dt>
       <dd>Print the FTP password (shown by default only on a terminal, never in --json)</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
       <dd>Print help (see a summary with '-h')</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-phone">
+    <h2><a href="#siftshot-phone">siftshot phone</a></h2>
+    <p>Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones</p>
+    <pre class="usage">siftshot phone &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-phone-status"><code>status</code></a> The paired phones (name, when each last sent a shot), the port, and whether a code is shown</li>
+      <li><a href="#siftshot-phone-pair"><code>pair</code></a> Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that's running (Siftshot with Phone chosen, or `siftshot tether --source phone`) accepts it</li>
+      <li><a href="#siftshot-phone-forget"><code>forget</code></a> Forget a paired phone (by name or id), or every one with --all: its shots are refused until it pairs again. Asks first</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-phone-status">
+    <h2><a href="#siftshot-phone-status">siftshot phone status</a></h2>
+    <p>The paired phones (name, when each last sent a shot), the port, and whether a code is shown</p>
+    <pre class="usage">siftshot phone status [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-phone-pair">
+    <h2><a href="#siftshot-phone-pair">siftshot phone pair</a></h2>
+    <p>Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that's running (Siftshot with Phone chosen, or `siftshot tether --source phone`) accepts it</p>
+    <pre class="usage">siftshot phone pair [OPTIONS]</pre>
+    <dl>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would happen; show no code</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-phone-forget">
+    <h2><a href="#siftshot-phone-forget">siftshot phone forget</a></h2>
+    <p>Forget a paired phone (by name or id), or every one with --all: its shots are refused until it pairs again. Asks first</p>
+    <pre class="usage">siftshot phone forget [OPTIONS] [PHONE]</pre>
+    <dl>
+      <dt><code>&lt;PHONE&gt;</code></dt>
+      <dd>The phone's name or id (from `phone status`)</dd>
+      <dt><code>--all</code></dt>
+      <dd>Every paired phone</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say which phones would be forgotten; change nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
     </dl>
   </article>
   <article class="cli-cmd" id="siftshot-segment">

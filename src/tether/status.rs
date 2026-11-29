@@ -4,10 +4,12 @@
 //! shot arrived, how many are in the current segment, and whether filing is keeping up. Built only
 //! from real signals: the receiver's accepted connections and libunftp's presence events (login,
 //! logout, connection closed), [`super::Auth`]'s refusals and lockouts, the listening port's bind
-//! error, a stalled upload, the importer's batches and the USB receiver's status. [`Tracker`] folds
-//! them; it never guesses.
+//! error, a stalled upload, the importer's batches and the USB receiver's status; for phones, the
+//! phone receiver's [`PhoneEvent`]s and its pairing window. [`Tracker`] folds them; it never guesses.
 
+use super::phone::{PairingCode, PhoneEvent};
 use super::usb::UsbStatus;
+use crate::config::TetherSource;
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -71,6 +73,14 @@ pub enum TetherState {
     OutOfReach { address: String },
     /// Not receiving: the reason in a sentence.
     Failed { reason: String },
+    /// Phones: a pairing code is shown (enter it in Shutterdrop) until `until_ms`; `wrong`: wrong
+    /// codes tried so far.
+    Pairing { code: String, until_ms: f64, wrong: u32 },
+    /// Phones: one at `address` tried to send without a token this computer gave (paired with
+    /// another computer, or forgotten here).
+    Unpaired { address: String },
+    /// Phones: too many wrong codes from `address`; the code no longer works (show a new one).
+    CodeBurned { address: String },
 }
 
 /// Shots the importer couldn't file.
@@ -85,6 +95,8 @@ pub struct Filing {
 /// The tether bar's whole status.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct TetherStatus {
+    /// Where shots come from (the bar's words depend on it).
+    pub source: TetherSource,
     pub state: TetherState,
     /// When the last shot arrived (milliseconds since 1970), over FTP or USB.
     pub last_shot_ms: Option<f64>,
@@ -122,6 +134,15 @@ pub struct Tracker {
     left_out: u32,
     /// This computer's address the last camera connected to.
     host: Option<IpAddr>,
+    source: TetherSource,
+    /// Phones: each one seen (pinged or sent), where from and when.
+    phones: HashMap<String, (IpAddr, SystemTime)>,
+    /// Phones: the code being shown.
+    pairing: Option<PairingCode>,
+    /// Phones: the last address that sent without a token from here (cleared by a phone that's paired).
+    unpaired: Option<IpAddr>,
+    /// Phones: where the wrong codes that burned the last code came from.
+    burned: Option<IpAddr>,
 }
 
 fn ms(t: SystemTime) -> f64 {
@@ -149,6 +170,63 @@ impl Tracker {
             self.forget_login_problems();
             self.out_of_reach = None;
         }
+    }
+    /// The source in use (Settings). A change forgets everything the old source reported.
+    pub fn set_source(&mut self, source: TetherSource) {
+        if self.source == source {
+            return;
+        }
+        let on = self.on;
+        let (paused, last_shot, in_segment, filing) = (self.paused, self.last_shot, self.in_segment, self.filing.take());
+        *self = Tracker { source, paused, last_shot, in_segment, filing, ..Tracker::default() };
+        self.on = on;
+    }
+    pub fn source(&self) -> TetherSource {
+        self.source
+    }
+    /// Phones: what the phone receiver reported.
+    pub fn phone(&mut self, e: &PhoneEvent, now: SystemTime) {
+        match e {
+            PhoneEvent::Seen { phone, ip } => {
+                self.phones.insert(phone.clone(), (*ip, now));
+                self.unpaired = None;
+            }
+            PhoneEvent::Paired { phone, ip } => {
+                self.phones.insert(phone.clone(), (*ip, now));
+                self.unpaired = None;
+                self.burned = None;
+                self.pairing = None;
+            }
+            PhoneEvent::WrongCode { left, .. } => {
+                if let Some(p) = self.pairing.as_mut() {
+                    p.wrong = super::phone::PAIR_TRIES.saturating_sub(*left);
+                }
+            }
+            PhoneEvent::CodeBurned { ip } => {
+                self.burned = Some(*ip);
+                self.pairing = None;
+            }
+            PhoneEvent::Unpaired { ip } => self.unpaired = Some(*ip),
+            PhoneEvent::Stalled { ip, .. } => self.out_of_reach = Some(*ip),
+        }
+    }
+    /// Phones: the pairing window as the store says (`None`: closed). A new code clears a burned one.
+    pub fn set_pairing(&mut self, p: Option<PairingCode>) {
+        if p.as_ref().is_some_and(|p| self.pairing.as_ref().is_none_or(|o| o.code != p.code)) {
+            self.burned = None;
+        }
+        self.pairing = p;
+    }
+    /// Phones seen within [`super::phone::ONLINE`], by name, with the address each sent from.
+    pub fn phones_online(&self, now: SystemTime) -> Vec<(String, IpAddr)> {
+        let mut v: Vec<(String, IpAddr)> = self
+            .phones
+            .iter()
+            .filter(|(_, (_, t))| now.duration_since(*t).is_ok_and(|d| d <= super::phone::ONLINE) || *t > now)
+            .map(|(n, (ip, _))| (n.clone(), *ip))
+            .collect();
+        v.sort();
+        v
     }
     /// Paused (cameras turned away) or resumed from the tether bar.
     pub fn set_paused(&mut self, paused: bool) {
@@ -236,6 +314,7 @@ impl Tracker {
     pub fn status(&self, now: SystemTime) -> TetherStatus {
         let usb_works = !self.usb.cameras.is_empty();
         TetherStatus {
+            source: self.source,
             state: self.state(now),
             last_shot_ms: self.last_shot.map(ms),
             in_segment: self.in_segment,
@@ -257,6 +336,9 @@ impl Tracker {
             && !usb_works
         {
             return TetherState::Failed { reason: r.clone() };
+        }
+        if self.source == TetherSource::Phone {
+            return self.phone_state(now);
         }
         if let Some((ip, until)) = self.locked
             && now < until
@@ -293,6 +375,28 @@ impl Tracker {
         trying.sort();
         if let Some(ip) = trying.first() {
             return TetherState::Trying { address: ip.to_string() };
+        }
+        TetherState::Waiting
+    }
+
+    /// Phones, in order of what matters: a burned code, the code being shown, an unpaired phone, a
+    /// shot that stopped mid-way, the phones there now, else waiting.
+    fn phone_state(&self, now: SystemTime) -> TetherState {
+        if let Some(ip) = self.burned {
+            return TetherState::CodeBurned { address: ip.to_string() };
+        }
+        if let Some(p) = self.pairing.as_ref().filter(|p| p.until_ms > ms(now)) {
+            return TetherState::Pairing { code: p.code.clone(), until_ms: p.until_ms, wrong: p.wrong };
+        }
+        if let Some(ip) = self.unpaired {
+            return TetherState::Unpaired { address: ip.to_string() };
+        }
+        if let Some(ip) = self.out_of_reach {
+            return TetherState::OutOfReach { address: ip.to_string() };
+        }
+        let via: Vec<String> = self.phones_online(now).into_iter().map(|(n, _)| n).collect();
+        if !via.is_empty() {
+            return TetherState::Connected { via };
         }
         TetherState::Waiting
     }
@@ -456,6 +560,46 @@ mod tests {
         assert_eq!(t.status(now).state, TetherState::Connected { via: vec!["10.0.0.5".into(), "ILCE-7M5 on USB".into()] });
         t.usb(&UsbStatus { available: true, error: None, cameras: vec![cam(1, Some("the device was disconnected"))] });
         assert_eq!(t.status(now).state, TetherState::Failed { reason: "ILCE-7M5 on USB: the device was disconnected".into() });
+    }
+
+    /// Phones: the code while it's shown, wrong tries counted, a burned code until a new one, an
+    /// unpaired phone until a paired one is seen, phones online for [`ONLINE`] after their last ping.
+    #[test]
+    fn phones_in_order_of_what_matters() {
+        use crate::tether::phone::{ONLINE, PairingCode, PhoneEvent};
+        let t0 = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let mut t = Tracker::default();
+        t.set_on(true);
+        t.ftp(&FtpEvent::Refused(ip("10.0.0.7"), Refusal::WrongPassword), t0);
+        t.set_source(TetherSource::Phone);
+        assert_eq!(t.status(t0).state, TetherState::Waiting, "the FTP refusal is forgotten");
+        assert_eq!(t.status(t0).source, TetherSource::Phone);
+        let code = PairingCode { code: "482917".into(), until_ms: ms(t0) + 300_000.0, wrong: 0 };
+        t.set_pairing(Some(code.clone()));
+        assert_eq!(t.status(t0).state, TetherState::Pairing { code: "482917".into(), until_ms: code.until_ms, wrong: 0 });
+        t.phone(&PhoneEvent::WrongCode { ip: ip("10.0.0.9"), left: 3 }, t0);
+        assert!(matches!(t.status(t0).state, TetherState::Pairing { wrong: 2, .. }));
+        // The window ends by itself.
+        assert_eq!(t.status(t0 + Duration::from_secs(301)).state, TetherState::Waiting);
+        t.phone(&PhoneEvent::CodeBurned { ip: ip("10.0.0.9") }, t0);
+        assert_eq!(t.status(t0).state, TetherState::CodeBurned { address: "10.0.0.9".into() });
+        t.set_pairing(None);
+        assert!(matches!(t.status(t0).state, TetherState::CodeBurned { .. }), "until a new code is shown");
+        t.set_pairing(Some(PairingCode { code: "000001".into(), ..code.clone() }));
+        assert!(matches!(t.status(t0).state, TetherState::Pairing { .. }));
+        t.phone(&PhoneEvent::Paired { phone: "Pixel".into(), ip: ip("10.0.0.20") }, t0);
+        assert_eq!(t.status(t0).state, TetherState::Connected { via: vec!["Pixel".into()] });
+        assert_eq!(t.status(t0 + ONLINE + Duration::from_secs(1)).state, TetherState::Waiting, "no ping for a while: gone");
+        t.phone(&PhoneEvent::Unpaired { ip: ip("10.0.0.30") }, t0);
+        assert_eq!(t.status(t0).state, TetherState::Unpaired { address: "10.0.0.30".into() });
+        t.phone(&PhoneEvent::Seen { phone: "Pixel".into(), ip: ip("10.0.0.20") }, t0);
+        assert_eq!(t.status(t0).state, TetherState::Connected { via: vec!["Pixel".into()] });
+        t.phone(&PhoneEvent::Stalled { ip: ip("10.0.0.20"), why: "x".into() }, t0);
+        assert_eq!(t.status(t0).state, TetherState::OutOfReach { address: "10.0.0.20".into() });
+        t.received(t0);
+        assert!(matches!(t.status(t0).state, TetherState::Connected { .. }));
+        t.set_paused(true);
+        assert_eq!(t.status(t0).state, TetherState::Paused);
     }
 
     /// FTP can't listen but a USB camera is receiving: the bar stays on the USB camera and notes FTP.

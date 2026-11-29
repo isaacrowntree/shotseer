@@ -394,8 +394,9 @@ pub(crate) enum Cmd {
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Receive shots from the camera as you take them and file them like a card import: its FTP
-    /// transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS).
+    /// Receive shots as you take them and file them like a card import, from the source chosen in
+    /// Settings (or --source): the camera's FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in
+    /// over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`).
     ///
     /// USB needs no setup in siftshot. On the camera, Nikon Z: Network menu → USB data connection →
     /// MTP/PTP. Sony, Canon and Fujifilm bodies may report new shots only to their own tethering
@@ -404,12 +405,17 @@ pub(crate) enum Cmd {
         /// Port for the camera to connect to (saved; default 2121).
         #[arg(long)]
         port: Option<u16>,
-        /// FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good).
-        #[arg(long)]
-        no_usb: bool,
+        /// Receive from this source this time (`"source"` under `tether` in the settings does it for good).
+        #[arg(long, value_enum)]
+        source: Option<SourceArg>,
         /// Print the FTP password (shown by default only on a terminal, never in --json).
         #[arg(long)]
         show_password: bool,
+    },
+    /// Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones.
+    Phone {
+        #[command(subcommand)]
+        cmd: PhoneCmd,
     },
     /// A day's segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later.
     Segment {
@@ -731,6 +737,44 @@ pub enum SegmentCmd {
         /// Show the new folder name; rename nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
+    },
+}
+
+/// `tether --source`.
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum SourceArg {
+    /// The camera's FTP transfer.
+    Ftp,
+    /// A camera plugged in over USB (Windows, macOS).
+    Usb,
+    /// A phone running Shutterdrop.
+    Phone,
+}
+
+#[derive(Subcommand)]
+pub enum PhoneCmd {
+    /// The paired phones (name, when each last sent a shot), the port, and whether a code is shown.
+    Status,
+    /// Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that's running
+    /// (Siftshot with Phone chosen, or `siftshot tether --source phone`) accepts it.
+    Pair {
+        /// Say what would happen; show no code.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Forget a paired phone (by name or id), or every one with --all: its shots are refused until it pairs again. Asks first.
+    Forget {
+        /// The phone's name or id (from `phone status`).
+        phone: Option<String>,
+        /// Every paired phone.
+        #[arg(long)]
+        all: bool,
+        /// Say which phones would be forgotten; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
 }
 
@@ -1067,7 +1111,8 @@ fn main() {
 fn run(cmd: Cmd) -> Result<()> {
     match cmd {
         Cmd::Watch { yes, .. } => cli::import::watch(yes),
-        Cmd::Tether { port, no_usb, show_password, .. } => cli::tether::run(port, no_usb, show_password),
+        Cmd::Tether { port, source, show_password, .. } => cli::tether::run(port, source, show_password),
+        Cmd::Phone { cmd } => cli::tether::phone(cmd),
         Cmd::Segment { cmd } => cli::tether::segment(cmd),
         Cmd::Components { install, only, .. } => cli::components::components(install, only),
         Cmd::Sync { cmd } => cli::sync::sync_cmd(cmd),

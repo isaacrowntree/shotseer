@@ -91,21 +91,10 @@
           </select></div>
         <label class="check"><input type="checkbox" id="set-xmp-tags" bind:checked={work.xmp.ai_tags} disabled={!work.xmp.sidecars} />Include AI tags as Lightroom keywords (under "siftshot")</label>
         <span class="hint">Suggestions from the local AI, kept under the keyword "siftshot" so you can filter or delete them in Lightroom in one go.</span>
-        <label class="check"><input type="checkbox" id="set-tether" bind:checked={work.tether.enabled} />Receive shots from the camera as I take them (FTP transfer, or the camera on USB)</label>
+        <label class="check"><input type="checkbox" id="set-tether" bind:checked={work.tether.enabled} />Receive shots as I take them (from the camera over FTP or USB, or a phone)</label>
         {#if work.tether.enabled}
-          <!-- stream C2: the camera's values, applied on Save without a restart -->
-          <TetherSetup value={work.tether} info={tether} saved={app.settings?.tether ?? work.tether} />
-          <label class="check"><input type="checkbox" id="set-tether-usb" bind:checked={work.tether.usb} />Also receive from a camera plugged in over USB</label>
-          <span class="hint">Siftshot then keeps each camera plugged in open (never an iPhone or iPad), so Lightroom's or Capture One's tethering and Photos can't use it while this is on.</span>
-          {#if work.tether.usb}
-            <div class="row tether"><span class="hint">
-              {#if usb?.cameras.length}<b>{usb.cameras.map((c) => c.name).join(", ")} connected over USB</b>{#each usb.cameras as c, i (i)}{#if c.error}<br />{c.name}: {c.error}{/if}{/each}
-              {:else if usb && !usb.available}<b>Not receiving over USB: {usb.error}</b>
-              {:else}No camera on USB yet.{#if usb?.error} ({usb.error}){/if}{/if}<br />
-              Nikon Z: Network menu → USB data connection → MTP/PTP; plug in and shoot (the first shots can take up to a minute on a Mac).
-              Sony, Canon and Fujifilm bodies may send new shots over USB only to their own tethering software (Sony PC Remote, Canon EOS Utility, Fujifilm USB tether shooting):
-              if nothing arrives, use their FTP transfer above.</span></div>
-          {/if}
+          <!-- stream C2: the camera's values, applied on Save without a restart; stream SHUTTERDROP: the source choice and phones -->
+          <TetherSetup value={work.tether} info={tether} saved={app.settings?.tether ?? work.tether} {usb} />
         {/if}
         <!-- stream A2 (named hunk): WCAG 2.1.4, single-key shortcuts can be switched off. -->
         <label class="check"><input type="checkbox" id="set-single-keys" bind:checked={work.single_key_shortcuts} />Single-key shortcuts (P, X, 0–5, G…; off: hold {platform === "mac" ? "⌥" : "Alt"} with them)</label>

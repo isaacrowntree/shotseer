@@ -132,6 +132,9 @@ contract! {
     "exports-reorg" => tidy::ReorgOut, Document, Writes::DryRun;
     "watch" => import::WatchEvent, Lines, Writes::Exempt("imports each card as `import` does: run `import --dry-run` on the card to preview");
     "tether" => tether::TetherEvent, Lines, Writes::Exempt("receives and files the camera's shots while it runs: that's the job");
+    "phone status" => tether::PhoneStatusOut, Document, Writes::No;
+    "phone pair" => tether::PhonePairOut, Document, Writes::DryRun;
+    "phone forget" => tether::PhoneForgetOut, Document, Writes::DryRun;
     "segment list" => tether::SegmentsOut, Document, Writes::No;
     "segment rename" => tether::RenameOut, Document, Writes::DryRun;
     "config" => import::ConfigOut, Document, Writes::No;
@@ -207,7 +210,8 @@ output is in [json-schema.json](json-schema.json); the tables below list each on
   keeps them); `SIFTSHOT_CONFIG=<file>` gives a script its own settings file.
 - **Progress** is redrawn only on a terminal, on stderr; logs and pipes get none.
 - **Secrets are never printed**: `config` hides passwords and keys, `tether` shows the camera's FTP password
-  only on a terminal (or with `--show-password`) and never in JSON; sync keys and sign-in tokens never appear.
+  only on a terminal (or with `--show-password`) and never in JSON (nor a phone pairing code: `phone pair` is the
+  command for that); sync keys and sign-in tokens never appear.
 
 ## Exit status
 
