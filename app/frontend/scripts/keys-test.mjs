@@ -55,11 +55,19 @@ t("Mac: mod is ⌘ only; Control is never ⌘ (M23)", () => {
   assert.deepEqual(hits(ev("ArrowLeft", "ArrowLeft", { alt: true }), false), ["back"]);
 });
 
-t("Tab and Backspace are never shortcuts (R12, D4)", () => {
+t("Tab is never a shortcut; Backspace only removes a hand spot in Edit's Spot tool, never a photo (R12, D4, J5-11)", () => {
   for (const mac of [false, true]) {
     assert.deepEqual(hits(ev("Tab", "Tab"), mac, K.SCOPES.map((s) => s.id)), []);
-    assert.deepEqual(hits(ev("Backspace", "Backspace"), mac, K.SCOPES.map((s) => s.id)), []);
+    assert.deepEqual(hits(ev("Backspace", "Backspace"), mac, K.SCOPES.map((s) => s.id)), ["spot-delete"]);
+    assert.deepEqual(hits(ev("Delete", "Delete"), mac, K.SCOPES.filter((s) => s.id !== "compare").map((s) => s.id)), ["spot-delete"]);
   }
+});
+
+t("Spot tool keys come before the star keys they share (Lightroom's [ ] size the spot in Edit)", () => {
+  assert.deepEqual(hits(ev("[", "BracketLeft"), false, ["develop", "photo"]), ["spot-smaller", "rate-down"]);
+  assert.deepEqual(hits(ev("]", "BracketRight"), false, ["develop", "photo"]), ["spot-bigger", "rate-up"]);
+  assert.deepEqual(hits(ev("q", "KeyQ"), false, K.SCOPES.map((s) => s.id)), ["spot-tool"]);
+  assert.deepEqual(hits(ev("h", "KeyH"), false, K.SCOPES.map((s) => s.id)), ["spot-overlay"]);
 });
 
 t("Single-key shortcuts off (WCAG 2.1.4): character keys need Alt/⌥, others don't", () => {

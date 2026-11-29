@@ -12,7 +12,10 @@ defaults conflict with keyboard accessibility or siftshot's features.
 Lightroom's defaults, except:
 - **Tab** is never a shortcut (it must move focus, WCAG 2.1.1/2.1.2); panels use F7 (left) and F8 (right),
   Lightroom's per-panel keys. The grid is one tab stop (a listbox with a roving tabindex).
-- **Backspace/Delete** do nothing (siftshot never deletes from a key); Back/Forward are Alt+←/→ on Windows and
+- **Backspace/Delete** do nothing (siftshot never deletes from a key), except in Edit's Spot tool, where they
+  remove the selected hand spot as in Lightroom (an undoable edit, never a file; stream DUST2). The Spot tool
+  keeps Lightroom's keys: Q (the tool), H (hide the spots' circles), `[` `]` (spot size; they come before the
+  star keys they share, which work as usual whenever the Spot tool is off); Back/Forward are Alt+←/→ on Windows and
   ⌘[ / ⌘] on the Mac, the Finder/Safari habit. In Lightroom ⌘[ ⌘] rotate; siftshot has no 90° rotation yet. If one
   is added it takes ⌘[ ⌘] (Ctrl+[ ] on Windows) and Back/Forward move to ⌥⌘← / ⌥⌘→.
 - **Space** zooms in the loupe and opens the selection from the grid, as in Lightroom, but while tethering it

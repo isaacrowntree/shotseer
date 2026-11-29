@@ -127,3 +127,33 @@ static void _lr_to_mask(const dt_image_t *img, const float x, const float y, flo
 - The default-crop reference for camera raws rests on the 7D pm_whole_image offsets and darktable's statement. For DNGs it should be the DefaultCrop area (untested; the scans had none).
 - The exact semantics of HealVersion, Seed and Method, and darktable's feather mapping (fitted, not documented).
 - Whether Paint `Radius` is long-side normalised: assumed by analogy, not measured separately.
+
+## Reading Lightroom's spots back as hand spots (stream DUST2, J5-11, 2026-11-29)
+
+When a photo has no Siftshot edit, `xmp::lightroom_edit` (through `develop::initial_edit`) now reads Lightroom's
+spot removal back as **hand spots** (`dust::Spot { auto: false, depth: 0 }` healing their whole disc), so the develop
+panel, exports, thumbnails and Publish show it. Siftshot still never writes over Lightroom's `crs:` (a sidecar's
+`crs:RetouchAreas` without siftshot's marker stays Lightroom's: `retouch` keeps it and says so).
+
+What maps cleanly:
+- **Heal and clone circles** (`SpotType` heal/clone with one live `Mask/Ellipse`): centre `X`, `Y` are the same
+  sensor fractions as a siftshot spot (§2); `SizeX` over the long edge (§3) is the disc's radius, which is where a
+  hand spot's feather ends (`remove::HAND_REACH` = 2/3: healed fully to 2/3 of the radius, feathered to it); the
+  absolute source (`SourceX`, `OffsetY`) becomes the heal offset over the long edge, kept where Lightroom put it
+  (`Heal::fixed`). A **heal** is colour matched to its surround when read (`dust::hand::heal` with that source,
+  cached per photo and sidecar), as Lightroom heals; a **clone** copies (gain 0). Element-form and
+  `rdf:parseType="Resource"` items read too.
+- **`crs:RetouchInfo`** strings (ACR before 17 wrote the circles twice) when there's no `RetouchAreas`.
+- A hand spot siftshot writes reads back as the same spot (`lr_spots` writes a hand spot's disc as its own size).
+
+What doesn't, and is listed under "not carried" (the develop panel's Lightroom badge, an export's note):
+- **Brush strokes** (`Mask/Paint` with `Dabs`): a hand spot is a disc; a stroke would be a chain of discs, but the
+  Dabs stream's radius/flow/hardness tokens (§1) aren't pinned down, so a stroke is said, not guessed.
+- **The Remove tool** (`heal_patchmatch`, generative or not): its fill lives in the catalog or an `.acr` file, not
+  the XMP.
+- Not listed, approximate: **Opacity** below 1 and **Feather** other than siftshot's fixed one are carried as
+  full-strength, siftshot-feathered heals (the disc and source are right; edge softness and strength differ).
+- Without the photo's size (no frame) the source offset can't be placed: the spots are said, not read.
+
+Tests: `xmp::tests::lightroom_heal_circles_read_back_as_hand_spots`, `lightroom_retouch_info_and_resource_items_read_back`,
+`hand_spots_round_trip_through_lightrooms_retouch_areas`, `develop::tests::lightroom_heal_spots_render_matched_in_colour`.

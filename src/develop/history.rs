@@ -99,13 +99,41 @@ pub fn describe(old: &Edit, new: &Edit) -> String {
         parts.push(format!("Lens correction {}", if new.lens == crate::lens::LensMode::Off { "off" } else { "auto" }));
     }
     if old.spots != new.spots {
-        parts.push(format!("Dust spots ({})", new.spots.len()));
+        // "Remove dust"'s spots and the ones placed by hand are said apart (J5-11).
+        let (ah, nh) = (old.hand_spots().collect::<Vec<_>>(), new.hand_spots().collect::<Vec<_>>());
+        if old.auto_spots().ne(new.auto_spots()) {
+            parts.push(format!("Dust spots ({})", new.auto_spots().count()));
+        }
+        if ah != nh {
+            parts.push(spot_words(&ah, &nh));
+        }
     }
     match parts.len() {
         0 => "No change".into(),
         1 => parts.remove(0),
         2 | 3 => parts.iter().map(|p| p.split(' ').next().unwrap_or(p).to_string()).collect::<Vec<_>>().join(", "),
         n => format!("{n} settings"),
+    }
+}
+
+/// What changed among the spots placed by hand: "Spot added", "Spot moved", "Spot resized",
+/// "Spot source moved", "Spot removed", "3 spots removed", "Spots (4)".
+fn spot_words(old: &[&crate::dust::Spot], new: &[&crate::dust::Spot]) -> String {
+    use std::cmp::Ordering::*;
+    let n = |k: usize, w: &str| if k == 1 { format!("Spot {w}") } else { format!("{k} spots {w}") };
+    match new.len().cmp(&old.len()) {
+        Greater if old.iter().all(|s| new.contains(s)) => n(new.len() - old.len(), "added"),
+        Less if new.iter().all(|s| old.contains(s)) => n(old.len() - new.len(), "removed"),
+        Equal => {
+            let changed: Vec<(&&crate::dust::Spot, &&crate::dust::Spot)> = old.iter().zip(new).filter(|(a, b)| a != b).collect();
+            match changed.as_slice() {
+                [(a, b)] if (a.x, a.y) != (b.x, b.y) => "Spot moved".into(),
+                [(a, b)] if a.r != b.r => "Spot resized".into(),
+                [_] => "Spot source moved".into(),
+                _ => format!("Spots ({})", new.len()),
+            }
+        }
+        _ => format!("Spots ({})", new.len()),
     }
 }
 
@@ -120,11 +148,14 @@ pub enum Tool {
     Lens,
     Straighten,
     Crop,
+    /// The spots "Remove dust" placed.
     Dust,
+    /// The spots placed by hand with the Spot tool (J5-11).
+    Spots,
 }
 
-/// The copy dialog's rows (generated into bindings.ts as `COPY_TOOLS`): crop and dust are off by
-/// default (they belong to one frame).
+/// The copy dialog's rows (generated into bindings.ts as `COPY_TOOLS`): crop, dust and hand spots
+/// are off by default (they belong to one frame).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct CopyTool {
     pub tool: Tool,
@@ -139,6 +170,7 @@ pub const COPY_TOOLS: &[CopyTool] = &[
     CopyTool { tool: Tool::Straighten, label: "Straighten", on: true },
     CopyTool { tool: Tool::Crop, label: "Crop", on: false },
     CopyTool { tool: Tool::Dust, label: "Dust spots", on: false },
+    CopyTool { tool: Tool::Spots, label: "Spots by hand", on: false },
 ];
 
 /// `onto` with `tools` taken from `from`. Tone values mean what they meant in `from`'s process
@@ -159,7 +191,9 @@ pub fn paste(onto: &Edit, from: &Edit, tools: &[Tool]) -> Edit {
             Tool::Straighten => e.angle = from.angle,
             Tool::Crop => e.crop = from.crop,
             Tool::Lens => e.lens = from.lens,
-            Tool::Dust => e.spots = from.spots.clone(),
+            // "Remove dust"'s spots and the hand ones are copied apart; the other kind stays the photo's own.
+            Tool::Dust => e.spots = from.auto_spots().chain(e.hand_spots()).copied().collect(),
+            Tool::Spots => e.spots = e.auto_spots().chain(from.hand_spots()).copied().collect(),
         }
     }
     if tools.iter().any(|t| matches!(t, Tool::Light | Tool::Colour)) {
@@ -234,6 +268,30 @@ mod tests {
         assert_eq!(describe(&z, &Edit { exposure: 1.0, contrast: 1.0, shadows: 1.0, temp: 1.0, ..z.clone() }), "4 settings");
     }
 
+    /// J5-11: every action on a hand spot is its own step with its own words, said apart from
+    /// "Remove dust"'s spots.
+    #[test]
+    fn hand_spot_steps_have_their_own_words() {
+        use crate::dust::{Heal, Spot};
+        let z = Edit::default();
+        let a = Spot { heal: Some(Heal { dx: 0.02, reach: 0.6, ..Default::default() }), ..Spot::hand(0.2, 0.3, 0.01) };
+        let b = Spot { heal: Some(Heal { dx: -0.02, reach: 0.6, ..Default::default() }), ..Spot::hand(0.6, 0.3, 0.01) };
+        let auto = Spot { auto: true, depth: 0.3, ..Spot::hand(0.5, 0.5, 0.004) };
+        let with = |s: &[Spot]| Edit { spots: s.to_vec(), ..z.clone() };
+        assert_eq!(describe(&z, &with(&[a])), "Spot added");
+        assert_eq!(describe(&with(&[a]), &with(&[a, b])), "Spot added");
+        assert_eq!(describe(&with(&[auto, a]), &with(&[auto, a, b])), "Spot added", "Remove dust's spots aren't counted");
+        assert_eq!(describe(&with(&[a, b]), &with(&[b])), "Spot removed");
+        assert_eq!(describe(&with(&[a, b]), &with(&[])), "Reset", "nothing left is no edit");
+        assert_eq!(describe(&with(&[auto, a, b]), &with(&[auto])), "2 spots removed");
+        assert_eq!(describe(&with(&[a, b]), &with(&[Spot { x: 0.25, ..a }, b])), "Spot moved");
+        assert_eq!(describe(&with(&[a]), &with(&[Spot { r: 0.02, ..a }])), "Spot resized");
+        let src = Spot { heal: Some(Heal { dx: 0.05, reach: 0.6, fixed: true, ..Default::default() }), ..a };
+        assert_eq!(describe(&with(&[a]), &with(&[src])), "Spot source moved");
+        assert_eq!(describe(&with(&[a]), &with(&[auto, a])), "Dust spots (1)");
+        assert_eq!(describe(&with(&[a]), &Edit { exposure: 0.5, spots: vec![a, b], ..z.clone() }), "Exposure, Spot");
+    }
+
     #[test]
     fn paste_takes_only_the_chosen_tools() {
         let from = Edit {
@@ -250,6 +308,21 @@ mod tests {
         assert_eq!(p.process, from.process, "tone values carry their process version");
         let g = paste(&onto, &from, &[Tool::Straighten, Tool::Crop]);
         assert_eq!((g.angle, g.crop, g.contrast, g.process), (2.0, from.crop, 30.0, 1));
+    }
+
+    /// J5-11: hand spots and "Remove dust"'s are copied apart; the kind not chosen stays the photo's own.
+    #[test]
+    fn hand_spots_paste_apart_from_dust_spots() {
+        use crate::dust::Spot;
+        let auto = |x: f32| Spot { auto: true, depth: 0.2, ..Spot::hand(x, 0.5, 0.004) };
+        let from = Edit { spots: vec![auto(0.1), Spot::hand(0.2, 0.2, 0.01)], ..Default::default() };
+        let onto = Edit { spots: vec![auto(0.7), Spot::hand(0.8, 0.8, 0.02)], ..Default::default() };
+        let xs = |e: &Edit| e.spots.iter().map(|s| (s.x * 10.0).round() as i32).collect::<Vec<_>>();
+        assert_eq!(xs(&paste(&onto, &from, &[Tool::Spots])), [7, 2]);
+        assert_eq!(xs(&paste(&onto, &from, &[Tool::Dust])), [1, 8]);
+        assert_eq!(xs(&paste(&onto, &from, &[Tool::Dust, Tool::Spots])), [1, 2]);
+        assert_eq!(xs(&paste(&onto, &from, &[Tool::Light])), [7, 8]);
+        assert!(!COPY_TOOLS.iter().find(|t| t.tool == Tool::Spots).unwrap().on, "off by default: they belong to one frame");
     }
 
     #[test]

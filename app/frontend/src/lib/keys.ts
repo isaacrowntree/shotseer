@@ -101,6 +101,13 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "crop-nudge", scope: "develop", label: "Crop: move the frame a little (Shift: further)",
     combos: [{ key: "arrowleft", shift: "any" }, { key: "arrowright", shift: "any" }, { key: "arrowup", shift: "any" }, { key: "arrowdown", shift: "any" }], show: ["← → ↑ ↓"] },
 
+  // ---- Spot tool (J5-11; before the star keys, which [ ] share; Lightroom's Q, H and [ ]) ----
+  { id: "spot-tool", scope: "develop", label: "Spot tool: click the photo to take out a speck, drag a spot to move it, its source to choose where it heals from (again: off)", hint: "spots", combos: [{ key: "q" }] },
+  { id: "spot-overlay", scope: "develop", label: "Spot tool: hide or show the spots' circles", hint: "hide spots", combos: [{ key: "h" }] },
+  { id: "spot-smaller", scope: "develop", label: "Spot tool: smaller spot (the selected one, else the next one placed; or the scroll wheel)", hint: "smaller", combos: [{ key: "[" }] },
+  { id: "spot-bigger", scope: "develop", label: "Spot tool: bigger spot (the selected one, else the next one placed; or the scroll wheel)", hint: "bigger", combos: [{ key: "]" }] },
+  { id: "spot-delete", scope: "develop", label: "Spot tool: remove the selected spot (never a photo)", hint: "remove spot", combos: [{ key: "delete" }, { key: "backspace" }] },
+
   // ---- grid ----
   { id: "move", scope: "grid", label: "Select the photo left, right, above or below", hint: "move",
     combos: [{ key: "arrowleft" }, { key: "arrowright" }, { key: "arrowup" }, { key: "arrowdown" }], show: ["← → ↑ ↓"] },

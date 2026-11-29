@@ -3,7 +3,7 @@
 import type { Edit } from "./types";
 import { PROCESSES, type LensCorrection } from "./bindings";
 import { LENS_GLSL, LensGl } from "./glens";
-import { SPOTS_FS, spotTexels, markVecs, type Mark } from "./gldust";
+import { SPOTS_FS, spotTexels, markVecs, fillScale, type Mark } from "./gldust";
 
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
@@ -53,12 +53,6 @@ void main() {
 /** The process version's constants (develop::process: unknown → the newest known, 0 → the first). */
 export function processOf(v: number | undefined) {
   return PROCESSES[Math.min(Math.max(v ?? 1, 1), PROCESSES.length) - 1];
-}
-
-/** Scale that makes a W×H image rotated by `deg` still fill a W×H frame (develop::fill_scale). */
-function fillScale(w: number, h: number, deg: number) {
-  const t = (Math.abs(deg) * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
-  return Math.max((w * c + h * s) / w, (w * s + h * c) / h);
 }
 
 /** The crop clamped inside the frame, as develop::clamp_crop: x, y in 0..1, w, h > 0, x + w <= 1,

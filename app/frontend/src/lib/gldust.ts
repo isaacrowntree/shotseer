@@ -20,6 +20,20 @@ export function toUpright(x: number, y: number, o: number): [number, number] {
   }
 }
 
+/** Upright fractions → sensor fractions (toUpright backwards). */
+export function fromUpright(ux: number, uy: number, o: number): [number, number] {
+  switch (o) {
+    case 2: return [1 - ux, uy];
+    case 3: return [1 - ux, 1 - uy];
+    case 4: return [ux, 1 - uy];
+    case 5: return [uy, ux];
+    case 6: return [uy, 1 - ux];
+    case 7: return [1 - uy, 1 - ux];
+    case 8: return [1 - uy, ux];
+    default: return [ux, uy];
+  }
+}
+
 /** A sensor vector → the upright one (dust::remove::vec_upright). */
 export function vecUpright(x: number, y: number, o: number): [number, number] {
   switch (o) {
@@ -134,4 +148,78 @@ export function markVecs(marks: readonly Mark[], w: number, h: number) {
   const m = marks.slice(0, 64), long = Math.max(w, h), out = new Float32Array(64 * 4);
   m.forEach((k, i) => out.set([k.x * w, k.y * h, k.r * long, k.seen ? 1 : 0], i * 4));
   return { data: out, count: m.length };
+}
+
+
+// ---------- placing spots by hand (J5-11): the view's pixels ⇄ the sensor ----------
+
+/** Scale that makes a W×H image rotated by `deg` still fill a W×H frame (develop::fill_scale). */
+export function fillScale(w: number, h: number, deg: number) {
+  const t = (Math.abs(deg) * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+  return Math.max((w * c + h * s) / w, (w * s + h * c) / h);
+}
+
+/** What the develop view draws, for placing spots: the upright source (any w × h of its shape),
+ *  its EXIF orientation, the straighten angle, the crop shown (null: the whole frame, as while
+ *  cropping) and the lens correction when it is on (`commands.lensCorrection`'s table and centre).
+ *  The render's order is dust, lens, straighten + crop (develop::render), so a point on the view
+ *  goes back through each of them to the sensor, where spots are kept. */
+export type SpotView = {
+  w: number; h: number; orientation: number; angle: number;
+  crop: readonly number[] | null;
+  lens: { lut: readonly (readonly number[])[]; center: readonly number[] } | null;
+};
+
+/** The lens's magnification (green) at a corrected point `off` px from the centre (glens.ts `lensSample`). */
+function lensM(v: SpotView, off: number) {
+  const L = v.lens!, cx = L.center[0] * v.w, cy = L.center[1] * v.h;
+  const far = Math.hypot(Math.max(cx, v.w - cx), Math.max(cy, v.h - cy));
+  const t = Math.min(Math.max(off / far, 0), 1) * 63, i = Math.min(Math.floor(t), 62);
+  return L.lut[i][1] + (L.lut[i + 1][1] - L.lut[i][1]) * (t - i);
+}
+
+/** A point on the view (fractions of the output shown) → sensor fractions. */
+export function viewToSensor(v: SpotView, u: number, q: number): [number, number] {
+  const { w, h } = v, [cx, cy, cw, ch] = v.crop ?? [0, 0, 1, 1];
+  const k = fillScale(w, h, v.angle), a = (-v.angle * Math.PI) / 180, sn = Math.sin(a), cs = Math.cos(a);
+  const fx = (cx * w + u * w * cw - w / 2) / k, fy = (cy * h + q * h * ch - h / 2) / k;
+  let sx = fx * cs - fy * sn + w / 2, sy = fx * sn + fy * cs + h / 2;
+  if (v.lens?.lut.length === 64) {
+    const ox = v.lens.center[0] * w, oy = v.lens.center[1] * h, m = lensM(v, Math.hypot(sx - ox, sy - oy));
+    sx = ox + (sx - ox) * m; sy = oy + (sy - oy) * m;
+  }
+  return fromUpright(sx / w, sy / h, v.orientation);
+}
+
+/** Sensor fractions → the point on the view (fractions of the output shown; outside 0…1: cropped away). */
+export function sensorToView(v: SpotView, x: number, y: number): [number, number] {
+  const { w, h } = v, [cx, cy, cw, ch] = v.crop ?? [0, 0, 1, 1];
+  const [ux, uy] = toUpright(x, y, v.orientation);
+  let sx = ux * w, sy = uy * h;
+  if (v.lens?.lut.length === 64) {
+    // The lens moves points along the radius: solve r_out · m(r_out) = r_src (m stays near 1).
+    const ox = v.lens.center[0] * w, oy = v.lens.center[1] * h, rs = Math.hypot(sx - ox, sy - oy);
+    if (rs > 1e-9) {
+      let r = rs;
+      for (let i = 0; i < 12; i++) r = rs / lensM(v, r);
+      sx = ox + (sx - ox) * (r / rs); sy = oy + (sy - oy) * (r / rs);
+    }
+  }
+  const k = fillScale(w, h, v.angle), a = (-v.angle * Math.PI) / 180, sn = Math.sin(a), cs = Math.cos(a);
+  const dx = sx - w / 2, dy = sy - h / 2;
+  const fx = dx * cs + dy * sn, fy = -dx * sn + dy * cs;
+  return [(fx * k + w / 2 - cx * w) / (w * cw), (fy * k + h / 2 - cy * h) / (h * ch)];
+}
+
+/** A spot's radius (fraction of the long edge) as a fraction of the view's width. */
+export function radiusInView(v: SpotView, r: number) {
+  const cw = (v.crop ?? [0, 0, 1, 1])[2];
+  return (r * Math.max(v.w, v.h) * fillScale(v.w, v.h, v.angle)) / (v.w * cw);
+}
+
+/** A source offset (fractions of the long edge, sensor axes) for a source at sensor point (`sx`, `sy`)
+ *  of a spot at (`x`, `y`) on a sensor of aspect `wOverH` (dust::Heal's dx, dy). */
+export function sourceOffset(x: number, y: number, sx: number, sy: number, wOverH: number): [number, number] {
+  const fw = wOverH >= 1 ? 1 : wOverH, fh = wOverH >= 1 ? 1 / wOverH : 1;
+  return [(sx - x) * fw, (sy - y) * fh];
 }

@@ -59,6 +59,31 @@ pub fn frame(path: &Path, max: u32) -> Option<RgbImage> {
     image::load_from_memory_with_format(&out, image::ImageFormat::Pnm).ok().map(|i| i.to_rgb8())
 }
 
+/// The clip's frame at `at` seconds, at its full size (at most 8192 px on the long edge), upright:
+/// "Save frame" (J5-18). None without ffmpeg or past the end.
+pub fn frame_at(path: &Path, at: f64) -> Option<RgbImage> {
+    let ff = ffmpeg()?;
+    let vf =
+        "scale='min(iw,8192)':'min(ih,8192)':force_original_aspect_ratio=decrease:in_range=auto:out_range=pc:flags=bicubic,format=rgb24";
+    let mut cmd = command(ff);
+    // -ss before -i seeks to the keyframe before, then decodes up to the exact time.
+    cmd.args(["-nostdin", "-v", "error", "-threads", "4", "-ss", &format!("{:.3}", at.max(0.0)), "-i"]).arg(path).args([
+        "-map",
+        "0:v:0",
+        "-frames:v",
+        "1",
+        "-vf",
+        vf,
+        "-f",
+        "image2pipe",
+        "-c:v",
+        "ppm",
+        "-",
+    ]);
+    let out = run_for(cmd, std::time::Duration::from_secs(60))?;
+    image::load_from_memory_with_format(&out, image::ImageFormat::Pnm).ok().map(|i| i.to_rgb8())
+}
+
 /// Run a tool, returning its stdout if it succeeds within `limit` (a damaged file or a stuck
 /// network drive must not hang a thumbnail worker forever); otherwise it's killed.
 pub fn run_for(cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> {

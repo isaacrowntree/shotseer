@@ -283,6 +283,58 @@ pub fn export(photo: &Path, edit: &Edit, dest_dir: &Path, opts: &Options, index:
     Ok(Outcome::Written(out))
 }
 
+/// "Save frame" (J5-18): the clip's frame at `at` seconds as a JPEG beside the clip
+/// (`<clip>_frame_<m>m<ss.fff>s.jpg`, never over another file), with the clip's metadata: its shot
+/// time moved on by `at`, the camera, and the library's caption, creator, copyright and keywords
+/// for the clip, as an export carries them. Returns the file written.
+pub fn save_frame(clip: &Path, at: f64) -> Result<PathBuf> {
+    let at = if at.is_finite() { at.max(0.0) } else { 0.0 };
+    let img = crate::video::frame_at(clip, at)
+        .context("couldn't read that frame (video support may need installing: Settings › Updates & components)")?;
+    let dir = clip.parent().context("the clip has no folder")?;
+    let stem = clip.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "clip".into());
+    let base = format!("{stem}_frame_{}m{:06.3}s", (at / 60.0).floor() as u64, at % 60.0).replace('.', "-");
+    let mut out = dir.join(format!("{base}.jpg"));
+    let mut n = 2;
+    while out.exists() {
+        out = dir.join(format!("{base}_{n}.jpg"));
+        n += 1;
+    }
+    let inc = Include { location: true, ..Include::default() };
+    let mut md = exif(clip, inc);
+    // A Sony clip names its camera in its XML (`<Device manufacturer="Sony" modelName="ILCE-7M4" …/>`).
+    if let Some(xml) = crate::media::sidecar_for(clip).and_then(|x| std::fs::read_to_string(x).ok()) {
+        let attr = |name: &str| {
+            let i = xml.find("<Device ")?;
+            let tag = &xml[i..i + xml[i..].find('>')?];
+            let j = tag.find(&format!("{name}=\""))? + name.len() + 2;
+            Some(tag[j..j + tag[j..].find('"')?].to_string()).filter(|v| !v.trim().is_empty())
+        };
+        if let Some(v) = attr("manufacturer") {
+            md.set_tag(little_exif::exif_tag::ExifTag::Make(v));
+        }
+        if let Some(v) = attr("modelName") {
+            md.set_tag(little_exif::exif_tag::ExifTag::Model(v));
+        }
+    }
+    // The clip's own start (Sony XML, DJI name, the MP4's time), moved on to the frame.
+    if let Some(t) = crate::media::Item::from_path(clip).filter(|i| i.taken_exact).map(|i| i.taken) {
+        let t = t + chrono::Duration::milliseconds((at * 1000.0).round() as i64);
+        md.set_tag(little_exif::exif_tag::ExifTag::DateTimeOriginal(t.format("%Y:%m:%d %H:%M:%S").to_string()));
+        md.set_tag(little_exif::exif_tag::ExifTag::SubSecTimeOriginal(format!("{:03}", t.and_utc().timestamp_subsec_millis())));
+    }
+    let mut buf = encode_jpeg(&img, 92, icc::Space::Srgb).context("encoding the JPEG")?;
+    md.write_to_vec(&mut buf, little_exif::filetype::FileExtension::JPEG).context("writing metadata")?;
+    if let Some(x) = xmp_packet(clip, inc) {
+        insert_xmp(&mut buf, &x);
+    }
+    // A new photo in the library: written whole under a temporary name, then renamed (never half a file).
+    let part = dir.join(format!(".{base}.jpg.part"));
+    std::fs::write(&part, &buf).with_context(|| format!("writing {}", part.display()))?;
+    std::fs::rename(&part, &out).with_context(|| format!("writing {}", out.display()))?;
+    Ok(out)
+}
+
 /// The export's JPEG, with the colour profile of the space its pixels are in (`icc`).
 fn encode_jpeg(img: &RgbImage, quality: u8, space: icc::Space) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(img.as_raw().len() / 8);

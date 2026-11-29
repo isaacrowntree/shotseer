@@ -67,6 +67,13 @@
             {#each [512, 1024, 2048, 5120, 10240, 20480] as mb (mb)}<option value={mb}>{mb < 1024 ? `${mb} MB` : `${mb / 1024} GB`}</option>{/each}
           </select>
           <span class="hint">of disk space. The least recently viewed go first; they're made again when needed.</span></div>
+        <!-- stream DUST2 (named hunk): where exports go when the Export sheet isn't given a folder. -->
+        <div class="row"><label for="set-exports">Exports go to</label>
+          <input type="text" id="set-exports" class="path" placeholder="Exports, beside the library" value={work.exports ?? ""}
+            onchange={(e) => { const v = e.currentTarget.value.trim(); work.exports = v || null; }} />
+          <button class="btn" type="button" id="set-exports-pick" onclick={async () => { const f = await commands.pickFolder("Exports go to…", work.exports ?? null); if (f) work.exports = f; }}>Choose…</button>
+          {#if work.exports}<button class="btn" type="button" id="set-exports-default" onclick={() => (work.exports = null)}>Beside the library</button>{/if}
+          <span class="hint">Each export goes in a folder by year and day here, unless you choose another folder in the Export sheet.</span></div>
         <label class="check"><input type="checkbox" id="set-confirm" bind:checked={work.confirm} />Ask before importing</label>
         <label class="check"><input type="checkbox" id="set-verify" bind:checked={work.verify} />Verify every copy (re-read and compare checksums)</label>
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>

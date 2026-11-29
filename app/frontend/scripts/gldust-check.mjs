@@ -1,7 +1,7 @@
 // The preview's spot placement (lib/gldust.ts) against values the Rust renderer pins
 // (src/dust/remove.rs, tests::reference_placement). Run by `cargo test` when node is installed
 // (dust::remove::tests::typescript_placement_matches); by hand: node app/frontend/scripts/gldust-check.mjs
-import { spotTexels, cutoff, toUpright, vecUpright } from "../src/lib/gldust.ts";
+import { spotTexels, cutoff, toUpright, vecUpright, fromUpright, viewToSensor, sensorToView, radiusInView, sourceOffset } from "../src/lib/gldust.ts";
 
 const fail = (m) => { console.error("gldust-check: " + m); process.exit(1); };
 const near = (a, b, e, what) => { if (!(Math.abs(a - b) <= e)) fail(`${what}: ${a} vs ${b}`); };
@@ -27,4 +27,29 @@ for (const [o, [x, y]] of Object.entries(up)) {
 const s2 = spotTexels([{ ...spot, x: NaN }, { ...spot, depth: 5, hard: 99, heal: { ...spot.heal, reach: 0 } }], 400, 300, 1);
 if (s2.count !== 1) fail("NaN spot kept");
 near(s2.data[3], -Math.log(1 - 0.98), 1e-4, "depth clamp"); near(s2.data[4], 6, 0, "hard clamp"); near(s2.data[6], 0, 0, "no heal");
+// Placing spots by hand (J5-11): the view ⇄ the sensor, through orientation, lens, straighten, crop.
+for (let o = 1; o <= 8; o++) {
+  const [ux, uy] = toUpright(0.3, 0.7, o), [x, y] = fromUpright(ux, uy, o);
+  near(x, 0.3, 1e-12, `fromUpright ${o} x`); near(y, 0.7, 1e-12, `fromUpright ${o} y`);
+}
+const flat = { w: 3000, h: 2000, orientation: 1, angle: 0, crop: null, lens: null };
+let [px, py] = viewToSensor(flat, 0.25, 0.5); near(px, 0.25, 1e-12, "plain x"); near(py, 0.5, 1e-12, "plain y");
+[px, py] = viewToSensor({ ...flat, crop: [0.5, 0, 0.5, 1] }, 0.5, 0.5); near(px, 0.75, 1e-12, "crop x"); near(py, 0.5, 1e-12, "crop y");
+// Portrait shown upright (orientation 6): the view's top-left is the sensor's bottom-left.
+[px, py] = viewToSensor({ ...flat, w: 2000, h: 3000, orientation: 6 }, 0, 0); near(px, 0, 1e-12, "o6 x"); near(py, 1, 1e-12, "o6 y");
+// The centre stays the centre whatever the angle; a lens of 1.1× magnification samples 10 % further out.
+[px, py] = viewToSensor({ ...flat, angle: 7 }, 0.5, 0.5); near(px, 0.5, 1e-9, "angle centre x"); near(py, 0.5, 1e-9, "angle centre y");
+const lens = { lut: Array.from({ length: 64 }, () => [1.1, 1.1, 1.1, 1]), center: [0.5, 0.5] };
+[px, py] = viewToSensor({ ...flat, lens }, 0.75, 0.5); near(px, 0.5 + 0.25 * 1.1, 1e-9, "lens x"); near(py, 0.5, 1e-9, "lens y");
+// Every combination goes there and back.
+const bent = { lut: Array.from({ length: 64 }, (_, i) => { const m = 1 + 0.08 * (i / 63) ** 2; return [m, m, m, 1]; }), center: [0.52, 0.47] };
+for (const o of [1, 3, 6, 8]) for (const angle of [0, -3, 11.5]) for (const crop of [null, [0.1, 0.2, 0.6, 0.5]]) for (const l of [null, bent]) {
+  const v = { w: o >= 5 ? 2000 : 3000, h: o >= 5 ? 3000 : 2000, orientation: o, angle, crop, lens: l };
+  for (const [u, q] of [[0.5, 0.5], [0.1, 0.9], [0.83, 0.21]]) {
+    const [sx, sy] = viewToSensor(v, u, q), [bu, bq] = sensorToView(v, sx, sy);
+    near(bu, u, 1e-6, `round trip u (o ${o}, ${angle}°, crop ${!!crop}, lens ${!!l})`); near(bq, q, 1e-6, "round trip q");
+  }
+}
+near(radiusInView(flat, 0.01), 0.01, 1e-12, "radius"); near(radiusInView({ ...flat, crop: [0, 0, 0.5, 0.5] }, 0.01), 0.02, 1e-12, "radius cropped");
+const [odx, ody] = sourceOffset(0.3, 0.2, 0.32, 0.23, 1.5); near(odx, 0.02, 1e-12, "source dx"); near(ody, 0.02, 1e-12, "source dy");
 console.log("gldust-check: ok");

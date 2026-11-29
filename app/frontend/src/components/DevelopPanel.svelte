@@ -14,6 +14,7 @@
     edit, disabled = false, cropping, aspect, portrait, custom, ruler, onchange, oncrop, onaspect, onswap, oncustom, onruler, onreset, onexport,
     onauto, autoBusy = false, lensNote = null, before, onbefore, history = [], onhistory, oncopy, onpaste, pasteCount = 0, canPaste = false, sizeNote = null,
     origin = null,
+    spotTool = false, spotsShown = true, brush = 0.012, handCount = 0, spotSelected = false, onspottool, onspotsshown, ondeletespot,
   }: {
     edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; portrait: boolean; custom: [number, number]; ruler: boolean;
     onchange: (e: Edit, commit: boolean) => void; oncrop: () => void; onaspect: (a: string) => void; onswap: () => void;
@@ -23,6 +24,9 @@
     pasteCount?: number; canPaste?: boolean; sizeNote?: string | null;
     /** Stream D2: where these settings come from; Lightroom's read back gets a badge (ADR 0019). */
     origin?: EditOrigin | null;
+    /** Stream DUST2 (J5-11): the Spot tool, its circles shown, the next spot's size, the hand spots. */
+    spotTool?: boolean; spotsShown?: boolean; brush?: number; handCount?: number; spotSelected?: boolean;
+    onspottool: () => void; onspotsshown: () => void; ondeletespot: () => void;
   } = $props();
   const lightroom = $derived(origin?.source === "lightroom");
   const lrTitle = $derived(lightroom
@@ -119,6 +123,22 @@
       <button class="btn small ruler" type="button" aria-pressed={ruler} onclick={onruler}
         title={`Draw along something that should be level or upright: a horizon, table edge or door frame. ${MOD}-drag does the same while cropping.`}>Straighten tool <kbd>{MOD}-drag</kbd></button>
     </div>
+  </section>
+  <!-- Stream DUST2 (J5-11): spots placed by hand. -->
+  <section class="spots-panel" id="develop-spots">
+    <div class="head"><h3>Spots</h3>
+      <button class="btn small" type="button" id="develop-spot-tool" aria-pressed={spotTool} onclick={onspottool}
+        title="Click a speck on the photo to take it out; drag a spot to move it, its dashed source to heal from elsewhere">Spot tool <kbd>{kbd("spot-tool")}</kbd></button>
+    </div>
+    <p class="note" id="develop-spot-count">{handCount === 0 ? "No spots placed by hand." : handCount === 1 ? "1 spot placed by hand." : `${handCount} spots placed by hand.`}
+      {#if spotTool}Size {(brush * 100).toFixed(1)}% <kbd>{kbd("spot-smaller")}</kbd> <kbd>{kbd("spot-bigger")}</kbd>{/if}</p>
+    {#if spotTool}
+      <div class="croprow">
+        <button class="btn small" type="button" id="develop-spots-shown" aria-pressed={!spotsShown} onclick={onspotsshown}>Hide circles <kbd>{kbd("spot-overlay")}</kbd></button>
+        <button class="btn small" type="button" id="develop-spot-delete" disabled={!spotSelected} onclick={ondeletespot}>Remove spot <kbd>{kbd("spot-delete")}</kbd></button>
+      </div>
+      <p class="muted">Tab moves between spots; arrows move one, {MOD === "⌘" ? "⌥" : "Alt"} + arrows its source.</p>
+    {/if}
   </section>
   {#each GROUPS as g (g)}
     <section>

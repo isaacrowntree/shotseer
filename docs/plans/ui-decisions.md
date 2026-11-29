@@ -25,7 +25,8 @@ of its burst") show as a hollow dot labelled Suggested, never ★, never counted
 - Tab is never a shortcut (keyboard navigation). Side panels: F7 (left: sidebar) and F8 (right: inspector/develop),
   as in Lightroom.
 - Backspace/Delete do nothing (Lightroom deletes; siftshot never deletes from a shortcut). Back = Alt+← (Windows),
-  ⌘[ (Mac); Forward = Alt+→ / ⌘].
+  ⌘[ (Mac); Forward = Alt+→ / ⌘]. The one exception (stream DUST2, J5-11): in Edit's Spot tool they remove the
+  selected hand spot, as in Lightroom (an undoable edit; never a file).
 - G grid, E loupe, D develop (no toggling), R crop, Z zoom, F full screen, `\` before.
 - Space: zoom in the loupe (Lightroom), open from the grid. While tethering is on: Space = new segment in the grid
   **and** the loupe (Z still zooms), Ctrl/⌘+Shift+T anywhere.

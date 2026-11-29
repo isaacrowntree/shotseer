@@ -24,6 +24,9 @@
   import ToolsPanel from "./ToolsPanel.svelte";
   import { grid } from "../lib/selection.svelte";
   import CropOverlay from "./CropOverlay.svelte";
+  import SpotOverlay from "./SpotOverlay.svelte"; // stream DUST2: the Spot tool (J5-11)
+  import type { SpotView } from "../lib/gldust";
+  import type { LensCorrection, Spot_Serialize as SpotT } from "../lib/bindings";
   import { revealLabel } from "../lib/menu.svelte"; // stream G
   import { announce, shotWords } from "../lib/announce"; // stream F
   // stream G (G-X6): the aesthetic hint for the photo shown.
@@ -35,7 +38,7 @@
     const k = s.thumb;
     commands.aestheticHint(k).then((h) => { aesthetic = h; aestheticFor = k; }).catch(() => (aesthetic = null));
   });
-  import { GlDevelop } from "../lib/gldevelop";
+  import { GlDevelop, clampCrop } from "../lib/gldevelop";
   import { compareSet, kindName, openCompare, stackId, verdictChips } from "../lib/stacks"; // stream E
   import { filmWindow, lookAt, pannable, viewFractions } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
   import CullToggles from "./CullToggles.svelte"; // stream E2: Auto-advance, Show latest
@@ -216,7 +219,7 @@
     untrack(() => {
       commitCrop();
       flushSave();
-      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; }
+      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; spotSel = -1; orient = 1; lensCorr = null; }
     });
     if (!developing || !editable) { devSrc = null; return; }
     glShot = null;
@@ -226,9 +229,9 @@
       im.src = thumbUrl(s.view, 2560);
       im.onload = () => {
         if (shot !== s || !gl) return;
-        try { gl.setImage(im); gl.setLens(null); glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+        try { gl.setImage(im); gl.setLens(null); lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
         // Lens correction table for this photo (lib/glens.ts); none until it arrives.
-        commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); queueRender(); } }).catch(() => {});
+        commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
         dustShow(s);
       };
     }
@@ -247,9 +250,9 @@
   // photo's orientation to place the edit's spots (they are in sensor coordinates).
   let dustViz = $state(false), dustBusy = $state(false);
   function dustShow(s: Shot) {
-    commands.exif(s.view).then((m) => { if (gl && shot === s) { gl.orientation = m?.orientation ?? 1; queueRender(); } }).catch(() => {});
+    commands.exif(s.view).then((m) => { if (shot === s) orient = m?.orientation ?? 1; if (gl && shot === s) { gl.orientation = m?.orientation ?? 1; queueRender(); } }).catch(() => {});
     if (gl) { gl.viz = dustViz; gl.marks = []; }
-    if (dustViz) commands.dustPhoto(s.view).then((d) => { if (gl && shot === s) { gl.orientation = d.orientation; gl.marks = d.specks; queueRender(); } })
+    if (dustViz) commands.dustPhoto(s.view).then((d) => { if (gl && shot === s) { gl.orientation = d.orientation; orient = d.orientation; gl.marks = d.specks; queueRender(); } })
       .catch((e) => app.showToast(`Couldn't find dust: ${e}`, true));
   }
   function toggleDustViz() { dustViz = !dustViz; dustShow(shot); queueRender(); }
@@ -271,6 +274,124 @@
     } catch (e) { app.showToast(`Couldn't remove dust: ${e}`, true); } finally { dustBusy = false; }
   }
   // ---- end Dust
+
+  // ---- Spot tool (stream DUST2, J5-11): spots placed by hand. A click adds one (the source is chosen
+  // in Rust: nearby clean texture), a drag moves one, the selected one's source can be dragged; [ ] and
+  // the wheel size the selected spot (else the next one), Delete removes it, H hides the circles. Each
+  // action is one undo step through `changed` (its words, "Spot moved", come from the save).
+  let spotTool = $state(false), spotsShown = $state(true), spotSel = $state(-1);
+  let brush = $state(store.get("spotBrush", 0.012));
+  let orient = $state(1);
+  let lensCorr = $state<LensCorrection | null>(null);
+  const handCount = $derived((edit.spots ?? []).filter((x) => !x.auto).length);
+  // The selection follows the spots (an undo can take the selected one away).
+  $effect(() => { const sp = edit.spots ?? []; if (spotSel >= sp.length || (spotSel >= 0 && sp[spotSel].auto)) spotSel = -1; });
+  /** How the view draws the photo, to map the pointer to the sensor (lib/gldust.ts). */
+  const spotView = $derived.by((): SpotView | null => {
+    if (!spotTool || !box) return null;
+    const c = clampCrop(edit.crop);
+    let w: number, h: number;
+    if (gpu && gl?.w) { w = gl.w; h = gl.h; }
+    else if (img?.naturalWidth) { const [, , cw, ch] = c ?? [0, 0, 1, 1]; w = img.naturalWidth / cw; h = img.naturalHeight / ch; }
+    else return null;
+    return { w, h, orientation: orient, angle: edit.angle, crop: c,
+      lens: (edit.lens ?? "auto") !== "off" && lensCorr ? { lut: lensCorr.lut, center: lensCorr.center } : null };
+  });
+  /** The sensor's width / height (for source offsets). */
+  const sensorAspect = $derived(spotView ? (orient >= 5 ? spotView.h / spotView.w : spotView.w / spotView.h) : 1.5);
+  export function toggleSpotTool() {
+    if (!editable) { clipNote(); return; }
+    if (!developing) toggleDevelop();
+    if (cropping) commitCrop();
+    spotTool = !spotTool;
+    if (!spotTool) spotSel = -1;
+    // The CPU route needs the lens table too, to place spots where the render draws them.
+    if (spotTool && !gpu && !lensCorr && img?.naturalWidth) {
+      const s = shot;
+      commands.lensCorrection(s.view, 1000, 1000).then((c) => { if (shot === s) lensCorr = c; }).catch(() => {});
+    }
+    announce(spotTool ? `Spot tool on. ${spotWords(handCount)}. Click the photo to take out a speck.` : "Spot tool off");
+    queueRender();
+  }
+  const spotWords = (n: number) => `${n === 1 ? "1 spot" : `${n} spots`} placed by hand`;
+  /** Spot actions run one after another (each waits for its source), so fast clicks and keys keep order. */
+  let spotQueue: Promise<unknown> = Promise.resolve();
+  /** Spot actions finished and saved, their undo steps named (the overlay's `data-done`, for the UI test). */
+  let spotsDone = $state(0);
+  function spotOp(fn: () => Promise<void>) {
+    spotQueue = spotQueue.then(fn).then(() => lastSave).catch((e) => app.showToast(`Couldn't place the spot: ${e}`, true)).finally(() => { spotsDone++; });
+  }
+  /** The edit as it is now, with spot `i` replaced (or removed: `null`). */
+  function withSpot(i: number, sp: SpotT | null): Edit {
+    const cur = $state.snapshot(edit) as Edit, spots = [...(cur.spots ?? [])];
+    if (sp) spots[i] = sp; else spots.splice(i, 1);
+    return { ...cur, spots };
+  }
+  /** Its source for where it is now (Rust: kept if dragged by hand, else chosen again). */
+  async function healed(s: Shot, i: number, sp: SpotT, source: [number, number] | null = null) {
+    const others = ((edit.spots ?? []) as SpotT[]).filter((_, j) => j !== i);
+    return commands.placeSpot(s.view, sp, others, source);
+  }
+  function addSpot(x: number, y: number) {
+    if (!editLoaded) return;
+    const s = shot;
+    spotOp(async () => {
+      const sp = await commands.placeSpot(s.view, { x, y, r: brush, hard: 1, depth: 0, heal: null, auto: false }, (edit.spots ?? []) as SpotT[], null);
+      if (shot !== s || editFor !== s) return;
+      const cur = $state.snapshot(edit) as Edit, spots = [...(cur.spots ?? []), sp];
+      spotSel = spots.length - 1;
+      changed({ ...cur, spots }, true);
+      announce(`Spot added. ${spotWords(spots.filter((q) => !q.auto).length)}`);
+    });
+  }
+  function moveSpot(i: number, x: number, y: number, commit: boolean) {
+    const s = shot, sp0 = edit.spots?.[i];
+    if (!editLoaded || !sp0 || sp0.auto) return;
+    const sp = { ...sp0, x: Math.min(Math.max(x, 0), 1), y: Math.min(Math.max(y, 0), 1) };
+    if (!commit) { changed(withSpot(i, sp), false); return; }
+    spotOp(async () => {
+      const placed = await healed(s, i, sp);
+      if (shot === s && editFor === s) changed(withSpot(i, placed), true);
+    });
+  }
+  function sourceSpot(i: number, dx: number, dy: number) {
+    const s = shot, sp = edit.spots?.[i];
+    if (!editLoaded || !sp || sp.auto) return;
+    spotOp(async () => {
+      const placed = await healed(s, i, { ...sp }, [dx, dy]);
+      if (shot === s && editFor === s) changed(withSpot(i, placed), true);
+    });
+  }
+  /** [ ] and the wheel: the selected spot's size (its source chosen again once you stop), else the brush's. */
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  function resizeBy(f: number) {
+    const sp = spotSel >= 0 ? edit.spots?.[spotSel] : undefined;
+    if (!sp || sp.auto) {
+      brush = Math.min(Math.max(brush * f, 0.002), 0.1); store.set("spotBrush", brush);
+      return;
+    }
+    const i = spotSel, s = shot, r = Math.min(Math.max(sp.r * f, 0.001), 0.1);
+    changed(withSpot(i, { ...sp, r }), false);
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => spotOp(async () => {
+      const cur = edit.spots?.[i];
+      if (!cur || shot !== s || editFor !== s) return;
+      const placed = await healed(s, i, { ...cur });
+      if (shot === s && editFor === s) changed(withSpot(i, placed), true);
+    }), 350);
+  }
+  function deleteSpot() {
+    const i = spotSel, sp = edit.spots?.[i];
+    if (!editLoaded || !sp || sp.auto) return false;
+    spotOp(async () => {
+      const e = withSpot(i, null);
+      changed(e, true);
+      const left = (e.spots ?? []).filter((q) => !q.auto).length;
+      spotSel = -1;
+      announce(`Spot removed. ${spotWords(left)}`);
+    });
+  }
+  // ---- end Spot tool
   function queueRender() {
     if (gl && glShot === shot) {
       cancelAnimationFrame(frame);
@@ -300,12 +421,13 @@
     if (!editable) return;
     if (developing) commitCrop();
     developing = !developing; store.set("developing", developing);
-    if (!developing) { flushSave(); devSrc = null; before = false; }
+    if (!developing) { flushSave(); devSrc = null; before = false; spotTool = false; spotSel = -1; }
     else if (toolsOpen) { toolsOpen = false; store.set("toolsOpen", false); toolSrc = null; }
   }
   export function toggleCrop() {
     if (!editable) { clipNote(); return; }
     if (!developing) toggleDevelop();
+    if (spotTool) { spotTool = false; spotSel = -1; }
     if (cropping) commitCrop();
     else {
       crop = edit.crop ?? [0, 0, 1, 1]; cropShot = shot; cropStart = $state.snapshot(edit) as Edit; cropping = true;
@@ -321,6 +443,7 @@
    *  back to the plain loupe (a crop being drawn is kept). */
   export function leaveTools(all = false) {
     let left = false;
+    if (spotTool) { spotTool = false; spotSel = -1; if (!all) return true; left = true; }
     if (cropping) { if (all) commitCrop(); else { cancelCrop(); return true; } left = true; }
     if (developing) { toggleDevelop(); left = true; }
     return left;
@@ -419,6 +542,28 @@
       };
     } catch (e) { app.showToast(String(e), true); }
     exporting = false;
+  }
+  // stream DUST2 (J5-18, named hunk): "Save frame": the clip's frame at the player's time as a JPEG
+  // beside the clip, with the clip's metadata; the day reloads so it shows, after the clip.
+  let savingFrame = $state(false);
+  async function saveFrame() {
+    if (shot.kind !== "video" || savingFrame) return;
+    const s = shot, at = stage?.querySelector("video")?.currentTime ?? 0;
+    savingFrame = true;
+    try {
+      const f = await commands.saveFrame(s.view, at);
+      const name = f.split(/[\\/]/).pop() ?? f;
+      const view = app.view, day = view.kind === "library" && view.day ? view.day.path : null;
+      if (day) {
+        try {
+          const fresh = await app.loadDay(day);
+          const i = fresh.findIndex((x) => x.thumb === s.thumb);
+          if (app.viewer && i >= 0) app.viewer = { list: fresh, index: i };
+          app.dayChanged = { path: day, n: (app.dayChanged?.n ?? 0) + 1 };
+        } catch { /* the day view says why */ }
+      }
+      app.showToast(`Saved the frame at ${at.toFixed(2)} s as ${name}`, false, [revealLabel, () => commands.reveal(f)]);
+    } catch (e) { app.showToast(`Couldn't save the frame: ${e}`, true); } finally { savingFrame = false; }
   }
   /** The day's event name ("Fiesta del Sol"), for sequence names. */
   function dayEvent() {
@@ -596,6 +741,12 @@
     compare: () => { if (app.compare) return false; return openCompare(compareSet(shot, grid.sel?.targets() ?? [], v.list), shot); },
     survey: () => { if (app.compare) return false; return openCompare(compareSet(shot, grid.sel?.targets() ?? [], v.list), shot, true); },
     redo: () => { commitCrop(); flushSave(); return false; },
+    // stream DUST2 (J5-11): the Spot tool's keys (Lightroom's Q, H, [ ], Delete).
+    "spot-tool": () => { toggleSpotTool(); },
+    "spot-overlay": () => { if (!spotTool) return false; spotsShown = !spotsShown; announce(spotsShown ? "Spots shown" : "Spots hidden"); },
+    "spot-smaller": () => { if (!spotTool) return false; resizeBy(1 / 1.25); },
+    "spot-bigger": () => { if (!spotTool) return false; resizeBy(1.25); },
+    "spot-delete": () => { if (!spotTool || spotSel < 0) return false; return deleteSpot(); },
   }));
   const exif = $derived(meta ? [
     meta.model && ["", meta.model], meta.lens && ["", meta.lens], meta.focal && ["", `${Math.round(meta.focal)} mm`],
@@ -622,6 +773,7 @@
     <span class="spacer"></span>
     {#if developing && editable}<button class="btn ghost" id="dust-remove" type="button" disabled={dustBusy || !editLoaded} onclick={removeDust}>{dustBusy ? "Removing dust…" : "Remove dust"}</button>
       {#if !glFailed}<button class="btn ghost" id="dust-visualize" type="button" aria-pressed={dustViz} onclick={toggleDustViz}>Visualize spots</button>{/if}{/if}
+    {#if shot.kind === "video"}<button class="btn ghost" id="viewer-save-frame" type="button" disabled={savingFrame} onclick={saveFrame} title="The frame on screen as a JPEG beside the clip, with the clip's time and camera">{savingFrame ? "Saving frame…" : "Save frame"}</button>{/if}
     {#if editable}<button class="btn ghost" id="viewer-export" type="button" disabled={exporting} onclick={exportThis}>Export… <kbd>{kbd("export")}</kbd></button>{/if}
         {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
         <button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !(developing && editable)} onclick={toggleTools}>Tools</button>
@@ -637,6 +789,8 @@
     {/if}
     {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
+    {#if spotTool && box && spotView && !before && editLoaded}<SpotOverlay rect={box} view={spotView} spots={(edit.spots ?? []) as SpotT[]} {brush} bind:selected={spotSel}
+      shown={spotsShown} done={spotsDone} aspect={sensorAspect} onadd={addSpot} onmove={moveSpot} onsource={sourceSpot} onwheel={resizeBy} />{/if}
   </div>
   <button class="nav prev" id="viewer-prev" type="button" aria-label="Previous" onclick={() => step(-1)}>‹</button>
   <button class="nav next" id="viewer-next" type="button" aria-label="Next" onclick={() => step(1)}>›</button>
@@ -667,7 +821,9 @@
       onauto={autoStraighten} {autoBusy} lensNote={lensRep ? `${lensRep.lens ?? "Lens not identified"}: ${lensRep.note}` : null}
       {before} onbefore={() => { before = !before; if (!before) queueRender(); }} {history} onhistory={goToStep}
       oncopy={(t) => { copySettings(t).catch((e) => app.showToast(String(e), true)); }} onpaste={() => { pasteSettings().catch((e) => app.showToast(String(e), true)); }}
-      pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} {origin} />
+      pasteCount={pasteTargets.length} canPaste={!!copied?.tools.length} {sizeNote} {origin}
+      {spotTool} {spotsShown} {brush} {handCount} spotSelected={spotSel >= 0} onspottool={toggleSpotTool} onspotsshown={() => (spotsShown = !spotsShown)}
+      ondeletespot={() => { deleteSpot(); }} />
   {/if}
   <div class="filmstrip" id="filmstrip" aria-hidden="true" hidden={!film} bind:this={strip}
     onwheel={(e) => { if (strip && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }}>
