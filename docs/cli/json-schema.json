@@ -1,4 +1,66 @@
 {
+  "apply-suggestion": {
+    "$defs": {
+      "DoneRow": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "what"
+        ],
+        "type": "object"
+      },
+      "SkippedRow": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "why"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`apply-suggestion --json` and `dismiss-suggestion --json`.",
+    "properties": {
+      "done": {
+        "description": "Applied (or dismissed), with what changed in words.",
+        "items": {
+          "$ref": "#/$defs/DoneRow"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "skipped": {
+        "description": "Left alone, with why (stale, none).",
+        "items": {
+          "$ref": "#/$defs/SkippedRow"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "done",
+      "skipped",
+      "dry_run"
+    ],
+    "title": "ApplyOut",
+    "type": "object"
+  },
   "catalog": {
     "$defs": {
       "OfflineOut": {
@@ -797,6 +859,68 @@
       "stacks"
     ],
     "title": "CullOut",
+    "type": "object"
+  },
+  "dismiss-suggestion": {
+    "$defs": {
+      "DoneRow": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "what"
+        ],
+        "type": "object"
+      },
+      "SkippedRow": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "why"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`apply-suggestion --json` and `dismiss-suggestion --json`.",
+    "properties": {
+      "done": {
+        "description": "Applied (or dismissed), with what changed in words.",
+        "items": {
+          "$ref": "#/$defs/DoneRow"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "skipped": {
+        "description": "Left alone, with why (stale, none).",
+        "items": {
+          "$ref": "#/$defs/SkippedRow"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "done",
+      "skipped",
+      "dry_run"
+    ],
+    "title": "ApplyOut",
     "type": "object"
   },
   "duplicates": {
@@ -1868,6 +1992,432 @@
       "notes"
     ],
     "title": "ImportOut",
+    "type": "object"
+  },
+  "look": {
+    "$defs": {
+      "Ellipse": {
+        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge).",
+        "properties": {
+          "cx": {
+            "format": "float",
+            "type": "number"
+          },
+          "cy": {
+            "format": "float",
+            "type": "number"
+          },
+          "feather": {
+            "default": 0.6000000238418579,
+            "format": "float",
+            "type": "number"
+          },
+          "rx": {
+            "format": "float",
+            "type": "number"
+          },
+          "ry": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cx",
+          "cy",
+          "rx",
+          "ry"
+        ],
+        "type": "object"
+      },
+      "FaceBox": {
+        "description": "A detected face in the cropped output: its box as fractions of the output's width and height.",
+        "properties": {
+          "h": {
+            "format": "float",
+            "type": "number"
+          },
+          "score": {
+            "format": "float",
+            "type": "number"
+          },
+          "w": {
+            "format": "float",
+            "type": "number"
+          },
+          "x": {
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h",
+          "score"
+        ],
+        "type": "object"
+      },
+      "Geometry": {
+        "description": "Straighten and crop: where the cropped output sits in the photo. A suggestion records the\ngeometry it was made for; a different one now makes it stale (`suggest`).",
+        "properties": {
+          "angle": {
+            "format": "float",
+            "type": "number"
+          },
+          "crop": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "angle"
+        ],
+        "type": "object"
+      },
+      "Look": {
+        "additionalProperties": false,
+        "description": "The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an\nagent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move\nthe owner's geometry. Units are the develop sliders' (`SLIDERS`).",
+        "properties": {
+          "blacks": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "contrast": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "exposure": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "highlights": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "mask": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Mask"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "purple_lum": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "purple_sat": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "rolloff": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "saturation": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "shadows": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "skin_lum": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "temp": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "tint": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "vibrance": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "LookFrame": {
+        "properties": {
+          "edit": {
+            "description": "The effective edit (Siftshot's, else Lightroom's read back)."
+          },
+          "faces": {
+            "description": "Faces detected (Apple Vision on macOS, YuNet elsewhere), boxes in the preview's coordinates.",
+            "items": {
+              "$ref": "#/$defs/FaceBox"
+            },
+            "type": "array"
+          },
+          "file": {
+            "description": "The photo (the shot's key file: a RAW+JPEG pair's RAW).",
+            "type": "string"
+          },
+          "geometry": {
+            "$ref": "#/$defs/Geometry",
+            "description": "The owner's crop and straighten (never changed by a suggestion)."
+          },
+          "height": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "preview": {
+            "description": "The rendered preview (JPEG): the effective edit, cropped.",
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/$defs/Stats"
+          },
+          "subjects": {
+            "description": "The subjects, in the preview's coordinates (x, y fractions; r a share of the long edge): the\nowner's marks when `subjects_marked`, else circles round the detected faces.",
+            "items": {
+              "$ref": "#/$defs/Subject"
+            },
+            "type": "array"
+          },
+          "subjects_marked": {
+            "description": "The subjects were marked by the owner (they win over detected faces).",
+            "type": "boolean"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SuggestionStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo's suggestion, if any (and whether a crop changed since made it stale)."
+          },
+          "width": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "preview",
+          "width",
+          "height",
+          "geometry",
+          "edit",
+          "subjects",
+          "subjects_marked",
+          "faces",
+          "stats"
+        ],
+        "type": "object"
+      },
+      "Mask": {
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "properties": {
+          "ellipses": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
+          },
+          "ev": {
+            "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ellipses",
+          "ev"
+        ],
+        "type": "object"
+      },
+      "Stats": {
+        "description": "Measurements of a rendered (cropped) frame, for an agent and for [`auto`].",
+        "properties": {
+          "clipped_bright": {
+            "description": "Shares of pixels at the ends (any channel ≥ 250 / luminance ≤ 5 of 255).",
+            "format": "float",
+            "type": "number"
+          },
+          "clipped_dark": {
+            "format": "float",
+            "type": "number"
+          },
+          "g": {
+            "format": "float",
+            "type": "number"
+          },
+          "mean": {
+            "description": "Mean, median and 95th-percentile luminance (display 0…1).",
+            "format": "float",
+            "type": "number"
+          },
+          "median": {
+            "format": "float",
+            "type": "number"
+          },
+          "p95": {
+            "format": "float",
+            "type": "number"
+          },
+          "purple": {
+            "description": "Share of saturated purple/magenta pixels (hue 235…345, saturation ≥ 0.25).",
+            "format": "float",
+            "type": "number"
+          },
+          "rb": {
+            "description": "Mean red / blue and green / ((red + blue) / 2) of mid-tones (white-balance hint).",
+            "format": "float",
+            "type": "number"
+          },
+          "subject": {
+            "description": "Mean luminance inside the subjects (None without subjects).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "mean",
+          "median",
+          "p95",
+          "clipped_bright",
+          "clipped_dark",
+          "purple",
+          "rb",
+          "g"
+        ],
+        "type": "object"
+      },
+      "Subject": {
+        "description": "One subject: its centre as fractions of the cropped output's width and height, its radius as a\nshare of the output's long edge.",
+        "properties": {
+          "r": {
+            "format": "float",
+            "type": "number"
+          },
+          "x": {
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "r"
+        ],
+        "type": "object"
+      },
+      "Suggestion": {
+        "description": "A suggestion for one photo.",
+        "properties": {
+          "at": {
+            "description": "When (seconds since 1970, UTC).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "by": {
+            "description": "Who made it: \"agent\" or \"auto\".",
+            "type": "string"
+          },
+          "geometry": {
+            "$ref": "#/$defs/Geometry",
+            "description": "The crop and straighten it was made for."
+          },
+          "look": {
+            "$ref": "#/$defs/Look"
+          },
+          "reason": {
+            "description": "Why, in a few words (\"faces +1.1 EV for the flash, purple stage light tamed\").",
+            "type": "string"
+          }
+        },
+        "required": [
+          "look",
+          "reason",
+          "geometry",
+          "by",
+          "at"
+        ],
+        "type": "object"
+      },
+      "SuggestionStatus": {
+        "description": "A photo's suggestion and whether it is stale.",
+        "properties": {
+          "stale": {
+            "description": "The crop or straighten changed since it was made: its mask would be misplaced, so it isn't\napplied until suggested again.",
+            "type": "boolean"
+          },
+          "suggestion": {
+            "$ref": "#/$defs/Suggestion"
+          }
+        },
+        "required": [
+          "suggestion",
+          "stale"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`look --json`: each frame as it looks now.",
+    "properties": {
+      "dir": {
+        "description": "The folder the previews were written to.",
+        "type": "string"
+      },
+      "frames": {
+        "items": {
+          "$ref": "#/$defs/LookFrame"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "dir",
+      "frames"
+    ],
+    "title": "LookOut",
     "type": "object"
   },
   "mark": {
@@ -4048,6 +4598,107 @@
     "title": "ReattachOut",
     "type": "object"
   },
+  "render": {
+    "$defs": {
+      "Stats": {
+        "description": "Measurements of a rendered (cropped) frame, for an agent and for [`auto`].",
+        "properties": {
+          "clipped_bright": {
+            "description": "Shares of pixels at the ends (any channel ≥ 250 / luminance ≤ 5 of 255).",
+            "format": "float",
+            "type": "number"
+          },
+          "clipped_dark": {
+            "format": "float",
+            "type": "number"
+          },
+          "g": {
+            "format": "float",
+            "type": "number"
+          },
+          "mean": {
+            "description": "Mean, median and 95th-percentile luminance (display 0…1).",
+            "format": "float",
+            "type": "number"
+          },
+          "median": {
+            "format": "float",
+            "type": "number"
+          },
+          "p95": {
+            "format": "float",
+            "type": "number"
+          },
+          "purple": {
+            "description": "Share of saturated purple/magenta pixels (hue 235…345, saturation ≥ 0.25).",
+            "format": "float",
+            "type": "number"
+          },
+          "rb": {
+            "description": "Mean red / blue and green / ((red + blue) / 2) of mid-tones (white-balance hint).",
+            "format": "float",
+            "type": "number"
+          },
+          "subject": {
+            "description": "Mean luminance inside the subjects (None without subjects).",
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "mean",
+          "median",
+          "p95",
+          "clipped_bright",
+          "clipped_dark",
+          "purple",
+          "rb",
+          "g"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`render --json`.",
+    "properties": {
+      "file": {
+        "type": "string"
+      },
+      "height": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "out": {
+        "type": "string"
+      },
+      "stats": {
+        "$ref": "#/$defs/Stats"
+      },
+      "suggested": {
+        "description": "Rendered with the photo's suggestion applied.",
+        "type": "boolean"
+      },
+      "width": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "file",
+      "out",
+      "width",
+      "height",
+      "suggested",
+      "stats"
+    ],
+    "title": "RenderOut",
+    "type": "object"
+  },
   "search": {
     "$defs": {
       "ShotHit": {
@@ -4436,6 +5087,468 @@
       "focal_lengths"
     ],
     "title": "Stats",
+    "type": "object"
+  },
+  "subjects": {
+    "$defs": {
+      "Subject": {
+        "description": "One subject: its centre as fractions of the cropped output's width and height, its radius as a\nshare of the output's long edge.",
+        "properties": {
+          "r": {
+            "format": "float",
+            "type": "number"
+          },
+          "x": {
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "r"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`subjects --json`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "file": {
+        "type": "string"
+      },
+      "set": {
+        "description": "They were set by this run (or would be, with --dry-run).",
+        "type": "boolean"
+      },
+      "subjects": {
+        "description": "The owner's subjects in the cropped output now (x, y fractions; r a share of its long edge).",
+        "items": {
+          "$ref": "#/$defs/Subject"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "file",
+      "subjects",
+      "set",
+      "dry_run"
+    ],
+    "title": "SubjectsOut",
+    "type": "object"
+  },
+  "suggest-edit": {
+    "$defs": {
+      "Ellipse": {
+        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge).",
+        "properties": {
+          "cx": {
+            "format": "float",
+            "type": "number"
+          },
+          "cy": {
+            "format": "float",
+            "type": "number"
+          },
+          "feather": {
+            "default": 0.6000000238418579,
+            "format": "float",
+            "type": "number"
+          },
+          "rx": {
+            "format": "float",
+            "type": "number"
+          },
+          "ry": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cx",
+          "cy",
+          "rx",
+          "ry"
+        ],
+        "type": "object"
+      },
+      "Look": {
+        "additionalProperties": false,
+        "description": "The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an\nagent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move\nthe owner's geometry. Units are the develop sliders' (`SLIDERS`).",
+        "properties": {
+          "blacks": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "contrast": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "exposure": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "highlights": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "mask": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Mask"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "purple_lum": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "purple_sat": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "rolloff": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "saturation": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "shadows": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "skin_lum": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "temp": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "tint": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "vibrance": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "Mask": {
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "properties": {
+          "ellipses": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
+          },
+          "ev": {
+            "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ellipses",
+          "ev"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`suggest-edit --json`.",
+    "properties": {
+      "by": {
+        "description": "\"agent\" (--params) or \"auto\" (--auto alone).",
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "file": {
+        "type": "string"
+      },
+      "look": {
+        "$ref": "#/$defs/Look",
+        "description": "The look stored (or that would be, with --dry-run): the colour/subject half of the edit."
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "file",
+      "look",
+      "reason",
+      "by",
+      "dry_run"
+    ],
+    "title": "SuggestOut",
+    "type": "object"
+  },
+  "suggestions": {
+    "$defs": {
+      "Ellipse": {
+        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge).",
+        "properties": {
+          "cx": {
+            "format": "float",
+            "type": "number"
+          },
+          "cy": {
+            "format": "float",
+            "type": "number"
+          },
+          "feather": {
+            "default": 0.6000000238418579,
+            "format": "float",
+            "type": "number"
+          },
+          "rx": {
+            "format": "float",
+            "type": "number"
+          },
+          "ry": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cx",
+          "cy",
+          "rx",
+          "ry"
+        ],
+        "type": "object"
+      },
+      "Geometry": {
+        "description": "Straighten and crop: where the cropped output sits in the photo. A suggestion records the\ngeometry it was made for; a different one now makes it stale (`suggest`).",
+        "properties": {
+          "angle": {
+            "format": "float",
+            "type": "number"
+          },
+          "crop": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "angle"
+        ],
+        "type": "object"
+      },
+      "Look": {
+        "additionalProperties": false,
+        "description": "The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an\nagent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move\nthe owner's geometry. Units are the develop sliders' (`SLIDERS`).",
+        "properties": {
+          "blacks": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "contrast": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "exposure": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "highlights": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "mask": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Mask"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "purple_lum": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "purple_sat": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "rolloff": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "saturation": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "shadows": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "skin_lum": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "temp": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "tint": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "vibrance": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "Mask": {
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "properties": {
+          "ellipses": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
+          },
+          "ev": {
+            "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ellipses",
+          "ev"
+        ],
+        "type": "object"
+      },
+      "Suggestion": {
+        "description": "A suggestion for one photo.",
+        "properties": {
+          "at": {
+            "description": "When (seconds since 1970, UTC).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "by": {
+            "description": "Who made it: \"agent\" or \"auto\".",
+            "type": "string"
+          },
+          "geometry": {
+            "$ref": "#/$defs/Geometry",
+            "description": "The crop and straighten it was made for."
+          },
+          "look": {
+            "$ref": "#/$defs/Look"
+          },
+          "reason": {
+            "description": "Why, in a few words (\"faces +1.1 EV for the flash, purple stage light tamed\").",
+            "type": "string"
+          }
+        },
+        "required": [
+          "look",
+          "reason",
+          "geometry",
+          "by",
+          "at"
+        ],
+        "type": "object"
+      },
+      "SuggestionRow": {
+        "description": "A photo's suggestion and whether it is stale.",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "stale": {
+            "description": "The crop or straighten changed since it was made: its mask would be misplaced, so it isn't\napplied until suggested again.",
+            "type": "boolean"
+          },
+          "suggestion": {
+            "$ref": "#/$defs/Suggestion"
+          }
+        },
+        "required": [
+          "file",
+          "suggestion",
+          "stale"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`suggestions --json`.",
+    "properties": {
+      "suggestions": {
+        "items": {
+          "$ref": "#/$defs/SuggestionRow"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "suggestions"
+    ],
+    "title": "SuggestionsOut",
     "type": "object"
   },
   "sync pair": {

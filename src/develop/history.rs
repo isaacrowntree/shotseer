@@ -103,6 +103,9 @@ pub fn describe(old: &Edit, new: &Edit) -> String {
     if old.crop != new.crop {
         parts.push(if new.crop.is_some() { "Crop".into() } else { "Crop removed".into() });
     }
+    if old.mask != new.mask {
+        parts.push(if new.mask.is_some() { "Subject mask".into() } else { "Subject mask removed".into() });
+    }
     if old.lens != new.lens {
         parts.push(format!("Lens correction {}", if new.lens == crate::lens::LensMode::Off { "off" } else { "auto" }));
     }
@@ -160,6 +163,8 @@ pub enum Tool {
     Dust,
     /// The spots placed by hand with the Spot tool (J5-11).
     Spots,
+    /// The subject mask (stream AIEDIT): placed for one frame's people.
+    Mask,
 }
 
 /// The copy dialog's rows (generated into bindings.ts as `COPY_TOOLS`): crop, dust and hand spots
@@ -179,6 +184,7 @@ pub const COPY_TOOLS: &[CopyTool] = &[
     CopyTool { tool: Tool::Crop, label: "Crop", on: false },
     CopyTool { tool: Tool::Dust, label: "Dust spots", on: false },
     CopyTool { tool: Tool::Spots, label: "Spots by hand", on: false },
+    CopyTool { tool: Tool::Mask, label: "Subject mask", on: false },
 ];
 
 /// `onto` with `tools` taken from `from`. Tone values mean what they meant in `from`'s process
@@ -206,9 +212,10 @@ pub fn paste(onto: &Edit, from: &Edit, tools: &[Tool]) -> Edit {
             // "Remove dust"'s spots and the hand ones are copied apart; the other kind stays the photo's own.
             Tool::Dust => e.spots = from.auto_spots().chain(e.hand_spots()).copied().collect(),
             Tool::Spots => e.spots = e.auto_spots().chain(from.hand_spots()).copied().collect(),
+            Tool::Mask => e.mask = from.mask.clone(),
         }
     }
-    if tools.iter().any(|t| matches!(t, Tool::Light | Tool::Colour)) {
+    if tools.iter().any(|t| matches!(t, Tool::Light | Tool::Colour | Tool::Mask)) {
         e.process = from.process;
     }
     e.sanitize()

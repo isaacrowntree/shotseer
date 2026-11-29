@@ -756,6 +756,18 @@ fn fmt_frac(v: f64) -> String {
 const TONE: &[&str] = &["Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Vibrance", "Saturation"];
 const WB: &[&str] = &["WhiteBalance", "Temperature", "Tint"];
 const CROP: &[&str] = &["HasCrop", "CropTop", "CropLeft", "CropBottom", "CropRight", "CropAngle"];
+/// Process 2's tools Lightroom has a field for (stream AIEDIT), written only when set (or once set):
+/// Blacks, and HSL purple/magenta saturation and luminance, orange luminance for skin. Highlight
+/// roll-off and the subject mask have no clean Lightroom equivalent: `siftshot:Edit` carries them.
+/// Not part of the "Lightroom's settings untouched" check: Lightroom's defaults set Blacks per camera.
+const GRADE: &[&str] = &[
+    "Blacks2012",
+    "SaturationAdjustmentPurple",
+    "SaturationAdjustmentMagenta",
+    "LuminanceAdjustmentPurple",
+    "LuminanceAdjustmentMagenta",
+    "LuminanceAdjustmentOrange",
+];
 
 /// Is Lightroom's value for a property siftshot owns still the default?
 fn neutral(key: &str, v: Option<&str>) -> bool {
@@ -1079,6 +1091,15 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     put("Shadows2012", fmt_int(e.shadows as f64));
     put("Vibrance", fmt_int(e.vibrance as f64));
     put("Saturation", fmt_int(e.saturation as f64));
+    // In GRADE's order: Blacks, purple and magenta saturation, purple and magenta luminance, orange (skin).
+    for (k, v) in GRADE.iter().zip([e.blacks, e.purple_sat, e.purple_sat, e.purple_lum, e.purple_lum, e.skin_lum]) {
+        if v != 0.0 || had(k) {
+            put(k, fmt_int(v as f64));
+        }
+    }
+    if e.rolloff != 0.0 || e.mask.is_some() {
+        m.kept.push("highlight roll-off and the subject mask: in siftshot:Edit only (Lightroom doesn't see them)".into());
+    }
 
     // White balance: Lightroom's is absolute (Kelvin) for raws, so it needs the as-shot values.
     let as_shot = get(d, NS_SIFT, "AsShot").and_then(|s| s.split_once(';').and_then(|(k, t)| Some((num(k)?, num(t)?)))).or_else(|| {

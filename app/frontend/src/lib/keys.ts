@@ -103,12 +103,17 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "crop-nudge", scope: "develop", label: "Crop: move the frame a little (Shift: further)",
     combos: [{ key: "arrowleft", shift: "any" }, { key: "arrowright", shift: "any" }, { key: "arrowup", shift: "any" }, { key: "arrowdown", shift: "any" }], show: ["← → ↑ ↓"] },
 
+  // ---- Subjects and suggested edits (stream AIEDIT; [ ] and Delete are the Spot tool's, acting on marks while Subjects is on) ----
+  { id: "subject-tool", scope: "develop", label: "Subjects: click the photo to mark a subject, drag to size it, drag a mark to move it (again: off)", hint: "subjects", combos: [{ key: "o" }] },
+  { id: "suggestion-show", scope: "develop", label: "Suggested edit: show it (again: back to the photo's edit)", hint: "suggestion", combos: [{ key: "y" }] },
+  { id: "suggestion-apply", scope: "develop", label: "Suggested edit: apply it (one undo step; your crop stays)", hint: "apply", combos: [{ key: "y", shift: true }] },
+
   // ---- Spot tool (J5-11; before the star keys, which [ ] share; Lightroom's Q, H and [ ]) ----
   { id: "spot-tool", scope: "develop", label: "Spot tool: click the photo to take out a speck, drag a spot to move it, its source to choose where it heals from (again: off)", hint: "spots", combos: [{ key: "q" }] },
   { id: "spot-overlay", scope: "develop", label: "Spot tool: hide or show the spots' circles", hint: "hide spots", combos: [{ key: "h" }] },
-  { id: "spot-smaller", scope: "develop", label: "Spot tool: smaller spot (the selected one, else the next one placed; or the scroll wheel)", hint: "smaller", combos: [{ key: "[" }] },
-  { id: "spot-bigger", scope: "develop", label: "Spot tool: bigger spot (the selected one, else the next one placed; or the scroll wheel)", hint: "bigger", combos: [{ key: "]" }] },
-  { id: "spot-delete", scope: "develop", label: "Spot tool: remove the selected spot (never a photo)", hint: "remove spot", combos: [{ key: "delete" }, { key: "backspace" }] },
+  { id: "spot-smaller", scope: "develop", label: "Spot tool: smaller spot (the selected one, else the next one placed; or the scroll wheel). Subjects: the selected mark smaller", hint: "smaller", combos: [{ key: "[" }] },
+  { id: "spot-bigger", scope: "develop", label: "Spot tool: bigger spot (the selected one, else the next one placed; or the scroll wheel). Subjects: the selected mark bigger", hint: "bigger", combos: [{ key: "]" }] },
+  { id: "spot-delete", scope: "develop", label: "Spot tool: remove the selected spot; Subjects: the selected mark (never a photo)", hint: "remove spot", combos: [{ key: "delete" }, { key: "backspace" }] },
 
   // ---- grid ----
   { id: "move", scope: "grid", label: "Select the photo left, right, above or below", hint: "move",

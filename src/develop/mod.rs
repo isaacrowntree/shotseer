@@ -11,7 +11,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub mod export;
+pub mod grade;
 pub mod history;
+pub mod subjects;
+pub mod suggest;
 
 // ---------- sliders and process versions (defined once: the UI's tables are generated) ----------
 
@@ -35,6 +38,10 @@ pub struct Slider {
     pub unit: &'static str,
 }
 
+const fn range(id: &'static str, label: &'static str, group: &'static str, min: f64, max: f64, step: f64, unit: &'static str) -> Slider {
+    Slider { id, label, group, min, max, step, decimals: 0, unit }
+}
+
 const fn slider(
     id: &'static str,
     label: &'static str,
@@ -47,17 +54,24 @@ const fn slider(
     Slider { id, label, group, min: -lim, max: lim, step, decimals, unit }
 }
 
-/// Every develop slider, in panel order. All are centred on zero (zero = untouched).
+/// Every develop slider, in panel order. Zero is always untouched; all but Highlight roll-off (0…100)
+/// are centred on it. Blacks, Highlight roll-off and the purple/skin sliders are process 2's
+/// (ADR 0019 addendum, stream AIEDIT): an edit using them renders with process 2 or later.
 pub const SLIDERS: &[Slider] = &[
     slider("angle", "Angle", "Straighten", 45.0, 0.1, 1, "°"),
     slider("exposure", "Exposure", "Light", 4.0, 0.05, 2, " EV"),
     slider("contrast", "Contrast", "Light", 100.0, 1.0, 0, ""),
     slider("highlights", "Highlights", "Light", 100.0, 1.0, 0, ""),
     slider("shadows", "Shadows", "Light", 100.0, 1.0, 0, ""),
+    slider("blacks", "Blacks", "Light", 100.0, 1.0, 0, ""),
+    range("rolloff", "Highlight roll-off", "Light", 0.0, 100.0, 1.0, ""),
     slider("temp", "Temperature", "Colour", 100.0, 1.0, 0, ""),
     slider("tint", "Tint", "Colour", 100.0, 1.0, 0, ""),
     slider("vibrance", "Vibrance", "Colour", 100.0, 1.0, 0, ""),
     slider("saturation", "Saturation", "Colour", 100.0, 1.0, 0, ""),
+    slider("purple_sat", "Purple saturation", "Colour", 100.0, 1.0, 0, ""),
+    slider("purple_lum", "Purple luminance", "Colour", 100.0, 1.0, 0, ""),
+    slider("skin_lum", "Skin luminance", "Colour", 100.0, 1.0, 0, ""),
 ];
 
 /// The develop maths' tunable constants for one process version. A saved edit keeps the version it
@@ -71,10 +85,24 @@ pub struct Process {
     pub wb: f32,
     /// How far Highlights / Shadows at ±100 move display luminance.
     pub tone: f32,
+    /// The grading tools (Blacks, Highlight roll-off, purple/skin, the subject mask) render: process 2 on.
+    pub grade: bool,
+    /// Highlight roll-off's knee (linear light): channels above it are compressed.
+    pub knee: f32,
+    /// Blacks act on tones below this linear luminance (channel mean), fully at black.
+    pub floor: f32,
 }
 
-/// Every process version, oldest first (`version` = index + 1).
-pub const PROCESSES: &[Process] = &[Process { version: 1, wb: 0.004, tone: 0.35 }];
+/// Every process version, oldest first (`version` = index + 1). Version 2 renders version 1's tools
+/// exactly as version 1 did and adds the grading tools (`grade`), so an old edit taking up a new tool
+/// can move to version 2 without changing what it already showed.
+pub const PROCESSES: &[Process] = &[
+    Process { version: 1, wb: 0.004, tone: 0.35, grade: false, knee: 0.55, floor: 0.02 },
+    Process { version: 2, wb: 0.004, tone: 0.35, grade: true, knee: 0.55, floor: 0.02 },
+];
+
+/// The first process version with the grading tools.
+pub const GRADE_PROCESS: u32 = 2;
 
 /// The process version new edits are made with.
 pub const PROCESS: u32 = PROCESSES.len() as u32;
@@ -126,6 +154,33 @@ pub struct Edit {
     #[serde(default = "first_process")]
     #[specta(optional)]
     pub process: u32,
+    /// Process 2: pull (negative) or lift the darkest tones, −100…100 (Lightroom's Blacks2012).
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub blacks: f32,
+    /// Process 2: compress highlights above a knee so light trails don't clip, 0…100.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub rolloff: f32,
+    /// Process 2: purple/magenta saturation and luminance, −100…100.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub purple_sat: f32,
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub purple_lum: f32,
+    /// Process 2: luminance of skin tones (orange hues with some saturation), −100…100.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub skin_lum: f32,
+    /// Process 2: the subject mask, in the coordinates of the cropped output (`grade::Mask`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub mask: Option<grade::Mask>,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl Default for Edit {
@@ -145,6 +200,12 @@ impl Default for Edit {
             lens: crate::lens::LensMode::default(),
             spots: vec![],
             process: PROCESS,
+            blacks: 0.0,
+            rolloff: 0.0,
+            purple_sat: 0.0,
+            purple_lum: 0.0,
+            skin_lum: 0.0,
+            mask: None,
         }
     }
 }
@@ -177,6 +238,11 @@ impl Edit {
             "tint" => self.tint,
             "vibrance" => self.vibrance,
             "saturation" => self.saturation,
+            "blacks" => self.blacks,
+            "rolloff" => self.rolloff,
+            "purple_sat" => self.purple_sat,
+            "purple_lum" => self.purple_lum,
+            "skin_lum" => self.skin_lum,
             _ => return None,
         })
     }
@@ -192,6 +258,11 @@ impl Edit {
             "tint" => &mut self.tint,
             "vibrance" => &mut self.vibrance,
             "saturation" => &mut self.saturation,
+            "blacks" => &mut self.blacks,
+            "rolloff" => &mut self.rolloff,
+            "purple_sat" => &mut self.purple_sat,
+            "purple_lum" => &mut self.purple_lum,
+            "skin_lum" => &mut self.skin_lum,
             _ => return None,
         })
     }
@@ -210,7 +281,83 @@ impl Edit {
         e.quarter = self.quarter % 4;
         e.spots = self.spots.iter().filter_map(crate::dust::Spot::sanitize).take(crate::dust::remove::MAX_SPOTS).collect();
         e.process = self.process.clamp(1, PROCESS);
+        e.mask = self.mask.as_ref().and_then(grade::Mask::sanitize);
+        // A grading tool needs process 2; version 2 renders version 1's tools the same, so moving up
+        // changes nothing the edit already showed.
+        if e.uses_grade() && e.process < GRADE_PROCESS {
+            e.process = GRADE_PROCESS;
+        }
         e
+    }
+
+    /// Any of process 2's grading tools set (Blacks, Highlight roll-off, purple/skin, the mask).
+    pub fn uses_grade(&self) -> bool {
+        self.blacks != 0.0
+            || self.rolloff != 0.0
+            || self.purple_sat != 0.0
+            || self.purple_lum != 0.0
+            || self.skin_lum != 0.0
+            || self.mask.is_some()
+    }
+
+    /// The geometry half of the edit (straighten and crop): the owner's, never an agent's.
+    pub fn geometry_of(&self) -> Geometry {
+        let e = self.sanitize();
+        Geometry { angle: e.angle, crop: e.crop }
+    }
+}
+
+/// Straighten and crop: where the cropped output sits in the photo. A suggestion records the
+/// geometry it was made for; a different one now makes it stale (`suggest`).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+pub struct Geometry {
+    pub angle: f32,
+    pub crop: Option<[f32; 4]>,
+}
+
+impl Geometry {
+    /// The same within rounding (sliders store a few decimals).
+    pub fn same(&self, o: &Geometry) -> bool {
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        close(self.angle, o.angle)
+            && match (self.crop, o.crop) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.iter().zip(b).all(|(x, y)| close(*x, y)),
+                _ => false,
+            }
+    }
+
+    /// A point of the cropped output (fractions of its width and height) → the upright photo
+    /// (fractions of its width and height), for a photo `aspect` = width / height. As [`geometry`].
+    pub fn to_source(&self, aspect: f32, u: f32, v: f32) -> (f32, f32) {
+        let (w, h) = (aspect.max(1e-3), 1.0);
+        let k = fill_scale(w, h, self.angle);
+        let [cx, cy, cw, ch] = self.crop.and_then(clamp_crop).unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let fx = (cx * w + u * cw * w - w / 2.0) / k;
+        let fy = (cy * h + v * ch * h - h / 2.0) / k;
+        let (sin, cos) = (-self.angle).to_radians().sin_cos();
+        ((fx * cos - fy * sin + w / 2.0) / w, (fx * sin + fy * cos + h / 2.0) / h)
+    }
+
+    /// The inverse of [`Geometry::to_source`]: a point of the upright photo → the cropped output.
+    pub fn from_source(&self, aspect: f32, x: f32, y: f32) -> (f32, f32) {
+        let (w, h) = (aspect.max(1e-3), 1.0);
+        let k = fill_scale(w, h, self.angle);
+        let [cx, cy, cw, ch] = self.crop.and_then(clamp_crop).unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let (dx, dy) = (x * w - w / 2.0, y * h - h / 2.0);
+        let (sin, cos) = (-self.angle).to_radians().sin_cos();
+        // Un-rotate: R(-a)^-1 = R(a).
+        let (fx, fy) = ((dx * cos + dy * sin) * k, (-dx * sin + dy * cos) * k);
+        ((fx + w / 2.0 - cx * w) / (cw * w), (fy + h / 2.0 - cy * h) / (ch * h))
+    }
+
+    /// Pixels of the cropped output per pixel of the upright photo, and the output's long edge as a
+    /// share of the photo's long edge (both for a photo `aspect` = width / height).
+    pub fn scale(&self, aspect: f32) -> (f32, f32) {
+        let (w, h) = (aspect.max(1e-3), 1.0f32);
+        let k = fill_scale(w, h, self.angle);
+        let [_, _, cw, ch] = self.crop.and_then(clamp_crop).unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        (k, (cw * w).max(ch * h) / w.max(h))
     }
 }
 
@@ -289,11 +436,14 @@ fn bilinear(img: &RgbImage, x: f32, y: f32) -> [u8; 3] {
 /// Tone and colour, per pixel, with the edit's process version. Works in linear light for
 /// exposure/WB, display space for contrast.
 pub fn tone(img: &mut RgbImage, e: &Edit) {
-    tone_with(img, e, process(e.process));
+    // Sanitized: an edit taking up a grading tool renders with the process that has it.
+    let e = e.sanitize();
+    tone_with(img, &e, process(e.process));
 }
 
 /// [`tone`] with the given process constants (mirrored in `gldevelop.ts`).
 pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
+    let graded = p.grade && e.uses_grade();
     if e.exposure == 0.0
         && e.contrast == 0.0
         && e.highlights == 0.0
@@ -302,9 +452,11 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
         && e.tint == 0.0
         && e.vibrance == 0.0
         && e.saturation == 0.0
+        && !graded
     {
         return;
     }
+    let gp = graded.then(|| grade::Grade::new(e, p, img.width(), img.height()));
     // A 3×256 → output LUT isn't enough (channels interact), so do it per pixel; it's cheap.
     let lin: Vec<f32> = (0..256).map(|v| srgb_to_lin(v as f32 / 255.0)).collect();
     let gain = 2f32.powf(e.exposure);
@@ -333,11 +485,16 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
         }
     };
     let dec = |v: f32| lookup(&dec_t, v.clamp(0.0, 1.0));
-    img.par_chunks_mut(3 * 1024).for_each(|chunk| {
-        for p in chunk.as_chunks_mut::<3>().0 {
+    let row_len = img.width() as usize * 3;
+    img.par_chunks_mut(row_len.max(3)).enumerate().for_each(|(y, chunk)| {
+        for (x, p) in chunk.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let mut r = lin[p[0] as usize] * gain * wr;
             let mut g = lin[p[1] as usize] * gain * wg;
             let mut b = lin[p[2] as usize] * gain * wb;
+            // Process 2's grading in linear light: the subject mask, blacks, highlight roll-off.
+            if let Some(gr) = &gp {
+                [r, g, b] = gr.linear([r, g, b], x as f32 + 0.5, y as f32 + 0.5);
+            }
             // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue.
             let l = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(1e-6);
             let ld = enc(l);
@@ -354,6 +511,10 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
                 for v in c.iter_mut() {
                     *v = (*v - 0.5) * (1.0 + con) + 0.5;
                 }
+            }
+            // Process 2: purple/magenta and skin, hue kept (HSV), as the prototype grade.
+            if let Some(gr) = &gp {
+                c = gr.display(c);
             }
             // Vibrance boosts muted colours more; saturation boosts all.
             let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -804,7 +965,7 @@ mod tests {
         let now = tone_sample(&v1, PROCESSES);
         let close = |a: &[[u8; 3]], b: &[[u8; 3]]| a.iter().zip(b).all(|(p, q)| (0..3).all(|k| (p[k] as i32 - q[k] as i32).abs() <= 1));
         assert!(close(&now, &V1_GOLDEN), "version 1 renders as it shipped: {now:?}");
-        let bumped = [PROCESSES[0], Process { version: 2, wb: 0.006, tone: 0.5 }];
+        let bumped = [PROCESSES[0], Process { version: 2, wb: 0.006, tone: 0.5, ..PROCESSES[0] }];
         assert_eq!(tone_sample(&v1, &bumped), now, "a new version leaves version-1 edits alone");
         assert_ne!(tone_sample(&graded(2), &bumped), now, "edits made with the new version use it");
         // Saved before process versions: version 1, whatever PROCESS is now.
@@ -826,7 +987,8 @@ mod tests {
             assert_eq!(e.sanitize().value(s.id), Some(s.max as f32), "{}", s.id);
             *e.value_mut(s.id).unwrap() = f32::NAN;
             assert_eq!(e.sanitize().value(s.id), Some(0.0));
-            assert!(s.min == -s.max && s.step > 0.0);
+            assert!(s.min <= 0.0 && s.max > 0.0 && s.step > 0.0, "{}: zero is in range", s.id);
+            assert!(s.min == -s.max || s.id == "rolloff", "{}: centred on zero", s.id);
         }
         assert_eq!(SLIDERS.iter().find(|s| s.id == "angle").map(|s| s.max), Some(45.0), "±45° everywhere");
     }

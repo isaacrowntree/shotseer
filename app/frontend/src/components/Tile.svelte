@@ -117,6 +117,7 @@
       {#each chips.filter((c) => c.bad).slice(0, 2) as c (c.text)}<span class="chip soft" class:muted={!!marks?.flag} data-verdict={c.text} title={c.why}>{c.text}</span>{/each}
       {#if verdict?.suggested && !marks?.flag && !chips.some((c) => c.bad)}<span class="chip sug" title={`Suggested: ${chips.find((c) => c.text === "Suggested")?.why ?? ""}`} aria-label="Suggested"></span>{/if}
       {#if marks && shot.edited}<span class="chip exp edited" title="You edited this shot">Edited</span>{/if}<!-- stream D (named hunk, J5-09) -->
+      {#if marks && shot.suggestion}<span class="chip exp suggested" data-suggestion={shot.suggestion} title={shot.suggestion === "stale" ? "A suggested edit waits, made before the crop changed: ask for a new one" : "A suggested edit waits: open it in Edit to see, apply or dismiss it"}>{shot.suggestion === "stale" ? "Suggestion (stale)" : "Suggested edit"}</span>{/if}<!-- stream AIEDIT -->
       {#if marks && shot.exported}<span class="chip exp" title="You exported this shot">Exported</span>{/if}
       {#if shot.made_by}<span class="chip tool" data-tool={shot.made_by} title={`Made by ${shot.made_by} from the photo before it`}>{shot.made_by}</span>{/if}
     </span>

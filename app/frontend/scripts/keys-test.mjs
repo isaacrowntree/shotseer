@@ -55,7 +55,7 @@ t("Mac: mod is ⌘ only; Control is never ⌘ (M23)", () => {
   assert.deepEqual(hits(ev("ArrowLeft", "ArrowLeft", { alt: true }), false), ["back"]);
 });
 
-t("Tab is never a shortcut; Backspace only removes a hand spot in Edit's Spot tool, never a photo (R12, D4, J5-11)", () => {
+t("Tab is never a shortcut; Backspace only removes a hand spot or subject mark in Edit, never a photo (R12, D4, J5-11, AIEDIT)", () => {
   for (const mac of [false, true]) {
     assert.deepEqual(hits(ev("Tab", "Tab"), mac, K.SCOPES.map((s) => s.id)), []);
     assert.deepEqual(hits(ev("Backspace", "Backspace"), mac, K.SCOPES.map((s) => s.id)), ["spot-delete"]);
@@ -63,9 +63,12 @@ t("Tab is never a shortcut; Backspace only removes a hand spot in Edit's Spot to
   }
 });
 
-t("Spot tool keys come before the star keys they share (Lightroom's [ ] size the spot in Edit)", () => {
+t("Subject and Spot tool keys come before the star keys they share (Lightroom's [ ] size the mark or spot in Edit)", () => {
   assert.deepEqual(hits(ev("[", "BracketLeft"), false, ["develop", "photo"]), ["spot-smaller", "rate-down"]);
   assert.deepEqual(hits(ev("]", "BracketRight"), false, ["develop", "photo"]), ["spot-bigger", "rate-up"]);
+  assert.deepEqual(hits(ev("o", "KeyO"), false, K.SCOPES.map((s) => s.id)), ["subject-tool"]);
+  assert.deepEqual(hits(ev("y", "KeyY"), false, K.SCOPES.map((s) => s.id)), ["suggestion-show"]);
+  assert.deepEqual(hits(ev("Y", "KeyY", { shift: true }), false, K.SCOPES.map((s) => s.id)), ["suggestion-apply"]);
   assert.deepEqual(hits(ev("q", "KeyQ"), false, K.SCOPES.map((s) => s.id)), ["spot-tool"]);
   assert.deepEqual(hits(ev("h", "KeyH"), false, K.SCOPES.map((s) => s.id)), ["spot-overlay"]);
 });

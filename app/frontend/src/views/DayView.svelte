@@ -289,6 +289,25 @@
       app.showToast(`Matched exposure and white balance of ${plural(m.length, "photo")} to ${ref.name}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
     } catch (e) { app.showToast(String(e), true); }
   }
+  /** Stream AIEDIT: suggested edits waiting in this day (stale ones can't be applied: the crop changed). */
+  const readySuggestions = $derived((shots ?? []).filter((s) => s.suggestion === "ready").length);
+  /** "Apply all suggestions": each ready one merged into its photo's edit (crops kept), one undo step. */
+  async function applyAllSuggestions() {
+    try {
+      const [done, stale] = await commands.applySuggestionsDay(path);
+      const byPath = new Map((shots ?? []).map((s) => [s.thumb, s]));
+      const mark = (ready: boolean) => { for (const a of done) { const s = byPath.get(a.file); if (s) { s.suggestion = ready ? "ready" : null; s.edited = true; } } };
+      mark(false);
+      const what = `${plural(done.length, "suggested edit")} applied`;
+      undo.push(what, async () => {
+        await commands.saveEdits(done.map((a) => [a.file, a.before]));
+        for (const a of done) await commands.restoreSuggestion(a.file, a.suggestion);
+        mark(true);
+      }, async () => { await commands.applySuggestionsDay(path); mark(false); });
+      app.showToast(`${what}${stale ? `; ${plural(stale, "stale one")} left (the crop changed since)` : ""}.`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
+      announce(what);
+    } catch (e) { app.showToast(`Couldn't apply the suggestions: ${e}`, true); }
+  }
   /** J3-05: every suggested reject in this filter, rejected as one undo step. */
   function rejectSuggested() {
     const list = frames.filter((s) => !marks.of(s).flag && suggestedReject(cull[s.id]));
@@ -445,6 +464,7 @@
     <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}>{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</button>
     {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}
     {#if counts.stacks}<button class="btn ghost" type="button" id="stacks-all" aria-pressed={allOpen} onclick={() => { allOpen = !allOpen; expanded = new Set(); }} title={`Open every stack (${kbd("bursts-all")}); ${kbd("bursts")} opens the selected one`}>{allOpen ? "Close stacks" : "Open stacks"} <kbd>{kbd("bursts-all")}</kbd></button>{/if}
+    {#if readySuggestions && !day.outside}<button class="btn ghost" id="apply-suggestions" type="button" onclick={applyAllSuggestions} title="Apply every suggested edit of this day (your crops stay; one Undo takes them all back)">Apply all suggestions · {fmtN(readySuggestions)}</button>{/if}<!-- stream AIEDIT -->
     {#if filter === "suggested" && counts.suggested && !day.outside}<button class="btn ghost" id="reject-suggested" type="button" onclick={rejectSuggested}>Reject these {fmtN(counts.suggested)}…</button>{/if}
     {#if !day.outside && stream === "photos"}<button class="btn ghost" id="compare-btn" type="button" onclick={() => { const f = sel.focusShot(); openCompare(compareSet(f, stackTargets(), shots ?? []), f); }} title="Compare the selected stack or photos side by side">Compare <kbd>{kbd("compare")}</kbd></button>
       <Coverage day={day.path} tick={coverageTick} />

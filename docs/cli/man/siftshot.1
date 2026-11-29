@@ -130,6 +130,27 @@ Lightroom Classic: bring a catalog\*(Aqs folders, collections, flags, stars, lab
 siftshot\-edit(1)
 The develop settings a photo starts from: Siftshot\*(Aqs edit, else Lightroom\*(Aqs basic tone, white balance and crop read back from its sidecar (saved as Siftshot\*(Aqs only once you edit). Reads only
 .TP
+siftshot\-look(1)
+Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame\*(Aqs crop, subjects (the owner\*(Aqs marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only
+.TP
+siftshot\-suggest\-edit(1)
+Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll\-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library
+.TP
+siftshot\-render(1)
+Render a photo with its edit (or, with \-\-suggested, its suggestion applied) to a JPEG, to check it
+.TP
+siftshot\-suggestions(1)
+The suggested edits in a day folder (stale ones said: the crop changed since). Reads only
+.TP
+siftshot\-apply\-suggestion(1)
+Apply suggested edits: each merged into its photo\*(Aqs edit (the owner\*(Aqs crop kept), as one change
+.TP
+siftshot\-dismiss\-suggestion(1)
+Forget suggested edits
+.TP
+siftshot\-subjects(1)
+The subjects marked by hand on a photo (in its cropped frame), or set them with \-\-set. They win over detected faces for look and suggest\-edit \-\-auto
+.TP
 siftshot\-editors(1)
 The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed
 .TP

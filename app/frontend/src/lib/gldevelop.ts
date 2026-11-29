@@ -19,6 +19,11 @@ uniform vec4 crop;      // x, y, w, h (0..1)
 uniform float k, sn, cs;
 uniform float gain, con, hi, sh, sat, vib, toneK;
 uniform vec3 wb;
+// Process 2's grading (develop::grade): mask ellipses (cx, cy, rx, ry) + feathers, blacks, roll-off, purple/skin.
+uniform int grade, nEll;
+uniform vec4 ell[8];
+uniform float feath[8];
+uniform float maskEv, blacks, rolloff, knee, floorL, psat, plum, slum;
 out vec4 o;
 const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
 float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
@@ -29,6 +34,32 @@ ${SPOTS_FS}
 // The source as the sensor saw it, dust taken out (dust::remove::apply in Rust, before the lens).
 vec3 srcAt(vec2 p) { return spots(texture(src, p / size).rgb, p); }
 ${LENS_GLSL}
+float maskW(vec2 px) {
+  float l = max(outSize.x, outSize.y), m = 1.0;
+  for (int i = 0; i < 8; i++) {
+    if (i >= nEll) break;
+    vec4 e = ell[i];
+    vec2 d = vec2((px.x - e.x * outSize.x) / (e.z * l), (px.y - e.y * outSize.y) / (e.w * l));
+    float r = length(d), f = feath[i];
+    float t = f > 0.0 ? clamp((r - 1.0) / f + 1.0, 0.0, 1.0) : (r > 1.0 ? 1.0 : 0.0);
+    m = min(m, t * t * (3.0 - 2.0 * t));
+  }
+  return m;
+}
+float band(float h, float c, float w) { float d = abs(mod(h - c + 180.0, 360.0) - 180.0); return clamp(1.0 - d / w, 0.0, 1.0); }
+// develop::grade::hsv_adjust: purple saturation/value and skin value, the hue held.
+vec3 hsvAdjust(vec3 c) {
+  float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn + 1e-9;
+  float h = (mx == c.r ? mod((c.g - c.b) / d, 6.0) : mx == c.g ? (c.b - c.r) / d + 2.0 : (c.r - c.g) / d + 4.0) * 60.0;
+  float s = mx > 0.0 ? (mx - mn) / (mx + 1e-9) : 0.0;
+  float purple = max(band(h, 275.0, 40.0), band(h, 310.0, 35.0));
+  float skin = band(h, 25.0, 25.0) * clamp((s - 0.12) / 0.2, 0.0, 1.0);
+  float s2 = clamp(s * (1.0 + psat * purple), 0.0, 1.0);
+  float v2 = clamp(mx * (1.0 + plum * purple) * (1.0 + slum * skin), 0.0, 1.0);
+  float vs = mx * s;
+  if (vs <= 1e-9) return vec3(v2);
+  return v2 - (v2 * s2 / vs) * (mx - c);
+}
 void main() {
   // Output pixel centre -> frame coords -> centred -> un-zoom -> un-rotate -> source (as develop::geometry).
   vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
@@ -39,6 +70,15 @@ void main() {
   else if (quarter == 2) s = fsize - s;
   else if (quarter == 3) s = vec2(fsize.y - s.y, s.x);
   vec3 c, l3 = lensSample(s) * gain * wb; // dust (inside srcAt), then the lens, in linear light: as develop::render
+  if (grade == 1) {
+    if (nEll > 0) l3 *= exp2(-maskEv * maskW(px));
+    if (blacks != 0.0) l3 *= 1.0 + blacks * clamp(1.0 - (l3.r + l3.g + l3.b) / 3.0 / floorL, 0.0, 1.0);
+    if (rolloff != 0.0) {
+      float kk = rolloff * 3.0 / (1.0 - knee);
+      vec3 ov = max(l3 - knee, 0.0);
+      l3 = mix(l3, knee + ov / (1.0 + kk * ov), step(knee, l3));
+    }
+  }
   // Tone (as develop::tone).
   float l = max(dot(l3, LUM), 1e-6);
   float ld = srgb(l);
@@ -48,6 +88,7 @@ void main() {
   l3 *= lin(ld2) / l;
   c = srgb3(l3);
   c = (c - 0.5) * (1.0 + con) + 0.5;
+  if (grade == 1 && (psat != 0.0 || plum != 0.0 || slum != 0.0)) c = hsvAdjust(clamp(c, 0.0, 1.0));
   float y = dot(c, LUM);
   float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
   float sNow = mx > 0.0 ? (mx - mn) / mx : 0.0;
@@ -108,7 +149,7 @@ export class GlDevelop {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "spotTex", "nSpots", "viz", "nMarks", "marks"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "grade", "nEll", "ell", "feath", "maskEv", "blacks", "rolloff", "knee", "floorL", "psat", "plum", "slum", "spotTex", "nSpots", "viz", "nMarks", "marks"]) this.u[n] = gl.getUniformLocation(p, n);
     this.lens = new LensGl(gl, p);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -191,9 +232,33 @@ export class GlDevelop {
     gl.uniform1f(u.sh, e.shadows / 100);
     gl.uniform1f(u.sat, e.saturation / 100);
     gl.uniform1f(u.vib, e.vibrance / 100);
+    this.bindGrade(e, pv);
     this.lens.bind(e.lens !== "off");
     this.uploadSpots(e);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /** Process 2's grading (develop::grade). An edit using a grading tool renders with process 2 at
+   *  least (develop::Edit::sanitize), whatever version it was saved with. */
+  private bindGrade(e: Edit, pv: (typeof PROCESSES)[number]) {
+    const gl = this.gl, u = this.u;
+    const uses = !!(e.blacks || e.rolloff || e.purple_sat || e.purple_lum || e.skin_lum || e.mask);
+    const p = uses && !pv.grade ? (PROCESSES.find((x) => x.grade) ?? pv) : pv;
+    gl.uniform1i(u.grade, p.grade && uses ? 1 : 0);
+    const ells = (p.grade && e.mask && e.mask.ev ? e.mask.ellipses : []).slice(0, 8);
+    const ev = new Float32Array(32), fe = new Float32Array(8);
+    ells.forEach((m, i) => { ev.set([m.cx, m.cy, Math.max(m.rx, 0.01), Math.max(m.ry, 0.01)], i * 4); fe[i] = m.feather ?? 0.6; });
+    gl.uniform1i(u.nEll, ells.length);
+    gl.uniform4fv(u.ell, ev);
+    gl.uniform1fv(u.feath, fe);
+    gl.uniform1f(u.maskEv, e.mask?.ev ?? 0);
+    gl.uniform1f(u.blacks, (e.blacks ?? 0) / 100);
+    gl.uniform1f(u.rolloff, (e.rolloff ?? 0) / 100);
+    gl.uniform1f(u.knee, p.knee);
+    gl.uniform1f(u.floorL, p.floor);
+    gl.uniform1f(u.psat, (e.purple_sat ?? 0) / 100);
+    gl.uniform1f(u.plum, (e.purple_lum ?? 0) / 100);
+    gl.uniform1f(u.slum, (e.skin_lum ?? 0) / 100);
   }
 
   dispose() {

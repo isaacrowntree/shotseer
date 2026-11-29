@@ -1,0 +1,410 @@
+//! Process 2's grading tools (ADR 0019 addendum, stream AIEDIT): the subject mask, Blacks, Highlight
+//! roll-off, purple/magenta saturation and luminance, skin luminance. The maths is the prototype the
+//! owner approved on real frames (docs/research/aiedit/prototype-grade.py), per pixel, mirrored in
+//! `app/frontend/src/lib/gldevelop.ts`:
+//!
+//! - in linear light, after exposure and white balance: the mask darkens outside the subjects
+//!   (`2^(−ev·m)`, `m` a smoothstep from the ellipse's feathered inside to its edge, the least of all
+//!   ellipses), Blacks scales tones below `floor` (channel mean), the roll-off compresses each channel
+//!   above `knee` (`knee + over / (1 + 3·k·over / (1 − knee))`);
+//! - in display space, after contrast: purple (hue bands 275° ± 40, 310° ± 35) saturation and value,
+//!   skin (25° ± 25, saturation above 0.12) value, the hue kept.
+//!
+//! Units: the sliders are the prototype's fractions × 100 (`purple_sat` −25 = −0.25), Blacks is the
+//! prototype's `blacks` negated (its 0.4 pull is −40), Highlight roll-off is its `highlights` × 100.
+
+use super::{Edit, Process};
+use serde::{Deserialize, Serialize};
+
+/// Ellipses kept per mask.
+pub const MAX_ELLIPSES: usize = 8;
+
+/// One subject's ellipse, in the cropped output: centre as fractions of its width and height,
+/// radii as shares of its long edge, `feather` the share of the radius over which the darkening
+/// fades in (0: a hard edge).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+pub struct Ellipse {
+    pub cx: f32,
+    pub cy: f32,
+    pub rx: f32,
+    pub ry: f32,
+    #[serde(default = "feather")]
+    pub feather: f32,
+}
+
+fn feather() -> f32 {
+    0.6
+}
+
+/// The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
+/// centred on the people).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+pub struct Mask {
+    pub ellipses: Vec<Ellipse>,
+    /// Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).
+    pub ev: f32,
+}
+
+impl Mask {
+    /// Values in range, NaN out; None when nothing is left (no ellipse, or no darkening).
+    pub fn sanitize(&self) -> Option<Mask> {
+        let f = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
+        let ellipses: Vec<Ellipse> = self
+            .ellipses
+            .iter()
+            .filter(|e| [e.cx, e.cy, e.rx, e.ry].iter().all(|v| v.is_finite()))
+            .take(MAX_ELLIPSES)
+            .map(|e| Ellipse {
+                cx: f(e.cx, -0.5, 1.5, 0.5),
+                cy: f(e.cy, -0.5, 1.5, 0.5),
+                rx: f(e.rx, 0.01, 2.0, 0.3),
+                ry: f(e.ry, 0.01, 2.0, 0.3),
+                feather: f(e.feather, 0.0, 1.0, 0.6),
+            })
+            .collect();
+        let ev = f(self.ev, -2.0, 4.0, 0.0);
+        (!ellipses.is_empty() && ev != 0.0).then_some(Mask { ellipses, ev })
+    }
+
+    /// How much of the darkening applies at a point of a `w`×`h` output (pixels): 0 inside a
+    /// subject, 1 outside them all.
+    pub fn weight(&self, x: f32, y: f32, w: f32, h: f32) -> f32 {
+        let l = w.max(h);
+        let mut m = 1f32;
+        for e in &self.ellipses {
+            let dx = (x - e.cx * w) / (e.rx * l);
+            let dy = (y - e.cy * h) / (e.ry * l);
+            let r = (dx * dx + dy * dy).sqrt();
+            let t = if e.feather > 0.0 {
+                ((r - 1.0) / e.feather + 1.0).clamp(0.0, 1.0)
+            } else if r > 1.0 {
+                1.0
+            } else {
+                0.0
+            };
+            m = m.min(t * t * (3.0 - 2.0 * t));
+        }
+        m
+    }
+}
+
+/// Hue band weight: 1 at `centre`, 0 from `width` degrees away (wrapping).
+fn band(h: f32, centre: f32, width: f32) -> f32 {
+    let d = ((h - centre + 180.0).rem_euclid(360.0) - 180.0).abs();
+    (1.0 - d / width).clamp(0.0, 1.0)
+}
+
+/// One edit's grading, ready to apply per pixel of a `w`×`h` output.
+pub struct Grade {
+    mask: Option<Mask>,
+    w: f32,
+    h: f32,
+    blacks: f32,
+    rolloff: f32,
+    knee: f32,
+    floor: f32,
+    psat: f32,
+    plum: f32,
+    slum: f32,
+}
+
+impl Grade {
+    pub fn new(e: &Edit, p: &Process, w: u32, h: u32) -> Grade {
+        Grade {
+            mask: e.mask.as_ref().and_then(Mask::sanitize),
+            w: w.max(1) as f32,
+            h: h.max(1) as f32,
+            blacks: e.blacks / 100.0,
+            rolloff: e.rolloff / 100.0,
+            knee: p.knee,
+            floor: p.floor,
+            psat: e.purple_sat / 100.0,
+            plum: e.purple_lum / 100.0,
+            slum: e.skin_lum / 100.0,
+        }
+    }
+
+    /// Linear light, at output pixel centre (`x`, `y`): mask, blacks, roll-off.
+    #[inline]
+    pub fn linear(&self, mut c: [f32; 3], x: f32, y: f32) -> [f32; 3] {
+        if let Some(m) = &self.mask {
+            let k = (-m.ev * m.weight(x, y, self.w, self.h)).exp2();
+            c = c.map(|v| v * k);
+        }
+        if self.blacks != 0.0 {
+            let lum = (c[0] + c[1] + c[2]) / 3.0;
+            let k = 1.0 + self.blacks * (1.0 - lum / self.floor).clamp(0.0, 1.0);
+            c = c.map(|v| v * k);
+        }
+        if self.rolloff != 0.0 {
+            let (knee, k) = (self.knee, self.rolloff * 3.0 / (1.0 - self.knee));
+            c = c.map(|v| if v > knee { knee + (v - knee) / (1.0 + k * (v - knee)) } else { v });
+        }
+        c
+    }
+
+    /// Display space (0…1 after contrast): purple saturation/value and skin value, hue kept.
+    #[inline]
+    pub fn display(&self, c: [f32; 3]) -> [f32; 3] {
+        if self.psat == 0.0 && self.plum == 0.0 && self.slum == 0.0 {
+            return c;
+        }
+        hsv_adjust(c.map(|v| v.clamp(0.0, 1.0)), self.psat, self.plum, self.slum)
+    }
+}
+
+/// The prototype's HSV step with the hue held: a channel is `v − v·s·k` with `k` fixed by the hue,
+/// so the new one is `v' − (v'·s')/(v·s)·(v − c)`. Mirrored in gldevelop.ts (`hsvAdjust`).
+pub fn hsv_adjust(c: [f32; 3], psat: f32, plum: f32, slum: f32) -> [f32; 3] {
+    let mx = c[0].max(c[1]).max(c[2]);
+    let mn = c[0].min(c[1]).min(c[2]);
+    let d = mx - mn + 1e-9;
+    let h = if mx == c[0] {
+        ((c[1] - c[2]) / d).rem_euclid(6.0)
+    } else if mx == c[1] {
+        (c[2] - c[0]) / d + 2.0
+    } else {
+        (c[0] - c[1]) / d + 4.0
+    } * 60.0;
+    let s = if mx > 0.0 { (mx - mn) / (mx + 1e-9) } else { 0.0 };
+    let purple = band(h, 275.0, 40.0).max(band(h, 310.0, 35.0));
+    let skin = band(h, 25.0, 25.0) * ((s - 0.12) / 0.2).clamp(0.0, 1.0);
+    let s2 = (s * (1.0 + psat * purple)).clamp(0.0, 1.0);
+    let v2 = (mx * (1.0 + plum * purple) * (1.0 + slum * skin)).clamp(0.0, 1.0);
+    let vs = mx * s;
+    if vs <= 1e-9 {
+        return [v2; 3];
+    }
+    let k = v2 * s2 / vs;
+    c.map(|ch| v2 - k * (mx - ch))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::develop::{Edit, PROCESS, process, tone};
+    use image::RgbImage;
+
+    /// The prototype's `grade()` (docs/research/aiedit/prototype-grade.py), line for line in Rust:
+    /// the reference the develop maths must match. Its parameters, as the prototype names them.
+    #[derive(Default, Clone, Copy)]
+    struct Proto {
+        ev: f32,
+        highlights: f32,
+        blacks: f32,
+        purple_sat: f32,
+        purple_lum: f32,
+        skin_lum: f32,
+        vignette: Option<(f32, f32, f32, f32, f32, f32)>, // cx, cy, rx, ry, ev, feather
+    }
+
+    fn to_lin(x: f32) -> f32 {
+        if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+    }
+    fn to_srgb(x: f32) -> f32 {
+        let x = x.clamp(0.0, 1.0);
+        if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 }
+    }
+
+    fn proto(img: &RgbImage, p: Proto) -> RgbImage {
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        let l = w.max(h);
+        RgbImage::from_fn(img.width(), img.height(), |x, y| {
+            let mut c = img.get_pixel(x, y).0.map(|v| to_lin(v as f32 / 255.0) * p.ev.exp2());
+            if let Some((cx, cy, rx, ry, ev, f)) = p.vignette {
+                let dx = (x as f32 + 0.5 - cx * w) / (rx * l);
+                let dy = (y as f32 + 0.5 - cy * h) / (ry * l);
+                let r = (dx * dx + dy * dy).sqrt();
+                let m = ((r - 1.0) / f + 1.0).clamp(0.0, 1.0);
+                let m = m * m * (3.0 - 2.0 * m);
+                c = c.map(|v| v * (-ev * m).exp2());
+            }
+            if p.blacks != 0.0 {
+                let lum = (c[0] + c[1] + c[2]) / 3.0;
+                c = c.map(|v| v * (1.0 - p.blacks * (1.0 - lum / 0.02).clamp(0.0, 1.0)));
+            }
+            if p.highlights != 0.0 {
+                let knee = 0.55;
+                c = c.map(|v| if v > knee { knee + (v - knee) / (1.0 + p.highlights * 3.0 * (v - knee) / (1.0 - knee)) } else { v });
+            }
+            let s = c.map(to_srgb);
+            // HSV the prototype's way: to h, s, v, adjust, back through the sextant formula.
+            let (r, g, b) = (s[0], s[1], s[2]);
+            let mx = r.max(g).max(b);
+            let mn = r.min(g).min(b);
+            let d = mx - mn + 1e-9;
+            let hh = if mx == r {
+                ((g - b) / d).rem_euclid(6.0)
+            } else if mx == g {
+                (b - r) / d + 2.0
+            } else {
+                (r - g) / d + 4.0
+            } * 60.0;
+            let sat = if mx > 0.0 { (mx - mn) / (mx + 1e-9) } else { 0.0 };
+            let purple = band(hh, 275.0, 40.0).max(band(hh, 310.0, 35.0));
+            let skin = band(hh, 25.0, 25.0) * ((sat - 0.12) / 0.2).clamp(0.0, 1.0);
+            let sat = (sat * (1.0 + p.purple_sat * purple)).clamp(0.0, 1.0);
+            let v = (mx * (1.0 + p.purple_lum * purple) * (1.0 + p.skin_lum * skin)).clamp(0.0, 1.0);
+            let cc = v * sat;
+            let xx = cc * (1.0 - ((hh / 60.0).rem_euclid(2.0) - 1.0).abs());
+            let m = v - cc;
+            let (r, g, b) = match ((hh / 60.0).floor() as i32).rem_euclid(6) {
+                0 => (cc, xx, 0.0),
+                1 => (xx, cc, 0.0),
+                2 => (0.0, cc, xx),
+                3 => (0.0, xx, cc),
+                4 => (xx, 0.0, cc),
+                _ => (cc, 0.0, xx),
+            };
+            image::Rgb([r + m, g + m, b + m].map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8))
+        })
+    }
+
+    /// A synthetic frame with every hue at several saturations and values, light trails (near white)
+    /// and deep shadows: the bands, the knee and the floor all get exercised.
+    fn frame() -> RgbImage {
+        RgbImage::from_fn(240, 160, |x, y| {
+            let h = x as f32 / 240.0 * 360.0;
+            let band = y / 32; // 0..5
+            let (s, v) = [(0.6, 0.9), (0.35, 0.7), (0.8, 0.45), (0.25, 0.98), (0.5, 0.08)][band as usize];
+            let c = v * s;
+            let xx = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+            let (r, g, b) = match (h / 60.0) as i32 {
+                0 => (c, xx, 0.0),
+                1 => (xx, c, 0.0),
+                2 => (0.0, c, xx),
+                3 => (0.0, xx, c),
+                4 => (xx, 0.0, c),
+                _ => (c, 0.0, xx),
+            };
+            let m = v - c;
+            image::Rgb([r + m, g + m, b + m].map(|v| (v * 255.0).round() as u8))
+        })
+    }
+
+    /// The prototype's params for one frame, as an Edit (the units the sliders use).
+    fn edit_of(p: Proto) -> Edit {
+        Edit {
+            exposure: p.ev,
+            rolloff: p.highlights * 100.0,
+            blacks: -p.blacks * 100.0,
+            purple_sat: p.purple_sat * 100.0,
+            purple_lum: p.purple_lum * 100.0,
+            skin_lum: p.skin_lum * 100.0,
+            mask: p.vignette.map(|(cx, cy, rx, ry, ev, feather)| Mask { ellipses: vec![Ellipse { cx, cy, rx, ry, feather }], ev }),
+            ..Default::default()
+        }
+    }
+
+    fn max_diff(a: &RgbImage, b: &RgbImage) -> (i32, f64) {
+        let mut worst = 0;
+        let mut sum = 0f64;
+        for (p, q) in a.pixels().zip(b.pixels()) {
+            for k in 0..3 {
+                let d = (p[k] as i32 - q[k] as i32).abs();
+                worst = worst.max(d);
+                sum += d as f64;
+            }
+        }
+        (worst, sum / (a.width() * a.height() * 3) as f64)
+    }
+
+    /// Prototype parity: the four approved frames' parameters (docs/research/aiedit/prototype-params.json,
+    /// white balance and vibrance aside: those are the existing sliders, in their own units) render the
+    /// synthetic frame as the prototype does, within the 8-bit lookup tables' rounding.
+    #[test]
+    fn grading_matches_the_prototype() {
+        let src = frame();
+        let frames = [
+            Proto {
+                ev: 1.1,
+                highlights: 0.6,
+                blacks: 0.4,
+                purple_sat: -0.25,
+                skin_lum: 0.12,
+                vignette: Some((0.55, 0.47, 0.26, 0.32, 1.4, 0.6)),
+                ..Default::default()
+            },
+            Proto {
+                ev: 0.25,
+                highlights: 0.4,
+                blacks: 0.4,
+                purple_sat: -0.2,
+                skin_lum: 0.08,
+                vignette: Some((0.6, 0.6, 0.28, 0.38, 1.5, 0.6)),
+                ..Default::default()
+            },
+            Proto {
+                ev: 2.1,
+                highlights: 0.4,
+                blacks: 0.5,
+                purple_sat: -0.3,
+                skin_lum: 0.1,
+                vignette: Some((0.6, 0.52, 0.28, 0.32, 1.3, 0.6)),
+                ..Default::default()
+            },
+            Proto { ev: 0.15, highlights: 0.4, blacks: 0.2, vignette: Some((0.5, 0.6, 0.33, 0.42, 1.0, 0.6)), ..Default::default() },
+            Proto { purple_lum: -0.3, purple_sat: 0.2, skin_lum: -0.15, ..Default::default() },
+        ];
+        for (i, p) in frames.into_iter().enumerate() {
+            let want = proto(&src, p);
+            let mut got = src.clone();
+            let e = edit_of(p).sanitize();
+            assert_eq!(e.process, PROCESS.max(2));
+            tone(&mut got, &e);
+            let (worst, mean) = max_diff(&got, &want);
+            assert!(worst <= 3 && mean < 0.6, "frame {i}: worst {worst}, mean {mean:.3}");
+        }
+    }
+
+    /// The mask darkens outside the subject by its EV and leaves the subject alone; two ellipses
+    /// leave both subjects alone.
+    #[test]
+    fn mask_darkens_outside_the_subjects() {
+        let grey = RgbImage::from_pixel(300, 200, image::Rgb([128, 128, 128]));
+        let ell = |cx: f32| Ellipse { cx, cy: 0.5, rx: 0.1, ry: 0.1, feather: 0.3 };
+        let e = Edit { mask: Some(Mask { ellipses: vec![ell(0.25), ell(0.75)], ev: 1.0 }), ..Default::default() };
+        let mut out = grey.clone();
+        tone(&mut out, &e);
+        assert_eq!(out.get_pixel(75, 100)[0], 128, "inside the first subject");
+        assert_eq!(out.get_pixel(225, 100)[0], 128, "inside the second");
+        let edge = out.get_pixel(150, 10)[0] as f32;
+        let want = to_srgb(to_lin(128.0 / 255.0) * 0.5) * 255.0;
+        assert!((edge - want).abs() <= 1.5, "one stop down outside: {edge} vs {want}");
+        // Weight: 0 at the centre, 1 well outside, between on the feather.
+        let m = e.mask.unwrap();
+        assert_eq!(m.weight(75.0, 100.0, 300.0, 200.0), 0.0);
+        assert_eq!(m.weight(150.0, 10.0, 300.0, 200.0), 1.0);
+        let mid = m.weight(75.0 + 0.85 * 30.0, 100.0, 300.0, 200.0);
+        assert!(mid > 0.0 && mid < 1.0, "{mid}");
+    }
+
+    /// Process 1 edits never show the grading tools (a shipped version doesn't change); an edit
+    /// taking one up moves to process 2, which renders version 1's tools the same.
+    #[test]
+    fn grading_is_process_two_and_leaves_version_one_alone() {
+        assert!(!process(1).grade && process(2).grade);
+        let v1 = Edit { exposure: 0.6, contrast: 20.0, vibrance: 15.0, process: 1, ..Default::default() };
+        let src = frame();
+        let (mut a, mut b) = (src.clone(), src.clone());
+        tone(&mut a, &v1);
+        tone(&mut b, &Edit { process: 2, ..v1.clone() });
+        assert_eq!(a, b, "version 2 renders version 1's tools exactly as version 1");
+        let up = Edit { blacks: -30.0, ..v1.clone() }.sanitize();
+        assert_eq!(up.process, 2, "a grading tool moves the edit to process 2");
+        let mut c = src.clone();
+        crate::develop::tone_with(&mut c, &Edit { blacks: -30.0, ..v1.clone() }, process(1));
+        assert_eq!(c, a, "process 1's maths has no grading");
+        // Unset tools don't serialize: edits saved before them keep their bytes (and stamps).
+        let json = serde_json::to_string(&v1).unwrap();
+        assert!(!json.contains("blacks") && !json.contains("mask"), "{json}");
+        // A hostile mask is held in range; one without ellipses or darkening is none.
+        let wild = Mask { ellipses: vec![Ellipse { cx: f32::NAN, cy: 0.5, rx: 1.0, ry: 1.0, feather: 0.5 }], ev: 1.0 };
+        assert_eq!(wild.sanitize(), None);
+        let big = Mask { ellipses: vec![Ellipse { cx: 9.0, cy: 0.5, rx: 50.0, ry: 0.0, feather: 7.0 }; 20], ev: 99.0 }.sanitize().unwrap();
+        assert_eq!(
+            (big.ellipses.len(), big.ev, big.ellipses[0].cx, big.ellipses[0].rx, big.ellipses[0].ry),
+            (MAX_ELLIPSES, 4.0, 1.5, 2.0, 0.01)
+        );
+    }
+}

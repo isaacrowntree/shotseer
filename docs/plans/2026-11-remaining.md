@@ -122,6 +122,18 @@ frames land in Suggested rejects.
   - a `faceeval`-style set from the owner's night, judged by the owner, never committed (real media).
 - **UI:** the day says once "Slow-shutter flash: judged on the flash-lit subject, not the trails", and a switch turns it off.
 
+### AIEDIT2: the agent's editing, extras (stream AIEDIT shipped the CLI loop, apply in the library, subjects)
+- `--auto` tuning on more real nights: a frame without faces takes its exposure from the median (DSC00941 got
+  +2.5 EV where the approved grade used +1.1); `SUBJECT_TARGET` comes from four frames.
+- A Lightroom radial gradient (`crs:CircularGradientBasedCorrections`) for the subject mask, mapped to uncropped
+  coordinates; and Blacks/HSL read back from Lightroom's sidecars (both written, neither read).
+- A stale suggestion's mask re-placed through the new geometry on request (today: refused, suggest again).
+- A side-by-side before/after for the suggestion (today: Y toggles it over the photo) and a "Suggested edits"
+  grid filter.
+- Marking subjects from the plain loupe, not only in Edit.
+- Suggestions over sync (they stay on the computer the agent ran on; applied edits travel).
+- The macOS and Windows UI routes for the two new steps.
+
 ### C2-REST: tethering leftovers (stream C2's "Left")
 - J7-02 network and firewall checklist.
 - J7-03 Active-mode (PORT) detection, which needs a libunftp command hook.

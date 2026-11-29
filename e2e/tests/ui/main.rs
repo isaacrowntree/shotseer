@@ -12,6 +12,7 @@
 
 mod a11y;
 mod ai;
+mod aiedit;
 mod card;
 mod cull;
 mod data;
@@ -124,6 +125,7 @@ async fn ui() {
     onboard::components(&mut c).await;
     library::steps(&mut c).await;
     develop::steps(&mut c).await;
+    aiedit::steps(&mut c).await; // stream AIEDIT: subjects and suggested edits
     media::steps(&mut c).await;
     marks::steps(&mut c).await;
     ai::steps(&mut c).await;

@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-render 1  "render " 
+.SH NAME
+siftshot\-render \- Render a photo with its edit (or, with \-\-suggested, its suggestion applied) to a JPEG, to check it
+.SH SYNOPSIS
+\fBsiftshot render\fR [\fB\-\-suggested\fR] [\fB\-\-size\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-out\fR> <\fIFILE\fR> 
+.SH DESCRIPTION
+Render a photo with its edit (or, with \-\-suggested, its suggestion applied) to a JPEG, to check it
+.SH OPTIONS
+.TP
+\fB\-\-suggested\fR
+With the photo\*(Aqs suggested edit applied
+.TP
+\fB\-\-out\fR \fI<OUT>\fR
+The JPEG to write
+.TP
+\fB\-\-size\fR \fI<SIZE>\fR [default: 1600]
+Long edge, px
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIFILE\fR>
+The photo
