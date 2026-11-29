@@ -190,7 +190,8 @@ async fn saved(s: &Session, path: &Value) -> Value {
 }
 
 /// Suggestions made by the CLI (as an agent makes them) badge their tiles; Y shows one over the photo
-/// (the GPU drawing it as the Rust renderer does: process 2's mask, blacks, roll-off, purple, skin);
+/// (the GPU drawing it as the Rust renderer does: process 2's mask, blacks, roll-off, purple, skin, and
+/// process 3's Pop and Sheen through the mask);
 /// Shift+Y applies it, keeping the crop, as one undo step; Undo brings the suggestion back, Redo applies
 /// it again; Dismiss forgets one (Undo: back); "Apply all suggestions" applies the day's in one step.
 async fn suggested_edit_badge_apply_dismiss_undo(c: &mut Ctx) {
@@ -201,7 +202,7 @@ async fn suggested_edit_badge_apply_dismiss_undo(c: &mut Ctx) {
     day_again(s).await;
     let b_tile = photo_tile(s, 4, "sug-b").await;
     let b = edit_tile(s, &b_tile).await;
-    let params = r#"{"exposure":0.8,"blacks":-40,"rolloff":50,"purple_sat":-30,"purple_lum":-10,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.3}}"#;
+    let params = r#"{"exposure":0.8,"blacks":-40,"rolloff":50,"purple_sat":-30,"purple_lum":-10,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.3},"pop":60,"sheen":50}"#;
     for p in [&a, &b] {
         let v = cli(s, &["suggest-edit", "--params", params, "--reason", "e2e: brighter people, darker edges", "--yes"], p);
         assert_eq!(v["by"], json!("agent"), "{v}");
@@ -223,16 +224,30 @@ async fn suggested_edit_badge_apply_dismiss_undo(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#viewer-suggestion') && document.querySelector('#develop-suggestion-show')?.getAttribute('aria-pressed') === 'true'", 5, TRUE).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     // GPU vs Rust on the suggested (graded) edit.
-    s.js("window.__sugParity = null; (async () => { const cv = document.querySelector('#viewer-canvas'), path = cv.dataset.path; const g = await window.__TAURI__.core.invoke('get_suggestion', {path}); const url = await window.__TAURI__.core.invoke('develop_preview', {path, edit: g.edit, max: 2400}); const im = new Image(); im.src = url; await im.decode(); const W = 96, H = Math.round(W * cv.height / cv.width); const shrink = (src, w, h) => { let cur = src, cw = src.width || src.naturalWidth, ch = src.height || src.naturalHeight; do { cw = Math.max(w, Math.round(cw / 2)); ch = Math.max(h, Math.round(ch / 2)); const k = document.createElement('canvas'); k.width = cw; k.height = ch; const x = k.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cur, 0, 0, cw, ch); cur = k; } while (cw > w || ch > h); return cur.getContext('2d').getImageData(0, 0, w, h).data; }; const p = shrink(cv, W, H), q = shrink(im, W, H); let d = 0; const sg = [0, 0, 0]; for (let i = 0; i < p.length; i += 4) for (let k = 0; k < 3; k++) { d += Math.abs(p[i + k] - q[i + k]); sg[k] += (p[i + k] - q[i + k]) / (W * H); } window.__sugParity = {diff: d / (W * H * 3), signed: sg.map(v => +v.toFixed(2)), process: g.edit.process}; })().catch(e => window.__sugParity = {error: String(e)}); return 1").await;
+    // GPU vs Rust on the suggested (graded, popped: process 3) edit, at 96 px for the overall match, and
+    // at 256 px for Pop and Sheen: the GPU must be nearer the Rust render with them than without them.
+    s.js(r#"window.__sugParity = null; (async () => {
+      const cv = document.querySelector('#viewer-canvas'), path = cv.dataset.path;
+      const g = await window.__TAURI__.core.invoke('get_suggestion', {path});
+      const load = async (edit) => { const im = new Image(); im.src = await window.__TAURI__.core.invoke('develop_preview', {path, edit, max: 2400}); await im.decode(); return im; };
+      const [im, flat] = [await load(g.edit), await load({...g.edit, pop: 0, sheen: 0})];
+      const shrink = (src, w, h) => { let cur = src, cw = src.width || src.naturalWidth, ch = src.height || src.naturalHeight; do { cw = Math.max(w, Math.round(cw / 2)); ch = Math.max(h, Math.round(ch / 2)); const k = document.createElement('canvas'); k.width = cw; k.height = ch; const x = k.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(cur, 0, 0, cw, ch); cur = k; } while (cw > w || ch > h); return cur.getContext('2d').getImageData(0, 0, w, h).data; };
+      const cmp = (W, a, b) => { const H = Math.round(W * cv.height / cv.width), p = shrink(a, W, H), q = shrink(b, W, H); let d = 0; const sg = [0, 0, 0]; for (let i = 0; i < p.length; i += 4) for (let k = 0; k < 3; k++) { d += Math.abs(p[i + k] - q[i + k]); sg[k] += (p[i + k] - q[i + k]) / (W * H); } return {diff: d / (W * H * 3), signed: sg.map(v => +v.toFixed(2))}; };
+      const base = cmp(96, cv, im);
+      window.__sugParity = {...base, process: g.edit.process, pop: g.edit.pop, popped: +cmp(256, cv, im).diff.toFixed(3), unpopped: +cmp(256, cv, flat).diff.toFixed(3), effect: +cmp(256, im, flat).diff.toFixed(3)};
+    })().catch(e => window.__sugParity = {error: String(e)}); return 1"#).await;
     let parity = s.wait_js("window.__sugParity", 30, |v| !v.is_null()).await;
     println!("  suggested edit, gpu vs rust: {parity}");
     let bias = if s.route.platform == siftshot_e2e::Platform::Linux { 1.5 } else { 1.0 };
+    let f = |k: &str| parity[k].as_f64().unwrap_or(f64::NAN);
     assert!(
-        parity["diff"].as_f64().is_some_and(|d| d < 2.0)
+        f("diff") < 2.0
             && parity["signed"].as_array().is_some_and(|v| v.iter().all(|x| x.as_f64().unwrap_or(9.0).abs() < bias))
-            && parity["process"].as_u64().is_some_and(|p| p >= 2),
+            && parity["process"].as_u64().is_some_and(|p| p >= 3)
+            && f("pop") == 60.0,
         "the GPU draws the grading as the Rust renderer does: {parity}"
     );
+    assert!(f("effect") > 0.3 && f("popped") < f("unpopped"), "the GPU draws Pop and Sheen as the Rust renderer does: {parity}");
     s.shot("07o-suggestion-shown").await;
     // Shift+Y: applied, the crop kept, one undo step.
     s.press("Shift+y").await;

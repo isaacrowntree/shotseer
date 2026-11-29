@@ -200,7 +200,11 @@ pub fn paste(onto: &Edit, from: &Edit, tools: &[Tool]) -> Edit {
     };
     for t in tools {
         match t {
-            Tool::Light => group("Light", &mut e),
+            // Pop and Sheen (the Presence section) go with the light.
+            Tool::Light => {
+                group("Light", &mut e);
+                group("Presence", &mut e);
+            }
             Tool::Colour => group("Colour", &mut e),
             Tool::Straighten => e.angle = from.angle,
             // The crop is a share of the turned frame, so the turn goes with it.

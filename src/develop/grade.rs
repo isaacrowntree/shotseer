@@ -48,6 +48,12 @@ pub struct Mask {
 impl Mask {
     /// Values in range, NaN out; None when nothing is left (no ellipse, or no darkening).
     pub fn sanitize(&self) -> Option<Mask> {
+        self.sanitize_keep(false)
+    }
+
+    /// [`Mask::sanitize`]; with `flat`, a mask that darkens nothing is kept (it still says where
+    /// Pop and Sheen act, process 3).
+    pub fn sanitize_keep(&self, flat: bool) -> Option<Mask> {
         let f = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
         let ellipses: Vec<Ellipse> = self
             .ellipses
@@ -63,7 +69,7 @@ impl Mask {
             })
             .collect();
         let ev = f(self.ev, -2.0, 4.0, 0.0);
-        (!ellipses.is_empty() && ev != 0.0).then_some(Mask { ellipses, ev })
+        (!ellipses.is_empty() && (ev != 0.0 || flat)).then_some(Mask { ellipses, ev })
     }
 
     /// How much of the darkening applies at a point of a `w`×`h` output (pixels): 0 inside a

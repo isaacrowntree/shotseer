@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 pub mod export;
 pub mod grade;
 pub mod history;
+pub mod presence;
 pub mod subjects;
 pub mod suggest;
 
@@ -26,7 +27,7 @@ pub struct Slider {
     /// The `Edit` field it sets.
     pub id: &'static str,
     pub label: &'static str,
-    /// Panel section: "Straighten", "Light" or "Colour".
+    /// Panel section: "Straighten", "Light", "Presence" or "Colour".
     pub group: &'static str,
     pub min: f64,
     pub max: f64,
@@ -54,9 +55,10 @@ const fn slider(
     Slider { id, label, group, min: -lim, max: lim, step, decimals, unit }
 }
 
-/// Every develop slider, in panel order. Zero is always untouched; all but Highlight roll-off (0…100)
-/// are centred on it. Blacks, Highlight roll-off and the purple/skin sliders are process 2's
-/// (ADR 0019 addendum, stream AIEDIT): an edit using them renders with process 2 or later.
+/// Every develop slider, in panel order. Zero is always untouched; all but Highlight roll-off, Pop and
+/// Sheen (0…100) are centred on it. Blacks, Highlight roll-off and the purple/skin sliders are process
+/// 2's (ADR 0019 addendum, stream AIEDIT): an edit using them renders with process 2 or later. Pop and
+/// Sheen (local contrast through the subject mask, `presence`) are process 3's (stream POP).
 pub const SLIDERS: &[Slider] = &[
     slider("angle", "Angle", "Straighten", 45.0, 0.1, 1, "°"),
     slider("exposure", "Exposure", "Light", 4.0, 0.05, 2, " EV"),
@@ -65,6 +67,8 @@ pub const SLIDERS: &[Slider] = &[
     slider("shadows", "Shadows", "Light", 100.0, 1.0, 0, ""),
     slider("blacks", "Blacks", "Light", 100.0, 1.0, 0, ""),
     range("rolloff", "Highlight roll-off", "Light", 0.0, 100.0, 1.0, ""),
+    range("pop", "Pop", "Presence", 0.0, 100.0, 1.0, ""),
+    range("sheen", "Sheen", "Presence", 0.0, 100.0, 1.0, ""),
     slider("temp", "Temperature", "Colour", 100.0, 1.0, 0, ""),
     slider("tint", "Tint", "Colour", 100.0, 1.0, 0, ""),
     slider("vibrance", "Vibrance", "Colour", 100.0, 1.0, 0, ""),
@@ -91,18 +95,65 @@ pub struct Process {
     pub knee: f32,
     /// Blacks act on tones below this linear luminance (channel mean), fully at black.
     pub floor: f32,
+    /// Pop (process 3, `presence`): the blur's sigma as a share of the output's long edge (0: no Pop),
+    /// the long edge of the grid the luminance is averaged on before blurring, and the gain at 100.
+    pub pop_radius: f32,
+    pub pop_grid: u32,
+    pub pop_gain: f32,
+    /// Sheen (process 3): the same, at a fine radius, toward bright detail in dark surroundings.
+    pub sheen_radius: f32,
+    pub sheen_grid: u32,
+    pub sheen_gain: f32,
+    /// Halo limit: a luminance difference from the local mean of `halo` counts half (d / (1 + |d| / halo)).
+    pub halo: f32,
 }
+
+/// Process 1 and 2: no presence tools.
+const NO_PRESENCE: Process = Process {
+    version: 0,
+    wb: 0.004,
+    tone: 0.35,
+    grade: false,
+    knee: 0.55,
+    floor: 0.02,
+    pop_radius: 0.0,
+    pop_grid: 0,
+    pop_gain: 0.0,
+    sheen_radius: 0.0,
+    sheen_grid: 0,
+    sheen_gain: 0.0,
+    halo: 0.0,
+};
 
 /// Every process version, oldest first (`version` = index + 1). Version 2 renders version 1's tools
 /// exactly as version 1 did and adds the grading tools (`grade`), so an old edit taking up a new tool
-/// can move to version 2 without changing what it already showed.
+/// can move to version 2 without changing what it already showed; version 3 adds Pop and Sheen the
+/// same way.
 pub const PROCESSES: &[Process] = &[
-    Process { version: 1, wb: 0.004, tone: 0.35, grade: false, knee: 0.55, floor: 0.02 },
-    Process { version: 2, wb: 0.004, tone: 0.35, grade: true, knee: 0.55, floor: 0.02 },
+    Process { version: 1, wb: 0.004, tone: 0.35, grade: false, knee: 0.55, floor: 0.02, ..NO_PRESENCE },
+    Process { version: 2, wb: 0.004, tone: 0.35, grade: true, knee: 0.55, floor: 0.02, ..NO_PRESENCE },
+    Process {
+        version: 3,
+        wb: 0.004,
+        tone: 0.35,
+        grade: true,
+        knee: 0.55,
+        floor: 0.02,
+        pop_radius: 0.015,
+        pop_grid: 256,
+        pop_gain: 1.6,
+        sheen_radius: 0.0035,
+        sheen_grid: 1024,
+        sheen_gain: 2.5,
+        halo: 0.12,
+    },
 ];
 
 /// The first process version with the grading tools.
 pub const GRADE_PROCESS: u32 = 2;
+
+/// The first process version with Pop and Sheen.
+pub const PRESENCE_PROCESS: u32 = 3;
 
 /// The process version new edits are made with.
 pub const PROCESS: u32 = PROCESSES.len() as u32;
@@ -177,6 +228,16 @@ pub struct Edit {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub mask: Option<grade::Mask>,
+    /// Process 3: local contrast at a large radius on luminance (Lightroom's Clarity), inside the
+    /// subject mask (the whole frame without one), 0…100.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub pop: f32,
+    /// Process 3: fine local contrast toward bright detail in dark surroundings (hair sheen;
+    /// Lightroom's Texture), inside the subject mask, 0…100.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub sheen: f32,
 }
 
 fn is_zero(v: &f32) -> bool {
@@ -206,6 +267,8 @@ impl Default for Edit {
             purple_lum: 0.0,
             skin_lum: 0.0,
             mask: None,
+            pop: 0.0,
+            sheen: 0.0,
         }
     }
 }
@@ -243,6 +306,8 @@ impl Edit {
             "purple_sat" => self.purple_sat,
             "purple_lum" => self.purple_lum,
             "skin_lum" => self.skin_lum,
+            "pop" => self.pop,
+            "sheen" => self.sheen,
             _ => return None,
         })
     }
@@ -263,6 +328,8 @@ impl Edit {
             "purple_sat" => &mut self.purple_sat,
             "purple_lum" => &mut self.purple_lum,
             "skin_lum" => &mut self.skin_lum,
+            "pop" => &mut self.pop,
+            "sheen" => &mut self.sheen,
             _ => return None,
         })
     }
@@ -281,11 +348,15 @@ impl Edit {
         e.quarter = self.quarter % 4;
         e.spots = self.spots.iter().filter_map(crate::dust::Spot::sanitize).take(crate::dust::remove::MAX_SPOTS).collect();
         e.process = self.process.clamp(1, PROCESS);
-        e.mask = self.mask.as_ref().and_then(grade::Mask::sanitize);
-        // A grading tool needs process 2; version 2 renders version 1's tools the same, so moving up
-        // changes nothing the edit already showed.
+        // A mask that darkens nothing still says where Pop and Sheen act.
+        e.mask = self.mask.as_ref().and_then(|m| m.sanitize_keep(e.uses_presence()));
+        // A grading tool needs process 2, Pop or Sheen process 3; each version renders the earlier
+        // ones' tools the same, so moving up changes nothing the edit already showed.
         if e.uses_grade() && e.process < GRADE_PROCESS {
             e.process = GRADE_PROCESS;
+        }
+        if e.uses_presence() && e.process < PRESENCE_PROCESS {
+            e.process = PRESENCE_PROCESS;
         }
         e
     }
@@ -298,6 +369,11 @@ impl Edit {
             || self.purple_lum != 0.0
             || self.skin_lum != 0.0
             || self.mask.is_some()
+    }
+
+    /// Pop or Sheen set (process 3).
+    pub fn uses_presence(&self) -> bool {
+        self.pop != 0.0 || self.sheen != 0.0
     }
 
     /// The geometry half of the edit (straighten and crop): the owner's, never an agent's.
@@ -444,6 +520,7 @@ pub fn tone(img: &mut RgbImage, e: &Edit) {
 /// [`tone`] with the given process constants (mirrored in `gldevelop.ts`).
 pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
     let graded = p.grade && e.uses_grade();
+    let presence = p.pop_radius > 0.0 && e.uses_presence();
     if e.exposure == 0.0
         && e.contrast == 0.0
         && e.highlights == 0.0
@@ -453,6 +530,7 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
         && e.vibrance == 0.0
         && e.saturation == 0.0
         && !graded
+        && !presence
     {
         return;
     }
@@ -485,32 +563,51 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
         }
     };
     let dec = |v: f32| lookup(&dec_t, v.clamp(0.0, 1.0));
+    // Everything up to contrast, display space (the luminance Pop and Sheen work against).
+    let base = |p: [u8; 3], x: f32, y: f32| -> [f32; 3] {
+        let mut r = lin[p[0] as usize] * gain * wr;
+        let mut g = lin[p[1] as usize] * gain * wg;
+        let mut b = lin[p[2] as usize] * gain * wb;
+        // Process 2's grading in linear light: the subject mask, blacks, highlight roll-off.
+        if let Some(gr) = &gp {
+            [r, g, b] = gr.linear([r, g, b], x, y);
+        }
+        // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue.
+        let l = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(1e-6);
+        let ld = enc(l);
+        let ws = (1.0 - ld / 0.5).clamp(0.0, 1.0).powi(2);
+        let wh = ((ld - 0.5) / 0.5).clamp(0.0, 1.0).powi(2);
+        let ld2 = (ld + sh * k * ws + hi * k * wh).clamp(0.0, 1.0);
+        let ratio = dec(ld2) / l;
+        r *= ratio;
+        g *= ratio;
+        b *= ratio;
+        // To display space; contrast around mid-grey.
+        let mut c = [enc(r), enc(g), enc(b)];
+        if con != 0.0 {
+            for v in c.iter_mut() {
+                *v = (*v - 0.5) * (1.0 + con) + 0.5;
+            }
+        }
+        c
+    };
+    // Process 3: Pop and Sheen need the frame's blurred luminance first (`presence`).
     let row_len = img.width() as usize * 3;
+    let pres = if presence {
+        let src: &RgbImage = img;
+        presence::Presence::new(e, p, img.width(), img.height(), |x, y| {
+            presence::luma(base(src.get_pixel(x, y).0, x as f32 + 0.5, y as f32 + 0.5))
+        })
+    } else {
+        None
+    };
     img.par_chunks_mut(row_len.max(3)).enumerate().for_each(|(y, chunk)| {
         for (x, p) in chunk.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            let mut r = lin[p[0] as usize] * gain * wr;
-            let mut g = lin[p[1] as usize] * gain * wg;
-            let mut b = lin[p[2] as usize] * gain * wb;
-            // Process 2's grading in linear light: the subject mask, blacks, highlight roll-off.
-            if let Some(gr) = &gp {
-                [r, g, b] = gr.linear([r, g, b], x as f32 + 0.5, y as f32 + 0.5);
-            }
-            // Highlights / shadows on luminance (in display space), applied as a ratio to keep hue.
-            let l = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(1e-6);
-            let ld = enc(l);
-            let ws = (1.0 - ld / 0.5).clamp(0.0, 1.0).powi(2);
-            let wh = ((ld - 0.5) / 0.5).clamp(0.0, 1.0).powi(2);
-            let ld2 = (ld + sh * k * ws + hi * k * wh).clamp(0.0, 1.0);
-            let ratio = dec(ld2) / l;
-            r *= ratio;
-            g *= ratio;
-            b *= ratio;
-            // To display space; contrast around mid-grey.
-            let mut c = [enc(r), enc(g), enc(b)];
-            if con != 0.0 {
-                for v in c.iter_mut() {
-                    *v = (*v - 0.5) * (1.0 + con) + 0.5;
-                }
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let mut c = base(*p, fx, fy);
+            // Process 3: local contrast on luminance through the subject mask, hue kept.
+            if let Some(pr) = &pres {
+                c = pr.apply(c, fx, fy);
             }
             // Process 2: purple/magenta and skin, hue kept (HSV), as the prototype grade.
             if let Some(gr) = &gp {
@@ -988,7 +1085,7 @@ mod tests {
             *e.value_mut(s.id).unwrap() = f32::NAN;
             assert_eq!(e.sanitize().value(s.id), Some(0.0));
             assert!(s.min <= 0.0 && s.max > 0.0 && s.step > 0.0, "{}: zero is in range", s.id);
-            assert!(s.min == -s.max || s.id == "rolloff", "{}: centred on zero", s.id);
+            assert!(s.min == -s.max || ["rolloff", "pop", "sheen"].contains(&s.id), "{}: centred on zero", s.id);
         }
         assert_eq!(SLIDERS.iter().find(|s| s.id == "angle").map(|s| s.max), Some(45.0), "±45° everywhere");
     }

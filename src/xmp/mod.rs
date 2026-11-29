@@ -769,6 +769,10 @@ const GRADE: &[&str] = &[
     "LuminanceAdjustmentOrange",
 ];
 
+/// Process 3's Pop and Sheen as Lightroom's Clarity and Texture (stream POP): written only without a
+/// subject mask (Lightroom would apply them to the whole frame), and only when set (or once set).
+const PRESENCE: &[&str] = &["Clarity2012", "Texture"];
+
 /// Is Lightroom's value for a property siftshot owns still the default?
 fn neutral(key: &str, v: Option<&str>) -> bool {
     let Some(v) = v else { return true };
@@ -1099,6 +1103,18 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     }
     if e.rolloff != 0.0 || e.mask.is_some() {
         m.kept.push("highlight roll-off and the subject mask: in siftshot:Edit only (Lightroom doesn't see them)".into());
+    }
+    // Process 3's Pop and Sheen are Lightroom's Clarity and Texture when they act on the whole frame;
+    // through the subject mask Lightroom would apply them everywhere, so then only siftshot:Edit has them.
+    let whole = e.mask.is_none();
+    for (k, v) in PRESENCE.iter().zip([e.pop, e.sheen]) {
+        let v = if whole { v } else { 0.0 };
+        if v != 0.0 || had(k) {
+            put(k, fmt_int(v as f64));
+        }
+    }
+    if !whole && e.uses_presence() {
+        m.kept.push("Pop and Sheen through the subject mask: in siftshot:Edit only (Lightroom doesn't see them)".into());
     }
 
     // White balance: Lightroom's is absolute (Kelvin) for raws, so it needs the as-shot values.

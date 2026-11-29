@@ -2122,6 +2122,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -2144,6 +2150,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
@@ -5215,6 +5227,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -5237,6 +5255,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
@@ -5411,6 +5435,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -5433,6 +5463,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
