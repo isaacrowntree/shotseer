@@ -137,7 +137,11 @@ fn svg_tree(bytes: &[u8]) -> Result<resvg::usvg::Tree> {
 
 /// An SVG drawn at `tw` px wide (at most `max_h` tall), so it's sharp at every export size.
 fn svg_mark(path: &str, tw: u32, max_h: u32) -> Result<RgbaImage> {
-    let tree = svg_tree(&std::fs::read(path).with_context(|| format!("reading the watermark {path}"))?)?;
+    svg_mark_bytes(&std::fs::read(path).with_context(|| format!("reading the watermark {path}"))?, tw, max_h)
+}
+
+fn svg_mark_bytes(svg: &[u8], tw: u32, max_h: u32) -> Result<RgbaImage> {
+    let tree = svg_tree(svg)?;
     let (sw, sh) = (tree.size().width(), tree.size().height());
     if !(sw > 0.0 && sh > 0.0) {
         bail!("the watermark SVG has no size");
@@ -159,6 +163,15 @@ fn svg_mark(path: &str, tw: u32, max_h: u32) -> Result<RgbaImage> {
         })
         .collect();
     RgbaImage::from_raw(w, h, px).context("the watermark SVG couldn't be drawn")
+}
+
+/// An SVG (bytes) drawn as a PNG `width` px wide, keeping its transparency: for a destination
+/// that can't draw SVG itself (Nexxara's gallery watermark).
+pub fn svg_to_png(svg: &[u8], width: u32) -> Result<Vec<u8>> {
+    let img = svg_mark_bytes(svg, width, width.saturating_mul(4))?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png)?;
+    Ok(out.into_inner())
 }
 
 /// Where a `tw`×`th` mark's top-left corner goes on an `iw`×`ih` photo (a margin of 3% of the short side).

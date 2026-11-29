@@ -134,6 +134,8 @@ The error object, `error`:
 | [`siftshot publish nexxara signout`](#publish-nexxara-signout) | one object | yes, no dry run: forgetting the sign-in is the change asked for |
 | [`siftshot publish nexxara status`](#publish-nexxara-status) | one object | no |
 | [`siftshot publish nexxara destinations`](#publish-nexxara-destinations) | one object | no |
+| [`siftshot publish nexxara create-edition`](#publish-nexxara-create-edition) | one object | yes, `--dry-run` |
+| [`siftshot publish nexxara edition-watermark`](#publish-nexxara-edition-watermark) | one object | yes, `--dry-run` |
 | [`siftshot publish nexxara upload`](#publish-nexxara-upload) | JSON lines | yes, no dry run: uploads to the site and never changes the library; resumable with --resume |
 | [`siftshot publish nexxara jobs`](#publish-nexxara-jobs) | one object | no |
 | [`siftshot publish nexxara live`](#publish-nexxara-live) | JSON lines | yes, `--dry-run` |
@@ -1037,13 +1039,55 @@ Besides `schema` and `command`:
 
 ### publish-nexxara-destinations
 
-`siftshot publish nexxara destinations --json`: one object. `publish nexxara destinations`: the galleries you may upload to.
+`siftshot publish nexxara destinations --json`: one object. `publish nexxara destinations`: the galleries you may upload to, and the companies you may
+create galleries in (`create-edition --company`).
 
 Besides `schema` and `command`:
 
 | field | type | |
 |---|---|---|
+| `companies` | array of Company | `{ "id" (null: no company, an event of your own), "name" }` each. |
 | `destinations` | array of any | `{ "id", "group", "subgroup", "name", "date", "protected" }` each. |
+
+
+### publish-nexxara-create-edition
+
+`siftshot publish nexxara create-edition --json`: one object. `publish nexxara create-edition --json`: the gallery (created, or the existing one with the same
+company, event and gallery names), or with `--dry-run` what would be asked for and whether it
+already exists.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `company` | Company |  |
+| `dry_run` | boolean |  |
+| `edition` | CreatedEdition or null (may be absent) | The gallery (null with --dry-run). |
+| `existing` | any (may be absent) | A gallery you can already upload to with these names (`destinations`' shape), if any. |
+| `request` | NewEdition |  |
+| `server` | string |  |
+| `url` | string or null (may be absent) | The gallery's page, when it's among your destinations. |
+
+
+### publish-nexxara-edition-watermark
+
+`siftshot publish nexxara edition-watermark --json`: one object. `publish nexxara edition-watermark --json`: what was sent (an SVG goes as a PNG drawn from it)
+and, unless `--dry-run`, the watermark as Nexxara stored it.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `bytes` | integer |  |
+| `content_type` | string |  |
+| `dry_run` | boolean |  |
+| `edition` | string |  |
+| `file` | string |  |
+| `opacity` | number |  |
+| `position` | string |  |
+| `rasterised` | boolean | The file was an SVG, drawn as a PNG (Nexxara's overlay doesn't draw SVG). |
+| `server` | string |  |
+| `watermark` | WatermarkSet or null (may be absent) |  |
 
 
 ### publish-nexxara-upload

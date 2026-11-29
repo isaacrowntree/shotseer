@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-publish\-nexxara\-upload \- Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable
 .SH SYNOPSIS
-\fBsiftshot publish nexxara upload\fR [\fB\-\-edition\fR] [\fB\-\-server\fR] [\fB\-\-picks\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-watermark\fR] [\fB\-\-resume\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
+\fBsiftshot publish nexxara upload\fR [\fB\-\-edition\fR] [\fB\-\-server\fR] [\fB\-\-picks\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-watermark\fR] [\fB\-\-resume\fR] [\fB\-\-bracket\fR] [\fB\-\-brackets\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
 .SH DESCRIPTION
 Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable
 .SH OPTIONS
@@ -59,6 +59,12 @@ Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftsho
 .TP
 \fB\-\-resume\fR \fI<JOB>\fR
 Carry on with an interrupted upload (its id from `jobs` or the end of the run)
+.TP
+\fB\-\-bracket\fR \fI<NAME>\fR
+Put every photo in this bracket in the gallery (photos named in \-\-brackets go in theirs)
+.TP
+\fB\-\-brackets\fR \fI<MANIFEST>\fR
+A JSON object of file → bracket name (or {"name", "key", "order"}) deciding each photo\*(Aqs bracket; its files are uploaded too. Relative paths are from the manifest\*(Aqs folder
 .TP
 \fB\-\-json\fR
 Print the result as JSON (docs/cli/json.md); messages go to stderr

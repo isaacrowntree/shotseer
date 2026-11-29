@@ -91,6 +91,74 @@ pub struct Destination {
     pub protected: bool,
 }
 
+/// A company (or "No company": `id` None) the user may create galleries in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+pub struct Company {
+    pub id: Option<String>,
+    pub name: String,
+}
+
+/// A gallery to create (Nexxara: an edition, in an event created too if there's none by that
+/// name in the company). Creating the same names again gives back the same gallery.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NewEdition {
+    /// None: an event of the user's own, in no company.
+    pub company_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<String>,
+    pub edition_name: String,
+    /// `YYYY-MM-DD` or an ISO date-time (its date is used); none: today.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<String>,
+    /// IANA zone for the gallery's capture times ("Australia/Sydney").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+}
+
+/// The gallery a [`NewEdition`] gave.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CreatedEdition {
+    pub id: String,
+    pub name: String,
+    pub event_id: String,
+    pub company_id: Option<String>,
+    /// False: it already existed (same company, event and gallery names).
+    pub created: bool,
+    pub event_created: bool,
+}
+
+/// A gallery's watermark to set (drawn by the destination on what it serves).
+#[derive(Debug, Clone)]
+pub struct EditionWatermark {
+    /// PNG, JPEG or WebP bytes (an SVG is drawn to a PNG first).
+    pub bytes: Vec<u8>,
+    pub mime: String,
+    pub file_name: String,
+    /// top-left, top-right, bottom-left, bottom-right, center or tile.
+    pub position: String,
+    /// 0..1.
+    pub opacity: f32,
+}
+
+/// Where a gallery watermark can go.
+pub const WATERMARK_POSITIONS: [&str; 6] = ["top-left", "top-right", "bottom-left", "bottom-right", "center", "tile"];
+
+/// A gallery watermark as the destination stored it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct WatermarkSet {
+    pub edition: String,
+    pub key: String,
+    pub file_name: String,
+    pub content_type: String,
+    pub position: String,
+    pub opacity: f32,
+}
+
 /// What file goes for each photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -168,6 +236,62 @@ pub struct Metadata {
     pub quality_score: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub faces: Option<Faces>,
+    /// The bracket the photo goes in at the destination (contract v1.1), chosen per photo by
+    /// whoever starts the job (an agent decides from what's in the photos).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bracket: Option<Bracket>,
+}
+
+/// A group of photos inside a gallery (Nexxara: a bracket), as the uploader decided it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+pub struct Bracket {
+    /// Stable id within the gallery: the same key is the same bracket on every upload.
+    pub key: String,
+    pub name: String,
+    /// Its place among the gallery's brackets (0 first); none: by time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
+}
+
+impl Bracket {
+    /// A bracket called `name`, keyed by its name ("First Dance!" → `first-dance`), so the
+    /// same name sent again lands in the same bracket. None for a name with nothing usable.
+    pub fn named(name: &str) -> Option<Bracket> {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let key = bracket_key(&name);
+        if key.is_empty() || name.chars().count() > 200 {
+            return None;
+        }
+        Some(Bracket { key, name, order: None })
+    }
+}
+
+/// `First Dance – Town Hall!` → `first-dance-town-hall`: lowercase letters and digits joined by
+/// `-` (other scripts are kept as they are, lowercased), at most 100 bytes.
+pub fn bracket_key(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            if c.is_ascii() {
+                out.push(c);
+            } else {
+                // Keys are ASCII on the wire: other letters go as their code point.
+                out.push_str(&format!("u{:04x}", c as u32));
+            }
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    while out.len() > 100 {
+        out.pop();
+        while out.ends_with('-') {
+            out.pop();
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -224,6 +348,9 @@ pub struct ItemState {
     pub error: Option<String>,
     /// What went, when it wasn't the file itself ("rendered as JPEG").
     pub note: Option<String>,
+    /// The bracket it goes in at the destination (kept for resume).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bracket: Option<Bracket>,
 }
 
 /// A publish: where, how, and each photo's state. Saved after every batch for resume.
@@ -268,6 +395,7 @@ impl Job {
                     duplicate: false,
                     error: None,
                     note: None,
+                    bracket: None,
                 })
                 .collect(),
             created: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
@@ -280,13 +408,28 @@ impl Job {
         self.watermarks = w;
         self
     }
+    /// The same job with each photo's bracket (photos not in `brackets` go in none).
+    pub fn with_brackets(mut self, brackets: &std::collections::HashMap<PathBuf, Bracket>) -> Job {
+        for it in &mut self.items {
+            it.bracket = brackets.get(Path::new(&it.photo)).cloned();
+        }
+        self
+    }
     /// Queue one more photo (live publishing); false if it's already in the job.
     pub fn add(&mut self, photo: &Path) -> bool {
         let p = photo.display().to_string();
         if self.items.iter().any(|i| i.photo == p) {
             return false;
         }
-        self.items.push(ItemState { photo: p, state: State::Pending, remote_id: None, duplicate: false, error: None, note: None });
+        self.items.push(ItemState {
+            photo: p,
+            state: State::Pending,
+            remote_id: None,
+            duplicate: false,
+            error: None,
+            note: None,
+            bracket: None,
+        });
         true
     }
     pub fn count(&self, s: State) -> usize {
@@ -439,6 +582,18 @@ pub trait Publisher: Send + Sync {
         on_bytes: &mut dyn FnMut(&str, u64, u64),
         cancel: &Cancel,
     ) -> Result<Vec<Outcome>>;
+    /// The companies the user may create galleries in (contract v1.1).
+    fn companies(&self) -> Result<Vec<Company>> {
+        Err(anyhow!("{} can't create galleries from Siftshot", self.name()))
+    }
+    /// Create a gallery, or give back the one with the same names (contract v1.1).
+    fn create_edition(&self, _new: &NewEdition) -> Result<CreatedEdition> {
+        Err(anyhow!("{} can't create galleries from Siftshot", self.name()))
+    }
+    /// Set a gallery's own watermark (contract v1.1).
+    fn set_edition_watermark(&self, _edition: &str, _mark: &EditionWatermark) -> Result<WatermarkSet> {
+        Err(anyhow!("{} can't take a gallery watermark from Siftshot", self.name()))
+    }
     /// How many photos go in one `send`.
     fn batch_size(&self) -> usize {
         10
@@ -545,7 +700,8 @@ pub fn run_with(
             prog.file_bytes = 0.0;
             on(&prog);
             match ctx.prepare(&photo, job.send, &job.share, &job.watermarks, &scratch) {
-                Ok(pr) => {
+                Ok(mut pr) => {
+                    pr.metadata.bracket = job.items[i].bracket.clone();
                     if pr.temporary {
                         job.items[i].note = Some("rendered as a JPEG".into());
                     }

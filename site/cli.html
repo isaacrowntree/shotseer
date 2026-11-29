@@ -105,6 +105,8 @@
       <a class="chip" href="#siftshot-publish-nexxara-signout">siftshot publish nexxara signout</a>
       <a class="chip" href="#siftshot-publish-nexxara-status">siftshot publish nexxara status</a>
       <a class="chip" href="#siftshot-publish-nexxara-destinations">siftshot publish nexxara destinations</a>
+      <a class="chip" href="#siftshot-publish-nexxara-create-edition">siftshot publish nexxara create-edition</a>
+      <a class="chip" href="#siftshot-publish-nexxara-edition-watermark">siftshot publish nexxara edition-watermark</a>
       <a class="chip" href="#siftshot-publish-nexxara-upload">siftshot publish nexxara upload</a>
       <a class="chip" href="#siftshot-publish-nexxara-jobs">siftshot publish nexxara jobs</a>
       <a class="chip" href="#siftshot-publish-nexxara-live">siftshot publish nexxara live</a>
@@ -1424,7 +1426,9 @@
       <li><a href="#siftshot-publish-nexxara-signin"><code>signin</code></a> Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain</li>
       <li><a href="#siftshot-publish-nexxara-signout"><code>signout</code></a> Forget the sign-in on this computer (revoke it in your Nexxara profile's Connected apps)</li>
       <li><a href="#siftshot-publish-nexxara-status"><code>status</code></a> Who you're signed in as</li>
-      <li><a href="#siftshot-publish-nexxara-destinations"><code>destinations</code></a> The galleries (company › event › edition) you can upload to</li>
+      <li><a href="#siftshot-publish-nexxara-destinations"><code>destinations</code></a> The galleries (company › event › edition) you can upload to, and the companies you can create galleries in</li>
+      <li><a href="#siftshot-publish-nexxara-create-edition"><code>create-edition</code></a> Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery</li>
+      <li><a href="#siftshot-publish-nexxara-edition-watermark"><code>edition-watermark</code></a> Set a gallery's own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)</li>
       <li><a href="#siftshot-publish-nexxara-upload"><code>upload</code></a> Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable</li>
       <li><a href="#siftshot-publish-nexxara-jobs"><code>jobs</code></a> Uploads that didn't finish (to --resume)</li>
       <li><a href="#siftshot-publish-nexxara-live"><code>live</code></a> Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what's left when you stop resumes with `upload --resume`</li>
@@ -1473,9 +1477,63 @@
   </article>
   <article class="cli-cmd" id="siftshot-publish-nexxara-destinations">
     <h2><a href="#siftshot-publish-nexxara-destinations">siftshot publish nexxara destinations</a></h2>
-    <p>The galleries (company › event › edition) you can upload to</p>
+    <p>The galleries (company › event › edition) you can upload to, and the companies you can create galleries in</p>
     <pre class="usage">siftshot publish nexxara destinations [OPTIONS]</pre>
     <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-create-edition">
+    <h2><a href="#siftshot-publish-nexxara-create-edition">siftshot publish nexxara create-edition</a></h2>
+    <p>Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery</p>
+    <pre class="usage">siftshot publish nexxara create-edition [OPTIONS] --edition &lt;NAME&gt;</pre>
+    <dl>
+      <dt><code>--company &lt;ID|NAME&gt;</code></dt>
+      <dd>The company: its id or name (from `destinations`), or &quot;none&quot; for an event of your own. Without it, your one company if you have exactly one</dd>
+      <dt><code>--event &lt;NAME&gt;</code></dt>
+      <dd>The event's name (reused if the company has one by that name)</dd>
+      <dt><code>--event-id &lt;ID&gt;</code></dt>
+      <dd>An existing event's id instead of its name</dd>
+      <dt><code>--edition &lt;NAME&gt;</code></dt>
+      <dd>The gallery's name (&quot;Day 1&quot;)</dd>
+      <dt><code>--starts &lt;DATE&gt;</code></dt>
+      <dd>Its first day (YYYY-MM-DD or an ISO date-time; default today)</dd>
+      <dt><code>--ends &lt;DATE&gt;</code></dt>
+      <dd>Its last day (default: the first)</dd>
+      <dt><code>--timezone &lt;ZONE&gt;</code></dt>
+      <dd>The gallery's timezone for capture times (IANA, e.g. Australia/Sydney)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would be created (and whether it exists already); create nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask before creating (needed without a terminal)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-edition-watermark">
+    <h2><a href="#siftshot-publish-nexxara-edition-watermark">siftshot publish nexxara edition-watermark</a></h2>
+    <p>Set a gallery's own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)</p>
+    <pre class="usage">siftshot publish nexxara edition-watermark [OPTIONS] --edition &lt;ID&gt; &lt;FILE&gt;</pre>
+    <dl>
+      <dt><code>--edition &lt;ID&gt;</code></dt>
+      <dd>The gallery's id (from `destinations` or `create-edition`)</dd>
+      <dt><code>&lt;FILE&gt;</code></dt>
+      <dd>The picture</dd>
+      <dt><code>--position &lt;POSITION&gt;</code></dt>
+      <dd>Where it goes <span class="muted">(default: <code>bottom-right</code>; one of <code>top-left</code>, <code>top-right</code>, <code>bottom-left</code>, <code>bottom-right</code>, <code>center</code>, <code>tile</code>)</span></dd>
+      <dt><code>--opacity &lt;OPACITY&gt;</code></dt>
+      <dd>0 (invisible) to 1 <span class="muted">(default: <code>0.8</code>)</span></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Check the picture and say what would be sent; send nothing</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--server &lt;URL&gt;</code></dt>
@@ -1513,6 +1571,10 @@
       <dd>Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)</dd>
       <dt><code>--resume &lt;JOB&gt;</code></dt>
       <dd>Carry on with an interrupted upload (its id from `jobs` or the end of the run)</dd>
+      <dt><code>--bracket &lt;NAME&gt;</code></dt>
+      <dd>Put every photo in this bracket in the gallery (photos named in --brackets go in theirs)</dd>
+      <dt><code>--brackets &lt;MANIFEST&gt;</code></dt>
+      <dd>A JSON object of file → bracket name (or {&quot;name&quot;, &quot;key&quot;, &quot;order&quot;}) deciding each photo's bracket; its files are uploaded too. Relative paths are from the manifest's folder</dd>
       <dt><code>&lt;FILES&gt;</code></dt>
       <dd>Photos to upload</dd>
       <dt><code>--json</code></dt>

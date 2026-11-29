@@ -1,7 +1,12 @@
-//! Publishing (`publish nexxara signin|signout|status|destinations|upload|jobs`, ADR 0021 §3).
+//! Publishing (`publish nexxara signin|signout|status|destinations|create-edition|edition-watermark|
+//! upload|jobs|live`, ADR 0021 §3; Nexxara contract v1.1 in docs/publish/nexxara.md).
 
 use crate::*;
-use siftshot::publish::{self, Cancel, Job, Progress, Publisher, Report, SendAs, Share};
+use siftshot::publish::{
+    self, Bracket, Cancel, Company, CreatedEdition, EditionWatermark, Job, NewEdition, Progress, Publisher, Report, SendAs, Share,
+    WatermarkSet,
+};
+use std::collections::HashMap;
 use std::path::Path;
 
 /// Which Nexxara: `--server`, else `SIFTSHOT_NEXXARA_URL`, else Settings (production by default).
@@ -89,12 +94,18 @@ pub fn status(server_url: Option<String>) -> Result<()> {
 }
 
 pub fn destinations(server_url: Option<String>) -> Result<()> {
-    let d = nexxara(&server(server_url))?.destinations()?;
+    let p = nexxara(&server(server_url))?;
+    let d = p.destinations()?;
+    let companies = p.companies().unwrap_or_default();
     if out::json() {
-        return out::emit("publish nexxara destinations", &serde_json::json!({ "destinations": d }));
+        return out::emit("publish nexxara destinations", &serde_json::json!({ "destinations": d, "companies": companies }));
     }
     if d.is_empty() {
         println!("There's no gallery you can upload to.");
+    }
+    if !companies.is_empty() {
+        let names: Vec<&str> = companies.iter().map(|c| c.name.as_str()).collect();
+        println!("You can create galleries in: {} (siftshot publish nexxara create-edition)", names.join(", "));
     }
     for x in &d {
         println!(
@@ -144,6 +155,64 @@ fn saved_watermark(tick: bool) -> Result<Vec<siftshot::develop::export::Watermar
     Ok(marks)
 }
 
+/// `--bracket` (every photo) and `--brackets <manifest.json>` (per photo): each photo's bracket.
+/// The manifest maps a file (relative to the manifest's folder, or absolute) to a bracket name, or
+/// to `{ "name", "key"?, "order"? }`; its files are uploaded too. A file in the manifest wins over
+/// `--bracket`.
+pub fn brackets_for(photos: &mut Vec<PathBuf>, all: Option<&str>, manifest: Option<&Path>) -> Result<HashMap<PathBuf, Bracket>> {
+    let named = |name: &str, what: &str| {
+        Bracket::named(name).ok_or_else(|| {
+            fail(Code::Usage, format!("{what}: {name:?} isn't a usable bracket name (1 to 200 characters, some letters or digits)"))
+        })
+    };
+    let mut out = HashMap::new();
+    if let Some(m) = manifest {
+        let text = std::fs::read_to_string(m).map_err(|e| fail(Code::NotFound, format!("--brackets {}: {e}", m.display())))?;
+        let v: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| fail(Code::Usage, format!("--brackets {}: not JSON ({e})", m.display())))?;
+        let Some(map) = v.as_object() else {
+            return Err(fail(Code::Usage, "--brackets: the manifest is a JSON object of file → bracket name"));
+        };
+        let base = m.parent().map(Path::to_path_buf).unwrap_or_default();
+        for (file, b) in map {
+            let path = if Path::new(file).is_absolute() { PathBuf::from(file) } else { base.join(file) };
+            let path = path.canonicalize().map_err(|e| fail(Code::NotFound, format!("--brackets: {file}: {e}")))?;
+            let bracket = match b {
+                serde_json::Value::String(n) => named(n, file)?,
+                serde_json::Value::Object(o) => {
+                    let name = o.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                    let mut br = named(name, file)?;
+                    if let Some(k) = o.get("key").and_then(|k| k.as_str()) {
+                        let key = publish::bracket_key(k);
+                        if key.is_empty() {
+                            return Err(fail(Code::Usage, format!("--brackets: {file}: key {k:?} has no letters or digits")));
+                        }
+                        br.key = key;
+                    }
+                    if let Some(n) = o.get("order") {
+                        br.order = Some(n.as_u64().filter(|n| *n <= 100_000).ok_or_else(|| {
+                            fail(Code::Usage, format!("--brackets: {file}: order must be a whole number from 0 to 100000"))
+                        })? as u32);
+                    }
+                    br
+                }
+                _ => return Err(fail(Code::Usage, format!("--brackets: {file}: give a bracket name or {{\"name\": …}}"))),
+            };
+            if !photos.contains(&path) {
+                photos.push(path.clone());
+            }
+            out.insert(path, bracket);
+        }
+    }
+    if let Some(name) = all {
+        let b = named(name, "--bracket")?;
+        for p in photos.iter() {
+            out.entry(p.clone()).or_insert_with(|| b.clone());
+        }
+    }
+    Ok(out)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn upload(
     server_url: Option<String>,
@@ -154,10 +223,15 @@ pub fn upload(
     share: Share,
     watermark: bool,
     resume: Option<String>,
+    bracket: Option<String>,
+    brackets: Option<PathBuf>,
 ) -> Result<()> {
     let json = out::json();
     let jobs = publish::jobs_dir();
     let mut job = match resume {
+        Some(_) if bracket.is_some() || brackets.is_some() => {
+            return Err(fail(Code::Usage, "--resume keeps the brackets the upload started with: drop --bracket/--brackets"));
+        }
         Some(id) => publish::load_job(&jobs, &id)?,
         None => {
             let s = server(server_url.clone());
@@ -170,13 +244,14 @@ pub fn upload(
             if let Some(d) = picks {
                 photos.extend(picks_in(&d.canonicalize().unwrap_or(d))?);
             }
+            let brackets = brackets_for(&mut photos, bracket.as_deref(), brackets.as_deref())?;
             if photos.is_empty() {
                 return Err(fail(Code::Usage, "nothing to publish: name photos, or --picks <folder>"));
             }
             let dest = p.destinations()?.into_iter().find(|d| d.id == ed).ok_or_else(|| {
                 anyhow::anyhow!("you can't upload to a gallery {ed:?} (siftshot publish nexxara destinations lists the ones you can)")
             })?;
-            Job::new("nexxara", &s, dest, send, share, &photos).with_watermarks(saved_watermark(watermark)?)
+            Job::new("nexxara", &s, dest, send, share, &photos).with_watermarks(saved_watermark(watermark)?).with_brackets(&brackets)
         }
     };
     let p = publish::publisher(&job.publisher, &job.server, publish::secrets::default_store(), None)?;
@@ -394,4 +469,234 @@ pub fn live(
     });
     say!("Pick frames in Siftshot (or `siftshot mark --flag pick FILE`) to send them.");
     cli::tether::run_with(port, source, false, Some(on_batch))
+}
+
+/// `publish nexxara create-edition --json`: the gallery (created, or the existing one with the same
+/// company, event and gallery names), or with `--dry-run` what would be asked for and whether it
+/// already exists.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct PublishCreateEditionOut {
+    pub server: String,
+    pub company: Company,
+    pub request: NewEdition,
+    /// The gallery (null with --dry-run).
+    pub edition: Option<CreatedEdition>,
+    /// A gallery you can already upload to with these names (`destinations`' shape), if any.
+    pub existing: Option<serde_json::Value>,
+    /// The gallery's page, when it's among your destinations.
+    pub url: Option<String>,
+    pub dry_run: bool,
+}
+
+/// `publish nexxara edition-watermark --json`: what was sent (an SVG goes as a PNG drawn from it)
+/// and, unless `--dry-run`, the watermark as Nexxara stored it.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct PublishEditionWatermarkOut {
+    pub server: String,
+    pub edition: String,
+    pub file: String,
+    pub content_type: String,
+    pub bytes: u64,
+    /// The file was an SVG, drawn as a PNG (Nexxara's overlay doesn't draw SVG).
+    pub rasterised: bool,
+    pub position: String,
+    pub opacity: f32,
+    pub watermark: Option<WatermarkSet>,
+    pub dry_run: bool,
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    let n = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    n(a) == n(b)
+}
+
+/// `--company`: an id or a name from the companies you may create galleries in ("none" for an
+/// event of your own); without it, your one company if you have exactly one.
+fn pick_company(list: &[Company], given: Option<&str>) -> Result<Company> {
+    let names = || list.iter().map(|c| c.name.clone()).collect::<Vec<_>>().join(", ");
+    match given.map(str::trim) {
+        None => {
+            let real: Vec<&Company> = list.iter().filter(|c| c.id.is_some()).collect();
+            match real.as_slice() {
+                [one] => Ok((*one).clone()),
+                _ => Err(fail_hint(
+                    Code::Usage,
+                    "say which company: --company <id or name>",
+                    format!("you can create galleries in: {}", names()),
+                )),
+            }
+        }
+        Some(g) if ["none", "no company", "personal"].contains(&g.to_lowercase().as_str()) => {
+            Ok(Company { id: None, name: "No company".into() })
+        }
+        Some(g) => list.iter().find(|c| c.id.as_deref() == Some(g) || same_name(&c.name, g)).cloned().ok_or_else(|| {
+            fail_hint(Code::NotFound, format!("you can't create galleries in a company {g:?}"), format!("you can in: {}", names()))
+        }),
+    }
+}
+
+#[derive(Default)]
+pub struct CreateEditionArgs {
+    pub company: Option<String>,
+    pub event: Option<String>,
+    pub event_id: Option<String>,
+    pub edition: String,
+    pub starts: Option<String>,
+    pub ends: Option<String>,
+    pub timezone: Option<String>,
+    pub dry_run: bool,
+    pub yes: bool,
+}
+
+/// `publish nexxara create-edition`: a gallery to upload to, made (with its event) if it isn't there.
+pub fn create_edition(server_url: Option<String>, a: CreateEditionArgs) -> Result<()> {
+    let s = server(server_url);
+    let p = nexxara(&s)?;
+    if p.account()?.is_none() {
+        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "siftshot publish nexxara signin"));
+    }
+    if a.event.is_some() == a.event_id.is_some() {
+        return Err(fail(Code::Usage, "name the event: --event \"…\" (or --event-id <id>)"));
+    }
+    if a.edition.trim().is_empty() {
+        return Err(fail(Code::Usage, "--edition needs a name"));
+    }
+    let company = pick_company(&p.companies()?, a.company.as_deref())?;
+    let request = NewEdition {
+        company_id: company.id.clone(),
+        event_name: a.event.as_ref().map(|e| e.trim().to_string()),
+        event_id: a.event_id.clone(),
+        edition_name: a.edition.trim().to_string(),
+        starts_at: a.starts.clone(),
+        ends_at: a.ends.clone(),
+        timezone: a.timezone.clone(),
+    };
+    let dests = p.destinations()?;
+    let existing = a.event.as_deref().and_then(|ev| {
+        dests.iter().find(|d| same_name(&d.group, &company.name) && same_name(&d.subgroup, ev) && same_name(&d.name, &request.edition_name))
+    });
+    let label = format!("{} › {} › {}", company.name, a.event.as_deref().or(a.event_id.as_deref()).unwrap_or(""), request.edition_name);
+    let mut o = PublishCreateEditionOut {
+        server: s.clone(),
+        company: company.clone(),
+        request: request.clone(),
+        edition: None,
+        existing: existing.map(|d| serde_json::to_value(d).unwrap_or_default()),
+        url: existing.and_then(|d| d.url.clone()),
+        dry_run: a.dry_run,
+    };
+    if a.dry_run {
+        if out::json() {
+            return out::emit("publish nexxara create-edition", &o);
+        }
+        match existing {
+            Some(d) => println!("{label} exists already ({}): nothing would be created.", d.id),
+            None => println!("Would create {label} on {s}."),
+        }
+        say!("Dry run: nothing created.");
+        return Ok(());
+    }
+    if existing.is_none() {
+        out::confirm(&format!("Create the gallery {label} on {s}?"), a.yes)?;
+    }
+    let made = p.create_edition(&request).map_err(|e| fail(Code::Failed, format!("Nexxara didn't create the gallery: {e:#}")))?;
+    o.url = p.destinations().ok().and_then(|d| d.into_iter().find(|d| d.id == made.id)).and_then(|d| d.url).or(o.url);
+    if out::json() {
+        o.edition = Some(made);
+        return out::emit("publish nexxara create-edition", &o);
+    }
+    println!("{} {label}: {}", if made.created { "Created" } else { "Already there:" }, made.id);
+    if let Some(u) = &o.url {
+        println!("{u}");
+    }
+    println!("Upload to it with: siftshot publish nexxara upload --edition {} …", made.id);
+    Ok(())
+}
+
+/// The longest edge an SVG gallery watermark is drawn at (the image worker scales it down).
+const SVG_WATERMARK_WIDTH: u32 = 1600;
+/// Nexxara takes gallery watermarks up to this size.
+const MAX_GALLERY_WATERMARK: usize = 5 * 1024 * 1024;
+
+/// What a picture file is, by its bytes.
+fn picture_kind(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if String::from_utf8_lossy(&b[..b.len().min(1024)]).contains("<svg") {
+        Some("image/svg+xml")
+    } else {
+        None
+    }
+}
+
+/// `publish nexxara edition-watermark`: the gallery's own watermark (drawn by Nexxara on what it serves).
+pub fn edition_watermark(
+    server_url: Option<String>,
+    edition: String,
+    file: PathBuf,
+    position: String,
+    opacity: f32,
+    dry_run: bool,
+) -> Result<()> {
+    let s = server(server_url);
+    if !(0.0..=1.0).contains(&opacity) {
+        return Err(fail(Code::Usage, "--opacity takes a number from 0 to 1"));
+    }
+    let raw = std::fs::read(&file).map_err(|e| fail(Code::NotFound, format!("{}: {e}", file.display())))?;
+    let kind = picture_kind(&raw).ok_or_else(|| fail(Code::Usage, format!("{} isn't a PNG, JPEG, WebP or SVG", file.display())))?;
+    let stem = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "watermark".into());
+    let (bytes, mime, file_name, rasterised) = if kind == "image/svg+xml" {
+        let png = siftshot::develop::export::watermark::svg_to_png(&raw, SVG_WATERMARK_WIDTH)
+            .map_err(|e| fail(Code::Usage, format!("{}: {e:#}", file.display())))?;
+        (png, "image/png".to_string(), format!("{stem}.png"), true)
+    } else {
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| format!("{stem}.png"));
+        (raw, kind.to_string(), name, false)
+    };
+    if bytes.len() > MAX_GALLERY_WATERMARK {
+        return Err(fail(Code::Usage, format!("the watermark is {} MB; Nexxara takes up to 5 MB", bytes.len() / (1024 * 1024))));
+    }
+    let mut o = PublishEditionWatermarkOut {
+        server: s.clone(),
+        edition: edition.clone(),
+        file: file.display().to_string(),
+        content_type: mime.clone(),
+        bytes: bytes.len() as u64,
+        rasterised,
+        position: position.clone(),
+        opacity,
+        watermark: None,
+        dry_run,
+    };
+    if dry_run {
+        if out::json() {
+            return out::emit("publish nexxara edition-watermark", &o);
+        }
+        println!(
+            "Would set {} ({}{}, {} KB) as gallery {edition}'s watermark, {position} at {opacity}.",
+            file.display(),
+            mime,
+            if rasterised { ", drawn from the SVG" } else { "" },
+            bytes.len() / 1024
+        );
+        say!("Dry run: nothing sent.");
+        return Ok(());
+    }
+    let p = nexxara(&s)?;
+    if p.account()?.is_none() {
+        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "siftshot publish nexxara signin"));
+    }
+    let set = p
+        .set_edition_watermark(&edition, &EditionWatermark { bytes, mime, file_name, position, opacity })
+        .map_err(|e| fail(Code::Failed, format!("Nexxara didn't take the watermark: {e:#}")))?;
+    if out::json() {
+        o.watermark = Some(set);
+        return out::emit("publish nexxara edition-watermark", &o);
+    }
+    println!("Gallery {edition} now carries {} ({}, {} at {}).", set.file_name, set.content_type, set.position, set.opacity);
+    Ok(())
 }

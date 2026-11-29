@@ -448,8 +448,14 @@ _siftshot() {
             siftshot__subcmd__help__subcmd__publish,nexxara)
                 cmd="siftshot__subcmd__help__subcmd__publish__subcmd__nexxara"
                 ;;
+            siftshot__subcmd__help__subcmd__publish__subcmd__nexxara,create-edition)
+                cmd="siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__create__subcmd__edition"
+                ;;
             siftshot__subcmd__help__subcmd__publish__subcmd__nexxara,destinations)
                 cmd="siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__destinations"
+                ;;
+            siftshot__subcmd__help__subcmd__publish__subcmd__nexxara,edition-watermark)
+                cmd="siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__edition__subcmd__watermark"
                 ;;
             siftshot__subcmd__help__subcmd__publish__subcmd__nexxara,jobs)
                 cmd="siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__jobs"
@@ -685,8 +691,14 @@ _siftshot() {
             siftshot__subcmd__publish__subcmd__help,nexxara)
                 cmd="siftshot__subcmd__publish__subcmd__help__subcmd__nexxara"
                 ;;
+            siftshot__subcmd__publish__subcmd__help__subcmd__nexxara,create-edition)
+                cmd="siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__create__subcmd__edition"
+                ;;
             siftshot__subcmd__publish__subcmd__help__subcmd__nexxara,destinations)
                 cmd="siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__destinations"
+                ;;
+            siftshot__subcmd__publish__subcmd__help__subcmd__nexxara,edition-watermark)
+                cmd="siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__edition__subcmd__watermark"
                 ;;
             siftshot__subcmd__publish__subcmd__help__subcmd__nexxara,jobs)
                 cmd="siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__jobs"
@@ -706,8 +718,14 @@ _siftshot() {
             siftshot__subcmd__publish__subcmd__help__subcmd__nexxara,upload)
                 cmd="siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__upload"
                 ;;
+            siftshot__subcmd__publish__subcmd__nexxara,create-edition)
+                cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__create__subcmd__edition"
+                ;;
             siftshot__subcmd__publish__subcmd__nexxara,destinations)
                 cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__destinations"
+                ;;
+            siftshot__subcmd__publish__subcmd__nexxara,edition-watermark)
+                cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__edition__subcmd__watermark"
                 ;;
             siftshot__subcmd__publish__subcmd__nexxara,help)
                 cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__help"
@@ -730,8 +748,14 @@ _siftshot() {
             siftshot__subcmd__publish__subcmd__nexxara,upload)
                 cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__upload"
                 ;;
+            siftshot__subcmd__publish__subcmd__nexxara__subcmd__help,create-edition)
+                cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__create__subcmd__edition"
+                ;;
             siftshot__subcmd__publish__subcmd__nexxara__subcmd__help,destinations)
                 cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__destinations"
+                ;;
+            siftshot__subcmd__publish__subcmd__nexxara__subcmd__help,edition-watermark)
+                cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__edition__subcmd__watermark"
                 ;;
             siftshot__subcmd__publish__subcmd__nexxara__subcmd__help,help)
                 cmd="siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__help"
@@ -2385,7 +2409,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help__subcmd__publish__subcmd__nexxara)
-            opts="signin signout status destinations upload jobs live"
+            opts="signin signout status destinations create-edition edition-watermark upload jobs live"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2398,7 +2422,35 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__create__subcmd__edition)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__destinations)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__edition__subcmd__watermark)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -4143,7 +4195,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__publish__subcmd__help__subcmd__nexxara)
-            opts="signin signout status destinations upload jobs live"
+            opts="signin signout status destinations create-edition edition-watermark upload jobs live"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4156,7 +4208,35 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__create__subcmd__edition)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__destinations)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__edition__subcmd__watermark)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -4255,12 +4335,58 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__publish__subcmd__nexxara)
-            opts="-h --server --help signin signout status destinations upload jobs live help"
+            opts="-h --server --help signin signout status destinations create-edition edition-watermark upload jobs live help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --server)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__publish__subcmd__nexxara__subcmd__create__subcmd__edition)
+            opts="-n -y -h --company --event --event-id --edition --starts --ends --timezone --dry-run --yes --json --server --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --company)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --event)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --event-id)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --edition)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --starts)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --ends)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --timezone)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --server)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -4290,8 +4416,38 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__publish__subcmd__nexxara__subcmd__edition__subcmd__watermark)
+            opts="-n -h --edition --position --opacity --dry-run --json --server --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --edition)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --position)
+                    COMPREPLY=($(compgen -W "top-left top-right bottom-left bottom-right center tile" -- "${cur}"))
+                    return 0
+                    ;;
+                --opacity)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --server)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__publish__subcmd__nexxara__subcmd__help)
-            opts="signin signout status destinations upload jobs live help"
+            opts="signin signout status destinations create-edition edition-watermark upload jobs live help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4304,7 +4460,35 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__create__subcmd__edition)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__destinations)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__edition__subcmd__watermark)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -4523,7 +4707,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__publish__subcmd__nexxara__subcmd__upload)
-            opts="-h --edition --picks --send --no-time --no-keywords --share-names --no-quality --no-faces --no-captions --no-ai --watermark --resume --json --server --help"
+            opts="-h --edition --picks --send --no-time --no-keywords --share-names --no-quality --no-faces --no-captions --no-ai --watermark --resume --bracket --brackets --json --server --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4542,6 +4726,14 @@ _siftshot() {
                     return 0
                     ;;
                 --resume)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --bracket)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --brackets)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
