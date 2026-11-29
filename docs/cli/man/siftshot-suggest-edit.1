@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-suggest\-edit \- Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll\-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library
 .SH SYNOPSIS
-\fBsiftshot suggest\-edit\fR [\fB\-\-params\fR] [\fB\-\-auto\fR] [\fB\-\-reason\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
+\fBsiftshot suggest\-edit\fR [\fB\-\-params\fR] [\fB\-\-auto\fR] [\fB\-\-style\fR] [\fB\-\-reason\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll\-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library
 .SH OPTIONS
@@ -14,6 +14,19 @@ The look as JSON: only the fields you change, in the develop sliders\*(Aq units,
 .TP
 \fB\-\-auto\fR
 Compute it from the faces (or marked subjects) and the frame\*(Aqs stats; \-\-params then refines it
+.TP
+\fB\-\-style\fR \fI<STYLE>\fR [default: natural]
+The look \-\-auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the colour and the people lifted: premium club photos)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+natural
+.IP \(bu 2
+club
+.RE
 .TP
 \fB\-\-reason\fR \fI<REASON>\fR
 Why, in a few words (shown to the owner). \-\-auto gives its own when left out

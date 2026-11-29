@@ -257,6 +257,20 @@
       }).catch((e) => { if (shot === s) app.showToast(`Couldn't read the edit: ${e}`, true); });
     } else untrack(queueRender);
   });
+  /** The window came back: the open photo's edit is read again, so a change made outside the app
+   *  (the CLI, an agent's applied suggestion) shows instead of being saved over by the copy held here.
+   *  Only when nothing is being changed here (no save waiting, no drag, crop or spot tool). */
+  function reloadIfChanged() {
+    const s = shot;
+    if (!s || editFor !== s || pendingSave || gesture || cropping || spotTool) return;
+    commands.getEdit(s.view).then((e) => {
+      if (shot !== s || editFor !== s || pendingSave || gesture || cropping) return;
+      const disk = { ...NO_EDIT, ...e };
+      if (JSON.stringify(disk) === JSON.stringify($state.snapshot(edit))) return;
+      edit = disk; saved.set(s.view, { ...disk }); crop = e.crop ?? [0, 0, 1, 1];
+      queueRender(); refreshAfterSave(s.view);
+    }).catch(() => {});
+  }
   // ---- Dust (stream DUST, named hunk): "Remove dust" and "Visualize spots". The preview needs the
   // photo's orientation to place the edit's spots (they are in sensor coordinates).
   let dustViz = $state(false), dustBusy = $state(false);
@@ -961,7 +975,7 @@
   const dimmed = (i: number) => { const s = v.list[i]; return !!s.status && (s.status !== "new" || (app.imp?.sel ? !app.imp.sel.has(s.id) : false)); };
 </script>
 
-<svelte:window onresize={() => { ez = { k: 1, ox: 0, oy: 0 }; measure(); }} />
+<svelte:window onresize={() => { ez = { k: 1, ox: 0, oy: 0 }; measure(); }} onfocus={reloadIfChanged} />
 
 <section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">

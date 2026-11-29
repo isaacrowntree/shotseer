@@ -519,6 +519,10 @@ pub(crate) enum Cmd {
         /// Compute it from the faces (or marked subjects) and the frame's stats; --params then refines it.
         #[arg(long)]
         auto: bool,
+        /// The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness,
+        /// the colour and the people lifted: premium club photos).
+        #[arg(long, value_enum, default_value_t = StyleArg::Natural, requires = "auto")]
+        style: StyleArg,
         /// Why, in a few words (shown to the owner). --auto gives its own when left out.
         #[arg(long)]
         reason: Option<String>,
@@ -884,6 +888,13 @@ pub enum SegmentCmd {
 }
 
 /// `tether --source`.
+/// `suggest-edit --style`.
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum StyleArg {
+    Natural,
+    Club,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 pub(crate) enum SourceArg {
     /// The camera's FTP transfer.
@@ -1299,8 +1310,12 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Edit { files, .. } => cli::handoff::edit(&files),
         Cmd::Editors => cli::handoff::editors(),
         Cmd::Look { targets, picks, size, out, .. } => cli::aiedit::look(targets, picks, size, out),
-        Cmd::SuggestEdit { file, params, auto, reason, dry_run, yes, .. } => {
-            cli::aiedit::suggest_edit(file, params, auto, reason, dry_run, yes)
+        Cmd::SuggestEdit { file, params, auto, style, reason, dry_run, yes, .. } => {
+            let style = match style {
+                StyleArg::Natural => siftshot::develop::suggest::Style::Natural,
+                StyleArg::Club => siftshot::develop::suggest::Style::Club,
+            };
+            cli::aiedit::suggest_edit(file, params, auto, style, reason, dry_run, yes)
         }
         Cmd::Render { file, suggested, out, size, .. } => cli::aiedit::render(file, suggested, out, size),
         Cmd::Suggestions { day, .. } => cli::aiedit::suggestions(day),

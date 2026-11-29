@@ -1220,6 +1220,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         }
         'siftshot;suggest-edit' {
             [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'The look as JSON: only the fields you change, in the develop sliders'' units, e.g. ''{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4}}''')
+            [CompletionResult]::new('--style', '--style', [CompletionResultType]::ParameterName, 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the colour and the people lifted: premium club photos)')
             [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Why, in a few words (shown to the owner). --auto gives its own when left out')
             [CompletionResult]::new('--auto', '--auto', [CompletionResultType]::ParameterName, 'Compute it from the faces (or marked subjects) and the frame''s stats; --params then refines it')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')

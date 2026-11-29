@@ -71,13 +71,17 @@
 
   // Stream D2 (PIPE): the tile shows its edit. The camera's picture paints first; the edited one is
   // drawn in the server's lowest lane and swapped in once it has loaded.
+  // The picture's pixels match the tile on screen (its width × the screen's density), from the server's
+  // ladder: 400 px for small tiles, 1280 for large ones or a Retina screen (a fixed 400 looked soft when big).
+  let tileW = $state(0);
+  const rung = $derived(tileW * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) > 520 ? 1280 : 400);
   const stamp = $derived(stampOf(shot));
   let editedSrc = $state<string | null>(null);
   $effect(() => {
     const s = stamp, path = shot.thumb;
     if (!s) { editedSrc = null; return; }
     if (!loaded) return;
-    const url = thumbUrl(path, 400, "edit", 0, s);
+    const url = thumbUrl(path, rung, "edit", 0, s);
     let live = true;
     preload(url).then((ok) => { if (live && ok) editedSrc = url; });
     return () => { live = false; };
@@ -93,13 +97,13 @@
 <button class="tile" class:instack class:dim class:unpicked={pick && !pick.on} class:rejected class:flag-pick={marks?.flag === "pick"} class:selected class:focus type="button"
   data-id={shot.id} data-key={shot.thumb} role={sel ? "option" : undefined} aria-selected={sel ? selected : undefined}
   {tabindex}
-  title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)}
+  title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)} bind:clientWidth={tileW}
   onmousedown={() => (pressing = true)} onclick={click} ondblclick={dblclick}
   draggable="true" ondragstart={(e) => { pressing = false; dragOut(e, shot); }}
   onfocus={() => { if (!pressing) sel?.focused(shot); }}
   oncontextmenu={(e) => { pressing = false; sel?.context(shot); oncontextmenu?.(e); }}>
   <span class="sr-only words">{words}</span>
-  <img src={editedSrc ?? thumbUrl(shot.thumb, 400, undefined, retry)} data-edited={editedSrc ? "" : undefined} alt="" loading="lazy" decoding="async" draggable="false"
+  <img src={editedSrc ?? thumbUrl(shot.thumb, rung, undefined, retry)} data-edited={editedSrc ? "" : undefined} alt="" loading="lazy" decoding="async" draggable="false"
     class:loaded onload={onload} onerror={() => { if (retry < 3) retry++; else loaded = true; }} />
   {#if shot.kind === "video"}<span class="video-mark" aria-hidden="true"></span>{/if}
   <!-- Stream F: the tile's name is its words (every state it shows, J13-10), as text a screen reader reads;

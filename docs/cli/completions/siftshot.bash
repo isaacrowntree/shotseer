@@ -4668,7 +4668,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__suggest__subcmd__edit)
-            opts="-n -y -h --params --auto --reason --dry-run --yes --json --help"
+            opts="-n -y -h --params --auto --style --reason --dry-run --yes --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4676,6 +4676,10 @@ _siftshot() {
             case "${prev}" in
                 --params)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --style)
+                    COMPREPLY=($(compgen -W "natural club" -- "${cur}"))
                     return 0
                     ;;
                 --reason)

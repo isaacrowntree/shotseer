@@ -231,7 +231,15 @@ pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathB
     Ok(())
 }
 
-pub fn suggest_edit(file: PathBuf, params: Option<String>, auto: bool, reason: Option<String>, dry_run: bool, yes: bool) -> Result<()> {
+pub fn suggest_edit(
+    file: PathBuf,
+    params: Option<String>,
+    auto: bool,
+    style: suggest::Style,
+    reason: Option<String>,
+    dry_run: bool,
+    yes: bool,
+) -> Result<()> {
     there(&file)?;
     let file = siftshot::develop::edit_key(&file);
     if params.is_none() && !auto {
@@ -245,7 +253,8 @@ pub fn suggest_edit(file: PathBuf, params: Option<String>, auto: bool, reason: O
     let (mut look, mut why) = (Look::of(&now), String::new());
     if auto {
         let fc = faces(std::slice::from_ref(&file)).pop().unwrap_or_default();
-        (look, why) = suggest::auto_for(&file, &fc).ok_or_else(|| fail(Code::Failed, format!("couldn't render {}", file.display())))?;
+        (look, why) =
+            suggest::auto_styled(&file, &fc, style).ok_or_else(|| fail(Code::Failed, format!("couldn't render {}", file.display())))?;
     }
     if let Some(p) = &params {
         let v: serde_json::Value = serde_json::from_str(p).map_err(|e| fail(Code::Usage, format!("--params isn't JSON: {e}")))?;

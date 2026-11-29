@@ -552,6 +552,8 @@ complete -c siftshot -n "__fish_siftshot_using_subcommand look" -l picks -d 'Onl
 complete -c siftshot -n "__fish_siftshot_using_subcommand look" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'
 complete -c siftshot -n "__fish_siftshot_using_subcommand look" -s h -l help -d 'Print help'
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l params -d 'The look as JSON: only the fields you change, in the develop sliders\' units, e.g. \'{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4}}\'' -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l style -d 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the colour and the people lifted: premium club photos)' -r -f -a "natural\t''
+club\t''"
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l reason -d 'Why, in a few words (shown to the owner). --auto gives its own when left out' -r
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l auto -d 'Compute it from the faces (or marked subjects) and the frame\'s stats; --params then refines it'
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -s n -l dry-run -d 'Show the look that would be stored; store nothing'
