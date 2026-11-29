@@ -84,7 +84,7 @@ pub struct Query {
 }
 
 #[inline]
-fn dot(a: &[f32], b: &[f32]) -> f32 {
+pub(super) fn dot(a: &[f32], b: &[f32]) -> f32 {
     // Eight lanes: the compiler vectorises this on every target.
     let mut acc = [0f32; 8];
     let (ca, ra) = a.as_chunks::<8>();

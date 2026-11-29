@@ -49,6 +49,8 @@ pub mod ml;
 #[cfg(target_os = "macos")]
 pub mod mlx_siglip;
 pub mod ocr;
+#[cfg(windows)]
+pub mod ocr_windows;
 pub mod people;
 pub mod photo_state;
 pub mod picks;
@@ -60,6 +62,8 @@ pub mod records;
 pub mod relpath;
 pub mod segments;
 pub mod share;
+#[cfg(windows)]
+pub mod share_windows;
 pub mod stacks;
 pub mod stats;
 pub mod storage;

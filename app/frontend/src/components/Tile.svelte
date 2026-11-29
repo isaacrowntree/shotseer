@@ -8,6 +8,7 @@
   import { kindName, verdictChips } from "../lib/stacks";
   import { shotWords } from "../lib/announce"; // stream F
   import { getContext } from "svelte";
+  import { dragOut } from "../lib/dragout"; // stream G2: drag out to Finder, Explorer, other apps
 
   let { shot, onopen = null, sel = null, dim = false, reason = null, pick = null, marks = null, verdict = null, stack = null, instack = false, onexpand = null, oncontextmenu = null }: {
     shot: Shot;
@@ -94,6 +95,7 @@
   {tabindex}
   title={`${shot.name} · ${shot.taken.replace("T", " ")}`} style:--ar={ar.toFixed(3)}
   onmousedown={() => (pressing = true)} onclick={click} ondblclick={dblclick}
+  draggable="true" ondragstart={(e) => { pressing = false; dragOut(e, shot); }}
   onfocus={() => { if (!pressing) sel?.focused(shot); }}
   oncontextmenu={(e) => { pressing = false; sel?.context(shot); oncontextmenu?.(e); }}>
   <span class="sr-only words">{words}</span>

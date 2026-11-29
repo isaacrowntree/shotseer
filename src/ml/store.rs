@@ -18,7 +18,7 @@ fn decode(blob: &[u8]) -> Option<Vec<f32>> {
     v.iter().all(|x| x.is_finite()).then_some(v)
 }
 
-fn file_stamp(p: &Path) -> (i64, i64) {
+pub(super) fn file_stamp(p: &Path) -> (i64, i64) {
     let md = std::fs::metadata(p).ok();
     let size = md.as_ref().map(|m| m.len() as i64).unwrap_or(0);
     let mt = md
@@ -115,18 +115,24 @@ fn network_fs(fs: &str) -> bool {
     ) || fs.strip_prefix("fuse.").is_some_and(|f| ["sshfs", "rclone", "s3fs", "gvfsd-fuse", "davfs"].contains(&f))
 }
 
+/// A SQLite database in a library's state folder (`dir`). WAL lets the app read while an index run
+/// writes, but needs shared memory that network shares don't provide: there, and wherever WAL
+/// can't be turned on, a rollback journal.
+pub(super) fn open_db(dir: &Path, name: &str) -> Result<rusqlite::Connection> {
+    let conn = rusqlite::Connection::open(dir.join(name))?;
+    let wal = !on_network(dir)
+        && conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)).is_ok_and(|m| m.eq_ignore_ascii_case("wal"));
+    if !wal {
+        conn.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get::<_, String>(0))?;
+    }
+    Ok(conn)
+}
+
 impl Store {
     pub fn open(library: &Path) -> Result<Store> {
         let dir = library.join(crate::library::STATE_DIR);
         std::fs::create_dir_all(&dir)?;
-        let conn = rusqlite::Connection::open(dir.join("index.db"))?;
-        // WAL lets the app read while an index run writes, but needs shared memory that network
-        // shares don't provide: there, and wherever WAL can't be turned on, use a rollback journal.
-        let wal = !on_network(&dir)
-            && conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)).is_ok_and(|m| m.eq_ignore_ascii_case("wal"));
-        if !wal {
-            conn.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get::<_, String>(0))?;
-        }
+        let conn = open_db(&dir, "index.db")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS embeddings (rel TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, model TEXT, vec BLOB);
              CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);

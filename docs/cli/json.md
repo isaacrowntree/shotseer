@@ -439,6 +439,7 @@ Besides `schema` and `command`:
 | field | type | |
 |---|---|---|
 | `analysed` | integer |  |
+| `clips` | integer | Clips indexed by what's in them (photo and video libraries). |
 | `matches` | integer | All matches (results holds at most --limit of them). |
 | `photos` | integer | Photos in the library, and of those analysed by the AI. |
 | `query` | any | The query as read: the filters it became (the same object `collections add` saves). |
@@ -616,6 +617,7 @@ Besides `schema` and `command`:
 | field | type | |
 |---|---|---|
 | `backend` | string |  |
+| `clips` | integer | Clips indexed by what's in them this run (frames sampled and embedded; needs ffmpeg). |
 | `embedded` | integer |  |
 | `seconds` | number |  |
 | `tags` | array of TagsOut | --tag: each file's tags with their probability. |

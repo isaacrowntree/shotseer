@@ -12,7 +12,8 @@
   import { kbd } from "../lib/format";
   import type { PlayerSource, Storyboard } from "../lib/types";
 
-  let { path, poster }: { path: string; poster: string } = $props();
+  /** `start`: seconds to open at (a clip found by what's in it, G-X5). */
+  let { path, poster, start = 0 }: { path: string; poster: string; start?: number } = $props();
 
   let box: HTMLDivElement;
   let video: HTMLVideoElement;
@@ -176,8 +177,10 @@
     duration = src.info.duration;
     // Unprobed (no ffprobe): the webview tries the file itself and reports the duration (J11-04).
     const native = !src.info.needs_preview && !!src.info.mime && (src.unprobed || video.canPlayType(src.info.mime) !== "");
-    if (native) video.src = src.file_url;
-    else startPreview();
+    if (native) {
+      video.src = src.file_url;
+      if (start > 0) video.addEventListener("loadedmetadata", () => seek(start), { once: true });
+    } else startPreview(start);
     try { const st = await commands.videoStoryboard(path); if (!destroyed) story = st; } catch { /* scrubbing works without thumbnails */ }
   });
   onDestroy(() => {

@@ -107,6 +107,10 @@ async fn ui() {
         ("SIFTSHOT_TEST_IMPORT_PAUSE", route.app(&["import-pause"])),
         // Stream TOOLS: the fake tool (the CLI's hidden `tools fake`), never a real tool or the network.
         ("SIFTSHOT_TEST_TOOLS", route.app(&["tools.json"])),
+        // Stream G2 (G-X5): clips are indexed with a colour-only stand-in for the AI (red reads as "sunset").
+        ("SIFTSHOT_TEST_CLIP_FRAMES", "1".to_string()),
+        // Stream G2: a drag out of the window writes what it would carry here instead of an OS drag.
+        ("SIFTSHOT_TEST_DRAG", route.app(&["dragged.txt"])),
         // Stream PUBLISH: Nexxara is the fake on loopback; the sign-in goes to a scratch file, never the keychain.
         ("SIFTSHOT_TEST_NEXXARA", nexxara.url.clone()),
         ("SIFTSHOT_TEST_KEYCHAIN", route.app(&["publish-secrets.json"])),

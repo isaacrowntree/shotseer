@@ -29,15 +29,19 @@ pub struct ShotHit {
     #[schemars(with = "Vec<serde_json::Value>")]
     pub why: serde_json::Value,
     pub score: Option<f32>,
+    /// A clip found by what's in it: the moment (seconds) that matched best.
+    pub at: Option<f64>,
 }
 
 fn hit(library: &std::path::Path, f: &collections::Found) -> ShotHit {
+    let root = f.library.as_deref().unwrap_or(library);
     ShotHit {
-        files: f.files.iter().map(|r| library.join(r)).collect(),
+        files: f.files.iter().map(|r| root.join(r)).collect(),
         taken: f.taken.clone(),
         band: serde_json::to_value(f.band).unwrap_or_default(),
         why: serde_json::to_value(&f.why).unwrap_or_default(),
         score: f.score,
+        at: f.at,
     }
 }
 
@@ -52,6 +56,8 @@ pub struct SearchOut {
     /// Photos in the library, and of those analysed by the AI.
     pub photos: usize,
     pub analysed: usize,
+    /// Clips indexed by what's in them (photo and video libraries).
+    pub clips: usize,
     /// All matches (results holds at most --limit of them).
     pub matches: usize,
     pub results: Vec<ShotHit>,
@@ -64,7 +70,15 @@ pub fn search(phrase: Vec<String>, library: Option<PathBuf>, n: usize) -> Result
     let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &library)?;
     let lib = library.clone();
     let text = move |t: &str| collections::text_files(&lib, t, 2000);
-    let a = siftshot::find::search(&library, &cat, &input, chrono::Local::now().date_naive(), &text)?;
+    let mut a = siftshot::find::search(&library, &cat, &input, chrono::Local::now().date_naive(), &text)?;
+    // G-X5: clips in the video library too, when it's a library of its own.
+    if let Some(v) = Settings::load().videos.dest.filter(|v| *v != library && v.join(siftshot::library::STATE_DIR).is_dir())
+        && let Ok(vcat) = catalog::Catalog::refresh_in(&catalog::default_dir(), &v)
+    {
+        let vl = v.clone();
+        let vtext = move |t: &str| collections::text_files(&vl, t, 2000);
+        siftshot::find::also_in(&mut a, &v, &vcat, &vtext)?;
+    }
     if out::json() {
         return out::emit(
             "search",
@@ -73,6 +87,7 @@ pub fn search(phrase: Vec<String>, library: Option<PathBuf>, n: usize) -> Result
                 understood: serde_json::to_value(&a.parsed.understood)?,
                 photos: a.shots,
                 analysed: a.analysed,
+                clips: a.clips,
                 matches: a.found.len(),
                 results: a.found.iter().take(n).map(|f| hit(&library, f)).collect(),
             },
@@ -103,7 +118,11 @@ pub fn search(phrase: Vec<String>, library: Option<PathBuf>, n: usize) -> Result
                 }
             );
         }
-        println!("  {}", library.join(&f.files[0]).display());
+        let file = f.library.as_deref().unwrap_or(&library).join(&f.files[0]);
+        match f.at {
+            Some(at) => println!("  {} at {}:{:02}", file.display(), at as u64 / 60, at as u64 % 60),
+            None => println!("  {}", file.display()),
+        }
     }
     Ok(())
 }

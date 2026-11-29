@@ -106,13 +106,17 @@ pub(crate) fn spawn_indexer(app: AppHandle) {
             reattach(&app, &lib);
             crate::people::spawn_people(app.clone()); // stream PEOPLE: faces of new shots too (when switched on)
             crate::find::read_text_in_photos(); // stream G (G-X4): text in pictures, where there's a reader
-            if !siftshot::ml::available() {
+            let ai = siftshot::ml::available();
+            if !ai && !test_clip_frames() {
                 break;
             }
-            let _ = siftshot::ml::index_library(&lib, None, |d, total| {
-                let _ = AiProgressEvent(d, total).emit(&app);
-            });
-            let _ = AiProgressEvent(0usize, 0usize).emit(&app);
+            if ai {
+                let _ = siftshot::ml::index_library(&lib, None, |d, total| {
+                    let _ = AiProgressEvent(d, total).emit(&app);
+                });
+                let _ = AiProgressEvent(0usize, 0usize).emit(&app);
+            }
+            index_clips(&app, &lib); // stream G2 (G-X5): clips by what's in them, after the photos
             // stream LIB: the catalog behind smart collections and offline browsing.
             crate::find::refresh_catalog();
             if !INDEX_AGAIN.load(Ordering::SeqCst) {
@@ -121,6 +125,37 @@ pub(crate) fn spawn_indexer(app: AppHandle) {
         }
         INDEXING.store(false, Ordering::SeqCst);
     });
+}
+
+/// UI test hook (only under `SIFTSHOT_TEST_INSTANCE`): `SIFTSHOT_TEST_CLIP_FRAMES=1` indexes clips
+/// with a stand-in for the AI that sees only colour (`ml::ColourFrames`: red frames read as the tag
+/// "sunset"), so clip search runs end to end where no model is installed.
+fn test_clip_frames() -> bool {
+    std::env::var_os("SIFTSHOT_TEST_INSTANCE").is_some() && std::env::var("SIFTSHOT_TEST_CLIP_FRAMES").as_deref() == Ok("1")
+}
+
+/// Stream G2 (G-X5): index the clips of the photo library and of the video library (when it's a
+/// library of its own), one clip at a time with ffmpeg at a low priority (`ml::clips`). Resumes at
+/// the next run where it stopped; tells open searches when clips became findable.
+fn index_clips(app: &AppHandle, photos: &Path) {
+    let videos = Settings::load().videos.dest.filter(|v| v.as_path() != photos && v.join(siftshot::library::STATE_DIR).is_dir());
+    for lib in std::iter::once(photos.to_path_buf()).chain(videos) {
+        let load = || -> anyhow::Result<Box<dyn siftshot::ml::FrameEmbedder>> {
+            if test_clip_frames() {
+                Ok(Box::new(siftshot::ml::ColourFrames::new()?))
+            } else {
+                Ok(Box::new(siftshot::ml::Embedder::load()?))
+            }
+        };
+        match siftshot::ml::index_clips(&lib, None, load, &|| false, |_, _| {}) {
+            Ok(0) => {}
+            Ok(n) => {
+                tracing::info!("siftshot: indexed {n} clips by what's in them");
+                let _ = ClipsIndexedEvent(n).emit(app);
+            }
+            Err(e) => tracing::warn!("siftshot: clips not indexed: {e:#}"),
+        }
+    }
 }
 
 /// Re-attach photos moved or renamed outside Siftshot; a quiet note when any were.

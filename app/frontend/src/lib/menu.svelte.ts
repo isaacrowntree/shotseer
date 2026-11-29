@@ -86,7 +86,7 @@ export function shotMenu(e: MouseEvent, s: Shot, list: Shot[], opts: { inDay?: b
     "sep",
     { id: "copy-image", label: "Copy picture", keys: kbd("copy-image"), run: () => copyImage(s), disabled: s.kind === "video" },
     { id: "copy-path", label: many.length > 1 ? `Copy paths${n}` : "Copy path", run: () => copyPaths(many) },
-    ...(platform === "mac" ? [{ id: "share", label: `Share${n}…`, run: () => share(many), disabled: !photos.length }] : []),
+    ...(platform === "mac" || platform === "windows" ? [{ id: "share", label: `Share${n}…`, run: () => share(many), disabled: !photos.length }] : []),
     {
       id: "export", label: `Export${n}…`, keys: kbd("export"), disabled: !photos.length,
       run: () => {

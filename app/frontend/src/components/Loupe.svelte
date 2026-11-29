@@ -7,6 +7,8 @@
 
 <script lang="ts">
   import VideoPlayer from "./VideoPlayer.svelte";
+  import { dragOut } from "../lib/dragout"; // stream G2: the filmstrip and the picture drag out
+  import { moments } from "../lib/moments.svelte"; // stream G2 (G-X5): a clip found by what's in it opens there
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
   import { marks as markStore } from "../lib/marks.svelte";
@@ -783,9 +785,9 @@
   <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage} use:pannable={() => zoomed}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z and Space zoom by keyboard) -->
     {#if shot.kind === "video"}
-      {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} />{/key}
+      {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} start={moments.get(shot.view) ?? 0} />{/key}
     {:else}
-    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc && !before ? devSrc : toolsOpen && toolSrc && !toolBefore ? toolSrc : shown} data-edited={shown === editedSrc && editedSrc ? "" : undefined} draggable="false" bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    <img id="viewer-img" alt={shot.name} class:under={gpu} src={developing && devSrc && !before ? devSrc : toolsOpen && toolSrc && !toolBefore ? toolSrc : shown} data-edited={shown === editedSrc && editedSrc ? "" : undefined} draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
     {/if}
     {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} />{/if}
@@ -833,7 +835,7 @@
       <button class="film" class:dim={dimmed(i)} class:rej={!s.status && markStore.of(s).flag === "reject"} class:pick={!s.status && markStore.of(s).flag === "pick"}
         class:stacked={!!sid} class:stack-start={!!sid && (i === 0 || stackId(v.list[i - 1]) !== sid)} class:stack-end={!!sid && (i === v.list.length - 1 || stackId(v.list[i + 1]) !== sid)}
         type="button" tabindex="-1" title={s.name} aria-current={i === v.index ? "true" : undefined}
-        style:--ar={(s.aspect || 1.5).toFixed(3)} onclick={() => go(i)}>
+        style:--ar={(s.aspect || 1.5).toFixed(3)} onclick={() => go(i)} draggable="true" ondragstart={(e) => dragOut(e, s, [s])}>
         <!-- stream D2: with its edit (the grid's tile has usually drawn it already) -->
         <img src={thumbUrl(s.thumb, 240, stampOf(s) ? "edit" : undefined, 0, stampOf(s))} alt="" loading="lazy" decoding="async" draggable="false" />
         {#if app.dayCull[s.id]?.suggested}<span class="sug" aria-label="Suggested"></span>{/if}

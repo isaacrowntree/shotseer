@@ -58,6 +58,8 @@ events! {
     "dust-progress" => DustProgressEvent(usize, usize);
     /// Shots indexed so far, of how many; (0, 0) when the indexer stops.
     "ai-progress" => AiProgressEvent(usize, usize);
+    /// G-X5: clips indexed by what's in them (this run, in one library): searches can look again.
+    "clips-indexed" => ClipsIndexedEvent(usize);
     /// People: photos looked at so far, of how many; (0, 0) when the run stops.
     "people-progress" => PeopleProgressEvent(usize, usize);
     /// People: persons, names or faces changed (a run finished, a correction).

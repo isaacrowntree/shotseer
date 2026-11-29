@@ -14,7 +14,9 @@ mod stores;
 #[cfg(test)]
 mod tests;
 
-pub use stores::{AiIndex, ClipThumbs, CoverageLists, ExportRecord, HashCache, Identity, Ledger, People, Records, Stacks, ToolOutputs};
+pub use stores::{
+    AiIndex, ClipFrames, ClipThumbs, CoverageLists, ExportRecord, HashCache, Identity, Ledger, People, Records, Stacks, ToolOutputs,
+};
 
 use crate::relpath::RelPath;
 use anyhow::Result;
@@ -143,6 +145,7 @@ pub fn registry() -> &'static [&'static dyn PhotoStore] {
         &Stacks,
         &People,
         &AiIndex,
+        &ClipFrames,
         &ClipThumbs,
         &ExportRecord,
         &ToolOutputs,
@@ -166,6 +169,7 @@ pub const NOT_PER_PHOTO: &[(&str, &str)] = &[
     ("dust-v*/", "rebuildable cache of each day's dust (by day, not by photo)"),
     ("vectors.f16", "rebuildable flat copy of the AI index, rebuilt when the index changes"),
     ("index.lock", "a lock"),
+    ("clips.lock", "a lock"),
     ("people.lock", "a lock"),
     ("incoming/", "sync uploads being staged"),
     ("tether/", "camera uploads being staged"),

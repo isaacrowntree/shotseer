@@ -386,6 +386,8 @@ pub struct Answer {
     pub shots: usize,
     /// Of those, analysed by the AI (searchable by what they look like).
     pub analysed: usize,
+    /// Clips indexed by what's in them (G-X5), in every library searched.
+    pub clips: usize,
 }
 
 /// Search a library with what was typed: parse, then evaluate against its catalog, marks,
@@ -395,7 +397,21 @@ pub fn search(library: &Path, cat: &Catalog, input: &str, today: NaiveDate, text
     let parsed = parse(input, &vocab(cat, &people), today);
     let found = run(library, cat, &parsed.query, text, &people)?;
     let analysed = crate::ml::Store::open(library).map(|s| s.count()).unwrap_or(0);
-    Ok(Answer { parsed, found, shots: cat.shots().len(), analysed })
+    let clips = crate::ml::ClipIndex::existing(library).map(|i| i.count()).unwrap_or(0);
+    Ok(Answer { parsed, found, shots: cat.shots().len(), analysed, clips })
+}
+
+/// The same search over another library too (the video library, when it isn't the photo library:
+/// G-X5), merged into one answer. Its results carry their library's root (`Found::library`). No
+/// person is in a clip, so a search for someone finds no clips there.
+pub fn also_in(answer: &mut Answer, library: &Path, cat: &Catalog, text: &collections::PhraseSearch<'_>) -> Result<()> {
+    let mut more = run(library, cat, &answer.parsed.query, text, &collections::NoPeople)?;
+    for f in &mut more {
+        f.library = Some(library.to_path_buf());
+    }
+    answer.found = collections::merge(std::mem::take(&mut answer.found), more);
+    answer.clips += crate::ml::ClipIndex::existing(library).map(|i| i.count()).unwrap_or(0);
+    Ok(())
 }
 
 /// Evaluate a query over a library (a saved collection or a parsed search).

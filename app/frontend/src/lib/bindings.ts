@@ -425,6 +425,13 @@ export const commands = {
 	copyImage: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Copied>("copy_image", { path }, options),
 	/**  Share files with the system's share sheet (macOS); elsewhere the menu doesn't offer it. */
 	shareFiles: (files: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("share_files", { files }, options),
+	/**
+	 *  Stream G2: drag photos and clips out of the window: their files as they are, or (Alt/⌥) the
+	 *  pictures as they look (`siftshot::share::DragAs`). Called from the page's `dragstart` while the
+	 *  mouse is held; the native drag starts on the main thread. Returns how many files it carries.
+	 *  Where the platform can't start one, the error says what to use instead.
+	 */
+	dragOut: (paths: string[], how: DragAs, options?: InvokeOptions) => __TAURI_INVOKE<number>("drag_out", { paths, how }, options),
 };
 
 /** Events */
@@ -435,6 +442,7 @@ export const events = {
 	cardInserted: makeEvent<CardInsertedEvent, CardInsertedEvent>("card-inserted"),
 	cards: makeEvent<CardsEvent, CardsEvent>("cards"),
 	cardsBlocked: makeEvent<CardsBlockedEvent_Serialize, CardsBlockedEvent_Deserialize>("cards-blocked"),
+	clipsIndexed: makeEvent<ClipsIndexedEvent, ClipsIndexedEvent>("clips-indexed"),
 	componentsDone: makeEvent<ComponentsDoneEvent_Serialize, ComponentsDoneEvent_Deserialize>("components-done"),
 	componentsProgress: makeEvent<ComponentsProgressEvent, ComponentsProgressEvent>("components-progress"),
 	cullFaces: makeEvent<CullFacesEvent, CullFacesEvent>("cull-faces"),
@@ -877,6 +885,9 @@ export type ClipsCopied = {
 	errors: ([string, string])[],
 };
 
+/**  G-X5: clips indexed by what's in them (this run, in one library): searches can look again. */
+export type ClipsIndexedEvent = number;
+
 export type Collection = Collection_Serialize | Collection_Deserialize;
 
 export type Collection_Deserialize = {
@@ -1186,6 +1197,21 @@ export type DeviceCode = {
 	interval: number,
 };
 
+/**  What a drag out of Siftshot carries (to Finder, File Explorer, the desktop or another app). */
+export type DragAs = 
+/**
+ *  The files as they are: every file of each shot (a RAW and its JPEG twin), its XMP sidecar
+ *  (which carries the marks and the whole edit, `siftshot:Edit`, so Lightroom or another
+ *  Siftshot sees them) and a clip's camera XML. The default: instant for any number of shots,
+ *  lossless, nothing made.
+ */
+"Originals" | 
+/**
+ *  The pictures as they look (Copy picture's render, [`LONG_EDGE`] JPEG), made before the drag
+ *  starts, so at most [`EDITED_MAX`]; clips go as their files. Alt/⌥ while dragging.
+ */
+"Edited";
+
 export type DumpSummary = {
 	path: string,
 	originals: number,
@@ -1472,6 +1498,8 @@ export type FoundShot_Deserialize = {
 	shot: Shot_Deserialize,
 	band: Band,
 	why: Why[],
+	/**  A clip found by what's in it: the moment (seconds) it opens at (G-X5). */
+	at?: number | null,
 };
 
 /**  One result: the shot, how it matched and where its words were found. */
@@ -1479,6 +1507,8 @@ export type FoundShot_Serialize = {
 	shot: Shot_Serialize,
 	band: Band,
 	why: Why[],
+	/**  A clip found by what's in it: the moment (seconds) it opens at (G-X5). */
+	at: number | null,
 };
 
 export type FrameGood = {
@@ -3453,6 +3483,10 @@ export type Searched_Deserialize = {
 	/**  Photos in the library, and how many the AI has analysed (a partial index is said, J4-10). */
 	photos: number,
 	analysed: number,
+	/**  Clips indexed by what's in them (G-X5), photo and video libraries. */
+	clips: number,
+	/**  What reads text in photos here ("Apple Vision", "Windows OCR"); None: nothing on this computer. */
+	text_reader?: string | null,
 	/**  "phrase" (SigLIP text encoder), "tags" (tag vocabulary only) or "off" (no AI installed). */
 	ai: string,
 };
@@ -3467,6 +3501,10 @@ export type Searched_Serialize = {
 	/**  Photos in the library, and how many the AI has analysed (a partial index is said, J4-10). */
 	photos: number,
 	analysed: number,
+	/**  Clips indexed by what's in them (G-X5), photo and video libraries. */
+	clips: number,
+	/**  What reads text in photos here ("Apple Vision", "Windows OCR"); None: nothing on this computer. */
+	text_reader: string | null,
 	/**  "phrase" (SigLIP text encoder), "tags" (tag vocabulary only) or "off" (no AI installed). */
 	ai: string,
 };

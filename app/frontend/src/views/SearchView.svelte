@@ -3,7 +3,8 @@
   // filters (chips) and words; what you wrote about photos comes first, grouped by day, then what the
   // pictures look like (the AI), strong matches apart from the rest.
   import { mark as perfMark } from "../lib/perf";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
+  import { moments, clock, clipsFound } from "../lib/moments.svelte"; // stream G2 (G-X5): clips open where they matched
   import { app } from "../lib/state.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
@@ -21,16 +22,23 @@
   let res = $state<Searched | null>(null);
   let error = $state<string | null>(null);
   let more = $state(false);
+  let shown = ""; // the query whose results are on screen (a re-run keeps them until the new ones arrive)
   $effect(() => {
     const q = query;
-    res = null; error = null; more = false;
+    void clipsFound.n; // clips became findable (G-X5): the same search runs again
+    if (q !== shown) { res = null; error = null; more = false; shown = q; }
     const stamp = marks.stamp();
     commands.search(q).then((r) => {
       if (q !== query) return;
       marks.settle(r.results.map((f) => f.shot), stamp);
+      moments.clear();
+      for (const f of r.results) if (f.at != null) moments.set(f.shot.view, f.at);
       res = r;
     }).catch((e) => { if (q === query) error = String(e); }); // only this query's error
   });
+  onDestroy(() => moments.clear());
+  /** A clip found by what's in it: a chip with the moment it opens at. */
+  const momentOf = (f: FoundShot) => (f.at != null ? { text: `▶ ${clock(f.at)}`, title: `Opens at ${clock(f.at)}, where it matched` } : null);
   const keep = (f: FoundShot) => people.matches(f.shot); // stream PEOPLE: person filter
   const matched = $derived(res ? res.results.filter((f) => f.band === "Match" && keep(f)) : []);
   const looks = $derived(res ? res.results.filter((f) => f.band === "Looks" && keep(f)) : []);
@@ -98,7 +106,8 @@
 {:else if !res}<div class="loading"><div class="spinner"></div>Searching your library…</div>
 {:else}
   <p class="scope" id="search-scope">
-    Searched {plural(res.photos, "photo")} in Photos{#if res.query.words}: day names, file names, keywords, captions, places{/if}{#if res.query.text && res.ai !== "off"}, and what pictures look like{/if}.
+    Searched {plural(res.photos, "photo")} in Photos{#if res.clips}{" "}and {plural(res.clips, "clip")}{/if}{#if res.query.words}: day names, file names, keywords, captions, places{#if res.text_reader}, text in photos{/if}{/if}{#if res.query.text && res.ai !== "off"}, and what pictures look like{/if}.
+    {#if res.query.words && !res.text_reader}<span id="search-no-reader">Text in photos isn't read on this computer.</span>{/if}
     {#if partial}<strong id="search-partial">{fmtN(res.analysed)} of {fmtN(res.photos)} are analysed so far; the rest are still being analysed, so look-alikes may be missing.</strong>{/if}
     {#if res.query.text && res.ai === "off"}<button type="button" class="link" onclick={() => app.comp.show()}>Install the AI to also find what's in photos</button>{/if}
   </p>
@@ -119,14 +128,14 @@
     {#if looks.length}
       <section class="group" id="search-looks">
         <h2>{res.ai === "tags" ? `Tagged “${res.query.text}”` : "Looks like it"} <span class="num">{looks.length}</span></h2>
-        <Grid select label={`Looks like “${query}”`}>{#each looks as f, i (f.shot.id + i)}<Tile shot={f.shot} {sel} marks={marks.of(f.shot)} oncontextmenu={(e) => shotMenu(e, f.shot, shots)} />{/each}</Grid>
+        <Grid select label={`Looks like “${query}”`}>{#each looks as f, i (f.shot.id + i)}<Tile shot={f.shot} {sel} marks={marks.of(f.shot)} reason={momentOf(f)} oncontextmenu={(e) => shotMenu(e, f.shot, shots)} />{/each}</Grid>
       </section>
     {/if}
     {#if maybe.length}
       <section class="group">
         {#if more}
           <h2>Might match <span class="num">{maybe.length}</span></h2>
-          <Grid select label={`Might match “${query}”`}>{#each maybe as f, i (f.shot.id + i)}<Tile shot={f.shot} {sel} marks={marks.of(f.shot)} oncontextmenu={(e) => shotMenu(e, f.shot, shots)} />{/each}</Grid>
+          <Grid select label={`Might match “${query}”`}>{#each maybe as f, i (f.shot.id + i)}<Tile shot={f.shot} {sel} marks={marks.of(f.shot)} reason={momentOf(f)} oncontextmenu={(e) => shotMenu(e, f.shot, shots)} />{/each}</Grid>
         {:else}<button type="button" id="search-more" onclick={() => (more = true)}>Show {plural(maybe.length, "photo")} that might match</button>{/if}
       </section>
     {/if}

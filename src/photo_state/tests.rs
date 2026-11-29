@@ -58,6 +58,8 @@ fn mark_everything(root: &Path, p: &Path, seed: u8) {
     library::set_keywords(p, &["Places|Byron".into()]).unwrap();
     crate::develop::save_edit(p, &edit()).unwrap();
     crate::ml::Store::open(root).unwrap().put(p, &unit(seed as usize)).unwrap();
+    // G-X5: the clip index follows like any store (keyed by path, whatever the file).
+    crate::ml::ClipIndex::open(root).unwrap().put(p, &[(2.0, unit(seed as usize + 1))]).unwrap();
     named_face(root, p, "Maria", seed);
     crate::stacks::unstack(root, &[p.to_path_buf()]).unwrap(); // stream E: taken out of its burst
 }
@@ -70,6 +72,9 @@ fn assert_carried(root: &Path, p: &Path, seed: u8) {
     assert_eq!(crate::develop::load_edits(root).get(rel.as_str()), Some(&edit().sanitize()), "{rel}: edit");
     let ai = crate::ml::Store::open(root).unwrap();
     assert_eq!(ai.get(p), Some(unit(seed as usize)), "{rel}: AI vector, fresh for the file as it is (no re-embedding)");
+    let clips = crate::ml::ClipIndex::open(root).unwrap();
+    assert!(clips.done(p), "{rel}: clip frames, fresh for the file as it is (not sampled again)");
+    assert_eq!(clips.frames(rel.as_str()), vec![(2.0, unit(seed as usize + 1))], "{rel}: clip frames and their moment");
     assert_eq!(names(root, p), vec!["Maria".to_string()], "{rel}: face and name");
     assert!(crate::people::Store::open(root).unwrap().done(p), "{rel}: not looked at for faces again");
     assert_eq!(crate::stacks::load(root).get(rel.as_str()), Some(&(crate::stacks::NONE.to_string(), false)), "{rel}: unstacked");

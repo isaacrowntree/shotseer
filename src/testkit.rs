@@ -376,6 +376,15 @@ impl Card {
 
     /// Like [`Card::video`], optionally as 10-bit 4:2:2 HEVC like a Sony A7 V (no browser plays it).
     pub fn video_as(&self, name: &str, created: &str, seed: u64, sony_422: bool) -> &Self {
+        self.video_with(name, created, seed, sony_422, "")
+    }
+
+    /// Like [`Card::video`], all red from `secs` on (clip search, G-X5: a moment to find by look).
+    pub fn video_red_after(&self, name: &str, created: &str, seed: u64, secs: u32) -> &Self {
+        self.video_with(name, created, seed, false, &format!(",drawbox=enable='gte(t,{secs})':x=0:y=0:w=iw:h=ih:color=red:t=fill"))
+    }
+
+    fn video_with(&self, name: &str, created: &str, seed: u64, sony_422: bool, filter: &str) -> &Self {
         let tmp = std::env::temp_dir().join(format!("siftshot-testkit-{}-{name}.mp4", std::process::id()));
         let codec: &[&str] = if sony_422 {
             &["-c:v", "libx265", "-pix_fmt", "yuv422p10le", "-x265-params", "log-level=error"]
@@ -384,7 +393,7 @@ impl Card {
         };
         let made = std::process::Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
-            .arg(format!("testsrc2=size=1280x720:rate=25:duration=6,hue=h={}", seed % 360))
+            .arg(format!("testsrc2=size=1280x720:rate=25:duration=6,hue=h={}{filter}", seed % 360))
             .args(["-f", "lavfi", "-i", &format!("sine=frequency={}:duration=6", 220 + seed % 600)])
             .args(codec)
             .args(["-c:a", "aac", "-shortest", "-movflags", "+faststart"])
