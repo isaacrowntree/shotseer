@@ -216,7 +216,7 @@ fn secrets_are_never_printed() {
     }
     for json in [false, true] {
         let mut c = sc.cmd();
-        c.args(["tether", "--no-usb", "--port", "0"]).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.args(["tether", "--source", "ftp", "--port", "0"]).stdout(Stdio::piped()).stderr(Stdio::piped());
         if json {
             c.arg("--json");
         }

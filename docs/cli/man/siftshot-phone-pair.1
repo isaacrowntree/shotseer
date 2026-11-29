@@ -1,0 +1,19 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-phone-pair 1  "pair " 
+.SH NAME
+siftshot\-phone\-pair \- Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that\*(Aqs running (Siftshot with Phone chosen, or `siftshot tether \-\-source phone`) accepts it
+.SH SYNOPSIS
+\fBsiftshot phone pair\fR [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that\*(Aqs running (Siftshot with Phone chosen, or `siftshot tether \-\-source phone`) accepts it
+.SH OPTIONS
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say what would happen; show no code
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

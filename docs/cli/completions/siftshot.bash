@@ -88,6 +88,9 @@ _siftshot() {
             siftshot,people)
                 cmd="siftshot__subcmd__people"
                 ;;
+            siftshot,phone)
+                cmd="siftshot__subcmd__phone"
+                ;;
             siftshot,picks)
                 cmd="siftshot__subcmd__picks"
                 ;;
@@ -262,6 +265,9 @@ _siftshot() {
             siftshot__subcmd__help,people)
                 cmd="siftshot__subcmd__help__subcmd__people"
                 ;;
+            siftshot__subcmd__help,phone)
+                cmd="siftshot__subcmd__help__subcmd__phone"
+                ;;
             siftshot__subcmd__help,picks)
                 cmd="siftshot__subcmd__help__subcmd__picks"
                 ;;
@@ -351,6 +357,15 @@ _siftshot() {
                 ;;
             siftshot__subcmd__help__subcmd__people,setup)
                 cmd="siftshot__subcmd__help__subcmd__people__subcmd__setup"
+                ;;
+            siftshot__subcmd__help__subcmd__phone,forget)
+                cmd="siftshot__subcmd__help__subcmd__phone__subcmd__forget"
+                ;;
+            siftshot__subcmd__help__subcmd__phone,pair)
+                cmd="siftshot__subcmd__help__subcmd__phone__subcmd__pair"
+                ;;
+            siftshot__subcmd__help__subcmd__phone,status)
+                cmd="siftshot__subcmd__help__subcmd__phone__subcmd__status"
                 ;;
             siftshot__subcmd__help__subcmd__places,find)
                 cmd="siftshot__subcmd__help__subcmd__places__subcmd__find"
@@ -495,6 +510,30 @@ _siftshot() {
                 ;;
             siftshot__subcmd__people__subcmd__help,setup)
                 cmd="siftshot__subcmd__people__subcmd__help__subcmd__setup"
+                ;;
+            siftshot__subcmd__phone,forget)
+                cmd="siftshot__subcmd__phone__subcmd__forget"
+                ;;
+            siftshot__subcmd__phone,help)
+                cmd="siftshot__subcmd__phone__subcmd__help"
+                ;;
+            siftshot__subcmd__phone,pair)
+                cmd="siftshot__subcmd__phone__subcmd__pair"
+                ;;
+            siftshot__subcmd__phone,status)
+                cmd="siftshot__subcmd__phone__subcmd__status"
+                ;;
+            siftshot__subcmd__phone__subcmd__help,forget)
+                cmd="siftshot__subcmd__phone__subcmd__help__subcmd__forget"
+                ;;
+            siftshot__subcmd__phone__subcmd__help,help)
+                cmd="siftshot__subcmd__phone__subcmd__help__subcmd__help"
+                ;;
+            siftshot__subcmd__phone__subcmd__help,pair)
+                cmd="siftshot__subcmd__phone__subcmd__help__subcmd__pair"
+                ;;
+            siftshot__subcmd__phone__subcmd__help,status)
+                cmd="siftshot__subcmd__phone__subcmd__help__subcmd__status"
                 ;;
             siftshot__subcmd__places,find)
                 cmd="siftshot__subcmd__places__subcmd__find"
@@ -743,7 +782,7 @@ _siftshot() {
 
     case "${cmd}" in
         siftshot)
-            opts="-h -V --help --version import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether segment config sync components info tools publish places people xmp lightroom edit editors open-in help"
+            opts="-h -V --help --version import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment config sync components info tools publish places people xmp lightroom edit editors open-in help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1359,7 +1398,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help)
-            opts="import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether segment config sync components info tools publish places people xmp lightroom edit editors open-in help"
+            opts="import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment config sync components info tools publish places people xmp lightroom edit editors open-in help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1891,6 +1930,62 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help__subcmd__people__subcmd__setup)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__phone)
+            opts="status pair forget"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__phone__subcmd__forget)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__phone__subcmd__pair)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__phone__subcmd__status)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -3085,6 +3180,132 @@ _siftshot() {
                     COMPREPLY=($(compgen -W "yes no" -- "${cur}"))
                     return 0
                     ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone)
+            opts="-h --help status pair forget help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone__subcmd__forget)
+            opts="-n -y -h --all --dry-run --yes --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone__subcmd__help)
+            opts="status pair forget help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone__subcmd__help__subcmd__forget)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone__subcmd__help__subcmd__help)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone__subcmd__help__subcmd__pair)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone__subcmd__help__subcmd__status)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone__subcmd__pair)
+            opts="-n -h --dry-run --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__phone__subcmd__status)
+            opts="-h --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;
@@ -4307,7 +4528,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__tether)
-            opts="-h --port --no-usb --show-password --json --help"
+            opts="-h --port --source --show-password --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4315,6 +4536,10 @@ _siftshot() {
             case "${prev}" in
                 --port)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --source)
+                    COMPREPLY=($(compgen -W "ftp usb phone" -- "${cur}"))
                     return 0
                     ;;
                 *)

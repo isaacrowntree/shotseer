@@ -156,9 +156,35 @@ the real one. Per body (Nikon Z first, then Sony, Canon, Fujifilm), per OS:
    "connected" again and new shots arrive. Then import the card: shots already received are skipped (ledger).
 7. **Two cameras** at once: both listed; same-named files from each are both kept (`_1`).
 8. **Switch off** receiving in Settings: new shots are ignored (the camera stays connected); on again: they arrive.
-9. **FTP and USB together** (one body over USB-LAN FTP, or Sony FTP + Nikon USB): no shot filed twice.
+9. **Switching source** (Settings › Tethering: USB → FTP → USB) applies without a restart; one source at a time
+   since 2026-11-29 (the FTP port is let go while USB is chosen).
 10. If nothing arrives for a brand: record the USB mode tried and whether the camera could shoot while
     connected, and update the table above.
+
+## 4. Phones: Shutterdrop's receiver protocol (built 2026-11-29: `src/tether/phone.rs`)
+
+[Shutterdrop](https://github.com/isaacrowntree/shutterdrop)'s iOS and Android apps send each shot to a receiver
+found over Bonjour (`_shutterdrop._tcp`). Siftshot speaks that receiver's protocol, so the apps work unchanged:
+choose **Phone (Shutterdrop)** in Settings › Tethering (one source at a time: FTP, USB or Phone), or run
+`siftshot tether --source phone`; pair with the code shown (`siftshot phone pair`), then tap the preview on the phone.
+
+| | Shutterdrop's `receiver.py` | Siftshot |
+|---|---|---|
+| Bonjour | always, while running | only while Phone is the source and tethering is on; never under `SIFTSHOT_TEST_INSTANCE` (loopback, no Local Network prompt) |
+| Token | one shared secret for every phone, in a 0600 file | one per phone, only its BLAKE3-derived hash stored (`tether-phones.json` beside the settings, 0600); Forget per phone |
+| Pairing | 6 digits, 5 min, 5 wrong tries lock it 5 min | 6 digits, 5 min, once; the 5th wrong try burns the code (show a new one) |
+| Upload | whole body in memory, every lone LF byte rewritten to CR LF (corrupts most photos) | streamed to a hidden `.part`, never rewritten, fsynced, renamed |
+| File name | `<ms><rand>.<ext>` | `IMG_<date>_<time>_<ms>.<ext>` by arrival; the client's name never used; only JPEG, HEIC, PNG |
+| Limits | 100 MB, no socket timeout | 100 MB, 30 s stall (as FTP), 16 connections, 32 KB headers, 411 for chunked |
+
+**Security.** Plain HTTP: the token crosses the Wi-Fi in clear when pairing and with every upload, as a camera's FTP
+password does, so anyone reading the network's traffic can copy it and send shots (never read any). A protocol v2 would
+pair with SPAKE2 over the code and sign each request (as Siftshot's sync does), so the secret never travels. The apps
+ping `/health` without their token, so presence is told by the address a paired phone last used.
+
+**Not verifiable without a phone:** discovery over Bonjour, the apps' pairing and upload against Siftshot, the
+outbox flushing after a pause (503) or a forgotten pairing (401). Manual plan: choose Phone, pair an iPhone and an
+Android phone, shoot ten frames each, walk out of range mid-shot and back, Pause and resume, Forget one phone.
 
 ## The rest of Lightroom's keys (2026-11-26)
 

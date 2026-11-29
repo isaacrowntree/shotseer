@@ -2662,6 +2662,206 @@
     "title": "SetupOut",
     "type": "object"
   },
+  "phone forget": {
+    "$defs": {
+      "PairedPhone": {
+        "description": "A phone paired with this computer, as the app and the CLI show it (never its token).",
+        "properties": {
+          "address": {
+            "description": "The address it last sent from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Stable id (for Forget).",
+            "type": "string"
+          },
+          "last_ms": {
+            "description": "When its last shot arrived (milliseconds since 1970).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name the phone gave when pairing (\"Anna's iPhone\", \"Google Pixel 9\").",
+            "type": "string"
+          },
+          "paired_ms": {
+            "description": "When it paired (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "paired_ms"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`phone forget`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "forgotten": {
+        "items": {
+          "$ref": "#/$defs/PairedPhone"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "forgotten",
+      "dry_run"
+    ],
+    "title": "PhoneForgetOut",
+    "type": "object"
+  },
+  "phone pair": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`phone pair`.",
+    "properties": {
+      "code": {
+        "description": "The 6-digit code to type in Shutterdrop (null in a dry run).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "receiver_on": {
+        "description": "The receiver taking it: Phone is the source and tethering is on (else run `siftshot tether --source phone`).",
+        "type": "boolean"
+      },
+      "until_ms": {
+        "description": "It works until then (milliseconds since 1970), once.",
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "receiver_on",
+      "dry_run"
+    ],
+    "title": "PhonePairOut",
+    "type": "object"
+  },
+  "phone status": {
+    "$defs": {
+      "PairedPhone": {
+        "description": "A phone paired with this computer, as the app and the CLI show it (never its token).",
+        "properties": {
+          "address": {
+            "description": "The address it last sent from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Stable id (for Forget).",
+            "type": "string"
+          },
+          "last_ms": {
+            "description": "When its last shot arrived (milliseconds since 1970).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name the phone gave when pairing (\"Anna's iPhone\", \"Google Pixel 9\").",
+            "type": "string"
+          },
+          "paired_ms": {
+            "description": "When it paired (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "paired_ms"
+        ],
+        "type": "object"
+      },
+      "TetherSource": {
+        "description": "Where tethered shots come from: one source at a time (Settings › Tethering).",
+        "oneOf": [
+          {
+            "const": "ftp",
+            "description": "The camera's FTP transfer (Sony: Network → Transfer/Remote → FTP Transfer Func.), over Wi-Fi,\nLAN or USB-LAN.",
+            "type": "string"
+          },
+          {
+            "const": "usb",
+            "description": "A camera plugged in over USB (Windows Portable Devices, ImageCaptureCore: `tether::usb`).\nWhile chosen, siftshot holds every camera plugged in open (M17), which keeps Lightroom's or\nCapture One's tethering, Photos and Image Capture from it.",
+            "type": "string"
+          },
+          {
+            "const": "phone",
+            "description": "A phone running Shutterdrop (iOS, Android), paired once with a code (`tether::phone`).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`phone status`.",
+    "properties": {
+      "enabled": {
+        "description": "Tethering is switched on in Settings.",
+        "type": "boolean"
+      },
+      "pairing_until_ms": {
+        "description": "A pairing code is shown until then (milliseconds since 1970); the code itself only from `phone pair`.",
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "phones": {
+        "items": {
+          "$ref": "#/$defs/PairedPhone"
+        },
+        "type": "array"
+      },
+      "port": {
+        "description": "The port phones send to.",
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "source": {
+        "$ref": "#/$defs/TetherSource",
+        "description": "The source tethering uses (Settings)."
+      }
+    },
+    "required": [
+      "source",
+      "enabled",
+      "port",
+      "phones"
+    ],
+    "title": "PhoneStatusOut",
+    "type": "object"
+  },
   "picks": {
     "$defs": {
       "ShootPicks": {
@@ -4386,7 +4586,7 @@
   },
   "tether": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "One line of `tether --json`: \"ready\" (where the camera connects; never the password), \"received\",\n\"filed\", \"segment\", \"usb\", \"error\".",
+    "description": "One line of `tether --json`: \"ready\" (where the camera or phone connects, `message` the source:\n\"ftp\", \"usb\", \"phone\"; never the password or pairing code), \"received\", \"filed\", \"segment\", \"usb\",\n\"phone\" (pairings, refusals, stalled shots), \"error\".",
     "properties": {
       "days": {
         "items": {

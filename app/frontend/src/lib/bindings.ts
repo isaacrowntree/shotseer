@@ -90,6 +90,15 @@ export const commands = {
 	tetherUnlock: (options?: InvokeOptions) => __TAURI_INVOKE<void>("tether_unlock", undefined, options),
 	/**  Pause receiving from the tether bar (cameras are turned away; tethering stays on), or resume. */
 	tetherPause: (paused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("tether_pause", { paused }, options),
+	/**
+	 *  Phones: show a new pairing code (any code shown before stops working). Works whether or not the
+	 *  receiver is running: the code lives beside the settings.
+	 */
+	tetherPhonePair: (options?: InvokeOptions) => __TAURI_INVOKE<PairingCode>("tether_phone_pair", undefined, options),
+	/**  Phones: stop showing the code. */
+	tetherPhoneStopPairing: (options?: InvokeOptions) => __TAURI_INVOKE<null>("tether_phone_stop_pairing", undefined, options),
+	/**  Phones: forget one (its token stops working at once; it pairs again with a new code). */
+	tetherPhoneForget: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("tether_phone_forget", { id }, options),
 	/**  Name (or rename) segment `number` of a library day. Keeps the tethered shoot pointing at it. */
 	segmentRename: (day: string, number: number, name: string | null, place: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("segment_rename", { day, number, name, place }, options),
 	/**  Past tidy-ups of the library, newest first, each with Undo (read from the merge logs). */
@@ -2555,6 +2564,45 @@ export type Outcome =
 /**  No named place within [`TAG_KM`]. */
 "no-place-near";
 
+/**  A phone paired with this computer, as the app and the CLI show it (never its token). */
+export type PairedPhone = PairedPhone_Serialize | PairedPhone_Deserialize;
+
+/**  A phone paired with this computer, as the app and the CLI show it (never its token). */
+export type PairedPhone_Deserialize = {
+	/**  Stable id (for Forget). */
+	id: string,
+	/**  The name the phone gave when pairing ("Anna's iPhone", "Google Pixel 9"). */
+	name: string,
+	/**  When it paired (milliseconds since 1970). */
+	paired_ms: number,
+	/**  When its last shot arrived (milliseconds since 1970). */
+	last_ms?: number | null,
+	/**  The address it last sent from. */
+	address?: string | null,
+};
+
+/**  A phone paired with this computer, as the app and the CLI show it (never its token). */
+export type PairedPhone_Serialize = {
+	/**  Stable id (for Forget). */
+	id: string,
+	/**  The name the phone gave when pairing ("Anna's iPhone", "Google Pixel 9"). */
+	name: string,
+	/**  When it paired (milliseconds since 1970). */
+	paired_ms: number,
+	/**  When its last shot arrived (milliseconds since 1970). */
+	last_ms: number | null,
+	/**  The address it last sent from. */
+	address: string | null,
+};
+
+/**  A pairing code being shown, and until when it works (milliseconds since 1970). */
+export type PairingCode = {
+	code: string,
+	until_ms: number,
+	/**  Wrong codes tried so far (the code is burned at [`PAIR_TRIES`]). */
+	wrong: number,
+};
+
 /**  A paired computer. */
 export type Peer = Peer_Serialize | Peer_Deserialize;
 
@@ -2757,6 +2805,39 @@ export type Person_Serialize = {
 	photos: number,
 	/**  The face shown for them: the user's choice, else their best face. */
 	cover: number | null,
+};
+
+/**  What Settings › Tethering shows for phones. */
+export type PhoneInfo = PhoneInfo_Serialize | PhoneInfo_Deserialize;
+
+/**  What Settings › Tethering shows for phones. */
+export type PhoneInfo_Deserialize = {
+	/**  The port phones send to (found over Bonjour: nothing to type). */
+	port: number,
+	/**  What the phone lists this computer as ("Siftshot on Studio Mac"). */
+	name: string,
+	/**  Advertised over Bonjour now (off under test, or when the local network may not be used). */
+	advertised: boolean,
+	/**  The code being shown, if pairing is open. */
+	pairing?: PairingCode | null,
+	phones: PairedPhone_Deserialize[],
+	/**  Phones there now (pinged or sent within [`ONLINE`]), by name. */
+	online: string[],
+};
+
+/**  What Settings › Tethering shows for phones. */
+export type PhoneInfo_Serialize = {
+	/**  The port phones send to (found over Bonjour: nothing to type). */
+	port: number,
+	/**  What the phone lists this computer as ("Siftshot on Studio Mac"). */
+	name: string,
+	/**  Advertised over Bonjour now (off under test, or when the local network may not be used). */
+	advertised: boolean,
+	/**  The code being shown, if pairing is open. */
+	pairing: PairingCode | null,
+	phones: PairedPhone_Serialize[],
+	/**  Phones there now (pinged or sent within [`ONLINE`]), by name. */
+	online: string[],
 };
 
 export type PhotoDust = {
@@ -4107,6 +4188,10 @@ export type TetherInfo_Deserialize = {
 	/**  The segment new shots go into, and its day folder (library-relative). */
 	segment?: Segment_Deserialize | null,
 	segment_day?: string | null,
+	/**  Where shots come from. */
+	source: TetherSource,
+	/**  Phones (`None`: another source is chosen). */
+	phone?: PhoneInfo_Deserialize | null,
 	/**  Cameras on USB (`None`: receiving over USB is off). */
 	usb?: UsbStatus_Deserialize | null,
 };
@@ -4133,6 +4218,10 @@ export type TetherInfo_Serialize = {
 	/**  The segment new shots go into, and its day folder (library-relative). */
 	segment: Segment_Serialize | null,
 	segment_day: string | null,
+	/**  Where shots come from. */
+	source: TetherSource,
+	/**  Phones (`None`: another source is chosen). */
+	phone: PhoneInfo_Serialize | null,
 	/**  Cameras on USB (`None`: receiving over USB is off). */
 	usb: UsbStatus_Serialize | null,
 };
@@ -4141,26 +4230,24 @@ export type TetherInfo_Serialize = {
 export type TetherReceivedEvent = string;
 
 /**
- *  Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
- *  FTP Transfer Func.) and, on Windows and macOS, any camera plugged in over USB (`tether::usb`).
+ *  Receiving shots as they're taken, from the camera's FTP transfer, a camera on USB (Windows and
+ *  macOS) or a phone running Shutterdrop: [`TetherSource`].
  */
 export type TetherSettings = TetherSettings_Serialize | TetherSettings_Deserialize;
 
 /**
- *  Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
- *  FTP Transfer Func.) and, on Windows and macOS, any camera plugged in over USB (`tether::usb`).
+ *  Receiving shots as they're taken, from the camera's FTP transfer, a camera on USB (Windows and
+ *  macOS) or a phone running Shutterdrop: [`TetherSource`].
  */
 export type TetherSettings_Deserialize = {
 	/**  Run the receiver whenever siftshot is running. */
 	enabled?: boolean,
-	/**
-	 *  Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore).
-	 *  Off until asked for (M17): while on, siftshot holds every camera plugged in open, which
-	 *  keeps Lightroom's or Capture One's tethering, Photos and Image Capture from it.
-	 */
-	usb?: boolean,
+	/**  Where shots come from. */
+	source?: TetherSource,
 	/**  The port the camera connects to (the camera's FTP server settings: Port). */
 	port?: number,
+	/**  The port phones connect to (advertised over Bonjour as `_shutterdrop._tcp`: nothing to type). */
+	phone_port?: number,
 	/**  The user name and password to enter on the camera. The password is made up on first use. */
 	user?: string,
 	password?: string,
@@ -4174,20 +4261,18 @@ export type TetherSettings_Deserialize = {
 };
 
 /**
- *  Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
- *  FTP Transfer Func.) and, on Windows and macOS, any camera plugged in over USB (`tether::usb`).
+ *  Receiving shots as they're taken, from the camera's FTP transfer, a camera on USB (Windows and
+ *  macOS) or a phone running Shutterdrop: [`TetherSource`].
  */
 export type TetherSettings_Serialize = {
 	/**  Run the receiver whenever siftshot is running. */
 	enabled: boolean,
-	/**
-	 *  Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore).
-	 *  Off until asked for (M17): while on, siftshot holds every camera plugged in open, which
-	 *  keeps Lightroom's or Capture One's tethering, Photos and Image Capture from it.
-	 */
-	usb: boolean,
+	/**  Where shots come from. */
+	source: TetherSource,
 	/**  The port the camera connects to (the camera's FTP server settings: Port). */
 	port: number,
+	/**  The port phones connect to (advertised over Bonjour as `_shutterdrop._tcp`: nothing to type). */
+	phone_port: number,
 	/**  The user name and password to enter on the camera. The password is made up on first use. */
 	user: string,
 	password: string,
@@ -4199,6 +4284,22 @@ export type TetherSettings_Serialize = {
 	/**  The day folder `segment` belongs to (library-relative): a new day starts numbering afresh. */
 	segment_day: string | null,
 };
+
+/**  Where tethered shots come from: one source at a time (Settings › Tethering). */
+export type TetherSource = 
+/**
+ *  The camera's FTP transfer (Sony: Network → Transfer/Remote → FTP Transfer Func.), over Wi-Fi,
+ *  LAN or USB-LAN.
+ */
+"ftp" | 
+/**
+ *  A camera plugged in over USB (Windows Portable Devices, ImageCaptureCore: `tether::usb`).
+ *  While chosen, siftshot holds every camera plugged in open (M17), which keeps Lightroom's or
+ *  Capture One's tethering, Photos and Image Capture from it.
+ */
+"usb" | 
+/**  A phone running Shutterdrop (iOS, Android), paired once with a code (`tether::phone`). */
+"phone";
 
 /**  Where the status is now (the bar's main words). */
 export type TetherState = TetherState_Serialize | TetherState_Deserialize;
@@ -4235,7 +4336,19 @@ export type TetherState_Deserialize =
  */
 { state: "out-of-reach"; address: string } | 
 /**  Not receiving: the reason in a sentence. */
-{ state: "failed"; reason: string };
+{ state: "failed"; reason: string } | 
+/**
+ *  Phones: a pairing code is shown (enter it in Shutterdrop) until `until_ms`; `wrong`: wrong
+ *  codes tried so far.
+ */
+{ state: "pairing"; code: string; until_ms: number; wrong: number } | 
+/**
+ *  Phones: one at `address` tried to send without a token this computer gave (paired with
+ *  another computer, or forgotten here).
+ */
+{ state: "unpaired"; address: string } | 
+/**  Phones: too many wrong codes from `address`; the code no longer works (show a new one). */
+{ state: "code-burned"; address: string };
 
 /**  Where the status is now (the bar's main words). */
 export type TetherState_Serialize = 
@@ -4269,7 +4382,19 @@ export type TetherState_Serialize =
  */
 { state: "out-of-reach"; address: string } | 
 /**  Not receiving: the reason in a sentence. */
-{ state: "failed"; reason: string };
+{ state: "failed"; reason: string } | 
+/**
+ *  Phones: a pairing code is shown (enter it in Shutterdrop) until `until_ms`; `wrong`: wrong
+ *  codes tried so far.
+ */
+{ state: "pairing"; code: string; until_ms: number; wrong: number } | 
+/**
+ *  Phones: one at `address` tried to send without a token this computer gave (paired with
+ *  another computer, or forgotten here).
+ */
+{ state: "unpaired"; address: string } | 
+/**  Phones: too many wrong codes from `address`; the code no longer works (show a new one). */
+{ state: "code-burned"; address: string };
 
 /**  The tether bar's whole status. */
 export type TetherStatus = TetherStatus_Serialize | TetherStatus_Deserialize;
@@ -4294,6 +4419,8 @@ export type TetherStatusEvent_Serialize = TetherStatus_Serialize;
 
 /**  The tether bar's whole status. */
 export type TetherStatus_Deserialize = {
+	/**  Where shots come from (the bar's words depend on it). */
+	source: TetherSource,
 	state: TetherState_Deserialize,
 	/**  When the last shot arrived (milliseconds since 1970), over FTP or USB. */
 	last_shot_ms?: number | null,
@@ -4312,6 +4439,8 @@ export type TetherStatus_Deserialize = {
 
 /**  The tether bar's whole status. */
 export type TetherStatus_Serialize = {
+	/**  Where shots come from (the bar's words depend on it). */
+	source: TetherSource,
 	state: TetherState_Serialize,
 	/**  When the last shot arrived (milliseconds since 1970), over FTP or USB. */
 	last_shot_ms: number | null,

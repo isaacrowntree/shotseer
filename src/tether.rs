@@ -1,7 +1,8 @@
 //! Tethered shooting without controlling the camera: the camera's own FTP transfer sends each
 //! shot as it's taken (Sony: MENU → Network → Transfer/Remote → FTP Transfer Func.; Nikon, Canon
 //! and others likewise; over Wi-Fi, wired LAN or USB), siftshot receives it and files it like a card
-//! import.
+//! import. A camera on USB ([`usb`]) and a phone running Shutterdrop ([`phone`]) are the other
+//! sources (one at a time, `TetherSettings::source`); all three land in the same staging folder.
 //!
 //! The FTP server is [libunftp](https://github.com/bolcom/libunftp) (Apache-2.0), see [`serve_on`]:
 //! uploads arrive in `<library>/.siftshot/tether/.incoming` and move into the staging folder only
@@ -12,6 +13,7 @@
 //! Plain FTP, passive mode: the password crosses the local network in clear, as with any camera FTP
 //! without TLS. The one login only reaches `.incoming`; nothing already received can be read back.
 
+pub mod phone;
 pub mod status;
 pub mod usb;
 
@@ -197,6 +199,10 @@ pub struct TetherInfo {
     /// The segment new shots go into, and its day folder (library-relative).
     pub segment: Option<crate::segments::Segment>,
     pub segment_day: Option<String>,
+    /// Where shots come from.
+    pub source: crate::config::TetherSource,
+    /// Phones (`None`: another source is chosen).
+    pub phone: Option<phone::PhoneInfo>,
     /// Cameras on USB (`None`: receiving over USB is off).
     pub usb: Option<usb::UsbStatus>,
 }

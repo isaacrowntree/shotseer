@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-phone-forget 1  "forget " 
+.SH NAME
+siftshot\-phone\-forget \- Forget a paired phone (by name or id), or every one with \-\-all: its shots are refused until it pairs again. Asks first
+.SH SYNOPSIS
+\fBsiftshot phone forget\fR [\fB\-\-all\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIPHONE\fR] 
+.SH DESCRIPTION
+Forget a paired phone (by name or id), or every one with \-\-all: its shots are refused until it pairs again. Asks first
+.SH OPTIONS
+.TP
+\fB\-\-all\fR
+Every paired phone
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say which phones would be forgotten; change nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask "are you sure?"
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fIPHONE\fR]
+The phone\*(Aqs name or id (from `phone status`)

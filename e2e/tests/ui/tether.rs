@@ -1,4 +1,4 @@
-//! Tethering (streams C1 and C2).
+//! Tethering (streams C1 and C2; phones: stream SHUTTERDROP).
 
 use super::*;
 
@@ -7,6 +7,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, tether_bar);
     step!(c, tether_calls_a_soft_frame); // stream E: E-A1
     step!(c, tether_live_login);
+    step!(c, tether_phone_calls_a_soft_frame); // stream SHUTTERDROP
 }
 
 /// A camera's FTP transfer, as the camera drives it (std sockets: loopback only).
@@ -288,4 +289,141 @@ async fn tether_live_login(c: &mut Ctx) {
 
     switch_tethering(s).await;
     s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
+}
+
+/// A phone running Shutterdrop, as its apps speak (std sockets: loopback only, never Bonjour).
+struct FakePhone {
+    port: u16,
+}
+
+impl FakePhone {
+    fn request(&self, head: &str, body: &[u8]) -> (u16, serde_json::Value) {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", self.port)).expect("the app's phone receiver");
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        let mut req = head.as_bytes().to_vec();
+        req.extend_from_slice(body);
+        std::io::Write::write_all(&mut s, &req).unwrap();
+        let mut raw = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut s, &mut raw);
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        let status = text.split(' ').nth(1).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no answer: {text}"));
+        let json = text.split_once("\r\n\r\n").and_then(|(_, b)| serde_json::from_str(b).ok()).unwrap_or(json!(null));
+        (status, json)
+    }
+    /// POST /pair, as the pairing screens send it.
+    fn pair(&self, code: &str) -> (u16, serde_json::Value) {
+        let body = json!({ "code": code, "peerName": "E2E Phone" }).to_string();
+        self.request(
+            &format!("POST /pair HTTP/1.1\r\nHost: e2e\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len()),
+            body.as_bytes(),
+        )
+    }
+    /// POST /submit, as UploadQueue sends a shot.
+    fn submit(&self, token: Option<&str>, photo: &[u8]) -> u16 {
+        let boundary = "----Shutterdrop-E2E";
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"capture.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(photo);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+        let head = format!(
+            "POST /submit HTTP/1.1\r\nHost: e2e\r\n{auth}Content-Type: multipart/form-data; boundary={boundary}\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        self.request(&head, &body).0
+    }
+}
+
+/// Stream SHUTTERDROP: Phone as the tether source. Choosing it shows a pairing code (no phone paired
+/// yet); a phone pairs with that code and is shown connected; its shots are filed and called on
+/// arrival like a camera's (a sharp frame, then a soft one of the same burst); a phone that isn't
+/// paired is refused and named on the bar; Forget in Settings stops the paired one. Loopback only:
+/// the run's local-network check proves no Bonjour advertisement was made.
+async fn tether_phone_calls_a_soft_frame(c: &mut Ctx) {
+    let s = &c.s;
+    s.press("Mod+,").await;
+    s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.click("#set-tether").await;
+    s.wait_js("!!document.querySelector('#set-tether-source-phone')", 10, TRUE).await;
+    s.click("#set-tether-source-phone").await;
+    s.wait_js("!!document.querySelector('#set-phone-section')", 10, TRUE).await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.wait_js("document.querySelector('#toast').hidden", 10, TRUE).await;
+
+    // No phone paired yet: the code shows on the bar straight away.
+    let words = tether_state(s, "pairing").await;
+    let code: String = words.chars().filter(|c| c.is_ascii_digit()).collect();
+    assert_eq!(code.len(), 6, "{words}");
+    let port: u16 = s
+        .wait_js("document.querySelector('#tether-status')?.dataset.port", 20, |v| {
+            v.as_str().is_some_and(|p| p.parse::<u16>().is_ok_and(|p| p > 0))
+        })
+        .await
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    s.shot("14b-tether-phone-pairing").await;
+    let phone = FakePhone { port };
+    let (status, wrong) = phone.pair(if code == "000000" { "111111" } else { "000000" });
+    assert_eq!((status, wrong["error"].as_str()), (403, Some("wrong code")));
+    let (status, paired) = phone.pair(&code);
+    assert_eq!(status, 200, "{paired}");
+    let token = paired["secret"].as_str().unwrap().to_string();
+    assert!(paired["peer"].as_str().unwrap().starts_with("Siftshot on "), "{paired}");
+    assert_eq!(tether_state(s, "connected").await, "Connected · E2E Phone");
+
+    // Shots as a phone sends them: JPEGs taken now, a sharp frame then a soft one of its burst.
+    let now = chrono::Local::now().format("%Y:%m:%d %H:%M:%S").to_string();
+    let dir = s.run().join("e2e-phone-burst");
+    let frame = |name: &str, ms: u32, blur: f32| {
+        let img = siftshot::testkit::burst_frame(23, 1200, 800, ms / 50, blur);
+        siftshot::testkit::photo_in(&dir, name, &img, &siftshot::testkit::Exif::at(&now).ms(ms));
+        std::fs::read(dir.join(format!("{name}.JPG"))).unwrap()
+    };
+    let (sharp, soft) = (frame("PHONE1", 0, 0.0), frame("PHONE2", 200, 6.0));
+    assert_eq!(phone.submit(Some(&token), &sharp), 200);
+    let call = s
+        .wait_js("document.querySelector('#tether-calls')?.textContent.trim()", 60, |v| {
+            v.as_str().is_some_and(|t| t.ends_with("looks good"))
+        })
+        .await;
+    assert!(call.as_str().unwrap().starts_with("IMG_"), "named by arrival: {call}");
+    s.wait_js("document.querySelector('#tether-last')?.textContent.startsWith('Last shot')", 10, TRUE).await;
+    assert_eq!(phone.submit(Some(&token), &soft), 200);
+    let call = s
+        .wait_js("document.querySelector('#tether-calls .call')?.textContent.trim()", 60, |v| {
+            v.as_str().is_some_and(|t| t.ends_with("soft"))
+        })
+        .await;
+    assert!(call.as_str().unwrap().starts_with("IMG_"), "{call}");
+    s.shot("14c-tether-phone-calls").await;
+    let photos = s.run().join("Photos");
+    wait_for(15, || {
+        walk_files(&photos).iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("IMG_"))).count() == 2
+    })
+    .await;
+
+    // A phone that isn't paired here: refused, and the bar says so.
+    assert_eq!(phone.submit(None, &sharp), 401);
+    let unpaired = tether_state(s, "unpaired").await;
+    assert!(unpaired.contains("not paired") && unpaired.contains("127.0.0.1"), "{unpaired}");
+
+    // Settings lists the phone; Forget stops it at once.
+    s.press("Mod+,").await;
+    s.wait_js("document.querySelector('#set-phone-list li[data-id] b')?.textContent", 10, |v| v == &json!("E2E Phone")).await;
+    s.click("#set-phone-list li[data-id] button").await;
+    s.wait_js("!document.querySelector('#set-phone-list li[data-id]')", 10, TRUE).await;
+    assert_eq!(phone.submit(Some(&token), &sharp), 401, "a forgotten phone is refused");
+
+    // Back to FTP, switched off: no bar, and the phone port is let go.
+    s.click("#set-tether-source-ftp").await;
+    s.click("#set-tether").await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')?.open", 10, TRUE).await;
+    s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
+    wait_for(10, || std::net::TcpStream::connect(("127.0.0.1", port)).is_err()).await;
 }

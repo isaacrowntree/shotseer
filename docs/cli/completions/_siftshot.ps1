@@ -49,7 +49,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos')
             [CompletionResult]::new('exports-reorg', 'exports-reorg', [CompletionResultType]::ParameterValue, 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync')
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
-            [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)')
+            [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
+            [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
@@ -541,11 +542,64 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         }
         'siftshot;tether' {
             [CompletionResult]::new('--port', '--port', [CompletionResultType]::ParameterName, 'Port for the camera to connect to (saved; default 2121)')
-            [CompletionResult]::new('--no-usb', '--no-usb', [CompletionResultType]::ParameterName, 'FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good)')
+            [CompletionResult]::new('--source', '--source', [CompletionResultType]::ParameterName, 'Receive from this source this time (`"source"` under `tether` in the settings does it for good)')
             [CompletionResult]::new('--show-password', '--show-password', [CompletionResultType]::ParameterName, 'Print the FTP password (shown by default only on a terminal, never in --json)')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help (see more with ''--help'')')
+            break
+        }
+        'siftshot;phone' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'The paired phones (name, when each last sent a shot), the port, and whether a code is shown')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that''s running (Siftshot with Phone chosen, or `siftshot tether --source phone`) accepts it')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget a paired phone (by name or id), or every one with --all: its shots are refused until it pairs again. Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;phone;status' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;phone;pair' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would happen; show no code')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would happen; show no code')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;phone;forget' {
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Every paired phone')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say which phones would be forgotten; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say which phones would be forgotten; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;phone;help' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'The paired phones (name, when each last sent a shot), the port, and whether a code is shown')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that''s running (Siftshot with Phone chosen, or `siftshot tether --source phone`) accepts it')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget a paired phone (by name or id), or every one with --all: its shots are refused until it pairs again. Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;phone;help;status' {
+            break
+        }
+        'siftshot;phone;help;pair' {
+            break
+        }
+        'siftshot;phone;help;forget' {
+            break
+        }
+        'siftshot;phone;help;help' {
             break
         }
         'siftshot;segment' {
@@ -1154,7 +1208,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('index', 'index', [CompletionResultType]::ParameterValue, 'Local AI: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos')
             [CompletionResult]::new('exports-reorg', 'exports-reorg', [CompletionResultType]::ParameterValue, 'File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync')
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
-            [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)')
+            [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
+            [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
@@ -1293,6 +1348,21 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;tether' {
+            break
+        }
+        'siftshot;help;phone' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'The paired phones (name, when each last sent a shot), the port, and whether a code is shown')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that''s running (Siftshot with Phone chosen, or `siftshot tether --source phone`) accepts it')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget a paired phone (by name or id), or every one with --all: its shots are refused until it pairs again. Asks first')
+            break
+        }
+        'siftshot;help;phone;status' {
+            break
+        }
+        'siftshot;help;phone;pair' {
+            break
+        }
+        'siftshot;help;phone;forget' {
             break
         }
         'siftshot;help;segment' {

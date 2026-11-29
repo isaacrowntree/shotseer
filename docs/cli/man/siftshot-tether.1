@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH siftshot-tether 1  "tether " 
 .SH NAME
-siftshot\-tether \- Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi\-Fi, LAN, USB\-LAN), and any camera plugged in over USB (Windows, macOS)
+siftshot\-tether \- Receive shots as you take them and file them like a card import, from the source chosen in Settings (or \-\-source): the camera\*(Aqs FTP transfer (Wi\-Fi, LAN, USB\-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)
 .SH SYNOPSIS
-\fBsiftshot tether\fR [\fB\-\-port\fR] [\fB\-\-no\-usb\fR] [\fB\-\-show\-password\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBsiftshot tether\fR [\fB\-\-port\fR] [\fB\-\-source\fR] [\fB\-\-show\-password\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
-Receive shots from the camera as you take them and file them like a card import: its FTP transfer (Wi\-Fi, LAN, USB\-LAN), and any camera plugged in over USB (Windows, macOS).
+Receive shots as you take them and file them like a card import, from the source chosen in Settings (or \-\-source): the camera\*(Aqs FTP transfer (Wi\-Fi, LAN, USB\-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`).
 .PP
 USB needs no setup in siftshot. On the camera, Nikon Z: Network menu → USB data connection → MTP/PTP. Sony, Canon and Fujifilm bodies may report new shots only to their own tethering software: use their FTP transfer if nothing arrives (docs/research/tethering.md).
 .SH OPTIONS
@@ -14,8 +14,20 @@ USB needs no setup in siftshot. On the camera, Nikon Z: Network menu → USB dat
 \fB\-\-port\fR \fI<PORT>\fR
 Port for the camera to connect to (saved; default 2121)
 .TP
-\fB\-\-no\-usb\fR
-FTP only this time: leave cameras on USB alone (`"usb": false` under `tether` in the settings does it for good)
+\fB\-\-source\fR \fI<SOURCE>\fR
+Receive from this source this time (`"source"` under `tether` in the settings does it for good)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+ftp: The camera\*(Aqs FTP transfer
+.IP \(bu 2
+usb: A camera plugged in over USB (Windows, macOS)
+.IP \(bu 2
+phone: A phone running Shutterdrop
+.RE
 .TP
 \fB\-\-show\-password\fR
 Print the FTP password (shown by default only on a terminal, never in \-\-json)

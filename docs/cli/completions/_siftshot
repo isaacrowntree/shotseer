@@ -621,12 +621,93 @@ _arguments "${_arguments_options[@]}" : \
 (tether)
 _arguments "${_arguments_options[@]}" : \
 '--port=[Port for the camera to connect to (saved; default 2121)]:PORT:_default' \
-'--no-usb[FTP only this time\: leave cameras on USB alone (\`"usb"\: false\` under \`tether\` in the settings does it for good)]' \
+'--source=[Receive from this source this time (\`"source"\` under \`tether\` in the settings does it for good)]:SOURCE:((ftp\:"The camera'\''s FTP transfer"
+usb\:"A camera plugged in over USB (Windows, macOS)"
+phone\:"A phone running Shutterdrop"))' \
 '--show-password[Print the FTP password (shown by default only on a terminal, never in --json)]' \
 '--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help (see more with '\''--help'\'')]' \
 '--help[Print help (see more with '\''--help'\'')]' \
 && ret=0
+;;
+(phone)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__phone_commands" \
+"*::: :->phone" \
+&& ret=0
+
+    case $state in
+    (phone)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-phone-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+'-n[Say what would happen; show no code]' \
+'--dry-run[Say what would happen; show no code]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+'--all[Every paired phone]' \
+'-n[Say which phones would be forgotten; change nothing]' \
+'--dry-run[Say which phones would be forgotten; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::phone -- The phone'\''s name or id (from `phone status`):_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__phone__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-phone-help-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
 ;;
 (segment)
 _arguments "${_arguments_options[@]}" : \
@@ -1658,6 +1739,34 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(phone)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__phone_commands" \
+"*::: :->phone" \
+&& ret=0
+
+    case $state in
+    (phone)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-phone-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (segment)
 _arguments "${_arguments_options[@]}" : \
 ":: :_siftshot__subcmd__help__subcmd__segment_commands" \
@@ -1978,7 +2087,8 @@ _siftshot_commands() {
 'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
 'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
 'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
-'tether:Receive shots from the camera as you take them and file them like a card import\: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)' \
+'tether:Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source)\: the camera'\''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with \`siftshot phone pair\`)' \
+'phone:Phones as a tether source (Shutterdrop on iOS or Android)\: pairing and the paired phones' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
 'config:Show the saved settings and where they live (passwords and keys left out)' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
@@ -2201,7 +2311,8 @@ _siftshot__subcmd__help_commands() {
 'index:Local AI\: embed the library (SigLIP 2), learn your taste from your exports and flags, tag photos' \
 'exports-reorg:File exports as {year}/{date} {Shoot}/… (dates from the photos) and optionally name library days after the shoots exported from them. Lightroom is kept in sync' \
 'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
-'tether:Receive shots from the camera as you take them and file them like a card import\: its FTP transfer (Wi-Fi, LAN, USB-LAN), and any camera plugged in over USB (Windows, macOS)' \
+'tether:Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source)\: the camera'\''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with \`siftshot phone pair\`)' \
+'phone:Phones as a tether source (Shutterdrop on iOS or Android)\: pairing and the paired phones' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
 'config:Show the saved settings and where they live (passwords and keys left out)' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
@@ -2427,6 +2538,30 @@ _siftshot__subcmd__help__subcmd__people__subcmd__name_commands() {
 _siftshot__subcmd__help__subcmd__people__subcmd__setup_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help people setup commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__phone_commands] )) ||
+_siftshot__subcmd__help__subcmd__phone_commands() {
+    local commands; commands=(
+'status:The paired phones (name, when each last sent a shot), the port, and whether a code is shown' \
+'pair:Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that'\''s running (Siftshot with Phone chosen, or \`siftshot tether --source phone\`) accepts it' \
+'forget:Forget a paired phone (by name or id), or every one with --all\: its shots are refused until it pairs again. Asks first' \
+    )
+    _describe -t commands 'siftshot help phone commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__phone__subcmd__forget_commands] )) ||
+_siftshot__subcmd__help__subcmd__phone__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help phone forget commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__phone__subcmd__pair_commands] )) ||
+_siftshot__subcmd__help__subcmd__phone__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help phone pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__phone__subcmd__status_commands] )) ||
+_siftshot__subcmd__help__subcmd__phone__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help phone status commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__picks_commands] )) ||
 _siftshot__subcmd__help__subcmd__picks_commands() {
@@ -2856,6 +2991,61 @@ _siftshot__subcmd__people__subcmd__name_commands() {
 _siftshot__subcmd__people__subcmd__setup_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot people setup commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone_commands] )) ||
+_siftshot__subcmd__phone_commands() {
+    local commands; commands=(
+'status:The paired phones (name, when each last sent a shot), the port, and whether a code is shown' \
+'pair:Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that'\''s running (Siftshot with Phone chosen, or \`siftshot tether --source phone\`) accepts it' \
+'forget:Forget a paired phone (by name or id), or every one with --all\: its shots are refused until it pairs again. Asks first' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot phone commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone__subcmd__forget_commands] )) ||
+_siftshot__subcmd__phone__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot phone forget commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone__subcmd__help_commands] )) ||
+_siftshot__subcmd__phone__subcmd__help_commands() {
+    local commands; commands=(
+'status:The paired phones (name, when each last sent a shot), the port, and whether a code is shown' \
+'pair:Show a pairing code for Shutterdrop (6 digits, once, for 5 minutes); the receiver that'\''s running (Siftshot with Phone chosen, or \`siftshot tether --source phone\`) accepts it' \
+'forget:Forget a paired phone (by name or id), or every one with --all\: its shots are refused until it pairs again. Asks first' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot phone help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone__subcmd__help__subcmd__forget_commands] )) ||
+_siftshot__subcmd__phone__subcmd__help__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot phone help forget commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__phone__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot phone help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone__subcmd__help__subcmd__pair_commands] )) ||
+_siftshot__subcmd__phone__subcmd__help__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot phone help pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone__subcmd__help__subcmd__status_commands] )) ||
+_siftshot__subcmd__phone__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot phone help status commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone__subcmd__pair_commands] )) ||
+_siftshot__subcmd__phone__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot phone pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__phone__subcmd__status_commands] )) ||
+_siftshot__subcmd__phone__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot phone status commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__picks_commands] )) ||
 _siftshot__subcmd__picks_commands() {

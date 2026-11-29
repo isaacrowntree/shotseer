@@ -133,19 +133,35 @@ pub struct PeopleSettings {
     pub sync_names: bool,
 }
 
-/// Receiving shots from the camera as they're taken: its FTP transfer (Sony: Network → Transfer/Remote →
-/// FTP Transfer Func.) and, on Windows and macOS, any camera plugged in over USB (`tether::usb`).
+/// Where tethered shots come from: one source at a time (Settings › Tethering).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, specta::Type, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TetherSource {
+    /// The camera's FTP transfer (Sony: Network → Transfer/Remote → FTP Transfer Func.), over Wi-Fi,
+    /// LAN or USB-LAN.
+    #[default]
+    Ftp,
+    /// A camera plugged in over USB (Windows Portable Devices, ImageCaptureCore: `tether::usb`).
+    /// While chosen, siftshot holds every camera plugged in open (M17), which keeps Lightroom's or
+    /// Capture One's tethering, Photos and Image Capture from it.
+    Usb,
+    /// A phone running Shutterdrop (iOS, Android), paired once with a code (`tether::phone`).
+    Phone,
+}
+
+/// Receiving shots as they're taken, from the camera's FTP transfer, a camera on USB (Windows and
+/// macOS) or a phone running Shutterdrop: [`TetherSource`].
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
 pub struct TetherSettings {
     /// Run the receiver whenever siftshot is running.
     pub enabled: bool,
-    /// Also receive from cameras plugged in over USB (Windows Portable Devices, ImageCaptureCore).
-    /// Off until asked for (M17): while on, siftshot holds every camera plugged in open, which
-    /// keeps Lightroom's or Capture One's tethering, Photos and Image Capture from it.
-    pub usb: bool,
+    /// Where shots come from.
+    pub source: TetherSource,
     /// The port the camera connects to (the camera's FTP server settings: Port).
     pub port: u16,
+    /// The port phones connect to (advertised over Bonjour as `_shutterdrop._tcp`: nothing to type).
+    pub phone_port: u16,
     /// The user name and password to enter on the camera. The password is made up on first use.
     pub user: String,
     pub password: String,
@@ -158,7 +174,16 @@ pub struct TetherSettings {
 
 impl Default for TetherSettings {
     fn default() -> Self {
-        Self { enabled: false, usb: false, port: 2121, user: "camera".into(), password: String::new(), segment: None, segment_day: None }
+        Self {
+            enabled: false,
+            source: TetherSource::Ftp,
+            port: 2121,
+            phone_port: crate::tether::phone::DEFAULT_PORT,
+            user: "camera".into(),
+            password: String::new(),
+            segment: None,
+            segment_day: None,
+        }
     }
 }
 
