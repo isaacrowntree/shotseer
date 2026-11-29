@@ -244,3 +244,21 @@ pub fn prepare(paths: &[PathBuf]) -> Batch {
     }
     Batch { n: paths.len(), ok, data }
 }
+
+/// A batch from frames already at the model's size: `SIZE`×`SIZE` RGB, row after row (clip frames
+/// scaled by ffmpeg, `clips`). A frame of any other length is left out (None in the results).
+pub fn batch_from_rgb(frames: &[Vec<u8>]) -> Batch {
+    let plane = (SIZE * SIZE) as usize;
+    let ok: Vec<usize> = (0..frames.len()).filter(|&i| frames[i].len() == 3 * plane).collect();
+    let mut data = vec![0f32; ok.len() * 3 * plane];
+    for (b, &i) in ok.iter().enumerate() {
+        let d = &mut data[b * 3 * plane..(b + 1) * 3 * plane];
+        for (k, px) in frames[i].as_chunks::<3>().0.iter().enumerate() {
+            for c in 0..3 {
+                // The same normalisation as `prepare`.
+                d[c * plane + k] = px[c] as f32 / 127.5 - 1.0;
+            }
+        }
+    }
+    Batch { n: frames.len(), ok, data }
+}

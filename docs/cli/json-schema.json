@@ -374,6 +374,14 @@
       "ShotHit": {
         "description": "One result: a shot (its files, raw first), when it was taken, and how it matched.",
         "properties": {
+          "at": {
+            "description": "A clip found by what's in it: the moment (seconds) that matched best.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "band": {
             "description": "\"Match\" (filters and words), \"Looks\" (looks like the phrase), \"More\" (might match).",
             "type": "string"
@@ -1500,6 +1508,12 @@
       "backend": {
         "type": "string"
       },
+      "clips": {
+        "description": "Clips indexed by what's in them this run (frames sampled and embedded; needs ffmpeg).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "embedded": {
         "format": "uint",
         "minimum": 0,
@@ -1530,6 +1544,7 @@
     },
     "required": [
       "embedded",
+      "clips",
       "backend",
       "seconds",
       "tags"
@@ -3938,6 +3953,14 @@
       "ShotHit": {
         "description": "One result: a shot (its files, raw first), when it was taken, and how it matched.",
         "properties": {
+          "at": {
+            "description": "A clip found by what's in it: the moment (seconds) that matched best.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "band": {
             "description": "\"Match\" (filters and words), \"Looks\" (looks like the phrase), \"More\" (might match).",
             "type": "string"
@@ -3980,6 +4003,12 @@
         "minimum": 0,
         "type": "integer"
       },
+      "clips": {
+        "description": "Clips indexed by what's in them (photo and video libraries).",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
       "matches": {
         "description": "All matches (results holds at most --limit of them).",
         "format": "uint",
@@ -4012,6 +4041,7 @@
       "understood",
       "photos",
       "analysed",
+      "clips",
       "matches",
       "results"
     ],

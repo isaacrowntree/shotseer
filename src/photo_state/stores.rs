@@ -250,6 +250,64 @@ impl PhotoStore for AiIndex {
     }
 }
 
+// ---------- the clip index (G-X5) ----------
+
+/// Each clip's sampled frames, embedded (`clips.db`, `ml::clips`): search finds clips by what's in them.
+pub struct ClipFrames;
+
+impl PhotoStore for ClipFrames {
+    fn name(&self) -> &'static str {
+        "clip-index"
+    }
+    fn entries(&self) -> &'static [&'static str] {
+        &["clips.db", "clips.db-wal", "clips.db-shm", "clips.db-journal"]
+    }
+    fn user_state(&self) -> bool {
+        false
+    }
+    fn travels(&self) -> Travels {
+        Travels::Always
+    }
+    fn keys(&self, lib: &Path) -> BTreeSet<RelPath> {
+        crate::ml::ClipIndex::existing(lib)
+            .and_then(|s| s.rels().ok())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|k| RelPath::parse(k).ok())
+            .collect()
+    }
+    fn rekey(&self, lib: &Path, moves: &Moves) -> Result<()> {
+        let Some(s) = crate::ml::ClipIndex::existing(lib) else { return Ok(()) };
+        let pairs: Vec<(String, String)> = s.rels()?.into_iter().filter_map(|r| moves.map_str(&r).map(|n| (r, n))).collect();
+        if pairs.is_empty() { Ok(()) } else { s.rekey(&pairs) }
+    }
+    fn forget(&self, lib: &Path, rels: &[RelPath]) -> Result<()> {
+        match crate::ml::ClipIndex::existing(lib) {
+            Some(s) => s.forget(&strings(rels)),
+            None => Ok(()),
+        }
+    }
+    fn export(&self, lib: &Path, rels: &[RelPath]) -> Result<BTreeMap<RelPath, Value>> {
+        let Some(s) = crate::ml::ClipIndex::existing(lib) else { return Ok(BTreeMap::new()) };
+        let mut out = BTreeMap::new();
+        for r in rels {
+            if let Some(e) = s.export_clip(r.as_str()) {
+                out.insert(r.clone(), serde_json::to_value(e)?);
+            }
+        }
+        Ok(out)
+    }
+    fn import(&self, lib: &Path, items: &BTreeMap<RelPath, Value>) -> Result<usize> {
+        let s = crate::ml::ClipIndex::open(lib)?;
+        let mut n = 0;
+        for (rel, v) in items {
+            let e: crate::ml::clips::Exported = serde_json::from_value(v.clone()).with_context(|| format!("{rel}: not clip frames"))?;
+            n += s.import_clip(rel.as_str(), &e)? as usize;
+        }
+        Ok(n)
+    }
+}
+
 // ---------- clip thumbnails copied from the card ----------
 
 /// The card's own thumbnail of each clip, copied in at import (`thumbs/<rel with __>.jpg`).

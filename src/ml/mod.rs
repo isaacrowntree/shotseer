@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+pub mod clips;
 mod dupes;
 mod embed;
 mod index;
@@ -20,6 +21,7 @@ mod store;
 mod tags;
 mod taste;
 mod text;
+pub use clips::{ClipHit, ClipIndex, ColourFrames, FrameEmbedder, index_clips, search_tag_clips, search_text_clips};
 pub use dupes::*;
 pub use embed::*;
 pub use index::*;

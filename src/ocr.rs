@@ -2,9 +2,15 @@
 //! `.siftshot/text-in-photos.json` (a registered per-photo store, ADR 0020) so the search box finds
 //! them by what they say ([`crate::collections::Query::words`]).
 //!
-//! Reading is behind [`Reader`]: Apple Vision's text recognition on macOS (built in, `apple::text`),
-//! nothing elsewhere yet (degrades: the store stays empty and search works on everything else,
-//! ADR 0001). Tests use a fake reader.
+//! Reading is behind [`Reader`]: Apple Vision's text recognition on macOS (built in,
+//! `faces::vision::text_lines`), `Windows.Media.Ocr` on Windows (built in, `ocr_windows`, stream G2),
+//! nothing on Linux (degrades: the store stays empty, the UI says there's no reader, and search
+//! works on everything else, ADR 0001). Tests use a fake reader.
+//!
+//! Linux, researched (Nov 2026): the pure-Rust options are `ocrs` (MIT/Apache, ONNX-free `rten`
+//! models, ~10 MB download, Latin script only, about as accurate as Tesseract on clean text but far
+//! slower on 24 MP photos) and binding Tesseract (C++ library, not on every distribution). Neither
+//! is worth a new component until a Linux build ships; `Reader` is where one would go.
 
 use crate::photo_state::{Moves, PhotoStore, Travels};
 use crate::relpath::RelPath;
@@ -51,14 +57,41 @@ pub trait Reader: Sync {
     fn read(&self, path: &Path) -> Option<Vec<String>>;
 }
 
-/// This computer's reader, if it has one: Apple Vision on macOS (`SIFTSHOT_APPLE=0` turns it off).
-/// Elsewhere none yet: the store stays empty and search works on everything else (ADR 0001).
+/// This computer's reader, if it has one: Apple Vision on macOS (`SIFTSHOT_APPLE=0` turns it off),
+/// Windows' own OCR where the user has a language for it. On Linux none: the store stays empty and
+/// search works on everything else (ADR 0001).
 pub fn reader() -> Option<Box<dyn Reader>> {
     #[cfg(target_os = "macos")]
     if crate::apple::enabled() && crate::faces::vision::available() {
         return Some(Box::new(Vision));
     }
+    #[cfg(windows)]
+    if crate::ocr_windows::available() {
+        return Some(Box::new(WindowsOcr));
+    }
     None
+}
+
+/// Which reader this computer has, for the UI: "Apple Vision", "Windows OCR", or None (said as
+/// "no reader on this computer").
+pub fn reader_name() -> Option<&'static str> {
+    reader().map(|r| if r.id() == "vision" { "Apple Vision" } else { "Windows OCR" })
+}
+
+/// Windows' built-in text recognition (`Windows.Media.Ocr`).
+#[cfg(windows)]
+pub struct WindowsOcr;
+
+#[cfg(windows)]
+impl Reader for WindowsOcr {
+    fn id(&self) -> &str {
+        "windows-ocr"
+    }
+    fn read(&self, path: &Path) -> Option<Vec<String>> {
+        let (img, o) = crate::preview::decode_unoriented(path, READ_AT, READ_AT)?;
+        let img = crate::preview::orient(img, o);
+        crate::ocr_windows::text_lines(&img).ok()
+    }
 }
 
 /// The long side text is read at: bib numbers stay legible, a photo takes about 0.2 s.

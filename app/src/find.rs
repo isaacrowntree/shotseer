@@ -104,15 +104,14 @@ fn shots_for(lib: &Path, files: &[Vec<String>]) -> Vec<Shot> {
 }
 
 /// The AI's phrase search for queries: SigLIP 2's text encoder, else the shown tag the words name
-/// (its probability as the score), else nothing (the rest of the search still works, J4-02).
-fn phrase_hits(lib: &Path, t: &str) -> anyhow::Result<Vec<(String, f32)>> {
-    let Ok(store) = ml::Store::open(lib) else { return Ok(vec![]) };
+/// (its probability as the score), else nothing (the rest of the search still works, J4-02). Over
+/// the library's photos and its clips (G-X5: a clip by its best moment).
+fn phrase_hits(lib: &Path, t: &str) -> anyhow::Result<Vec<collections::PhraseHit>> {
     if ml::text_available() {
-        return Ok(ml::search_text(&store, &embed_phrase(t)?, 2000)?.into_iter().map(|h| (h.rel, h.score)).collect());
+        return collections::phrase_hits_for(lib, &embed_phrase(t)?, 2000);
     }
     let Some(tg) = crate::ai::tagger() else { return Ok(vec![]) };
-    let Some(name) = ml::shown_name_for(tg, &t.to_lowercase()) else { return Ok(vec![]) };
-    Ok(ml::search_tag(&store, tg, &name, 600)?.into_iter().map(|(p, r)| (r, p)).collect())
+    collections::tag_hits_for(lib, tg, t, 600)
 }
 
 /// One result: the shot, how it matched and where its words were found.
@@ -121,6 +120,8 @@ pub(crate) struct FoundShot {
     shot: Shot,
     band: collections::Band,
     why: Vec<collections::Why>,
+    /// A clip found by what's in it: the moment (seconds) it opens at (G-X5).
+    at: Option<f64>,
 }
 
 /// What the search box found (J4-01, J4-06, J4-10, G-X1).
@@ -134,6 +135,10 @@ pub(crate) struct Searched {
     /// Photos in the library, and how many the AI has analysed (a partial index is said, J4-10).
     photos: usize,
     analysed: usize,
+    /// Clips indexed by what's in them (G-X5), photo and video libraries.
+    clips: usize,
+    /// What reads text in photos here ("Apple Vision", "Windows OCR"); None: nothing on this computer.
+    text_reader: Option<String>,
     /// "phrase" (SigLIP text encoder), "tags" (tag vocabulary only) or "off" (no AI installed).
     ai: String,
 }
@@ -142,10 +147,11 @@ fn found_shots(lib: &Path, found: Vec<collections::Found>) -> Vec<FoundShot> {
     let mut out: Vec<FoundShot> = found
         .into_iter()
         .filter_map(|f| {
-            let items: Vec<Item> = f.files.iter().filter_map(|r| Item::from_path(&lib.join(r))).collect();
+            let root = f.library.as_deref().unwrap_or(lib);
+            let items: Vec<Item> = f.files.iter().filter_map(|r| Item::from_path(&root.join(r))).collect();
             let first = items.first()?;
             let refs: Vec<&Item> = items.iter().collect();
-            Some(FoundShot { shot: make_shot(&first.group, &refs), band: f.band, why: f.why })
+            Some(FoundShot { shot: make_shot(&first.group, &refs), band: f.band, why: f.why, at: f.at })
         })
         .collect();
     let mut shots: Vec<Shot> = out.iter().map(|f| f.shot.clone()).collect();
@@ -167,7 +173,15 @@ pub(crate) async fn search(query: String) -> Res<Searched> {
         let cat = catalog::Catalog::refresh_in(&catalog::default_dir(), &lib).map_err(err)?;
         let l2 = lib.clone();
         let text = move |t: &str| phrase_hits(&l2, t);
-        let a = siftshot::find::search(&lib, &cat, &query, chrono::Local::now().date_naive(), &text).map_err(err)?;
+        let mut a = siftshot::find::search(&lib, &cat, &query, chrono::Local::now().date_naive(), &text).map_err(err)?;
+        // G-X5: the video library's clips too, when it's a library of its own.
+        if let Some(v) = Settings::load().videos.dest.filter(|v| *v != lib && v.join(siftshot::library::STATE_DIR).is_dir())
+            && let Ok(vcat) = catalog::Catalog::refresh_in(&catalog::default_dir(), &v)
+        {
+            let vl = v.clone();
+            let vtext = move |t: &str| phrase_hits(&vl, t);
+            siftshot::find::also_in(&mut a, &v, &vcat, &vtext).map_err(err)?;
+        }
         let ai = if ml::text_available() {
             "phrase"
         } else if crate::ai::tagger().is_some() && ml::available() {
@@ -181,6 +195,8 @@ pub(crate) async fn search(query: String) -> Res<Searched> {
             results: found_shots(&lib, a.found),
             photos: a.shots,
             analysed: a.analysed,
+            clips: a.clips,
+            text_reader: siftshot::ocr::reader_name().map(String::from),
             ai: ai.into(),
         })
     })

@@ -280,8 +280,24 @@ impl crate::photo_state::PhotoStore for ListStore {
     }
 }
 
-/// Phrase search over the pictures: (file, cosine), best first.
-pub type PhraseSearch<'a> = dyn Fn(&str) -> Result<Vec<(String, f32)>> + 'a;
+/// One phrase-search hit: a file (library-relative), its score (cosine, or a tag's probability),
+/// and for a clip the moment that matched best (G-X5: the result opens there).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhraseHit {
+    pub rel: String,
+    pub score: f32,
+    pub at: Option<f64>,
+}
+
+impl PhraseHit {
+    /// A photo's hit (no moment).
+    pub fn photo(rel: impl Into<String>, score: f32) -> PhraseHit {
+        PhraseHit { rel: rel.into(), score, at: None }
+    }
+}
+
+/// Phrase search over the pictures and clips: hits, best first.
+pub type PhraseSearch<'a> = dyn Fn(&str) -> Result<Vec<PhraseHit>> + 'a;
 
 /// Everything a query reads besides the catalog.
 pub struct Sources<'a> {
@@ -325,6 +341,11 @@ pub struct Found {
     pub band: Band,
     pub why: Vec<Why>,
     pub score: Option<f32>,
+    /// A clip found by what's in it: the moment that matched best, in seconds (G-X5).
+    pub at: Option<f64>,
+    /// Set when the files are in another library than the one searched (the video library):
+    /// its root, which `files` are relative to.
+    pub library: Option<std::path::PathBuf>,
 }
 
 /// Words too common to search names for ("photos of Anna at the beach").
@@ -457,8 +478,8 @@ pub fn evaluate(cat: &Catalog, src: &Sources, q: &Query) -> Result<Vec<Found>> {
     let folder = q.folder.as_ref().map(|f| f.to_lowercase()).filter(|f| !f.trim().is_empty());
     let words = q.words.as_deref().map(terms).filter(|t| !t.is_empty());
     let phrase = q.text.as_deref().map(str::trim).filter(|t| !t.is_empty());
-    let text_score: Option<HashMap<String, f32>> = match phrase {
-        Some(t) => Some((src.text)(t)?.into_iter().collect()),
+    let text_hits: Option<HashMap<String, (f32, Option<f64>)>> = match phrase {
+        Some(t) => Some((src.text)(t)?.into_iter().map(|h| (h.rel, (h.score, h.at))).collect()),
         None => None,
     };
     let sharp = if q.sharp { Some((src.sharp)()?) } else { None };
@@ -554,14 +575,18 @@ pub fn evaluate(cat: &Catalog, src: &Sources, q: &Query) -> Result<Vec<Found>> {
         }
         let rels: Vec<String> = files.iter().map(|r| r.rel.clone()).collect();
         let taken = files[0].taken.clone();
-        let score = text_score.as_ref().and_then(|t| files.iter().filter_map(|r| t.get(&r.rel)).copied().reduce(f32::max));
-        match (&words, &text_score) {
-            (None, None) => matched.push(Found { files: rels, taken, band: Band::Match, why: vec![], score: None }),
+        let best = text_hits
+            .as_ref()
+            .and_then(|t| files.iter().filter_map(|r| t.get(&r.rel)).copied().reduce(|a, b| if b.0 > a.0 { b } else { a }));
+        let (score, at) = (best.map(|b| b.0), best.and_then(|b| b.1));
+        let found = |band, why, score| Found { files: rels.clone(), taken: taken.clone(), band, why, score, at, library: None };
+        match (&words, &text_hits) {
+            (None, None) => matched.push(found(Band::Match, vec![], None)),
             _ => {
                 if let Some(why) = words.as_ref().and_then(|w| words_match(&files, src.meta, w)) {
-                    matched.push(Found { files: rels, taken, band: Band::Match, why, score });
+                    matched.push(found(Band::Match, why, score));
                 } else if let Some(s) = score {
-                    looks.push(Found { files: rels, taken, band: Band::Looks, why: vec![], score: Some(s) });
+                    looks.push(found(Band::Looks, vec![], Some(s)));
                 }
             }
         }
@@ -576,18 +601,68 @@ pub fn evaluate(cat: &Catalog, src: &Sources, q: &Query) -> Result<Vec<Found>> {
     Ok(matched)
 }
 
-/// Phrase search over a library's pictures: (file, cosine), best first, at most `k`. SigLIP's
+/// Two searches' results as one (the photo library's and the video library's, G-X5): what you
+/// wrote in shot order, then everything that only looks like it best first, split again at the
+/// sharpest drop.
+pub fn merge(a: Vec<Found>, b: Vec<Found>) -> Vec<Found> {
+    let (mut matched, mut looks): (Vec<Found>, Vec<Found>) = a.into_iter().chain(b).partition(|f| f.band == Band::Match);
+    matched.sort_by(|a, b| a.taken.cmp(&b.taken).then(a.files.cmp(&b.files)));
+    looks.sort_by(|a, b| b.score.unwrap_or(0.0).total_cmp(&a.score.unwrap_or(0.0)).then(a.files.cmp(&b.files)));
+    let strong = strong_count(&looks.iter().map(|f| f.score.unwrap_or(0.0)).collect::<Vec<_>>());
+    for (i, f) in looks.iter_mut().enumerate() {
+        f.band = if i < strong { Band::Looks } else { Band::More };
+    }
+    matched.extend(looks);
+    matched
+}
+
+/// Phrase search over a library's pictures and clips: hits, best first, at most `k` of each. SigLIP's
 /// text encoder when installed; else the shown tag the phrase names (its probability as the score).
-pub fn text_files(library: &Path, phrase: &str, k: usize) -> Result<Vec<(String, f32)>> {
-    let store = crate::ml::Store::open(library)?;
+pub fn text_files(library: &Path, phrase: &str, k: usize) -> Result<Vec<PhraseHit>> {
     if crate::ml::text_available() {
         let mut enc = crate::ml::TextEncoder::load()?;
         let v = enc.embed(&[phrase])?.remove(0);
-        return Ok(crate::ml::search_text(&store, &v, k)?.into_iter().map(|h| (h.rel, h.score)).collect());
+        return phrase_hits_for(library, &v, k);
     }
     let Ok(t) = crate::ml::Tagger::load() else { return Ok(vec![]) };
-    let Some(name) = crate::ml::shown_name_for(&t, phrase) else { return Ok(vec![]) };
-    Ok(crate::ml::search_tag(&store, &t, &name, k)?.into_iter().map(|(p, r)| (r, p)).collect())
+    tag_hits_for(library, &t, phrase, k)
+}
+
+/// A phrase's text vector against a library's photos and clips (G-X5): best first, photos and
+/// clips scored alike (the same model's cosine), a clip by its best moment.
+pub fn phrase_hits_for(library: &Path, text: &[f32], k: usize) -> Result<Vec<PhraseHit>> {
+    let mut out: Vec<PhraseHit> = match crate::ml::Store::open(library) {
+        Ok(store) => crate::ml::search_text(&store, text, k)?.into_iter().map(|h| PhraseHit::photo(h.rel, h.score)).collect(),
+        Err(_) => vec![],
+    };
+    if let Some(idx) = crate::ml::ClipIndex::existing(library) {
+        out.extend(crate::ml::search_text_clips(&idx, text, k)?.into_iter().map(|h| PhraseHit {
+            rel: h.rel,
+            score: h.score,
+            at: Some(h.at),
+        }));
+    }
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    Ok(out)
+}
+
+/// The tag search for a phrase (no text encoder): photos and clips carrying the shown tag it
+/// names, the tag's probability as the score.
+pub fn tag_hits_for(library: &Path, t: &crate::ml::Tagger, phrase: &str, k: usize) -> Result<Vec<PhraseHit>> {
+    let Some(name) = crate::ml::shown_name_for(t, &phrase.to_lowercase()) else { return Ok(vec![]) };
+    let mut out: Vec<PhraseHit> = match crate::ml::Store::open(library) {
+        Ok(store) => crate::ml::search_tag(&store, t, &name, k)?.into_iter().map(|(p, r)| PhraseHit::photo(r, p)).collect(),
+        Err(_) => vec![],
+    };
+    if let Some(idx) = crate::ml::ClipIndex::existing(library) {
+        out.extend(crate::ml::search_tag_clips(&idx, t, &name, k)?.into_iter().map(|h| PhraseHit {
+            rel: h.rel,
+            score: h.score,
+            at: Some(h.at),
+        }));
+    }
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -631,7 +706,7 @@ mod tests {
         v.iter().map(|f| f.files[0].rsplit('/').next().unwrap().to_string()).collect()
     }
 
-    fn no_text(_: &str) -> Result<Vec<(String, f32)>> {
+    fn no_text(_: &str) -> Result<Vec<PhraseHit>> {
         panic!("text not asked for")
     }
     fn no_sharp() -> Result<HashSet<String>> {
@@ -747,13 +822,13 @@ mod tests {
     fn what_you_wrote_comes_first_then_what_it_looks_like_split_at_the_drop() {
         let mut meta = Meta::default();
         meta.keywords.insert("2026/2026-11-20/C.JPG".into(), vec!["beach".into()]);
-        let text = |t: &str| -> Result<Vec<(String, f32)>> {
+        let text = |t: &str| -> Result<Vec<PhraseHit>> {
             assert_eq!(t, "beach");
             Ok(vec![
-                ("2026/2026-11-08 Fiesta/B.JPG".into(), 0.21),
-                ("2026/2026-11-20/C.JPG".into(), 0.20),
-                ("2026/2026-11-08 Fiesta/A.JPG".into(), 0.205),
-                ("2026/2026-11-20/D.MP4".into(), 0.17),
+                PhraseHit::photo("2026/2026-11-08 Fiesta/B.JPG", 0.21),
+                PhraseHit::photo("2026/2026-11-20/C.JPG", 0.20),
+                PhraseHit::photo("2026/2026-11-08 Fiesta/A.JPG", 0.205),
+                PhraseHit { rel: "2026/2026-11-20/D.MP4".into(), score: 0.17, at: Some(12.0) },
             ])
         };
         let src = Sources { marks: &Marks::default(), meta: &meta, text: &text, people: &NoPeople, sharp: &no_sharp };
@@ -761,6 +836,8 @@ mod tests {
         let f = evaluate(&cat(), &src, &q).unwrap();
         assert_eq!(ids(&f), ["C.JPG", "B.JPG", "A.ARW", "D.MP4"]);
         assert_eq!(f.iter().map(|x| x.band).collect::<Vec<_>>(), [Band::Match, Band::Looks, Band::Looks, Band::More]);
+        // G-X5: a clip found by what's in it opens at the moment that matched.
+        assert_eq!(f.iter().map(|x| x.at).collect::<Vec<_>>(), [None, None, None, Some(12.0)]);
         // Filters still hold for what only looks like it.
         let q2 = Query { cameras: vec!["ILCE-7M5".into()], ..q };
         assert_eq!(ids(&evaluate(&cat(), &src, &q2).unwrap()), ["B.JPG", "A.ARW"]);
@@ -785,9 +862,13 @@ mod tests {
 
     #[test]
     fn text_keeps_the_phrase_order() {
-        let text = |t: &str| -> Result<Vec<(String, f32)>> {
+        let text = |t: &str| -> Result<Vec<PhraseHit>> {
             assert_eq!(t, "dancing");
-            Ok(vec![("2026/2026-11-20/C.JPG".into(), 0.3), ("2026/2026-11-08 Fiesta/A.JPG".into(), 0.29), ("elsewhere/Z.JPG".into(), 0.28)])
+            Ok(vec![
+                PhraseHit::photo("2026/2026-11-20/C.JPG", 0.3),
+                PhraseHit::photo("2026/2026-11-08 Fiesta/A.JPG", 0.29),
+                PhraseHit::photo("elsewhere/Z.JPG", 0.28),
+            ])
         };
         let src = Sources { marks: &Marks::default(), meta: &Meta::default(), text: &text, people: &NoPeople, sharp: &no_sharp };
         let q = Query { text: Some(" dancing ".into()), ..Default::default() };

@@ -7,6 +7,8 @@ use serde::Serialize;
 #[derive(Serialize, JsonSchema, Default)]
 pub struct IndexOut {
     pub embedded: usize,
+    /// Clips indexed by what's in them this run (frames sampled and embedded; needs ffmpeg).
+    pub clips: usize,
     pub backend: String,
     pub seconds: f32,
     /// The taste model, when it was (re)trained this run.
@@ -48,7 +50,22 @@ pub fn index(library: PathBuf, exports: Option<PathBuf>, limit: Option<usize>, t
     out::end_progress();
     let secs = t.elapsed().as_secs_f32();
     say!("Embedded {n} shots on {} in {:.0}s ({:.1}/s)", backend.name, secs, n as f32 / secs.max(0.001));
-    let mut o = IndexOut { embedded: n, backend: backend.name.clone(), seconds: secs, ..Default::default() };
+    // G-X5: the library's clips, frame by frame, so search finds them by what's in them.
+    let clips = ml::index_clips(
+        &library,
+        limit,
+        || Ok(Box::new(ml::Embedder::load()?)),
+        &|| false,
+        |d, total| {
+            out::progress(&format!("  clips {d}/{total}"));
+        },
+    )?;
+    out::end_progress();
+    if clips > 0 {
+        say!("Indexed {clips} clips by what's in them");
+    }
+    let secs = t.elapsed().as_secs_f32();
+    let mut o = IndexOut { embedded: n, clips, backend: backend.name.clone(), seconds: secs, ..Default::default() };
     // [stream V: taste retrain] Without --exports: retrain from the export record and flags when they changed.
     if exports.is_none() {
         match ml::retrain_if_stale(&library)? {

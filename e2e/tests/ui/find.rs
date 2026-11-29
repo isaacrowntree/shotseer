@@ -15,6 +15,8 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, ctrl_click_after_the_menu);
     step!(c, keywords_are_searchable);
     step!(c, copy_the_picture);
+    step!(c, find_a_clip_by_whats_in_it);
+    step!(c, drag_a_clip_out);
 }
 
 /// Type into the search box (Ctrl/⌘+F, replace what's there) and search.
@@ -38,7 +40,8 @@ async fn find_by_day_name(c: &mut Ctx) {
     s.wait_js("getComputedStyle(document.querySelector('.sidebar')).display", 5, |v| v != &json!("none")).await;
     let count = s.wait_js("document.querySelector('#search-count')?.textContent", 20, Value::is_string).await;
     let heads = s.js("return [...document.querySelectorAll('#main .group h2')].map(h => h.textContent)").await;
-    assert!(heads.to_string().contains("beach"), "results under the renamed day: {heads} ({count})");
+    let dbg = s.js("return document.querySelector('#main')?.innerHTML.slice(0, 3000)").await; // G2DEBUG
+    assert!(heads.to_string().contains("beach"), "results under the renamed day: {heads} ({count}) {dbg}");
     let tiles = s.js("return document.querySelectorAll('#main .tile').length").await;
     assert!(tiles.as_u64().unwrap() > 0, "photos of the beach day: {count}");
     let scope = s.js("return document.querySelector('#search-scope').textContent").await;
@@ -177,4 +180,44 @@ async fn copy_the_picture(c: &mut Ctx) {
     s.press_on("#main .tile", "Mod+c").await;
     let t = s.wait_js("document.querySelector('#toast')?.textContent", 20, |v| v.as_str().is_some_and(|t| t.contains("Cop"))).await;
     assert!(t.as_str().unwrap().contains("as a picture"), "Ctrl/⌘+C copies the picture: {t}");
+}
+
+/// G-X5: a clip is found by what's in it, through the same search box. The clips were indexed in the
+/// background after the import (frames every 2 s, a colour-only stand-in for the AI: C2040's red half
+/// reads as "sunset"); the result says the moment that matched and the player opens there.
+async fn find_a_clip_by_whats_in_it(c: &mut Ctx) {
+    let s = &c.s;
+    search_for(s, "sunset").await;
+    // The search runs again by itself when clips finish indexing (the `clips-indexed` event).
+    let chip = s
+        .wait_js("document.querySelector('#search-looks .tile .chip.reason')?.textContent ?? ''", 60, |v| {
+            v.as_str().is_some_and(|t| t.contains("0:04"))
+        })
+        .await;
+    let keys = s.js("return [...document.querySelectorAll('#search-looks .tile')].map(t => t.dataset.key)").await;
+    let keys: Vec<String> = serde_json::from_value(keys).unwrap();
+    assert!(keys.len() == 1 && keys[0].ends_with("C2040.MP4"), "only the clip that turns red: {keys:?} ({chip})");
+    let scope = s.js("return document.querySelector('#search-scope').textContent").await;
+    assert!(scope.as_str().unwrap().contains("clip"), "says clips were searched: {scope}");
+    s.shot("24-clip-search").await;
+    s.double_click("#search-looks .tile").await;
+    s.wait_js("!!document.querySelector('#viewer .player video')", 20, TRUE).await;
+    let t =
+        s.wait_js("document.querySelector('.player video').currentTime", 20, |v| v.as_f64().is_some_and(|t| (3.9..5.0).contains(&t))).await;
+    println!("clip search: C2040 opened at {t} s");
+    s.press("g").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+}
+
+/// Stream G2: a clip dragged out of the grid carries its file and its camera XML (the OS drag itself
+/// can't be dropped anywhere by a test: under `SIFTSHOT_TEST_DRAG` the app writes what it would carry).
+async fn drag_a_clip_out(c: &mut Ctx) {
+    let s = &c.s;
+    let out = s.run().join("dragged.txt");
+    let _ = std::fs::remove_file(&out);
+    s.drag("#search-looks .tile", (0.5, 0.5), (160.0, 40.0)).await;
+    wait_for(10, || out.is_file()).await;
+    let got = std::fs::read_to_string(&out).unwrap();
+    let names: Vec<&str> = got.lines().map(|l| l.rsplit(['/', '\\']).next().unwrap_or(l)).collect();
+    assert_eq!(names, ["C2040.MP4", "C2040M01.XML"], "the clip and its camera XML: {got}");
 }
