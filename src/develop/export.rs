@@ -88,7 +88,7 @@ impl Default for Include {
 }
 
 /// Where a watermark sits.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Corner {
     TopLeft,
@@ -99,7 +99,26 @@ pub enum Corner {
     Centre,
 }
 
-/// A watermark laid over each export: a picture (a PNG logo with transparency, or any JPEG/PNG) or,
+impl Corner {
+    pub const ALL: [Corner; 5] = [Corner::TopLeft, Corner::TopRight, Corner::BottomLeft, Corner::BottomRight, Corner::Centre];
+    /// Its name on the command line ("bottom-left"; "bottom_left" and "center" are taken too).
+    pub fn id(self) -> &'static str {
+        match self {
+            Corner::TopLeft => "top-left",
+            Corner::TopRight => "top-right",
+            Corner::BottomLeft => "bottom-left",
+            Corner::BottomRight => "bottom-right",
+            Corner::Centre => "centre",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Corner> {
+        let s = s.trim().to_ascii_lowercase().replace('_', "-");
+        let s = if s == "center" { "centre".to_string() } else { s };
+        Corner::ALL.into_iter().find(|c| c.id() == s)
+    }
+}
+
+/// A watermark laid over each export: a picture (a PNG or SVG logo with transparency, or a JPEG) or,
 /// when `text` is set, a line of text in the bundled font (`watermark`). Both take the same options.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Watermark {
@@ -129,7 +148,8 @@ pub struct Options {
     /// A light unsharp mask after resizing, for screens (CPU only: it's an export step, not a develop tool).
     pub sharpen: bool,
     pub include: Include,
-    pub watermark: Option<Watermark>,
+    /// Laid in order (several can share a photo: a studio logo bottom left, an event's bottom right).
+    pub watermarks: Vec<Watermark>,
     pub naming: Naming,
     pub clash: Clash,
 }
@@ -141,7 +161,7 @@ impl Default for Options {
             quality: 92,
             sharpen: false,
             include: Include::default(),
-            watermark: None,
+            watermarks: vec![],
             naming: Naming::Original,
             clash: Clash::KeepBoth,
         }
@@ -267,7 +287,7 @@ pub fn export(photo: &Path, edit: &Edit, dest_dir: &Path, opts: &Options, index:
     if opts.sharpen {
         img = image::imageops::unsharpen(&img, 0.7, 2);
     }
-    if let Some(w) = &opts.watermark {
+    for w in &opts.watermarks {
         watermark::apply(&mut img, w)?;
     }
     let mut buf = encode_jpeg(&img, opts.quality.clamp(30, 100), icc::of_source(photo)).context("encoding the JPEG")?;

@@ -22,4 +22,5 @@ pub mod sync;
 pub mod tether;
 pub mod tidy;
 pub mod tools;
+pub mod watermark;
 pub mod xmp;

@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-publish\-nexxara\-live \- Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark \-\-flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`
 .SH SYNOPSIS
-\fBsiftshot publish nexxara live\fR [\fB\-\-server\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-source\fR] [\fB\-\-port\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-edition\fR> 
+\fBsiftshot publish nexxara live\fR [\fB\-\-server\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-watermark\fR] [\fB\-\-source\fR] [\fB\-\-port\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-edition\fR> 
 .SH DESCRIPTION
 Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark \-\-flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`
 .SH OPTIONS
@@ -50,6 +50,9 @@ Don\*(Aqt send titles and captions
 .TP
 \fB\-\-no\-ai\fR
 Don\*(Aqt let Nexxara\*(Aqs AI describe what Siftshot didn\*(Aqt send
+.TP
+\fB\-\-watermark\fR
+Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)
 .TP
 \fB\-\-source\fR \fI<SOURCE>\fR
 Receive from this source this time (as `tether \-\-source`)

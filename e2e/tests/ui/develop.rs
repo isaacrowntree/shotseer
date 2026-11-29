@@ -16,6 +16,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, gpu_matches_export);
     step!(c, export_sheet_sizes);
     step!(c, text_watermark_in_its_corner);
+    step!(c, saved_watermarks_from_settings);
     step!(c, edited_thumbnail_in_the_grid);
     step!(c, zoom_and_back);
     step!(c, paste_to_selection);
@@ -444,6 +445,88 @@ async fn text_watermark_in_its_corner(c: &mut Ctx) {
     s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
     s.press("e").await;
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+}
+
+/// Stream WATERMARK: two watermarks set once in Settings (text typed with real keys, one bottom left,
+/// one bottom right) start ticked in the Export sheet and land in their two corners: exported with
+/// them and then with both unticked for this export, every pixel that differs sits in the bottom-left
+/// or bottom-right corner, and both corners changed. Removed again in Settings, so later steps export
+/// without them.
+async fn saved_watermarks_from_settings(c: &mut Ctx) {
+    let s = &c.s;
+    s.press("Mod+,").await;
+    s.wait_js("!!document.querySelector('#settings[open] #set-mark-add-text')", 5, TRUE).await;
+    for (i, text, corner) in [(0, "aaa1", "bottom_left"), (1, "zzz2", "bottom_right")] {
+        s.click("#set-mark-add-text").await;
+        let field = format!("#set-mark-{i}-text");
+        s.wait_js(&format!("!!document.querySelector('{field}')"), 5, TRUE).await;
+        s.click(&field).await;
+        for ch in text.chars() {
+            s.press(&ch.to_string()).await;
+        }
+        s.wait_js(&format!("document.querySelector('{field}').value"), 5, |v| v == &json!(text)).await;
+        s.js(&format!(
+            "const e = document.querySelector('#set-mark-{i}-corner'); e.value = '{corner}'; e.dispatchEvent(new Event('change', {{bubbles: true}})); return 1"
+        ))
+        .await;
+    }
+    // The preview shows them together.
+    s.wait_js("document.querySelector('#set-mark-preview')?.naturalWidth", 10, |v| v.as_u64().unwrap_or(0) > 0).await;
+    s.shot("07g2-settings-watermarks").await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
+
+    s.press("d").await;
+    s.wait_js("!document.querySelector('.develop').inert", 10, TRUE).await;
+    s.click("#develop-export").await;
+    s.wait_js("!!document.querySelector('dialog#export[open]')", 10, TRUE).await;
+    s.click("#export-what-current").await;
+    s.click("#export-preset-sharing").await;
+    let ticked = s.js("return [0, 1].map(i => document.querySelector('#export-saved-mark-' + i)?.checked)").await;
+    assert_eq!(ticked, json!([true, true]), "your watermarks start ticked");
+    let ex_dir = s.run().join("Exports");
+    let jpgs = || walk_files(&ex_dir).into_iter().filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect::<Vec<_>>();
+    let export = || async {
+        let had = jpgs();
+        s.click("#export-go").await;
+        s.wait_js("(() => { const r = document.querySelector('#export-result'); return !!r && !document.querySelector('#export-progress') && r.textContent.includes('exported'); })()", 60, TRUE).await;
+        jpgs().into_iter().find(|p| !had.contains(p)).expect("a new export")
+    };
+    let marked = export().await;
+    s.click("#export-saved-mark-0").await;
+    s.click("#export-saved-mark-1").await;
+    s.wait_js("[0, 1].every(i => !document.querySelector('#export-saved-mark-' + i).checked)", 5, TRUE).await;
+    let plain = export().await;
+    let (a, b) = (siftshot::preview::decode(&marked, 8192).unwrap(), siftshot::preview::decode(&plain, 8192).unwrap());
+    assert_eq!(a.dimensions(), b.dimensions());
+    let (w, h) = a.dimensions();
+    let (mut left, mut right, mut elsewhere) = (0u32, 0u32, vec![]);
+    for (x, y, p) in a.enumerate_pixels() {
+        let q = b.get_pixel(x, y);
+        if (0..3).any(|k| (p[k] as i32 - q[k] as i32).abs() > 40) {
+            match (x, y) {
+                (x, y) if y > h * 3 / 4 && x < w * 2 / 5 => left += 1,
+                (x, y) if y > h * 3 / 4 && x > w * 3 / 5 => right += 1,
+                (x, y) => elsewhere.push((x, y)),
+            }
+        }
+    }
+    println!("  watermarks: {left} pixels bottom left, {right} bottom right, {} elsewhere in {w}×{h}", elsewhere.len());
+    assert!(left > 200 && right > 200, "both were drawn: {left}, {right}");
+    assert!(elsewhere.is_empty(), "only the two bottom corners changed: {:?}", &elsewhere[..elsewhere.len().min(5)]);
+    s.click("#export-close").await;
+    s.wait_js("!document.querySelector('dialog#export')", 5, TRUE).await;
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+
+    // Removed again (in Settings, as a user would).
+    s.press("Mod+,").await;
+    s.wait_js("!!document.querySelector('#settings[open] #set-mark-1-remove')", 5, TRUE).await;
+    s.click("#set-mark-1-remove").await;
+    s.click("#set-mark-0-remove").await;
+    s.wait_js("!document.querySelector('#set-mark-0')", 5, TRUE).await;
+    s.click("#settings button[value=save]").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
 }
 
 /// Stream D2 (PIPE): the grid shows the edit. The straightened square crop made above is what its tile

@@ -1,6 +1,8 @@
 //! Settings, the first-run defaults, and small file/OS helpers the UI calls.
 
 use crate::prelude::*;
+use siftshot::develop::export::Watermark;
+use siftshot::develop::export::watermark::{self, SavedWatermark};
 
 /// This module's commands, joined with every other module's by `every_command!` in main.rs.
 macro_rules! settings_commands {
@@ -19,6 +21,8 @@ macro_rules! settings_commands {
             settings::reveal,
             settings::open_path,
             settings::exif,
+            settings::watermark_preview,
+            settings::watermark_save,
         ] $($rest)*)
     };
 }
@@ -129,16 +133,63 @@ fn autostart_enabled(app: &AppHandle) -> bool {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<()> {
+pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<Settings> {
     // An empty camera password keeps the one already made (the camera has it); a typed one replaces it.
     if settings.tether.password.is_empty() {
         settings.tether.password = Settings::load().tether.password;
     }
+    // A newly chosen watermark picture becomes Siftshot's own copy (the original may be deleted).
+    settings.watermarks = std::mem::take(&mut settings.watermarks)
+        .into_iter()
+        .enumerate()
+        .map(|(i, w)| keep_watermark(w).map_err(|e| format!("Watermark {}: {e}", i + 1)))
+        .collect::<Res<_>>()?;
     settings.save().map_err(err)?;
     crate::thumbs::apply_settings(&settings);
     crate::tether::apply_tether(&app);
     crate::people::spawn_people(app); // stream PEOPLE: starts finding faces once switched on
-    Ok(())
+    Ok(settings)
+}
+
+/// A watermark as it's saved: its picture copied into Siftshot's watermarks folder, checked.
+fn keep_watermark(mut w: SavedWatermark) -> Res<SavedWatermark> {
+    if w.text.as_deref().is_none_or(|t| t.trim().is_empty()) && !w.image.trim().is_empty() {
+        let src = PathBuf::from(&w.image);
+        let kept = watermark::store_picture(&src, &watermark::watermarks_dir()).map_err(err)?;
+        if kept != src && w.name.trim().is_empty() {
+            w.name = src.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        }
+        w.image = kept.display().to_string();
+    }
+    w.checked().map_err(err)
+}
+
+/// Watermarks on a sample photo, all together, as a `data:` JPEG: Settings › Watermarks' live preview.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn watermark_preview(watermarks: Vec<Watermark>, width: u32) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine as _;
+        let jpg = watermark::sample(&watermarks, width).map_err(err)?;
+        Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// "Save as my watermark" (the Export sheet): add this one to your watermarks (on), its picture
+/// copied; one of the same name is replaced. Returns every watermark as saved.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn watermark_save(watermark: SavedWatermark) -> Res<Vec<SavedWatermark>> {
+    let w = keep_watermark(watermark)?;
+    let mut s = Settings::load();
+    match s.watermarks.iter_mut().find(|o| o.name.eq_ignore_ascii_case(&w.name)) {
+        Some(o) => *o = w,
+        None => s.watermarks.push(w),
+    }
+    s.save().map_err(err)?;
+    Ok(s.watermarks)
 }
 
 #[tauri::command]

@@ -57,6 +57,8 @@ pub(crate) struct PublishStatus {
     pub send: SendAs,
     pub share: Share,
     pub last_destination: Option<String>,
+    /// Your watermarks (Settings › Watermarks): the sheet's "watermarks" tick lays those that are on.
+    pub watermarks: Vec<siftshot::develop::export::watermark::SavedWatermark>,
 }
 
 /// How a sign-in ended.
@@ -121,7 +123,8 @@ pub(crate) async fn publish_status() -> Res<PublishStatus> {
     tauri::async_runtime::spawn_blocking(|| {
         let s = server();
         let account = nexxara(&s)?.account().map_err(err)?;
-        let p = Settings::load().publish;
+        let all = Settings::load();
+        let p = all.publish;
         Ok(PublishStatus {
             server: s,
             account,
@@ -130,6 +133,7 @@ pub(crate) async fn publish_status() -> Res<PublishStatus> {
             send: p.send,
             share: p.share,
             last_destination: p.last_destination,
+            watermarks: all.watermarks,
         })
     })
     .await
@@ -225,17 +229,28 @@ fn launch(app: AppHandle, mut job: Job) -> Res<()> {
 /// for next time. Returns the job's id (to resume it).
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn publish_start(app: AppHandle, destination: Destination, photos: Vec<String>, send: SendAs, share: Share) -> Res<String> {
+pub(crate) fn publish_start(
+    app: AppHandle,
+    destination: Destination,
+    photos: Vec<String>,
+    send: SendAs,
+    share: Share,
+    watermark: bool,
+) -> Res<String> {
     let files: Vec<PathBuf> = photos.iter().filter_map(|p| local_path(p)).collect();
     if files.is_empty() {
         return Err("No photos to publish.".into());
     }
     let mut s = Settings::load();
+    let mark = if watermark { siftshot::develop::export::watermark::active(&s.watermarks).map_err(err)? } else { vec![] };
+    if watermark && mark.is_empty() {
+        return Err("No watermark is on: add yours in Settings › Watermarks.".into());
+    }
     s.publish.send = send;
     s.publish.share = share;
     s.publish.last_destination = Some(destination.id.clone());
     let _ = s.save();
-    let job = Job::new("nexxara", &server(), destination, send, share, &files);
+    let job = Job::new("nexxara", &server(), destination, send, share, &files).with_watermarks(mark);
     let id = job.id.clone();
     launch(app, job)?;
     Ok(id)
@@ -335,9 +350,16 @@ pub(crate) fn live_follow(app: &AppHandle, tethering: bool, paused: bool) {
             }
         };
         let Some(dest) = ls.destination.clone() else { return };
-        let choice = Settings::load().publish;
+        let all = Settings::load();
+        let choice = all.publish;
         let jobs = publish::jobs_dir();
-        let job = live::session_job(ls.job.as_deref(), &jobs, "nexxara", &srv, dest, choice.send, choice.share);
+        // Live frames carry your watermarks that are on (there's no tick in the tether bar); one that
+        // can't be drawn any more leaves them all off rather than stopping the session.
+        let mark = siftshot::develop::export::watermark::active(&all.watermarks).unwrap_or_else(|e| {
+            tracing::warn!("live publishing goes without watermarks: {e:#}");
+            vec![]
+        });
+        let job = live::session_job(ls.job.as_deref(), &jobs, "nexxara", &srv, dest, choice.send, choice.share).with_watermarks(mark);
         ls.job = Some(job.id.clone());
         let _ = ls.save();
         let opts = live::Options::default();

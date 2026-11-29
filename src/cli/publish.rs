@@ -127,6 +127,23 @@ pub fn picks_in(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(v)
 }
 
+/// `--watermark`: your watermarks that are on, or a usage error when none is.
+fn saved_watermark(tick: bool) -> Result<Vec<siftshot::develop::export::Watermark>> {
+    if !tick {
+        return Ok(vec![]);
+    }
+    let marks = siftshot::develop::export::watermark::active(&siftshot::config::Settings::load().watermarks)
+        .map_err(|e| fail(Code::Usage, format!("--watermark: {e:#}")))?;
+    if marks.is_empty() {
+        return Err(fail_hint(
+            Code::Usage,
+            "--watermark: no watermark is on",
+            "siftshot watermark add logo.png (or Settings › Watermarks)",
+        ));
+    }
+    Ok(marks)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn upload(
     server_url: Option<String>,
@@ -135,6 +152,7 @@ pub fn upload(
     files: Vec<PathBuf>,
     send: String,
     share: Share,
+    watermark: bool,
     resume: Option<String>,
 ) -> Result<()> {
     let json = out::json();
@@ -158,7 +176,7 @@ pub fn upload(
             let dest = p.destinations()?.into_iter().find(|d| d.id == ed).ok_or_else(|| {
                 anyhow::anyhow!("you can't upload to a gallery {ed:?} (siftshot publish nexxara destinations lists the ones you can)")
             })?;
-            Job::new("nexxara", &s, dest, send, share, &photos)
+            Job::new("nexxara", &s, dest, send, share, &photos).with_watermarks(saved_watermark(watermark)?)
         }
     };
     let p = publish::publisher(&job.publisher, &job.server, publish::secrets::default_store(), None)?;
@@ -274,6 +292,7 @@ pub fn live(
     edition: String,
     send: &str,
     share: Share,
+    watermark: bool,
     source: Option<crate::SourceArg>,
     port: Option<u16>,
     dry_run: bool,
@@ -281,6 +300,7 @@ pub fn live(
 ) -> Result<()> {
     use publish::live::{FrameState, Live, Options};
     let json = out::json();
+    let mark = saved_watermark(watermark)?;
     let s = server(server_url);
     let p = nexxara(&s)?;
     let send = SendAs::parse(send).ok_or_else(|| fail(Code::Usage, "--send takes original, full or web"))?;
@@ -307,7 +327,7 @@ pub fn live(
     }
     out::confirm(&format!("Publish the frames you pick to {gallery} as you pick them?"), yes)?;
     let jobs = publish::jobs_dir();
-    let job = Job::new("nexxara", &s, dest, send, share, &[]);
+    let job = Job::new("nexxara", &s, dest, send, share, &[]).with_watermarks(mark);
     let id = job.id.clone();
     let shown = std::sync::Mutex::new(std::collections::HashMap::<String, (FrameState, Option<String>)>::new());
     let problem = std::sync::Mutex::new(None::<String>);

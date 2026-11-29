@@ -242,6 +242,10 @@ pub struct Job {
     /// called by the cull), kept so a pick after a restart mid-shoot still sends them.
     #[serde(default)]
     pub held: Vec<String>,
+    /// Laid on every JPEG Siftshot renders for this job (the user's watermarks that are on, when
+    /// ticked); an original that goes as it is never has them.
+    #[serde(default)]
+    pub watermarks: Vec<crate::develop::export::Watermark>,
 }
 
 impl Job {
@@ -268,7 +272,13 @@ impl Job {
                 .collect(),
             created: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
             held: vec![],
+            watermarks: vec![],
         }
+    }
+    /// The same job with these watermarks on its renders.
+    pub fn with_watermarks(mut self, w: Vec<crate::develop::export::Watermark>) -> Job {
+        self.watermarks = w;
+        self
     }
     /// Queue one more photo (live publishing); false if it's already in the job.
     pub fn add(&mut self, photo: &Path) -> bool {
@@ -534,7 +544,7 @@ pub fn run_with(
             prog.bytes = 0.0;
             prog.file_bytes = 0.0;
             on(&prog);
-            match ctx.prepare(&photo, job.send, &job.share, &scratch) {
+            match ctx.prepare(&photo, job.send, &job.share, &job.watermarks, &scratch) {
                 Ok(pr) => {
                     if pr.temporary {
                         job.items[i].note = Some("rendered as a JPEG".into());

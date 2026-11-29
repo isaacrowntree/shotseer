@@ -102,9 +102,16 @@ impl Context {
         c.lookup(&[crate::cull::key_of(p)]).into_iter().next().flatten()
     }
 
-    /// Make `photo` ready to send as `send`, with the metadata `share` allows. Renders go into
-    /// `scratch` (the caller removes them once sent).
-    pub fn prepare(&mut self, photo: &Path, send: SendAs, share: &Share, scratch: &Path) -> Result<Prepared> {
+    /// Make `photo` ready to send as `send`, with the metadata `share` allows and `watermarks` on a
+    /// render. Renders go into `scratch` (the caller removes them once sent).
+    pub fn prepare(
+        &mut self,
+        photo: &Path,
+        send: SendAs,
+        share: &Share,
+        watermarks: &[crate::develop::export::Watermark],
+        scratch: &Path,
+    ) -> Result<Prepared> {
         if !photo.is_file() {
             return Err(anyhow!("{} isn't there any more", photo.display()));
         }
@@ -136,11 +143,17 @@ impl Context {
                 h.update(hash_file(photo)?.as_bytes());
                 h.update(send.id().as_bytes());
                 h.update(&serde_json::to_vec(&edit)?);
+                if !watermarks.is_empty() {
+                    // A picture's copy is named by its content, so its path stands for it.
+                    h.update(b"\0watermarks\0");
+                    h.update(&serde_json::to_vec(watermarks)?);
+                }
                 let key = format!("blake3:{}", h.finalize().to_hex());
                 let (q, max) = if send == SendAs::Original { SendAs::Full.render() } else { send.render() };
                 std::fs::create_dir_all(scratch)?;
                 let size = max.map_or(crate::develop::export::Size::Full, |px| crate::develop::export::Size::LongEdge { px });
-                let opts = crate::develop::export::Options::render(size, q);
+                let opts =
+                    crate::develop::export::Options { watermarks: watermarks.to_vec(), ..crate::develop::export::Options::render(size, q) };
                 let out = match crate::develop::export::export(photo, &edit, scratch, &opts, 0).context("rendering the JPEG")? {
                     crate::develop::export::Outcome::Written(p) | crate::develop::export::Outcome::Skipped(p) => p,
                 };

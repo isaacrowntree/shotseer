@@ -27,3 +27,4 @@ export type LibDay = LibDayWire & { outside?: boolean };
 export const NO_EDIT: Edit = { angle: 0, crop: null, exposure: 0, contrast: 0, highlights: 0, shadows: 0, temp: 0, tint: 0, vibrance: 0, saturation: 0, process: PROCESS };
 // stream ONBOARD: first run, components health, problem reports.
 export type { ComponentProblem, LibraryFound_Serialize as LibraryFound, LightroomLibrary, Problem, ProblemReport_Serialize as ProblemReport } from "./bindings";
+export type { SavedWatermark_Serialize as SavedWatermark } from "./bindings"; // stream WATERMARK
