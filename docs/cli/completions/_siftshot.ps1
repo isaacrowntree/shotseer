@@ -52,6 +52,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
             [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
+            [CompletionResult]::new('watermark', 'watermark', [CompletionResultType]::ParameterValue, 'Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes')
@@ -648,6 +649,101 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;segment;help;help' {
             break
         }
+        'siftshot;watermark' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a watermark: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export''s size), copied into Siftshot''s data folder so deleting the original doesn''t lose it; or --text. It''s on (laid on every export and publish) unless --off')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Switch a watermark (by name or number) on or off, or change how it looks')
+            [CompletionResult]::new('remove', 'remove', [CompletionResultType]::ParameterValue, 'Remove a watermark (by name or number). Asks first')
+            [CompletionResult]::new('clear', 'clear', [CompletionResultType]::ParameterValue, 'Remove every watermark (exports and publishing go without). Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;watermark;list' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;watermark;add' {
+            [CompletionResult]::new('--text', '--text', [CompletionResultType]::ParameterName, 'A line of text instead of a picture ("© Ana Silva 2026")')
+            [CompletionResult]::new('--name', '--name', [CompletionResultType]::ParameterName, 'What to call it (default: the file''s name, or the text)')
+            [CompletionResult]::new('--corner', '--corner', [CompletionResultType]::ParameterName, 'Where it sits: bottom-right (default), bottom-left, top-left, top-right or centre')
+            [CompletionResult]::new('--size', '--size', [CompletionResultType]::ParameterName, 'Its width as a share of the photo''s width, 0.02 to 0.6 (default 0.15)')
+            [CompletionResult]::new('--opacity', '--opacity', [CompletionResultType]::ParameterName, '0.05 to 1 (default 0.8)')
+            [CompletionResult]::new('--shadow', '--shadow', [CompletionResultType]::ParameterName, 'A soft shadow under it, so it reads on light and dark parts')
+            [CompletionResult]::new('--no-shadow', '--no-shadow', [CompletionResultType]::ParameterName, 'No shadow')
+            [CompletionResult]::new('--off', '--off', [CompletionResultType]::ParameterName, 'Keep it, but off until switched on')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be added; copy and change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be added; copy and change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;watermark;set' {
+            [CompletionResult]::new('--corner', '--corner', [CompletionResultType]::ParameterName, 'Where it sits: bottom-right (default), bottom-left, top-left, top-right or centre')
+            [CompletionResult]::new('--size', '--size', [CompletionResultType]::ParameterName, 'Its width as a share of the photo''s width, 0.02 to 0.6 (default 0.15)')
+            [CompletionResult]::new('--opacity', '--opacity', [CompletionResultType]::ParameterName, '0.05 to 1 (default 0.8)')
+            [CompletionResult]::new('--on', '--on', [CompletionResultType]::ParameterName, 'Lay it on exports and publishing')
+            [CompletionResult]::new('--off', '--off', [CompletionResultType]::ParameterName, 'Keep it, but don''t lay it')
+            [CompletionResult]::new('--shadow', '--shadow', [CompletionResultType]::ParameterName, 'A soft shadow under it, so it reads on light and dark parts')
+            [CompletionResult]::new('--no-shadow', '--no-shadow', [CompletionResultType]::ParameterName, 'No shadow')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;watermark;remove' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be removed; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be removed; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;watermark;clear' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be removed; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be removed; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;watermark;help' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a watermark: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export''s size), copied into Siftshot''s data folder so deleting the original doesn''t lose it; or --text. It''s on (laid on every export and publish) unless --off')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Switch a watermark (by name or number) on or off, or change how it looks')
+            [CompletionResult]::new('remove', 'remove', [CompletionResultType]::ParameterValue, 'Remove a watermark (by name or number). Asks first')
+            [CompletionResult]::new('clear', 'clear', [CompletionResultType]::ParameterValue, 'Remove every watermark (exports and publishing go without). Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;watermark;help;list' {
+            break
+        }
+        'siftshot;watermark;help;add' {
+            break
+        }
+        'siftshot;watermark;help;set' {
+            break
+        }
+        'siftshot;watermark;help;remove' {
+            break
+        }
+        'siftshot;watermark;help;clear' {
+            break
+        }
+        'siftshot;watermark;help;help' {
+            break
+        }
         'siftshot;config' {
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -887,6 +983,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--no-faces', '--no-faces', [CompletionResultType]::ParameterName, 'Don''t send face counts and boxes')
             [CompletionResult]::new('--no-captions', '--no-captions', [CompletionResultType]::ParameterName, 'Don''t send titles and captions')
             [CompletionResult]::new('--no-ai', '--no-ai', [CompletionResultType]::ParameterName, 'Don''t let Nexxara''s AI describe what Siftshot didn''t send')
+            [CompletionResult]::new('--watermark', '--watermark', [CompletionResultType]::ParameterName, 'Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -912,6 +1009,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--no-faces', '--no-faces', [CompletionResultType]::ParameterName, 'Don''t send face counts and boxes')
             [CompletionResult]::new('--no-captions', '--no-captions', [CompletionResultType]::ParameterName, 'Don''t send titles and captions')
             [CompletionResult]::new('--no-ai', '--no-ai', [CompletionResultType]::ParameterName, 'Don''t let Nexxara''s AI describe what Siftshot didn''t send')
+            [CompletionResult]::new('--watermark', '--watermark', [CompletionResultType]::ParameterName, 'Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Check the sign-in and the gallery and say what would happen; receive and send nothing')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Check the sign-in and the gallery and say what would happen; receive and send nothing')
             [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask before publishing to the gallery (needed without a terminal)')
@@ -1317,6 +1415,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
             [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
+            [CompletionResult]::new('watermark', 'watermark', [CompletionResultType]::ParameterValue, 'Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes')
@@ -1487,6 +1586,29 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;segment;rename' {
+            break
+        }
+        'siftshot;help;watermark' {
+            [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a watermark: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export''s size), copied into Siftshot''s data folder so deleting the original doesn''t lose it; or --text. It''s on (laid on every export and publish) unless --off')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Switch a watermark (by name or number) on or off, or change how it looks')
+            [CompletionResult]::new('remove', 'remove', [CompletionResultType]::ParameterValue, 'Remove a watermark (by name or number). Asks first')
+            [CompletionResult]::new('clear', 'clear', [CompletionResultType]::ParameterValue, 'Remove every watermark (exports and publishing go without). Asks first')
+            break
+        }
+        'siftshot;help;watermark;list' {
+            break
+        }
+        'siftshot;help;watermark;add' {
+            break
+        }
+        'siftshot;help;watermark;set' {
+            break
+        }
+        'siftshot;help;watermark;remove' {
+            break
+        }
+        'siftshot;help;watermark;clear' {
             break
         }
         'siftshot;help;config' {

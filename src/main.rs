@@ -422,6 +422,12 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         cmd: SegmentCmd,
     },
+    /// Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by
+    /// Export and Publish while on.
+    Watermark {
+        #[command(subcommand)]
+        cmd: WatermarkCmd,
+    },
     /// Show the saved settings and where they live (passwords and keys left out).
     Config,
     /// Main library ⇄ travel machine over the home network (see `siftshot sync --help`).
@@ -786,6 +792,10 @@ pub(crate) struct ShareArgs {
     /// Don't let Nexxara's AI describe what Siftshot didn't send.
     #[arg(long)]
     no_ai: bool,
+    /// Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full,
+    /// web; an original goes as it is).
+    #[arg(long)]
+    watermark: bool,
 }
 
 impl ShareArgs {
@@ -916,6 +926,106 @@ pub enum PhoneCmd {
         #[arg(long, short = 'n')]
         dry_run: bool,
         /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+}
+
+/// How a watermark looks (`watermark add`, `watermark set`).
+#[derive(clap::Args)]
+pub(crate) struct MarkLook {
+    /// Where it sits: bottom-right (default), bottom-left, top-left, top-right or centre.
+    #[arg(long)]
+    corner: Option<String>,
+    /// Its width as a share of the photo's width, 0.02 to 0.6 (default 0.15).
+    #[arg(long)]
+    size: Option<f64>,
+    /// 0.05 to 1 (default 0.8).
+    #[arg(long)]
+    opacity: Option<f64>,
+    /// A soft shadow under it, so it reads on light and dark parts.
+    #[arg(long, conflicts_with = "no_shadow")]
+    shadow: bool,
+    /// No shadow.
+    #[arg(long)]
+    no_shadow: bool,
+}
+
+impl MarkLook {
+    fn look(self) -> cli::watermark::Look {
+        cli::watermark::Look {
+            corner: self.corner,
+            size: self.size,
+            opacity: self.opacity,
+            shadow: if self.shadow {
+                Some(true)
+            } else if self.no_shadow {
+                Some(false)
+            } else {
+                None
+            },
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub(crate) enum WatermarkCmd {
+    /// Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies.
+    List,
+    /// Add a watermark: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export's
+    /// size), copied into Siftshot's data folder so deleting the original doesn't lose it; or --text.
+    /// It's on (laid on every export and publish) unless --off.
+    Add {
+        /// The picture (PNG, JPEG or SVG).
+        picture: Option<PathBuf>,
+        /// A line of text instead of a picture ("© Ana Silva 2026").
+        #[arg(long, conflicts_with = "picture")]
+        text: Option<String>,
+        /// What to call it (default: the file's name, or the text).
+        #[arg(long)]
+        name: Option<String>,
+        #[command(flatten)]
+        look: MarkLook,
+        /// Keep it, but off until switched on.
+        #[arg(long)]
+        off: bool,
+        /// Say what would be added; copy and change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Switch a watermark (by name or number) on or off, or change how it looks.
+    Set {
+        /// Its name or number (from `watermark list`).
+        which: String,
+        /// Lay it on exports and publishing.
+        #[arg(long, conflicts_with = "off")]
+        on: bool,
+        /// Keep it, but don't lay it.
+        #[arg(long)]
+        off: bool,
+        #[command(flatten)]
+        look: MarkLook,
+        /// Say what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Remove a watermark (by name or number). Asks first.
+    Remove {
+        /// Its name or number (from `watermark list`).
+        which: String,
+        /// Say what would be removed; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Remove every watermark (exports and publishing go without). Asks first.
+    Clear {
+        /// Say what would be removed; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
         #[arg(long, short = 'y')]
         yes: bool,
     },
@@ -1286,12 +1396,32 @@ fn run(cmd: Cmd) -> Result<()> {
             NexxaraCmd::Status => cli::publish::status(server),
             NexxaraCmd::Destinations => cli::publish::destinations(server),
             NexxaraCmd::Upload { edition, picks, share, resume, files, .. } => {
-                cli::publish::upload(server, edition, picks, files, share.send.clone(), share.share(), resume)
+                cli::publish::upload(server, edition, picks, files, share.send.clone(), share.share(), share.watermark, resume)
             }
             NexxaraCmd::Live { edition, share, source, port, dry_run, yes, .. } => {
-                cli::publish::live(server, edition, &share.send, share.share(), source, port, dry_run, yes)
+                cli::publish::live(server, edition, &share.send, share.share(), share.watermark, source, port, dry_run, yes)
             }
             NexxaraCmd::Jobs => cli::publish::jobs(),
+        },
+        Cmd::Watermark { cmd } => match cmd {
+            WatermarkCmd::List => cli::watermark::list(),
+            WatermarkCmd::Add { picture, text, name, look, off, dry_run } => {
+                cli::watermark::add(picture, text, name, look.look(), !off, dry_run)
+            }
+            WatermarkCmd::Set { which, on, off, look, dry_run } => cli::watermark::set(
+                &which,
+                if on {
+                    Some(true)
+                } else if off {
+                    Some(false)
+                } else {
+                    None
+                },
+                look.look(),
+                dry_run,
+            ),
+            WatermarkCmd::Remove { which, dry_run, yes } => cli::watermark::remove(&which, dry_run, yes),
+            WatermarkCmd::Clear { dry_run, yes } => cli::watermark::clear(dry_run, yes),
         },
         Cmd::Config => cli::import::config(),
         Cmd::Info { files, .. } => cli::info::info(files),

@@ -110,6 +110,11 @@ The error object, `error`:
 | [`siftshot phone status`](#phone-status) | one object | no |
 | [`siftshot phone pair`](#phone-pair) | one object | yes, `--dry-run` |
 | [`siftshot phone forget`](#phone-forget) | one object | yes, `--dry-run` |
+| [`siftshot watermark list`](#watermark-list) | one object | no |
+| [`siftshot watermark add`](#watermark-add) | one object | yes, `--dry-run` |
+| [`siftshot watermark set`](#watermark-set) | one object | yes, `--dry-run` |
+| [`siftshot watermark remove`](#watermark-remove) | one object | yes, `--dry-run` |
+| [`siftshot watermark clear`](#watermark-clear) | one object | yes, `--dry-run` |
 | [`siftshot segment list`](#segment-list) | one object | no |
 | [`siftshot segment rename`](#segment-rename) | one object | yes, `--dry-run` |
 | [`siftshot config`](#config) | one object | no |
@@ -724,6 +729,72 @@ Besides `schema` and `command`:
 |---|---|---|
 | `dry_run` | boolean |  |
 | `forgotten` | array of PairedPhone |  |
+
+
+### watermark-list
+
+`siftshot watermark list --json`: one object. `watermark list`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `folder` | string | Where Siftshot keeps its copies of watermark pictures. |
+| `watermarks` | array of SavedWatermark | In order (numbered from 1 by `list`, `set`, `remove`); later ones are drawn over earlier ones. |
+
+
+### watermark-add
+
+`siftshot watermark add --json`: one object. `watermark add`, `watermark set`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `number` | integer | Its number in the list. |
+| `watermark` | SavedWatermark | The watermark added or changed (in a dry run: as it would be; a picture not copied yet). |
+| `watermarks` | array of SavedWatermark | Every watermark after the change (unchanged in a dry run). |
+
+
+### watermark-set
+
+`siftshot watermark set --json`: one object. `watermark add`, `watermark set`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `number` | integer | Its number in the list. |
+| `watermark` | SavedWatermark | The watermark added or changed (in a dry run: as it would be; a picture not copied yet). |
+| `watermarks` | array of SavedWatermark | Every watermark after the change (unchanged in a dry run). |
+
+
+### watermark-remove
+
+`siftshot watermark remove --json`: one object. `watermark remove`, `watermark clear`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `removed` | array of SavedWatermark | What was (or would be) removed. |
+| `watermarks` | array of SavedWatermark | Every watermark left. |
+
+
+### watermark-clear
+
+`siftshot watermark clear --json`: one object. `watermark remove`, `watermark clear`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `removed` | array of SavedWatermark | What was (or would be) removed. |
+| `watermarks` | array of SavedWatermark | Every watermark left. |
 
 
 ### segment-list

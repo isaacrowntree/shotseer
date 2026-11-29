@@ -720,7 +720,8 @@ export class AppState {
 
   // ---------- settings ----------
   async saveSettings(work: Settings, autostart: boolean) {
-    await commands.saveSettings(work);
+    // Saved as Rust keeps it (stream WATERMARK: watermark pictures become Siftshot's own copies).
+    work = (await commands.saveSettings(work)) as Settings;
     if (autostart !== this.info!.autostart) this.info!.autostart = await commands.setAutostart(autostart);
     const before = this.settings;
     this.settings = work;

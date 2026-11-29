@@ -467,3 +467,83 @@ fn publish_live_sends_a_tethered_frame_once_it_is_picked() {
     assert_eq!(fake.photos().len(), 1, "sent once");
     assert!(n.account().unwrap().is_some());
 }
+
+/// `siftshot watermark`: two marks (a PNG logo bottom left, an SVG bottom right) kept as Siftshot's
+/// own copies beside the test settings (the data folder for real users), so deleting the originals
+/// loses nothing; a dry run copies and saves nothing; switched off and on by name or number; a
+/// non-picture and a clashing name are usage errors; removing asks (refused without a terminal
+/// unless --yes).
+#[test]
+fn watermark_add_list_set_remove_clear() {
+    let w = Scratch::new();
+    let downloads = w.path("Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let logo = downloads.join("logo.png");
+    image::RgbaImage::from_pixel(40, 16, image::Rgba([255, 0, 0, 200])).save(&logo).unwrap();
+    let svg = downloads.join("festival.svg");
+    fs::write(&svg, r##"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><filter id="g"><feGaussianBlur stdDeviation="2"/></filter><rect x="10" y="10" width="60" height="20" fill="#f0f" filter="url(#g)"/></svg>"##).unwrap();
+    let marks = w.path("watermarks");
+    let ok = |o: &Output| assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    let v = stdout_json(&w.run(&["watermark", "list", "--json"]));
+    assert_eq!((v["watermarks"].as_array().map(Vec::len), v["folder"].as_str()), (Some(0), Some(s(&marks))), "{v}");
+
+    let o = w.run(&["watermark", "add", s(&logo), "--corner", "bottom-left", "--size", "0.12", "--dry-run", "--json"]);
+    ok(&o);
+    let v = stdout_json(&o);
+    assert_eq!((v["dry_run"].as_bool(), v["watermark"]["corner"].as_str()), (Some(true), Some("bottom_left")), "{v}");
+    assert!(!marks.exists() && !w.cfg().exists(), "a dry run copies and saves nothing");
+
+    let o = w.run(&["watermark", "add", s(&logo), "--corner", "bottom-left", "--size", "0.12", "--opacity", "0.85", "--shadow", "--json"]);
+    ok(&o);
+    let v = stdout_json(&o);
+    let m = &v["watermark"];
+    let copy = PathBuf::from(m["image"].as_str().unwrap());
+    assert_eq!(copy.parent(), Some(marks.as_path()), "{v}");
+    assert_eq!(fs::read(&copy).unwrap(), fs::read(&logo).unwrap());
+    assert_eq!(
+        (m["name"].as_str(), m["size"].as_f64(), m["opacity"].as_f64(), m["shadow"].as_bool(), m["on"].as_bool(), v["number"].as_u64()),
+        (Some("logo"), Some(0.12), Some(0.85), Some(true), Some(true), Some(1))
+    );
+    let o = w.run(&["watermark", "add", s(&svg), "--corner", "bottom-right", "--name", "Festival", "--json"]);
+    ok(&o);
+    let svg_copy = PathBuf::from(stdout_json(&o)["watermark"]["image"].as_str().unwrap().to_string());
+    assert_eq!(svg_copy.extension().and_then(|e| e.to_str()), Some("svg"));
+
+    fs::remove_dir_all(&downloads).unwrap();
+    let v = stdout_json(&w.run(&["watermark", "list", "--json"]));
+    let names: Vec<&str> = v["watermarks"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["logo", "Festival"]);
+    assert!(copy.is_file() && svg_copy.is_file(), "the copies outlive the originals");
+
+    let o = w.run(&["watermark", "set", "festival", "--off", "--json"]);
+    ok(&o);
+    assert_eq!(stdout_json(&o)["watermark"]["on"], false);
+    let o = w.run(&["watermark", "set", "2", "--on", "--corner", "top-right", "--json"]);
+    ok(&o);
+    assert_eq!(
+        (stdout_json(&o)["watermark"]["on"].as_bool(), stdout_json(&o)["watermark"]["corner"].as_str()),
+        (Some(true), Some("top_right"))
+    );
+    assert_eq!(w.run(&["watermark", "set", "nope", "--on", "--json"]).status.code(), Some(2));
+    assert_eq!(w.run(&["watermark", "set", "1", "--corner", "middle", "--json"]).status.code(), Some(2));
+
+    let txt = w.path("logo.txt");
+    fs::write(&txt, "not a picture").unwrap();
+    let o = w.run(&["watermark", "add", s(&txt), "--json"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr_error(&o)["message"].as_str().unwrap().contains("PNG, JPEG or SVG"));
+    let o = w.run(&["watermark", "add", "--text", "x", "--name", "LOGO", "--json"]);
+    assert_eq!(o.status.code(), Some(2), "names are unique");
+    ok(&w.run(&["watermark", "add", "--text", "© Test 2026", "--off", "--json"]));
+
+    let o = w.run(&["watermark", "remove", "logo", "--json"]);
+    assert_eq!((o.status.code(), stderr_error(&o)["code"].as_str()), (Some(4), Some("needs_confirmation")));
+    let v = stdout_json(&w.run(&["watermark", "remove", "logo", "--dry-run", "--json"]));
+    assert_eq!(v["removed"][0]["name"], "logo");
+    let v = stdout_json(&w.run(&["watermark", "remove", "1", "--yes", "--json"]));
+    assert_eq!(v["watermarks"].as_array().unwrap().len(), 2);
+    assert_eq!(w.run(&["watermark", "clear", "--json"]).status.code(), Some(4));
+    ok(&w.run(&["watermark", "clear", "--yes", "--json"]));
+    assert_eq!(stdout_json(&w.run(&["watermark", "list", "--json"]))["watermarks"].as_array().unwrap().len(), 0);
+}

@@ -423,3 +423,41 @@ fn a_web_size_render_goes_in_place_of_the_original_and_leaves_no_temporary_file(
     let mut again = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Web, Share::default(), &w.photos());
     assert_eq!(w.run(&n, &mut again, &Cancel::new(), &mut |_| {}).duplicates, 1);
 }
+
+/// With "watermarks" ticked, the rendered JPEG carries the saved watermarks in its corner (bottom left
+/// here) and is a different upload from the same render without it; an original that goes as it is
+/// never has it.
+#[test]
+fn a_ticked_watermark_goes_on_the_rendered_jpeg_only() {
+    use siftshot::develop::export::{Corner, watermark::SavedWatermark};
+    let w = world(0);
+    let grey = image::RgbImage::from_pixel(600, 400, image::Rgb([128, 128, 128]));
+    grey.save_with_format(w.day.join("GREY.JPG"), image::ImageFormat::Jpeg).unwrap();
+    let logo = w.root.parent().unwrap().join("logo.png");
+    image::RgbaImage::from_pixel(60, 20, image::Rgba([255, 0, 0, 255])).save(&logo).unwrap();
+    let kept = siftshot::develop::export::watermark::store_picture(&logo, &w.root.parent().unwrap().join("watermarks")).unwrap();
+    let mark = vec![
+        SavedWatermark { image: kept.display().to_string(), corner: Corner::BottomLeft, size: 0.2, opacity: 1.0, ..Default::default() }
+            .watermark(),
+    ];
+    let n = w.sign_in();
+    let fetch = |i: usize| {
+        let p = &w.fake.photos()[i];
+        image::load_from_memory(w.fake.state().objects.get(&p.key).unwrap()).unwrap().to_rgb8()
+    };
+    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Full, Share::default(), &w.photos()).with_watermarks(mark.clone());
+    assert_eq!(w.run(&n, &mut job, &Cancel::new(), &mut |_| {}).sent, 1);
+    let img = fetch(0);
+    let red = |x: u32, y: u32| {
+        let p = img.get_pixel(x, y);
+        p[0] > 200 && p[1] < 80
+    };
+    assert!(red(12 + 30, 400 - 12 - 10), "the logo bottom left");
+    assert!(!red(600 - 12 - 30, 400 - 12 - 10) && !red(42, 22), "nowhere else");
+    let mut plain = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Full, Share::default(), &w.photos());
+    let rep = w.run(&n, &mut plain, &Cancel::new(), &mut |_| {});
+    assert_eq!((rep.sent, rep.duplicates), (1, 0), "without the watermark it's another picture: {rep:?}");
+    let mut orig = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &w.photos()).with_watermarks(mark);
+    let rep = w.run(&n, &mut orig, &Cancel::new(), &mut |_| {});
+    assert_eq!(rep.results[0].note, None, "the original went as it is");
+}

@@ -133,14 +133,14 @@ fn watermark_sits_in_its_corner() {
     let logo = dir.join("logo.png");
     image::RgbaImage::from_pixel(50, 20, image::Rgba([255, 0, 0, 255])).save(&logo).unwrap();
     let opts = Options {
-        watermark: Some(Watermark {
+        watermarks: vec![Watermark {
             image: logo.display().to_string(),
             text: None,
             corner: Corner::BottomRight,
             size: 0.25,
             opacity: 1.0,
             shadow: false,
-        }),
+        }],
         ..Options::default()
     };
     let f = written(export(&src, &Edit::default(), &dir.join("out"), &opts, 0).unwrap());
@@ -149,10 +149,8 @@ fn watermark_sits_in_its_corner() {
     assert!(br[0] > 200 && br[1] < 60, "red logo bottom right: {br:?}");
     let tl = img.get_pixel(20, 20);
     assert!((tl[0] as i32 - 128).abs() < 6, "rest untouched: {tl:?}");
-    let missing = Options {
-        watermark: Some(Watermark { image: dir.join("nope.png").display().to_string(), ..opts.watermark.clone().unwrap() }),
-        ..opts
-    };
+    let missing =
+        Options { watermarks: vec![Watermark { image: dir.join("nope.png").display().to_string(), ..opts.watermarks[0].clone() }], ..opts };
     assert!(export(&src, &Edit::default(), &dir.join("out"), &missing, 0).is_err(), "a missing watermark is an error, not a silent export");
 }
 
@@ -186,7 +184,7 @@ fn text_watermark_sits_in_its_corner_at_its_size() {
         shadow,
     };
     let run = |w: Watermark| {
-        let o = Options { watermark: Some(w), quality: 100, ..Options::default() };
+        let o = Options { watermarks: vec![w], quality: 100, ..Options::default() };
         image::open(written(export(&src, &Edit::default(), &dir.join("out"), &o, 0).unwrap())).unwrap().to_rgb8()
     };
     let m = (800.0f32 * 0.03).round() as u32; // the margin: 3% of the short side
@@ -209,7 +207,7 @@ fn text_watermark_sits_in_its_corner_at_its_size() {
     assert!(dark(&run(mark(Corner::BottomRight, 1.0, true))) > 200, "a shadow");
     // A character Inter doesn't have: refused by name, never a box.
     let o =
-        Options { watermark: Some(Watermark { text: Some("© 张".into()), ..mark(Corner::Centre, 1.0, false) }), ..Options::default() };
+        Options { watermarks: vec![Watermark { text: Some("© 张".into()), ..mark(Corner::Centre, 1.0, false) }], ..Options::default() };
     let e = export(&src, &Edit::default(), &dir.join("out"), &o, 0).unwrap_err();
     assert!(format!("{e:#}").contains("“张”"), "{e:#}");
     assert_eq!(watermark::missing_glyphs("Grüße, Ελλάδα, Привет ©®™"), Vec::<char>::new(), "Latin, Greek and Cyrillic are covered");
@@ -279,4 +277,155 @@ fn save_frame_writes_the_frame_beside_the_clip_with_its_time() {
     let (a, b) = (image::open(&f).unwrap().to_rgb8(), image::open(&h).unwrap().to_rgb8());
     let diff = a.pixels().zip(b.pixels()).filter(|(p, q)| p.0.iter().zip(q.0).any(|(x, y)| x.abs_diff(y) > 40)).count();
     assert!(diff > 1000, "the frame at 5 s isn't the one at 2.5 s: {diff} pixels differ");
+}
+
+/// Your watermarks are Siftshot's own copies: a PNG logo is copied byte for byte (its transparency
+/// kept) under its BLAKE3 name, a JPEG becomes a PNG, an SVG is kept as SVG, anything else is
+/// refused, and storing the same picture twice keeps one copy.
+#[test]
+fn saved_watermark_is_copied_into_the_data_dir() {
+    let t = tempfile::tempdir().unwrap();
+    let store = t.path().join("data").join("watermarks");
+    let downloads = t.path().join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let logo = downloads.join("logo.png");
+    let mut rgba = image::RgbaImage::from_pixel(40, 16, image::Rgba([255, 0, 0, 255]));
+    rgba.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
+    rgba.save(&logo).unwrap();
+    let bytes = std::fs::read(&logo).unwrap();
+    let kept = watermark::store_picture(&logo, &store).unwrap();
+    assert_eq!(kept, store.join(format!("{}.png", blake3::hash(&bytes).to_hex())));
+    assert_eq!(std::fs::read(&kept).unwrap(), bytes, "the PNG byte for byte");
+    assert_eq!(image::open(&kept).unwrap().to_rgba8().get_pixel(0, 0)[3], 0, "transparency kept");
+    assert_eq!(watermark::store_picture(&logo, &store).unwrap(), kept, "the same picture, the same copy");
+    assert_eq!(watermark::store_picture(&kept, &store).unwrap(), kept, "a copy already there stays");
+    assert_eq!(std::fs::read_dir(&store).unwrap().count(), 1);
+    let jpg = downloads.join("mark.jpg");
+    std::fs::write(&jpg, crate::preview::encode_jpeg(&RgbImage::from_pixel(30, 10, Rgb([0, 0, 255])), 95).unwrap()).unwrap();
+    let k2 = watermark::store_picture(&jpg, &store).unwrap();
+    assert_eq!(image::guess_format(&std::fs::read(&k2).unwrap()).unwrap(), image::ImageFormat::Png);
+    let svg = downloads.join("festival.svg");
+    std::fs::write(&svg, GLOW_SVG).unwrap();
+    let k3 = watermark::store_picture(&svg, &store).unwrap();
+    assert_eq!((k3.extension().unwrap(), std::fs::read(&k3).unwrap()), (std::ffi::OsStr::new("svg"), GLOW_SVG.as_bytes().to_vec()));
+    let gif = downloads.join("logo.gif");
+    std::fs::write(&gif, b"GIF89a\x01\x00\x01\x00\x00\x00\x00;").unwrap();
+    let e = watermark::store_picture(&gif, &store).unwrap_err().to_string();
+    assert!(e.contains("isn't a PNG, JPEG or SVG"), "{e}");
+    std::fs::write(downloads.join("bad.svg"), "<svg not closed").unwrap();
+    assert!(watermark::store_picture(&downloads.join("bad.svg"), &store).is_err());
+    std::fs::write(downloads.join("logo.txt"), "not a picture").unwrap();
+    assert!(watermark::store_picture(&downloads.join("logo.txt"), &store).is_err());
+}
+
+/// An SVG logo like an event's: a gradient, a mask and a Gaussian-blur glow (feGaussianBlur + feMerge).
+const GLOW_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="400" height="200">
+  <defs>
+    <linearGradient id="neon" x1="0" y1="0" x2="0" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00E7FF"/><stop offset="1" stop-color="#FF2BD6"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <mask id="m"><rect width="200" height="100" fill="white"/><circle cx="100" cy="50" r="12" fill="black"/></mask>
+  </defs>
+  <g filter="url(#glow)" mask="url(#m)"><rect x="40" y="25" width="120" height="50" rx="8" fill="url(#neon)"/></g>
+</svg>"##;
+
+/// The SVG is drawn at the export's size: its gradient top to bottom, the mask's hole, and a soft
+/// glow outside the shape (the blur filter rendered, not dropped).
+#[test]
+fn svg_watermark_renders_its_filters_at_the_export_size() {
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("grey.jpg");
+    std::fs::write(&src, crate::preview::encode_jpeg(&RgbImage::from_pixel(1000, 500, Rgb([0, 0, 0])), 95).unwrap()).unwrap();
+    let svg = t.path().join("festival.svg");
+    std::fs::write(&svg, GLOW_SVG).unwrap();
+    // 0.4 of 1000 px = 400 px wide, centred: the SVG's 200×100 box at 2×.
+    let w = Watermark { image: svg.display().to_string(), text: None, corner: Corner::Centre, size: 0.4, opacity: 1.0, shadow: false };
+    let f = written(
+        export(&src, &Edit::default(), &t.path().join("out"), &Options { watermarks: vec![w], quality: 100, ..Options::default() }, 0)
+            .unwrap(),
+    );
+    let img = image::open(&f).unwrap().to_rgb8();
+    assert_eq!(img.dimensions(), (1000, 500), "the photo's size, not the SVG's");
+    let (x0, y0) = (300, 150); // the mark's top-left (400×200)
+    let at = |x: u32, y: u32| *img.get_pixel(x0 + x * 2, y0 + y * 2);
+    let (top, bottom) = (at(100, 30), at(60, 70));
+    assert!(top[2] > 150 && top[1] > 120 && top[0] < 120, "cyan near the top: {top:?}");
+    assert!(bottom[0] > 150 && bottom[2] > 120, "magenta near the bottom: {bottom:?}");
+    let hole = at(100, 50);
+    assert!(hole.0.iter().all(|&c| c < 40), "the mask's hole: {hole:?}");
+    let glow = at(100, 20); // 5 units above the shape: only the blur reaches there
+    assert!(glow.0.iter().any(|&c| c > 20), "the blur's glow outside the shape: {glow:?}");
+    let far = at(100, 2);
+    assert!(far.0.iter().all(|&c| c < 15), "and fades out: {far:?}");
+}
+
+/// Two of your watermarks on one export (a logo bottom left, an event's SVG bottom right), from
+/// copies that outlive the files they were made from: only those two corners change.
+#[test]
+fn saved_watermarks_land_in_their_two_corners_after_the_sources_are_deleted() {
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("grey.jpg");
+    std::fs::write(&src, crate::preview::encode_jpeg(&RgbImage::from_pixel(600, 400, Rgb([128, 128, 128])), 95).unwrap()).unwrap();
+    let downloads = t.path().join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let logo = downloads.join("logo.png");
+    image::RgbaImage::from_pixel(50, 20, image::Rgba([255, 0, 0, 255])).save(&logo).unwrap();
+    let svg = downloads.join("festival.svg");
+    std::fs::write(&svg, GLOW_SVG).unwrap();
+    let store = t.path().join("watermarks");
+    let (k1, k2) = (watermark::store_picture(&logo, &store).unwrap(), watermark::store_picture(&svg, &store).unwrap());
+    std::fs::remove_dir_all(&downloads).unwrap();
+    let saved = |image: &Path, corner| watermark::SavedWatermark {
+        image: image.display().to_string(),
+        corner,
+        size: 0.2,
+        opacity: 1.0,
+        ..Default::default()
+    };
+    let mut list = vec![saved(&k1, Corner::BottomLeft), saved(&k2, Corner::BottomRight)];
+    list.push(watermark::SavedWatermark { on: false, text: Some("OFF".into()), corner: Corner::TopLeft, ..Default::default() });
+    let marks = watermark::active(&list).unwrap();
+    assert_eq!(marks.len(), 2, "the one that's off isn't laid");
+    let run = |dir: &str, watermarks| {
+        let f = written(
+            export(&src, &Edit::default(), &t.path().join(dir), &Options { watermarks, quality: 100, ..Options::default() }, 0).unwrap(),
+        );
+        image::open(&f).unwrap().to_rgb8()
+    };
+    let (a, b) = (run("a", marks), run("b", vec![]));
+    let (mut left, mut right, mut elsewhere) = (0, 0, 0);
+    for (x, y, p) in a.enumerate_pixels() {
+        if (0..3).any(|k| (p[k] as i32 - b.get_pixel(x, y)[k] as i32).abs() > 30) {
+            match (x, y) {
+                (x, y) if y > 400 * 2 / 3 && x < 600 / 3 => left += 1,
+                (x, y) if y > 400 * 2 / 3 && x > 600 * 2 / 3 => right += 1,
+                _ => elsewhere += 1,
+            }
+        }
+    }
+    assert!(left > 500 && right > 500 && elsewhere == 0, "bottom left {left}, bottom right {right}, elsewhere {elsewhere}");
+    // Without its picture (the data folder wiped) a mark says so rather than exporting without it.
+    std::fs::remove_file(&k1).unwrap();
+    assert!(watermark::active(&list).is_err());
+    // A text watermark needs no picture and is named by its text; text the font can't draw is refused.
+    let text = watermark::SavedWatermark { text: Some("© Test 2026".into()), ..Default::default() }.checked().unwrap();
+    assert_eq!(text.name, "© Test 2026");
+    assert!(watermark::SavedWatermark { text: Some("张".into()), ..text.clone() }.checked().is_err());
+    assert_eq!(watermark::find(&list, "2"), Some(1));
+    assert_eq!(watermark::find(&[text], "© TEST 2026"), Some(0));
+}
+
+#[test]
+fn corners_by_name() {
+    assert_eq!(Corner::parse("bottom-left"), Some(Corner::BottomLeft));
+    assert_eq!(Corner::parse("Bottom_Right"), Some(Corner::BottomRight));
+    assert_eq!(Corner::parse("center"), Some(Corner::Centre));
+    assert_eq!(Corner::parse("middle"), None);
+    for c in Corner::ALL {
+        assert_eq!(Corner::parse(c.id()), Some(c));
+    }
 }

@@ -2,7 +2,8 @@
   // stream D: the Export sheet (J5-03…J5-08). What (this photo, the day's picks or the selection), a
   // preset for the job (from Rust: EXPORT_PRESETS) or your own size and quality, sharpening for
   // screens, names, what happens when a file is already there, which metadata goes, a picture or text
-  // watermark (stream D2: text, shadow), and where the files go; then progress with Cancel and a result that stays until you
+  // watermark (stream D2: text, shadow; stream WATERMARK: your saved watermarks, ticked while they're on in
+  // Settings, unticked here for this export only; "Save as my watermark" keeps the one made here), and where the files go; then progress with Cancel and a result that stays until you
   // close it, with Show in folder and Copy path. The last choices are remembered.
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
@@ -10,6 +11,8 @@
   import type { Clash, Corner, ExportPlan_Serialize as Plan, ExportReport_Serialize as Report, Naming, Options_Serialize as Options, Size } from "../lib/bindings";
   import { plural, platform, store } from "../lib/format";
   import { announce, announceProgress } from "../lib/announce"; // stream F
+  import { CORNERS, cornerText, markOf } from "../lib/watermarks"; // stream WATERMARK
+  import type { SavedWatermark } from "../lib/types";
 
   const src = app.exportOpen!;
   let dlg: HTMLDialogElement;
@@ -17,7 +20,7 @@
   let what = $state<What>(src.current.length ? (src.selected.length > 1 ? "selected" : "current") : src.selected.length ? "selected" : "picks");
   const photos = $derived(what === "current" ? src.current : what === "picks" ? src.picks : src.selected);
 
-  const DEFAULT: Options = { size: { kind: "long_edge", px: 2048 }, quality: 80, sharpen: true, include: { camera: true, caption: true, keywords: true, location: false }, watermark: null, naming: { kind: "original" }, clash: "keep_both" };
+  const DEFAULT: Options = { size: { kind: "long_edge", px: 2048 }, quality: 80, sharpen: true, include: { camera: true, caption: true, keywords: true, location: false }, watermarks: [], naming: { kind: "original" }, clash: "keep_both" };
   type Mark = { kind: "picture" | "text"; image: string; text: string; corner: Corner; size: number; opacity: number; shadow: boolean };
   const MARK: Mark = { kind: "picture", image: "", text: "", corner: "bottom_right", size: 0.15, opacity: 0.8, shadow: false };
   const saved = store.get<{ opts: Options; preset: string; dest: string | null; useMark: boolean; mark: Partial<Mark> }>("export", {
@@ -28,6 +31,9 @@
   let dest = $state<string | null>(saved.dest);
   let useMark = $state(saved.useMark);
   let mark = $state<Mark>({ ...MARK, ...saved.mark });
+  // Your saved watermarks: each ticked when it's on; a tick changed here is for this export only.
+  let marks = $state<SavedWatermark[]>(app.settings?.watermarks ?? []);
+  let useSaved = $state<boolean[]>((app.settings?.watermarks ?? []).map((m) => m.on));
   // Name fields kept apart from the choice, so switching back and forth keeps what was typed.
   const was = saved.opts.naming ?? { kind: "original" };
   let suffix = $state(was.kind === "suffix" ? was.text : "web");
@@ -64,10 +70,27 @@
   const finalOptions = (): Options => ({
     ...$state.snapshot(opts) as Options,
     naming: naming === "suffix" ? { kind: "suffix", text: suffix } : naming === "sequence" ? { kind: "sequence", name: seqName, start: 1 } : { kind: "original" },
-    watermark: !useMark ? null
-      : mark.kind === "text" ? (mark.text.trim() ? { image: "", text: mark.text, corner: mark.corner, size: mark.size, opacity: mark.opacity, shadow: mark.shadow } : null)
-      : mark.image ? { image: mark.image, text: null, corner: mark.corner, size: mark.size, opacity: mark.opacity, shadow: mark.shadow } : null,
+    watermarks: [...marks.filter((_, i) => useSaved[i]).map(markOf), ...(oneOff() ? [oneOff()!] : [])],
   });
+  /** The watermark made in this sheet, if it's ticked and complete. */
+  const oneOff = () => !useMark ? null
+    : mark.kind === "text" ? (mark.text.trim() ? { image: "", text: mark.text, corner: mark.corner, size: mark.size, opacity: mark.opacity, shadow: mark.shadow } : null)
+    : mark.image ? { image: mark.image, text: null, corner: mark.corner, size: mark.size, opacity: mark.opacity, shadow: mark.shadow } : null;
+  /** "Save as my watermark": the one made here joins your watermarks (on), and is ticked from the list. */
+  let savingMark = $state(false);
+  async function saveMark() {
+    const w = oneOff();
+    if (!w) { problem = mark.kind === "text" ? "Write the watermark's text first." : "Choose a picture for the watermark first."; return; }
+    savingMark = true;
+    try {
+      const name = mark.kind === "text" ? mark.text.trim().split("\n")[0].slice(0, 40) : name_(mark.image).replace(/\.[^.]+$/, "");
+      const list = (await commands.watermarkSave({ ...w, name, on: true })) as SavedWatermark[];
+      const ticks = list.map((m) => { const i = marks.findIndex((o) => o.name.toLowerCase() === m.name.toLowerCase()); return i >= 0 && m.name.toLowerCase() !== name.toLowerCase() ? useSaved[i] : true; });
+      marks = list; useSaved = ticks; useMark = false; problem = null;
+      if (app.settings) app.settings.watermarks = list;
+      app.showToast(`Saved as your watermark: Settings › Watermarks`);
+    } catch (e) { problem = String(e); } finally { savingMark = false; }
+  }
 
   $effect(() => {
     const first = photos[0], size = $state.snapshot(opts.size) as Size, d = dest;
@@ -112,6 +135,7 @@
     if (f) { mark.image = f; mark.kind = "picture"; useMark = true; }
   }
   const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
+  const name_ = name;
   const reveal = platform === "mac" ? "Show in Finder" : platform === "windows" ? "Show in File Explorer" : "Show in folder";
   const firstOut = $derived(report?.results.find((r) => r.out)?.out ?? null);
   let copiedPath = $state(false);
@@ -199,7 +223,11 @@
 
     <fieldset disabled={running}>
       <legend>Watermark</legend>
-      <label><input type="checkbox" id="export-mark" bind:checked={useMark} /> Put a watermark on each photo</label>
+      {#each marks as m, i (i)}
+        <label><input type="checkbox" id={`export-saved-mark-${i}`} bind:checked={useSaved[i]} /> {m.name} <span class="muted">{cornerText(m.corner)}{m.on ? "" : " · off in Settings"}</span></label>
+      {/each}
+      {#if !marks.length}<p class="muted" id="export-marks-none">Set yours once in Settings › Watermarks, and it's ticked here every time.</p>{/if}
+      <label><input type="checkbox" id="export-mark" bind:checked={useMark} /> {marks.length ? "Another watermark, for this export" : "Put a watermark on each photo"}</label>
       {#if useMark}
         <div class="grid2">
           <span id="export-mark-kind-label">Kind</span>
@@ -216,7 +244,7 @@
           {/if}
           <label for="export-mark-corner">Where</label>
           <select id="export-mark-corner" bind:value={mark.corner}>
-            <option value="bottom_right">Bottom right</option><option value="bottom_left">Bottom left</option><option value="top_right">Top right</option><option value="top_left">Top left</option><option value="centre">Centre</option>
+            {#each CORNERS as [v, label] (v)}<option value={v}>{label}</option>{/each}
           </select>
           <label for="export-mark-size">Size</label>
           <span class="row"><input id="export-mark-size" type="range" min="0.05" max="0.5" step="0.01" bind:value={mark.size} /><span class="num">{Math.round(mark.size * 100)}% of the width</span></span>
@@ -225,6 +253,7 @@
           <span></span>
           <label><input type="checkbox" id="export-mark-shadow" bind:checked={mark.shadow} /> Shadow, so it reads on light and dark parts</label>
         </div>
+        <p class="row"><button class="link" type="button" id="export-mark-save" disabled={savingMark} onclick={saveMark}>Save as my watermark</button><span class="muted">for every export from now on</span></p>
       {/if}
     </fieldset>
 

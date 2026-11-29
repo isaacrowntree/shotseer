@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-publish\-nexxara\-upload \- Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable
 .SH SYNOPSIS
-\fBsiftshot publish nexxara upload\fR [\fB\-\-edition\fR] [\fB\-\-server\fR] [\fB\-\-picks\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-resume\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
+\fBsiftshot publish nexxara upload\fR [\fB\-\-edition\fR] [\fB\-\-server\fR] [\fB\-\-picks\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-watermark\fR] [\fB\-\-resume\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
 .SH DESCRIPTION
 Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable
 .SH OPTIONS
@@ -53,6 +53,9 @@ Don\*(Aqt send titles and captions
 .TP
 \fB\-\-no\-ai\fR
 Don\*(Aqt let Nexxara\*(Aqs AI describe what Siftshot didn\*(Aqt send
+.TP
+\fB\-\-watermark\fR
+Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)
 .TP
 \fB\-\-resume\fR \fI<JOB>\fR
 Carry on with an interrupted upload (its id from `jobs` or the end of the run)

@@ -67,6 +67,9 @@ pub struct Settings {
     pub publish: PublishSettings,
     /// The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only.
     pub map: MapSettings,
+    /// Your watermarks (Settings › Watermarks, `siftshot watermark`): set once; those that are on go on
+    /// every export and publish (several to a photo: a logo bottom left, an event's bottom right).
+    pub watermarks: Vec<crate::develop::export::watermark::SavedWatermark>,
 }
 
 /// The map's background (ADR 0022). OpenStreetMap's tiles are on by default (the owner's choice);
@@ -371,6 +374,7 @@ impl Default for Settings {
             people: PeopleSettings::default(),
             publish: PublishSettings::default(),
             map: MapSettings::default(),
+            watermarks: vec![],
         }
     }
 }
@@ -432,5 +436,31 @@ mod tests {
         let p = dir.path().join("settings.json");
         Settings { single_key_shortcuts: false, ..Settings::default() }.save_to(&p).unwrap();
         assert!(!Settings::load_from(&p).single_key_shortcuts);
+    }
+
+    /// Your watermarks survive a save and a load as they were set (none until set).
+    #[test]
+    fn watermarks_round_trip() {
+        use crate::develop::export::{Corner, watermark::SavedWatermark};
+        assert!(Settings::default().watermarks.is_empty());
+        let old: Settings = serde_json::from_str(r#"{"confirm": false}"#).unwrap();
+        assert!(old.watermarks.is_empty());
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        let list = vec![
+            SavedWatermark {
+                name: "logo".into(),
+                image: dir.path().join("watermarks/ab.png").display().to_string(),
+                text: None,
+                corner: Corner::BottomLeft,
+                size: 0.12,
+                opacity: 0.85,
+                shadow: true,
+                on: true,
+            },
+            SavedWatermark { name: "Festival".into(), text: Some("Festival".into()), on: false, ..Default::default() },
+        ];
+        Settings { watermarks: list.clone(), ..Settings::default() }.save_to(&p).unwrap();
+        assert_eq!(Settings::load_from(&p).watermarks, list);
     }
 }

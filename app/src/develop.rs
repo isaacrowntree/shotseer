@@ -344,7 +344,7 @@ pub(crate) async fn pick_image(app: AppHandle) -> Option<String> {
         .dialog()
         .file()
         .set_title("Choose a watermark picture")
-        .add_filter("Picture", &["png", "jpg", "jpeg"])
+        .add_filter("Picture", &["png", "jpg", "jpeg", "svg"])
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string());

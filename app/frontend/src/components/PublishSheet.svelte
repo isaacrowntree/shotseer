@@ -22,6 +22,9 @@
   let send = $state<SendAs>("original");
   let share = $state<Share>({ capture_time: true, keywords: true, names: false, quality: true, faces: true, captions: true, ai: true });
   let jobs = $state<PublishJobInfo[]>([]);
+  // stream WATERMARK: your watermarks that are on (Settings › Watermarks), on the JPEGs Siftshot renders.
+  let marksOn = $state<string[]>([]);
+  let useMarks = $state(false);
   let running = $state(false);
   let progress = $state<Progress | null>(null);
   let report = $state<Report | null>(null);
@@ -41,6 +44,7 @@
       const s = await commands.publishStatus();
       server = s.server; account = s.account; jobs = s.jobs; running = s.running;
       send = s.send; share = s.share;
+      marksOn = s.watermarks.filter((m) => m.on).map((m) => m.name); useMarks = marksOn.length > 0;
       if (account) {
         dests = await commands.publishDestinations();
         dest = dests.find((d) => d.id === s.last_destination)?.id ?? dests[0]?.id ?? "";
@@ -80,7 +84,7 @@
   async function go() {
     if (!chosen || !photos.length) return;
     problem = null; report = null;
-    try { await commands.publishStart(chosen, photos, send, share); running = true; } catch (e) { problem = String(e); }
+    try { await commands.publishStart(chosen, photos, send, share, useMarks && marksOn.length > 0); running = true; } catch (e) { problem = String(e); }
   }
   async function resume(id: string) {
     problem = null; report = null;
@@ -147,6 +151,10 @@
             <option value="full">Full-size JPEG with your edits</option>
             <option value="web">Web size, 2560 px, with your edits</option>
           </select></label>
+        {#if marksOn.length}
+          <label><input type="checkbox" id="publish-watermarks" bind:checked={useMarks} /> Your watermarks ({marksOn.join(", ")})</label>
+          {#if useMarks && send === "original"}<p class="muted small" id="publish-watermarks-original">They go on the JPEGs Siftshot makes; an original goes as it is. Choose a JPEG with your edits to put them on every photo.</p>{/if}
+        {/if}
       </fieldset>
 
       <fieldset disabled={running}>

@@ -21,7 +21,7 @@ export const commands = {
 	 *  first-run steps to show; they're saved when the user finishes there.
 	 */
 	importSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize | null>("import_settings", undefined, options),
-	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
+	saveSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("save_settings", { settings }, options),
 	setAutostart: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_autostart", { on }, options),
 	pickFolder: (title: string, start: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_folder", { title, start }, options),
 	freeSpace: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("free_space", { path }, options),
@@ -33,6 +33,13 @@ export const commands = {
 	 */
 	openPath: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_path", { path }, options),
 	exif: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Meta_Serialize | null>("exif", { path }, options),
+	/**  Watermarks on a sample photo, all together, as a `data:` JPEG: Settings › Watermarks' live preview. */
+	watermarkPreview: (watermarks: Watermark_Deserialize[], width: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("watermark_preview", { watermarks, width }, options),
+	/**
+	 *  "Save as my watermark" (the Export sheet): add this one to your watermarks (on), its picture
+	 *  copied; one of the same name is replaced. Returns every watermark as saved.
+	 */
+	watermarkSave: (watermark: SavedWatermark_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<SavedWatermark_Serialize[]>("watermark_save", { watermark }, options),
 	componentsCheck: (options?: InvokeOptions) => __TAURI_INVOKE<ComponentStatus_Serialize[]>("components_check", undefined, options),
 	updatesCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdatesDto_Serialize>("updates_check", undefined, options),
 	/**  What the last check found waiting (kept between checks: the sidebar and tray badge, J12-02). */
@@ -436,7 +443,7 @@ export const commands = {
 	 *  `publish-progress` as it goes, `publish-done` with each photo's result. The choices are kept
 	 *  for next time. Returns the job's id (to resume it).
 	 */
-	publishStart: (destination: Destination_Deserialize, photos: string[], send: SendAs, share: Share_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<string>("publish_start", { destination, photos, send, share }, options),
+	publishStart: (destination: Destination_Deserialize, photos: string[], send: SendAs, share: Share_Deserialize, watermark: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("publish_start", { destination, photos, send, share, watermark }, options),
 	publishResume: (job: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_resume", { job }, options),
 	publishCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_cancel", undefined, options),
 	/**  Drop an unfinished publish (what was sent stays on Nexxara). */
@@ -2928,7 +2935,8 @@ export type Options_Deserialize = {
 	/**  A light unsharp mask after resizing, for screens (CPU only: it's an export step, not a develop tool). */
 	sharpen?: boolean,
 	include?: Include_Deserialize,
-	watermark?: Watermark_Deserialize | null,
+	/**  Laid in order (several can share a photo: a studio logo bottom left, an event's bottom right). */
+	watermarks?: Watermark_Deserialize[],
 	naming?: Naming,
 	clash?: Clash,
 };
@@ -2941,7 +2949,8 @@ export type Options_Serialize = {
 	/**  A light unsharp mask after resizing, for screens (CPU only: it's an export step, not a develop tool). */
 	sharpen: boolean,
 	include: Include_Serialize,
-	watermark: Watermark_Serialize | null,
+	/**  Laid in order (several can share a photo: a studio logo bottom left, an event's bottom right). */
+	watermarks: Watermark_Serialize[],
 	naming: Naming,
 	clash: Clash,
 };
@@ -3664,6 +3673,8 @@ export type PublishStatus_Deserialize = {
 	send: SendAs,
 	share: Share_Deserialize,
 	last_destination?: string | null,
+	/**  Your watermarks (Settings › Watermarks): the sheet's "watermarks" tick lays those that are on. */
+	watermarks: SavedWatermark_Deserialize[],
 };
 
 /**  What the Publish sheet opens with. */
@@ -3676,6 +3687,8 @@ export type PublishStatus_Serialize = {
 	send: SendAs,
 	share: Share_Serialize,
 	last_destination: string | null,
+	/**  Your watermarks (Settings › Watermarks): the sheet's "watermarks" tick lays those that are on. */
+	watermarks: SavedWatermark_Serialize[],
 };
 
 export type Query = Query_Serialize | Query_Deserialize;
@@ -3796,6 +3809,60 @@ export type Role =
 "main" | 
 /**  Imports while away; sends everything to the main library when back home. */
 "travel";
+
+/**
+ *  One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export
+ *  and Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's
+ *  bottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,
+ *  [`store_picture`]), so it survives the original being deleted from Downloads.
+ */
+export type SavedWatermark = SavedWatermark_Serialize | SavedWatermark_Deserialize;
+
+/**
+ *  One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export
+ *  and Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's
+ *  bottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,
+ *  [`store_picture`]), so it survives the original being deleted from Downloads.
+ */
+export type SavedWatermark_Deserialize = {
+	/**  What it's called ("logo", "Festival"): the picture's file name or the text, unless named. */
+	name?: string,
+	/**  Siftshot's copy of the picture (empty for a text watermark). */
+	image?: string,
+	/**  A text watermark's text (set: text, not the picture). */
+	text?: string | null,
+	corner?: Corner,
+	/**  Its width as a share of the photo's width (0.02…0.6). */
+	size?: number,
+	/**  0.05…1. */
+	opacity?: number,
+	shadow?: boolean,
+	/**  Laid on exports and publishing (the Export sheet starts with it ticked). */
+	on?: boolean,
+};
+
+/**
+ *  One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export
+ *  and Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's
+ *  bottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,
+ *  [`store_picture`]), so it survives the original being deleted from Downloads.
+ */
+export type SavedWatermark_Serialize = {
+	/**  What it's called ("logo", "Festival"): the picture's file name or the text, unless named. */
+	name: string,
+	/**  Siftshot's copy of the picture (empty for a text watermark). */
+	image: string,
+	/**  A text watermark's text (set: text, not the picture). */
+	text: string | null,
+	corner: Corner,
+	/**  Its width as a share of the photo's width (0.02…0.6). */
+	size: number,
+	/**  0.05…1. */
+	opacity: number,
+	shadow: boolean,
+	/**  Laid on exports and publishing (the Export sheet starts with it ticked). */
+	on: boolean,
+};
 
 export type SearchResult = SearchResult_Serialize | SearchResult_Deserialize;
 
@@ -3948,6 +4015,11 @@ export type Settings_Deserialize = {
 	publish?: PublishSettings_Deserialize,
 	/**  The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only. */
 	map?: MapSettings_Deserialize,
+	/**
+	 *  Your watermarks (Settings › Watermarks, `siftshot watermark`): set once; those that are on go on
+	 *  every export and publish (several to a photo: a logo bottom left, an event's bottom right).
+	 */
+	watermarks?: SavedWatermark_Deserialize[],
 };
 
 export type Settings_Serialize = {
@@ -3994,6 +4066,11 @@ export type Settings_Serialize = {
 	publish: PublishSettings_Serialize,
 	/**  The map (ADR 0022): OpenStreetMap tiles under the photos, or the offline outline only. */
 	map: MapSettings_Serialize,
+	/**
+	 *  Your watermarks (Settings › Watermarks, `siftshot watermark`): set once; those that are on go on
+	 *  every export and publish (several to a photo: a logo bottom left, an event's bottom right).
+	 */
+	watermarks: SavedWatermark_Serialize[],
 };
 
 /**  The metadata the user agreed to send. Names are off unless ticked. */
@@ -5380,13 +5457,13 @@ export type ViewSpeck = {
 };
 
 /**
- *  A watermark laid over each export: a picture (a PNG logo with transparency, or any JPEG/PNG) or,
+ *  A watermark laid over each export: a picture (a PNG or SVG logo with transparency, or a JPEG) or,
  *  when `text` is set, a line of text in the bundled font (`watermark`). Both take the same options.
  */
 export type Watermark = Watermark_Serialize | Watermark_Deserialize;
 
 /**
- *  A watermark laid over each export: a picture (a PNG logo with transparency, or any JPEG/PNG) or,
+ *  A watermark laid over each export: a picture (a PNG or SVG logo with transparency, or a JPEG) or,
  *  when `text` is set, a line of text in the bundled font (`watermark`). Both take the same options.
  */
 export type Watermark_Deserialize = {
@@ -5404,7 +5481,7 @@ export type Watermark_Deserialize = {
 };
 
 /**
- *  A watermark laid over each export: a picture (a PNG logo with transparency, or any JPEG/PNG) or,
+ *  A watermark laid over each export: a picture (a PNG or SVG logo with transparency, or a JPEG) or,
  *  when `text` is set, a line of text in the bundled font (`watermark`). Both take the same options.
  */
 export type Watermark_Serialize = {

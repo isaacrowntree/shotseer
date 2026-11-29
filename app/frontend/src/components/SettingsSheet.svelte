@@ -5,6 +5,7 @@
   import PeopleSetup from "./PeopleSetup.svelte"; // stream PEOPLE
   import TetherSetup from "./TetherSetup.svelte"; // stream C2
   import CullingProfile from "./CullingProfile.svelte"; // stream E (E-A5)
+  import WatermarkSettings from "./WatermarkSettings.svelte"; // stream WATERMARK
   import { people } from "../lib/people.svelte";
   import type { Settings, TetherInfo } from "../lib/types";
   import { commands } from "../lib/bindings";
@@ -141,6 +142,7 @@
         <span class="hint" id="set-licences">Siftshot is open source (MIT) and built on open-source software. Licences: THIRD_PARTY_NOTICES.md beside the app, or isaacrowntree.com/siftshot/licenses.html.
           The map: © OpenStreetMap contributors (ODbL); place names from GeoNames (CC BY 4.0); outlines from Natural Earth.</span>
       </section>
+      <WatermarkSettings list={work.watermarks} />
       <PeopleSetup value={work.people} />
     </div>
     <footer>

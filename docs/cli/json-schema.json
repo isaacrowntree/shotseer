@@ -6051,6 +6051,467 @@
     "title": "WatchEvent",
     "type": "object"
   },
+  "watermark add": {
+    "$defs": {
+      "Corner": {
+        "description": "Where a watermark sits.",
+        "enum": [
+          "top_left",
+          "top_right",
+          "bottom_left",
+          "bottom_right",
+          "centre"
+        ],
+        "type": "string"
+      },
+      "SavedWatermark": {
+        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "properties": {
+          "corner": {
+            "$ref": "#/$defs/Corner",
+            "default": "bottom_right"
+          },
+          "image": {
+            "default": "",
+            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "What it's called (\"logo\", \"Festival\"): the picture's file name or the text, unless named.",
+            "type": "string"
+          },
+          "on": {
+            "default": true,
+            "description": "Laid on exports and publishing (the Export sheet starts with it ticked).",
+            "type": "boolean"
+          },
+          "opacity": {
+            "default": 0.8,
+            "description": "0.05…1.",
+            "format": "double",
+            "type": "number"
+          },
+          "shadow": {
+            "default": false,
+            "type": "boolean"
+          },
+          "size": {
+            "default": 0.15,
+            "description": "Its width as a share of the photo's width (0.02…0.6).",
+            "format": "double",
+            "type": "number"
+          },
+          "text": {
+            "default": null,
+            "description": "A text watermark's text (set: text, not the picture).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`watermark add`, `watermark set`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "number": {
+        "description": "Its number in the list.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "watermark": {
+        "$ref": "#/$defs/SavedWatermark",
+        "description": "The watermark added or changed (in a dry run: as it would be; a picture not copied yet)."
+      },
+      "watermarks": {
+        "description": "Every watermark after the change (unchanged in a dry run).",
+        "items": {
+          "$ref": "#/$defs/SavedWatermark"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "watermark",
+      "number",
+      "watermarks",
+      "dry_run"
+    ],
+    "title": "WatermarkChangeOut",
+    "type": "object"
+  },
+  "watermark clear": {
+    "$defs": {
+      "Corner": {
+        "description": "Where a watermark sits.",
+        "enum": [
+          "top_left",
+          "top_right",
+          "bottom_left",
+          "bottom_right",
+          "centre"
+        ],
+        "type": "string"
+      },
+      "SavedWatermark": {
+        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "properties": {
+          "corner": {
+            "$ref": "#/$defs/Corner",
+            "default": "bottom_right"
+          },
+          "image": {
+            "default": "",
+            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "What it's called (\"logo\", \"Festival\"): the picture's file name or the text, unless named.",
+            "type": "string"
+          },
+          "on": {
+            "default": true,
+            "description": "Laid on exports and publishing (the Export sheet starts with it ticked).",
+            "type": "boolean"
+          },
+          "opacity": {
+            "default": 0.8,
+            "description": "0.05…1.",
+            "format": "double",
+            "type": "number"
+          },
+          "shadow": {
+            "default": false,
+            "type": "boolean"
+          },
+          "size": {
+            "default": 0.15,
+            "description": "Its width as a share of the photo's width (0.02…0.6).",
+            "format": "double",
+            "type": "number"
+          },
+          "text": {
+            "default": null,
+            "description": "A text watermark's text (set: text, not the picture).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`watermark remove`, `watermark clear`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "removed": {
+        "description": "What was (or would be) removed.",
+        "items": {
+          "$ref": "#/$defs/SavedWatermark"
+        },
+        "type": "array"
+      },
+      "watermarks": {
+        "description": "Every watermark left.",
+        "items": {
+          "$ref": "#/$defs/SavedWatermark"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "removed",
+      "watermarks",
+      "dry_run"
+    ],
+    "title": "WatermarkRemoveOut",
+    "type": "object"
+  },
+  "watermark list": {
+    "$defs": {
+      "Corner": {
+        "description": "Where a watermark sits.",
+        "enum": [
+          "top_left",
+          "top_right",
+          "bottom_left",
+          "bottom_right",
+          "centre"
+        ],
+        "type": "string"
+      },
+      "SavedWatermark": {
+        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "properties": {
+          "corner": {
+            "$ref": "#/$defs/Corner",
+            "default": "bottom_right"
+          },
+          "image": {
+            "default": "",
+            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "What it's called (\"logo\", \"Festival\"): the picture's file name or the text, unless named.",
+            "type": "string"
+          },
+          "on": {
+            "default": true,
+            "description": "Laid on exports and publishing (the Export sheet starts with it ticked).",
+            "type": "boolean"
+          },
+          "opacity": {
+            "default": 0.8,
+            "description": "0.05…1.",
+            "format": "double",
+            "type": "number"
+          },
+          "shadow": {
+            "default": false,
+            "type": "boolean"
+          },
+          "size": {
+            "default": 0.15,
+            "description": "Its width as a share of the photo's width (0.02…0.6).",
+            "format": "double",
+            "type": "number"
+          },
+          "text": {
+            "default": null,
+            "description": "A text watermark's text (set: text, not the picture).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`watermark list`.",
+    "properties": {
+      "folder": {
+        "description": "Where Siftshot keeps its copies of watermark pictures.",
+        "type": "string"
+      },
+      "watermarks": {
+        "description": "In order (numbered from 1 by `list`, `set`, `remove`); later ones are drawn over earlier ones.",
+        "items": {
+          "$ref": "#/$defs/SavedWatermark"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "watermarks",
+      "folder"
+    ],
+    "title": "WatermarkListOut",
+    "type": "object"
+  },
+  "watermark remove": {
+    "$defs": {
+      "Corner": {
+        "description": "Where a watermark sits.",
+        "enum": [
+          "top_left",
+          "top_right",
+          "bottom_left",
+          "bottom_right",
+          "centre"
+        ],
+        "type": "string"
+      },
+      "SavedWatermark": {
+        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "properties": {
+          "corner": {
+            "$ref": "#/$defs/Corner",
+            "default": "bottom_right"
+          },
+          "image": {
+            "default": "",
+            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "What it's called (\"logo\", \"Festival\"): the picture's file name or the text, unless named.",
+            "type": "string"
+          },
+          "on": {
+            "default": true,
+            "description": "Laid on exports and publishing (the Export sheet starts with it ticked).",
+            "type": "boolean"
+          },
+          "opacity": {
+            "default": 0.8,
+            "description": "0.05…1.",
+            "format": "double",
+            "type": "number"
+          },
+          "shadow": {
+            "default": false,
+            "type": "boolean"
+          },
+          "size": {
+            "default": 0.15,
+            "description": "Its width as a share of the photo's width (0.02…0.6).",
+            "format": "double",
+            "type": "number"
+          },
+          "text": {
+            "default": null,
+            "description": "A text watermark's text (set: text, not the picture).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`watermark remove`, `watermark clear`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "removed": {
+        "description": "What was (or would be) removed.",
+        "items": {
+          "$ref": "#/$defs/SavedWatermark"
+        },
+        "type": "array"
+      },
+      "watermarks": {
+        "description": "Every watermark left.",
+        "items": {
+          "$ref": "#/$defs/SavedWatermark"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "removed",
+      "watermarks",
+      "dry_run"
+    ],
+    "title": "WatermarkRemoveOut",
+    "type": "object"
+  },
+  "watermark set": {
+    "$defs": {
+      "Corner": {
+        "description": "Where a watermark sits.",
+        "enum": [
+          "top_left",
+          "top_right",
+          "bottom_left",
+          "bottom_right",
+          "centre"
+        ],
+        "type": "string"
+      },
+      "SavedWatermark": {
+        "description": "One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export\nand Publish while it's on. Several can go on one photo (a studio logo bottom left, an event's\nbottom right). A picture is Siftshot's own copy (`<data>/siftshot/watermarks/<blake3>.png|svg`,\n[`store_picture`]), so it survives the original being deleted from Downloads.",
+        "properties": {
+          "corner": {
+            "$ref": "#/$defs/Corner",
+            "default": "bottom_right"
+          },
+          "image": {
+            "default": "",
+            "description": "Siftshot's copy of the picture (empty for a text watermark).",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "What it's called (\"logo\", \"Festival\"): the picture's file name or the text, unless named.",
+            "type": "string"
+          },
+          "on": {
+            "default": true,
+            "description": "Laid on exports and publishing (the Export sheet starts with it ticked).",
+            "type": "boolean"
+          },
+          "opacity": {
+            "default": 0.8,
+            "description": "0.05…1.",
+            "format": "double",
+            "type": "number"
+          },
+          "shadow": {
+            "default": false,
+            "type": "boolean"
+          },
+          "size": {
+            "default": 0.15,
+            "description": "Its width as a share of the photo's width (0.02…0.6).",
+            "format": "double",
+            "type": "number"
+          },
+          "text": {
+            "default": null,
+            "description": "A text watermark's text (set: text, not the picture).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`watermark add`, `watermark set`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "number": {
+        "description": "Its number in the list.",
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "watermark": {
+        "$ref": "#/$defs/SavedWatermark",
+        "description": "The watermark added or changed (in a dry run: as it would be; a picture not copied yet)."
+      },
+      "watermarks": {
+        "description": "Every watermark after the change (unchanged in a dry run).",
+        "items": {
+          "$ref": "#/$defs/SavedWatermark"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "watermark",
+      "number",
+      "watermarks",
+      "dry_run"
+    ],
+    "title": "WatermarkChangeOut",
+    "type": "object"
+  },
   "xmp": {
     "$defs": {
       "SidecarOut": {
