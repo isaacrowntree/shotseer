@@ -94,10 +94,11 @@
   async function remove(c: Collection) {
     try { await commands.collectionRemove(c.id); } catch (e) { error = String(e); return; }
     if (selected?.kind === "collection" && selected.c.id === c.id) selected = null;
-    await reload();
+    // Said (with its Undo) as soon as it's deleted, not after the rest of the view reloads.
     app.showToast(`Deleted “${c.name}”`, false, ["Undo", async () => {
       try { await commands.collectionSave(c); await reload(); } catch (e) { app.showToast(String(e), true); }
     }]);
+    await reload();
   }
 
   async function openOffline(lib: OfflineLibrary, day: string) {

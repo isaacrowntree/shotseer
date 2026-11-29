@@ -77,6 +77,7 @@ async fn save_search_as_collection(c: &mut Ctx) {
     assert_eq!(nav, json!("true"), "Collections is current in the sidebar");
     s.click("[data-delete]").await;
     s.wait_js("document.querySelectorAll('.list .row').length", 5, |v| v == &json!(0)).await;
+    s.wait_js("document.querySelector('#toast')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("Deleted"))).await;
     s.click("#toast button").await;
     s.wait_js("document.querySelectorAll('.list .row').length", 5, |v| v == &json!(1)).await;
 }
