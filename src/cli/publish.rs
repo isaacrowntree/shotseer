@@ -247,3 +247,144 @@ pub fn jobs() -> Result<()> {
     }
     Ok(())
 }
+
+/// One line of `publish nexxara live --json`, besides `tether`'s own lines (`ready`, `received`,
+/// `filed`…): `plan` (the gallery, which frames go, what's shared; with `--dry-run` the only line),
+/// `frame` (a frame's state changed: waiting, held, queued, sending, sent, failed, with why), `problem`
+/// (sending stopped: signed out, no access, storage full), `stopped` (the job id to `upload --resume`).
+#[derive(serde::Serialize, schemars::JsonSchema, Default)]
+pub struct PublishLiveEvent {
+    pub event: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<siftshot::publish::live::Frame>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dry_run: Option<bool>,
+}
+
+fn which_words(w: publish::live::Which) -> &'static str {
+    match w {
+        publish::live::Which::Picks => "the frames you pick",
+        publish::live::Which::Passing => "the frames you pick and those the cull calls nothing on",
+    }
+}
+
+/// `publish nexxara live`: tether, and publish each frame that qualifies as it's filed.
+#[allow(clippy::too_many_arguments)]
+pub fn live(
+    server_url: Option<String>,
+    edition: String,
+    which: &str,
+    send: &str,
+    share: Share,
+    source: Option<crate::SourceArg>,
+    port: Option<u16>,
+    dry_run: bool,
+    yes: bool,
+) -> Result<()> {
+    use publish::live::{FrameState, Live, Options, Which};
+    let json = out::json();
+    let s = server(server_url);
+    let p = nexxara(&s)?;
+    let which = Which::parse(which).ok_or_else(|| fail(Code::Usage, "--which takes picks or passing"))?;
+    let send = SendAs::parse(send).ok_or_else(|| fail(Code::Usage, "--send takes original, full or web"))?;
+    let Some(acc) = p.account()? else {
+        return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "siftshot publish nexxara signin"));
+    };
+    let dest = p.destinations()?.into_iter().find(|d| d.id == edition).ok_or_else(|| {
+        fail(
+            Code::Usage,
+            format!("you can't upload to a gallery {edition:?} (siftshot publish nexxara destinations lists the ones you can)"),
+        )
+    })?;
+    let gallery = format!("{} › {} › {}", dest.group, dest.subgroup, dest.name);
+    let plan = serde_json::json!({ "server": s, "account": acc.email, "destination": dest, "which": which, "send": send, "share": share });
+    if json {
+        out::event("plan", &PublishLiveEvent { event: "plan".into(), plan: Some(plan), dry_run: Some(dry_run), ..Default::default() });
+    } else {
+        println!("Live publishing to {gallery} as {}: {}, sent as {}.", acc.email, which_words(which), send.id());
+        println!("People's names: {}.", if share.names { "sent (--share-names)" } else { "not sent (--share-names sends them)" });
+    }
+    if dry_run {
+        say!("Dry run: nothing received, nothing sent.");
+        return Ok(());
+    }
+    out::confirm(&format!("Publish {} to {gallery} as they're filed?", which_words(which)), yes)?;
+    let jobs = publish::jobs_dir();
+    let job = Job::new("nexxara", &s, dest, send, share, &[]);
+    let id = job.id.clone();
+    let judge =
+        (which == Which::Passing).then(|| publish::live::cull_judge(siftshot::faces::Engine::load().map(|e| &*Box::leak(Box::new(e)))));
+    let shown = std::sync::Mutex::new(std::collections::HashMap::<String, (FrameState, Option<String>)>::new());
+    let problem = std::sync::Mutex::new(None::<String>);
+    let opts = Options { which, judge, ..Default::default() };
+    let session = Live::start(p, job, jobs, opts, move |st| {
+        if let Ok(mut pr) = problem.lock()
+            && st.problem.is_some()
+            && *pr != st.problem
+        {
+            pr.clone_from(&st.problem);
+            let why = st.problem.clone().unwrap_or_default();
+            eprintln!("  Publishing stopped: {why}");
+            if out::json() {
+                out::event("problem", &PublishLiveEvent { event: "problem".into(), problem: Some(why), ..Default::default() });
+            }
+        }
+        let Ok(mut seen) = shown.lock() else { return };
+        for f in st.frames.iter().rev() {
+            let now = (f.state, f.why.clone());
+            if seen.get(&f.photo) == Some(&now) {
+                continue;
+            }
+            seen.insert(f.photo.clone(), now);
+            if out::json() {
+                out::event("frame", &PublishLiveEvent { event: "frame".into(), frame: Some(f.clone()), ..Default::default() });
+            } else {
+                let why = f.why.as_deref().map(|w| format!(": {w}")).unwrap_or_default();
+                let state = match f.state {
+                    FrameState::Waiting => "waiting",
+                    FrameState::Held => "held",
+                    FrameState::Queued => "queued",
+                    FrameState::Sending => "sending",
+                    FrameState::Sent if f.duplicate => "there",
+                    FrameState::Sent => "sent",
+                    FrameState::Failed => "FAILED",
+                };
+                eprintln!("  {state:<8} {}{why}", f.name);
+            }
+        }
+    });
+    let session = std::sync::Arc::new(std::sync::Mutex::new(Some(session)));
+    let on_stop = session.clone();
+    cli::tools::ctrlc_like(move || {
+        // Stopped: what's queued stays in the job, resumable; frames not picked are let go.
+        if let Some(l) = on_stop.lock().ok().and_then(|mut l| l.take()) {
+            let _ = l.stop(false).join();
+        }
+        if out::json() {
+            out::event("stopped", &PublishLiveEvent { event: "stopped".into(), job: Some(id.clone()), ..Default::default() });
+        }
+        if !publish::unfinished_jobs(&publish::jobs_dir()).iter().any(|j| j.id == id) {
+            eprintln!("Stopped: everything picked was sent.");
+        } else {
+            eprintln!("Stopped. Send what's left with: siftshot publish nexxara upload --resume {id}");
+        }
+        std::process::exit(130);
+    });
+    let arrivals = session.clone();
+    let on_batch: cli::tether::OnBatch = std::sync::Arc::new(move |b: &siftshot::tether::Batch| {
+        let paths: Vec<PathBuf> = b.paths.iter().map(PathBuf::from).collect();
+        if let Some(l) = arrivals.lock().ok().as_ref().and_then(|l| l.as_ref()) {
+            l.arrived(&paths);
+        }
+    });
+    if which == Which::Picks {
+        say!("Pick frames in Siftshot (or `siftshot mark --flag pick FILE`) to send them.");
+    }
+    cli::tether::run_with(port, source, false, Some(on_batch))
+}

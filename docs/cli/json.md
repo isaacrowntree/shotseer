@@ -131,6 +131,7 @@ The error object, `error`:
 | [`siftshot publish nexxara destinations`](#publish-nexxara-destinations) | one object | no |
 | [`siftshot publish nexxara upload`](#publish-nexxara-upload) | JSON lines | yes, no dry run: uploads to the site and never changes the library; resumable with --resume |
 | [`siftshot publish nexxara jobs`](#publish-nexxara-jobs) | one object | no |
+| [`siftshot publish nexxara live`](#publish-nexxara-live) | JSON lines | yes, `--dry-run` |
 | [`siftshot places status`](#places-status) | one object | no |
 | [`siftshot places lookup`](#places-lookup) | one object | no |
 | [`siftshot places find`](#places-find) | one object | no |
@@ -988,6 +989,25 @@ Besides `schema` and `command`:
 | field | type | |
 |---|---|---|
 | `jobs` | array of any |  |
+
+
+### publish-nexxara-live
+
+`siftshot publish nexxara live --json`: one object per line. One line of `publish nexxara live --json`, besides `tether`'s own lines (`ready`, `received`,
+`filed`…): `plan` (the gallery, which frames go, what's shared; with `--dry-run` the only line),
+`frame` (a frame's state changed: waiting, held, queued, sending, sent, failed, with why), `problem`
+(sending stopped: signed out, no access, storage full), `stopped` (the job id to `upload --resume`).
+
+Besides `schema` and `event`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean or null (may be absent) |  |
+| `event` | string |  |
+| `frame` | LiveFrame or null (may be absent) |  |
+| `job` | string or null (may be absent) |  |
+| `plan` | any (may be absent) |  |
+| `problem` | string or null (may be absent) |  |
 
 
 ### places-status

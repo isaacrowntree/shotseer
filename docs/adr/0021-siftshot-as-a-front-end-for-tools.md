@@ -53,3 +53,42 @@ Siftshot library. Small protocol, already the same job as tethering.
 - deflicker-runner joins when it is finished.
 - Plan items: stream TOOLS (contract, components, panel from schema, stacked outputs, CLI), stream PUBLISH (Nexxara),
   shutterdrop tether source in C2's follow-on.
+
+## Addendum: live publishing while tethering (2026-11-29, stream LIVEPUB)
+
+**Decision.** While a tether session runs (FTP, USB or Phone) and live publishing is switched on for a gallery, each
+frame the importer files is considered for that gallery (`publish::live`). By default **only the frames the
+photographer picks go** (`Which::Picks`); the other choice is **picks plus every frame the cull calls nothing on**
+(no misfire, softness, closed eyes or missed focus) **and that isn't rejected** (`Which::Passing`). A reject never
+goes; a frame queued but not yet sent that is rejected or un-picked goes back to waiting; a pick always goes, even
+over the cull's call.
+
+**Why picks by default.** A live gallery is seen by clients and guests the same night, and Nexxara has no "unpublish"
+in contract v1: whatever goes stays until someone deletes it there. "Everything not rejected" would publish every
+frame the moment it lands, before anyone could reject it (frames arrive unmarked), so a blink or a misfire would be
+public first. The cull is good at blur and misfires but it is a suggestion (D3), never a mark, and it can't judge an
+unflattering expression or a private moment. Picking is one key (P) in the loupe or grid, already how the
+photographer marks keepers while tethering, so the safe default costs one keystroke per frame. "Passing" is there for
+volume shoots where speed matters more, chosen explicitly, and it still never sends a reject.
+
+**How it reuses the publish path.** One resumable `Job` per session (saved beside the settings, its id in
+`publish-live.json` so a restart mid-shoot carries on; frames waiting for a pick are kept in the job's `held` list),
+the same `gather` (send-as and the metadata ticked in the Publish sheet; People's names only when ticked there, off by
+default), the same idempotency keys, retries with backoff and `Fatal` errors. Pausing tether pauses sending (an upload
+under way is cancelled and stays queued); failures (offline, the site busy) are tried again after a wait that grows
+from 15 s to 5 min, or as soon as anything new happens; signed out, no access or a full quota stop sending and say
+why. Stopping tether finishes what's queued in the background; anything unsent stays in the job for the Publish
+sheet's Resume or `publish nexxara upload --resume`. Waiting frames are let go at the end of the session (publish
+them from the day later). It never writes the library.
+
+**Nexxara side.** The PUBLISH plan note said live publishing "needs a small Nexxara API addition for the metadata".
+That addition is the supplied `metadata` on `confirm-upload` (capture time with offset, keywords, people, quality,
+faces) plus `contentHash` idempotency, built in stream PUBLISH and already on Nexxara's main (merge `2f87cac`). Live
+publishing needs nothing more: a frame is an ordinary upload. Not added (possible later, additive to contract v1):
+a segment → collection mapping (`collectionId` exists), and a delete/unpublish route for a frame un-picked after it
+went.
+
+**UI and CLI.** The tether bar's "Publish live…" (gallery, which frames, what's shared, each frame's state: waiting,
+held, queued, sending, sent, failed with the reason; Try failed again). CLI `siftshot publish nexxara live --edition
+ID [--which picks|passing] [--send …] [--share-names …] [--source …] [--dry-run] [--yes] --json`: tethers as `tether`
+does; `--dry-run` checks the sign-in and gallery and receives nothing; without a terminal it needs `--yes`.

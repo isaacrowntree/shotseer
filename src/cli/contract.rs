@@ -156,6 +156,7 @@ contract! {
     "publish nexxara destinations" => PublishDestinations, Document, Writes::No;
     "publish nexxara upload" => PublishUploadEvent, Lines, Writes::Exempt("uploads to the site and never changes the library; resumable with --resume");
     "publish nexxara jobs" => PublishJobs, Document, Writes::No;
+    "publish nexxara live" => crate::cli::publish::PublishLiveEvent, Lines, Writes::DryRun;
     "places status" => places::StatusOut, Document, Writes::No;
     "places lookup" => places::PlaceOut, Document, Writes::No;
     "places find" => places::PlaceOut, Document, Writes::No;

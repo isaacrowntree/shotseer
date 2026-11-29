@@ -625,30 +625,8 @@ pub(crate) enum NexxaraCmd {
         /// Also the photos picked under this folder (a day, a segment or a library).
         #[arg(long, value_name = "DIR")]
         picks: Option<PathBuf>,
-        /// What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px).
-        #[arg(long, default_value = "original", value_parser = ["original", "full", "web"])]
-        send: String,
-        /// Don't send the capture time.
-        #[arg(long)]
-        no_time: bool,
-        /// Don't send keywords.
-        #[arg(long)]
-        no_keywords: bool,
-        /// Send the names of the people in each photo (People; off unless asked for).
-        #[arg(long)]
-        share_names: bool,
-        /// Don't send quality scores.
-        #[arg(long)]
-        no_quality: bool,
-        /// Don't send face counts and boxes.
-        #[arg(long)]
-        no_faces: bool,
-        /// Don't send titles and captions.
-        #[arg(long)]
-        no_captions: bool,
-        /// Don't let Nexxara's AI describe what Siftshot didn't send.
-        #[arg(long)]
-        no_ai: bool,
+        #[command(flatten)]
+        share: ShareArgs,
         /// Carry on with an interrupted upload (its id from `jobs` or the end of the run).
         #[arg(long, value_name = "JOB")]
         resume: Option<String>,
@@ -657,6 +635,75 @@ pub(crate) enum NexxaraCmd {
     },
     /// Uploads that didn't finish (to --resume).
     Jobs,
+    /// Publish while tethering: receive shots as `tether` does and send each new frame that
+    /// qualifies to a gallery as it's filed: only the frames you pick (default), or also every frame
+    /// the cull calls nothing on (--which passing). A reject never goes. Uses the job, retries and
+    /// resume of `upload`: what's left when you stop resumes with `upload --resume`.
+    Live {
+        /// The gallery's id (from `destinations`).
+        #[arg(long, value_name = "ID")]
+        edition: String,
+        /// Which frames go: picks (yours only), passing (also those the cull calls nothing on).
+        #[arg(long, default_value = "picks", value_parser = ["picks", "passing"])]
+        which: String,
+        #[command(flatten)]
+        share: ShareArgs,
+        /// Receive from this source this time (as `tether --source`).
+        #[arg(long, value_enum)]
+        source: Option<SourceArg>,
+        /// Port for the camera to connect to (as `tether --port`).
+        #[arg(long)]
+        port: Option<u16>,
+        /// Check the sign-in and the gallery and say what would happen; receive and send nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask before publishing to the gallery (needed without a terminal).
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+}
+
+/// What goes and what Siftshot tells the gallery (`upload`, `live`).
+#[derive(clap::Args)]
+pub(crate) struct ShareArgs {
+    /// What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px).
+    #[arg(long, default_value = "original", value_parser = ["original", "full", "web"])]
+    send: String,
+    /// Don't send the capture time.
+    #[arg(long)]
+    no_time: bool,
+    /// Don't send keywords.
+    #[arg(long)]
+    no_keywords: bool,
+    /// Send the names of the people in each photo (People; off unless asked for).
+    #[arg(long)]
+    share_names: bool,
+    /// Don't send quality scores.
+    #[arg(long)]
+    no_quality: bool,
+    /// Don't send face counts and boxes.
+    #[arg(long)]
+    no_faces: bool,
+    /// Don't send titles and captions.
+    #[arg(long)]
+    no_captions: bool,
+    /// Don't let Nexxara's AI describe what Siftshot didn't send.
+    #[arg(long)]
+    no_ai: bool,
+}
+
+impl ShareArgs {
+    fn share(&self) -> siftshot::publish::Share {
+        siftshot::publish::Share {
+            capture_time: !self.no_time,
+            keywords: !self.no_keywords,
+            names: self.share_names,
+            quality: !self.no_quality,
+            faces: !self.no_faces,
+            captions: !self.no_captions,
+            ai: !self.no_ai,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -1142,31 +1189,11 @@ fn run(cmd: Cmd) -> Result<()> {
             NexxaraCmd::Signout => cli::publish::signout(server),
             NexxaraCmd::Status => cli::publish::status(server),
             NexxaraCmd::Destinations => cli::publish::destinations(server),
-            NexxaraCmd::Upload {
-                edition,
-                picks,
-                send,
-                no_time,
-                no_keywords,
-                share_names,
-                no_quality,
-                no_faces,
-                no_captions,
-                no_ai,
-                resume,
-                files,
-                ..
-            } => {
-                let share = siftshot::publish::Share {
-                    capture_time: !no_time,
-                    keywords: !no_keywords,
-                    names: share_names,
-                    quality: !no_quality,
-                    faces: !no_faces,
-                    captions: !no_captions,
-                    ai: !no_ai,
-                };
-                cli::publish::upload(server, edition, picks, files, send, share, resume)
+            NexxaraCmd::Upload { edition, picks, share, resume, files, .. } => {
+                cli::publish::upload(server, edition, picks, files, share.send.clone(), share.share(), resume)
+            }
+            NexxaraCmd::Live { edition, which, share, source, port, dry_run, yes, .. } => {
+                cli::publish::live(server, edition, &which, &share.send, share.share(), source, port, dry_run, yes)
             }
             NexxaraCmd::Jobs => cli::publish::jobs(),
         },

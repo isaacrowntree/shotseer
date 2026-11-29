@@ -97,3 +97,12 @@ If every AI answer was supplied the vision model isn't called at all.
 - A supplied `captureOffsetMinutes` is stored only when `capturedAt` is also given.
 - Local dev (scripts/dev-local.sh): `uploadUrl` is `http://localhost:3000/api/dev/local-upload?key=...` (plain PUT with
   Content-Type, no signature). Production returns R2 presigned URLs as before.
+
+## Live publishing while tethering (Siftshot stream LIVEPUB): no API change
+
+Siftshot's live publishing sends each tethered frame that qualifies (picks by default) as an ordinary upload through
+`presigned-url` + `confirm-upload` above, in batches of up to 10, with the same `contentHash` (so a frame retried after
+a pause, a dropped connection or a restart is never added twice) and the same optional `metadata`. Nothing in contract
+v1 changes. Possible additive follow-ons, not needed now: map a tether segment to a `collectionId` (the field exists;
+Siftshot would need a route to list or create an edition's collections), and a Bearer route to remove a photo Siftshot
+added (for a frame un-picked after it went).

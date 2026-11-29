@@ -45,6 +45,8 @@ events! {
     "publish-progress" => PublishProgressEvent(siftshot::publish::Progress);
     /// A publish ended (finished, cancelled or stopped): each photo's result.
     "publish-done" => PublishDoneEvent(siftshot::publish::Report);
+    /// Live publishing while tethering (stream LIVEPUB): each frame's state, the counts, a problem.
+    "publish-live" => PublishLiveEvent(siftshot::publish::live::LiveStatus);
     "import-progress" => ImportProgressEvent(ProgressDto);
     "import-done" => ImportDoneEvent(DoneDto);
     "merge-progress" => MergeProgressEvent(ProgressDto);

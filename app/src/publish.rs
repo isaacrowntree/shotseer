@@ -7,6 +7,11 @@
 //! `SIFTSHOT_TEST_KEYCHAIN` (or a scratch file beside the test settings), the server is
 //! `SIFTSHOT_TEST_NEXXARA` (the UI test's fake on loopback), a sign-in is checked every 200 ms, and
 //! the address that would open is written to `publish-opened` beside the settings.
+//!
+//! Live publishing (stream LIVEPUB, `siftshot::publish::live`): while tethering, with it switched on
+//! for a gallery, a session follows the tether receiver: new frames that qualify (picks by default)
+//! go through one resumable job with the Publish sheet's choices; Pause pauses it; switching
+//! tethering off finishes what's queued and leaves anything unsent for Resume.
 
 use crate::prelude::*;
 use siftshot::publish::{self, Account, Cancel, Destination, DeviceCode, Job, Report, SendAs, Share};
@@ -24,6 +29,9 @@ macro_rules! publish_commands {
             publish::publish_cancel,
             publish::publish_forget,
             publish::publish_open,
+            publish::publish_live_status,
+            publish::publish_live_set,
+            publish::publish_live_retry,
         ] $($rest)*)
     };
 }
@@ -264,4 +272,147 @@ pub(crate) fn publish_open(app: AppHandle, url: String) -> Res<()> {
         return Err("Not a Nexxara address.".into());
     }
     open_url(&app, &url)
+}
+
+// ---------- live publishing while tethering (stream LIVEPUB) ----------
+
+use siftshot::publish::live::{self, Live, LiveSettings, LiveStatus, Which};
+
+static LIVE: Mutex<Option<Live>> = Mutex::new(None);
+/// The last status heard (a session that ended keeps showing its frames until the next one).
+static LAST: Mutex<Option<LiveStatus>> = Mutex::new(None);
+
+/// What the tether bar's Live control shows: the choice, and the session's state.
+#[derive(Clone, Serialize, specta::Type)]
+pub(crate) struct LiveInfo {
+    pub settings: LivePublishChoice,
+    pub status: LiveStatus,
+    /// What goes with each frame: the Publish sheet's choices (People's names only if ticked there).
+    pub send: SendAs,
+    pub share: Share,
+}
+
+/// The live-publish choice as the UI edits it.
+#[derive(Clone, Serialize, serde::Deserialize, specta::Type)]
+pub(crate) struct LivePublishChoice {
+    pub on: bool,
+    pub destination: Option<Destination>,
+    pub which: Which,
+}
+
+fn live_info() -> LiveInfo {
+    let ls = LiveSettings::load();
+    let status = match LIVE.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        Some(l) => l.status(),
+        // A session that ended (or is finishing its queue in the background) says so in its last report.
+        None => LAST.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default(),
+    };
+    let p = Settings::load().publish;
+    LiveInfo {
+        settings: LivePublishChoice { on: ls.on, destination: ls.destination, which: ls.which },
+        status,
+        send: p.send,
+        share: p.share,
+    }
+}
+
+/// Follow tethering (called by `apply_tether`): a session runs while tethering is on and live
+/// publishing is chosen for a gallery; it pauses with the tether bar's Pause; when tethering stops (or
+/// the gallery or choice changes) it ends, finishing what's queued in the background.
+pub(crate) fn live_follow(app: &AppHandle, tethering: bool, paused: bool) {
+    let mut ls = LiveSettings::load();
+    let want = tethering && ls.on && ls.destination.is_some();
+    let mut cur = LIVE.lock().unwrap_or_else(|p| p.into_inner());
+    let same = |st: &LiveStatus| {
+        st.destination.as_ref().map(|d| &d.id) == ls.destination.as_ref().map(|d| &d.id) && st.which == ls.which && !st.finishing
+    };
+    if cur.as_ref().is_some_and(|l| !want || !same(&l.status()))
+        && let Some(l) = cur.take()
+    {
+        drop(l.stop(true)); // finishes in the background; its last reports still reach the bar
+        ls.job = None;
+        let _ = ls.save();
+    }
+    if want && cur.is_none() {
+        let srv = server();
+        let p = match nexxara(&srv) {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!("live publishing can't start: {e}");
+                return;
+            }
+        };
+        let Some(dest) = ls.destination.clone() else { return };
+        let choice = Settings::load().publish;
+        let jobs = publish::jobs_dir();
+        let job = live::session_job(ls.job.as_deref(), &jobs, "nexxara", &srv, dest, choice.send, choice.share);
+        ls.job = Some(job.id.clone());
+        let _ = ls.save();
+        let judge: Option<live::Judge> = (ls.which == Which::Passing).then(|| {
+            let app = app.clone();
+            let j: live::Judge = Arc::new(move |ps: &[PathBuf]| {
+                crate::cull::live_calls(&app, ps).into_iter().map(|c| (PathBuf::from(c.path), c.calls)).collect()
+            });
+            j
+        });
+        let opts = live::Options { which: ls.which, judge, ..Default::default() };
+        let app2 = app.clone();
+        *cur = Some(Live::start(p, job, jobs, opts, move |st| {
+            *LAST.lock().unwrap_or_else(|p| p.into_inner()) = Some(st.clone());
+            let _ = PublishLiveEvent(st.clone()).emit(&app2);
+        }));
+    }
+    if let Some(l) = cur.as_ref() {
+        l.pause(paused);
+    }
+}
+
+/// The importer filed a batch while tethering.
+pub(crate) fn live_arrived(paths: &[String]) {
+    if let Some(l) = LIVE.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        l.arrived(&paths.iter().map(PathBuf::from).collect::<Vec<_>>());
+    }
+}
+
+/// A flag changed: frames waiting for a pick are looked at again.
+pub(crate) fn live_recheck() {
+    if let Some(l) = LIVE.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        l.recheck();
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn publish_live_status() -> LiveInfo {
+    live_info()
+}
+
+/// Switch live publishing on or off, for a gallery and a choice of frames. Applies at once while
+/// tethering (a change of gallery or choice starts a new session; the old one finishes its queue).
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn publish_live_set(app: AppHandle, choice: LivePublishChoice) -> Res<LiveInfo> {
+    if choice.on && choice.destination.is_none() {
+        return Err("Choose a gallery first.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut ls = LiveSettings::load();
+        ls.on = choice.on;
+        ls.destination = choice.destination;
+        ls.which = choice.which;
+        ls.save().map_err(err)?;
+        crate::tether::apply_tether(&app);
+        Ok(live_info())
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Try failed frames now (back online).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn publish_live_retry() {
+    if let Some(l) = LIVE.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        l.retry();
+    }
 }
