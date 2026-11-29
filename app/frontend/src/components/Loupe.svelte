@@ -8,7 +8,7 @@
 <script lang="ts">
   import VideoPlayer from "./VideoPlayer.svelte";
   import { dragOut } from "../lib/dragout"; // stream G2: the filmstrip and the picture drag out
-  import { moments } from "../lib/moments"; // stream G2 (G-X5): a clip found by what's in it opens there
+  import { moments } from "../lib/moments.svelte"; // stream G2 (G-X5): a clip found by what's in it opens there
   // One photo large inside the centre pane, filmstrip below (Lightroom-style). Click to zoom 100%.
   import { app } from "../lib/state.svelte";
   import { marks as markStore } from "../lib/marks.svelte";

@@ -17,6 +17,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, copy_the_picture);
     step!(c, find_a_clip_by_whats_in_it);
     step!(c, drag_a_clip_out);
+    step!(c, year_view);
 }
 
 /// Type into the search box (Ctrl/⌘+F, replace what's there) and search.
@@ -40,8 +41,7 @@ async fn find_by_day_name(c: &mut Ctx) {
     s.wait_js("getComputedStyle(document.querySelector('.sidebar')).display", 5, |v| v != &json!("none")).await;
     let count = s.wait_js("document.querySelector('#search-count')?.textContent", 20, Value::is_string).await;
     let heads = s.js("return [...document.querySelectorAll('#main .group h2')].map(h => h.textContent)").await;
-    let dbg = s.js("return document.querySelector('#main')?.innerHTML.slice(0, 3000)").await; // G2DEBUG
-    assert!(heads.to_string().contains("beach"), "results under the renamed day: {heads} ({count}) {dbg}");
+    assert!(heads.to_string().contains("beach"), "results under the renamed day: {heads} ({count})");
     let tiles = s.js("return document.querySelectorAll('#main .tile').length").await;
     assert!(tiles.as_u64().unwrap() > 0, "photos of the beach day: {count}");
     let scope = s.js("return document.querySelector('#search-scope').textContent").await;
@@ -188,6 +188,12 @@ async fn copy_the_picture(c: &mut Ctx) {
 async fn find_a_clip_by_whats_in_it(c: &mut Ctx) {
     let s = &c.s;
     search_for(s, "sunset").await;
+    s.wait_js(
+        "document.querySelector('#search-count')?.textContent ?? document.querySelector('.empty h2')?.textContent",
+        30,
+        Value::is_string,
+    )
+    .await;
     // The search runs again by itself when clips finish indexing (the `clips-indexed` event).
     let chip = s
         .wait_js("document.querySelector('#search-looks .tile .chip.reason')?.textContent ?? ''", 60, |v| {
@@ -220,4 +226,29 @@ async fn drag_a_clip_out(c: &mut Ctx) {
     let got = std::fs::read_to_string(&out).unwrap();
     let names: Vec<&str> = got.lines().map(|l| l.rsplit(['/', '\\']).next().unwrap_or(l)).collect();
     assert_eq!(names, ["C2040.MP4", "C2040M01.XML"], "the clip and its camera XML: {got}");
+}
+
+/// J4-13: the library home has year links; a year opens as month sections whose headings open the
+/// month. "All years" goes back (the choice is remembered, so it's put back for the steps after).
+async fn year_view(c: &mut Ctx) {
+    let s = &c.s;
+    s.click("#libraries li:first-child button").await;
+    s.wait_js("document.querySelectorAll('.day-card').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    let year = c.year.clone();
+    s.click(&format!("#library-years [data-year='{year}']")).await;
+    let months = s
+        .wait_js("[...document.querySelectorAll('#year-view .month-title button')].map(b => b.textContent)", 10, |v| {
+            v.as_array().is_some_and(|a| !a.is_empty())
+        })
+        .await;
+    assert!(months.to_string().contains("November"), "the year's months: {months}");
+    let cur = s.js(&format!("return document.querySelector(\"#library-years [data-year='{year}']\").getAttribute('aria-current')")).await;
+    assert_eq!(cur, json!("true"), "the year link says it's the one shown");
+    s.shot("25-year-view").await;
+    s.click("#year-view [data-month$='-11']").await;
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.starts_with("November")))
+        .await;
+    s.click("#libraries li:first-child button").await;
+    s.click("#library-years .chip:first-child").await;
+    s.wait_js("!document.querySelector('#year-view') && document.querySelectorAll('.day-card').length > 0", 10, TRUE).await;
 }

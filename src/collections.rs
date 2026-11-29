@@ -844,6 +844,27 @@ mod tests {
     }
 
     #[test]
+    fn two_libraries_merge_into_one_answer() {
+        // G-X5: the photo library's answer and the video library's, as one.
+        let f = |name: &str, taken: &str, band, score: Option<f32>, at: Option<f64>| Found {
+            files: vec![name.to_string()],
+            taken: taken.into(),
+            band,
+            why: vec![],
+            score,
+            at,
+            library: at.map(|_| std::path::PathBuf::from("/Videos")),
+        };
+        let photos = vec![f("B.JPG", "2026-11-08T21:00:00", Band::Match, None, None), f("A.JPG", "", Band::Looks, Some(0.21), None)];
+        let clips = vec![f("C.MP4", "", Band::Looks, Some(0.215), Some(4.0)), f("D.MP4", "", Band::Looks, Some(0.12), Some(0.0))];
+        let m = merge(photos, clips);
+        assert_eq!(ids(&m), ["B.JPG", "C.MP4", "A.JPG", "D.MP4"], "what you wrote first, then by look across both");
+        assert_eq!(m.iter().map(|x| x.band).collect::<Vec<_>>(), [Band::Match, Band::Looks, Band::Looks, Band::More]);
+        assert_eq!(m[1].at, Some(4.0));
+        assert_eq!(m[1].library.as_deref(), Some(std::path::Path::new("/Videos")), "a clip keeps its library");
+    }
+
+    #[test]
     fn strong_matches_end_at_the_sharpest_drop() {
         // J4-06: not "600 photos" for every phrase.
         assert_eq!(strong_count(&[]), 0);

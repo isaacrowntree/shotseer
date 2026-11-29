@@ -4,12 +4,12 @@
   // pictures look like (the AI), strong matches apart from the rest.
   import { mark as perfMark } from "../lib/perf";
   import { onDestroy, onMount } from "svelte";
-  import { moments, clock } from "../lib/moments"; // stream G2 (G-X5): clips open where they matched
+  import { moments, clock, clipsFound } from "../lib/moments.svelte"; // stream G2 (G-X5): clips open where they matched
   import { app } from "../lib/state.svelte";
   import { bind } from "../lib/keys";
   import { marks, markKeys, targetIn } from "../lib/marks.svelte";
   import { useSelection } from "../lib/selection.svelte"; // stream A2 (named hunk): selection, D1
-  import { commands, events } from "../lib/bindings";
+  import { commands } from "../lib/bindings";
   import { dayName, fmtN, plural } from "../lib/format";
   import { shotMenu } from "../lib/menu.svelte";
   import Tile from "../components/Tile.svelte";
@@ -22,11 +22,10 @@
   let res = $state<Searched | null>(null);
   let error = $state<string | null>(null);
   let more = $state(false);
-  let again = $state(0); // bumped when clips become findable (G-X5): the same search runs again
   let shown = ""; // the query whose results are on screen (a re-run keeps them until the new ones arrive)
   $effect(() => {
     const q = query;
-    void again;
+    void clipsFound.n; // clips became findable (G-X5): the same search runs again
     if (q !== shown) { res = null; error = null; more = false; shown = q; }
     const stamp = marks.stamp();
     commands.search(q).then((r) => {
@@ -36,13 +35,6 @@
       for (const f of r.results) if (f.at != null) moments.set(f.shot.view, f.at);
       res = r;
     }).catch((e) => { if (q === query) error = String(e); }); // only this query's error
-  });
-  // Clips indexed in the background are found without searching again by hand.
-  // Once listening, look once more: clips indexed while the listener was being set up aren't missed.
-  onMount(() => {
-    const un = events.clipsIndexed.listen(() => { if (res?.query.text) again++; });
-    un.then(() => again++);
-    return () => { un.then((f) => f()); };
   });
   onDestroy(() => moments.clear());
   /** A clip found by what's in it: a chip with the moment it opens at. */

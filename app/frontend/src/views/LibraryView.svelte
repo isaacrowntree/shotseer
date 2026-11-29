@@ -3,7 +3,7 @@
   import { app } from "../lib/state.svelte";
   import { commands } from "../lib/bindings";
   import { thumbUrl } from "../lib/api";
-  import { dayName, groupBy, plural } from "../lib/format";
+  import { MONTHS, dayName, groupBy, plural, store } from "../lib/format";
   import type { LibDay, Stream } from "../lib/types";
   let { stream }: { stream: Stream } = $props();
   const p = $derived(app.settings?.[stream]);
@@ -35,6 +35,21 @@
     const p = await commands.pickFolder("Open a folder of photos or clips", null);
     if (p) app.openPath(p);
   }
+  // Stream G2 (J4-13): a year view. The years are links at the top; one opens that year as month
+  // sections (each heading opens the month), "All years" goes back to every day. Remembered per stream.
+  const years = $derived([...groupBy(days, (d) => d.year).keys()]);
+  let year = $state<string | null>(null);
+  $effect(() => { year = store.get<string | null>(`libYear:${stream}`, null); });
+  const inYear = $derived(year && years.includes(year) ? year : null);
+  function pickYear(y: string | null) { year = y; store.set(`libYear:${stream}`, y); }
+  const months = $derived.by(() => {
+    if (!inYear) return [];
+    const ydays = days.filter((d) => d.year === inYear);
+    return [...groupBy(ydays, (d) => /^(\d{4}-\d{2})-/.exec(d.name)?.[1] ?? `${d.year}-??`).entries()].map(([key, mdays]) => {
+      const mm = +key.slice(5, 7);
+      return { key, label: mm ? MONTHS[mm - 1] : "Other", days: mdays, shots: mdays.reduce((a, d) => a + d.shots, 0) };
+    });
+  });
   const privacy = $derived(!!app.libError[stream]?.includes("Privacy & Security"));
 </script>
 
@@ -68,18 +83,37 @@
       {#if app.tidy.old?.dumps.length}<button class="btn" type="button" onclick={() => app.tidy.show()}>Tidy {app.tidy.old.dumps.length} old camera folders</button>{/if}</div>{/if}
   </div>
 {:else}
-  <div class="cards">
-    {#each [...groupBy(days, (d) => d.year)] as [year, list] (year)}
-      <h2 class="year-title">{year}</h2>
-      {#each list as d (d.path)}
-        {@const tx = text(d)}
-        <button class="day-card" type="button" onclick={() => app.showDay(stream, d)}>
-          <div class="cover">{#if d.cover}<img src={thumbUrl(d.cover, 520)} alt="" loading="lazy" decoding="async" onload={(e) => (e.currentTarget as HTMLElement).classList.add("loaded")} onerror={(e) => (e.currentTarget as HTMLElement).classList.add("loaded")} />{/if}</div>
-          <span class="t">{tx.t}</span><span class="s">{tx.s}</span>
-        </button>
+  {#snippet card(d: LibDay)}
+    {@const tx = text(d)}
+    <button class="day-card" type="button" onclick={() => app.showDay(stream, d)}>
+      <div class="cover">{#if d.cover}<img src={thumbUrl(d.cover, 520)} alt="" loading="lazy" decoding="async" onload={(e) => (e.currentTarget as HTMLElement).classList.add("loaded")} onerror={(e) => (e.currentTarget as HTMLElement).classList.add("loaded")} />{/if}</div>
+      <span class="t">{tx.t}</span><span class="s">{tx.s}</span>
+    </button>
+  {/snippet}
+  {#if years.length}
+    <nav class="years" id="library-years" aria-label="Years">
+      <button type="button" class="chip" aria-current={inYear ? undefined : "true"} onclick={() => pickYear(null)}>All years</button>
+      {#each years as y (y)}<button type="button" class="chip num" data-year={y} aria-current={inYear === y ? "true" : undefined} onclick={() => pickYear(y)}>{y}</button>{/each}
+    </nav>
+  {/if}
+  {#if inYear}
+    <div class="cards" id="year-view">
+      <h2 class="year-title">{inYear}</h2>
+      {#each months as m (m.key)}
+        <h3 class="month-title"><button type="button" class="link" data-month={m.key} title="Show the whole month"
+          onclick={() => app.showMonth(stream, { key: m.key, label: m.label, year: inYear, days: m.days })}>{m.label}</button>
+          <span class="s">{plural(m.days.length, "day")} · {plural(m.shots, noun)}</span></h3>
+        {#each m.days as d (d.path)}{@render card(d)}{/each}
       {/each}
-    {/each}
-  </div>
+    </div>
+  {:else}
+    <div class="cards">
+      {#each [...groupBy(days, (d) => d.year)] as [y, list] (y)}
+        <h2 class="year-title">{y}</h2>
+        {#each list as d (d.path)}{@render card(d)}{/each}
+      {/each}
+    </div>
+  {/if}
 {/if}
 
 <style>
@@ -89,6 +123,11 @@
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; padding: 18px 24px 48px; }
   .year-title { grid-column: 1 / -1; margin: 18px 0 0; font: 600 var(--step-2) var(--font-display); font-variant-numeric: tabular-nums; }
   .year-title:first-child { margin-top: 0; }
+  .month-title { grid-column: 1 / -1; margin: 10px 0 0; display: flex; gap: 10px; align-items: baseline; font: 600 var(--step-1) var(--font-display); }
+  .month-title .s { font-weight: 400; }
+  .years { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 24px 0; }
+  .years .chip { padding: 3px 10px; border-radius: var(--r3); background: var(--raised); border: 1px solid var(--line); color: var(--fg); font-size: var(--step--1); }
+  .years .chip[aria-current="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .day-card { display: grid; gap: 8px; padding: 0; border: 0; background: none; text-align: left; cursor: default; }
   .cover { aspect-ratio: 3 / 2; border-radius: var(--r2); background: var(--well); overflow: hidden; }
   .cover img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.25s, transform 0.4s; }
