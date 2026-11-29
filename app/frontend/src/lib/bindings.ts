@@ -193,9 +193,18 @@ export const commands = {
 	/**  Keep a day's coverage list (a typed or pasted list of names). */
 	coverageSet: (day: string, names: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("coverage_set", { day, names }, options),
 	/**  `reference` and `other` show the same moment from two cameras: line `other`'s clock up. */
-	clocksMatch: (reference: string, other: string, options?: InvokeOptions) => __TAURI_INVOKE<LinedUp>("clocks_match", { reference, other }, options),
+	clocksMatch: (reference: string, other: string, options?: InvokeOptions) => __TAURI_INVOKE<LinedUp_Serialize>("clocks_match", { reference, other }, options),
 	/**  Every camera's clock as the camera wrote it again. */
 	clocksReset: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clocks_reset", { day }, options),
+	/**
+	 *  Undo of [`clocks_match`]: `body`'s offset as it was (`offset_ms` None: it had none). `photo` is any
+	 *  photo in the library.
+	 */
+	clocksRestore: (photo: string, body: string, offsetMs: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("clocks_restore", { photo, body, offsetMs }, options),
+	/**  J11-02: picked clips (and their sidecars) copied into a folder for the editor. */
+	clipsCopy: (paths: string[], dest: string, options?: InvokeOptions) => __TAURI_INVOKE<ClipsCopied>("clips_copy", { paths, dest }, options),
+	/**  J11-02: the clips selected in Finder / Explorer, ready to drag into an editor. */
+	clipsReveal: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("clips_reveal", { paths }, options),
 	/**
 	 *  E-A1: score frames that just arrived from the camera (a tether batch), faces included, against
 	 *  the rest of their day's burst: what the tether bar shows while a reshoot is still possible.
@@ -407,6 +416,7 @@ export const events = {
 	componentsDone: makeEvent<ComponentsDoneEvent_Serialize, ComponentsDoneEvent_Deserialize>("components-done"),
 	componentsProgress: makeEvent<ComponentsProgressEvent, ComponentsProgressEvent>("components-progress"),
 	cullFaces: makeEvent<CullFacesEvent, CullFacesEvent>("cull-faces"),
+	cullProgress: makeEvent<CullProgressEvent, CullProgressEvent>("cull-progress"),
 	dustProgress: makeEvent<DustProgressEvent, DustProgressEvent>("dust-progress"),
 	editSaved: makeEvent<EditSavedEvent_Serialize, EditSavedEvent_Deserialize>("edit-saved"),
 	exportProgress: makeEvent<ExportProgressEvent, ExportProgressEvent>("export-progress"),
@@ -834,6 +844,17 @@ export type Clash =
 /**  Leave the existing file; this photo isn't exported again. */
 "skip";
 
+/**  What [`copy_to`] did. */
+export type ClipsCopied = {
+	/**  Clips copied now, and clips already in the folder (same name and size). */
+	copied: number,
+	already: number,
+	/**  Bytes written (f64 on the wire). */
+	bytes: number,
+	/**  Files that couldn't be copied: (file name, why). */
+	errors: ([string, string])[],
+};
+
 export type Collection = Collection_Serialize | Collection_Deserialize;
 
 export type Collection_Deserialize = {
@@ -987,6 +1008,12 @@ export type Cull = Cull_Serialize | Cull_Deserialize;
 
 /**  A day's face checks finished in the background (the day's folder). */
 export type CullFacesEvent = string;
+
+/**
+ *  Stream E (J3-12): how far a day's analysis is: the day folder, the stage ("focus", "faces"),
+ *  photos done and of how many. Sent at most every 150 ms per stage, and at the end of each.
+ */
+export type CullProgressEvent = [string, string, number, number];
 
 /**  A shot's automatic verdicts (ADR 0010). Your own marks travel on `Shot`, never here. */
 export type Cull_Deserialize = {
@@ -1959,13 +1986,30 @@ export type LightroomLibrary = {
 };
 
 /**  What [`line_up`] did. */
-export type LinedUp = {
+export type LinedUp = LinedUp_Serialize | LinedUp_Deserialize;
+
+/**  What [`line_up`] did. */
+export type LinedUp_Deserialize = {
 	/**  The body whose clock moved. */
 	body: string,
 	/**  Its offset now (ms, added to its times; f64 on the wire). */
 	offset_ms: number,
 	/**  The body it was lined up with. */
 	with: string,
+	/**  Its offset before (ms; None: it had none), for Undo ([`restore`]). */
+	before_ms?: number | null,
+};
+
+/**  What [`line_up`] did. */
+export type LinedUp_Serialize = {
+	/**  The body whose clock moved. */
+	body: string,
+	/**  Its offset now (ms, added to its times; f64 on the wire). */
+	offset_ms: number,
+	/**  The body it was lined up with. */
+	with: string,
+	/**  Its offset before (ms; None: it had none), for Undo ([`restore`]). */
+	before_ms: number | null,
 };
 
 /**

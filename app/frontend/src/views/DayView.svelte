@@ -21,6 +21,9 @@
   import { undo } from "../lib/undo";
   import { announce, usualKind } from "../lib/announce"; // stream F
   import Coverage from "../components/Coverage.svelte"; // stream E: E-A2
+  import CullToggles from "../components/CullToggles.svelte"; // stream E2: Auto-advance (J3-10)
+  import PickedClips from "../components/PickedClips.svelte"; // stream E2: J11-02
+  import { cull as cullPrefs } from "../lib/cull.svelte"; // stream E2: Show latest
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
   // selection reset (R15); a tethered batch into this day reloads it in place (R7).
   let { stream, day }: { stream: Stream; day: LibDay } = $props();
@@ -33,6 +36,21 @@
   /** Automatic verdicts by shot id: replaced as a whole by each analysis reply, never touched by marks. */
   let cull = $state<Record<string, Cull>>(app.cullCache.get(path) ?? {});
   let analysing = $state(false);
+  /** stream E2 (J3-12): how far the analysis is, by stage ("focus", then "faces" in the background). */
+  let progress = $state<{ focus: [number, number] | null; faces: [number, number] | null; ready: boolean }>({ focus: null, faces: null, ready: false });
+  const facesPending = $derived(!!progress.faces && progress.faces[0] < progress.faces[1]);
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  function onProgress(stage: string, done: number, of: number) {
+    const was = progress[stage === "faces" ? "faces" : "focus"];
+    // Threads report out of order: an unfinished stage only moves forward (a finished one starts again).
+    const next: [number, number] = was && was[1] === of && was[0] < of && was[0] > done ? was : [done, of];
+    if (stage === "faces") progress.faces = next; else progress.focus = next;
+    if (stage === "faces" && next[0] >= next[1]) {
+      progress.ready = true;
+      clearTimeout(readyTimer);
+      readyTimer = setTimeout(() => (progress.ready = false), 4000);
+    }
+  }
   /** stream E: stacks you opened (by id), or all of them (Shift+S). */
   let expanded = $state<Set<string>>(new Set());
   let allOpen = $state(false);
@@ -90,6 +108,7 @@
     if (stream !== "photos" || day.outside) return;
     const seq = ++cullSeq;
     analysing = true;
+    progress.focus = null;
     commands.cullDay(path)
       .then((c) => {
         if (gone || seq !== cullSeq) return;
@@ -108,7 +127,8 @@
     analyse();
     // Faces are measured after the first pass: analyse again once they're in for this day.
     const off = events.cullFaces.listen(({ payload: p }) => { if (p === path) analyse(); });
-    return () => { gone = true; off.then((f) => f()); commands.cullCancel(path).catch(() => {}); app.dayCull = {}; };
+    const offProgress = events.cullProgress.listen(({ payload: [d, stage, done, of] }) => { if (d === path && !gone) onProgress(stage, done, of); });
+    return () => { gone = true; off.then((f) => f()); offProgress.then((f) => f()); clearTimeout(readyTimer); commands.cullCancel(path).catch(() => {}); app.dayCull = {}; };
   });
   // A tethered batch landed in this day: new shots join, verdicts follow, the scroll position stays
   // (at the bottom, the view follows the new shots).
@@ -121,6 +141,14 @@
       const atBottom = !!main && main.scrollHeight > main.clientHeight && main.scrollTop + main.clientHeight >= main.scrollHeight - 4;
       await load();
       analyse();
+      // stream E2: the loupe's list takes the new frames; with Show latest it moves to the newest.
+      await tick();
+      const vw = app.viewer;
+      if (vw && frames.length && vw.list.some((x) => frames.some((f) => f.thumb === x.thumb))) {
+        const cur = vw.list[vw.index];
+        const at = cullPrefs.showLatest && app.tether?.running ? frames.length - 1 : Math.max(0, frames.findIndex((f) => f.thumb === cur?.thumb));
+        app.viewer = { list: frames, index: at };
+      }
       if (atBottom && main) { await tick(); main.scrollTo({ top: main.scrollHeight }); }
     });
   });
@@ -405,11 +433,13 @@
   {/if}
   <span class="meta num">{day.outside ? `${plural(shots?.length ?? 0, stream === "videos" ? "clip" : "photo")} · not in your library` : plural(day.shots, stream === "videos" ? "clip" : "photo")}</span>
   {#if shots?.length}<span class="meta num progress" id="day-counts">{#if counts.stacks}{plural(counts.stacks, "stack")} · {/if}<button type="button" class="link" id="count-left" onclick={() => (filter = "unflagged")} title="Photos without a flag yet (every frame of every stack)">{fmtN(counts.left)} left</button> · <button type="button" class="link" onclick={() => (filter = "picks")}>{plural(counts.picks, "pick")}</button> · <button type="button" class="link" onclick={() => (filter = "rejects")}>{plural(counts.rejects, "reject")}</button></span>{/if}
-  {#if analysing}<span class="meta">Analysing…</span>{/if}
+  {#if analysing}<span class="meta num" id="cull-progress">{progress.focus && progress.focus[1] ? `Analysing: checking focus ${fmtN(progress.focus[0])} of ${fmtN(progress.focus[1])}` : "Analysing…"}</span>
+  {:else if facesPending && progress.faces}<span class="meta num" id="cull-progress" data-stage="faces">Checking faces {fmtN(progress.faces[0])} of {fmtN(progress.faces[1])}</span>
+  {:else if progress.ready}<span class="meta" id="cull-progress" data-stage="ready">Hints ready</span>{/if}
   <span class="spacer"></span>
   {#if shots?.length}
     <div class="seg" role="group" aria-label="Show">
-      {#each FILTERS.filter(([v]) => v !== "suggested" || counts.suggested || filter === v) as [v, t] (v)}<button type="button" data-filter={v} aria-pressed={filter === v} onclick={() => (filter = v)}>{t}{#if v === "suggested"}{" "}<span class="num">{fmtN(counts.suggested)}</span>{/if}</button>{/each}
+      {#each FILTERS.filter(([v]) => v !== "suggested" || counts.suggested || filter === v) as [v, t] (v)}<button type="button" data-filter={v} aria-pressed={filter === v} onclick={() => (filter = v)}>{t}{#if v === "suggested"}{" "}<span class="num">{fmtN(counts.suggested)}</span>{#if facesPending}<span class="pending" title="Closed eyes and missed focus on faces are still being checked: this list may grow"> (faces still being checked)</span>{/if}{/if}</button>{/each}
     </div>
     {#if filter === "rejects" && counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {platform === "mac" ? "Trash" : "Recycle Bin"}…</button>{/if}
     <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}>{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</button>
@@ -418,8 +448,10 @@
     {#if filter === "suggested" && counts.suggested && !day.outside}<button class="btn ghost" id="reject-suggested" type="button" onclick={rejectSuggested}>Reject these {fmtN(counts.suggested)}…</button>{/if}
     {#if !day.outside && stream === "photos"}<button class="btn ghost" id="compare-btn" type="button" onclick={() => { const f = sel.focusShot(); openCompare(compareSet(f, stackTargets(), shots ?? []), f); }} title="Compare the selected stack or photos side by side">Compare <kbd>{kbd("compare")}</kbd></button>
       <Coverage day={day.path} tick={coverageTick} />
+      <CullToggles />
       {#if sel.targets().length > 1}<button class="btn ghost" id="match-look" type="button" onclick={matchLook} title="Give the selected photos the exposure and white balance of the focused one (their contrast, colour and crop stay)">Match exposure & WB</button>{/if}{/if}
   {/if}
+  {#if stream === "videos" && !day.outside && shots?.length}<PickedClips picks={(shots ?? []).filter((s) => s.kind === "video" && marks.of(s).flag === "pick")} />{/if}
   {#if stream === "photos"}<PersonChip />{/if}
   <Zoom />
   {#if !day.outside && stream === "photos"}<button class="btn ghost" type="button" id="write-sidecars" onclick={writeSidecars} title="Save picks, stars, labels, keywords and edits beside each RAW for Lightroom">Lightroom sidecars…</button>{/if}

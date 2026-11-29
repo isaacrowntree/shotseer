@@ -64,6 +64,9 @@ events! {
     "people-changed" => PeopleChangedEvent(());
     /// A day's face checks finished in the background (the day's folder).
     "cull-faces" => CullFacesEvent(String);
+    /// Stream E (J3-12): how far a day's analysis is: the day folder, the stage ("focus", "faces"),
+    /// photos done and of how many. Sent at most every 150 ms per stage, and at the end of each.
+    "cull-progress" => CullProgressEvent(String, String, usize, usize);
     /// The tether importer brought in a batch.
     "tether-batch" => TetherBatchEvent(siftshot::tether::Batch);
     /// The camera finished uploading a file, over FTP or USB (its name).

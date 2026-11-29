@@ -97,7 +97,11 @@ export function verdictChips(c: Cull | null | undefined): { text: string; why: s
   if (c.misfire) out.push({ text: "Misfire", why: why(/black|blown|detail/), bad: true });
   if (c.blurry) out.push({ text: "Soft", why: why(/^soft/), bad: true });
   if (c.eyes_closed) out.push({ text: "Eyes closed", why: why(/eyes closed/), bad: true });
-  if (c.soft_face) out.push({ text: "Focus missed the face", why: why(/focus missed/), bad: true });
+  if (c.soft_face) {
+    // stream E2: the eyes soft on a sharp head ("focus on the ear, not the eye") has its own chip.
+    const eyes = why(/not the eye/);
+    out.push(eyes ? { text: "Focus missed the eyes", why: eyes, bad: true } : { text: "Focus missed the face", why: why(/focus missed/), bad: true });
+  }
   if (c.suggested) out.push({ text: "Suggested", why: why(/best of|sharp|best \d+/) || "a strong frame", bad: false });
   if (c.close_call) out.push({ text: "Close call", why: why(/close call/), bad: false });
   return out;

@@ -172,6 +172,14 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "`clocks match --json`: the body moved and its offset now.",
     "properties": {
+      "before_ms": {
+        "description": "Its offset before (ms; None: it had none), for Undo ([`restore`]).",
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
       "body": {
         "description": "The body whose clock moved.",
         "type": "string"

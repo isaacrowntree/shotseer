@@ -14,6 +14,9 @@ macro_rules! cull_commands {
             cull::coverage_set,
             cull::clocks_match,
             cull::clocks_reset,
+            cull::clocks_restore,
+            cull::clips_copy,
+            cull::clips_reveal,
             cull::cull_live,
             cull::profile_info,
             cull::profile_reset,
@@ -43,8 +46,23 @@ fn face_engine() -> Option<&'static siftshot::faces::Engine> {
 /// Folders whose faces are being measured now (one pass per folder at a time).
 static FACE_PASSES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Measure faces for `todo` in the background, then tell the day view to cull `day` again.
-fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>) {
+/// J3-12: `cull-progress` for one day and stage, at most every 150 ms (the last photo always).
+fn progress_for(app: &AppHandle, day: &str, stage: &'static str) -> impl Fn(usize, usize) + Sync + use<> {
+    let last: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let (app, day) = (app.clone(), day.to_string());
+    move |done, of| {
+        let mut l = last.lock().unwrap_or_else(|p| p.into_inner());
+        if done < of && l.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(150)) {
+            return;
+        }
+        *l = Some(std::time::Instant::now());
+        let _ = CullProgressEvent(day.clone(), stage.to_string(), done, of).emit(&app);
+    }
+}
+
+/// Measure faces for `todo` (of the day's `total` photos) in the background, then tell the day view
+/// to cull `day` again.
+fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>, total: usize) {
     {
         let mut running = FACE_PASSES.lock().unwrap_or_else(|p| p.into_inner());
         if running.contains(&day) {
@@ -55,8 +73,19 @@ fn measure_faces_later(app: AppHandle, day: String, todo: Vec<PathBuf>) {
     std::thread::spawn(move || {
         use rayon::prelude::*;
         if let Some(engine) = face_engine() {
-            let fresh: Vec<(PathBuf, Option<siftshot::cull::Signals>)> =
-                todo.par_iter().map(|p| (p.clone(), siftshot::cull::measure_with(p, Some(engine)))).collect();
+            let progress = progress_for(&app, &day, "faces");
+            let done = std::sync::atomic::AtomicUsize::new(total.saturating_sub(todo.len()));
+            progress(done.load(Ordering::Relaxed), total);
+            let fresh: Vec<(PathBuf, Option<siftshot::cull::Signals>)> = todo
+                .par_iter()
+                .map(|p| {
+                    let s = siftshot::cull::measure_with(p, Some(engine));
+                    progress((done.fetch_add(1, Ordering::Relaxed) + 1).min(total), total);
+                    (p.clone(), s)
+                })
+                .collect();
+            // Always the last word for this stage, whatever order the threads reported in.
+            let _ = CullProgressEvent(day.clone(), "faces".into(), total, total).emit(&app);
             let state = app.state::<AppState>();
             let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
             let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
@@ -151,7 +180,8 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
         // The cache is locked only to look up and to store; photos are measured outside it, so marks,
         // other days and the face pass never wait for this one (R9).
         let cancel = start_run(&path);
-        let measured = siftshot::cull::measure_day(&state.cull_cache, &paths, &cancel, siftshot::cull::measure);
+        let progress = progress_for(&app, &path, "focus");
+        let measured = siftshot::cull::measure_day(&state.cull_cache, &paths, &cancel, siftshot::cull::measure, &progress);
         end_run(&path, &cancel);
         let signals = measured.map_err(|_| "Analysis cancelled.".to_string())?;
         let faces_todo = face_engine()
@@ -162,7 +192,7 @@ pub(crate) async fn cull_day(app: AppHandle, path: String) -> Res<Vec<CullDto>> 
         // Faces take longer than the classical measures: they fill in afterwards, and the day
         // view asks again when "cull-faces" names its folder.
         if !faces_todo.is_empty() {
-            measure_faces_later(app.clone(), path.clone(), faces_todo);
+            measure_faces_later(app.clone(), path.clone(), faces_todo, paths.len());
         }
         let root = siftshot::library::root_of(Path::new(&path).join("x").as_path());
         // [stream V: taste retrain] Imports and flag changes both end in a re-cull: retrain then.
@@ -252,6 +282,38 @@ pub(crate) fn coverage_set(day: String, names: String) -> Res<Vec<String>> {
 pub(crate) fn clocks_match(reference: String, other: String) -> Res<siftshot::timeline::LinedUp> {
     let lib = lib_of(&reference)?;
     siftshot::timeline::line_up(&lib, Path::new(&reference), Path::new(&other)).map_err(err)
+}
+
+/// Undo of [`clocks_match`]: `body`'s offset as it was (`offset_ms` None: it had none). `photo` is any
+/// photo in the library.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn clocks_restore(photo: String, body: String, offset_ms: Option<f64>) -> Res<()> {
+    let lib = lib_of(&photo)?;
+    siftshot::timeline::restore(&lib, &body, offset_ms.map(|v| v.round() as i64)).map_err(err)
+}
+
+/// J11-02: picked clips (and their sidecars) copied into a folder for the editor.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn clips_copy(paths: Vec<String>, dest: String) -> Res<siftshot::handoff::ClipsCopied> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let clips: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        siftshot::handoff::copy_to(&clips, Path::new(&dest)).map_err(|e| format!("{e:#}"))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// J11-02: the clips selected in Finder / Explorer, ready to drag into an editor.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn clips_reveal(app: AppHandle, paths: Vec<String>) -> Res<()> {
+    let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).filter(|p| p.is_file()).collect();
+    if files.is_empty() {
+        return Err("No clips to show.".into());
+    }
+    app.opener().reveal_items_in_dir(files).map_err(err)
 }
 
 /// Every camera's clock as the camera wrote it again.

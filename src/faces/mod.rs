@@ -52,6 +52,13 @@ pub struct Face {
     /// The engine's own face capture quality, 0..1 (Apple Vision: lit, sharp, centred).
     #[serde(default)]
     pub quality: Option<f32>,
+    /// Laplacian energy inside the eye boxes (the sharper eye), and of the sharpest box of the same
+    /// size anywhere on the head (ears, hair, jaw), both at one scale ([`regions`]): far apart when the
+    /// focus landed on the ear, not the eye. None when the face is too small or turned to judge.
+    #[serde(default)]
+    pub eye_sharpness: Option<f32>,
+    #[serde(default)]
+    pub head_sharpness: Option<f32>,
 }
 
 /// The faces of one photo, and which engine found them (results from another engine or an
@@ -173,7 +180,8 @@ fn chain<E>(force: Option<&str>, vision: impl FnOnce() -> Option<E>, onnx: impl 
 
 /// This module's measuring rules: part of every engine id, so a change re-measures (ADR 0001).
 /// f2: head pitch, capture quality, looking down isn't judged. f3: Vision without the second look.
-const RULES: &str = "f3";
+/// f4: eye-region sharpness against the head (`Face::eye_sharpness`, `head_sharpness`).
+const RULES: &str = "f4";
 
 impl Engine {
     /// The face engine for this machine (None: face checks are off, with [`Engine::why_off`]).
@@ -313,7 +321,7 @@ impl Engine {
         // Faces too small to ever be a main subject aren't looked at closely.
         let mut raw = self.detect(img, iw.min(ih) * MAIN_MIN_SHARE * 0.8)?;
         raw.retain(|f| f.score >= min_score);
-        let mut faces: Vec<(RawFace, f32, Option<f32>)> = Vec::new(); // face, scale to img px, sharpness
+        let mut faces: Vec<(RawFace, f32, Option<Sharpness>)> = Vec::new(); // face, scale to img px, sharpness
         let big = main_candidates(&raw, ih.min(iw));
         let mut hi: Option<Option<RgbImage>> = None;
         for (k, f) in raw.into_iter().enumerate() {
@@ -330,14 +338,14 @@ impl Engine {
                     continue;
                 }
             }
-            let sharp = face_sharpness(img, &f);
-            faces.push((f, 1.0, sharp));
+            let sharp = Sharpness::of(img, &f);
+            faces.push((f, 1.0, Some(sharp)));
         }
         // Sharpness for faces that were re-measured on the high-resolution decode.
         let faces = faces
             .into_iter()
             .map(|(f, back, sharp)| {
-                let sharp = sharp.or_else(|| hi.as_ref().and_then(|h| h.as_ref()).and_then(|h| face_sharpness(h, &f)));
+                let sharp = sharp.unwrap_or_else(|| hi.as_ref().and_then(|h| h.as_ref()).map(|h| Sharpness::of(h, &f)).unwrap_or_default());
                 to_face(&f, back, iw, ih, sharp)
             })
             .collect();
@@ -437,7 +445,7 @@ fn turn(f: &RawFace) -> f32 {
 /// the eyes when someone looks down, and both engines read that as a blink.
 pub const LOOKING_DOWN: f32 = 20.0;
 
-fn to_face(f: &RawFace, back: f32, iw: f32, ih: f32, sharpness: Option<f32>) -> Face {
+fn to_face(f: &RawFace, back: f32, iw: f32, ih: f32, sharp: Sharpness) -> Face {
     let turn = turn(f);
     let eye_px = dist(f.eye_r, f.eye_l);
     let judge = eye_px >= EYES_MIN_PX && (turn - 0.5).abs() <= MAX_TURN && f.pitch.is_none_or(|p| p < LOOKING_DOWN);
@@ -451,11 +459,73 @@ fn to_face(f: &RawFace, back: f32, iw: f32, ih: f32, sharpness: Option<f32>) -> 
         // The more open eye decides: a wink, or one eye hidden by hair, isn't a blink.
         closed: f.closed.filter(|_| judge).map(|c| c[0].min(c[1])),
         ear: f.ear.map(|e| (e[0] + e[1]) / 2.0),
-        sharpness,
+        sharpness: sharp.face,
         eye_px,
         pitch: f.pitch,
         quality: f.quality,
+        eye_sharpness: sharp.regions.map(|r| r.0),
+        head_sharpness: sharp.regions.map(|r| r.1),
     }
+}
+
+/// A face's sharpness measures, from one picture.
+#[derive(Debug, Clone, Copy, Default)]
+struct Sharpness {
+    face: Option<f32>,
+    /// Eyes, head ([`regions`]).
+    regions: Option<(f32, f32)>,
+}
+
+impl Sharpness {
+    fn of(img: &RgbImage, f: &RawFace) -> Sharpness {
+        Sharpness { face: face_sharpness(img, f), regions: regions(img, f) }
+    }
+}
+
+/// Eye-region sharpness against the head (E-A4: "focus on the ear, not the eye"). The head box (the
+/// face's box widened by half to take in the ears) is resampled so the eyes sit [`SHARP_PX`]` / 2` px
+/// apart, the same scale as [`face_sharpness`]; then the Laplacian energy of a box half the eye
+/// distance wide around each eye (the sharper eye counts: focus on the near eye is focus on the eye)
+/// is set against the sharpest box of that size anywhere on the head. Built from the eye points, so
+/// both engines measure the same regions. None for faces too small or too far turned to judge.
+fn regions(img: &RgbImage, f: &RawFace) -> Option<(f32, f32)> {
+    let iod = dist(f.eye_r, f.eye_l);
+    if iod * 2.0 < SHARP_PX as f32 || (turn(f) - 0.5).abs() > MAX_TURN {
+        return None;
+    }
+    let [x, y, w, h] = f.rect;
+    let (cx, wide) = (x + w / 2.0, w * 1.5);
+    let x0 = (cx - wide / 2.0).max(0.0) as u32;
+    let y0 = y.max(0.0) as u32;
+    let x1 = ((cx + wide / 2.0) as u32).min(img.width());
+    let y1 = ((y + h) as u32).min(img.height());
+    if x1 <= x0 + 8 || y1 <= y0 + 8 {
+        return None;
+    }
+    let s = (SHARP_PX as f32 / 2.0) / iod;
+    let (sw, sh) = (((x1 - x0) as f32 * s).round().max(8.0) as u32, ((y1 - y0) as f32 * s).round().max(8.0) as u32);
+    let crop = image::imageops::crop_imm(img, x0, y0, x1 - x0, y1 - y0).to_image();
+    let g = image::imageops::grayscale(&crate::preview::resize(&crop, sw, sh, fast_image_resize::FilterType::Box));
+    let side = ((SHARP_PX as f32 / 4.0).round() as u32).max(6); // half the eye distance, in the resampled px
+    let energy_at = |bx: i64, by: i64| -> Option<f32> {
+        let (bx, by) = (bx.clamp(0, sw.saturating_sub(side) as i64) as u32, by.clamp(0, sh.saturating_sub(side) as i64) as u32);
+        if bx + side > sw || by + side > sh {
+            return None;
+        }
+        Some(laplacian_energy(&image::imageops::crop_imm(&g, bx, by, side, side).to_image()))
+    };
+    let at =
+        |p: [f32; 2]| energy_at(((p[0] - x0 as f32) * s - side as f32 / 2.0) as i64, ((p[1] - y0 as f32) * s - side as f32 / 2.0) as i64);
+    let eyes = at(f.eye_r)?.max(at(f.eye_l)?);
+    // The head in boxes of the same size, overlapping by half.
+    let mut head = eyes;
+    let half = (side / 2).max(1);
+    for by in (0..sh.saturating_sub(side) + 1).step_by(half as usize) {
+        for bx in (0..sw.saturating_sub(side) + 1).step_by(half as usize) {
+            head = head.max(energy_at(bx as i64, by as i64).unwrap_or(0.0));
+        }
+    }
+    Some((eyes, head))
 }
 
 /// Laplacian energy of the central face (brows to mouth, between the cheeks), at [`SHARP_PX`].
@@ -551,13 +621,72 @@ mod tests {
     #[test]
     fn looking_down_is_not_judged_as_blinking() {
         // Facing the camera, lids shut: closed. Same lids, head pitched well down: not judged.
-        assert_eq!(to_face(&raw(Some(2.0), 0.9), 1.0, 1000.0, 800.0, None).closed, Some(0.9));
-        assert_eq!(to_face(&raw(None, 0.9), 1.0, 1000.0, 800.0, None).closed, Some(0.9));
-        let down = to_face(&raw(Some(LOOKING_DOWN + 10.0), 0.9), 1.0, 1000.0, 800.0, None);
+        assert_eq!(to_face(&raw(Some(2.0), 0.9), 1.0, 1000.0, 800.0, Sharpness::default()).closed, Some(0.9));
+        assert_eq!(to_face(&raw(None, 0.9), 1.0, 1000.0, 800.0, Sharpness::default()).closed, Some(0.9));
+        let down = to_face(&raw(Some(LOOKING_DOWN + 10.0), 0.9), 1.0, 1000.0, 800.0, Sharpness::default());
         assert_eq!(down.closed, None);
         assert_eq!(down.pitch, Some(LOOKING_DOWN + 10.0));
         // Looking up stays judged.
-        assert!(to_face(&raw(Some(-25.0), 0.9), 1.0, 1000.0, 800.0, None).closed.is_some());
+        assert!(to_face(&raw(Some(-25.0), 0.9), 1.0, 1000.0, 800.0, Sharpness::default()).closed.is_some());
+    }
+
+    /// A synthetic head (E-A4): a flat face, eyes 100 px apart, and a finely textured patch where the
+    /// ear is. Soft eyes beside a sharp ear measure far apart; sharp eyes measure as the head's sharpest.
+    #[test]
+    fn focus_on_the_ear_not_the_eye_is_measured() {
+        let head = |sharp_eyes: bool| {
+            let mut img = RgbImage::from_pixel(800, 600, image::Rgb([90, 90, 90]));
+            let checker = |x: u32, y: u32| if (x / 4 + y / 4).is_multiple_of(2) { 40u8 } else { 220 };
+            // The face: a smooth gradient (skin), 200 × 250 at (300, 200).
+            for y in 200..450 {
+                for x in 300..500 {
+                    let v = 150 + ((x - 300) / 8) as u8;
+                    img.put_pixel(x, y, image::Rgb([v, v, v]));
+                }
+            }
+            // The ear, just outside the face box on the left: fine detail, in focus.
+            for y in 280..360 {
+                for x in 262..298 {
+                    let v = checker(x, y);
+                    img.put_pixel(x, y, image::Rgb([v, v, v]));
+                }
+            }
+            // The eyes: the same detail, sharp, or blurred to a soft smudge.
+            for (ex, ey) in [(350u32, 290u32), (450, 290)] {
+                for y in ey - 25..ey + 25 {
+                    for x in ex - 25..ex + 25 {
+                        let v = if sharp_eyes { checker(x, y) } else { (110 + x + 25 - ex) as u8 };
+                        img.put_pixel(x, y, image::Rgb([v, v, v]));
+                    }
+                }
+            }
+            img
+        };
+        let f = RawFace {
+            rect: [300.0, 200.0, 200.0, 250.0],
+            score: 0.95,
+            eye_r: [350.0, 290.0],
+            eye_l: [450.0, 290.0],
+            nose: [400.0, 340.0],
+            closed: Some([0.1, 0.1]),
+            ear: None,
+            pitch: None,
+            yaw: None,
+            quality: None,
+            pts5: None,
+            landmarks: None,
+        };
+        let (eyes, ear) = regions(&head(false), &f).expect("a face this big is judged");
+        assert!(eyes < 0.1 * ear, "soft eyes beside a sharp ear: eyes {eyes}, sharpest {ear}");
+        let (eyes, sharpest) = regions(&head(true), &f).unwrap();
+        assert!(eyes >= 0.7 * sharpest, "sharp eyes are the head's sharpest: eyes {eyes}, sharpest {sharpest}");
+        // Recorded on the face; too small or turned away: not judged.
+        let face = to_face(&f, 1.0, 800.0, 600.0, Sharpness::of(&head(false), &f));
+        assert!(face.eye_sharpness.zip(face.head_sharpness).is_some_and(|(e, h)| e < 0.1 * h), "{face:?}");
+        let small = RawFace { eye_r: [380.0, 290.0], eye_l: [410.0, 290.0], ..f.clone() };
+        assert_eq!(regions(&head(false), &small), None);
+        let turned = RawFace { nose: [460.0, 340.0], ..f };
+        assert_eq!(regions(&head(false), &turned), None);
     }
 
     #[test]

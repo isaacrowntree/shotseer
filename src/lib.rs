@@ -35,6 +35,7 @@ pub mod faces;
 pub mod find;
 #[cfg(any(fuzzing, test))]
 pub mod fuzz;
+pub mod handoff;
 pub mod horizon;
 pub mod keywords;
 pub mod lens;

@@ -10,7 +10,7 @@ export type Scope = "video" | "global" | "grid" | "photo" | "loupe" | "compare" 
 export const SCOPES: { id: Scope; title: string; note?: string }[] = [
   { id: "global", title: "Anywhere", note: "On the Mac, ⌘ is the modifier (Control-click is the context menu)." },
   { id: "grid", title: "Grid", note: "Click selects, Ctrl-click (⌘-click on the Mac) adds or removes one, Shift-click selects a range; double-click opens." },
-  { id: "photo", title: "Flag, rate and label", note: "In the grid (every selected photo) and in the loupe. With Caps Lock on, each of these also goes to the next photo, as in Lightroom." },
+  { id: "photo", title: "Flag, rate and label", note: "In the grid (every selected photo) and in the loupe. With Auto-advance on (the button in the day toolbar and the loupe) or Caps Lock on, each of these also goes to the next photo, as in Lightroom." },
   { id: "loupe", title: "Loupe" },
   { id: "compare", title: "Compare and Survey", note: "Choosing within a burst or a selection: the Select on the left, the Candidate on the right, zoom and position shared." },
   { id: "develop", title: "Edit (develop)" },

@@ -48,6 +48,8 @@ pub struct LinedUp {
     pub offset_ms: f64,
     /// The body it was lined up with.
     pub with: String,
+    /// Its offset before (ms; None: it had none), for Undo ([`restore`]).
+    pub before_ms: Option<f64>,
 }
 
 /// `reference` and `other` show the same moment: move `other`'s body clock so both read the same
@@ -74,9 +76,20 @@ fn work_out(lib: &Path, reference: &Path, other: &Path) -> Result<(LinedUp, Offs
     let want = corrected(&a, &o);
     let raw = millis(b.taken, b.subsec_ms);
     let off = want - raw;
+    let before = o.get(&bb).map(|b| *b as f64);
     o.entry(ba.clone()).or_insert(0);
     o.insert(bb.clone(), off);
-    Ok((LinedUp { body: bb, offset_ms: off as f64, with: ba }, o))
+    Ok((LinedUp { body: bb, offset_ms: off as f64, with: ba, before_ms: before }, o))
+}
+
+/// Put one body's offset back as it was (Undo of a [`line_up`]): `offset` None forgets it.
+pub fn restore(lib: &Path, body: &str, offset: Option<i64>) -> Result<()> {
+    let mut o = load(lib);
+    match offset {
+        Some(v) => o.insert(body.to_string(), v),
+        None => o.remove(body),
+    };
+    save(lib, &o)
 }
 
 /// Forget every body's offset.
@@ -109,6 +122,14 @@ mod tests {
         assert_eq!(l.body, "SONY ILCE-7M4 #222");
         assert_eq!(l.offset_ms, 3_800_500.0);
         assert_eq!(names(), ["A001", "B001", "A002", "B002", "A003"], "after: one timeline (B001 and A002 are the same moment)");
+        assert_eq!(l.before_ms, None, "B had no offset before");
+        // Undo puts B's clock back; lining up again from a second moment remembers the first.
+        restore(root, &l.body, l.before_ms.map(|v| v as i64)).unwrap();
+        assert_eq!(names()[0], "B001", "undone: B's slow clock again");
+        let l = line_up(root, &day.join("A002.ARW"), &day.join("B001.ARW")).unwrap();
+        let again = line_up(root, &day.join("A003.ARW"), &day.join("B002.ARW")).unwrap();
+        assert_eq!(again.before_ms, Some(l.offset_ms));
+        restore(root, &again.body, again.before_ms.map(|v| v as i64)).unwrap();
         // The same moment from both bodies is one burst now.
         let shots = crate::browse::shots_in(&day);
         let stack = |n: &str| shots.iter().find(|s| s.name == n).unwrap().stack.clone().map(|s| s.id);
