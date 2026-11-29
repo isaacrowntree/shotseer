@@ -52,8 +52,10 @@
     busy = true; problem = null;
     try {
       const d = dests.find((x) => x.id === dest) ?? info?.settings.destination ?? null;
-      info = await commands.publishLiveSet({ on: turnOn, destination: d });
-      live = null;
+      // The choice from the answer; the state from the session's own reports, which are newer (its
+      // last one can arrive before this answer does).
+      const next = await commands.publishLiveSet({ on: turnOn, destination: d });
+      info = { ...next, status: live ?? next.status };
       app.showToast(turnOn ? `Publishing live to ${d?.name ?? "the gallery"}: each frame you pick` : "Live publishing off: what's queued still goes");
       if (turnOn) open = false;
     } catch (e) { problem = String(e); } finally { busy = false; }
