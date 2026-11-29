@@ -371,9 +371,26 @@ pub fn spots(img: &mut RgbImage, e: &Edit, orientation: u16) {
     crate::dust::remove::apply(img, &e.spots, orientation);
 }
 
+/// The file whose pixels develop renders for a photo: a RAW's camera JPEG beside it (a RAW+JPEG
+/// shot) when it's the same frame, else the photo itself. The JPEG built into a RAW is the camera's
+/// picture too, but compressed far harder (an A7 V: 1.1 MB inside the RAW against a 4.8 MB Fine
+/// JPEG, both 7008×4672), so exports, Copy picture and edited tiles take the Fine one. Same frame =
+/// the same upright aspect as the RAW's built-in picture (within 0.5%), so crops, spots and masks,
+/// which are fractions of the frame, land in the same place; a JPEG the camera cut to another
+/// aspect (16:9, 1:1) is passed over.
+pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
+    use std::borrow::Cow;
+    let Some(twin) = crate::publish::gather::jpeg_twin(path) else { return Cow::Borrowed(path) };
+    let aspect = |p: &Path| export::source_size(p).map(|(w, h)| w as f32 / h.max(1) as f32);
+    match (aspect(path), aspect(&twin)) {
+        (Some(a), Some(b)) if (a / b - 1.0).abs() < 0.005 => Cow::Owned(twin),
+        _ => Cow::Borrowed(path),
+    }
+}
+
 /// Render an edit on a photo at most `max` px on the long edge.
 pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
-    let (src, o) = crate::preview::decode_unoriented(path, max, max)?;
+    let (src, o) = crate::preview::decode_unoriented(&pixels_of(path), max, max)?;
     let mut src = crate::preview::orient(src, o);
     // Dust first, on the sensor's own pixels (spots are in sensor coordinates), then the lens, then
     // straighten and crop act on the corrected frame.
@@ -632,6 +649,34 @@ pub fn on_saved(f: impl Fn(&Path, Option<&str>) + Send + Sync + 'static) {
 
 #[cfg(test)]
 mod tests {
+    /// A RAW+JPEG shot renders from the camera's Fine JPEG beside the RAW (the RAW's built-in one is
+    /// compressed far harder); a JPEG cut to another aspect is passed over, since edits are fractions
+    /// of the frame.
+    #[test]
+    fn a_raw_renders_from_its_jpeg_twin_when_it_is_the_same_frame() {
+        let d = tempfile::tempdir().unwrap();
+        let built_in = crate::preview::encode_jpeg(&RgbImage::from_pixel(600, 400, image::Rgb([90, 90, 90])), 60).unwrap();
+        let raw = d.path().join("DSC00941.ARW");
+        std::fs::write(&raw, crate::testkit::raw_bytes("2026:11:29 22:00:00", Some(&built_in), b"raw")).unwrap();
+        let twin = d.path().join("DSC00941.JPG");
+        let fine = |w, h| crate::preview::encode_jpeg(&RgbImage::from_pixel(w, h, image::Rgb([200, 40, 40])), 95).unwrap();
+
+        std::fs::write(&twin, fine(1200, 800)).unwrap();
+        assert_eq!(&*pixels_of(&raw), twin.as_path());
+        let out = render(&raw, &Edit::default(), FULL).unwrap();
+        assert_eq!(out.dimensions(), (1200, 800), "the Fine JPEG's pixels");
+        assert!(out.get_pixel(600, 400)[0] > 150, "its colour, not the built-in picture's: {:?}", out.get_pixel(600, 400));
+        assert_eq!(export::planned_size(&raw, &Edit::default(), &export::Size::Full), Some((1200, 800)));
+
+        std::fs::write(&twin, fine(1280, 720)).unwrap();
+        assert_eq!(&*pixels_of(&raw), raw.as_path(), "a 16:9 JPEG of a 3:2 RAW isn't the same frame");
+        assert_eq!(render(&raw, &Edit::default(), FULL).unwrap().dimensions(), (600, 400));
+
+        std::fs::remove_file(&twin).unwrap();
+        assert_eq!(&*pixels_of(&raw), raw.as_path());
+        assert_eq!(&*pixels_of(&d.path().join("DSC00941.JPG")), d.path().join("DSC00941.JPG").as_path());
+    }
+
     /// The direction convention everything else relies on (Straighten tool, Lightroom import):
     /// a line that runs down to the right at t degrees on screen is levelled by angle = -t.
     #[test]

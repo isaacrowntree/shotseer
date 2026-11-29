@@ -349,7 +349,7 @@ fn encode_jpeg(img: &RgbImage, quality: u8, space: icc::Space) -> Option<Vec<u8>
 /// when the photo's size can't be read cheaply). Also tells whether it comes from a RAW's built-in
 /// preview (whose size is what the camera embedded).
 pub fn planned_size(photo: &Path, edit: &Edit, size: &Size) -> Option<(u32, u32)> {
-    let (w, h) = source_size(photo)?;
+    let (w, h) = source_size(&super::pixels_of(photo))?;
     let g = edit.sanitize();
     let [_, _, cw, ch] = g.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let (ow, oh) = (((w as f32 * cw).round() as u32).max(1), ((h as f32 * ch).round() as u32).max(1));

@@ -96,6 +96,7 @@ From the "Rust quality" table and maturity list in 2026-11-ui-fixes.md, minus wh
   - `insta` snapshots for `--json` output;
   - more fuzz targets (EXIF, sync request bodies, the Shutterdrop receiver's HTTP parser).
 - **Tooling:**
+  - move to spake2 0.5 once it is released (it brings curve25519-dalek 5.1). Then remove the RUSTSEC-2026-0620 ignore in deny.toml. Check that pairing between two Siftshot versions still works, or say it doesn't.
   - `cargo audit` beside `cargo deny`;
   - the release profile (LTO, codegen-units, panic strategy) measured;
   - `divan` benches guarding the performance numbers;

@@ -22,6 +22,11 @@ ignore = [
   { id = "RUSTSEC-2026-0195", reason = "unreachable: little_exif only writes EXIF into our own exports" },
   # chrono declared unmaintained (2026-09); no patched version. Moving to jiff touches most modules: a follow-up.
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fix; migration to jiff is a follow-up" },
+  # curve25519-dalek 4.1.3 (through spake2 0.4, sync pairing): wrong results only on the AVX-512 backend, which 4.x
+  # selects only when built with nightly on an avx512ifma CPU. Siftshot builds on stable (aarch64 Macs, x86-64
+  # Windows), so the serial/AVX2 backends run. The fix is dalek 5.1; spake2 has only 0.5.0-pre.0 on it: move when
+  # 0.5 is released (docs/plans/2026-11-remaining.md, RUSTQ2).
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend needs nightly in dalek 4.x; we build on stable" },
 ]
 
 [licenses]
