@@ -43,6 +43,12 @@ export function pannable(node: HTMLElement, active: () => boolean) {
   let dragged = false;
   const down = (e: PointerEvent) => {
     dragged = false; // a click the webview never sent can't eat a later real one
+    press(e);
+  };
+  /** The main button went down: a pointerdown, or (Pointer Events' chorded press: another button is
+   *  already down, so the browser sends a pointermove with `button` 0) a move. WebKitGTK can report the
+   *  secondary button as still held after a context menu (stream E2's UI test saw buttons 2, then 3). */
+  const press = (e: PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary || e.pointerType === "touch" || !active()) return;
     start = { x: e.clientX, y: e.clientY, left: node.scrollLeft, top: node.scrollTop };
     moved = false;
@@ -51,6 +57,7 @@ export function pannable(node: HTMLElement, active: () => boolean) {
     e.preventDefault();
   };
   const move = (e: PointerEvent) => {
+    if (!start && e.button === 0 && e.buttons & 1) { dragged = false; press(e); return; }
     if (!start || !e.isPrimary) return;
     if (!(e.buttons & 1)) { end(); return; }
     const dx = e.clientX - start.x, dy = e.clientY - start.y;

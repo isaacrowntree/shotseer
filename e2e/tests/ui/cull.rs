@@ -358,7 +358,9 @@ async fn cull_auto_advance_toggle(c: &mut Ctx) {
 async fn cull_drag_pans_and_zoom_stays_in_a_burst(c: &mut Ctx) {
     let s = &c.s;
     // The closed burst's tile (whichever frame stands for it).
-    let t = tag(s, "[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent.startsWith('BUR'))", "burst").await;
+    let t =
+        tag(s, "[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent.startsWith('BUR'))", "burst")
+            .await;
     s.press_on(&t, "s").await;
     s.wait_js(TILES, 10, |v| v == &json!(TILES_CLOSED + 3)).await;
     let b1 = tag(s, &tile("BUR1"), "bur1").await;
