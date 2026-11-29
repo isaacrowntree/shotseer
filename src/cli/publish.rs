@@ -249,7 +249,7 @@ pub fn jobs() -> Result<()> {
 }
 
 /// One line of `publish nexxara live --json`, besides `tether`'s own lines (`ready`, `received`,
-/// `filed`…): `plan` (the gallery, which frames go, what's shared; with `--dry-run` the only line),
+/// `filed`…): `plan` (the gallery, what's sent and shared; with `--dry-run` the only line),
 /// `frame` (a frame's state changed: waiting, held, queued, sending, sent, failed, with why), `problem`
 /// (sending stopped: signed out, no access, storage full), `stopped` (the job id to `upload --resume`).
 #[derive(serde::Serialize, schemars::JsonSchema, Default)]
@@ -267,19 +267,11 @@ pub struct PublishLiveEvent {
     pub dry_run: Option<bool>,
 }
 
-fn which_words(w: publish::live::Which) -> &'static str {
-    match w {
-        publish::live::Which::Picks => "the frames you pick",
-        publish::live::Which::Passing => "the frames you pick and those the cull calls nothing on",
-    }
-}
-
 /// `publish nexxara live`: tether, and publish each frame that qualifies as it's filed.
 #[allow(clippy::too_many_arguments)]
 pub fn live(
     server_url: Option<String>,
     edition: String,
-    which: &str,
     send: &str,
     share: Share,
     source: Option<crate::SourceArg>,
@@ -287,11 +279,10 @@ pub fn live(
     dry_run: bool,
     yes: bool,
 ) -> Result<()> {
-    use publish::live::{FrameState, Live, Options, Which};
+    use publish::live::{FrameState, Live, Options};
     let json = out::json();
     let s = server(server_url);
     let p = nexxara(&s)?;
-    let which = Which::parse(which).ok_or_else(|| fail(Code::Usage, "--which takes picks or passing"))?;
     let send = SendAs::parse(send).ok_or_else(|| fail(Code::Usage, "--send takes original, full or web"))?;
     let Some(acc) = p.account()? else {
         return Err(fail_hint(Code::NotSignedIn, format!("Not signed in to {s}."), "siftshot publish nexxara signin"));
@@ -303,26 +294,24 @@ pub fn live(
         )
     })?;
     let gallery = format!("{} › {} › {}", dest.group, dest.subgroup, dest.name);
-    let plan = serde_json::json!({ "server": s, "account": acc.email, "destination": dest, "which": which, "send": send, "share": share });
+    let plan = serde_json::json!({ "server": s, "account": acc.email, "destination": dest, "send": send, "share": share });
     if json {
         out::event("plan", &PublishLiveEvent { event: "plan".into(), plan: Some(plan), dry_run: Some(dry_run), ..Default::default() });
     } else {
-        println!("Live publishing to {gallery} as {}: {}, sent as {}.", acc.email, which_words(which), send.id());
+        println!("Live publishing to {gallery} as {}: the frames you pick, sent as {}.", acc.email, send.id());
         println!("People's names: {}.", if share.names { "sent (--share-names)" } else { "not sent (--share-names sends them)" });
     }
     if dry_run {
         say!("Dry run: nothing received, nothing sent.");
         return Ok(());
     }
-    out::confirm(&format!("Publish {} to {gallery} as they're filed?", which_words(which)), yes)?;
+    out::confirm(&format!("Publish the frames you pick to {gallery} as you pick them?"), yes)?;
     let jobs = publish::jobs_dir();
     let job = Job::new("nexxara", &s, dest, send, share, &[]);
     let id = job.id.clone();
-    let judge =
-        (which == Which::Passing).then(|| publish::live::cull_judge(siftshot::faces::Engine::load().map(|e| &*Box::leak(Box::new(e)))));
     let shown = std::sync::Mutex::new(std::collections::HashMap::<String, (FrameState, Option<String>)>::new());
     let problem = std::sync::Mutex::new(None::<String>);
-    let opts = Options { which, judge, ..Default::default() };
+    let opts = Options::default();
     let session = Live::start(p, job, jobs, opts, move |st| {
         if let Ok(mut pr) = problem.lock()
             && st.problem.is_some()
@@ -383,8 +372,6 @@ pub fn live(
             l.arrived(&paths);
         }
     });
-    if which == Which::Picks {
-        say!("Pick frames in Siftshot (or `siftshot mark --flag pick FILE`) to send them.");
-    }
+    say!("Pick frames in Siftshot (or `siftshot mark --flag pick FILE`) to send them.");
     cli::tether::run_with(port, source, false, Some(on_batch))
 }

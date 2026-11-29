@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
 use siftshot::publish::fake::{EDITION, FakeNexxara};
-use siftshot::publish::live::{FrameState, Judge, Live, LiveStatus, Options, Which, session_job};
+use siftshot::publish::live::{FrameState, Live, LiveStatus, Options, session_job};
 use siftshot::publish::nexxara::Nexxara;
 use siftshot::publish::secrets::FileStore;
 use siftshot::publish::{self, Backoff, Cancel, Destination, Job, Publisher, SendAs, Share, State};
@@ -81,13 +81,13 @@ impl World {
         n.destinations().unwrap().into_iter().find(|d| d.id == EDITION).unwrap()
     }
     /// A tether session: signed in, a new job for Day 1, the photos' original files, default metadata.
-    fn start(&self, which: Which, judge: Option<Judge>, seen: &Seen) -> Live {
+    fn start(&self, seen: &Seen) -> Live {
         let n = self.sign_in();
         let job = Job::new("nexxara", &self.fake.url, self.day1(&n), SendAs::Original, Share::default(), &[]);
-        self.resume(n, job, which, judge, seen)
+        self.resume(n, job, seen)
     }
-    fn resume(&self, n: Nexxara, job: Job, which: Which, judge: Option<Judge>, seen: &Seen) -> Live {
-        let opts = Options { which, judge, cull_cache: Some(self.cull.clone()), retry: Duration::from_millis(30), recheck: None };
+    fn resume(&self, n: Nexxara, job: Job, seen: &Seen) -> Live {
+        let opts = Options { cull_cache: Some(self.cull.clone()), retry: Duration::from_millis(30), recheck: None };
         Live::start(Box::new(n), job, self.jobs.clone(), opts, seen.hear())
     }
     /// A frame as the importer files it: a RAW+JPEG pair (`raw`) or a JPEG alone, taken now-ish.
@@ -128,7 +128,7 @@ fn photo_bytes(day: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 fn only_picked_frames_go_and_a_raw_with_its_jpeg_goes_once() {
     let w = world();
     let seen = Seen::default();
-    let live = w.start(Which::Picks, None, &seen);
+    let live = w.start(&seen);
     let a = w.shoot("DSC00001", 1, true);
     let b = w.shoot("DSC00002", 2, false);
     let mut batch = a.clone();
@@ -165,37 +165,26 @@ fn only_picked_frames_go_and_a_raw_with_its_jpeg_goes_once() {
 }
 
 #[test]
-fn passing_sends_what_the_cull_calls_nothing_on_and_never_a_reject() {
+fn a_frame_rejected_as_it_lands_is_held_and_goes_only_if_picked_after_all() {
     let w = world();
     let seen = Seen::default();
-    // The cull: DSC00012 is soft; DSC00013 isn't looked at.
-    let judge: Judge = Arc::new(|ps: &[PathBuf]| {
-        ps.iter()
-            .filter(|p| !p.to_string_lossy().contains("DSC00013"))
-            .map(|p| (p.clone(), if p.to_string_lossy().contains("DSC00012") { vec!["Soft".to_string()] } else { vec![] }))
-            .collect()
-    });
-    let live = w.start(Which::Passing, Some(judge), &seen);
-    // A reject before it arrives in the session (marked as it landed) never goes.
-    let r = w.shoot("DSC00014", 14, false);
+    let live = w.start(&seen);
+    // Marked as it landed: one picked, one rejected, one not marked at all.
+    let p = w.shoot("DSC00011", 11, false);
+    let r = w.shoot("DSC00012", 12, false);
+    let u = w.shoot("DSC00013", 13, false);
+    w.flag(&p[0], Some("pick"));
     w.flag(&r[0], Some("reject"));
-    let mut batch = vec![];
-    for (n, s) in [("DSC00011", 11), ("DSC00012", 12), ("DSC00013", 13)] {
-        batch.extend(w.shoot(n, s, false));
-    }
-    batch.extend(r.clone());
-    live.arrived(&batch);
-    let s = seen.until("the passing frame sent", |s| s.sent == 1 && s.held == 2 && s.waiting == 1);
-    assert_eq!(frame(&s, "DSC00011.JPG").unwrap().state, FrameState::Sent);
-    let soft = frame(&s, "DSC00012.JPG").unwrap();
-    assert_eq!((soft.state, soft.why.as_deref()), (FrameState::Held, Some("Soft: pick it to send it anyway")));
-    assert_eq!(frame(&s, "DSC00014.JPG").unwrap().why.as_deref(), Some("rejected"));
-    assert_eq!(frame(&s, "DSC00013.JPG").unwrap().state, FrameState::Waiting, "not looked at by the cull: it waits");
+    live.arrived(&[p[0].clone(), r[0].clone(), u[0].clone()]);
+    let s = seen.until("the pick sent, the reject held, the rest waiting", |s| s.sent == 1 && s.held == 1 && s.waiting == 1);
+    let held = frame(&s, "DSC00012.JPG").unwrap();
+    assert_eq!((held.state, held.why.as_deref()), (FrameState::Held, Some("rejected")));
+    assert_eq!(frame(&s, "DSC00013.JPG").unwrap().why.as_deref(), Some("not picked yet"));
 
-    // A pick overrides the cull's call.
-    w.flag(&batch[1], Some("pick"));
+    // Picked after all: it goes.
+    w.flag(&r[0], Some("pick"));
     live.recheck();
-    seen.until("the soft pick sent", |s| s.sent == 2);
+    seen.until("the late pick sent", |s| s.sent == 2);
     let names: Vec<String> = w.fake.photos().into_iter().map(|p| p.file_name).collect();
     assert_eq!(names, ["DSC00011.JPG", "DSC00012.JPG"]);
     live.stop(false).join().unwrap();
@@ -205,7 +194,7 @@ fn passing_sends_what_the_cull_calls_nothing_on_and_never_a_reject() {
 fn a_frame_rejected_before_it_goes_leaves_the_queue() {
     let w = world();
     let seen = Seen::default();
-    let live = w.start(Which::Picks, None, &seen);
+    let live = w.start(&seen);
     live.pause(true);
     let f = w.shoot("DSC00021", 21, false);
     live.arrived(&f);
@@ -225,7 +214,7 @@ fn a_frame_rejected_before_it_goes_leaves_the_queue() {
 fn pausing_cancels_the_upload_under_way_and_resuming_sends_it_once() {
     let w = world();
     let seen = Seen::default();
-    let live = w.start(Which::Picks, None, &seen);
+    let live = w.start(&seen);
     // Big enough that a slow upload is still under way when the pause comes.
     let f = w.shoot("DSC00031", 31, false);
     let big = picture(31, 2400, 1600);
@@ -251,7 +240,7 @@ fn pausing_cancels_the_upload_under_way_and_resuming_sends_it_once() {
 fn offline_frames_fail_with_the_reason_and_go_once_the_network_is_back() {
     let w = world();
     let seen = Seen::default();
-    let live = w.start(Which::Picks, None, &seen);
+    let live = w.start(&seen);
     w.fake.offline(true);
     let mut batch = w.shoot("DSC00041", 41, false);
     batch.extend(w.shoot("DSC00042", 42, false));
@@ -278,7 +267,7 @@ fn offline_frames_fail_with_the_reason_and_go_once_the_network_is_back() {
 fn a_sign_in_revoked_mid_shoot_stops_sending_and_says_why() {
     let w = world();
     let seen = Seen::default();
-    let live = w.start(Which::Picks, None, &seen);
+    let live = w.start(&seen);
     w.fake.revoke_all();
     let f = w.shoot("DSC00051", 51, false);
     live.arrived(&f);
@@ -296,7 +285,7 @@ fn a_sign_in_revoked_mid_shoot_stops_sending_and_says_why() {
 fn stopping_leaves_a_resumable_job_that_sends_the_rest_once() {
     let w = world();
     let seen = Seen::default();
-    let live = w.start(Which::Picks, None, &seen);
+    let live = w.start(&seen);
     live.pause(true);
     let mut batch = w.shoot("DSC00061", 61, false);
     batch.extend(w.shoot("DSC00062", 62, false));
@@ -322,7 +311,7 @@ fn stopping_leaves_a_resumable_job_that_sends_the_rest_once() {
 fn a_restart_mid_shoot_carries_on_the_same_job() {
     let w = world();
     let seen = Seen::default();
-    let live = w.start(Which::Picks, None, &seen);
+    let live = w.start(&seen);
     let mut batch = w.shoot("DSC00071", 71, false);
     batch.extend(w.shoot("DSC00072", 72, false));
     live.arrived(&batch);
@@ -344,7 +333,7 @@ fn a_restart_mid_shoot_carries_on_the_same_job() {
     let other = session_job(Some(&id), &w.jobs, "nexxara", "http://elsewhere", dest, SendAs::Original, Share::default());
     assert_ne!(other.id, id, "another site starts afresh");
     let seen2 = Seen::default();
-    let live = w.resume(n, job, Which::Picks, None, &seen2);
+    let live = w.resume(n, job, &seen2);
     seen2.until("the waiting frame is known again", |s| s.waiting == 1 && s.sent == 1);
     w.flag(&batch[1], Some("pick"));
     live.recheck();

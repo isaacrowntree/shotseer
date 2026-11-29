@@ -221,7 +221,6 @@ async fn tether_live_login(c: &mut Ctx) {
 
     // A port nothing else holds (the OS's pick, released), and a new password.
     let new_port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-    const NEW_PASSWORD: &str = "kmrt-vbza";
     s.press("Mod+,").await;
     s.wait_js("document.querySelector('#settings')?.open && !!document.querySelector('#set-tether-password')", 10, TRUE).await;
     // Every address the camera could use is listed (loopback only under test).
@@ -290,6 +289,9 @@ async fn tether_live_login(c: &mut Ctx) {
     switch_tethering(s).await;
     s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
 }
+
+/// The camera password `tether_live_login` sets in Settings (it stays for the rest of the run).
+pub(super) const NEW_PASSWORD: &str = "kmrt-vbza";
 
 /// A phone running Shutterdrop, as its apps speak (std sockets: loopback only, never Bonjour).
 struct FakePhone {

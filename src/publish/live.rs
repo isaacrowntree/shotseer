@@ -3,10 +3,9 @@
 //! they qualify, through the same resumable [`Job`] as the Publish sheet (one job per session),
 //! with its idempotency keys, retries and the metadata the Publish sheet allows.
 //!
-//! - **What qualifies** ([`Which`]): by default only frames the photographer picks ([`Which::Picks`]);
-//!   or every frame the cull calls nothing on (no misfire, softness, closed eyes or missed focus)
-//!   and that isn't rejected ([`Which::Passing`]). A pick always goes; a reject never does. A frame
-//!   queued but not yet sent that is rejected (or un-picked) goes back to waiting.
+//! - **What qualifies**: only the frames the photographer picks (owner's decision: on a good day
+//!   about one frame in five is worth publishing). A reject never goes; a frame queued but not yet
+//!   sent that is rejected or un-picked goes back to waiting. Nothing is ever unpublished.
 //! - **Pause, offline, stop**: while paused nothing is sent (an upload under way is cancelled and
 //!   stays queued); failures (offline, the site busy) are tried again after a growing wait, or as
 //!   soon as anything new happens; an error that ends a job (signed out, no access, storage full)
@@ -24,27 +23,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
-/// Which tethered frames go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase", rename = "LiveWhich")]
-pub enum Which {
-    /// Only the frames you pick (the safe default: nothing reaches a client's gallery unseen).
-    #[default]
-    Picks,
-    /// Frames the cull calls nothing on and you haven't rejected, plus your picks.
-    Passing,
-}
-
-impl Which {
-    pub fn parse(s: &str) -> Option<Which> {
-        match s.to_ascii_lowercase().as_str() {
-            "picks" => Some(Which::Picks),
-            "passing" => Some(Which::Passing),
-            _ => None,
-        }
-    }
-}
-
 /// The live-publish choice, kept beside the settings (`publish-live.json`; apart from the settings
 /// so the Settings sheet's save never overwrites it).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
@@ -53,7 +31,6 @@ pub struct LiveSettings {
     /// Publish while tethering.
     pub on: bool,
     pub destination: Option<Destination>,
-    pub which: Which,
     /// The session's job while one runs (resumed after a restart mid-shoot).
     pub job: Option<String>,
 }
@@ -91,9 +68,9 @@ pub fn session_job(saved: Option<&str>, jobs: &Path, publisher: &str, server: &s
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case", rename = "LiveFrameState")]
 pub enum FrameState {
-    /// Not picked yet (or the cull hasn't looked at it).
+    /// Not picked yet.
     Waiting,
-    /// Rejected, or the cull called it: it goes only if you pick it.
+    /// Rejected: it goes only if you pick it after all.
     Held,
     Queued,
     Sending,
@@ -107,7 +84,7 @@ pub struct Frame {
     pub photo: String,
     pub name: String,
     pub state: FrameState,
-    /// Why it waits, is held or failed ("not picked yet", "rejected", "Soft", the site's answer).
+    /// Why it waits, is held or failed ("not picked yet", "rejected", the site's answer).
     pub why: Option<String>,
     /// It was already in the gallery (nothing added twice).
     pub duplicate: bool,
@@ -124,8 +101,6 @@ pub struct LiveStatus {
     pub finishing: bool,
     #[schemars(with = "Option<serde_json::Value>")]
     pub destination: Option<Destination>,
-    #[schemars(with = "String")]
-    pub which: Which,
     pub job: Option<String>,
     pub waiting: u32,
     pub held: u32,
@@ -142,14 +117,7 @@ pub struct LiveStatus {
 
 pub const FRAMES_SHOWN: usize = 40;
 
-/// The cull's calls on new frames: for each photo it looked at, its calls ("Soft", "Eyes closed"),
-/// empty when nothing is wrong. Photos it didn't look at are left out.
-pub type Judge = Arc<dyn Fn(&[PathBuf]) -> Vec<(PathBuf, Vec<String>)> + Send + Sync>;
-
 pub struct Options {
-    pub which: Which,
-    /// Needed for [`Which::Passing`] (without it, only picks go).
-    pub judge: Option<Judge>,
     /// Read the cull measurements (faces, quality) from this file (tests).
     pub cull_cache: Option<PathBuf>,
     /// The first wait before trying failures again; it doubles up to [`MAX_RETRY`].
@@ -160,13 +128,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options {
-            which: Which::Picks,
-            judge: None,
-            cull_cache: None,
-            retry: Duration::from_secs(15),
-            recheck: Some(Duration::from_secs(2)),
-        }
+        Options { cull_cache: None, retry: Duration::from_secs(15), recheck: Some(Duration::from_secs(2)) }
     }
 }
 
@@ -293,8 +255,6 @@ struct Worker {
     /// Frame key → photo path, and each photo's companion files.
     by_key: HashMap<(PathBuf, String), String>,
     companions: HashMap<String, Vec<PathBuf>>,
-    /// The cull's calls per photo (absent: not looked at).
-    calls: HashMap<String, Vec<String>>,
     flags: HashMap<PathBuf, Flags>,
     retry_at: Option<Instant>,
     retry_wait: Duration,
@@ -314,7 +274,6 @@ impl Worker {
             order: vec![],
             by_key: HashMap::new(),
             companions: HashMap::new(),
-            calls: HashMap::new(),
             flags: HashMap::new(),
             retry_at: None,
             problem: None,
@@ -351,7 +310,6 @@ impl Worker {
                 None => groups.push((k, vec![p])),
             }
         }
-        let mut fresh = vec![];
         for (k, files) in groups {
             let raw = files.iter().find(|f| crate::media::classify(f) == Some(crate::media::Kind::Raw)).cloned();
             let photo = raw.clone().unwrap_or_else(|| files[0].clone());
@@ -366,29 +324,14 @@ impl Worker {
                     let mut comp = self.companions.remove(&old).unwrap_or_default();
                     comp.push(PathBuf::from(&old));
                     self.companions.insert(photo_s.clone(), comp);
-                    self.calls.remove(&old);
                     self.job.held.push(photo_s.clone());
                     self.know(&photo_s);
-                    fresh.push(photo);
                 }
                 continue;
             }
             self.companions.insert(photo_s.clone(), files.into_iter().filter(|f| *f != photo).collect());
             self.job.held.push(photo_s.clone());
             self.know(&photo_s);
-            fresh.push(photo);
-        }
-        if self.opts.which == Which::Passing
-            && !fresh.is_empty()
-            && let Some(j) = &self.opts.judge
-        {
-            let said = j(&fresh);
-            for f in &fresh {
-                let k = frame_key(f);
-                if let Some((_, c)) = said.iter().find(|(p, _)| frame_key(p) == k) {
-                    self.calls.insert(f.display().to_string(), c.clone());
-                }
-            }
         }
         let _ = super::save_job(&self.jobs, &self.job);
     }
@@ -419,20 +362,12 @@ impl Worker {
         out
     }
 
-    /// Whether a frame goes now, or why it waits (and whether that's "held": a reject or a call).
+    /// Whether a frame goes now (it's picked), or why it waits (and whether that's "held": rejected).
     fn verdict(&mut self, photo: &str, force: bool) -> Result<(), (bool, String)> {
         match self.flag(photo, force).as_deref() {
-            Some("reject") => return Err((true, "rejected".into())),
-            Some("pick") => return Ok(()),
-            _ => {}
-        }
-        match (self.opts.which, self.opts.judge.is_some()) {
-            (Which::Picks, _) | (Which::Passing, false) => Err((false, "not picked yet".into())),
-            (Which::Passing, true) => match self.calls.get(photo) {
-                None => Err((false, "the cull hasn't looked at it: pick it to send it".into())),
-                Some(c) if c.is_empty() => Ok(()),
-                Some(c) => Err((true, format!("{}: pick it to send it anyway", c.join(", ")))),
-            },
+            Some("pick") => Ok(()),
+            Some("reject") => Err((true, "rejected".into())),
+            _ => Err((false, "not picked yet".into())),
         }
     }
 
@@ -483,7 +418,6 @@ impl Worker {
             paused: self.shared.paused.load(Ordering::SeqCst),
             finishing: self.finishing,
             destination: Some(self.job.destination.clone()),
-            which: self.opts.which,
             job: Some(self.job.id.clone()),
             problem: self.problem.clone(),
             retry_at_ms: self.retry_at.filter(|_| self.job.count(State::Failed) > 0).map(|t| {
@@ -666,18 +600,4 @@ impl Worker {
             }
         }
     }
-}
-
-/// The cull as a [`Judge`] (E-A1's calls on arrival, against each frame's burst), reading and
-/// keeping its measurements in the user's cull cache. `engine` adds the face checks.
-pub fn cull_judge(engine: Option<&'static crate::faces::Engine>) -> Judge {
-    Arc::new(move |ps: &[PathBuf]| {
-        let signals = |paths: &[PathBuf]| {
-            let mut c = crate::cull::Cache::load();
-            let v = crate::cull::measure_all_with(paths, &mut c, engine);
-            c.save();
-            v
-        };
-        crate::cullday::live(ps, &signals).into_iter().map(|c| (PathBuf::from(c.path), c.calls)).collect()
-    })
 }

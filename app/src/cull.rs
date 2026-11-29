@@ -329,39 +329,39 @@ pub(crate) fn clocks_reset(day: String) -> Res<()> {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cull_live(app: AppHandle, paths: Vec<String>) -> Res<Vec<siftshot::cullday::LiveCall>> {
-    tauri::async_runtime::spawn_blocking(move || Ok(live_calls(&app, &paths.iter().map(PathBuf::from).collect::<Vec<_>>())))
-        .await
-        .map_err(err)?
-}
-
-/// [`cull_live`]'s work, through the app's cull cache: also the live publisher's judge (stream LIVEPUB).
-pub(crate) fn live_calls(app: &AppHandle, files: &[PathBuf]) -> Vec<siftshot::cullday::LiveCall> {
-    let state = app.state::<AppState>();
-    let engine = face_engine();
-    let signals = |ps: &[PathBuf]| -> Vec<Option<siftshot::cull::Signals>> {
-        let keys: Vec<String> = ps.iter().map(|p| siftshot::cull::key_of(p)).collect();
-        let mut have =
-            state.cull_cache.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(siftshot::cull::Cache::load).lookup(&keys);
-        // Measured outside the cache's lock: new frames, and frames whose faces aren't in yet.
-        let id = engine.map(|e| e.id());
-        let todo: Vec<usize> = (0..ps.len())
-            .filter(|&i| have[i].as_ref().is_none_or(|s| id.as_ref().is_some_and(|id| s.faces.as_ref().is_none_or(|f| &f.engine != id))))
-            .collect();
-        use rayon::prelude::*;
-        let fresh: Vec<(usize, Option<siftshot::cull::Signals>)> =
-            todo.par_iter().map(|&i| (i, siftshot::cull::measure_with(&ps[i], engine))).collect();
-        let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
-        let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
-        for (i, s) in fresh {
-            if let Some(s) = s {
-                cache.store(&keys[i], s.clone());
-                have[i] = Some(s);
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let engine = face_engine();
+        let signals = |ps: &[PathBuf]| -> Vec<Option<siftshot::cull::Signals>> {
+            let keys: Vec<String> = ps.iter().map(|p| siftshot::cull::key_of(p)).collect();
+            let mut have =
+                state.cull_cache.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(siftshot::cull::Cache::load).lookup(&keys);
+            // Measured outside the cache's lock: new frames, and frames whose faces aren't in yet.
+            let id = engine.map(|e| e.id());
+            let todo: Vec<usize> = (0..ps.len())
+                .filter(|&i| {
+                    have[i].as_ref().is_none_or(|s| id.as_ref().is_some_and(|id| s.faces.as_ref().is_none_or(|f| &f.engine != id)))
+                })
+                .collect();
+            use rayon::prelude::*;
+            let fresh: Vec<(usize, Option<siftshot::cull::Signals>)> =
+                todo.par_iter().map(|&i| (i, siftshot::cull::measure_with(&ps[i], engine))).collect();
+            let mut guard = state.cull_cache.lock().unwrap_or_else(|p| p.into_inner());
+            let cache = guard.get_or_insert_with(siftshot::cull::Cache::load);
+            for (i, s) in fresh {
+                if let Some(s) = s {
+                    cache.store(&keys[i], s.clone());
+                    have[i] = Some(s);
+                }
             }
-        }
-        cache.save();
-        have
-    };
-    siftshot::cullday::live(files, &signals)
+            cache.save();
+            have
+        };
+        let files: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        Ok(siftshot::cullday::live(&files, &signals))
+    })
+    .await
+    .map_err(err)?
 }
 
 // ---------- the culling profile (E-A5): a file you can see, reset, move and share ----------

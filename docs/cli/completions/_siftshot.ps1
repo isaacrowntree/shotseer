@@ -834,7 +834,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
             [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
-            [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it''s filed: only the frames you pick (default), or also every frame the cull calls nothing on (--which passing). A reject never goes. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
+            [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -894,7 +894,6 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         }
         'siftshot;publish;nexxara;live' {
             [CompletionResult]::new('--edition', '--edition', [CompletionResultType]::ParameterName, 'The gallery''s id (from `destinations`)')
-            [CompletionResult]::new('--which', '--which', [CompletionResultType]::ParameterName, 'Which frames go: picks (yours only), passing (also those the cull calls nothing on)')
             [CompletionResult]::new('--send', '--send', [CompletionResultType]::ParameterName, 'What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)')
             [CompletionResult]::new('--source', '--source', [CompletionResultType]::ParameterName, 'Receive from this source this time (as `tether --source`)')
             [CompletionResult]::new('--port', '--port', [CompletionResultType]::ParameterName, 'Port for the camera to connect to (as `tether --port`)')
@@ -922,7 +921,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
             [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
-            [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it''s filed: only the frames you pick (default), or also every frame the cull calls nothing on (--which passing). A reject never goes. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
+            [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -962,7 +961,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
             [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
-            [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it''s filed: only the frames you pick (default), or also every frame the cull calls nothing on (--which passing). A reject never goes. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
+            [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             break
         }
         'siftshot;publish;help;nexxara;signin' {
@@ -1478,7 +1477,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
             [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
-            [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it''s filed: only the frames you pick (default), or also every frame the cull calls nothing on (--which passing). A reject never goes. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
+            [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             break
         }
         'siftshot;help;publish;nexxara;signin' {

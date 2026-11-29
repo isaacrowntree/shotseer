@@ -423,8 +423,8 @@ export const commands = {
 	publishOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_open", { url }, options),
 	publishLiveStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LiveInfo_Serialize>("publish_live_status", undefined, options),
 	/**
-	 *  Switch live publishing on or off, for a gallery and a choice of frames. Applies at once while
-	 *  tethering (a change of gallery or choice starts a new session; the old one finishes its queue).
+	 *  Switch live publishing (the frames you pick) on or off for a gallery. Applies at once while
+	 *  tethering (a change of gallery starts a new session; the old one finishes its queue).
 	 */
 	publishLiveSet: (choice: LivePublishChoice_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LiveInfo_Serialize>("publish_live_set", { choice }, options),
 	/**  Try failed frames now (back online). */
@@ -2078,16 +2078,16 @@ export type LiveFrame = LiveFrame_Serialize | LiveFrame_Deserialize;
 
 /**  Where a frame stands. */
 export type LiveFrameState = 
-/**  Not picked yet (or the cull hasn't looked at it). */
+/**  Not picked yet. */
 "waiting" | 
-/**  Rejected, or the cull called it: it goes only if you pick it. */
+/**  Rejected: it goes only if you pick it after all. */
 "held" | "queued" | "sending" | "sent" | "failed";
 
 export type LiveFrame_Deserialize = {
 	photo: string,
 	name: string,
 	state: LiveFrameState,
-	/**  Why it waits, is held or failed ("not picked yet", "rejected", "Soft", the site's answer). */
+	/**  Why it waits, is held or failed ("not picked yet", "rejected", the site's answer). */
 	why?: string | null,
 	/**  It was already in the gallery (nothing added twice). */
 	duplicate: boolean,
@@ -2097,7 +2097,7 @@ export type LiveFrame_Serialize = {
 	photo: string,
 	name: string,
 	state: LiveFrameState,
-	/**  Why it waits, is held or failed ("not picked yet", "rejected", "Soft", the site's answer). */
+	/**  Why it waits, is held or failed ("not picked yet", "rejected", the site's answer). */
 	why: string | null,
 	/**  It was already in the gallery (nothing added twice). */
 	duplicate: boolean,
@@ -2131,14 +2131,12 @@ export type LivePublishChoice = LivePublishChoice_Serialize | LivePublishChoice_
 export type LivePublishChoice_Deserialize = {
 	on: boolean,
 	destination?: Destination_Deserialize | null,
-	which: LiveWhich,
 };
 
 /**  The live-publish choice as the UI edits it. */
 export type LivePublishChoice_Serialize = {
 	on: boolean,
 	destination: Destination_Serialize | null,
-	which: LiveWhich,
 };
 
 /**  What the tether bar shows. */
@@ -2152,7 +2150,6 @@ export type LivePublishStatus_Deserialize = {
 	/**  Tethering stopped: finishing what's queued. */
 	finishing: boolean,
 	destination?: Destination_Deserialize | null,
-	which: LiveWhich,
 	job?: string | null,
 	waiting: number,
 	held: number,
@@ -2175,7 +2172,6 @@ export type LivePublishStatus_Serialize = {
 	/**  Tethering stopped: finishing what's queued. */
 	finishing: boolean,
 	destination: Destination_Serialize | null,
-	which: LiveWhich,
 	job: string | null,
 	waiting: number,
 	held: number,
@@ -2189,13 +2185,6 @@ export type LivePublishStatus_Serialize = {
 	/**  Newest first, at most [`FRAMES_SHOWN`]. */
 	frames: LiveFrame_Serialize[],
 };
-
-/**  Which tethered frames go. */
-export type LiveWhich = 
-/**  Only the frames you pick (the safe default: nothing reaches a client's gallery unseen). */
-"picks" | 
-/**  Frames the cull calls nothing on and you haven't rejected, plus your picks. */
-"passing";
 
 /**  Travel machine: its main library appeared on the network (its name). */
 export type MainFoundEvent = string;

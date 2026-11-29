@@ -159,12 +159,13 @@
       const to = saved.get(g.path) ?? { ...NO_EDIT };
       if (JSON.stringify(to) !== JSON.stringify(g.from)) {
         const put = (e: Edit) => async () => {
-          await commands.saveEdit(g.path, e);
+          // Shown before it's saved: a change made the moment the save lands (a key right after
+          // undo/redo) builds on this edit and isn't overwritten by it afterwards.
           saved.set(g.path, e);
-          // Still on that photo with its settings loaded: show it.
-          if (app.viewer && editFor && editFor.view === g.path && shot === editFor) {
-            edit = { ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); refreshAfterSave(g.path);
-          }
+          const here = () => app.viewer && editFor && editFor.view === g.path && shot === editFor;
+          if (here()) { edit = { ...e }; crop = e.crop ?? [0, 0, 1, 1]; queueRender(); }
+          await commands.saveEdit(g.path, e);
+          if (here()) refreshAfterSave(g.path);
         };
         const step = undo.push(`edit (${g.name})`, put(g.from), put(to));
         words?.then((w) => { step.what = `${w} (${g.name})`; }, () => {});

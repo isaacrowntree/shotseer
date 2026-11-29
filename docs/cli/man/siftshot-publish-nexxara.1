@@ -35,4 +35,4 @@ siftshot\-publish\-nexxara\-jobs(1)
 Uploads that didn\*(Aqt finish (to \-\-resume)
 .TP
 siftshot\-publish\-nexxara\-live(1)
-Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it\*(Aqs filed: only the frames you pick (default), or also every frame the cull calls nothing on (\-\-which passing). A reject never goes. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`
+Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark \-\-flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`

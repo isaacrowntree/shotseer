@@ -379,7 +379,7 @@ fn publish_live_sends_a_tethered_frame_once_it_is_picked() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let plan: Value = serde_json::from_slice(o.stdout.split(|b| *b == b'\n').next().unwrap()).unwrap();
     assert_eq!((plan["event"].as_str(), plan["dry_run"].as_bool()), (Some("plan"), Some(true)), "{plan}");
-    assert_eq!(plan["plan"]["which"], "picks", "picks only unless asked");
+    assert!(plan["plan"].get("which").is_none(), "picks only: there's no choice to make");
     assert_eq!(plan["plan"]["share"]["names"], false, "names stay home unless asked");
     let o = live(&["--edition", "ed-day-1"]).output().unwrap();
     assert_eq!(stderr_error(&o)["code"], "needs_confirmation");

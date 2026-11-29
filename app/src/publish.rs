@@ -9,7 +9,7 @@
 //! the address that would open is written to `publish-opened` beside the settings.
 //!
 //! Live publishing (stream LIVEPUB, `siftshot::publish::live`): while tethering, with it switched on
-//! for a gallery, a session follows the tether receiver: new frames that qualify (picks by default)
+//! for a gallery, a session follows the tether receiver: the frames you pick
 //! go through one resumable job with the Publish sheet's choices; Pause pauses it; switching
 //! tethering off finishes what's queued and leaves anything unsent for Resume.
 
@@ -276,7 +276,7 @@ pub(crate) fn publish_open(app: AppHandle, url: String) -> Res<()> {
 
 // ---------- live publishing while tethering (stream LIVEPUB) ----------
 
-use siftshot::publish::live::{self, Live, LiveSettings, LiveStatus, Which};
+use siftshot::publish::live::{self, Live, LiveSettings, LiveStatus};
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 /// The last status heard (a session that ended keeps showing its frames until the next one).
@@ -297,7 +297,6 @@ pub(crate) struct LiveInfo {
 pub(crate) struct LivePublishChoice {
     pub on: bool,
     pub destination: Option<Destination>,
-    pub which: Which,
 }
 
 fn live_info() -> LiveInfo {
@@ -308,24 +307,17 @@ fn live_info() -> LiveInfo {
         None => LAST.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default(),
     };
     let p = Settings::load().publish;
-    LiveInfo {
-        settings: LivePublishChoice { on: ls.on, destination: ls.destination, which: ls.which },
-        status,
-        send: p.send,
-        share: p.share,
-    }
+    LiveInfo { settings: LivePublishChoice { on: ls.on, destination: ls.destination }, status, send: p.send, share: p.share }
 }
 
 /// Follow tethering (called by `apply_tether`): a session runs while tethering is on and live
 /// publishing is chosen for a gallery; it pauses with the tether bar's Pause; when tethering stops (or
-/// the gallery or choice changes) it ends, finishing what's queued in the background.
+/// the gallery changes) it ends, finishing what's queued in the background.
 pub(crate) fn live_follow(app: &AppHandle, tethering: bool, paused: bool) {
     let mut ls = LiveSettings::load();
     let want = tethering && ls.on && ls.destination.is_some();
     let mut cur = LIVE.lock().unwrap_or_else(|p| p.into_inner());
-    let same = |st: &LiveStatus| {
-        st.destination.as_ref().map(|d| &d.id) == ls.destination.as_ref().map(|d| &d.id) && st.which == ls.which && !st.finishing
-    };
+    let same = |st: &LiveStatus| st.destination.as_ref().map(|d| &d.id) == ls.destination.as_ref().map(|d| &d.id) && !st.finishing;
     if cur.as_ref().is_some_and(|l| !want || !same(&l.status()))
         && let Some(l) = cur.take()
     {
@@ -348,14 +340,7 @@ pub(crate) fn live_follow(app: &AppHandle, tethering: bool, paused: bool) {
         let job = live::session_job(ls.job.as_deref(), &jobs, "nexxara", &srv, dest, choice.send, choice.share);
         ls.job = Some(job.id.clone());
         let _ = ls.save();
-        let judge: Option<live::Judge> = (ls.which == Which::Passing).then(|| {
-            let app = app.clone();
-            let j: live::Judge = Arc::new(move |ps: &[PathBuf]| {
-                crate::cull::live_calls(&app, ps).into_iter().map(|c| (PathBuf::from(c.path), c.calls)).collect()
-            });
-            j
-        });
-        let opts = live::Options { which: ls.which, judge, ..Default::default() };
+        let opts = live::Options::default();
         let app2 = app.clone();
         *cur = Some(Live::start(p, job, jobs, opts, move |st| {
             *LAST.lock().unwrap_or_else(|p| p.into_inner()) = Some(st.clone());
@@ -387,8 +372,8 @@ pub(crate) fn publish_live_status() -> LiveInfo {
     live_info()
 }
 
-/// Switch live publishing on or off, for a gallery and a choice of frames. Applies at once while
-/// tethering (a change of gallery or choice starts a new session; the old one finishes its queue).
+/// Switch live publishing (the frames you pick) on or off for a gallery. Applies at once while
+/// tethering (a change of gallery starts a new session; the old one finishes its queue).
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn publish_live_set(app: AppHandle, choice: LivePublishChoice) -> Res<LiveInfo> {
@@ -399,7 +384,6 @@ pub(crate) async fn publish_live_set(app: AppHandle, choice: LivePublishChoice) 
         let mut ls = LiveSettings::load();
         ls.on = choice.on;
         ls.destination = choice.destination;
-        ls.which = choice.which;
         ls.save().map_err(err)?;
         crate::tether::apply_tether(&app);
         Ok(live_info())

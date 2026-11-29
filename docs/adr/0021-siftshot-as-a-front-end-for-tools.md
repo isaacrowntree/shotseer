@@ -57,19 +57,18 @@ Siftshot library. Small protocol, already the same job as tethering.
 ## Addendum: live publishing while tethering (2026-11-29, stream LIVEPUB)
 
 **Decision.** While a tether session runs (FTP, USB or Phone) and live publishing is switched on for a gallery, each
-frame the importer files is considered for that gallery (`publish::live`). By default **only the frames the
-photographer picks go** (`Which::Picks`); the other choice is **picks plus every frame the cull calls nothing on**
-(no misfire, softness, closed eyes or missed focus) **and that isn't rejected** (`Which::Passing`). A reject never
-goes; a frame queued but not yet sent that is rejected or un-picked goes back to waiting; a pick always goes, even
-over the cull's call.
+frame the importer files waits in the session, and **only the frames the photographer picks go**, as they're picked.
+There is no other choice, in the app or the CLI. A reject never goes; a frame queued but not yet sent that is
+rejected or un-picked goes back to waiting; a rejected frame picked after all goes. Nothing is ever unpublished.
 
-**Why picks by default.** A live gallery is seen by clients and guests the same night, and Nexxara has no "unpublish"
-in contract v1: whatever goes stays until someone deletes it there. "Everything not rejected" would publish every
-frame the moment it lands, before anyone could reject it (frames arrive unmarked), so a blink or a misfire would be
-public first. The cull is good at blur and misfires but it is a suggestion (D3), never a mark, and it can't judge an
-unflattering expression or a private moment. Picking is one key (P) in the loupe or grid, already how the
-photographer marks keepers while tethering, so the safe default costs one keystroke per frame. "Passing" is there for
-volume shoots where speed matters more, chosen explicitly, and it still never sends a reject.
+**Why picks only (owner's decision, 2026-11-29).** On a good day about one frame in five is one the owner would
+publish, so anything broader would put mostly unwanted frames in front of clients and guests the same night, and
+Nexxara has no "unpublish" in contract v1: whatever goes stays until someone deletes it there. "Everything not
+rejected" would send every frame the moment it lands, before anyone could reject it (frames arrive unmarked). A
+"passes the cull" option was built and then removed: the cull is good at blur and misfires, but it is a suggestion
+(D3), never a mark, and passing it is far from being worth publishing; it can't judge an expression or a private
+moment either. Picking is one key (P) in the loupe or grid, already how the photographer marks keepers while
+tethering.
 
 **How it reuses the publish path.** One resumable `Job` per session (saved beside the settings, its id in
 `publish-live.json` so a restart mid-shoot carries on; frames waiting for a pick are kept in the job's `held` list),
@@ -88,7 +87,8 @@ publishing needs nothing more: a frame is an ordinary upload. Not added (possibl
 a segment → collection mapping (`collectionId` exists), and a delete/unpublish route for a frame un-picked after it
 went.
 
-**UI and CLI.** The tether bar's "Publish live…" (gallery, which frames, what's shared, each frame's state: waiting,
-held, queued, sending, sent, failed with the reason; Try failed again). CLI `siftshot publish nexxara live --edition
-ID [--which picks|passing] [--send …] [--share-names …] [--source …] [--dry-run] [--yes] --json`: tethers as `tether`
-does; `--dry-run` checks the sign-in and gallery and receives nothing; without a terminal it needs `--yes`.
+**UI and CLI.** The tether bar's "Publish live…" (gallery, what's shared, each frame's state: waiting for a pick,
+held (rejected), queued, sending, sent, failed with the reason; Try failed again). CLI `siftshot publish nexxara live
+--edition ID [--send …] [--share-names …] [--source …] [--dry-run] [--yes] --json`: tethers as `tether` does, and
+frames are picked in the app or with `siftshot mark --flag pick`; `--dry-run` checks the sign-in and gallery and
+receives nothing; without a terminal it needs `--yes`.

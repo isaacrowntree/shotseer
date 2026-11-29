@@ -1,13 +1,13 @@
 <script lang="ts">
   // stream LIVEPUB: publish while tethering (ADR 0021 addendum). On the tether bar: a switch with the
-  // gallery and which frames go (your picks by default, or also those the cull calls nothing on),
-  // what each frame sends (the Publish sheet's choices: People's names only if ticked there), and each
-  // new frame's state: waiting for a pick, held (rejected, or called by the cull), queued, sending,
-  // sent, failed with the reason. Pause on the bar pauses it; switching tethering off finishes the queue.
+  // gallery (only the frames you pick go: no other choice, the owner's decision), what each frame
+  // sends (the Publish sheet's choices: People's names only if ticked there), and each new frame's
+  // state: waiting for a pick, held (rejected), queued, sending, sent, failed with the reason. Pause
+  // on the bar pauses it; switching tethering off finishes the queue.
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte";
   import { commands, events } from "../lib/bindings";
-  import type { Destination, LiveInfo_Serialize as LiveInfo, LivePublishStatus_Serialize as LiveStatus, LiveWhich, LiveFrame_Serialize as Frame } from "../lib/bindings";
+  import type { Destination, LiveInfo_Serialize as LiveInfo, LivePublishStatus_Serialize as LiveStatus, LiveFrame_Serialize as Frame } from "../lib/bindings";
   import { announce } from "../lib/announce";
 
   let info = $state<LiveInfo | null>(null);
@@ -17,13 +17,12 @@
   let signedIn = $state<boolean | null>(null);
   let dests = $state<Destination[]>([]);
   let dest = $state("");
-  let which = $state<LiveWhich>("picks");
   let busy = $state(false);
   let problem = $state<string | null>(null);
 
   const on = $derived(!!info?.settings.on);
   async function load() {
-    try { info = await commands.publishLiveStatus(); which = info.settings.which; live = null; } catch (e) { problem = String(e); }
+    try { info = await commands.publishLiveStatus(); live = null; } catch (e) { problem = String(e); }
   }
   onMount(() => {
     load();
@@ -53,9 +52,9 @@
     busy = true; problem = null;
     try {
       const d = dests.find((x) => x.id === dest) ?? info?.settings.destination ?? null;
-      info = await commands.publishLiveSet({ on: turnOn, destination: d, which });
+      info = await commands.publishLiveSet({ on: turnOn, destination: d });
       live = null;
-      app.showToast(turnOn ? `Publishing live to ${d?.name ?? "the gallery"}: ${which === "picks" ? "each frame you pick" : "frames that pass the cull, and your picks"}` : "Live publishing off: what's queued still goes");
+      app.showToast(turnOn ? `Publishing live to ${d?.name ?? "the gallery"}: each frame you pick` : "Live publishing off: what's queued still goes");
       if (turnOn) open = false;
     } catch (e) { problem = String(e); } finally { busy = false; }
   }
@@ -99,11 +98,7 @@
         <select id="live-dest" bind:value={dest} disabled={on}>
           {#each dests as d (d.id)}<option value={d.id}>{d.subgroup} › {d.name}</option>{/each}
         </select>
-        <fieldset disabled={on}>
-          <legend>Which frames go</legend>
-          <label><input type="radio" name="live-which" id="live-which-picks" value="picks" bind:group={which} /> Only the ones I pick</label>
-          <label><input type="radio" name="live-which" id="live-which-passing" value="passing" bind:group={which} /> Also any the cull finds nothing wrong with (never a reject)</label>
-        </fieldset>
+        <p class="meta" id="live-which">Only the frames you pick go (P), as you pick them. A reject never goes, and nothing sent is taken back.</p>
         <p class="meta" id="live-shares">{shares}</p>
         <span class="row">
           {#if on}<button class="btn" type="button" id="live-toggle" disabled={busy} onclick={() => set(false)}>Stop publishing live</button>
@@ -130,8 +125,6 @@
   .pop { position: absolute; bottom: calc(100% + 12px); right: 0; width: min(420px, calc(100vw - 48px)); display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r3); background: var(--panel); border: 1px solid var(--line); box-shadow: 0 16px 40px oklch(0 0 0 / 0.35); }
   label { display: block; }
   select { padding: 4px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
-  fieldset { border: 1px solid var(--line); border-radius: var(--r2); padding: 6px 10px 8px; margin: 0; display: grid; gap: 4px; }
-  legend { color: var(--muted); font-size: var(--step--1); padding: 0 4px; }
   .row { display: flex; gap: 8px; align-items: center; }
   .meta { margin: 0; color: var(--muted); font-size: var(--step--1); }
   .problem { margin: 0; color: var(--danger); }

@@ -1287,7 +1287,7 @@
       <li><a href="#siftshot-publish-nexxara-destinations"><code>destinations</code></a> The galleries (company › event › edition) you can upload to</li>
       <li><a href="#siftshot-publish-nexxara-upload"><code>upload</code></a> Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable</li>
       <li><a href="#siftshot-publish-nexxara-jobs"><code>jobs</code></a> Uploads that didn't finish (to --resume)</li>
-      <li><a href="#siftshot-publish-nexxara-live"><code>live</code></a> Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it's filed: only the frames you pick (default), or also every frame the cull calls nothing on (--which passing). A reject never goes. Uses the job, retries and resume of `upload`: what's left when you stop resumes with `upload --resume`</li>
+      <li><a href="#siftshot-publish-nexxara-live"><code>live</code></a> Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what's left when you stop resumes with `upload --resume`</li>
     </ul>
   </article>
   <article class="cli-cmd" id="siftshot-publish-nexxara-signin">
@@ -1396,13 +1396,11 @@
   </article>
   <article class="cli-cmd" id="siftshot-publish-nexxara-live">
     <h2><a href="#siftshot-publish-nexxara-live">siftshot publish nexxara live</a></h2>
-    <p>Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it's filed: only the frames you pick (default), or also every frame the cull calls nothing on (--which passing). A reject never goes. Uses the job, retries and resume of `upload`: what's left when you stop resumes with `upload --resume`</p>
+    <p>Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what's left when you stop resumes with `upload --resume`</p>
     <pre class="usage">siftshot publish nexxara live [OPTIONS] --edition &lt;ID&gt;</pre>
     <dl>
       <dt><code>--edition &lt;ID&gt;</code></dt>
       <dd>The gallery's id (from `destinations`)</dd>
-      <dt><code>--which &lt;WHICH&gt;</code></dt>
-      <dd>Which frames go: picks (yours only), passing (also those the cull calls nothing on) <span class="muted">(default: <code>picks</code>; one of <code>picks</code>, <code>passing</code>)</span></dd>
       <dt><code>--send &lt;SEND&gt;</code></dt>
       <dd>What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px) <span class="muted">(default: <code>original</code>; one of <code>original</code>, <code>full</code>, <code>web</code>)</span></dd>
       <dt><code>--no-time</code></dt>

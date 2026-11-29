@@ -635,17 +635,14 @@ pub(crate) enum NexxaraCmd {
     },
     /// Uploads that didn't finish (to --resume).
     Jobs,
-    /// Publish while tethering: receive shots as `tether` does and send each new frame that
-    /// qualifies to a gallery as it's filed: only the frames you pick (default), or also every frame
-    /// the cull calls nothing on (--which passing). A reject never goes. Uses the job, retries and
-    /// resume of `upload`: what's left when you stop resumes with `upload --resume`.
+    /// Publish while tethering: receive shots as `tether` does and send each frame you pick
+    /// (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and
+    /// nothing sent is taken back. Uses the job, retries and resume of `upload`: what's left when
+    /// you stop resumes with `upload --resume`.
     Live {
         /// The gallery's id (from `destinations`).
         #[arg(long, value_name = "ID")]
         edition: String,
-        /// Which frames go: picks (yours only), passing (also those the cull calls nothing on).
-        #[arg(long, default_value = "picks", value_parser = ["picks", "passing"])]
-        which: String,
         #[command(flatten)]
         share: ShareArgs,
         /// Receive from this source this time (as `tether --source`).
@@ -1192,8 +1189,8 @@ fn run(cmd: Cmd) -> Result<()> {
             NexxaraCmd::Upload { edition, picks, share, resume, files, .. } => {
                 cli::publish::upload(server, edition, picks, files, share.send.clone(), share.share(), resume)
             }
-            NexxaraCmd::Live { edition, which, share, source, port, dry_run, yes, .. } => {
-                cli::publish::live(server, edition, &which, &share.send, share.share(), source, port, dry_run, yes)
+            NexxaraCmd::Live { edition, share, source, port, dry_run, yes, .. } => {
+                cli::publish::live(server, edition, &share.send, share.share(), source, port, dry_run, yes)
             }
             NexxaraCmd::Jobs => cli::publish::jobs(),
         },

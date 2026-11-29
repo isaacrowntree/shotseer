@@ -3812,7 +3812,7 @@
             "$ref": "#/$defs/LiveFrameState"
           },
           "why": {
-            "description": "Why it waits, is held or failed (\"not picked yet\", \"rejected\", \"Soft\", the site's answer).",
+            "description": "Why it waits, is held or failed (\"not picked yet\", \"rejected\", the site's answer).",
             "type": [
               "string",
               "null"
@@ -3841,19 +3841,19 @@
           },
           {
             "const": "waiting",
-            "description": "Not picked yet (or the cull hasn't looked at it).",
+            "description": "Not picked yet.",
             "type": "string"
           },
           {
             "const": "held",
-            "description": "Rejected, or the cull called it: it goes only if you pick it.",
+            "description": "Rejected: it goes only if you pick it after all.",
             "type": "string"
           }
         ]
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "One line of `publish nexxara live --json`, besides `tether`'s own lines (`ready`, `received`,\n`filed`…): `plan` (the gallery, which frames go, what's shared; with `--dry-run` the only line),\n`frame` (a frame's state changed: waiting, held, queued, sending, sent, failed, with why), `problem`\n(sending stopped: signed out, no access, storage full), `stopped` (the job id to `upload --resume`).",
+    "description": "One line of `publish nexxara live --json`, besides `tether`'s own lines (`ready`, `received`,\n`filed`…): `plan` (the gallery, what's sent and shared; with `--dry-run` the only line),\n`frame` (a frame's state changed: waiting, held, queued, sending, sent, failed, with why), `problem`\n(sending stopped: signed out, no access, storage full), `stopped` (the job id to `upload --resume`).",
     "properties": {
       "dry_run": {
         "type": [

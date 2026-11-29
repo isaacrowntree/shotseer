@@ -994,7 +994,7 @@ Besides `schema` and `command`:
 ### publish-nexxara-live
 
 `siftshot publish nexxara live --json`: one object per line. One line of `publish nexxara live --json`, besides `tether`'s own lines (`ready`, `received`,
-`filed`…): `plan` (the gallery, which frames go, what's shared; with `--dry-run` the only line),
+`filed`…): `plan` (the gallery, what's sent and shared; with `--dry-run` the only line),
 `frame` (a frame's state changed: waiting, held, queued, sending, sent, failed, with why), `problem`
 (sending stopped: signed out, no access, storage full), `stopped` (the job id to `upload --resume`).
 

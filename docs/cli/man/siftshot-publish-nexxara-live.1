@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH siftshot-publish-nexxara-live 1  "live " 
 .SH NAME
-siftshot\-publish\-nexxara\-live \- Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it\*(Aqs filed: only the frames you pick (default), or also every frame the cull calls nothing on (\-\-which passing). A reject never goes. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`
+siftshot\-publish\-nexxara\-live \- Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark \-\-flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`
 .SH SYNOPSIS
-\fBsiftshot publish nexxara live\fR [\fB\-\-server\fR] [\fB\-\-which\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-source\fR] [\fB\-\-port\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-edition\fR> 
+\fBsiftshot publish nexxara live\fR [\fB\-\-server\fR] [\fB\-\-send\fR] [\fB\-\-no\-time\fR] [\fB\-\-no\-keywords\fR] [\fB\-\-share\-names\fR] [\fB\-\-no\-quality\fR] [\fB\-\-no\-faces\fR] [\fB\-\-no\-captions\fR] [\fB\-\-no\-ai\fR] [\fB\-\-source\fR] [\fB\-\-port\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-edition\fR> 
 .SH DESCRIPTION
-Publish while tethering: receive shots as `tether` does and send each new frame that qualifies to a gallery as it\*(Aqs filed: only the frames you pick (default), or also every frame the cull calls nothing on (\-\-which passing). A reject never goes. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`
+Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark \-\-flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what\*(Aqs left when you stop resumes with `upload \-\-resume`
 .SH OPTIONS
 .TP
 \fB\-\-edition\fR \fI<ID>\fR
@@ -14,19 +14,6 @@ The gallery\*(Aqs id (from `destinations`)
 .TP
 \fB\-\-server\fR \fI<URL>\fR
 Nexxara\*(Aqs address (default: Settings, else production)
-.TP
-\fB\-\-which\fR \fI<WHICH>\fR [default: picks]
-Which frames go: picks (yours only), passing (also those the cull calls nothing on)
-.br
-
-.br
-\fIPossible values:\fR
-.RS 14
-.IP \(bu 2
-picks
-.IP \(bu 2
-passing
-.RE
 .TP
 \fB\-\-send\fR \fI<SEND>\fR [default: original]
 What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)

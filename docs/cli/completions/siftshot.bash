@@ -4096,7 +4096,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__publish__subcmd__nexxara__subcmd__live)
-            opts="-n -y -h --edition --which --send --no-time --no-keywords --share-names --no-quality --no-faces --no-captions --no-ai --source --port --dry-run --yes --json --server --help"
+            opts="-n -y -h --edition --send --no-time --no-keywords --share-names --no-quality --no-faces --no-captions --no-ai --source --port --dry-run --yes --json --server --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4104,10 +4104,6 @@ _siftshot() {
             case "${prev}" in
                 --edition)
                     COMPREPLY=($(compgen -f "${cur}"))
-                    return 0
-                    ;;
-                --which)
-                    COMPREPLY=($(compgen -W "picks passing" -- "${cur}"))
                     return 0
                     ;;
                 --send)
