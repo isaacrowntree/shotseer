@@ -108,6 +108,19 @@ From the "Rust quality" table and maturity list in 2026-11-ui-fixes.md, minus wh
 - A CLI for the clip hand-off (`handoff::copy_to`), with a contract row.
 - A real-burst ear-focus set for `faceeval` to measure the 0.35 threshold (needs your bursts; never your real media in tests).
 
+### CULLSLOW: slow shutter plus flash means the blur is intended (owner, 2026-11-30)
+The first real night (Sony A7 V, 0.4 s, f/8, ISO 100, rear-curtain flash, light trails) showed the sharpness
+check has no idea of intended motion blur: it reads only pixels, not shutter or flash, so a dance-floor night's best
+frames land in Suggested rejects.
+- **Read the style from EXIF.** Use exposure time, the flash fired, and the flash mode (rear curtain or slow sync where the maker notes say so). Per frame, and per burst or day when most frames share it.
+- **When it's slow shutter with flash, judge only the flash-frozen subject.** Measure sharpness on the face or subject region (Vision faces, else the brightest skin-toned region the flash lit), never the whole frame. Trails and ghosting are not "soft".
+- **Misfire becomes "flash didn't reach the subject".** Flag a frame only when the subject is dark or missing, and say so as its reason.
+- **Proof:**
+  - synthetic frames, a sharp face over smeared trails, kept;
+  - the same frame without the frozen face, flagged with the right reason;
+  - a `faceeval`-style set from the owner's night, judged by the owner, never committed (real media).
+- **UI:** the day says once "Slow-shutter flash: judged on the flash-lit subject, not the trails", and a switch turns it off.
+
 ### C2-REST: tethering leftovers (stream C2's "Left")
 - J7-02 network and firewall checklist.
 - J7-03 Active-mode (PORT) detection, which needs a libunftp command hook.
