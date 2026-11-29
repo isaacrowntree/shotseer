@@ -78,6 +78,12 @@
       <a class="chip" href="#siftshot-segment">siftshot segment</a>
       <a class="chip" href="#siftshot-segment-list">siftshot segment list</a>
       <a class="chip" href="#siftshot-segment-rename">siftshot segment rename</a>
+      <a class="chip" href="#siftshot-watermark">siftshot watermark</a>
+      <a class="chip" href="#siftshot-watermark-list">siftshot watermark list</a>
+      <a class="chip" href="#siftshot-watermark-add">siftshot watermark add</a>
+      <a class="chip" href="#siftshot-watermark-set">siftshot watermark set</a>
+      <a class="chip" href="#siftshot-watermark-remove">siftshot watermark remove</a>
+      <a class="chip" href="#siftshot-watermark-clear">siftshot watermark clear</a>
       <a class="chip" href="#siftshot-config">siftshot config</a>
       <a class="chip" href="#siftshot-sync">siftshot sync</a>
       <a class="chip" href="#siftshot-sync-status">siftshot sync status</a>
@@ -169,6 +175,7 @@
       <li><a href="#siftshot-tether"><code>tether</code></a> Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera's FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)</li>
       <li><a href="#siftshot-phone"><code>phone</code></a> Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones</li>
       <li><a href="#siftshot-segment"><code>segment</code></a> A day's segments: numbered sub-folders (&quot;01 Ceremony&quot;, &quot;02&quot;) started while tethered, named now or later</li>
+      <li><a href="#siftshot-watermark"><code>watermark</code></a> Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on</li>
       <li><a href="#siftshot-config"><code>config</code></a> Show the saved settings and where they live (passwords and keys left out)</li>
       <li><a href="#siftshot-sync"><code>sync</code></a> Main library ⇄ travel machine over the home network (see `siftshot sync --help`)</li>
       <li><a href="#siftshot-components"><code>components</code></a> Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes</li>
@@ -1057,6 +1064,125 @@
       <dd>Print help</dd>
     </dl>
   </article>
+  <article class="cli-cmd" id="siftshot-watermark">
+    <h2><a href="#siftshot-watermark">siftshot watermark</a></h2>
+    <p>Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on</p>
+    <pre class="usage">siftshot watermark &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-watermark-list"><code>list</code></a> Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies</li>
+      <li><a href="#siftshot-watermark-add"><code>add</code></a> Add a watermark: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export's size), copied into Siftshot's data folder so deleting the original doesn't lose it; or --text. It's on (laid on every export and publish) unless --off</li>
+      <li><a href="#siftshot-watermark-set"><code>set</code></a> Switch a watermark (by name or number) on or off, or change how it looks</li>
+      <li><a href="#siftshot-watermark-remove"><code>remove</code></a> Remove a watermark (by name or number). Asks first</li>
+      <li><a href="#siftshot-watermark-clear"><code>clear</code></a> Remove every watermark (exports and publishing go without). Asks first</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-watermark-list">
+    <h2><a href="#siftshot-watermark-list">siftshot watermark list</a></h2>
+    <p>Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies</p>
+    <pre class="usage">siftshot watermark list [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-watermark-add">
+    <h2><a href="#siftshot-watermark-add">siftshot watermark add</a></h2>
+    <p>Add a watermark: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export's size), copied into Siftshot's data folder so deleting the original doesn't lose it; or --text. It's on (laid on every export and publish) unless --off</p>
+    <pre class="usage">siftshot watermark add [OPTIONS] [PICTURE]</pre>
+    <dl>
+      <dt><code>&lt;PICTURE&gt;</code></dt>
+      <dd>The picture (PNG, JPEG or SVG)</dd>
+      <dt><code>--text &lt;TEXT&gt;</code></dt>
+      <dd>A line of text instead of a picture (&quot;© Ana Silva 2026&quot;)</dd>
+      <dt><code>--name &lt;NAME&gt;</code></dt>
+      <dd>What to call it (default: the file's name, or the text)</dd>
+      <dt><code>--corner &lt;CORNER&gt;</code></dt>
+      <dd>Where it sits: bottom-right (default), bottom-left, top-left, top-right or centre</dd>
+      <dt><code>--size &lt;SIZE&gt;</code></dt>
+      <dd>Its width as a share of the photo's width, 0.02 to 0.6 (default 0.15)</dd>
+      <dt><code>--opacity &lt;OPACITY&gt;</code></dt>
+      <dd>0.05 to 1 (default 0.8)</dd>
+      <dt><code>--shadow</code></dt>
+      <dd>A soft shadow under it, so it reads on light and dark parts</dd>
+      <dt><code>--no-shadow</code></dt>
+      <dd>No shadow</dd>
+      <dt><code>--off</code></dt>
+      <dd>Keep it, but off until switched on</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would be added; copy and change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-watermark-set">
+    <h2><a href="#siftshot-watermark-set">siftshot watermark set</a></h2>
+    <p>Switch a watermark (by name or number) on or off, or change how it looks</p>
+    <pre class="usage">siftshot watermark set [OPTIONS] &lt;WHICH&gt;</pre>
+    <dl>
+      <dt><code>&lt;WHICH&gt;</code></dt>
+      <dd>Its name or number (from `watermark list`)</dd>
+      <dt><code>--on</code></dt>
+      <dd>Lay it on exports and publishing</dd>
+      <dt><code>--off</code></dt>
+      <dd>Keep it, but don't lay it</dd>
+      <dt><code>--corner &lt;CORNER&gt;</code></dt>
+      <dd>Where it sits: bottom-right (default), bottom-left, top-left, top-right or centre</dd>
+      <dt><code>--size &lt;SIZE&gt;</code></dt>
+      <dd>Its width as a share of the photo's width, 0.02 to 0.6 (default 0.15)</dd>
+      <dt><code>--opacity &lt;OPACITY&gt;</code></dt>
+      <dd>0.05 to 1 (default 0.8)</dd>
+      <dt><code>--shadow</code></dt>
+      <dd>A soft shadow under it, so it reads on light and dark parts</dd>
+      <dt><code>--no-shadow</code></dt>
+      <dd>No shadow</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would change; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-watermark-remove">
+    <h2><a href="#siftshot-watermark-remove">siftshot watermark remove</a></h2>
+    <p>Remove a watermark (by name or number). Asks first</p>
+    <pre class="usage">siftshot watermark remove [OPTIONS] &lt;WHICH&gt;</pre>
+    <dl>
+      <dt><code>&lt;WHICH&gt;</code></dt>
+      <dd>Its name or number (from `watermark list`)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would be removed; change nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-watermark-clear">
+    <h2><a href="#siftshot-watermark-clear">siftshot watermark clear</a></h2>
+    <p>Remove every watermark (exports and publishing go without). Asks first</p>
+    <pre class="usage">siftshot watermark clear [OPTIONS]</pre>
+    <dl>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would be removed; change nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
   <article class="cli-cmd" id="siftshot-config">
     <h2><a href="#siftshot-config">siftshot config</a></h2>
     <p>Show the saved settings and where they live (passwords and keys left out)</p>
@@ -1383,6 +1509,8 @@
       <dd>Don't send titles and captions</dd>
       <dt><code>--no-ai</code></dt>
       <dd>Don't let Nexxara's AI describe what Siftshot didn't send</dd>
+      <dt><code>--watermark</code></dt>
+      <dd>Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)</dd>
       <dt><code>--resume &lt;JOB&gt;</code></dt>
       <dd>Carry on with an interrupted upload (its id from `jobs` or the end of the run)</dd>
       <dt><code>&lt;FILES&gt;</code></dt>
@@ -1431,6 +1559,8 @@
       <dd>Don't send titles and captions</dd>
       <dt><code>--no-ai</code></dt>
       <dd>Don't let Nexxara's AI describe what Siftshot didn't send</dd>
+      <dt><code>--watermark</code></dt>
+      <dd>Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)</dd>
       <dt><code>--source &lt;SOURCE&gt;</code></dt>
       <dd>Receive from this source this time (as `tether --source`) <span class="muted">(one of <code>ftp</code>, <code>usb</code>, <code>phone</code>)</span></dd>
       <dt><code>--port &lt;PORT&gt;</code></dt>

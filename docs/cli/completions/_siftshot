@@ -776,6 +776,129 @@ esac
     ;;
 esac
 ;;
+(watermark)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__watermark_commands" \
+"*::: :->watermark" \
+&& ret=0
+
+    case $state in
+    (watermark)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-watermark-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+'()--text=[A line of text instead of a picture ("© Ana Silva 2026")]:TEXT:_default' \
+'--name=[What to call it (default\: the file'\''s name, or the text)]:NAME:_default' \
+'--corner=[Where it sits\: bottom-right (default), bottom-left, top-left, top-right or centre]:CORNER:_default' \
+'--size=[Its width as a share of the photo'\''s width, 0.02 to 0.6 (default 0.15)]:SIZE:_default' \
+'--opacity=[0.05 to 1 (default 0.8)]:OPACITY:_default' \
+'(--no-shadow)--shadow[A soft shadow under it, so it reads on light and dark parts]' \
+'--no-shadow[No shadow]' \
+'--off[Keep it, but off until switched on]' \
+'-n[Say what would be added; copy and change nothing]' \
+'--dry-run[Say what would be added; copy and change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::picture -- The picture (PNG, JPEG or SVG):_files' \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+'--corner=[Where it sits\: bottom-right (default), bottom-left, top-left, top-right or centre]:CORNER:_default' \
+'--size=[Its width as a share of the photo'\''s width, 0.02 to 0.6 (default 0.15)]:SIZE:_default' \
+'--opacity=[0.05 to 1 (default 0.8)]:OPACITY:_default' \
+'(--off)--on[Lay it on exports and publishing]' \
+'--off[Keep it, but don'\''t lay it]' \
+'(--no-shadow)--shadow[A soft shadow under it, so it reads on light and dark parts]' \
+'--no-shadow[No shadow]' \
+'-n[Say what would change; change nothing]' \
+'--dry-run[Say what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':which -- Its name or number (from `watermark list`):_default' \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+'-n[Say what would be removed; change nothing]' \
+'--dry-run[Say what would be removed; change nothing]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':which -- Its name or number (from `watermark list`):_default' \
+&& ret=0
+;;
+(clear)
+_arguments "${_arguments_options[@]}" : \
+'-n[Say what would be removed; change nothing]' \
+'--dry-run[Say what would be removed; change nothing]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__watermark__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-watermark-help-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(clear)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (config)
 _arguments "${_arguments_options[@]}" : \
 '--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
@@ -1095,6 +1218,7 @@ _arguments "${_arguments_options[@]}" : \
 '--no-faces[Don'\''t send face counts and boxes]' \
 '--no-captions[Don'\''t send titles and captions]' \
 '--no-ai[Don'\''t let Nexxara'\''s AI describe what Siftshot didn'\''t send]' \
+'--watermark[Lay your watermarks that are on (\`siftshot watermark list\`) on the JPEGs Siftshot renders (full, web; an original goes as it is)]' \
 '--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1125,6 +1249,7 @@ phone\:"A phone running Shutterdrop"))' \
 '--no-faces[Don'\''t send face counts and boxes]' \
 '--no-captions[Don'\''t send titles and captions]' \
 '--no-ai[Don'\''t let Nexxara'\''s AI describe what Siftshot didn'\''t send]' \
+'--watermark[Lay your watermarks that are on (\`siftshot watermark list\`) on the JPEGs Siftshot renders (full, web; an original goes as it is)]' \
 '-n[Check the sign-in and the gallery and say what would happen; receive and send nothing]' \
 '--dry-run[Check the sign-in and the gallery and say what would happen; receive and send nothing]' \
 '-y[Don'\''t ask before publishing to the gallery (needed without a terminal)]' \
@@ -1907,6 +2032,42 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(watermark)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__watermark_commands" \
+"*::: :->watermark" \
+&& ret=0
+
+    case $state in
+    (watermark)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-watermark-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(remove)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(clear)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (config)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2238,6 +2399,7 @@ _siftshot_commands() {
 'tether:Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source)\: the camera'\''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with \`siftshot phone pair\`)' \
 'phone:Phones as a tether source (Shutterdrop on iOS or Android)\: pairing and the paired phones' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
+'watermark:Your watermarks\: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on' \
 'config:Show the saved settings and where they live (passwords and keys left out)' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
 'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes' \
@@ -2479,6 +2641,7 @@ _siftshot__subcmd__help_commands() {
 'tether:Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source)\: the camera'\''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with \`siftshot phone pair\`)' \
 'phone:Phones as a tether source (Shutterdrop on iOS or Android)\: pairing and the paired phones' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
+'watermark:Your watermarks\: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on' \
 'config:Show the saved settings and where they live (passwords and keys left out)' \
 'sync:Main library ⇄ travel machine over the home network (see \`siftshot sync --help\`)' \
 'components:Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes' \
@@ -3037,6 +3200,42 @@ _siftshot__subcmd__help__subcmd__unstack_commands() {
 _siftshot__subcmd__help__subcmd__watch_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help watch commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__watermark_commands] )) ||
+_siftshot__subcmd__help__subcmd__watermark_commands() {
+    local commands; commands=(
+'list:Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies' \
+'add:Add a watermark\: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export'\''s size), copied into Siftshot'\''s data folder so deleting the original doesn'\''t lose it; or --text. It'\''s on (laid on every export and publish) unless --off' \
+'set:Switch a watermark (by name or number) on or off, or change how it looks' \
+'remove:Remove a watermark (by name or number). Asks first' \
+'clear:Remove every watermark (exports and publishing go without). Asks first' \
+    )
+    _describe -t commands 'siftshot help watermark commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__watermark__subcmd__add_commands] )) ||
+_siftshot__subcmd__help__subcmd__watermark__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help watermark add commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__watermark__subcmd__clear_commands] )) ||
+_siftshot__subcmd__help__subcmd__watermark__subcmd__clear_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help watermark clear commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__watermark__subcmd__list_commands] )) ||
+_siftshot__subcmd__help__subcmd__watermark__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help watermark list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__watermark__subcmd__remove_commands] )) ||
+_siftshot__subcmd__help__subcmd__watermark__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help watermark remove commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__watermark__subcmd__set_commands] )) ||
+_siftshot__subcmd__help__subcmd__watermark__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help watermark set commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__xmp_commands] )) ||
 _siftshot__subcmd__help__subcmd__xmp_commands() {
@@ -3872,6 +4071,85 @@ _siftshot__subcmd__unstack_commands() {
 _siftshot__subcmd__watch_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot watch commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark_commands] )) ||
+_siftshot__subcmd__watermark_commands() {
+    local commands; commands=(
+'list:Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies' \
+'add:Add a watermark\: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export'\''s size), copied into Siftshot'\''s data folder so deleting the original doesn'\''t lose it; or --text. It'\''s on (laid on every export and publish) unless --off' \
+'set:Switch a watermark (by name or number) on or off, or change how it looks' \
+'remove:Remove a watermark (by name or number). Asks first' \
+'clear:Remove every watermark (exports and publishing go without). Asks first' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot watermark commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__add_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark add commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__clear_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__clear_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark clear commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__help_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__help_commands() {
+    local commands; commands=(
+'list:Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies' \
+'add:Add a watermark\: a PNG (its transparency kept), JPEG or SVG (drawn sharp at each export'\''s size), copied into Siftshot'\''s data folder so deleting the original doesn'\''t lose it; or --text. It'\''s on (laid on every export and publish) unless --off' \
+'set:Switch a watermark (by name or number) on or off, or change how it looks' \
+'remove:Remove a watermark (by name or number). Asks first' \
+'clear:Remove every watermark (exports and publishing go without). Asks first' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot watermark help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__help__subcmd__add_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark help add commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__help__subcmd__clear_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__help__subcmd__clear_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark help clear commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__help__subcmd__list_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark help list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__help__subcmd__remove_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__help__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark help remove commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__help__subcmd__set_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__help__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark help set commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__list_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__remove_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__remove_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark remove commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__watermark__subcmd__set_commands] )) ||
+_siftshot__subcmd__watermark__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot watermark set commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__xmp_commands] )) ||
 _siftshot__subcmd__xmp_commands() {
