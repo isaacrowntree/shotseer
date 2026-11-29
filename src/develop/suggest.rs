@@ -1,0 +1,629 @@
+//! Suggested edits (ADR 0019 addendum, stream AIEDIT): an agent (or `suggest-edit --auto`) proposes
+//! the colour and subject half of a photo's edit ([`Look`]) with a short reason; the owner applies or
+//! dismisses it. Kept in `.siftshot/suggestions.json` (a registered store, ADR 0020) by the shot's key,
+//! with the geometry it was made for: a crop or straighten changed since makes it stale (said, never
+//! applied silently misplaced). Applying merges the look into the photo's edit as one saved change,
+//! keeping the owner's crop, straighten, spots and lens choice.
+
+use super::grade::{Ellipse, Mask};
+use super::subjects::{Subject, key_of};
+use super::{Edit, Geometry, PROCESS};
+use crate::photo_state::{Moves, PhotoStore, Travels};
+use crate::relpath::RelPath;
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an
+/// agent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move
+/// the owner's geometry. Units are the develop sliders' (`SLIDERS`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Look {
+    pub exposure: f32,
+    pub contrast: f32,
+    pub highlights: f32,
+    pub shadows: f32,
+    pub blacks: f32,
+    pub rolloff: f32,
+    pub temp: f32,
+    pub tint: f32,
+    pub vibrance: f32,
+    pub saturation: f32,
+    pub purple_sat: f32,
+    pub purple_lum: f32,
+    pub skin_lum: f32,
+    pub mask: Option<Mask>,
+}
+
+impl Look {
+    /// The look of an edit.
+    pub fn of(e: &Edit) -> Look {
+        let e = e.sanitize();
+        Look {
+            exposure: e.exposure,
+            contrast: e.contrast,
+            highlights: e.highlights,
+            shadows: e.shadows,
+            blacks: e.blacks,
+            rolloff: e.rolloff,
+            temp: e.temp,
+            tint: e.tint,
+            vibrance: e.vibrance,
+            saturation: e.saturation,
+            purple_sat: e.purple_sat,
+            purple_lum: e.purple_lum,
+            skin_lum: e.skin_lum,
+            mask: e.mask,
+        }
+    }
+
+    /// `onto` with this look: its geometry, spots and lens choice kept; the look's values mean what
+    /// they mean in the current process version.
+    pub fn onto(&self, onto: &Edit) -> Edit {
+        Edit {
+            exposure: self.exposure,
+            contrast: self.contrast,
+            highlights: self.highlights,
+            shadows: self.shadows,
+            blacks: self.blacks,
+            rolloff: self.rolloff,
+            temp: self.temp,
+            tint: self.tint,
+            vibrance: self.vibrance,
+            saturation: self.saturation,
+            purple_sat: self.purple_sat,
+            purple_lum: self.purple_lum,
+            skin_lum: self.skin_lum,
+            mask: self.mask.clone(),
+            process: PROCESS,
+            ..onto.clone()
+        }
+        .sanitize()
+    }
+
+    /// `base` with the fields given in `json` (an object) replaced: an agent sends only what it
+    /// changes. Unknown fields (crop, angle…) are refused.
+    pub fn overlay(base: &Look, json: &serde_json::Value) -> Result<Look> {
+        let serde_json::Value::Object(given) = json else { bail!("the parameters must be a JSON object") };
+        let mut v = serde_json::to_value(base)?;
+        for (k, x) in given {
+            v[k] = x.clone();
+        }
+        let look: Look = serde_json::from_value(v).context("parameters")?;
+        // Held in range, as every edit is.
+        Ok(Look::of(&look.onto(&Edit::default())))
+    }
+}
+
+/// A suggestion for one photo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+pub struct Suggestion {
+    pub look: Look,
+    /// Why, in a few words ("faces +1.1 EV for the flash, purple stage light tamed").
+    pub reason: String,
+    /// The crop and straighten it was made for.
+    pub geometry: Geometry,
+    /// Who made it: "agent" or "auto".
+    pub by: String,
+    /// When (seconds since 1970, UTC).
+    pub at: i64,
+}
+
+/// A photo's suggestion and whether it is stale.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type, schemars::JsonSchema)]
+pub struct SuggestionStatus {
+    pub suggestion: Suggestion,
+    /// The crop or straighten changed since it was made: its mask would be misplaced, so it isn't
+    /// applied until suggested again.
+    pub stale: bool,
+}
+
+type Map = BTreeMap<String, Suggestion>;
+
+fn path(lib: &Path) -> PathBuf {
+    lib.join(crate::library::STATE_DIR).join("suggestions.json")
+}
+
+pub(crate) fn load(lib: &Path) -> Map {
+    std::fs::read(path(lib)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save(lib: &Path, m: &Map) -> Result<()> {
+    crate::photo_state::save(&path(lib), &serde_json::to_vec_pretty(m)?)
+}
+
+/// Store a suggestion for a photo, made for its geometry now (replaces any earlier one).
+pub fn suggest(file: &Path, look: &Look, reason: &str, by: &str) -> Result<Suggestion> {
+    let (root, rel) = key_of(file)?;
+    let now = super::effective_edit(file);
+    let s = Suggestion {
+        look: Look::of(&look.onto(&Edit::default())),
+        reason: reason.trim().to_string(),
+        geometry: now.geometry_of(),
+        by: by.to_string(),
+        at: chrono::Utc::now().timestamp(),
+    };
+    let mut m = load(&root);
+    m.insert(rel, s.clone());
+    save(&root, &m)?;
+    Ok(s)
+}
+
+/// Put a suggestion back as it was (undoing an apply or a dismiss).
+pub fn restore(file: &Path, s: &Suggestion) -> Result<()> {
+    let (root, rel) = key_of(file)?;
+    let mut m = load(&root);
+    m.insert(rel, s.clone());
+    save(&root, &m)
+}
+
+fn stale(s: &Suggestion, now: &Edit) -> bool {
+    !s.geometry.same(&now.geometry_of())
+}
+
+/// A photo's suggestion, if any, and whether it is stale.
+pub fn get(file: &Path) -> Option<SuggestionStatus> {
+    let (root, rel) = key_of(file).ok()?;
+    let s = load(&root).remove(&rel)?;
+    let stale = stale(&s, &super::effective_edit(file));
+    Some(SuggestionStatus { suggestion: s, stale })
+}
+
+/// The photo's effective edit with its suggestion applied (for `render --suggested` and the loupe's
+/// before/after), whether stale or not.
+pub fn preview(file: &Path) -> Option<Edit> {
+    get(file).map(|st| st.suggestion.look.onto(&super::effective_edit(file)))
+}
+
+/// What [`apply`] did.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type, schemars::JsonSchema)]
+pub struct Applied {
+    pub file: PathBuf,
+    /// The edit before (for Undo).
+    #[schemars(with = "serde_json::Value")]
+    pub before: Edit,
+    /// The suggestion that was applied (for Undo: it comes back).
+    pub suggestion: Suggestion,
+    /// What changed, in words.
+    pub what: String,
+}
+
+/// Apply a photo's suggestion: its look merged into the effective edit (the owner's geometry, spots
+/// and lens kept), saved as one change, the suggestion gone. Refuses a stale one.
+pub fn apply(file: &Path) -> Result<Applied> {
+    let st = get(file).context("no suggestion for this photo")?;
+    if st.stale {
+        bail!("the suggestion is stale: the crop or straighten changed since it was made (suggest again)");
+    }
+    let before = super::effective_edit(file);
+    let after = st.suggestion.look.onto(&before);
+    let what = super::save_edit(file, &after)?;
+    dismiss(file)?;
+    Ok(Applied { file: file.to_path_buf(), before, suggestion: st.suggestion, what })
+}
+
+/// Forget a photo's suggestion. Returns it, if there was one.
+pub fn dismiss(file: &Path) -> Result<Option<Suggestion>> {
+    let (root, rel) = key_of(file)?;
+    let mut m = load(&root);
+    let s = m.remove(&rel);
+    if s.is_some() {
+        save(&root, &m)?;
+    }
+    Ok(s)
+}
+
+/// Every suggestion in a day folder (or any folder of a library): (photo, status), by name.
+pub fn in_folder(dir: &Path) -> Vec<(PathBuf, SuggestionStatus)> {
+    let Some(root) = crate::library::root_of(dir) else { return vec![] };
+    let Some(prefix) = RelPath::from_abs(&root, dir) else { return vec![] };
+    let p = prefix.as_str().to_string();
+    let edits = super::load_edits(&root);
+    load(&root)
+        .into_iter()
+        .filter(|(k, _)| p.is_empty() || k.strip_prefix(&p).is_some_and(|r| r.starts_with('/')))
+        .filter_map(|(k, s)| {
+            let file = RelPath::parse(&k).ok()?.to_abs(&root);
+            file.is_file().then_some(())?;
+            let now = super::edit_in(&edits, &root, &file).unwrap_or_else(|| super::effective_edit(&file));
+            let stale = stale(&s, &now);
+            Some((file, SuggestionStatus { suggestion: s, stale }))
+        })
+        .collect()
+}
+
+// ---------- the non-agent default: `suggest-edit --auto` ----------
+
+/// Measurements of a rendered (cropped) frame, for an agent and for [`auto`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type, schemars::JsonSchema)]
+pub struct Stats {
+    /// Mean, median and 95th-percentile luminance (display 0…1).
+    pub mean: f32,
+    pub median: f32,
+    pub p95: f32,
+    /// Shares of pixels at the ends (any channel ≥ 250 / luminance ≤ 5 of 255).
+    pub clipped_bright: f32,
+    pub clipped_dark: f32,
+    /// Share of saturated purple/magenta pixels (hue 235…345, saturation ≥ 0.25).
+    pub purple: f32,
+    /// Mean luminance inside the subjects (None without subjects).
+    pub subject: Option<f32>,
+    /// Mean red / blue and green / ((red + blue) / 2) of mid-tones (white-balance hint).
+    pub rb: f32,
+    pub g: f32,
+}
+
+fn hue_sat(c: [f32; 3]) -> (f32, f32) {
+    let mx = c[0].max(c[1]).max(c[2]);
+    let mn = c[0].min(c[1]).min(c[2]);
+    let d = mx - mn + 1e-9;
+    let h = if mx == c[0] {
+        ((c[1] - c[2]) / d).rem_euclid(6.0)
+    } else if mx == c[1] {
+        (c[2] - c[0]) / d + 2.0
+    } else {
+        (c[0] - c[1]) / d + 4.0
+    } * 60.0;
+    (h, if mx > 0.0 { (mx - mn) / mx } else { 0.0 })
+}
+
+/// Measure a rendered frame; `subjects` in its coordinates.
+pub fn stats(img: &image::RgbImage, subjects: &[Subject]) -> Stats {
+    let (w, h) = img.dimensions();
+    let n = (w * h).max(1) as f32;
+    let mut lums: Vec<f32> = Vec::with_capacity((w * h) as usize);
+    let (mut bright, mut dark, mut purple) = (0f32, 0f32, 0f32);
+    let (mut r_sum, mut g_sum, mut b_sum, mut mid) = (0f64, 0f64, 0f64, 0f64);
+    let (mut s_sum, mut s_n) = (0f32, 0f32);
+    let l = w.max(h) as f32;
+    for (x, y, p) in img.enumerate_pixels() {
+        let c = p.0.map(|v| v as f32 / 255.0);
+        let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        lums.push(lum);
+        if p.0.iter().any(|&v| v >= 250) {
+            bright += 1.0;
+        }
+        if lum <= 5.0 / 255.0 {
+            dark += 1.0;
+        }
+        let (hh, s) = hue_sat(c);
+        if (235.0..=345.0).contains(&hh) && s >= 0.25 && lum > 0.04 {
+            purple += 1.0;
+        }
+        if (0.2..0.8).contains(&lum) {
+            r_sum += c[0] as f64;
+            g_sum += c[1] as f64;
+            b_sum += c[2] as f64;
+            mid += 1.0;
+        }
+        if subjects.iter().any(|s| (x as f32 + 0.5 - s.x * w as f32).hypot(y as f32 + 0.5 - s.y * h as f32) <= s.r * l) {
+            s_sum += lum;
+            s_n += 1.0;
+        }
+    }
+    lums.sort_by(|a, b| a.total_cmp(b));
+    let at = |q: f32| lums.get(((lums.len() as f32 - 1.0) * q) as usize).copied().unwrap_or(0.0);
+    let (rb, g) = if mid > 0.0 {
+        ((r_sum / b_sum.max(1e-6)) as f32, (g_sum / ((r_sum + b_sum) / 2.0).max(1e-6)) as f32)
+    } else {
+        (1.0, 1.0)
+    };
+    Stats {
+        mean: lums.iter().sum::<f32>() / n,
+        median: at(0.5),
+        p95: at(0.95),
+        clipped_bright: bright / n,
+        clipped_dark: dark / n,
+        purple: purple / n,
+        subject: (s_n > 0.0).then(|| s_sum / s_n),
+        rb,
+        g,
+    }
+}
+
+/// Where the subjects' faces should sit (display luminance): flash-lit faces at an event read well
+/// here, as the four approved frames do.
+pub const SUBJECT_TARGET: f32 = 0.52;
+
+fn lin(v: f32) -> f32 {
+    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+}
+
+/// The default suggestion from a frame's stats (measured on its render with `now`) and its
+/// subjects: exposure puts the subjects at [`SUBJECT_TARGET`], the mask is centred on their union,
+/// purple tamed by how much there is, skin lifted when there are people, white balance nudged a
+/// third of the way to neutral. An agent refines it. Returns the look and its reason.
+pub fn auto(now: &Edit, st: &Stats, subjects: &[Subject], marked: bool) -> (Look, String) {
+    let mut look = Look::of(now);
+    let mut why: Vec<String> = vec![];
+    // Exposure: subjects to the target, else the median to mid-grey-ish; kept within reason.
+    let (from, to, what) = match st.subject {
+        Some(s) => (s, SUBJECT_TARGET, if marked { "marked subjects" } else { "faces" }),
+        None => (st.median, 0.42, "the frame"),
+    };
+    let ev = (lin(to) / lin(from.max(0.01))).log2().clamp(-1.5, 2.5);
+    let ev = (ev * 20.0).round() / 20.0;
+    if ev.abs() >= 0.1 {
+        look.exposure = (now.exposure + ev).clamp(-4.0, 4.0);
+        why.push(format!("{what} {ev:+.2} EV"));
+    }
+    // Highlights: roll off where light would clip after the change.
+    let lifted = ev > 0.3 || st.p95 > 0.9;
+    if st.clipped_bright > 0.002 || lifted {
+        look.rolloff = look.rolloff.max(if st.clipped_bright > 0.01 || ev > 1.0 { 50.0 } else { 35.0 });
+        why.push("highlights rolled off".into());
+    }
+    // Blacks: a firm floor, more in a dark room.
+    look.blacks = look.blacks.min(if st.median < 0.25 { -40.0 } else { -20.0 });
+    // Purple/magenta stage light.
+    if st.purple > 0.02 {
+        look.purple_sat = look.purple_sat.min(-(st.purple * 400.0).clamp(15.0, 35.0).round());
+        why.push("purple tamed".into());
+    }
+    if !subjects.is_empty() {
+        look.skin_lum = look.skin_lum.max(10.0);
+    }
+    // White balance: a third of the way to neutral mid-tones, at most ±20.
+    let t = ((1.0 - st.rb) / (0.004 * (1.0 + st.rb)) / 3.0).clamp(-20.0, 20.0).round();
+    let g = ((1.0 - 1.0 / st.g.max(0.1)) / 0.004 / 3.0).clamp(-20.0, 20.0).round();
+    if t.abs() >= 3.0 {
+        look.temp = (now.temp + t).clamp(-100.0, 100.0);
+        why.push(if t > 0.0 { "warmer".into() } else { "cooler".into() });
+    }
+    if g.abs() >= 3.0 {
+        look.tint = (now.tint + g).clamp(-100.0, 100.0);
+        why.push(if g < 0.0 { "less magenta".into() } else { "less green".into() });
+    }
+    look.vibrance = look.vibrance.max(5.0);
+    // The subject-centred vignette: their union, roomy, else the frame's centre and gentler.
+    look.mask = Some(match union(subjects) {
+        Some((cx, cy, hw, hh)) => {
+            why.push(format!("vignette on the {}", if marked { "marked subjects" } else { "people" }));
+            Mask { ellipses: vec![Ellipse { cx, cy, rx: (hw * 1.6).max(0.2), ry: (hh * 1.8).max(0.26), feather: 0.6 }], ev: 1.3 }
+        }
+        None => Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.38, ry: 0.45, feather: 0.6 }], ev: 0.8 },
+    });
+    let reason = if why.is_empty() { "a firmer floor and a gentle vignette".to_string() } else { why.join(", ") };
+    (look, reason)
+}
+
+/// The subjects' union: centre (fractions of the frame) and half-size (shares of its long edge,
+/// as a mask's radii). Subjects' radii are shares of the long edge already; the centre is not, so
+/// this assumes the caller's frame (any aspect) and returns radii in long-edge shares.
+fn union(subjects: &[Subject]) -> Option<(f32, f32, f32, f32)> {
+    if subjects.is_empty() {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for s in subjects {
+        x0 = x0.min(s.x);
+        x1 = x1.max(s.x);
+        y0 = y0.min(s.y);
+        y1 = y1.max(s.y);
+    }
+    let r = subjects.iter().map(|s| s.r).fold(0.0, f32::max);
+    Some(((x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0) / 2.0 + r, (y1 - y0) / 2.0 + r))
+}
+
+/// A detected face in the cropped output: its box as fractions of the output's width and height.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, specta::Type, schemars::JsonSchema)]
+pub struct FaceBox {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub score: f32,
+}
+
+/// Faces found in the upright photo (`faces::Face`, fractions of it) mapped into the cropped output
+/// of `g`; faces wholly outside the crop are left out.
+pub fn faces_in_output(faces: &[crate::faces::Face], g: &Geometry, aspect: f32) -> Vec<FaceBox> {
+    faces
+        .iter()
+        .filter_map(|f| {
+            let corners = [(f.x, f.y), (f.x + f.w, f.y), (f.x, f.y + f.h), (f.x + f.w, f.y + f.h)].map(|(x, y)| g.from_source(aspect, x, y));
+            let x0 = corners.iter().map(|c| c.0).fold(f32::MAX, f32::min);
+            let x1 = corners.iter().map(|c| c.0).fold(f32::MIN, f32::max);
+            let y0 = corners.iter().map(|c| c.1).fold(f32::MAX, f32::min);
+            let y1 = corners.iter().map(|c| c.1).fold(f32::MIN, f32::max);
+            (x1 > 0.0 && y1 > 0.0 && x0 < 1.0 && y0 < 1.0).then_some(FaceBox { x: x0, y: y0, w: x1 - x0, h: y1 - y0, score: f.score })
+        })
+        .collect()
+}
+
+/// Faces as subjects (a circle round each box) in an output of `out_aspect` = width / height.
+pub fn subjects_of(faces: &[FaceBox], out_aspect: f32) -> Vec<Subject> {
+    let (ow, oh) = (out_aspect.max(1e-3), 1.0f32);
+    faces
+        .iter()
+        .map(|f| Subject { x: f.x + f.w / 2.0, y: f.y + f.h / 2.0, r: 0.5 * (f.w * ow).max(f.h * oh) / ow.max(oh) })
+        .collect()
+}
+
+/// What `look` and `--auto` see of a photo: its effective edit rendered (cropped) at `size`, its
+/// subjects there (the owner's marks, else the given faces), stats.
+pub struct Seen {
+    pub edit: Edit,
+    pub image: image::RgbImage,
+    pub subjects: Vec<Subject>,
+    pub marked: bool,
+    pub faces: Vec<FaceBox>,
+    pub stats: Stats,
+}
+
+/// See a photo as it is now (`faces`: detected in the upright photo, e.g. from the cull's cache).
+pub fn see(file: &Path, faces: &[crate::faces::Face], size: u32) -> Option<Seen> {
+    let edit = super::effective_edit(file);
+    see_with(file, &edit, faces, size)
+}
+
+/// [`see`] with a given edit (`render --suggested` sees the suggestion).
+pub fn see_with(file: &Path, edit: &Edit, faces: &[crate::faces::Face], size: u32) -> Option<Seen> {
+    let image = super::render_sized(file, edit, &super::export::Size::LongEdge { px: size })?;
+    let aspect = super::subjects::aspect_of(file).unwrap_or(image.width() as f32 / image.height().max(1) as f32);
+    let g = edit.geometry_of();
+    let boxes = faces_in_output(faces, &g, aspect);
+    let marked_now = super::subjects::get(file);
+    let marked = !marked_now.is_empty();
+    let subjects = if marked { marked_now } else { subjects_of(&boxes, image.width() as f32 / image.height().max(1) as f32) };
+    let stats = stats(&image, &subjects);
+    Some(Seen { edit: edit.clone(), image, subjects, marked, faces: boxes, stats })
+}
+
+/// `suggest-edit --auto`: the default look for a photo from what [`see`] measures.
+pub fn auto_for(file: &Path, faces: &[crate::faces::Face]) -> Option<(Look, String)> {
+    let s = see(file, faces, 800)?;
+    Some(auto(&s.edit, &s.stats, &s.subjects, s.marked))
+}
+
+// ---------- the store ----------
+
+/// `suggestions.json` in the registry (ADR 0020).
+pub struct Suggestions;
+
+impl PhotoStore for Suggestions {
+    fn name(&self) -> &'static str {
+        "suggestions"
+    }
+    fn entries(&self) -> &'static [&'static str] {
+        &["suggestions.json"]
+    }
+    fn user_state(&self) -> bool {
+        false // a proposal; once applied it is the edit (records), which is the user's
+    }
+    fn travels(&self) -> Travels {
+        Travels::Never("a proposal for this library's owner to apply or dismiss; the applied edit travels")
+    }
+    fn keys(&self, lib: &Path) -> BTreeSet<RelPath> {
+        load(lib).keys().filter_map(|k| RelPath::parse(k).ok()).collect()
+    }
+    fn rekey(&self, lib: &Path, moves: &Moves) -> Result<()> {
+        let m = load(lib);
+        let mut changed = false;
+        let out: Map = m
+            .into_iter()
+            .map(|(k, v)| match moves.map_str(&k) {
+                Some(n) => {
+                    changed = true;
+                    (n, v)
+                }
+                None => (k, v),
+            })
+            .collect();
+        if changed { save(lib, &out) } else { Ok(()) }
+    }
+    fn forget(&self, lib: &Path, rels: &[RelPath]) -> Result<()> {
+        let mut m = load(lib);
+        let n = m.len();
+        for r in rels {
+            m.remove(r.as_str());
+        }
+        if m.len() != n { save(lib, &m) } else { Ok(()) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn library() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let lib = t.path().join("Photos");
+        let day = lib.join("2026/2026-11-30");
+        std::fs::create_dir_all(lib.join(crate::library::STATE_DIR)).unwrap();
+        std::fs::create_dir_all(&day).unwrap();
+        let img = image::RgbImage::from_fn(600, 400, |x, _| image::Rgb([40 + (x / 10) as u8, 40, 60]));
+        let jpg = day.join("DSC01049.JPG");
+        std::fs::write(&jpg, crate::preview::encode_jpeg(&img, 90).unwrap()).unwrap();
+        (t, lib, jpg)
+    }
+
+    /// Apply keeps the owner's crop, straighten, spots and lens; it is one saved change with words;
+    /// the suggestion is gone after, and can be put back (Undo).
+    #[test]
+    fn apply_keeps_the_owners_geometry() {
+        let (_t, _lib, jpg) = library();
+        let owner = Edit { angle: 2.0, crop: Some([0.1, 0.1, 0.8, 0.7]), contrast: 10.0, lens: crate::lens::LensMode::Off, ..Default::default() };
+        crate::develop::save_edit(&jpg, &owner).unwrap();
+        let look = Look::overlay(&Look::of(&owner), &serde_json::json!({"exposure": 1.1, "purple_sat": -25, "blacks": -40,
+            "mask": {"ellipses": [{"cx": 0.55, "cy": 0.47, "rx": 0.26, "ry": 0.32}], "ev": 1.4}}))
+        .unwrap();
+        assert_eq!(look.contrast, 10.0, "what the agent didn't send stays");
+        suggest(&jpg, &look, "faces +1.1 EV", "agent").unwrap();
+        let st = get(&jpg).unwrap();
+        assert!(!st.stale);
+        let a = apply(&jpg).unwrap();
+        let now = crate::develop::edit_for(&jpg);
+        assert_eq!((now.angle, now.crop, now.lens), (owner.angle, owner.crop.map(|c| crate::develop::clamp_crop(c).unwrap()), owner.lens));
+        assert_eq!((now.exposure, now.purple_sat, now.blacks, now.process), (1.1, -25.0, -40.0, PROCESS));
+        assert_eq!(now.mask.as_ref().map(|m| m.ellipses[0].feather), Some(0.6), "feather defaults to the prototype's");
+        assert!(a.what.contains("settings") || a.what.contains("Exposure"), "{}", a.what);
+        assert!(get(&jpg).is_none(), "applied: gone");
+        assert_eq!(crate::develop::history_of(&jpg).len(), 2 + 0, "one step for the apply (after the owner's)");
+        // Undo: the edit back and the suggestion back.
+        crate::develop::save_edit(&jpg, &a.before).unwrap();
+        restore(&jpg, &a.suggestion).unwrap();
+        assert_eq!(crate::develop::edit_for(&jpg).exposure, 0.0);
+        assert!(get(&jpg).is_some());
+        // Dismiss forgets it.
+        assert!(dismiss(&jpg).unwrap().is_some());
+        assert!(get(&jpg).is_none() && dismiss(&jpg).unwrap().is_none());
+    }
+
+    /// The agent's half never touches geometry: crop/angle in its JSON are refused.
+    #[test]
+    fn a_suggestion_cannot_move_the_crop() {
+        for bad in [serde_json::json!({"crop": [0, 0, 0.5, 0.5]}), serde_json::json!({"angle": 3}), serde_json::json!({"spots": []})] {
+            assert!(Look::overlay(&Look::default(), &bad).is_err(), "{bad}");
+        }
+        assert!(Look::overlay(&Look::default(), &serde_json::json!([1])).is_err());
+        let held = Look::overlay(&Look::default(), &serde_json::json!({"exposure": 99})).unwrap();
+        assert_eq!(held.exposure, 4.0, "held in range");
+    }
+
+    /// A crop changed after the suggestion was made marks it stale; apply refuses it; the folder
+    /// listing says so too. Moves (a folder rename) carry suggestions.
+    #[test]
+    fn a_changed_crop_makes_it_stale_and_moves_carry_it() {
+        let (_t, lib, jpg) = library();
+        suggest(&jpg, &Look { exposure: 0.5, ..Default::default() }, "brighter", "auto").unwrap();
+        let day = jpg.parent().unwrap();
+        assert_eq!(in_folder(day).len(), 1);
+        crate::develop::save_edit(&jpg, &Edit { crop: Some([0.0, 0.0, 0.5, 0.5]), ..Default::default() }).unwrap();
+        assert!(get(&jpg).unwrap().stale);
+        assert!(in_folder(day)[0].1.stale);
+        let e = apply(&jpg).unwrap_err().to_string();
+        assert!(e.contains("stale"), "{e}");
+        assert!(crate::develop::edit_for(&jpg).exposure == 0.0, "nothing applied");
+        // A colour-only change (no geometry) doesn't make it stale.
+        suggest(&jpg, &Look { exposure: 0.5, ..Default::default() }, "brighter", "auto").unwrap();
+        crate::develop::save_edit(&jpg, &Edit { crop: Some([0.0, 0.0, 0.5, 0.5]), contrast: 20.0, ..Default::default() }).unwrap();
+        assert!(!get(&jpg).unwrap().stale);
+        let moves = Moves::folder(RelPath::parse("2026/2026-11-30").unwrap(), RelPath::parse("2026/2026-11-30 Gig").unwrap());
+        crate::photo_state::rekey(&lib, &moves);
+        assert_eq!(Suggestions.keys(&lib).into_iter().map(String::from).collect::<Vec<_>>(), ["2026/2026-11-30 Gig/DSC01049.JPG"]);
+        Suggestions.forget(&lib, &[RelPath::parse("2026/2026-11-30 Gig/DSC01049.JPG").unwrap()]).unwrap();
+        assert!(Suggestions.keys(&lib).is_empty());
+    }
+
+    /// `--auto`: dark faces get brighter towards the target, the vignette centres on the subjects'
+    /// union, purple light is tamed.
+    #[test]
+    fn auto_brightens_faces_and_centres_the_mask() {
+        let img = image::RgbImage::from_fn(300, 200, |x, y| {
+            let face = (x as f32 - 200.0).hypot(y as f32 - 80.0) < 20.0;
+            if face { image::Rgb([60, 40, 30]) } else if x < 80 { image::Rgb([120, 30, 160]) } else { image::Rgb([20, 20, 22]) }
+        });
+        let subj = [Subject { x: 200.0 / 300.0, y: 80.0 / 200.0, r: 20.0 / 300.0 }];
+        let st = stats(&img, &subj);
+        assert!(st.purple > 0.2 && st.subject.unwrap() < 0.2, "{st:?}");
+        let (look, why) = auto(&Edit::default(), &st, &subj, true);
+        assert!(look.exposure > 1.0, "{look:?}");
+        assert!(look.purple_sat < -10.0 && look.rolloff > 0.0 && look.blacks < 0.0);
+        let m = look.mask.unwrap();
+        assert!((m.ellipses[0].cx - 2.0 / 3.0).abs() < 1e-3 && (m.ellipses[0].cy - 0.4).abs() < 1e-3);
+        assert!(why.contains("marked subjects") && why.contains("purple"), "{why}");
+    }
+}

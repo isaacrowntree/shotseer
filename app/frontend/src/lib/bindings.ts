@@ -332,6 +332,28 @@ export const commands = {
 	 *  metadata (its shot time moved on by `at`, camera, caption, keywords, place). Returns the file.
 	 */
 	saveFrame: (path: string, at: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_frame", { path, at }, options),
+	getSuggestion: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<SuggestionView_Serialize | null>("get_suggestion", { path }, options),
+	/**
+	 *  Apply a photo's suggestion: one saved change (the owner's crop kept), the suggestion gone.
+	 *  Returns what Undo needs (the edit before, the suggestion). Writer thread.
+	 */
+	applySuggestion: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Applied_Serialize>("apply_suggestion", { path }, options),
+	/**
+	 *  "Apply all suggestions" for a day folder: each ready one applied (stale ones left, counted).
+	 *  Writer thread.
+	 */
+	applySuggestionsDay: (day: string, options?: InvokeOptions) => __TAURI_INVOKE<[Applied_Serialize[], number]>("apply_suggestions_day", { day }, options),
+	/**  Forget a photo's suggestion; returns it (for Undo). Writer thread. */
+	dismissSuggestion: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Suggestion_Serialize | null>("dismiss_suggestion", { path }, options),
+	/**  Put a suggestion back (undoing an apply or a dismiss). Writer thread. */
+	restoreSuggestion: (path: string, suggestion: Suggestion_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_suggestion", { path, suggestion }, options),
+	/**  The subjects marked by hand on a photo, in its cropped output now. */
+	getSubjects: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Subject[]>("get_subjects", { path }, options),
+	/**
+	 *  Mark a photo's subjects (in its cropped output now; empty clears). `aspect`: the upright photo's
+	 *  width / height when the loupe knows it. Returns them as kept. Writer thread.
+	 */
+	setSubjects: (path: string, subjects: Subject[], aspect: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Subject[]>("set_subjects", { path, subjects, aspect }, options),
 	/**  The photo's lens and what siftshot does about it: the info panel's lens line. */
 	lensReport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LensReport_Serialize | null>("lens_report", { path }, options),
 	/**
@@ -490,15 +512,15 @@ export const events = {
 };
 
 /* Constants */
-export const COPY_TOOLS = [{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"},{"label":"Spots by hand","on":false,"tool":"spots"}] as const;
+export const COPY_TOOLS = [{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"},{"label":"Spots by hand","on":false,"tool":"spots"},{"label":"Subject mask","on":false,"tool":"mask"}] as const;
 
 export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
 
-export const PROCESS = 1 as const;
+export const PROCESS = 2 as const;
 
-export const PROCESSES = [{"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805}] as const;
+export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"knee":0.550000011920929,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"knee":0.550000011920929,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805}] as const;
 
-export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
+export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
 
 /* Types */
 /**  Who Siftshot is signed in as at a destination. */
@@ -713,6 +735,31 @@ export type AppUpdate_Serialize = {
 	status: string,
 	/**  The sentence under it (what to do), when there's something to say. */
 	note: string | null,
+};
+
+/**  What [`apply`] did. */
+export type Applied = Applied_Serialize | Applied_Deserialize;
+
+/**  What [`apply`] did. */
+export type Applied_Deserialize = {
+	file: string,
+	/**  The edit before (for Undo). */
+	before: Edit_Deserialize,
+	/**  The suggestion that was applied (for Undo: it comes back). */
+	suggestion: Suggestion_Deserialize,
+	/**  What changed, in words. */
+	what: string,
+};
+
+/**  What [`apply`] did. */
+export type Applied_Serialize = {
+	file: string,
+	/**  The edit before (for Undo). */
+	before: Edit_Serialize,
+	/**  The suggestion that was applied (for Undo: it comes back). */
+	suggestion: Suggestion_Serialize,
+	/**  What changed, in words. */
+	what: string,
 };
 
 /**  How a shot came to match. */
@@ -1328,6 +1375,17 @@ export type Edit_Deserialize = {
 	 *  edits saved without one are version 1.
 	 */
 	process?: number,
+	/**  Process 2: pull (negative) or lift the darkest tones, −100…100 (Lightroom's Blacks2012). */
+	blacks?: number,
+	/**  Process 2: compress highlights above a knee so light trails don't clip, 0…100. */
+	rolloff?: number,
+	/**  Process 2: purple/magenta saturation and luminance, −100…100. */
+	purple_sat?: number,
+	purple_lum?: number,
+	/**  Process 2: luminance of skin tones (orange hues with some saturation), −100…100. */
+	skin_lum?: number,
+	/**  Process 2: the subject mask, in the coordinates of the cropped output (`grade::Mask`). */
+	mask?: Mask_Deserialize | null,
 };
 
 export type Edit_Serialize = {
@@ -1358,9 +1416,53 @@ export type Edit_Serialize = {
 	 *  edits saved without one are version 1.
 	 */
 	process?: number,
+	/**  Process 2: pull (negative) or lift the darkest tones, −100…100 (Lightroom's Blacks2012). */
+	blacks?: number,
+	/**  Process 2: compress highlights above a knee so light trails don't clip, 0…100. */
+	rolloff?: number,
+	/**  Process 2: purple/magenta saturation and luminance, −100…100. */
+	purple_sat?: number,
+	purple_lum?: number,
+	/**  Process 2: luminance of skin tones (orange hues with some saturation), −100…100. */
+	skin_lum?: number,
+	/**  Process 2: the subject mask, in the coordinates of the cropped output (`grade::Mask`). */
+	mask?: Mask_Serialize,
 };
 
 export type Editor = "lightroom" | "lightcraft";
+
+/**
+ *  One subject's ellipse, in the cropped output: centre as fractions of its width and height,
+ *  radii as shares of its long edge, `feather` the share of the radius over which the darkening
+ *  fades in (0: a hard edge).
+ */
+export type Ellipse = Ellipse_Serialize | Ellipse_Deserialize;
+
+/**
+ *  One subject's ellipse, in the cropped output: centre as fractions of its width and height,
+ *  radii as shares of its long edge, `feather` the share of the radius over which the darkening
+ *  fades in (0: a hard edge).
+ */
+export type Ellipse_Deserialize = {
+	cx: number,
+	cy: number,
+	rx: number,
+	ry: number,
+	feather?: number,
+};
+
+/**
+ *  One subject's ellipse, in the cropped output: centre as fractions of its width and height,
+ *  radii as shares of its long edge, `feather` the share of the radius over which the darkening
+ *  fades in (0: a hard edge).
+ */
+export type Ellipse_Serialize = {
+	cx: number,
+	cy: number,
+	rx: number,
+	ry: number,
+	feather: number,
+};
 
 /**  One photo or clip found in two or more places. */
 export type ExactGroup = {
@@ -1537,6 +1639,30 @@ export type Freed = {
 	changed_here: number,
 	/**  Kept here: the main library couldn't confirm the file right now. */
 	not_on_main: number,
+};
+
+/**
+ *  Straighten and crop: where the cropped output sits in the photo. A suggestion records the
+ *  geometry it was made for; a different one now makes it stale (`suggest`).
+ */
+export type Geometry = Geometry_Serialize | Geometry_Deserialize;
+
+/**
+ *  Straighten and crop: where the cropped output sits in the photo. A suggestion records the
+ *  geometry it was made for; a different one now makes it stale (`suggest`).
+ */
+export type Geometry_Deserialize = {
+	angle: number,
+	crop?: [number, number, number, number] | null,
+};
+
+/**
+ *  Straighten and crop: where the cropped output sits in the photo. A suggestion records the
+ *  geometry it was made for; a different one now makes it stale (`suggest`).
+ */
+export type Geometry_Serialize = {
+	angle: number,
+	crop: [number, number, number, number] | null,
 };
 
 export type GroupFaces = GroupFaces_Serialize | GroupFaces_Deserialize;
@@ -2216,6 +2342,57 @@ export type LivePublishStatus_Serialize = {
 	frames: LiveFrame_Serialize[],
 };
 
+/**
+ *  The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an
+ *  agent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move
+ *  the owner's geometry. Units are the develop sliders' (`SLIDERS`).
+ */
+export type Look = Look_Serialize | Look_Deserialize;
+
+/**
+ *  The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an
+ *  agent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move
+ *  the owner's geometry. Units are the develop sliders' (`SLIDERS`).
+ */
+export type Look_Deserialize = {
+	exposure?: number,
+	contrast?: number,
+	highlights?: number,
+	shadows?: number,
+	blacks?: number,
+	rolloff?: number,
+	temp?: number,
+	tint?: number,
+	vibrance?: number,
+	saturation?: number,
+	purple_sat?: number,
+	purple_lum?: number,
+	skin_lum?: number,
+	mask?: Mask_Deserialize | null,
+};
+
+/**
+ *  The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an
+ *  agent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move
+ *  the owner's geometry. Units are the develop sliders' (`SLIDERS`).
+ */
+export type Look_Serialize = {
+	exposure: number,
+	contrast: number,
+	highlights: number,
+	shadows: number,
+	blacks: number,
+	rolloff: number,
+	temp: number,
+	tint: number,
+	vibrance: number,
+	saturation: number,
+	purple_sat: number,
+	purple_lum: number,
+	skin_lum: number,
+	mask: Mask_Serialize | null,
+};
+
 /**  Travel machine: its main library appeared on the network (its name). */
 export type MainFoundEvent = string;
 
@@ -2307,6 +2484,32 @@ export type MapSettings_Serialize = {
 	tiles: boolean,
 	/**  The tile server, `{z}/{x}/{y}` filled in (OpenStreetMap's own unless changed; tests point at a local one). */
 	tile_url: string,
+};
+
+/**
+ *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
+ *  centred on the people).
+ */
+export type Mask = Mask_Serialize | Mask_Deserialize;
+
+/**
+ *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
+ *  centred on the people).
+ */
+export type Mask_Deserialize = {
+	ellipses: Ellipse_Deserialize[],
+	/**  Darkening outside, in EV (0…4; negative brightens the surround, −2 at most). */
+	ev: number,
+};
+
+/**
+ *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
+ *  centred on the people).
+ */
+export type Mask_Serialize = {
+	ellipses: Ellipse_Serialize[],
+	/**  Darkening outside, in EV (0…4; negative brightens the surround, −2 at most). */
+	ev: number,
 };
 
 /**  What matching changed on one photo. */
@@ -3876,6 +4079,11 @@ export type Shot_Deserialize = {
 	 *  what tools made from it. `None`: shown on its own.
 	 */
 	stack?: StackRef | null,
+	/**
+	 *  Library view: a suggested edit waits for this shot (stream AIEDIT, `develop::suggest`):
+	 *  "ready", or "stale" (the crop or straighten changed since it was made). `None`: none.
+	 */
+	suggestion?: string | null,
 };
 
 export type Shot_Serialize = {
@@ -3935,6 +4143,11 @@ export type Shot_Serialize = {
 	 *  what tools made from it. `None`: shown on its own.
 	 */
 	stack: StackRef | null,
+	/**
+	 *  Library view: a suggested edit waits for this shot (stream AIEDIT, `develop::suggest`):
+	 *  "ready", or "stale" (the crop or straighten changed since it was made). `None`: none.
+	 */
+	suggestion: string | null,
 };
 
 /**  What writing the sidecars of a folder would do (the preview before "Write sidecars"). */
@@ -4137,6 +4350,92 @@ export type StreamSum_Serialize = {
 	backup_drive: string,
 	/**  Bytes the backup needs beyond mirroring new files: repairs of missing backup copies. */
 	backup_repair_bytes: number,
+};
+
+/**
+ *  One subject: its centre as fractions of the cropped output's width and height, its radius as a
+ *  share of the output's long edge.
+ */
+export type Subject = {
+	x: number,
+	y: number,
+	r: number,
+};
+
+/**  A suggestion for one photo. */
+export type Suggestion = Suggestion_Serialize | Suggestion_Deserialize;
+
+/**  A photo's suggestion and whether it is stale. */
+export type SuggestionStatus = SuggestionStatus_Serialize | SuggestionStatus_Deserialize;
+
+/**  A photo's suggestion and whether it is stale. */
+export type SuggestionStatus_Deserialize = {
+	suggestion: Suggestion_Deserialize,
+	/**
+	 *  The crop or straighten changed since it was made: its mask would be misplaced, so it isn't
+	 *  applied until suggested again.
+	 */
+	stale: boolean,
+};
+
+/**  A photo's suggestion and whether it is stale. */
+export type SuggestionStatus_Serialize = {
+	suggestion: Suggestion_Serialize,
+	/**
+	 *  The crop or straighten changed since it was made: its mask would be misplaced, so it isn't
+	 *  applied until suggested again.
+	 */
+	stale: boolean,
+};
+
+/**
+ *  A photo's suggested edit for the loupe: the suggestion (reason, stale) and the edit it would
+ *  make (the effective edit with its look), for before/after. None: no suggestion.
+ */
+export type SuggestionView = SuggestionView_Serialize | SuggestionView_Deserialize;
+
+/**
+ *  A photo's suggested edit for the loupe: the suggestion (reason, stale) and the edit it would
+ *  make (the effective edit with its look), for before/after. None: no suggestion.
+ */
+export type SuggestionView_Deserialize = {
+	status: SuggestionStatus_Deserialize,
+	edit: Edit_Deserialize,
+};
+
+/**
+ *  A photo's suggested edit for the loupe: the suggestion (reason, stale) and the edit it would
+ *  make (the effective edit with its look), for before/after. None: no suggestion.
+ */
+export type SuggestionView_Serialize = {
+	status: SuggestionStatus_Serialize,
+	edit: Edit_Serialize,
+};
+
+/**  A suggestion for one photo. */
+export type Suggestion_Deserialize = {
+	look: Look_Deserialize,
+	/**  Why, in a few words ("faces +1.1 EV for the flash, purple stage light tamed"). */
+	reason: string,
+	/**  The crop and straighten it was made for. */
+	geometry: Geometry_Deserialize,
+	/**  Who made it: "agent" or "auto". */
+	by: string,
+	/**  When (seconds since 1970, UTC). */
+	at: number,
+};
+
+/**  A suggestion for one photo. */
+export type Suggestion_Serialize = {
+	look: Look_Serialize,
+	/**  Why, in a few words ("faces +1.1 EV for the flash, purple stage light tamed"). */
+	reason: string,
+	/**  The crop and straighten it was made for. */
+	geometry: Geometry_Serialize,
+	/**  Who made it: "agent" or "auto". */
+	by: string,
+	/**  When (seconds since 1970, UTC). */
+	at: number,
 };
 
 export type SyncDone = SyncDone_Serialize | SyncDone_Deserialize;
@@ -4673,7 +4972,9 @@ export type Tool = "light" | "colour" | "lens" | "straighten" | "crop" |
 /**  The spots "Remove dust" placed. */
 "dust" | 
 /**  The spots placed by hand with the Spot tool (J5-11). */
-"spots";
+"spots" | 
+/**  The subject mask (stream AIEDIT): placed for one frame's people. */
+"mask";
 
 export type ToolControl = ToolControl_Serialize | ToolControl_Deserialize;
 

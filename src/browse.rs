@@ -116,6 +116,9 @@ pub struct Shot {
     /// Library view: its stack (ADR 0019, `stacks`): a burst or bracket, your stack, or a photo with
     /// what tools made from it. `None`: shown on its own.
     pub stack: Option<crate::stacks::StackRef>,
+    /// Library view: a suggested edit waits for this shot (stream AIEDIT, `develop::suggest`):
+    /// "ready", or "stale" (the crop or straighten changed since it was made). `None`: none.
+    pub suggestion: Option<String>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -251,6 +254,7 @@ pub fn make_shot(id: &str, files: &[&Item]) -> Shot {
         exported: false,
         edited: false,
         edit_stamp: None,
+        suggestion: None,
         made_by: None,
         stack: None,
     }
@@ -801,6 +805,7 @@ pub fn fill_marks(shots: &mut [Shot]) {
         std::collections::HashSet<String>,
         HashMap<String, crate::develop::Edit>,
         Vec<String>,
+        std::collections::BTreeMap<String, crate::develop::suggest::Suggestion>,
     );
     let mut libs: HashMap<PathBuf, Option<(PathBuf, Marks)>> = HashMap::new();
     for shot in shots {
@@ -815,10 +820,11 @@ pub fn fill_marks(shots: &mut [Shot]) {
                 crate::picks::exported_originals(&root),
                 crate::develop::load_edits(&root),
                 crate::xmp::folder_names(dir),
+                crate::develop::suggest::load(&root),
             );
             Some((root, m))
         });
-        let Some((root, (flags, ratings, labels, exported, edits, names))) = lib else { continue };
+        let Some((root, (flags, ratings, labels, exported, edits, names, suggestions))) = lib else { continue };
         let Ok(rel) = file.strip_prefix(&*root) else { continue };
         let rel = rel.to_string_lossy().replace('\\', "/");
         shot.flag = flags.get(&rel).cloned();
@@ -831,6 +837,10 @@ pub fn fill_marks(shots: &mut [Shot]) {
         // Only an edited shot or a RAW (which may have Lightroom's settings in its sidecar) can have one.
         if shot.edited || crate::media::classify(file) == Some(crate::media::Kind::Raw) {
             shot.edit_stamp = crate::develop::effective_stamp(edits, root, file, Some(names));
+        }
+        if let Some(sg) = suggestions.get(&rel) {
+            let now = crate::develop::edit_in(edits, root, file).unwrap_or_else(|| crate::develop::effective_edit(file));
+            shot.suggestion = Some(if sg.geometry.same(&now.geometry_of()) { "ready" } else { "stale" }.into());
         }
     }
 }

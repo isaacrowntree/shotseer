@@ -650,6 +650,15 @@ fn every_field() -> Edit {
             },
         ],
         process: crate::develop::PROCESS,
+        blacks: -40.0,
+        rolloff: 60.0,
+        purple_sat: -25.0,
+        purple_lum: 5.0,
+        skin_lum: 12.0,
+        mask: Some(crate::develop::grade::Mask {
+            ellipses: vec![crate::develop::grade::Ellipse { cx: 0.55, cy: 0.47, rx: 0.26, ry: 0.32, feather: 0.6 }],
+            ev: 1.4,
+        }),
     }
 }
 
@@ -709,6 +718,7 @@ mod roundtrip {
                 lens: if off { crate::lens::LensMode::Off } else { crate::lens::LensMode::Auto },
                 spots,
                 process: crate::develop::PROCESS,
+                ..Default::default()
             },
         )
     }
@@ -858,4 +868,26 @@ fn rating_minus_one_reads_as_a_reject() {
         let x = run(None, &w, Force { flag: true, rating: true, ..Default::default() }).xml.unwrap();
         assert!(!x.contains("Rating=\"-1\""), "{x}");
     }
+}
+
+/// Stream AIEDIT: process 2's tools reach Lightroom where it has a field (Blacks2012, HSL purple,
+/// magenta and orange); the roll-off and the subject mask live in `siftshot:Edit` only, said as kept.
+#[test]
+fn grading_tools_map_to_lightroom_fields() {
+    let e = every_field();
+    let m = run(None, &Want { edit: e, frame: Some((1.5, 1)), ..Default::default() }, Force::default());
+    let xml = m.xml.unwrap();
+    for f in [
+        "crs:Blacks2012=\"-40\"",
+        "crs:SaturationAdjustmentPurple=\"-25\"",
+        "crs:SaturationAdjustmentMagenta=\"-25\"",
+        "crs:LuminanceAdjustmentPurple=\"+5\"",
+        "crs:LuminanceAdjustmentOrange=\"+12\"",
+    ] {
+        assert!(xml.contains(f), "{f} in {xml}");
+    }
+    assert!(m.kept.iter().any(|k| k.contains("subject mask")), "{:?}", m.kept);
+    // An edit without them writes none of them.
+    let plain = run(None, &Want { edit: Edit { exposure: 0.5, ..Default::default() }, ..Default::default() }, Force::default()).xml.unwrap();
+    assert!(!plain.contains("Blacks2012") && !plain.contains("AdjustmentPurple"), "{plain}");
 }

@@ -1,6 +1,7 @@
 //! The `siftshot` command line: one file per command family; `main.rs` holds the arguments.
 
 pub mod ai;
+pub mod aiedit;
 pub mod components;
 #[cfg(test)]
 mod contract;

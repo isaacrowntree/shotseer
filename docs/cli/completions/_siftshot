@@ -1559,6 +1559,88 @@ _arguments "${_arguments_options[@]}" : \
 '*::files -- The photos:_files' \
 && ret=0
 ;;
+(look)
+_arguments "${_arguments_options[@]}" : \
+'--size=[Long edge of each preview, px]:SIZE:_default' \
+'--out=[Write the previews here instead of a new temporary folder]:OUT:_files' \
+'--picks[Only your picks]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::targets -- A day folder, or photos:_files' \
+&& ret=0
+;;
+(suggest-edit)
+_arguments "${_arguments_options[@]}" : \
+'--params=[The look as JSON\: only the fields you change, in the develop sliders'\'' units, e.g. '\''{"exposure"\:1.1,"blacks"\:-40,"rolloff"\:60,"purple_sat"\:-25,"skin_lum"\:12,"mask"\:{"ellipses"\:\[{"cx"\:0.55,"cy"\:0.47,"rx"\:0.26,"ry"\:0.32}\],"ev"\:1.4}}'\'']:PARAMS:_default' \
+'--reason=[Why, in a few words (shown to the owner). --auto gives its own when left out]:REASON:_default' \
+'--auto[Compute it from the faces (or marked subjects) and the frame'\''s stats; --params then refines it]' \
+'-n[Show the look that would be stored; store nothing]' \
+'--dry-run[Show the look that would be stored; store nothing]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file -- The photo:_files' \
+&& ret=0
+;;
+(render)
+_arguments "${_arguments_options[@]}" : \
+'--out=[The JPEG to write]:OUT:_files' \
+'--size=[Long edge, px]:SIZE:_default' \
+'--suggested[With the photo'\''s suggested edit applied]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file -- The photo:_files' \
+&& ret=0
+;;
+(suggestions)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':day -- A day folder (or any folder of a library):_files' \
+&& ret=0
+;;
+(apply-suggestion)
+_arguments "${_arguments_options[@]}" : \
+'()--day=[Every suggestion in this day folder]:DAY:_files' \
+'-n[Say what would change; change nothing]' \
+'--dry-run[Say what would change; change nothing]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files -- The photos:_files' \
+&& ret=0
+;;
+(dismiss-suggestion)
+_arguments "${_arguments_options[@]}" : \
+'()--day=[Every suggestion in this day folder]:DAY:_files' \
+'-n[Say what would be forgotten; forget nothing]' \
+'--dry-run[Say what would be forgotten; forget nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files -- The photos:_files' \
+&& ret=0
+;;
+(subjects)
+_arguments "${_arguments_options[@]}" : \
+'--set=[The subjects as JSON, '\''\[{"x"\:0.4,"y"\:0.5,"r"\:0.1}\]'\'' ('\''\[\]'\'' clears)]:SET:_default' \
+'-n[Show what would be set; change nothing]' \
+'--dry-run[Show what would be set; change nothing]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file -- The photo:_files' \
+&& ret=0
+;;
 (editors)
 _arguments "${_arguments_options[@]}" : \
 '--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
@@ -2076,6 +2158,34 @@ esac
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(look)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(suggest-edit)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(render)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(suggestions)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(apply-suggestion)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(dismiss-suggestion)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(subjects)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (editors)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2138,11 +2248,23 @@ _siftshot_commands() {
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'lightroom:Lightroom Classic\: bring a catalog'\''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)' \
 'edit:The develop settings a photo starts from\: Siftshot'\''s edit, else Lightroom'\''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot'\''s only once you edit). Reads only' \
+'look:Editing as an agent\: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame'\''s crop, subjects (the owner'\''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only' \
+'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library' \
+'render:Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it' \
+'suggestions:The suggested edits in a day folder (stale ones said\: the crop changed since). Reads only' \
+'apply-suggestion:Apply suggested edits\: each merged into its photo'\''s edit (the owner'\''s crop kept), as one change' \
+'dismiss-suggestion:Forget suggested edits' \
+'subjects:The subjects marked by hand on a photo (in its cropped frame), or set them with --set. They win over detected faces for look and suggest-edit --auto' \
 'editors:The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed' \
 'open-in:Open photos in Lightroom Classic or LightCraft, when installed' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__apply-suggestion_commands] )) ||
+_siftshot__subcmd__apply-suggestion_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot apply-suggestion commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__catalog_commands] )) ||
 _siftshot__subcmd__catalog_commands() {
@@ -2296,6 +2418,11 @@ _siftshot__subcmd__cull_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot cull commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__dismiss-suggestion_commands] )) ||
+_siftshot__subcmd__dismiss-suggestion_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot dismiss-suggestion commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__duplicates_commands] )) ||
 _siftshot__subcmd__duplicates_commands() {
     local commands; commands=()
@@ -2362,11 +2489,23 @@ _siftshot__subcmd__help_commands() {
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'lightroom:Lightroom Classic\: bring a catalog'\''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)' \
 'edit:The develop settings a photo starts from\: Siftshot'\''s edit, else Lightroom'\''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot'\''s only once you edit). Reads only' \
+'look:Editing as an agent\: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame'\''s crop, subjects (the owner'\''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only' \
+'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library' \
+'render:Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it' \
+'suggestions:The suggested edits in a day folder (stale ones said\: the crop changed since). Reads only' \
+'apply-suggestion:Apply suggested edits\: each merged into its photo'\''s edit (the owner'\''s crop kept), as one change' \
+'dismiss-suggestion:Forget suggested edits' \
+'subjects:The subjects marked by hand on a photo (in its cropped frame), or set them with --set. They win over detected faces for look and suggest-edit --auto' \
 'editors:The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed' \
 'open-in:Open photos in Lightroom Classic or LightCraft, when installed' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__apply-suggestion_commands] )) ||
+_siftshot__subcmd__help__subcmd__apply-suggestion_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help apply-suggestion commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__catalog_commands] )) ||
 _siftshot__subcmd__help__subcmd__catalog_commands() {
@@ -2452,6 +2591,11 @@ _siftshot__subcmd__help__subcmd__cull_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help cull commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__help__subcmd__dismiss-suggestion_commands] )) ||
+_siftshot__subcmd__help__subcmd__dismiss-suggestion_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help dismiss-suggestion commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__help__subcmd__duplicates_commands] )) ||
 _siftshot__subcmd__help__subcmd__duplicates_commands() {
     local commands; commands=()
@@ -2513,6 +2657,11 @@ _siftshot__subcmd__help__subcmd__lightroom_commands() {
 _siftshot__subcmd__help__subcmd__lightroom__subcmd__import_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help lightroom import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__look_commands] )) ||
+_siftshot__subcmd__help__subcmd__look_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help look commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__mark_commands] )) ||
 _siftshot__subcmd__help__subcmd__mark_commands() {
@@ -2737,6 +2886,11 @@ _siftshot__subcmd__help__subcmd__reattach_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help reattach commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__help__subcmd__render_commands] )) ||
+_siftshot__subcmd__help__subcmd__render_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help render commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__help__subcmd__search_commands] )) ||
 _siftshot__subcmd__help__subcmd__search_commands() {
     local commands; commands=()
@@ -2774,6 +2928,21 @@ _siftshot__subcmd__help__subcmd__stack_commands() {
 _siftshot__subcmd__help__subcmd__stats_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help stats commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__subjects_commands] )) ||
+_siftshot__subcmd__help__subcmd__subjects_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help subjects commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__suggest-edit_commands] )) ||
+_siftshot__subcmd__help__subcmd__suggest-edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help suggest-edit commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__suggestions_commands] )) ||
+_siftshot__subcmd__help__subcmd__suggestions_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help suggestions commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__sync_commands] )) ||
 _siftshot__subcmd__help__subcmd__sync_commands() {
@@ -2923,6 +3092,11 @@ _siftshot__subcmd__lightroom__subcmd__help__subcmd__import_commands() {
 _siftshot__subcmd__lightroom__subcmd__import_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot lightroom import commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__look_commands] )) ||
+_siftshot__subcmd__look_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot look commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__mark_commands] )) ||
 _siftshot__subcmd__mark_commands() {
@@ -3430,6 +3604,11 @@ _siftshot__subcmd__reattach_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot reattach commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__render_commands] )) ||
+_siftshot__subcmd__render_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot render commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__search_commands] )) ||
 _siftshot__subcmd__search_commands() {
     local commands; commands=()
@@ -3492,6 +3671,21 @@ _siftshot__subcmd__stack_commands() {
 _siftshot__subcmd__stats_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot stats commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__subjects_commands] )) ||
+_siftshot__subcmd__subjects_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot subjects commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__suggest-edit_commands] )) ||
+_siftshot__subcmd__suggest-edit_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot suggest-edit commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__suggestions_commands] )) ||
+_siftshot__subcmd__suggestions_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot suggestions commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__sync_commands] )) ||
 _siftshot__subcmd__sync_commands() {

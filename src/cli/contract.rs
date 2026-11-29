@@ -4,7 +4,7 @@
 //! table against the clap definitions both ways and writes docs/cli/json.md from it, so a new
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
-use crate::cli::{ai, components, cull, dust, find, handoff, import, lightroom, out, people, places, sync, tether, tidy, tools, xmp};
+use crate::cli::{ai, aiedit, components, cull, dust, find, handoff, import, lightroom, out, people, places, sync, tether, tidy, tools, xmp};
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -172,6 +172,13 @@ contract! {
     "lightroom import" => lightroom::ImportOut, Document, Writes::DryRun;
     "edit" => handoff::EditOut, Document, Writes::No;
     "editors" => handoff::EditorsOut, Document, Writes::No;
+    "look" => aiedit::LookOut, Document, Writes::Exempt("writes only small previews into a new temporary folder (or --out); the library isn't changed");
+    "suggest-edit" => aiedit::SuggestOut, Document, Writes::DryRun;
+    "render" => aiedit::RenderOut, Document, Writes::Exempt("writes only the JPEG named by --out; the library isn't changed");
+    "suggestions" => aiedit::SuggestionsOut, Document, Writes::No;
+    "apply-suggestion" => aiedit::ApplyOut, Document, Writes::DryRun;
+    "dismiss-suggestion" => aiedit::ApplyOut, Document, Writes::DryRun;
+    "subjects" => aiedit::SubjectsOut, Document, Writes::DryRun;
     "open-in" => handoff::OpenOut, Document, Writes::Exempt("starts the editor with the photos; Siftshot changes nothing (the editor may, once you work there)");
 }
 

@@ -151,6 +151,8 @@ pub fn registry() -> &'static [&'static dyn PhotoStore] {
         &ToolOutputs,
         &CoverageLists,
         &crate::develop::history::History,
+        &crate::develop::subjects::Subjects,
+        &crate::develop::suggest::Suggestions,
         &crate::ocr::TextInPhotos,
         &crate::collections::ListStore,
         &Ledger,

@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-subjects 1  "subjects " 
+.SH NAME
+siftshot\-subjects \- The subjects marked by hand on a photo (in its cropped frame), or set them with \-\-set. They win over detected faces for look and suggest\-edit \-\-auto
+.SH SYNOPSIS
+\fBsiftshot subjects\fR [\fB\-\-set\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+The subjects marked by hand on a photo (in its cropped frame), or set them with \-\-set. They win over detected faces for look and suggest\-edit \-\-auto
+.SH OPTIONS
+.TP
+\fB\-\-set\fR \fI<SET>\fR
+The subjects as JSON, \*(Aq[{"x":0.4,"y":0.5,"r":0.1}]\*(Aq (\*(Aq[]\*(Aq clears)
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Show what would be set; change nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIFILE\fR>
+The photo

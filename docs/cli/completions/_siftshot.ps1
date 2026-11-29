@@ -63,6 +63,13 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('lightroom', 'lightroom', [CompletionResultType]::ParameterValue, 'Lightroom Classic: bring a catalog''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)')
             [CompletionResult]::new('edit', 'edit', [CompletionResultType]::ParameterValue, 'The develop settings a photo starts from: Siftshot''s edit, else Lightroom''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot''s only once you edit). Reads only')
+            [CompletionResult]::new('look', 'look', [CompletionResultType]::ParameterValue, 'Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame''s crop, subjects (the owner''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only')
+            [CompletionResult]::new('suggest-edit', 'suggest-edit', [CompletionResultType]::ParameterValue, 'Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library')
+            [CompletionResult]::new('render', 'render', [CompletionResultType]::ParameterValue, 'Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it')
+            [CompletionResult]::new('suggestions', 'suggestions', [CompletionResultType]::ParameterValue, 'The suggested edits in a day folder (stale ones said: the crop changed since). Reads only')
+            [CompletionResult]::new('apply-suggestion', 'apply-suggestion', [CompletionResultType]::ParameterValue, 'Apply suggested edits: each merged into its photo''s edit (the owner''s crop kept), as one change')
+            [CompletionResult]::new('dismiss-suggestion', 'dismiss-suggestion', [CompletionResultType]::ParameterValue, 'Forget suggested edits')
+            [CompletionResult]::new('subjects', 'subjects', [CompletionResultType]::ParameterValue, 'The subjects marked by hand on a photo (in its cropped frame), or set them with --set. They win over detected faces for look and suggest-edit --auto')
             [CompletionResult]::new('editors', 'editors', [CompletionResultType]::ParameterValue, 'The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed')
             [CompletionResult]::new('open-in', 'open-in', [CompletionResultType]::ParameterValue, 'Open photos in Lightroom Classic or LightCraft, when installed')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -1202,6 +1209,74 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'siftshot;look' {
+            [CompletionResult]::new('--size', '--size', [CompletionResultType]::ParameterName, 'Long edge of each preview, px')
+            [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'Write the previews here instead of a new temporary folder')
+            [CompletionResult]::new('--picks', '--picks', [CompletionResultType]::ParameterName, 'Only your picks')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;suggest-edit' {
+            [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'The look as JSON: only the fields you change, in the develop sliders'' units, e.g. ''{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4}}''')
+            [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Why, in a few words (shown to the owner). --auto gives its own when left out')
+            [CompletionResult]::new('--auto', '--auto', [CompletionResultType]::ParameterName, 'Compute it from the faces (or marked subjects) and the frame''s stats; --params then refines it')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;render' {
+            [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'The JPEG to write')
+            [CompletionResult]::new('--size', '--size', [CompletionResultType]::ParameterName, 'Long edge, px')
+            [CompletionResult]::new('--suggested', '--suggested', [CompletionResultType]::ParameterName, 'With the photo''s suggested edit applied')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;suggestions' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;apply-suggestion' {
+            [CompletionResult]::new('--day', '--day', [CompletionResultType]::ParameterName, 'Every suggestion in this day folder')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;dismiss-suggestion' {
+            [CompletionResult]::new('--day', '--day', [CompletionResultType]::ParameterName, 'Every suggestion in this day folder')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be forgotten; forget nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be forgotten; forget nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;subjects' {
+            [CompletionResult]::new('--set', '--set', [CompletionResultType]::ParameterName, 'The subjects as JSON, ''[{"x":0.4,"y":0.5,"r":0.1}]'' (''[]'' clears)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show what would be set; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show what would be set; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'siftshot;editors' {
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -1253,6 +1328,13 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('xmp', 'xmp', [CompletionResultType]::ParameterValue, 'Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)')
             [CompletionResult]::new('lightroom', 'lightroom', [CompletionResultType]::ParameterValue, 'Lightroom Classic: bring a catalog''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)')
             [CompletionResult]::new('edit', 'edit', [CompletionResultType]::ParameterValue, 'The develop settings a photo starts from: Siftshot''s edit, else Lightroom''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot''s only once you edit). Reads only')
+            [CompletionResult]::new('look', 'look', [CompletionResultType]::ParameterValue, 'Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame''s crop, subjects (the owner''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only')
+            [CompletionResult]::new('suggest-edit', 'suggest-edit', [CompletionResultType]::ParameterValue, 'Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library')
+            [CompletionResult]::new('render', 'render', [CompletionResultType]::ParameterValue, 'Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it')
+            [CompletionResult]::new('suggestions', 'suggestions', [CompletionResultType]::ParameterValue, 'The suggested edits in a day folder (stale ones said: the crop changed since). Reads only')
+            [CompletionResult]::new('apply-suggestion', 'apply-suggestion', [CompletionResultType]::ParameterValue, 'Apply suggested edits: each merged into its photo''s edit (the owner''s crop kept), as one change')
+            [CompletionResult]::new('dismiss-suggestion', 'dismiss-suggestion', [CompletionResultType]::ParameterValue, 'Forget suggested edits')
+            [CompletionResult]::new('subjects', 'subjects', [CompletionResultType]::ParameterValue, 'The subjects marked by hand on a photo (in its cropped frame), or set them with --set. They win over detected faces for look and suggest-edit --auto')
             [CompletionResult]::new('editors', 'editors', [CompletionResultType]::ParameterValue, 'The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed')
             [CompletionResult]::new('open-in', 'open-in', [CompletionResultType]::ParameterValue, 'Open photos in Lightroom Classic or LightCraft, when installed')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -1562,6 +1644,27 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;edit' {
+            break
+        }
+        'siftshot;help;look' {
+            break
+        }
+        'siftshot;help;suggest-edit' {
+            break
+        }
+        'siftshot;help;render' {
+            break
+        }
+        'siftshot;help;suggestions' {
+            break
+        }
+        'siftshot;help;apply-suggestion' {
+            break
+        }
+        'siftshot;help;dismiss-suggestion' {
+            break
+        }
+        'siftshot;help;subjects' {
             break
         }
         'siftshot;help;editors' {

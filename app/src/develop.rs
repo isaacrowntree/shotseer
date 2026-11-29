@@ -25,6 +25,13 @@ macro_rules! develop_commands {
             develop::dust_body_maps,
             develop::place_spot,
             develop::save_frame,
+            develop::get_suggestion,
+            develop::apply_suggestion,
+            develop::apply_suggestions_day,
+            develop::dismiss_suggestion,
+            develop::restore_suggestion,
+            develop::get_subjects,
+            develop::set_subjects,
         ] $($rest)*)
     };
 }
@@ -435,4 +442,93 @@ pub(crate) async fn dust_body_maps(library: String) -> Res<Vec<siftshot::dust::b
     })
     .await
     .map_err(err)?
+}
+
+// ---------- suggested edits and marked subjects (stream AIEDIT, ADR 0019 addendum) ----------
+
+/// A photo's suggested edit for the loupe: the suggestion (reason, stale) and the edit it would
+/// make (the effective edit with its look), for before/after. None: no suggestion.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub(crate) struct SuggestionView {
+    pub status: siftshot::develop::suggest::SuggestionStatus,
+    pub edit: siftshot::develop::Edit,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_suggestion(path: String) -> Option<SuggestionView> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = local_path(&path)?;
+        let status = siftshot::develop::suggest::get(&p)?;
+        let edit = status.suggestion.look.onto(&siftshot::develop::effective_edit(&p));
+        Some(SuggestionView { status, edit })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Apply a photo's suggestion: one saved change (the owner's crop kept), the suggestion gone.
+/// Returns what Undo needs (the edit before, the suggestion). Writer thread.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn apply_suggestion(path: String) -> Res<siftshot::develop::suggest::Applied> {
+    let p = local_path(&path).ok_or("Not a local file.")?;
+    siftshot::develop::suggest::apply(&siftshot::develop::edit_key(&p)).map_err(err)
+}
+
+/// "Apply all suggestions" for a day folder: each ready one applied (stale ones left, counted).
+/// Writer thread.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn apply_suggestions_day(day: String) -> Res<(Vec<siftshot::develop::suggest::Applied>, usize)> {
+    let d = local_path(&day).ok_or("Not a local folder.")?;
+    let mut done = vec![];
+    let mut stale = 0;
+    for (file, st) in siftshot::develop::suggest::in_folder(&d) {
+        if st.stale {
+            stale += 1;
+            continue;
+        }
+        done.push(siftshot::develop::suggest::apply(&file).map_err(err)?);
+    }
+    Ok((done, stale))
+}
+
+/// Forget a photo's suggestion; returns it (for Undo). Writer thread.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn dismiss_suggestion(path: String) -> Res<Option<siftshot::develop::suggest::Suggestion>> {
+    let p = local_path(&path).ok_or("Not a local file.")?;
+    siftshot::develop::suggest::dismiss(&siftshot::develop::edit_key(&p)).map_err(err)
+}
+
+/// Put a suggestion back (undoing an apply or a dismiss). Writer thread.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn restore_suggestion(path: String, suggestion: siftshot::develop::suggest::Suggestion) -> Res<()> {
+    let p = local_path(&path).ok_or("Not a local file.")?;
+    siftshot::develop::suggest::restore(&siftshot::develop::edit_key(&p), &suggestion).map_err(err)
+}
+
+/// The subjects marked by hand on a photo, in its cropped output now.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_subjects(path: String) -> Vec<siftshot::develop::subjects::Subject> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).map(|p| siftshot::develop::subjects::get(&p)).unwrap_or_default())
+        .await
+        .unwrap_or_default()
+}
+
+/// Mark a photo's subjects (in its cropped output now; empty clears). `aspect`: the upright photo's
+/// width / height when the loupe knows it. Returns them as kept. Writer thread.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn set_subjects(
+    path: String,
+    subjects: Vec<siftshot::develop::subjects::Subject>,
+    aspect: Option<f32>,
+) -> Res<Vec<siftshot::develop::subjects::Subject>> {
+    let p = local_path(&path).ok_or("Not a local file.")?;
+    siftshot::develop::subjects::set(&p, &subjects, aspect).map_err(err)
 }

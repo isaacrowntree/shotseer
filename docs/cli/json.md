@@ -147,6 +147,13 @@ The error object, `error`:
 | [`siftshot lightroom import`](#lightroom-import) | one object | yes, `--dry-run` |
 | [`siftshot edit`](#edit) | one object | no |
 | [`siftshot editors`](#editors) | one object | no |
+| [`siftshot look`](#look) | one object | yes, no dry run: writes only small previews into a new temporary folder (or --out); the library isn't changed |
+| [`siftshot suggest-edit`](#suggest-edit) | one object | yes, `--dry-run` |
+| [`siftshot render`](#render) | one object | yes, no dry run: writes only the JPEG named by --out; the library isn't changed |
+| [`siftshot suggestions`](#suggestions) | one object | no |
+| [`siftshot apply-suggestion`](#apply-suggestion) | one object | yes, `--dry-run` |
+| [`siftshot dismiss-suggestion`](#dismiss-suggestion) | one object | yes, `--dry-run` |
+| [`siftshot subjects`](#subjects) | one object | yes, `--dry-run` |
 | [`siftshot open-in`](#open-in) | one object | yes, no dry run: starts the editor with the photos; Siftshot changes nothing (the editor may, once you work there) |
 
 ### import
@@ -1229,6 +1236,100 @@ Besides `schema` and `command`:
 | field | type | |
 |---|---|---|
 | `editors` | array of Installed |  |
+
+
+### look
+
+`siftshot look --json`: one object. `look --json`: each frame as it looks now.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dir` | string | The folder the previews were written to. |
+| `frames` | array of LookFrame |  |
+
+
+### suggest-edit
+
+`siftshot suggest-edit --json`: one object. `suggest-edit --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `by` | string | "agent" (--params) or "auto" (--auto alone). |
+| `dry_run` | boolean |  |
+| `file` | string |  |
+| `look` | Look | The look stored (or that would be, with --dry-run): the colour/subject half of the edit. |
+| `reason` | string |  |
+
+
+### render
+
+`siftshot render --json`: one object. `render --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `file` | string |  |
+| `height` | integer |  |
+| `out` | string |  |
+| `stats` | Stats |  |
+| `suggested` | boolean | Rendered with the photo's suggestion applied. |
+| `width` | integer |  |
+
+
+### suggestions
+
+`siftshot suggestions --json`: one object. `suggestions --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `suggestions` | array of SuggestionRow |  |
+
+
+### apply-suggestion
+
+`siftshot apply-suggestion --json`: one object. `apply-suggestion --json` and `dismiss-suggestion --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `done` | array of DoneRow | Applied (or dismissed), with what changed in words. |
+| `dry_run` | boolean |  |
+| `skipped` | array of SkippedRow | Left alone, with why (stale, none). |
+
+
+### dismiss-suggestion
+
+`siftshot dismiss-suggestion --json`: one object. `apply-suggestion --json` and `dismiss-suggestion --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `done` | array of DoneRow | Applied (or dismissed), with what changed in words. |
+| `dry_run` | boolean |  |
+| `skipped` | array of SkippedRow | Left alone, with why (stale, none). |
+
+
+### subjects
+
+`siftshot subjects --json`: one object. `subjects --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `file` | string |  |
+| `set` | boolean | They were set by this run (or would be, with --dry-run). |
+| `subjects` | array of Subject | The owner's subjects in the cropped output now (x, y fractions; r a share of its long edge). |
 
 
 ### open-in

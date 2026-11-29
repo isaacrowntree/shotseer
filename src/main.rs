@@ -489,6 +489,105 @@ pub(crate) enum Cmd {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Editing as an agent: small previews of photos as they look now (their edit, cropped) in a
+    /// temporary folder, with each frame's crop, subjects (the owner's marks, else detected faces,
+    /// mapped into the cropped frame), exposure stats and any suggestion. Reads only.
+    Look {
+        /// A day folder, or photos.
+        #[arg(required = true)]
+        targets: Vec<PathBuf>,
+        /// Only your picks.
+        #[arg(long)]
+        picks: bool,
+        /// Long edge of each preview, px.
+        #[arg(long, default_value_t = 1024)]
+        size: u32,
+        /// Write the previews here instead of a new temporary folder.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Store a suggested edit for a photo: the colour and subject half (exposure, white balance,
+    /// blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner
+    /// applies or dismisses it in the library.
+    SuggestEdit {
+        /// The photo.
+        file: PathBuf,
+        /// The look as JSON: only the fields you change, in the develop sliders' units, e.g.
+        /// '{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4}}'.
+        #[arg(long)]
+        params: Option<String>,
+        /// Compute it from the faces (or marked subjects) and the frame's stats; --params then refines it.
+        #[arg(long)]
+        auto: bool,
+        /// Why, in a few words (shown to the owner). --auto gives its own when left out.
+        #[arg(long)]
+        reason: Option<String>,
+        /// Show the look that would be stored; store nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it.
+    Render {
+        /// The photo.
+        file: PathBuf,
+        /// With the photo's suggested edit applied.
+        #[arg(long)]
+        suggested: bool,
+        /// The JPEG to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// Long edge, px.
+        #[arg(long, default_value_t = 1600)]
+        size: u32,
+    },
+    /// The suggested edits in a day folder (stale ones said: the crop changed since). Reads only.
+    Suggestions {
+        /// A day folder (or any folder of a library).
+        day: PathBuf,
+    },
+    /// Apply suggested edits: each merged into its photo's edit (the owner's crop kept), as one change.
+    ApplySuggestion {
+        /// The photos.
+        files: Vec<PathBuf>,
+        /// Every suggestion in this day folder.
+        #[arg(long, conflicts_with = "files")]
+        day: Option<PathBuf>,
+        /// Say what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Forget suggested edits.
+    DismissSuggestion {
+        /// The photos.
+        files: Vec<PathBuf>,
+        /// Every suggestion in this day folder.
+        #[arg(long, conflicts_with = "files")]
+        day: Option<PathBuf>,
+        /// Say what would be forgotten; forget nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// The subjects marked by hand on a photo (in its cropped frame), or set them with --set. They
+    /// win over detected faces for look and suggest-edit --auto.
+    Subjects {
+        /// The photo.
+        file: PathBuf,
+        /// The subjects as JSON, '[{"x":0.4,"y":0.5,"r":0.1}]' ('[]' clears).
+        #[arg(long)]
+        set: Option<String>,
+        /// Show what would be set; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
     /// The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed.
     Editors,
     /// Open photos in Lightroom Classic or LightCraft, when installed.
@@ -1199,6 +1298,13 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Xmp { dir, ai_tags, dry_run, .. } => cli::xmp::run(&dir, ai_tags, dry_run),
         Cmd::Edit { files, .. } => cli::handoff::edit(&files),
         Cmd::Editors => cli::handoff::editors(),
+        Cmd::Look { targets, picks, size, out, .. } => cli::aiedit::look(targets, picks, size, out),
+        Cmd::SuggestEdit { file, params, auto, reason, dry_run, yes, .. } => cli::aiedit::suggest_edit(file, params, auto, reason, dry_run, yes),
+        Cmd::Render { file, suggested, out, size, .. } => cli::aiedit::render(file, suggested, out, size),
+        Cmd::Suggestions { day, .. } => cli::aiedit::suggestions(day),
+        Cmd::ApplySuggestion { files, day, dry_run, yes, .. } => cli::aiedit::apply_suggestion(files, day, dry_run, yes),
+        Cmd::DismissSuggestion { files, day, dry_run, .. } => cli::aiedit::dismiss_suggestion(files, day, dry_run),
+        Cmd::Subjects { file, set, dry_run, yes, .. } => cli::aiedit::subjects(file, set, dry_run, yes),
         Cmd::OpenIn { editor, files, .. } => cli::handoff::open_in(editor, &files),
         Cmd::Merge { scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes, .. } => {
             cli::tidy::run_merge(scan, dumps, named, export_folders, library, exports, lightroom, undo, verbose, dry_run, yes)

@@ -16,6 +16,9 @@ _siftshot() {
             ",$1")
                 cmd="siftshot"
                 ;;
+            siftshot,apply-suggestion)
+                cmd="siftshot__subcmd__apply__subcmd__suggestion"
+                ;;
             siftshot,catalog)
                 cmd="siftshot__subcmd__catalog"
                 ;;
@@ -39,6 +42,9 @@ _siftshot() {
                 ;;
             siftshot,cull)
                 cmd="siftshot__subcmd__cull"
+                ;;
+            siftshot,dismiss-suggestion)
+                cmd="siftshot__subcmd__dismiss__subcmd__suggestion"
                 ;;
             siftshot,duplicates)
                 cmd="siftshot__subcmd__duplicates"
@@ -73,6 +79,9 @@ _siftshot() {
             siftshot,lightroom)
                 cmd="siftshot__subcmd__lightroom"
                 ;;
+            siftshot,look)
+                cmd="siftshot__subcmd__look"
+                ;;
             siftshot,mark)
                 cmd="siftshot__subcmd__mark"
                 ;;
@@ -106,6 +115,9 @@ _siftshot() {
             siftshot,reattach)
                 cmd="siftshot__subcmd__reattach"
                 ;;
+            siftshot,render)
+                cmd="siftshot__subcmd__render"
+                ;;
             siftshot,search)
                 cmd="siftshot__subcmd__search"
                 ;;
@@ -120,6 +132,15 @@ _siftshot() {
                 ;;
             siftshot,stats)
                 cmd="siftshot__subcmd__stats"
+                ;;
+            siftshot,subjects)
+                cmd="siftshot__subcmd__subjects"
+                ;;
+            siftshot,suggest-edit)
+                cmd="siftshot__subcmd__suggest__subcmd__edit"
+                ;;
+            siftshot,suggestions)
+                cmd="siftshot__subcmd__suggestions"
                 ;;
             siftshot,sync)
                 cmd="siftshot__subcmd__sync"
@@ -193,6 +214,9 @@ _siftshot() {
             siftshot__subcmd__collections__subcmd__help,show)
                 cmd="siftshot__subcmd__collections__subcmd__help__subcmd__show"
                 ;;
+            siftshot__subcmd__help,apply-suggestion)
+                cmd="siftshot__subcmd__help__subcmd__apply__subcmd__suggestion"
+                ;;
             siftshot__subcmd__help,catalog)
                 cmd="siftshot__subcmd__help__subcmd__catalog"
                 ;;
@@ -216,6 +240,9 @@ _siftshot() {
                 ;;
             siftshot__subcmd__help,cull)
                 cmd="siftshot__subcmd__help__subcmd__cull"
+                ;;
+            siftshot__subcmd__help,dismiss-suggestion)
+                cmd="siftshot__subcmd__help__subcmd__dismiss__subcmd__suggestion"
                 ;;
             siftshot__subcmd__help,duplicates)
                 cmd="siftshot__subcmd__help__subcmd__duplicates"
@@ -250,6 +277,9 @@ _siftshot() {
             siftshot__subcmd__help,lightroom)
                 cmd="siftshot__subcmd__help__subcmd__lightroom"
                 ;;
+            siftshot__subcmd__help,look)
+                cmd="siftshot__subcmd__help__subcmd__look"
+                ;;
             siftshot__subcmd__help,mark)
                 cmd="siftshot__subcmd__help__subcmd__mark"
                 ;;
@@ -283,6 +313,9 @@ _siftshot() {
             siftshot__subcmd__help,reattach)
                 cmd="siftshot__subcmd__help__subcmd__reattach"
                 ;;
+            siftshot__subcmd__help,render)
+                cmd="siftshot__subcmd__help__subcmd__render"
+                ;;
             siftshot__subcmd__help,search)
                 cmd="siftshot__subcmd__help__subcmd__search"
                 ;;
@@ -297,6 +330,15 @@ _siftshot() {
                 ;;
             siftshot__subcmd__help,stats)
                 cmd="siftshot__subcmd__help__subcmd__stats"
+                ;;
+            siftshot__subcmd__help,subjects)
+                cmd="siftshot__subcmd__help__subcmd__subjects"
+                ;;
+            siftshot__subcmd__help,suggest-edit)
+                cmd="siftshot__subcmd__help__subcmd__suggest__subcmd__edit"
+                ;;
+            siftshot__subcmd__help,suggestions)
+                cmd="siftshot__subcmd__help__subcmd__suggestions"
                 ;;
             siftshot__subcmd__help,sync)
                 cmd="siftshot__subcmd__help__subcmd__sync"
@@ -794,12 +836,30 @@ _siftshot() {
 
     case "${cmd}" in
         siftshot)
-            opts="-h -V --help --version import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment config sync components info tools publish places people xmp lightroom edit editors open-in help"
+            opts="-h -V --help --version import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment config sync components info tools publish places people xmp lightroom edit look suggest-edit render suggestions apply-suggestion dismiss-suggestion subjects editors open-in help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__apply__subcmd__suggestion)
+            opts="-n -y -h --day --dry-run --yes --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --day)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 *)
                     COMPREPLY=()
                     ;;
@@ -1315,6 +1375,24 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__dismiss__subcmd__suggestion)
+            opts="-n -h --day --dry-run --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --day)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__duplicates)
             opts="-h --library --near --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -1410,8 +1488,22 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help)
-            opts="import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment config sync components info tools publish places people xmp lightroom edit editors open-in help"
+            opts="import organize merge cull coverage stack unstack clocks profile dust picks search similar collections duplicates stats catalog reattach keywords mark completions index exports-reorg watch tether phone segment config sync components info tools publish places people xmp lightroom edit look suggest-edit render suggestions apply-suggestion dismiss-suggestion subjects editors open-in help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__apply__subcmd__suggestion)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -1633,6 +1725,20 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__help__subcmd__dismiss__subcmd__suggestion)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__help__subcmd__duplicates)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -1790,6 +1896,20 @@ _siftshot() {
         siftshot__subcmd__help__subcmd__lightroom__subcmd__import)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__look)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -2333,6 +2453,20 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__help__subcmd__render)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__help__subcmd__search)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
@@ -2418,6 +2552,48 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help__subcmd__stats)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__subjects)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__suggest__subcmd__edit)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__suggestions)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2861,6 +3037,28 @@ _siftshot() {
             fi
             case "${prev}" in
                 --into)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__look)
+            opts="-h --picks --size --out --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --size)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --out)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
@@ -4235,6 +4433,28 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        siftshot__subcmd__render)
+            opts="-h --suggested --out --size --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --out)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --size)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         siftshot__subcmd__search)
             opts="-h --library --limit --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -4422,6 +4642,60 @@ _siftshot() {
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__subjects)
+            opts="-n -y -h --set --dry-run --yes --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --set)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__suggest__subcmd__edit)
+            opts="-n -y -h --params --auto --reason --dry-run --yes --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --params)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --reason)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__suggestions)
+            opts="-h --json --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
                 *)
                     COMPREPLY=()
                     ;;

@@ -119,6 +119,13 @@
       <a class="chip" href="#siftshot-lightroom">siftshot lightroom</a>
       <a class="chip" href="#siftshot-lightroom-import">siftshot lightroom import</a>
       <a class="chip" href="#siftshot-edit">siftshot edit</a>
+      <a class="chip" href="#siftshot-look">siftshot look</a>
+      <a class="chip" href="#siftshot-suggest-edit">siftshot suggest-edit</a>
+      <a class="chip" href="#siftshot-render">siftshot render</a>
+      <a class="chip" href="#siftshot-suggestions">siftshot suggestions</a>
+      <a class="chip" href="#siftshot-apply-suggestion">siftshot apply-suggestion</a>
+      <a class="chip" href="#siftshot-dismiss-suggestion">siftshot dismiss-suggestion</a>
+      <a class="chip" href="#siftshot-subjects">siftshot subjects</a>
       <a class="chip" href="#siftshot-editors">siftshot editors</a>
       <a class="chip" href="#siftshot-open-in">siftshot open-in</a>
     </nav>
@@ -173,6 +180,13 @@
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
       <li><a href="#siftshot-lightroom"><code>lightroom</code></a> Lightroom Classic: bring a catalog's folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)</li>
       <li><a href="#siftshot-edit"><code>edit</code></a> The develop settings a photo starts from: Siftshot's edit, else Lightroom's basic tone, white balance and crop read back from its sidecar (saved as Siftshot's only once you edit). Reads only</li>
+      <li><a href="#siftshot-look"><code>look</code></a> Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame's crop, subjects (the owner's marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only</li>
+      <li><a href="#siftshot-suggest-edit"><code>suggest-edit</code></a> Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library</li>
+      <li><a href="#siftshot-render"><code>render</code></a> Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it</li>
+      <li><a href="#siftshot-suggestions"><code>suggestions</code></a> The suggested edits in a day folder (stale ones said: the crop changed since). Reads only</li>
+      <li><a href="#siftshot-apply-suggestion"><code>apply-suggestion</code></a> Apply suggested edits: each merged into its photo's edit (the owner's crop kept), as one change</li>
+      <li><a href="#siftshot-dismiss-suggestion"><code>dismiss-suggestion</code></a> Forget suggested edits</li>
+      <li><a href="#siftshot-subjects"><code>subjects</code></a> The subjects marked by hand on a photo (in its cropped frame), or set them with --set. They win over detected faces for look and suggest-edit --auto</li>
       <li><a href="#siftshot-editors"><code>editors</code></a> The photo editors Siftshot can hand photos to (Lightroom Classic, LightCraft) and where they are installed</li>
       <li><a href="#siftshot-open-in"><code>open-in</code></a> Open photos in Lightroom Classic or LightCraft, when installed</li>
     </ul>
@@ -1696,6 +1710,135 @@
     <dl>
       <dt><code>&lt;FILES&gt;</code></dt>
       <dd>The photos</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-look">
+    <h2><a href="#siftshot-look">siftshot look</a></h2>
+    <p>Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame's crop, subjects (the owner's marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only</p>
+    <pre class="usage">siftshot look [OPTIONS] &lt;TARGETS&gt;...</pre>
+    <dl>
+      <dt><code>&lt;TARGETS&gt;</code></dt>
+      <dd>A day folder, or photos</dd>
+      <dt><code>--picks</code></dt>
+      <dd>Only your picks</dd>
+      <dt><code>--size &lt;SIZE&gt;</code></dt>
+      <dd>Long edge of each preview, px <span class="muted">(default: <code>1024</code>)</span></dd>
+      <dt><code>--out &lt;OUT&gt;</code></dt>
+      <dd>Write the previews here instead of a new temporary folder</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-suggest-edit">
+    <h2><a href="#siftshot-suggest-edit">siftshot suggest-edit</a></h2>
+    <p>Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library</p>
+    <pre class="usage">siftshot suggest-edit [OPTIONS] &lt;FILE&gt;</pre>
+    <dl>
+      <dt><code>&lt;FILE&gt;</code></dt>
+      <dd>The photo</dd>
+      <dt><code>--params &lt;PARAMS&gt;</code></dt>
+      <dd>The look as JSON: only the fields you change, in the develop sliders' units, e.g. '{&quot;exposure&quot;:1.1,&quot;blacks&quot;:-40,&quot;rolloff&quot;:60,&quot;purple_sat&quot;:-25,&quot;skin_lum&quot;:12,&quot;mask&quot;:{&quot;ellipses&quot;:[{&quot;cx&quot;:0.55,&quot;cy&quot;:0.47,&quot;rx&quot;:0.26,&quot;ry&quot;:0.32}],&quot;ev&quot;:1.4}}'</dd>
+      <dt><code>--auto</code></dt>
+      <dd>Compute it from the faces (or marked subjects) and the frame's stats; --params then refines it</dd>
+      <dt><code>--reason &lt;REASON&gt;</code></dt>
+      <dd>Why, in a few words (shown to the owner). --auto gives its own when left out</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show the look that would be stored; store nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-render">
+    <h2><a href="#siftshot-render">siftshot render</a></h2>
+    <p>Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it</p>
+    <pre class="usage">siftshot render [OPTIONS] --out &lt;OUT&gt; &lt;FILE&gt;</pre>
+    <dl>
+      <dt><code>&lt;FILE&gt;</code></dt>
+      <dd>The photo</dd>
+      <dt><code>--suggested</code></dt>
+      <dd>With the photo's suggested edit applied</dd>
+      <dt><code>--out &lt;OUT&gt;</code></dt>
+      <dd>The JPEG to write</dd>
+      <dt><code>--size &lt;SIZE&gt;</code></dt>
+      <dd>Long edge, px <span class="muted">(default: <code>1600</code>)</span></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-suggestions">
+    <h2><a href="#siftshot-suggestions">siftshot suggestions</a></h2>
+    <p>The suggested edits in a day folder (stale ones said: the crop changed since). Reads only</p>
+    <pre class="usage">siftshot suggestions [OPTIONS] &lt;DAY&gt;</pre>
+    <dl>
+      <dt><code>&lt;DAY&gt;</code></dt>
+      <dd>A day folder (or any folder of a library)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-apply-suggestion">
+    <h2><a href="#siftshot-apply-suggestion">siftshot apply-suggestion</a></h2>
+    <p>Apply suggested edits: each merged into its photo's edit (the owner's crop kept), as one change</p>
+    <pre class="usage">siftshot apply-suggestion [OPTIONS] [FILES]...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd>The photos</dd>
+      <dt><code>--day &lt;DAY&gt;</code></dt>
+      <dd>Every suggestion in this day folder</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would change; change nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-dismiss-suggestion">
+    <h2><a href="#siftshot-dismiss-suggestion">siftshot dismiss-suggestion</a></h2>
+    <p>Forget suggested edits</p>
+    <pre class="usage">siftshot dismiss-suggestion [OPTIONS] [FILES]...</pre>
+    <dl>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd>The photos</dd>
+      <dt><code>--day &lt;DAY&gt;</code></dt>
+      <dd>Every suggestion in this day folder</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would be forgotten; forget nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-subjects">
+    <h2><a href="#siftshot-subjects">siftshot subjects</a></h2>
+    <p>The subjects marked by hand on a photo (in its cropped frame), or set them with --set. They win over detected faces for look and suggest-edit --auto</p>
+    <pre class="usage">siftshot subjects [OPTIONS] &lt;FILE&gt;</pre>
+    <dl>
+      <dt><code>&lt;FILE&gt;</code></dt>
+      <dd>The photo</dd>
+      <dt><code>--set &lt;SET&gt;</code></dt>
+      <dd>The subjects as JSON, '[{&quot;x&quot;:0.4,&quot;y&quot;:0.5,&quot;r&quot;:0.1}]' ('[]' clears)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Show what would be set; change nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
