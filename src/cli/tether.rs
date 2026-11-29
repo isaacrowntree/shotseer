@@ -37,6 +37,14 @@ fn ev(e: TetherEvent) {
 }
 
 pub fn run(port: Option<u16>, source: Option<crate::SourceArg>, show_password: bool) -> Result<()> {
+    run_with(port, source, show_password, None)
+}
+
+/// What else hears each filed batch (`publish nexxara live`).
+pub type OnBatch = std::sync::Arc<dyn Fn(&tether::Batch) + Send + Sync>;
+
+/// [`run`], telling `on_batch` about each batch the importer files.
+pub fn run_with(port: Option<u16>, source: Option<crate::SourceArg>, show_password: bool, on_batch: Option<OnBatch>) -> Result<()> {
     let mut s = Settings::load();
     let Some(staging) = tether::staging_dir(&s) else {
         return Err(fail_hint(
@@ -59,7 +67,10 @@ pub fn run(port: Option<u16>, source: Option<crate::SourceArg>, show_password: b
     if changed {
         s.save()?;
     }
-    let importer = std::sync::Arc::new(tether::Importer::start(staging.clone(), Settings::path(), |b| {
+    let importer = std::sync::Arc::new(tether::Importer::start(staging.clone(), Settings::path(), move |b| {
+        if let Some(f) = &on_batch {
+            f(&b);
+        }
         if b.imported > 0 {
             say!("  filed {} into {}", b.imported, b.days.join(", "));
             ev(TetherEvent { event: "filed".into(), filed: Some(b.imported), days: Some(b.days.clone()), ..Default::default() });

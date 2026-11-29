@@ -183,7 +183,9 @@ pub(crate) fn day_rename(day: String, name: Option<String>, videos: bool) -> Res
 #[specta::specta]
 pub(crate) fn set_flag(path: String, flag: Option<String>) -> Res<()> {
     let p = local_path(&path).ok_or("Not a local file.")?;
-    siftshot::library::set_flag(&p, flag.as_deref()).map_err(err)
+    siftshot::library::set_flag(&p, flag.as_deref()).map_err(err)?;
+    crate::publish::live_recheck(); // stream LIVEPUB: a pick may send a tethered frame
+    Ok(())
 }
 
 /// 0–5 stars (0 removes them). Runs on the writer thread.

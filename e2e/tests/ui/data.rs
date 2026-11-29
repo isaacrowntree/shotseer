@@ -42,6 +42,8 @@ async fn rejects_to_trash_and_back(c: &mut Ctx) {
         walk_files(&p).into_iter().filter(|f| !f.components().any(|c| c.as_os_str() == ".siftshot")).count()
     };
     let before = files(s);
+    // The renamed day reloads under its new folder: its tiles are drawn again first.
+    s.wait_js("document.querySelectorAll('#main .tile').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
     s.press_on(".tile", "x").await;
     s.wait_js("document.querySelector('.tile').classList.contains('rejected')", 5, TRUE).await;
     s.click("[data-filter=rejects]").await;

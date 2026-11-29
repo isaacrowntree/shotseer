@@ -4,7 +4,7 @@
 //! tokens, two companies (one the user may upload to, one not), presigned uploads to its own
 //! `/r2/<key>`, confirm with metadata, idempotency by content hash. Faults on demand: a status
 //! for the next requests to a path, slow uploads (to cancel one), an upload dropped midway (to
-//! resume), revoked tokens.
+//! resume), revoked tokens, the network down ([`FakeNexxara::offline`]).
 
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -57,6 +57,8 @@ pub struct State {
     /// The next upload is cut off after this many bytes (the connection dropped).
     drop_put_after: Option<usize>,
     next_id: usize,
+    /// Every connection is dropped unanswered (the network is down).
+    offline: bool,
 }
 
 /// The fake site; stops when dropped.
@@ -121,6 +123,10 @@ impl FakeNexxara {
     pub fn drop_next_upload_after(&self, bytes: usize) {
         self.state().drop_put_after = Some(bytes);
     }
+    /// The network goes down (every request is dropped unanswered) or comes back.
+    pub fn offline(&self, down: bool) {
+        self.state().offline = down;
+    }
     /// Every token stops working (revoked in the profile).
     pub fn revoke_all(&self) {
         let mut s = self.state();
@@ -180,6 +186,10 @@ fn respond(c: &mut TcpStream, status: u16, body: &Value) -> std::io::Result<()> 
 }
 
 fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
+    if st.lock().unwrap_or_else(|p| p.into_inner()).offline {
+        let _ = c.shutdown(std::net::Shutdown::Both);
+        return Ok(());
+    }
     c.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut w = c.try_clone()?;
     let mut r = BufReader::new(c);

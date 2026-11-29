@@ -347,3 +347,123 @@ fn marks_can_be_set_from_a_script() {
     assert_eq!(sc.run(&["mark", s(&a)]).status.code(), Some(2), "nothing to set is a usage error");
     assert_eq!(sc.run(&["mark", "--stars", "6", s(&a)]).status.code(), Some(2));
 }
+
+/// Stream LIVEPUB: `publish nexxara live` checks the sign-in and the gallery, `--dry-run` is the
+/// plan alone, without a terminal it needs `--yes`; then a phone's shot over loopback (Shutterdrop's
+/// protocol, never Bonjour under `SIFTSHOT_TEST_INSTANCE`) is filed, waits until it's picked with
+/// `mark`, and goes to the (fake) gallery once, without People's names; stopping says what's left.
+#[test]
+fn publish_live_sends_a_tethered_frame_once_it_is_picked() {
+    use siftshot::publish::Publisher;
+    let sc = Scratch::new();
+    let lib = sc.path("Photos");
+    fs::create_dir_all(lib.join(".siftshot")).unwrap();
+    sc.settings(&format!(r#"{{"photos": {{"dest": {:?}, "enabled": true}}, "tether": {{"phone_port": 0}}}}"#, s(&lib)));
+    let fake = siftshot::publish::fake::FakeNexxara::start();
+    let keychain = sc.path("secrets.json");
+    let n = siftshot::publish::nexxara::Nexxara::new(&fake.url, Box::new(siftshot::publish::secrets::FileStore::new(keychain.clone())))
+        .with_poll(std::time::Duration::from_millis(20));
+    let code = n.begin_sign_in("Siftshot on test").unwrap();
+    assert!(fake.approve(&code.user_code, true));
+    n.finish_sign_in(&code, &siftshot::publish::Cancel::new()).unwrap();
+    let live = |extra: &[&str]| {
+        let mut c = sc.cmd();
+        c.env("SIFTSHOT_TEST_KEYCHAIN", &keychain).env("SIFTSHOT_NEXXARA_URL", &fake.url);
+        c.args(["publish", "nexxara", "live", "--json", "--source", "phone"]).args(extra);
+        c
+    };
+
+    let o = live(&["--edition", "ed-other-private", "--dry-run"]).output().unwrap();
+    assert_eq!(stderr_error(&o)["code"], "usage", "another company's gallery is refused");
+    let o = live(&["--edition", "ed-day-1", "--dry-run"]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let plan: Value = serde_json::from_slice(o.stdout.split(|b| *b == b'\n').next().unwrap()).unwrap();
+    assert_eq!((plan["event"].as_str(), plan["dry_run"].as_bool()), (Some("plan"), Some(true)), "{plan}");
+    assert!(plan["plan"].get("which").is_none(), "picks only: there's no choice to make");
+    assert_eq!(plan["plan"]["share"]["names"], false, "names stay home unless asked");
+    let o = live(&["--edition", "ed-day-1"]).output().unwrap();
+    assert_eq!(stderr_error(&o)["code"], "needs_confirmation");
+    assert_eq!(fake.hits("/api/photos/"), 0, "nothing sent so far");
+
+    // A paired phone, then the live session.
+    let pair: Value = stdout_json(&sc.run(&["phone", "pair", "--json"]));
+    let pin = pair["code"].as_str().unwrap().to_string();
+    let mut child = live(&["--edition", "ed-day-1", "--yes"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel::<Value>();
+    let out = child.stdout.take().unwrap();
+    std::thread::spawn(move || {
+        for l in BufReader::new(out).lines().map_while(Result::ok) {
+            if let Ok(v) = serde_json::from_str::<Value>(&l) {
+                let _ = tx.send(v);
+            }
+        }
+    });
+    let wait = |what: &str, ok: &dyn Fn(&Value) -> bool| -> Value {
+        loop {
+            let v = rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap_or_else(|_| panic!("no {what} line"));
+            if ok(&v) {
+                return v;
+            }
+        }
+    };
+    let ready = wait("ready", &|v| v["event"] == "ready");
+    let port = ready["port"].as_u64().unwrap() as u16;
+    let ask = |head: String, body: &[u8]| -> String {
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        std::io::Write::write_all(&mut c, head.as_bytes()).unwrap();
+        std::io::Write::write_all(&mut c, body).unwrap();
+        let mut r = String::new();
+        let _ = std::io::Read::read_to_string(&mut c, &mut r);
+        r
+    };
+    let body = serde_json::json!({ "code": pin, "peerName": "CLI Phone" }).to_string();
+    let paired = ask(
+        format!("POST /pair HTTP/1.1\r\nHost: t\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len()),
+        body.as_bytes(),
+    );
+    let secret: Value = serde_json::from_str(paired.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let token = secret["secret"].as_str().unwrap().to_string();
+    let shots = sc.path("shots");
+    siftshot::testkit::photo_in(
+        &shots,
+        "P1",
+        &siftshot::testkit::picture(5, 320, 240),
+        &siftshot::testkit::Exif::at("2026:11:29 20:00:00"),
+    );
+    let jpg = fs::read(shots.join("P1.JPG")).unwrap();
+    let mut form =
+        b"--B\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"x.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".to_vec();
+    form.extend_from_slice(&jpg);
+    form.extend_from_slice(b"\r\n--B--\r\n");
+    let sent = ask(
+        format!(
+            "POST /submit HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer {token}\r\nContent-Type: multipart/form-data; boundary=B\r\nContent-Length: {}\r\n\r\n",
+            form.len()
+        ),
+        &form,
+    );
+    assert!(sent.starts_with("HTTP/1.1 200"), "{sent}");
+    let waiting = wait("a waiting frame", &|v| v["event"] == "frame" && v["frame"]["state"] == "waiting");
+    let filed = waiting["frame"]["photo"].as_str().unwrap().to_string();
+    assert!(Path::new(&filed).starts_with(&lib), "filed into the library: {filed}");
+    assert_eq!(fake.hits("/api/photos/"), 0, "not picked: not sent");
+    let o = sc.run(&["mark", "--flag", "pick", &filed]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    wait("the frame sent", &|v| v["event"] == "frame" && v["frame"]["state"] == "sent");
+    let photos = fake.photos();
+    assert_eq!(photos.len(), 1);
+    assert!(photos[0].metadata.get("people").is_none());
+    #[cfg(unix)]
+    {
+        // Ctrl+C: the session stops and says what's left (nothing: the pick went).
+        // SAFETY: a signal to our own child process.
+        unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
+        let stopped = wait("stopped", &|v| v["event"] == "stopped");
+        assert!(stopped["job"].is_string(), "{stopped}");
+        assert_eq!(child.wait().unwrap().code(), Some(130));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(fake.photos().len(), 1, "sent once");
+    assert!(n.account().unwrap().is_some());
+}

@@ -1109,6 +1109,31 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(live)
+_arguments "${_arguments_options[@]}" : \
+'--edition=[The gallery'\''s id (from \`destinations\`)]:ID:_default' \
+'--send=[What goes\: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)]:SEND:(original full web)' \
+'--source=[Receive from this source this time (as \`tether --source\`)]:SOURCE:((ftp\:"The camera'\''s FTP transfer"
+usb\:"A camera plugged in over USB (Windows, macOS)"
+phone\:"A phone running Shutterdrop"))' \
+'--port=[Port for the camera to connect to (as \`tether --port\`)]:PORT:_default' \
+'--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
+'--no-time[Don'\''t send the capture time]' \
+'--no-keywords[Don'\''t send keywords]' \
+'--share-names[Send the names of the people in each photo (People; off unless asked for)]' \
+'--no-quality[Don'\''t send quality scores]' \
+'--no-faces[Don'\''t send face counts and boxes]' \
+'--no-captions[Don'\''t send titles and captions]' \
+'--no-ai[Don'\''t let Nexxara'\''s AI describe what Siftshot didn'\''t send]' \
+'-n[Check the sign-in and the gallery and say what would happen; receive and send nothing]' \
+'--dry-run[Check the sign-in and the gallery and say what would happen; receive and send nothing]' \
+'-y[Don'\''t ask before publishing to the gallery (needed without a terminal)]' \
+'--yes[Don'\''t ask before publishing to the gallery (needed without a terminal)]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help (see more with '\''--help'\'')]' \
+'--help[Print help (see more with '\''--help'\'')]' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help_commands" \
@@ -1142,6 +1167,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (jobs)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(live)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1202,6 +1231,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (jobs)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(live)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1924,6 +1957,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (jobs)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(live)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2656,6 +2693,7 @@ _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara_commands() {
 'destinations:The galleries (company › event › edition) you can upload to' \
 'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
+'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
     )
     _describe -t commands 'siftshot help publish nexxara commands' commands "$@"
 }
@@ -2668,6 +2706,11 @@ _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__destinations_
 _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__jobs_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help publish nexxara jobs commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__live_commands] )) ||
+_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__live_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help publish nexxara live commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__signin_commands] )) ||
 _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__signin_commands() {
@@ -3240,6 +3283,7 @@ _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara_commands() {
 'destinations:The galleries (company › event › edition) you can upload to' \
 'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
+'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
     )
     _describe -t commands 'siftshot publish help nexxara commands' commands "$@"
 }
@@ -3252,6 +3296,11 @@ _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__destinations_
 _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__jobs_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot publish help nexxara jobs commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__live_commands] )) ||
+_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__live_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish help nexxara live commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__signin_commands] )) ||
 _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__signin_commands() {
@@ -3282,6 +3331,7 @@ _siftshot__subcmd__publish__subcmd__nexxara_commands() {
 'destinations:The galleries (company › event › edition) you can upload to' \
 'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
+'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot publish nexxara commands' commands "$@"
@@ -3300,6 +3350,7 @@ _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help_commands() {
 'destinations:The galleries (company › event › edition) you can upload to' \
 'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
+'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot publish nexxara help commands' commands "$@"
@@ -3318,6 +3369,11 @@ _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__help_commands
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__jobs_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot publish nexxara help jobs commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__live_commands] )) ||
+_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__live_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish nexxara help live commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__signin_commands] )) ||
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__signin_commands() {
@@ -3343,6 +3399,11 @@ _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__upload_comman
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__jobs_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot publish nexxara jobs commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__live_commands] )) ||
+_siftshot__subcmd__publish__subcmd__nexxara__subcmd__live_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish nexxara live commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__signin_commands] )) ||
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__signin_commands() {

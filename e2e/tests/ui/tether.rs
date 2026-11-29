@@ -11,13 +11,13 @@ pub(super) async fn steps(mut c: &mut Ctx) {
 }
 
 /// A camera's FTP transfer, as the camera drives it (std sockets: loopback only).
-struct Camera {
+pub(super) struct Camera {
     r: std::io::BufReader<std::net::TcpStream>,
     w: std::net::TcpStream,
 }
 
 impl Camera {
-    fn connect(port: u16) -> Camera {
+    pub(super) fn connect(port: u16) -> Camera {
         let s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("the app's FTP receiver");
         s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         let mut c = Camera { r: std::io::BufReader::new(s.try_clone().unwrap()), w: s };
@@ -29,7 +29,7 @@ impl Camera {
         std::io::BufRead::read_line(&mut self.r, &mut l).unwrap();
         l
     }
-    fn cmd(&mut self, cmd: &str) -> String {
+    pub(super) fn cmd(&mut self, cmd: &str) -> String {
         std::io::Write::write_all(&mut self.w, format!("{cmd}\r\n").as_bytes()).unwrap();
         self.line()
     }
@@ -42,7 +42,7 @@ impl Camera {
             _ => None,
         }
     }
-    fn stor(&mut self, name: &str, body: &[u8]) {
+    pub(super) fn stor(&mut self, name: &str, body: &[u8]) {
         let r = self.cmd("EPSV");
         assert!(r.starts_with("229"), "{r}");
         let port: u16 = r.split("|||").nth(1).unwrap().trim_end_matches(|c: char| !c.is_ascii_digit()).parse().unwrap();
@@ -78,12 +78,12 @@ fn shot_taken_now(arw: &Path) -> Vec<u8> {
     b
 }
 
-async fn tether_state(s: &Session, want: &str) -> String {
+pub(super) async fn tether_state(s: &Session, want: &str) -> String {
     s.wait_js("document.querySelector('#tether-status')?.dataset.state", 20, |v| v == &json!(want)).await;
     s.js("return document.querySelector('#tether-status').textContent").await.as_str().unwrap_or_default().trim().to_string()
 }
 
-async fn switch_tethering(s: &Session) {
+pub(super) async fn switch_tethering(s: &Session) {
     s.press("Mod+,").await;
     s.wait_js("document.querySelector('#settings')?.open", 10, TRUE).await;
     s.click("#set-tether").await;
@@ -221,7 +221,6 @@ async fn tether_live_login(c: &mut Ctx) {
 
     // A port nothing else holds (the OS's pick, released), and a new password.
     let new_port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-    const NEW_PASSWORD: &str = "kmrt-vbza";
     s.press("Mod+,").await;
     s.wait_js("document.querySelector('#settings')?.open && !!document.querySelector('#set-tether-password')", 10, TRUE).await;
     // Every address the camera could use is listed (loopback only under test).
@@ -290,6 +289,9 @@ async fn tether_live_login(c: &mut Ctx) {
     switch_tethering(s).await;
     s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
 }
+
+/// The camera password `tether_live_login` sets in Settings (it stays for the rest of the run).
+pub(super) const NEW_PASSWORD: &str = "kmrt-vbza";
 
 /// A phone running Shutterdrop, as its apps speak (std sockets: loopback only, never Bonjour).
 struct FakePhone {

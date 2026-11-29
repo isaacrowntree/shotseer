@@ -150,6 +150,7 @@ pub(crate) fn apply_tether(app: &AppHandle) {
         t.set_on(enabled);
         t.set_paused(paused);
     });
+    crate::publish::live_follow(app, enabled, paused); // stream LIVEPUB
     if !enabled {
         return;
     }
@@ -178,6 +179,7 @@ pub(crate) fn apply_tether(app: &AppHandle) {
                 let app2 = app.clone();
                 let i = Arc::new(tether::Importer::start(staging.clone(), Settings::path(), move |b| {
                     track(&app2, |t| t.filed(&b));
+                    crate::publish::live_arrived(&b.paths);
                     let _ = TetherBatchEvent(b).emit(&app2);
                 }));
                 *imp = Some(i.clone());

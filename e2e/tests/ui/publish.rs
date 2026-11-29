@@ -3,7 +3,8 @@
 //! Cancel then Resume with nothing added twice, publishing again finds everything already there,
 //! and Open in Nexxara. Nexxara is Siftshot's own fake (`publish::fake`) on loopback: no network,
 //! no Local Network prompt, no browser (the address that would open is written to
-//! `publish-opened`), no keychain (`SIFTSHOT_TEST_KEYCHAIN`).
+//! `publish-opened`), no keychain (`SIFTSHOT_TEST_KEYCHAIN`). Stream LIVEPUB: publishing live while
+//! a (fake) camera tethers over loopback FTP.
 
 use super::*;
 
@@ -13,6 +14,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, publish_galleries_and_choices);
     step!(c, publish_cancel_then_resume);
     step!(c, publish_again_adds_nothing);
+    step!(c, publish_live_while_tethering); // stream LIVEPUB
 }
 
 fn opened(c: &Ctx) -> String {
@@ -138,4 +140,126 @@ async fn publish_again_adds_nothing(c: &mut Ctx) {
     s.click("#publish-close").await;
     s.wait_js("!document.querySelector('#publish')", 5, TRUE).await;
     assert_eq!(s.js("return document.querySelectorAll('dialog[open]').length").await, json!(0));
+}
+
+/// Stream LIVEPUB: live publishing while tethering. Switched on from the tether bar for Day 1
+/// (picks only, no choice; names not sent: the Publish sheet's choices), two frames from the camera wait for a
+/// pick and nothing goes; a pick in the grid sends that frame; while the bar is paused a second pick
+/// queues and goes on Resume; nothing is sent twice; switching it off and tethering off leaves no
+/// bar, no dialog and no job.
+async fn publish_live_while_tethering(c: &mut Ctx) {
+    use super::tether::{Camera, NEW_PASSWORD, switch_tethering, tether_state};
+    let s = &c.s;
+    let n0 = c.nexxara.photos().len();
+    switch_tethering(s).await;
+    let waiting = tether_state(s, "waiting").await;
+    let port: u16 = waiting.rsplit(':').next().unwrap().trim().parse().unwrap();
+
+    s.click("#live-publish").await;
+    s.wait_js("document.querySelectorAll('#live-dest option').length", 20, |v| v.as_u64().unwrap_or(0) > 0).await;
+    let which = s.js("return document.querySelector('#live-which')?.textContent").await;
+    assert!(which.as_str().is_some_and(|t| t.starts_with("Only the frames you pick go")), "{which}");
+    assert_eq!(s.js("return document.querySelectorAll('#live-panel input[type=radio]').length").await, json!(0), "picks only: no choice");
+    let shares = s.js("return document.querySelector('#live-shares').textContent").await;
+    assert!(shares.as_str().unwrap().contains("People's names: not sent"), "{shares}");
+    s.shot("21d-publish-live-setup").await;
+    s.click("#live-toggle").await;
+    s.wait_js("!document.querySelector('#live-panel')", 10, TRUE).await;
+    s.wait_js("document.querySelector('#live-publish').textContent", 10, |v| v.as_str().is_some_and(|t| t.starts_with("Live"))).await;
+
+    // Two frames taken now (names and pixels new on every run, so a repeat isn't "already imported").
+    // Today at 05:<n0>:10 and :40: two shots, not one burst (a burst is one tile in the grid), and
+    // never within a second of another run's frames (a repeat of this step, the tether area's).
+    let today = chrono::Local::now().format("%Y:%m:%d").to_string();
+    let at = |sec: u32| format!("{today} 05:{:02}:{sec:02}", n0 % 60);
+    let dir = s.run().join("e2e-live");
+    let (a, b) = (format!("LV{n0}A"), format!("LV{n0}B"));
+    let shot = |name: &str, seed: u64, time: &str| {
+        siftshot::testkit::photo_in(&dir, name, &siftshot::testkit::picture(seed, 800, 600), &siftshot::testkit::Exif::at(time));
+        std::fs::read(dir.join(format!("{name}.JPG"))).unwrap()
+    };
+    let (ja, jb) = (shot(&a, 300 + n0 as u64, &at(10)), shot(&b, 400 + n0 as u64, &at(40)));
+    let mut cam = Camera::connect(port);
+    cam.cmd("USER camera");
+    // The password the tether area left in Settings.
+    assert!(cam.cmd(&format!("PASS {NEW_PASSWORD}")).starts_with("230"));
+    assert!(cam.cmd("TYPE I").starts_with("200"));
+    cam.stor(&format!("{a}.JPG"), &ja);
+    cam.stor(&format!("{b}.JPG"), &jb);
+    // The camera has sent its frames and hangs up (the bar shows "waiting" again, then "paused").
+    assert!(cam.cmd("QUIT").starts_with("221"));
+    tether_state(s, "waiting").await;
+    let state = |name: &str| format!("document.querySelector('#live-frames li[data-name=\"{name}.JPG\"]')?.dataset.state");
+    s.click("#live-publish").await;
+    s.wait_js(&state(&a), 60, |v| v == &json!("waiting")).await;
+    s.wait_js(&state(&b), 60, |v| v == &json!("waiting")).await;
+    assert_eq!(c.nexxara.photos().len(), n0, "nothing goes before a pick");
+    s.shot("21e-publish-live-waiting").await;
+    s.click("#live-publish").await;
+
+    // To the frames' day (the batch's "Show"), then P on the first frame: it goes.
+    let tile_a = super::cull_tile(&a);
+    let shown = s
+        .wait_js(
+            &format!(
+                "({tile_a}) ? 'tile' : (document.querySelector('#toast')?.textContent.includes('new from the camera') ? 'toast' : null)"
+            ),
+            30,
+            Value::is_string,
+        )
+        .await;
+    if shown == json!("toast") {
+        s.click("#toast button.btn:not(.ghost)").await;
+    }
+    s.wait_js(&format!("!!({tile_a})"), 30, TRUE).await;
+    // A click selects just this frame (P marks the selection).
+    let t = tag(s, &tile_a, &format!("live-a-{n0}")).await; // unique: a repeat's old tile keeps its tag
+    s.click(&t).await;
+    s.wait_js(&format!("document.querySelector('{t}')?.classList.contains('selected') && document.querySelectorAll('#main .tile.selected').length === 1"), 10, TRUE).await;
+    s.press("p").await;
+    s.click("#live-publish").await;
+    s.wait_js(&state(&a), 60, |v| v == &json!("sent")).await;
+    assert_eq!(s.js(&format!("return {}", state(&b))).await, json!("waiting"), "only the pick went");
+    let photos = c.nexxara.photos();
+    assert_eq!(photos.len(), n0 + 1);
+    let sent = photos.last().unwrap();
+    assert_eq!(sent.file_name, format!("{a}.JPG"));
+    assert!(sent.metadata.get("people").is_none(), "no names unless ticked");
+    s.shot("21f-publish-live-sent").await;
+    s.click("#live-publish").await;
+
+    // Paused: the second pick queues, nothing goes until Resume, then it goes once.
+    s.click("#tether-pause").await;
+    tether_state(s, "paused").await;
+    let tile_b = super::cull_tile(&b);
+    // A click selects just this frame (P marks the selection).
+    let t = tag(s, &tile_b, &format!("live-b-{n0}")).await; // unique: a repeat's old tile keeps its tag
+    s.click(&t).await;
+    s.wait_js(&format!("document.querySelector('{t}')?.classList.contains('selected') && document.querySelectorAll('#main .tile.selected').length === 1"), 10, TRUE).await;
+    s.press("p").await;
+    s.click("#live-publish").await;
+    s.wait_js(&state(&b), 30, |v| v == &json!("queued")).await;
+    assert_eq!(c.nexxara.photos().len(), n0 + 1, "paused: nothing goes");
+    s.click("#live-publish").await;
+    s.click("#tether-resume").await;
+    tether_state(s, "waiting").await;
+    s.click("#live-publish").await;
+    s.wait_js(&state(&b), 60, |v| v == &json!("sent")).await;
+    let photos = c.nexxara.photos();
+    assert_eq!(photos.len(), n0 + 2, "each pick once");
+    let mut hashes: Vec<_> = photos.iter().map(|p| p.content_hash.clone()).collect();
+    hashes.sort();
+    hashes.dedup();
+    assert_eq!(hashes.len(), photos.len(), "nothing twice");
+
+    // Off, then tethering off: no bar, no dialog, nothing left to resume.
+    s.click("#live-toggle").await;
+    s.wait_js("document.querySelector('#live-publish')?.textContent", 10, |v| v == &json!("Publish live…")).await;
+    // The session ends once its queue is done (nothing was left): its last report says so.
+    s.wait_js("document.querySelector('#live-publish')?.dataset.session", 30, |v| v == &json!("ended")).await;
+    switch_tethering(s).await;
+    s.wait_js("!document.querySelector('.tether-bar')", 10, TRUE).await;
+    assert_eq!(s.js("return document.querySelectorAll('dialog[open]').length").await, json!(0));
+    let jobs = std::fs::read_dir(s.run().join("publish-jobs")).map(|r| r.count()).unwrap_or(0);
+    assert_eq!(jobs, 0, "no publish job left behind");
 }

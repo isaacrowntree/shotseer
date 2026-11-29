@@ -421,6 +421,14 @@ export const commands = {
 	publishForget: (job: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_forget", { job }, options),
 	/**  Open a Nexxara page (a gallery, the sign-in page) in the browser. */
 	publishOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_open", { url }, options),
+	publishLiveStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LiveInfo_Serialize>("publish_live_status", undefined, options),
+	/**
+	 *  Switch live publishing (the frames you pick) on or off for a gallery. Applies at once while
+	 *  tethering (a change of gallery starts a new session; the old one finishes its queue).
+	 */
+	publishLiveSet: (choice: LivePublishChoice_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LiveInfo_Serialize>("publish_live_set", { choice }, options),
+	/**  Try failed frames now (back online). */
+	publishLiveRetry: (options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_live_retry", undefined, options),
 	/**  The photo as it looks with its edit (crop, straighten, light and colour), for the clipboard. */
 	copyImage: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Copied>("copy_image", { path }, options),
 	/**  Share files with the system's share sheet (macOS); elsewhere the menu doesn't offer it. */
@@ -463,6 +471,7 @@ export const events = {
 	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
 	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
 	publishDone: makeEvent<PublishDoneEvent_Serialize, PublishDoneEvent_Deserialize>("publish-done"),
+	publishLive: makeEvent<PublishLiveEvent_Serialize, PublishLiveEvent_Deserialize>("publish-live"),
 	publishProgress: makeEvent<PublishProgressEvent_Serialize, PublishProgressEvent_Deserialize>("publish-progress"),
 	publishSignIn: makeEvent<PublishSignInEvent_Serialize, PublishSignInEvent_Deserialize>("publish-sign-in"),
 	reattached: makeEvent<ReattachedEvent, ReattachedEvent>("reattached"),
@@ -2095,6 +2104,118 @@ export type LiveCall = {
 	reasons: string[],
 };
 
+export type LiveFrame = LiveFrame_Serialize | LiveFrame_Deserialize;
+
+/**  Where a frame stands. */
+export type LiveFrameState = 
+/**  Not picked yet. */
+"waiting" | 
+/**  Rejected: it goes only if you pick it after all. */
+"held" | "queued" | "sending" | "sent" | "failed";
+
+export type LiveFrame_Deserialize = {
+	photo: string,
+	name: string,
+	state: LiveFrameState,
+	/**  Why it waits, is held or failed ("not picked yet", "rejected", the site's answer). */
+	why?: string | null,
+	/**  It was already in the gallery (nothing added twice). */
+	duplicate: boolean,
+};
+
+export type LiveFrame_Serialize = {
+	photo: string,
+	name: string,
+	state: LiveFrameState,
+	/**  Why it waits, is held or failed ("not picked yet", "rejected", the site's answer). */
+	why: string | null,
+	/**  It was already in the gallery (nothing added twice). */
+	duplicate: boolean,
+};
+
+/**  What the tether bar's Live control shows: the choice, and the session's state. */
+export type LiveInfo = LiveInfo_Serialize | LiveInfo_Deserialize;
+
+/**  What the tether bar's Live control shows: the choice, and the session's state. */
+export type LiveInfo_Deserialize = {
+	settings: LivePublishChoice_Deserialize,
+	status: LivePublishStatus_Deserialize,
+	/**  What goes with each frame: the Publish sheet's choices (People's names only if ticked there). */
+	send: SendAs,
+	share: Share_Deserialize,
+};
+
+/**  What the tether bar's Live control shows: the choice, and the session's state. */
+export type LiveInfo_Serialize = {
+	settings: LivePublishChoice_Serialize,
+	status: LivePublishStatus_Serialize,
+	/**  What goes with each frame: the Publish sheet's choices (People's names only if ticked there). */
+	send: SendAs,
+	share: Share_Serialize,
+};
+
+/**  The live-publish choice as the UI edits it. */
+export type LivePublishChoice = LivePublishChoice_Serialize | LivePublishChoice_Deserialize;
+
+/**  The live-publish choice as the UI edits it. */
+export type LivePublishChoice_Deserialize = {
+	on: boolean,
+	destination?: Destination_Deserialize | null,
+};
+
+/**  The live-publish choice as the UI edits it. */
+export type LivePublishChoice_Serialize = {
+	on: boolean,
+	destination: Destination_Serialize | null,
+};
+
+/**  What the tether bar shows. */
+export type LivePublishStatus = LivePublishStatus_Serialize | LivePublishStatus_Deserialize;
+
+/**  What the tether bar shows. */
+export type LivePublishStatus_Deserialize = {
+	/**  A session is running (tethering with live publishing on). */
+	running: boolean,
+	paused: boolean,
+	/**  Tethering stopped: finishing what's queued. */
+	finishing: boolean,
+	destination?: Destination_Deserialize | null,
+	job?: string | null,
+	waiting: number,
+	held: number,
+	queued: number,
+	sent: number,
+	failed: number,
+	/**  What stopped sending (signed out, no access, storage full). */
+	problem?: string | null,
+	/**  When failed frames are tried again (Unix ms), if any are waiting for that. */
+	retry_at_ms?: number | null,
+	/**  Newest first, at most [`FRAMES_SHOWN`]. */
+	frames: LiveFrame_Deserialize[],
+};
+
+/**  What the tether bar shows. */
+export type LivePublishStatus_Serialize = {
+	/**  A session is running (tethering with live publishing on). */
+	running: boolean,
+	paused: boolean,
+	/**  Tethering stopped: finishing what's queued. */
+	finishing: boolean,
+	destination: Destination_Serialize | null,
+	job: string | null,
+	waiting: number,
+	held: number,
+	queued: number,
+	sent: number,
+	failed: number,
+	/**  What stopped sending (signed out, no access, storage full). */
+	problem: string | null,
+	/**  When failed frames are tried again (Unix ms), if any are waiting for that. */
+	retry_at_ms: number | null,
+	/**  Newest first, at most [`FRAMES_SHOWN`]. */
+	frames: LiveFrame_Serialize[],
+};
+
 /**  Travel machine: its main library appeared on the network (its name). */
 export type MainFoundEvent = string;
 
@@ -3194,6 +3315,15 @@ export type PublishJobInfo_Serialize = {
 	left: number,
 	total: number,
 };
+
+/**  Live publishing while tethering (stream LIVEPUB): each frame's state, the counts, a problem. */
+export type PublishLiveEvent = PublishLiveEvent_Serialize | PublishLiveEvent_Deserialize;
+
+/**  Live publishing while tethering (stream LIVEPUB): each frame's state, the counts, a problem. */
+export type PublishLiveEvent_Deserialize = LivePublishStatus_Deserialize;
+
+/**  Live publishing while tethering (stream LIVEPUB): each frame's state, the counts, a problem. */
+export type PublishLiveEvent_Serialize = LivePublishStatus_Serialize;
 
 /**  What a job is doing, for a progress bar. */
 export type PublishProgress = PublishProgress_Serialize | PublishProgress_Deserialize;

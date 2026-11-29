@@ -3809,6 +3809,106 @@
     "title": "PublishJobs",
     "type": "object"
   },
+  "publish nexxara live": {
+    "$defs": {
+      "LiveFrame": {
+        "properties": {
+          "duplicate": {
+            "description": "It was already in the gallery (nothing added twice).",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "photo": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/$defs/LiveFrameState"
+          },
+          "why": {
+            "description": "Why it waits, is held or failed (\"not picked yet\", \"rejected\", the site's answer).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "photo",
+          "name",
+          "state",
+          "duplicate"
+        ],
+        "type": "object"
+      },
+      "LiveFrameState": {
+        "description": "Where a frame stands.",
+        "oneOf": [
+          {
+            "enum": [
+              "queued",
+              "sending",
+              "sent",
+              "failed"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "waiting",
+            "description": "Not picked yet.",
+            "type": "string"
+          },
+          {
+            "const": "held",
+            "description": "Rejected: it goes only if you pick it after all.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "One line of `publish nexxara live --json`, besides `tether`'s own lines (`ready`, `received`,\n`filed`…): `plan` (the gallery, what's sent and shared; with `--dry-run` the only line),\n`frame` (a frame's state changed: waiting, held, queued, sending, sent, failed, with why), `problem`\n(sending stopped: signed out, no access, storage full), `stopped` (the job id to `upload --resume`).",
+    "properties": {
+      "dry_run": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "event": {
+        "type": "string"
+      },
+      "frame": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/LiveFrame"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "job": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "plan": true,
+      "problem": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "event"
+    ],
+    "title": "PublishLiveEvent",
+    "type": "object"
+  },
   "publish nexxara signin": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "`publish nexxara signin` lines: `code` (`userCode`, `verificationUri`, `verificationUriComplete`,\n`expiresIn`), then `signed_in` (`account`).",

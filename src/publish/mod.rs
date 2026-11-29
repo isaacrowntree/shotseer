@@ -15,6 +15,7 @@
 
 pub mod fake;
 pub mod gather;
+pub mod live;
 pub mod nexxara;
 pub mod secrets;
 
@@ -237,6 +238,10 @@ pub struct Job {
     pub items: Vec<ItemState>,
     /// Unix seconds.
     pub created: f64,
+    /// Live publishing ([`live`]): this session's frames that don't go yet (not picked, rejected,
+    /// called by the cull), kept so a pick after a restart mid-shoot still sends them.
+    #[serde(default)]
+    pub held: Vec<String>,
 }
 
 impl Job {
@@ -262,7 +267,17 @@ impl Job {
                 })
                 .collect(),
             created: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
+            held: vec![],
         }
+    }
+    /// Queue one more photo (live publishing); false if it's already in the job.
+    pub fn add(&mut self, photo: &Path) -> bool {
+        let p = photo.display().to_string();
+        if self.items.iter().any(|i| i.photo == p) {
+            return false;
+        }
+        self.items.push(ItemState { photo: p, state: State::Pending, remote_id: None, duplicate: false, error: None, note: None });
+        true
     }
     pub fn count(&self, s: State) -> usize {
         self.items.iter().filter(|i| i.state == s).count()
@@ -618,7 +633,7 @@ pub fn run_with(
         cancelled = true;
     }
     // A job with nothing left to try is forgotten; one with failures or pending photos stays to resume.
-    if job.finished() && job.count(State::Failed) == 0 {
+    if job.finished() && job.count(State::Failed) == 0 && job.held.is_empty() {
         forget_job(jobs, &job.id);
     }
     let sent = results.iter().filter(|r| r.ok && !r.duplicate).count() as u32;

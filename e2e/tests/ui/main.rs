@@ -199,6 +199,11 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// A grid tile by its name (the shot's file stem), as a page expression.
+fn cull_tile(name: &str) -> String {
+    format!("[...document.querySelectorAll('#main .tile')].find(e => e.querySelector('.name')?.textContent === {})", json!(name))
+}
+
 /// Poll a condition on disk until it holds.
 async fn wait_for(secs: u64, ok: impl Fn() -> bool) {
     let start = Instant::now();

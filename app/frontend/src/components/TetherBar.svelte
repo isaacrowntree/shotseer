@@ -9,6 +9,7 @@
   import { kbd, platform } from "../lib/format";
   import { keysOf, shortcut } from "../lib/keys";
   import SegmentName from "./SegmentName.svelte";
+  import LivePublish from "./LivePublish.svelte";
 
   const t = $derived(app.tether!);
   const day = $derived(t.segment_day?.split("/").pop() ?? "Today's folder");
@@ -114,6 +115,7 @@
   </span>
   {#if t.segment}{#key t.segment.number}<SegmentName segment={t.segment} onsave={(n, p) => app.nameSegment(n, p)} compact />{/key}{/if}
   <span class="spacer"></span>
+  <LivePublish />
   {#if st.state.state === "paused"}
     <button class="btn primary" type="button" id="tether-resume" onclick={() => pause(false)}>Resume</button>
   {:else if t.running}
