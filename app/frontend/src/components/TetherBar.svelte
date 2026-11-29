@@ -73,7 +73,7 @@
     }
   });
   // Shown on the bar, not only as a tooltip, where the photographer has something to do.
-  const why = $derived(["gave-up", "out-of-reach", "usb-no-shot-yet", "pairing", "unpaired"].includes(st.state.state) ? hint : "");
+  const why = $derived(["gave-up", "out-of-reach", "usb-no-shot-yet", "unpaired"].includes(st.state.state) ? hint : "");
   const count = $derived(st.in_segment == null ? "" : ` (${st.in_segment} in ${t.segment ? "this segment" : "the day folder"})`);
   async function unlock() { try { await commands.tetherUnlock(); } catch (e) { app.showToast(String(e), true); } }
   async function pause(on: boolean) { try { await commands.tetherPause(on); } catch (e) { app.showToast(String(e), true); } await app.refreshTether(); }
@@ -130,7 +130,8 @@
     max-width: calc(100% - 32px); padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: var(--r3);
     background: color-mix(in oklch, var(--panel) 88%, transparent); backdrop-filter: blur(14px); box-shadow: 0 16px 40px oklch(0 0 0 / 0.35); }
   .tether-bar.failed { border-color: var(--danger); }
-  .live { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 46ch; }
+  /* The status never gives way to the notes beside it (its own width is capped). */
+  .live { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 46ch; }
   .live i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .live[data-state="connected"] i { animation: pulse 1.6s ease-in-out infinite; }
   .live[data-state="waiting"] { color: var(--muted); }

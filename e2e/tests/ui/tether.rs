@@ -385,6 +385,11 @@ async fn tether_phone_calls_a_soft_frame(c: &mut Ctx) {
         std::fs::read(dir.join(format!("{name}.JPG"))).unwrap()
     };
     let (sharp, soft) = (frame("PHONE1", 0, 0.0), frame("PHONE2", 200, 6.0));
+    // Shots filed so far (a repeat of this step finds the last run's).
+    let photos = s.run().join("Photos");
+    let from_phones =
+        || walk_files(&photos).iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("IMG_"))).count();
+    let before = from_phones();
     assert_eq!(phone.submit(Some(&token), &sharp), 200);
     let call = s
         .wait_js("document.querySelector('#tether-calls')?.textContent.trim()", 60, |v| {
@@ -401,11 +406,7 @@ async fn tether_phone_calls_a_soft_frame(c: &mut Ctx) {
         .await;
     assert!(call.as_str().unwrap().starts_with("IMG_"), "{call}");
     s.shot("14c-tether-phone-calls").await;
-    let photos = s.run().join("Photos");
-    wait_for(15, || {
-        walk_files(&photos).iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("IMG_"))).count() == 2
-    })
-    .await;
+    wait_for(15, || from_phones() == before + 2).await;
 
     // A phone that isn't paired here: refused, and the bar says so.
     assert_eq!(phone.submit(None, &sharp), 401);

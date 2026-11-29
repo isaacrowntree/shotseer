@@ -294,7 +294,7 @@ export class AppState {
       return;
     }
     const day = this.lib.photos.find((d) => d.rel === b.days[b.days.length - 1]);
-    this.showToast(`${b.imported} new from the camera`, false, day ? ["Show", () => this.showDay("photos", day)] : undefined);
+    this.showToast(`${b.imported} new from the ${this.tether?.source === "phone" ? "phone" : "camera"}`, false, day ? ["Show", () => this.showDay("photos", day)] : undefined);
   }
   private libSeq = { photos: 0, videos: 0 };
   async refreshLibraries() {
