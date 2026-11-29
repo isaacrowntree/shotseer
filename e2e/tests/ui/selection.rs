@@ -177,7 +177,7 @@ async fn loupe_space_and_enter(c: &mut Ctx) {
 }
 
 /// D4: Home/End select the first/last shot; Backspace isn't Back; E opens the loupe, D Edit, D again
-/// stays in Edit (no toggling), E back to the plain loupe, G the grid; F7 hides and shows the sidebar.
+/// back to the loupe, E back to the plain loupe, G the grid; F7 hides and shows the sidebar.
 async fn lightroom_view_keys(c: &mut Ctx) {
     let s = &c.s;
     let sel = tiles_where(SELECTED);
@@ -191,8 +191,11 @@ async fn lightroom_view_keys(c: &mut Ctx) {
     s.wait_js("document.querySelector('#viewer-title')?.textContent", 5, |v| v.as_str().is_some_and(|t| t.contains("1 of"))).await;
     s.press("d").await;
     s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
+    // D again leaves Edit (the owner's choice, ADR 0011 addendum 2026-11-30); E does the same.
     s.press("d").await;
-    assert_eq!(s.js("return !!document.querySelector('.develop')").await, json!(true), "D again keeps Edit open");
+    s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 5, TRUE).await;
+    s.press("d").await;
+    s.wait_js("!!document.querySelector('.develop')", 5, TRUE).await;
     s.press("e").await;
     s.wait_js("!document.querySelector('.develop') && !!document.querySelector('#viewer')", 5, TRUE).await;
     s.press("g").await;
