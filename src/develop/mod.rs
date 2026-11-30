@@ -881,8 +881,9 @@ pub enum Base {
 /// Bumped whenever the develop maths change what a saved edit renders to (not for new tools, which
 /// change the edit): publishing keys renders by it, so `upload --replace` re-sends what now looks
 /// different. 2: Sheen only against a dark backdrop. 3: renders that leave Siftshot are sized before
-/// they're developed and dithered ([`Quantise::Dither`]).
-pub const RENDER_VERSION: u32 = 3;
+/// they're developed and dithered ([`Quantise::Dither`]). 4: a raw's coloured lights the camera
+/// clipped keep their colour (`rawdev::fit::Model::apply`, ADR 0023).
+pub const RENDER_VERSION: u32 = 4;
 
 pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
     pixels_for(path, Base::Best)

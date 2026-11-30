@@ -286,7 +286,8 @@ fn applying_many_pixels_is_applying_each() {
         })
         .collect();
     let mut many = px.clone();
-    model.apply_many(&mut many);
+    let raw: Vec<[f32; 2]> = px.iter().map(|p| fit::raw_range(*p)).collect();
+    model.apply_many(&mut many, &raw);
     for (p, m) in px.iter().zip(&many) {
         assert_eq!(model.apply(*p).map(f32::to_bits), m.map(f32::to_bits), "{p:?}");
     }
