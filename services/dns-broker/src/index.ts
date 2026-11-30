@@ -8,10 +8,14 @@
 // PUT    /v1/address  {ips: [...]}       A/AAAA of the install's name (private ranges only)
 // PUT    /v1/txt      {value}            add a challenge value
 // DELETE /v1/txt      {}                 remove every challenge value
+// POST   /v1/tunnel   {port}             tunnel mode (ADR 0025 addendum): the install's own Cloudflare
+//                                        Tunnel `siftshot-<id>`, its ingress to http://127.0.0.1:<port>,
+//                                        the proxied CNAME `siftshot-<id>.<zone>`; returns the connector
+//                                        token. Only for installs listed in TUNNEL_INSTALLS.
 //
 // Every request is signed (see `signedText`), fresh (five minutes) and never replayed (nonces kept
 // ten minutes). Rate limits per address and per install. A name no install has refreshed for 90
-// days is released and its records removed by the daily cleanup (`scheduled`).
+// days is released and its records, tunnel and tunnel CNAME removed by the daily cleanup (`scheduled`).
 
 export interface RateLimit {
   limit(o: { key: string }): Promise<{ success: boolean }>;
@@ -29,6 +33,13 @@ export interface Env {
   PER_INSTALL: RateLimit;
   /** Tests only: another Cloudflare API address. */
   CF_API?: string;
+  /** Tunnel mode: the account that owns the tunnels (wrangler.toml var). Unset: tunnel mode is off. */
+  ACCOUNT_ID?: string;
+  /** Secret: Account · Cloudflare Tunnel · Edit on ACCOUNT_ID and Zone · DNS · Edit on ZONE. Unset: tunnel mode is off. */
+  CF_TUNNEL_TOKEN?: string;
+  /** Install ids that may have a tunnel, comma-separated ("*": every registered install). A tunnel
+   * name is public and serves whatever its connector serves, so it's given out by hand. */
+  TUNNEL_INSTALLS?: string;
 }
 
 const CF_API = "https://api.cloudflare.com/client/v4";
@@ -125,12 +136,12 @@ export function privateAddress(ip: string): "A" | "AAAA" | null {
 
 // ---------- Cloudflare ----------
 
-type DnsRecord = { id: string; type: string; name: string; content: string };
+type DnsRecord = { id: string; type: string; name: string; content: string; proxied?: boolean };
 
-async function cf<T>(env: Env, method: string, path: string, body?: unknown): Promise<T> {
+async function cf<T>(env: Env, method: string, path: string, body?: unknown, token = env.CF_API_TOKEN): Promise<T> {
   const r = await fetch(`${env.CF_API ?? CF_API}${path}`, {
     method,
-    headers: { authorization: `Bearer ${env.CF_API_TOKEN}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const v = (await r.json().catch(() => ({}))) as { success?: boolean; result?: T; errors?: { message: string }[] };
@@ -152,6 +163,97 @@ async function setRecords(env: Env, id: string, name: string, type: string, want
     else await cf(env, "POST", `/zones/${env.ZONE_ID}/dns_records`, body);
   }
   for (const r of spare) await cf(env, "DELETE", `/zones/${env.ZONE_ID}/dns_records/${r.id}`);
+}
+
+// ---------- tunnel mode (ADR 0025 addendum) ----------
+
+/** The tunnel's public name: one level under the zone, so the free Universal SSL certificate
+ * (`zone` and `*.zone`) covers it at the edge. `<id>.siftshot.<zone>` would have none. */
+export function tunnelHostOf(env: Env, id: string): string {
+  return `siftshot-${id}.${env.ZONE}`;
+}
+
+const tunnelName = (id: string) => `siftshot-${id}`;
+/** Names the broker made: `siftshot-<install id>` (never `siftshot-dns`, the broker's own). */
+const TUNNEL_NAME = /^siftshot-([a-km-np-z2-9]{8})$/;
+
+type Tunnel = { id: string; name: string; deleted_at?: string | null };
+
+function tunnelsOn(env: Env): { account: string; token: string } | null {
+  return env.ACCOUNT_ID && env.CF_TUNNEL_TOKEN ? { account: env.ACCOUNT_ID, token: env.CF_TUNNEL_TOKEN } : null;
+}
+
+export function tunnelAllowed(env: Env, id: string): boolean {
+  const list = (env.TUNNEL_INSTALLS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return list.includes("*") || list.includes(id);
+}
+
+/** The install's tunnel, made now if it has none (one per install, found by its name). */
+async function ensureTunnel(env: Env, t: { account: string; token: string }, id: string): Promise<Tunnel> {
+  const name = tunnelName(id);
+  const have = await cf<Tunnel[]>(env, "GET", `/accounts/${t.account}/cfd_tunnel?name=${encodeURIComponent(name)}&is_deleted=false`, undefined, t.token);
+  const found = have.find((x) => x.name === name && !x.deleted_at);
+  if (found) return found;
+  return cf<Tunnel>(env, "POST", `/accounts/${t.account}/cfd_tunnel`, { name, config_src: "cloudflare" }, t.token);
+}
+
+/** The tunnel's ingress: its public name to the install's loopback listener, nothing else. */
+export function ingress(host: string, port: number) {
+  return { config: { ingress: [{ hostname: host, service: `http://127.0.0.1:${port}`, originRequest: {} }, { service: "http_status:404" }] } };
+}
+
+/** `host` is exactly one proxied CNAME to the tunnel. Another kind of record there is refused. */
+async function setTunnelCname(env: Env, token: string, id: string, host: string, tunnel: string) {
+  const content = `${tunnel}.cfargotunnel.com`;
+  const all = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?name=${encodeURIComponent(host)}&per_page=50`, undefined, token);
+  if (all.some((r) => r.type !== "CNAME")) throw new Refusal(409, `${host} already has other records`);
+  const body = { type: "CNAME", name: host, content, ttl: 1, proxied: true, comment: `siftshot tunnel ${id}` };
+  const [first, ...rest] = all;
+  if (!first) await cf(env, "POST", `/zones/${env.ZONE_ID}/dns_records`, body, token);
+  else if (first.content !== content || first.proxied !== true) await cf(env, "PUT", `/zones/${env.ZONE_ID}/dns_records/${first.id}`, body, token);
+  for (const r of rest) await cf(env, "DELETE", `/zones/${env.ZONE_ID}/dns_records/${r.id}`, undefined, token);
+}
+
+async function tunnel(env: Env, id: string, port: number) {
+  const t = tunnelsOn(env);
+  if (!t) throw new Refusal(503, "tunnel mode isn't set up on this broker");
+  if (!tunnelAllowed(env, id)) throw new Refusal(403, "tunnel mode isn't enabled for this install");
+  const host = tunnelHostOf(env, id);
+  const tun = await ensureTunnel(env, t, id);
+  await cf(env, "PUT", `/accounts/${t.account}/cfd_tunnel/${tun.id}/configurations`, ingress(host, port), t.token);
+  await setTunnelCname(env, t.token, id, host, tun.id);
+  const token = await cf<string>(env, "GET", `/accounts/${t.account}/cfd_tunnel/${tun.id}/token`, undefined, t.token);
+  return { host, tunnel: tun.id, token };
+}
+
+/** Remove the tunnels and tunnel CNAMEs of installs released after STALE_DAYS. */
+export async function cleanupTunnels(env: Env): Promise<number> {
+  const t = tunnelsOn(env);
+  if (!t) return 0;
+  let removed = 0;
+  const tunnels: Tunnel[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const got = await cf<Tunnel[]>(env, "GET", `/accounts/${t.account}/cfd_tunnel?is_deleted=false&per_page=100&page=${page}`, undefined, t.token);
+    tunnels.push(...got);
+    if (got.length < 100) break;
+  }
+  for (const x of tunnels) {
+    const m = x.name.match(TUNNEL_NAME);
+    if (!m || x.deleted_at || (await env.INSTALLS.get(`install:${m[1]}`))) continue;
+    // A connector may still be attached (a computer that kept running): drop it, then the tunnel.
+    await cf(env, "DELETE", `/accounts/${t.account}/cfd_tunnel/${x.id}/connections`, undefined, t.token);
+    await cf(env, "DELETE", `/accounts/${t.account}/cfd_tunnel/${x.id}`, undefined, t.token);
+    removed++;
+  }
+  const names = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?type=CNAME&per_page=5000&name.startswith=siftshot-`, undefined, t.token);
+  for (const r of names) {
+    const m = r.name.match(/^siftshot-([a-km-np-z2-9]{8})\./);
+    if (!m || r.name !== tunnelHostOf(env, m[1]) || !r.content.endsWith(".cfargotunnel.com")) continue;
+    if (await env.INSTALLS.get(`install:${m[1]}`)) continue;
+    await cf(env, "DELETE", `/zones/${env.ZONE_ID}/dns_records/${r.id}`, undefined, t.token);
+    removed++;
+  }
+  return removed;
 }
 
 // ---------- requests ----------
@@ -239,6 +341,14 @@ async function handle(req: Request, env: Env): Promise<Response> {
       for (const r of await records(env, name, "TXT")) await cf(env, "DELETE", `/zones/${env.ZONE_ID}/dns_records/${r.id}`);
       return json({ name });
     }
+    case "POST /v1/tunnel": {
+      const { id, stored, key } = await authenticate(req, env, body, url.pathname);
+      const port = data.port;
+      if (typeof port !== "number" || !Number.isInteger(port) || port < 1024 || port > 65535) throw new Refusal(400, "send the loopback port (1024-65535)");
+      const r = await tunnel(env, id, port);
+      await touch(env, id, key, stored?.created);
+      return json(r);
+    }
     default:
       throw new Refusal(404, "not found");
   }
@@ -268,6 +378,6 @@ export default {
     }
   },
   async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(cleanup(env).then(() => undefined));
+    ctx.waitUntil(Promise.all([cleanup(env), cleanupTunnels(env)]).then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;

@@ -114,10 +114,9 @@ run to say so. The computer asks its own resolver, as the phone will, and if the
 address three minutes after it was set, Settings › Phone says so. The fixes are to allow the zone in the router's
 rebinding protection, or to set the phone's DNS to 1.1.1.1.
 
-### 6. Later: reaching it away from home
+### 6. Reaching it away from home
 
-`mobile::Reach` has one value, `Lan`. A Cloudflare Tunnel mode (`cloudflared`) would be another: a name and
-certificate at Cloudflare's edge, with the same API, pairing and tokens behind it. Not built.
+See the addendum below: tunnel mode (built in stream TUNNEL).
 
 ## Alternatives rejected
 
@@ -146,3 +145,123 @@ certificate at Cloudflare's edge, with the same API, pairing and tokens behind i
   Worker's KV.
 - **Let's Encrypt's limits** (50 certificates per registered domain per week) cap new installs on one zone. That's
   fine for the owner. A released product would ask Let's Encrypt for a higher limit or move to a zone of its own.
+
+## Addendum: tunnel mode (stream TUNNEL, 2026-11-30)
+
+### Context
+
+The LAN mode met the field: at a venue in Chiang Mai the Wi-Fi had **client isolation** (the Mac got no ARP and no
+ping from the iPhone on the same /22), and the owner runs **Cloudflare WARP** on both devices, which can't reach a
+private 10.x address at all. A name that points at a LAN address can't work there, whatever the certificate. The
+owner asked for a tunnel mode that works with WARP on.
+
+### Decision
+
+**1. A Cloudflare Tunnel per install, made by the broker.** `POST /v1/tunnel {port}` (signed, fresh, never
+replayed, rate-limited and trust-on-first-use, like every other route) finds or makes a remotely managed tunnel
+named `siftshot-<install-id>`, sets its only ingress to `http://127.0.0.1:<port>` (anything else answers 404), points
+the proxied CNAME `siftshot-<install-id>.<zone>` → `<tunnel-id>.cfargotunnel.com`, and returns the connector's
+token. One tunnel per install, found by its name, so asking again is idempotent; a new port only moves the ingress.
+The broker uses a second token for this (`CF_TUNNEL_TOKEN`: Account · Cloudflare Tunnel · Edit and Zone · DNS · Edit),
+so the LAN routes keep their narrower one. The daily cron removes the tunnel (its connections first) and the CNAME of
+every install released after 90 days.
+
+**2. Tunnels are given out by hand** (`TUNNEL_INSTALLS` in `wrangler.toml`, comma-separated install ids; `*` for
+all). This differs from the LAN names on purpose. A LAN name can only point at a private address, so a stranger
+who registers an id gains nothing. A tunnel's name is public and serves whatever its connector serves, so an open
+`/v1/tunnel` would hand anyone free hosting under the owner's domain, with a Cloudflare certificate (phishing on
+`siftshot-xxxx.zackdesign.biz`). An install not on the list gets 403, and Automatic mode quietly stays on the LAN.
+A released product would gate this on the Nexxara sign-in (`register`'s `proof` seam) instead of a list.
+
+**3. The name is one level under the zone: `siftshot-<install-id>.<zone>`.** The tunnel's hostname must be proxied,
+so the phone's TLS ends at Cloudflare's edge with Cloudflare's certificate. On the free plan that's Universal SSL,
+which covers `<zone>` and `*.<zone>` only; `<id>.siftshot.<zone>` would have no edge certificate (Advanced
+Certificate Manager or Total TLS would cost money). The LAN name `<id>.siftshot.<zone>` stays as it is for LAN mode,
+where the certificate is our own from Let's Encrypt. Tunnel mode needs no ACME at all.
+
+**4. cloudflared as a component.** `cloudflared` (Apache-2.0) is downloaded like uv: the newest GitHub release, the
+asset for this OS and architecture (`darwin-arm64.tgz`, `linux-amd64`, `windows-amd64.exe`…; Windows on Arm runs
+the x64 one), checked against GitHub's published SHA-256 (no checksum, no install), into the components folder.
+One on PATH (Homebrew's) is used when there's no own copy. It's listed in Settings › Components only once a tunnel
+mode is chosen or it's installed, and the runner downloads it in the background the first time a tunnel mode needs
+it (choosing the mode is the ask).
+
+**5. The connector is a supervised child.** `mobile::tunnel::Supervisor` runs `cloudflared tunnel --no-autoupdate
+run` while a tunnel mode is on, restarts it with backoff (2 s doubling to 2 min, reset after a minute of health),
+counts its edge connections from its log ("Registered tunnel connection"), and stops it when the mode changes, the
+phone library is switched off, or Siftshot quits (`RunEvent::Exit`). Its process id is kept in
+`mobile/cloudflared.pid`; a copy left by a crash is stopped at the next start, only if that process is still a
+`cloudflared`. **The token** is kept in the OS keychain (`phone library tunnel token`), so the tunnel comes up even
+when the broker can't be reached; never in the settings. It's passed in the child's environment (`TUNNEL_TOKEN`),
+never on the command line (`ps` shows arguments to every user), and every logged line of cloudflared's has it
+blanked. A broker 403/503 deletes the stored token and stops the connector.
+
+**6. A loopback plain-HTTP listener for the tunnel, not the TLS listener with `noTLSVerify`.** cloudflared forwards
+to `http://127.0.0.1:<tunnel_port>` (Settings `mobile.tunnel_port`, 47823), served by `server::serve_plain`: the same
+`Api`, answering only to the tunnel's name, accepting only loopback peers.
+- The alternative, the existing TLS listener with `noTLSVerify`, would need a LAN certificate (ACME, a minute and
+  the LAN name's DNS) before the tunnel could serve anything. It would also only exist on LAN addresses (none on
+  a hotspot with no LAN, and cloudflared would connect to a LAN address, not loopback), and would verify nothing:
+  `noTLSVerify` is plain text with extra steps.
+- The plain hop never leaves the computer. The phone's TLS ends at Cloudflare, and cloudflared's own connection to
+  the edge is encrypted. The only party added is Cloudflare itself (see the threat model).
+- Behind the tunnel, the phone's address for pairing's per-address limit and "last seen" is Cloudflare's
+  `Cf-Connecting-IP`, believed only on that loopback listener (`Api::behind_tunnel`). Otherwise every phone would
+  share 127.0.0.1's ten tries.
+
+**7. Three modes** (`MobileSettings.reach`; Settings › Phone; `siftshot mobile on --mode auto|tunnel|lan`):
+- **On this network** (`lan`): as before.
+- **Anywhere** (`tunnel`): only the tunnel; no LAN listeners, no LAN DNS record, no certificate of ours.
+- **Automatic** (`auto`, the default and the recommendation): both. Phones are given the tunnel's address, which
+  works on any network, with WARP on, and on Wi-Fi that isolates clients. The LAN serves as the fallback while the
+  tunnel isn't up (broker unreachable, not on the list, cloudflared not downloaded yet), and the QR code then
+  carries the LAN address. `mobile::primary` is the one rule for which address the QR code, `Status.url` and the
+  CLI give.
+
+The PWA uses relative addresses only, so it works under either name. A home-screen app keeps storage per origin,
+so a phone paired under one name pairs once more under the other. Device tokens are shared, so a token from either
+name works on both, and Revoke stops both.
+
+**8. Large files through the tunnel.** The screen picture and the shared picture stay 2048 px by default; full
+size is a choice in the phone's ⚙︎. Files go out in 256 KiB writes, with `Content-Length` and ranges for clips, so
+Cloudflare streams them. Responses are `Cache-Control: private`, so the edge never caches a picture. Cloudflare's
+100-second limit on the first byte doesn't bite: renders take seconds.
+
+### Threat model
+
+- **The name is public**, like the LAN name. Unlike it, it is *reachable* from the internet: anyone can open
+  `https://siftshot-<id>.<zone>`. What they get is the web app's shell and 401s. Every `/api/` call still needs a
+  paired device's bearer token. Every picture needs a signed address bound to a device that is still paired.
+  Pairing needs a one-time code that the owner shows on their own screen for 10 minutes, and it's rate-limited per
+  client address (Cloudflare's view) and overall. Read-only, Host and Origin checks, no CORS, and the security
+  headers are unchanged. **A public name doesn't make the library public.**
+- **Guessing.** An install id is 40 random bits, and the code is 50 bits with 5 tries. Brute force through the
+  tunnel meets Cloudflare's edge first, then the per-address and overall pairing limits.
+- **Cloudflare sees the traffic.** TLS ends at its edge, so pictures, listings and bearer tokens are visible to
+  Cloudflare in transit. That's the price of a proxied name, and the owner already trusts Cloudflare with WARP. LAN
+  mode keeps pictures off the internet entirely, for people who want that.
+- **A stolen connector token** lets someone run a connector for this install's tunnel and receive some of its
+  requests, including phones' bearer tokens. Treat it like the install key: it lives in the keychain, never in a
+  file or a log. Fix it by revoking the phones and rotating the token (remove the install from
+  `TUNNEL_INSTALLS`, which deletes the stored token at the next ask; delete the tunnel in the dashboard; put the
+  install back and the broker makes a new tunnel and token).
+- **A stolen `CF_TUNNEL_TOKEN`** (a Worker secret) can make tunnels and DNS records in the owner's account and
+  zone. It's scoped to that account's tunnels and that one zone, and it's rotated without any install changing.
+- **Cloudflare Access as a second factor** (documented, not built). An Access application on `siftshot-<id>.<zone>`,
+  with an email one-time PIN or Google login, would keep even the shell and the pairing endpoint away from anyone
+  but the owner's email address. Costs: the home-screen app has its own cookie jar, so it signs in to Access on its
+  own. Sessions expire (set a long session duration). The `CF_Authorization` cookie is same-origin, so `<img>`,
+  `<video>`, `fetch` and the service worker carry it. A share that fetches a file after the session expired fails
+  until the app reloads. Pairing and tokens stay as they are behind it. It's worth adding when the library is
+  shared beyond the owner or when the install id may have leaked; for one owner, pairing is the gate.
+
+### Consequences
+
+- WARP on, hotel Wi-Fi, mobile data: the phone opens `https://siftshot-<id>.<zone>` and it works, as long as the Mac
+  is awake, online and running Siftshot.
+- Pictures travel through Cloudflare in tunnel modes. They're slower than on the LAN, and full-size originals
+  more so.
+- **The broker must be redeployed** with `ACCOUNT_ID`, `TUNNEL_INSTALLS` and the `CF_TUNNEL_TOKEN` secret before a
+  tunnel mode can come up (`services/dns-broker/README.md`). Until then Automatic stays on the LAN and says why.
+- New installs default to Automatic. An existing settings file keeps its `reach` (the owner's says `lan`), so the
+  switch is made in Settings › Phone or with `siftshot mobile on --mode auto`.

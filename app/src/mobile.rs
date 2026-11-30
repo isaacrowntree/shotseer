@@ -1,8 +1,9 @@
-//! The phone library (ADR 0024, `siftshot::mobile`): the runner that serves it while it's on, the
-//! web app's files (embedded from app/dist-phone by build.rs), and Settings › Phone's commands.
+//! The phone library (ADR 0025, `siftshot::mobile`): the runner that serves it while it's on (on
+//! this network, through the Cloudflare Tunnel, or both), the web app's files (embedded from
+//! app/dist-phone by build.rs), and Settings › Phone's commands.
 
 use crate::prelude::*;
-use siftshot::mobile::{self, PairingShown, Runner, Status, api::Shell};
+use siftshot::mobile::{self, PairingShown, Reach, Runner, Status, api::Shell};
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
@@ -12,6 +13,7 @@ macro_rules! mobile_commands {
         $next!($end [$($done)*
             mobile::mobile_status,
             mobile::mobile_set_on,
+            mobile::mobile_set_reach,
             mobile::mobile_pair,
             mobile::mobile_stop_pairing,
             mobile::mobile_revoke,
@@ -62,6 +64,13 @@ pub(crate) fn apply() {
     }
 }
 
+/// Siftshot is quitting: stop cloudflared (it would otherwise outlive the app).
+pub(crate) fn stop_for_exit() {
+    if let Some(r) = RUNNER.get() {
+        r.stop_for_exit();
+    }
+}
+
 pub(crate) fn is_on() -> bool {
     Settings::load().mobile.on
 }
@@ -95,11 +104,22 @@ pub(crate) fn set_on(app: &AppHandle, on: bool) -> Res<()> {
     Ok(())
 }
 
-/// Show a pairing QR code (a new one-time code for 10 minutes).
+/// How phones reach the library: on this network, anywhere (Cloudflare Tunnel), or Automatic.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn mobile_set_reach(reach: Reach) -> Res<Status> {
+    let mut s = Settings::load();
+    s.mobile.reach = reach;
+    s.save().map_err(err)?;
+    apply();
+    Ok(now(true))
+}
+
+/// Show a pairing QR code (a new one-time code for 10 minutes) at the address phones are given.
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn mobile_pair() -> Res<PairingShown> {
-    mobile::open_pairing(&Settings::path()).map_err(err)
+    mobile::open_pairing(&Settings::path(), RUNNER.get().map(Runner::runtime)).map_err(err)
 }
 
 /// Stop showing the code.

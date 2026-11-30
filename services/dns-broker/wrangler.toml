@@ -1,5 +1,6 @@
 # Siftshot's DNS broker (ADR 0025). Deploy from this folder under the `zackdesign` Wrangler profile
-# (see README.md); the token is a secret: `wrangler secret put CF_API_TOKEN`.
+# (see README.md); the tokens are secrets: `wrangler secret put CF_API_TOKEN` (LAN names) and
+# `wrangler secret put CF_TUNNEL_TOKEN` (tunnel mode; without it tunnel mode answers 503).
 name = "siftshot-dns-broker"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
@@ -10,6 +11,11 @@ routes = [{ pattern = "siftshot-dns.zackdesign.biz", custom_domain = true }]
 ZONE = "zackdesign.biz"
 # zackdesign.biz's zone id (Cloudflare dashboard › zackdesign.biz › Overview › API): fill in before deploying.
 ZONE_ID = "3e2e0aa8cb565e264e01571988a59564"
+# Tunnel mode (ADR 0025 addendum): the account that owns the tunnels (zackdesign's), and the install
+# ids that may have one (comma-separated; "*" = every registered install). A tunnel's name is public
+# and serves whatever its connector serves, so installs are added here by hand.
+ACCOUNT_ID = "8ac5313eae82081abe485a2749aeb3a6"
+TUNNEL_INSTALLS = "abcd2345"
 
 # install:<id> → its key; nonce:<id>:<nonce> → seen. Create with
 # `wrangler kv namespace create INSTALLS` and put its id here.
@@ -27,6 +33,6 @@ name = "PER_INSTALL"
 namespace_id = "24002"
 simple = { limit = 20, period = 60 }
 
-# Daily: remove the records of names no install refreshed for 90 days.
+# Daily: remove the records, tunnels and tunnel CNAMEs of names no install refreshed for 90 days.
 [triggers]
 crons = ["17 3 * * *"]

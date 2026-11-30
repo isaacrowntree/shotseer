@@ -220,7 +220,17 @@ pub fn write_response(w: &mut impl Write, r: Response, head_only: bool, keep_ali
             Body::File { mut file, start, len } => {
                 use std::io::Seek;
                 file.seek(std::io::SeekFrom::Start(start))?;
-                std::io::copy(&mut file.take(len), w)?;
+                // Large reads and writes: a clip or a full-size original through the tunnel goes
+                // out in 256 KiB steps, not io::copy's 8 KiB.
+                let mut src = file.take(len);
+                let mut buf = vec![0u8; 256 << 10];
+                loop {
+                    let n = src.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    w.write_all(&buf[..n])?;
+                }
             }
         }
     }

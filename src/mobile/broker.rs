@@ -21,6 +21,32 @@ use std::time::Duration;
 /// The keychain entry for the install key.
 pub const KEY_NAME: &str = "phone library install key";
 
+/// The broker answered, and said no (its status and words).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub status: u16,
+    pub message: String,
+}
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the DNS broker refused: {}", self.message)
+    }
+}
+impl std::error::Error for Refused {}
+
+/// What `POST /v1/tunnel` gives: the tunnel's public name, its id and the connector's token.
+#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct TunnelGrant {
+    pub host: String,
+    pub tunnel: String,
+    pub token: String,
+}
+impl std::fmt::Debug for TunnelGrant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TunnelGrant").field("host", &self.host).field("tunnel", &self.tunnel).finish_non_exhaustive()
+    }
+}
+
 /// May requests go to `url`? The broker in this build, or a loopback fake (tests).
 pub fn allowed(url: &str) -> bool {
     if url == super::BROKER {
@@ -131,8 +157,8 @@ impl Broker {
         let raw = resp.body_mut().with_config().limit(1 << 20).read_to_vec()?;
         let v: serde_json::Value = serde_json::from_slice(&raw).unwrap_or(serde_json::Value::Null);
         if !(200..300).contains(&status) {
-            let msg = v["error"].as_str().map(String::from).unwrap_or_else(|| format!("HTTP {status}"));
-            bail!("the DNS broker refused: {msg}");
+            let message = v["error"].as_str().map(String::from).unwrap_or_else(|| format!("HTTP {status}"));
+            return Err(Refused { status, message }.into());
         }
         Ok(v)
     }
@@ -148,6 +174,16 @@ impl Broker {
     pub fn set_address(&self, ips: &[IpAddr]) -> Result<()> {
         self.call("PUT", "/v1/address", serde_json::json!({ "ips": ips.iter().map(IpAddr::to_string).collect::<Vec<_>>() }))?;
         Ok(())
+    }
+
+    /// This install's Cloudflare Tunnel (made by the broker the first time), its ingress set to
+    /// `http://127.0.0.1:<port>` and its public name pointed at it; the connector's token.
+    pub fn tunnel(&self, port: u16) -> Result<TunnelGrant> {
+        let v = self.call("POST", "/v1/tunnel", serde_json::json!({ "port": port }))?;
+        let g: TunnelGrant = serde_json::from_value(v).context("the DNS broker's tunnel answer")?;
+        anyhow::ensure!(g.host == super::tunnel::host(&self.id), "the DNS broker named another host ({})", g.host);
+        anyhow::ensure!(!g.token.is_empty(), "the DNS broker gave no tunnel token");
+        Ok(g)
     }
 
     /// Put up the DNS-01 challenge value.
@@ -185,6 +221,73 @@ mod tests {
         for bad in ["https://evil.example", "http://192.168.1.2:80", "https://127.0.0.1.evil.example"] {
             assert!(!allowed(bad), "{bad}");
         }
+    }
+
+    /// A one-request broker on loopback: checks the request is signed by `pk`, answers `status` + `body`.
+    fn fake_broker(pk: Vec<u8>, status: u16, body: String) -> (String, std::thread::JoinHandle<(String, String)>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        let h = std::thread::spawn(move || {
+            let (s, _) = l.accept().unwrap();
+            let mut r = BufReader::new(s);
+            let mut line = String::new();
+            r.read_line(&mut line).unwrap();
+            let mut parts = line.split(' ');
+            let (method, path) = (parts.next().unwrap().to_string(), parts.next().unwrap().to_string());
+            let mut h = std::collections::HashMap::new();
+            loop {
+                let mut l = String::new();
+                r.read_line(&mut l).unwrap();
+                if l.trim().is_empty() {
+                    break;
+                }
+                let (k, v) = l.split_once(':').unwrap();
+                h.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            }
+            let n: usize = h["content-length"].parse().unwrap();
+            let mut b = vec![0; n];
+            r.read_exact(&mut b).unwrap();
+            let text = signed_text(&method, &path, &h["x-siftshot-id"], h["x-siftshot-time"].parse().unwrap(), &h["x-siftshot-nonce"], &b);
+            let sig = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, &h["x-siftshot-sig"]).unwrap();
+            ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &pk).verify(text.as_bytes(), &sig).unwrap();
+            let resp = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            r.get_mut().write_all(resp.as_bytes()).unwrap();
+            (format!("{method} {path}"), String::from_utf8(b).unwrap())
+        });
+        (url, h)
+    }
+
+    #[test]
+    fn asks_for_its_tunnel_signed_and_checks_the_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::publish::secrets::FileStore::new(dir.path().join("s.json"));
+        let k = install_key(&store).unwrap();
+        let pk = |b: &Broker| base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, b.public_key()).unwrap();
+        let host = super::super::tunnel::host("k3j9x2qa");
+        let ok = serde_json::json!({ "host": host, "tunnel": "uuid-1", "token": "eyJ-token" }).to_string();
+        let b0 = Broker::new("http://127.0.0.1:1", "k3j9x2qa", &k).unwrap();
+        let (url, h) = fake_broker(pk(&b0), 200, ok);
+        let g = Broker::new(&url, "k3j9x2qa", &k).unwrap().tunnel(47823).unwrap();
+        assert_eq!((g.host.as_str(), g.tunnel.as_str(), g.token.as_str()), (host.as_str(), "uuid-1", "eyJ-token"));
+        assert!(!format!("{g:?}").contains("eyJ"), "the token never shows in a debug print");
+        let (route, body) = h.join().unwrap();
+        assert_eq!(route, "POST /v1/tunnel");
+        assert_eq!(body, r#"{"port":47823}"#);
+        // A refusal keeps its status (an install the broker won't give a tunnel to).
+        let (url, h) = fake_broker(pk(&b0), 403, r#"{"error":"tunnel mode isn't enabled for this install"}"#.into());
+        let e = Broker::new(&url, "k3j9x2qa", &k).unwrap().tunnel(47823).unwrap_err();
+        h.join().unwrap();
+        assert_eq!(e.downcast_ref::<Refused>().map(|r| r.status), Some(403));
+        assert!(super::super::tunnel::unavailable(&e));
+        // Another install's name is never taken.
+        let other = serde_json::json!({ "host": "siftshot-zzzzzzzz.example", "tunnel": "u", "token": "t" }).to_string();
+        let (url, h) = fake_broker(pk(&b0), 200, other);
+        assert!(Broker::new(&url, "k3j9x2qa", &k).unwrap().tunnel(47823).is_err());
+        h.join().unwrap();
     }
 
     #[test]

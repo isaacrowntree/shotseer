@@ -474,6 +474,18 @@ export const commands = {
 	 *  Where the platform can't start one, the error says what to use instead.
 	 */
 	dragOut: (paths: string[], how: DragAs, options?: InvokeOptions) => __TAURI_INVOKE<number>("drag_out", { paths, how }, options),
+	/**  Settings › Phone: on or off, the address, the certificate, the paired phones, the code shown. */
+	mobileStatus: (options?: InvokeOptions) => __TAURI_INVOKE<MobileStatus_Serialize>("mobile_status", undefined, options),
+	/**  Switch the phone library on or off (the tray's item does the same). */
+	mobileSetOn: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<MobileStatus_Serialize>("mobile_set_on", { on }, options),
+	/**  How phones reach the library: on this network, anywhere (Cloudflare Tunnel), or Automatic. */
+	mobileSetReach: (reach: Reach, options?: InvokeOptions) => __TAURI_INVOKE<MobileStatus_Serialize>("mobile_set_reach", { reach }, options),
+	/**  Show a pairing QR code (a new one-time code for 10 minutes) at the address phones are given. */
+	mobilePair: (options?: InvokeOptions) => __TAURI_INVOKE<MobilePairingShown>("mobile_pair", undefined, options),
+	/**  Stop showing the code. */
+	mobileStopPairing: (options?: InvokeOptions) => __TAURI_INVOKE<null>("mobile_stop_pairing", undefined, options),
+	/**  Revoke a paired phone: it can't open the library (or any picture it had) until paired again. */
+	mobileRevoke: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<MobileStatus_Serialize>("mobile_revoke", { id }, options),
 };
 
 /** Events */
@@ -501,6 +513,7 @@ export const events = {
 	menu: makeEvent<MenuEvent, MenuEvent>("menu"),
 	mergeDone: makeEvent<MergeDoneEvent_Serialize, MergeDoneEvent_Deserialize>("merge-done"),
 	mergeProgress: makeEvent<MergeProgressEvent, MergeProgressEvent>("merge-progress"),
+	mobileStatus: makeEvent<MobileStatusEvent_Serialize, MobileStatusEvent_Deserialize>("mobile-status"),
 	openPath: makeEvent<OpenPathEvent, OpenPathEvent>("open-path"),
 	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
 	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
@@ -559,6 +572,13 @@ export type Account_Serialize = {
 	token_name: string,
 	stored: SecretStored,
 };
+
+/**  Which Let's Encrypt. */
+export type AcmeServer = 
+/**  Real certificates phones trust. */
+"production" | 
+/**  Let's Encrypt's staging server: generous limits, certificates no phone trusts (trying out). */
+"staging";
 
 /**  How a camera reaches one of this computer's addresses. */
 export type AddressKind = 
@@ -2902,6 +2922,233 @@ export type Meta_Serialize = {
 	gps: [number, number] | null,
 };
 
+/**  What the certificate on disk is for and until when. */
+export type MobileCert = {
+	/**  The one name it covers. */
+	host: string,
+	/**  Valid from / until (milliseconds since 1970). */
+	from_ms: number,
+	until_ms: number,
+	/**  Who issued it ("R11", "(STAGING) …"). */
+	issuer: string,
+};
+
+/**  A paired phone as the app and the CLI show it (never its token). */
+export type MobileDevice = MobileDevice_Serialize | MobileDevice_Deserialize;
+
+/**  A paired phone as the app and the CLI show it (never its token). */
+export type MobileDevice_Deserialize = {
+	/**  Stable id (for Revoke). */
+	id: string,
+	/**  The name it gave ("iPhone", "Anna's iPhone"). */
+	name: string,
+	scope: Scope,
+	/**  When it paired (milliseconds since 1970). */
+	paired_ms: number,
+	/**  When it last asked for anything. */
+	last_ms?: number | null,
+	/**  The address it last came from. */
+	address?: string | null,
+};
+
+/**  A paired phone as the app and the CLI show it (never its token). */
+export type MobileDevice_Serialize = {
+	/**  Stable id (for Revoke). */
+	id: string,
+	/**  The name it gave ("iPhone", "Anna's iPhone"). */
+	name: string,
+	scope: Scope,
+	/**  When it paired (milliseconds since 1970). */
+	paired_ms: number,
+	/**  When it last asked for anything. */
+	last_ms: number | null,
+	/**  The address it last came from. */
+	address: string | null,
+};
+
+/**  The pairing code being shown, with its address and QR code. */
+export type MobilePairingShown = {
+	/**  "7KQ2M-X9D4R": to type on the phone if the camera can't scan. */
+	code: string,
+	url: string,
+	until_ms: number,
+	/**  The QR code as SVG. */
+	qr_svg: string,
+};
+
+/**  What the running app knows (written beside the settings for the CLI, `mobile-status.json`). */
+export type MobileRuntime = MobileRuntime_Serialize | MobileRuntime_Deserialize;
+
+/**  What the running app knows (written beside the settings for the CLI, `mobile-status.json`). */
+export type MobileRuntime_Deserialize = {
+	step: MobileStep,
+	/**  What to tell the owner. */
+	message: string,
+	/**  Served on these addresses. */
+	addresses: string[],
+	/**
+	 *  Does this computer's own DNS find the name at one of those addresses? None: not checked yet.
+	 *  False for a while after it's been set means the router hides it (DNS-rebinding protection).
+	 */
+	dns_ok?: boolean | null,
+	/**  The tunnel, in a tunnel mode (None on this network only). */
+	tunnel?: MobileTunnel | null,
+	/**  When this was written (ms since 1970). */
+	at_ms: number,
+};
+
+/**  What the running app knows (written beside the settings for the CLI, `mobile-status.json`). */
+export type MobileRuntime_Serialize = {
+	step: MobileStep,
+	/**  What to tell the owner. */
+	message: string,
+	/**  Served on these addresses. */
+	addresses: string[],
+	/**
+	 *  Does this computer's own DNS find the name at one of those addresses? None: not checked yet.
+	 *  False for a while after it's been set means the router hides it (DNS-rebinding protection).
+	 */
+	dns_ok: boolean | null,
+	/**  The tunnel, in a tunnel mode (None on this network only). */
+	tunnel: MobileTunnel | null,
+	/**  When this was written (ms since 1970). */
+	at_ms: number,
+};
+
+/**  Settings › Phone. */
+export type MobileSettings = MobileSettings_Serialize | MobileSettings_Deserialize;
+
+/**  Settings › Phone. */
+export type MobileSettings_Deserialize = {
+	/**  Serve the library to paired phones. Off by default. */
+	on?: boolean,
+	/**
+	 *  This library's id in its name `<install_id>.siftshot.<zone>`: made once, kept with the
+	 *  settings. The DNS broker binds it to this computer's install key the first time.
+	 */
+	install_id?: string,
+	/**  The port (in every address). */
+	port?: number,
+	/**  Let's Encrypt or its staging server (trying out; phones don't trust staging certificates). */
+	acme?: AcmeServer,
+	/**  On this network, anywhere (Cloudflare Tunnel), or both (Automatic, the default). */
+	reach?: Reach,
+	/**  The loopback port cloudflared brings the tunnel's requests to (only 127.0.0.1 listens). */
+	tunnel_port?: number,
+};
+
+/**  Settings › Phone. */
+export type MobileSettings_Serialize = {
+	/**  Serve the library to paired phones. Off by default. */
+	on: boolean,
+	/**
+	 *  This library's id in its name `<install_id>.siftshot.<zone>`: made once, kept with the
+	 *  settings. The DNS broker binds it to this computer's install key the first time.
+	 */
+	install_id: string,
+	/**  The port (in every address). */
+	port: number,
+	/**  Let's Encrypt or its staging server (trying out; phones don't trust staging certificates). */
+	acme: AcmeServer,
+	/**  On this network, anywhere (Cloudflare Tunnel), or both (Automatic, the default). */
+	reach: Reach,
+	/**  The loopback port cloudflared brings the tunnel's requests to (only 127.0.0.1 listens). */
+	tunnel_port: number,
+};
+
+/**  Settings › Phone and `siftshot mobile status`. */
+export type MobileStatus = MobileStatus_Serialize | MobileStatus_Deserialize;
+
+/**  The phone library's state changed (serving, a problem, the certificate…). */
+export type MobileStatusEvent = MobileStatusEvent_Serialize | MobileStatusEvent_Deserialize;
+
+/**  The phone library's state changed (serving, a problem, the certificate…). */
+export type MobileStatusEvent_Deserialize = MobileStatus_Deserialize;
+
+/**  The phone library's state changed (serving, a problem, the certificate…). */
+export type MobileStatusEvent_Serialize = MobileStatus_Serialize;
+
+/**  Settings › Phone and `siftshot mobile status`. */
+export type MobileStatus_Deserialize = {
+	on: boolean,
+	/**  On this network, anywhere, or both. */
+	reach: Reach,
+	/**  The host of `url` (None until the install id is made, when first switched on or paired). */
+	host?: string | null,
+	/**
+	 *  What phones are given (the QR code): the tunnel's address in tunnel mode, and in Automatic
+	 *  unless only this network's is serving.
+	 */
+	url?: string | null,
+	/**  This network's address `https://<install-id>.siftshot.<zone>:<port>`. */
+	lan_url?: string | null,
+	/**  The tunnel's address `https://siftshot-<install-id>.<zone>`. */
+	tunnel_url?: string | null,
+	port: number,
+	/**  The certificate on disk. */
+	cert?: MobileCert | null,
+	staging: boolean,
+	devices: MobileDevice_Deserialize[],
+	pairing?: MobilePairingShown | null,
+	/**  The app's own state (None: the app isn't running it, CLI only). */
+	runtime?: MobileRuntime_Deserialize | null,
+};
+
+/**  Settings › Phone and `siftshot mobile status`. */
+export type MobileStatus_Serialize = {
+	on: boolean,
+	/**  On this network, anywhere, or both. */
+	reach: Reach,
+	/**  The host of `url` (None until the install id is made, when first switched on or paired). */
+	host: string | null,
+	/**
+	 *  What phones are given (the QR code): the tunnel's address in tunnel mode, and in Automatic
+	 *  unless only this network's is serving.
+	 */
+	url: string | null,
+	/**  This network's address `https://<install-id>.siftshot.<zone>:<port>`. */
+	lan_url: string | null,
+	/**  The tunnel's address `https://siftshot-<install-id>.<zone>`. */
+	tunnel_url: string | null,
+	port: number,
+	/**  The certificate on disk. */
+	cert: MobileCert | null,
+	staging: boolean,
+	devices: MobileDevice_Serialize[],
+	pairing: MobilePairingShown | null,
+	/**  The app's own state (None: the app isn't running it, CLI only). */
+	runtime: MobileRuntime_Serialize | null,
+};
+
+/**  Where setting up stands. */
+export type MobileStep = 
+/**  Switched off. */
+"off" | 
+/**  No LAN address (not on a network). */
+"no-network" | 
+/**  The DNS broker refused this install's name (bound to another key). */
+"name-taken" | 
+/**  Writing the DNS record or getting the certificate. */
+"working" | 
+/**  Serving. */
+"ready" | 
+/**  Stopped by a problem (`message` says which). */
+"problem";
+
+/**  The tunnel as the running app sees it. */
+export type MobileTunnel = {
+	/**  `https://siftshot-<install-id>.<zone>`. */
+	url: string,
+	/**  Connected to Cloudflare: a phone anywhere can open `url`. */
+	up: boolean,
+	/**  The DNS broker won't give this install a tunnel (not enabled for it, or not set up). */
+	unavailable: boolean,
+	/**  Still coming up (downloading cloudflared, connecting). */
+	working: boolean,
+	/**  What to tell the owner. */
+	message: string,
+};
+
 export type Model = "arcface" | "sface";
 
 /**  How exported files are named. */
@@ -3928,6 +4175,18 @@ export type Query_Serialize = {
 	near: Near | null,
 };
 
+/**  How phones reach the library (Settings › Phone, `siftshot mobile on --mode`). */
+export type Reach = 
+/**  On the same network: the name points at this computer's LAN address. */
+"lan" | 
+/**  Anywhere, through this install's Cloudflare Tunnel; nothing is served on the LAN. */
+"tunnel" | 
+/**
+ *  Both. Phones are given the tunnel's address (it works everywhere, WARP on or not), this
+ *  network's while the tunnel isn't up.
+ */
+"auto";
+
 /**  Photos moved or renamed outside Siftshot got their edits back (the quiet note to show). */
 export type ReattachedEvent = string;
 
@@ -4000,6 +4259,13 @@ export type SavedWatermark_Serialize = {
 	/**  Laid on exports and publishing (the Export sheet starts with it ticked). */
 	on: boolean,
 };
+
+/**  What a paired device may do. */
+export type Scope = 
+/**  Browse the library and share pictures from it. */
+"read" | 
+/**  Also flag, star and label (not offered yet: the API refuses every write). */
+"write";
 
 export type SearchResult = SearchResult_Serialize | SearchResult_Deserialize;
 
@@ -4162,6 +4428,8 @@ export type Settings_Deserialize = {
 	 *  0023), matched to the camera's colour; off, they start from the JPEG the camera put in the raw.
 	 */
 	develop_from_raw?: boolean,
+	/**  The phone library (ADR 0024, `mobile`): off until switched on; its Cloudflare zone and name. */
+	mobile?: MobileSettings_Deserialize,
 };
 
 export type Settings_Serialize = {
@@ -4218,6 +4486,8 @@ export type Settings_Serialize = {
 	 *  0023), matched to the camera's colour; off, they start from the JPEG the camera put in the raw.
 	 */
 	develop_from_raw: boolean,
+	/**  The phone library (ADR 0024, `mobile`): off until switched on; its Cloudflare zone and name. */
+	mobile: MobileSettings_Serialize,
 };
 
 /**  The metadata the user agreed to send. Names are off unless ticked. */

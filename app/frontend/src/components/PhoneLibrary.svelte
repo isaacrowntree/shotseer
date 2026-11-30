@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Settings › Phone (stream PHONE, ADR 0024): the library on a phone on the same network, to browse
-  // and share. One switch, a QR code to pair, the paired phones with Revoke. Applies at once (not on Save).
+  // Settings › Phone (stream PHONE, ADR 0025 and its tunnel addendum): the library on a phone, to
+  // browse and share. One switch, how the phone reaches it (this network, anywhere through
+  // Cloudflare, or Automatic), a QR code to pair, the paired phones with Revoke. Applies at once.
   import { app } from "../lib/state.svelte";
   import { commands, events } from "../lib/bindings";
-  import type { MobileStatus, MobilePairingShown } from "../lib/bindings";
+  import type { MobileStatus, MobilePairingShown, Reach } from "../lib/bindings";
   import { announce } from "../lib/announce";
 
   let st = $state<MobileStatus | null>(null);
@@ -24,6 +25,24 @@
     try {
       st = await commands.mobileSetOn(on);
       announce(on ? "Phone library on" : "Phone library off");
+    } catch (e) {
+      app.showToast(String(e), true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  const MODES: { value: Reach; label: string; hint: string }[] = [
+    { value: "auto", label: "Automatic (recommended)", hint: "Works anywhere, also with WARP or on hotel Wi-Fi, through Cloudflare; this network when Cloudflare can't be reached." },
+    { value: "tunnel", label: "Anywhere (Cloudflare Tunnel)", hint: "Only through Cloudflare: the phone needs the internet, the computer too." },
+    { value: "lan", label: "On this network", hint: "Only on the same Wi-Fi; pictures never leave it. Not with WARP on, nor where the Wi-Fi keeps devices apart." },
+  ];
+
+  async function setReach(reach: Reach) {
+    busy = true;
+    try {
+      st = await commands.mobileSetReach(reach);
+      announce(`Phone library: ${MODES.find((m) => m.value === reach)?.label ?? reach}`);
     } catch (e) {
       app.showToast(String(e), true);
     } finally {
@@ -61,13 +80,23 @@
 
 <section class="phone" aria-labelledby="set-phone">
   <h2 id="set-phone">Phone</h2>
-  <label class="check"><input type="checkbox" id="set-phone-on" checked={st?.on ?? false} disabled={busy || !st} onchange={(e) => setOn((e.target as HTMLInputElement).checked)} />Browse and share this library from a phone on the same Wi-Fi</label>
-  <span class="hint">Open it on the phone, then share pictures and clips straight to Instagram Stories, Posts and Reels, WhatsApp, AirDrop or Photos. Only phones you pair can see it, and only on this network. Applies at once.</span>
+  <label class="check"><input type="checkbox" id="set-phone-on" checked={st?.on ?? false} disabled={busy || !st} onchange={(e) => setOn((e.target as HTMLInputElement).checked)} />Browse and share this library from a phone</label>
+  <span class="hint">Open it on the phone, then share pictures and clips straight to Instagram Stories, Posts and Reels, WhatsApp, AirDrop or Photos. Only phones you pair can see it. Applies at once.</span>
+  {#if st}
+    <fieldset class="modes" disabled={busy}>
+      <legend>How the phone reaches it</legend>
+      {#each MODES as m (m.value)}
+        <label class="mode"><input type="radio" name="phone-reach" id={`set-phone-reach-${m.value}`} value={m.value} checked={st.reach === m.value} onchange={() => setReach(m.value)} />
+          <span>{m.label}<span class="hint block">{m.hint}</span></span></label>
+      {/each}
+    </fieldset>
+  {/if}
   {#if st?.on}
     <p class="state" class:bad={rt?.step === "problem" || rt?.step === "name-taken" || rt?.dns_ok === false} id="phone-state">
       {rt?.message ?? "Starting…"}
     </p>
-    {#if st.url}<span class="hint mono">{st.url}</span>{/if}
+    {#if st.url}<span class="hint mono" id="phone-url">{st.url}</span>{/if}
+    {#if rt?.tunnel && rt.tunnel.message && st.reach === "auto"}<span class="hint" class:warn={!rt.tunnel.up}>Anywhere: {rt.tunnel.up ? "connected through Cloudflare" : rt.tunnel.message}</span>{/if}
     {#if st.staging}<span class="hint">Using Let's Encrypt's staging server: phones won't trust this certificate.</span>{/if}
     {#if pairing}
       <div class="pair">
@@ -82,7 +111,7 @@
       </div>
     {:else}
       <div class="row"><button class="btn" type="button" id="phone-pair" onclick={pair} disabled={rt?.step !== "ready"}>Pair a phone…</button>
-        {#if rt?.step !== "ready"}<span class="hint">Ready once the address and certificate are set up.</span>{/if}</div>
+        {#if rt?.step !== "ready"}<span class="hint">Ready once the address is set up.</span>{/if}</div>
     {/if}
   {/if}
   {#if st?.devices.length}
@@ -106,6 +135,11 @@
   .pair p { margin: 0 0 6px; }
   .code { font-size: var(--step-3); letter-spacing: 0.06em; }
   .row { display: grid; gap: 5px; }
+  .modes { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .modes legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+  .mode { display: flex; gap: 8px; align-items: start; }
+  .hint.block { display: block; }
+  .hint.warn { color: var(--warn); }
   .devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .devices li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
   @media (max-width: 560px) { .pair { grid-template-columns: 1fr; } }

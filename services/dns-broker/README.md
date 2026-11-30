@@ -17,13 +17,23 @@ The broker never sees them.
 | `PUT /v1/address` | `{ips: [...]}` | sets A/AAAA (TTL 60) |
 | `PUT /v1/txt` | `{value}` | adds a challenge value |
 | `DELETE /v1/txt` | `{}` | removes every challenge value |
+| `POST /v1/tunnel` | `{port}` | tunnel mode (ADR 0025 addendum): finds or makes the install's Cloudflare Tunnel `siftshot-<id>` (remotely managed), sets its only ingress to `http://127.0.0.1:<port>`, points the proxied CNAME `siftshot-<id>.zackdesign.biz` → `<tunnel-id>.cfargotunnel.com`, and returns `{host, tunnel, token}` (the connector's token). Only for installs in `TUNNEL_INSTALLS`; 503 without `CF_TUNNEL_TOKEN`/`ACCOUNT_ID` |
 
 Every request carries `X-Siftshot-Id`, `X-Siftshot-Time`, `X-Siftshot-Nonce` and `X-Siftshot-Sig`.
 The signature covers `METHOD\nPATH\nid\ntime\nnonce\nsha256(body)`. The broker refuses a time more
 than five minutes off, a nonce it has seen, and anything over the rate limits (60 a minute per
 address, 20 per install). A name not refreshed for 90 days is released (its KV entry expires), and
-the daily cron removes its records. `proof` is the seam for asking for a Nexxara sign-in at
-registration later; it is ignored today.
+the daily cron removes its records, and its tunnel (connections first) and tunnel CNAME. `proof` is the seam for
+asking for a Nexxara sign-in at registration later; it is ignored today.
+
+**Why tunnels are given out by hand.** A LAN name can only point at a private address, so anyone may register one.
+A tunnel's name is public and serves whatever its connector serves: an open `/v1/tunnel` would give anyone hosting
+under zackdesign.biz with a Cloudflare certificate. So `TUNNEL_INSTALLS` (in `wrangler.toml`) lists the install ids
+that may have one; `*` opens it to every registered install.
+
+**Why `siftshot-<id>.zackdesign.biz` and not `<id>.siftshot.zackdesign.biz`.** The tunnel's name is proxied, so the
+phone's TLS ends at Cloudflare's edge, and the free Universal SSL certificate covers only `zackdesign.biz` and
+`*.zackdesign.biz`. The LAN names keep `<id>.siftshot.…`; their certificates are the installs' own.
 
 ## Test
 
@@ -35,6 +45,17 @@ npm run check     # TypeScript
 
 The tests include a signature made by Siftshot's Rust client (`cargo test --lib
 mobile::broker::vector -- --ignored --nocapture`), so the two sides agree on the signed text.
+
+## Tokens
+
+| Secret | Permissions | Used for |
+|---|---|---|
+| `CF_API_TOKEN` | Zone › DNS › Edit, zone resources: Include › Specific zone › zackdesign.biz | LAN names (A/AAAA, ACME TXT) and their cleanup |
+| `CF_TUNNEL_TOKEN` | Account › Cloudflare Tunnel › Edit, account resources: Include › the zackdesign account (`8ac5313eae82081abe485a2749aeb3a6`); and Zone › DNS › Edit, zone resources: Include › Specific zone › zackdesign.biz | `/v1/tunnel` (create/list tunnels, PUT configuration, GET token) and its CNAMEs; the tunnel cleanup |
+
+Create `CF_TUNNEL_TOKEN` at dash.cloudflare.com › My Profile › API Tokens › Create Token › Custom token (signed in as
+the owner's Cloudflare login). Add a client IP filter or TTL if wanted; nothing else. "Cloudflare Tunnel Edit" includes
+reading tunnels and their tokens.
 
 ## Deploy (with the owner, not from CI)
 
@@ -48,9 +69,25 @@ env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler kv namespace create INSTA
 # 2. zackdesign.biz's zone id (dashboard › zackdesign.biz › Overview › API) into wrangler.toml's ZONE_ID.
 # 3. The token: a Cloudflare API token with Zone · DNS · Edit on zackdesign.biz only.
 env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler secret put CF_API_TOKEN
-# 4. Deploy (custom domain siftshot-dns.zackdesign.biz, the daily cleanup cron).
+# 4. Tunnel mode: ACCOUNT_ID and TUNNEL_INSTALLS are in wrangler.toml's [vars] (check the install id:
+#    `siftshot mobile status --json`, the first label of lan_url). Then the second token (see Tokens):
+env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler secret put CF_TUNNEL_TOKEN
+# 5. Deploy (custom domain siftshot-dns.zackdesign.biz, the daily cleanup cron).
 env -u CLOUDFLARE_API_TOKEN direnv exec . npx wrangler deploy
 ```
+
+Redeploying an already deployed broker for tunnel mode is steps 4 and 5 only. Check it after deploying:
+
+```sh
+curl -s -X POST https://siftshot-dns.zackdesign.biz/v1/tunnel   # {"error":"unsigned request"} (401): the route is live
+```
+
+Then switch the Mac to Automatic (`siftshot mobile on --mode auto`); `siftshot mobile status` shows the tunnel.
+In the dashboard: Zero Trust › Networks › Tunnels lists `siftshot-<id>` (Healthy once cloudflared runs), and
+zackdesign.biz › DNS lists the proxied CNAME `siftshot-<id>`.
+
+To give an install's tunnel back by hand: remove its id from `TUNNEL_INSTALLS` and redeploy (the install deletes its
+stored token and stops cloudflared at its next ask), then delete the tunnel and the CNAME in the dashboard.
 
 Siftshot's builds call `https://siftshot-dns.zackdesign.biz` (`mobile::BROKER`; another build sets
 `SIFTSHOT_PHONE_BROKER` and `SIFTSHOT_PHONE_ZONE` at build time, e.g. for `nexxara.media`).

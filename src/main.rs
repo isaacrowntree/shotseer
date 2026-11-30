@@ -1117,6 +1117,11 @@ pub enum MobileCmd {
     Status,
     /// Serve the library to paired phones (the app does, while it's open).
     On {
+        /// How phones reach it: `auto` (the tunnel's address, which works anywhere, also with WARP;
+        /// this network's while the tunnel isn't up), `tunnel` (anywhere only, through Cloudflare)
+        /// or `lan` (this network only). Unchanged when not given.
+        #[arg(long, value_parser = ["auto", "tunnel", "lan"])]
+        mode: Option<String>,
         /// Say what would change; change nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,

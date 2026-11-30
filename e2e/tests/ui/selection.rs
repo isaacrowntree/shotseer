@@ -243,6 +243,8 @@ async fn phone_library_off_until_switched_on(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#set-phone-on')", 5, TRUE).await;
     assert_eq!(s.js("return document.querySelector('#set-phone-on').checked").await, json!(false), "off by default");
     assert_eq!(s.js("return !!document.querySelector('#phone-pair')").await, json!(false), "no pairing while off");
+    // Stream TUNNEL (ADR 0025 addendum): Automatic (the tunnel, this network as a fallback) is the default way in.
+    assert_eq!(s.js("return document.querySelector('#set-phone-reach-auto')?.checked").await, json!(true), "Automatic by default");
     s.click("#settings button[value=cancel]").await;
     s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
 }

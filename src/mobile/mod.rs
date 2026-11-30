@@ -16,9 +16,12 @@
 //! - **Paired phones only** ([`devices`]): a one-time code from a QR code, a token per phone,
 //!   Revoke. The name being public makes nothing else public.
 //! - **Served** by [`server`] (rustls, only on LAN addresses, only to LAN peers) with [`api`].
-//! - [`Reach::Lan`] is the only way in today; a Cloudflare Tunnel mode (`cloudflared`, for use
-//!   away from home) would be another [`Reach`]: its own name and certificate at Cloudflare's edge,
-//!   the same API and pairing behind it.
+//! - **Three ways in** ([`Reach`], ADR 0025 addendum): on this network ([`Reach::Lan`]: the
+//!   above), anywhere through the install's own Cloudflare Tunnel ([`Reach::Tunnel`], [`tunnel`]:
+//!   `siftshot-<install-id>.<zone>`, Cloudflare's certificate at its edge, `cloudflared` carrying
+//!   requests to a loopback listener; works with WARP on and on Wi-Fi that keeps clients apart),
+//!   or both ([`Reach::Auto`], the default: phones are given the tunnel's address, this network's
+//!   while the tunnel isn't up). The same API, pairing and tokens behind every one.
 
 pub mod acme;
 pub mod api;
@@ -26,6 +29,7 @@ pub mod broker;
 pub mod devices;
 pub mod http;
 pub mod server;
+pub mod tunnel;
 
 use crate::config::Settings;
 use crate::publish::SecretStore;
@@ -60,13 +64,45 @@ const ISSUE_BACKOFF: Duration = Duration::from_secs(30 * 60);
 /// Install id letters (lowercase base32 without l, o: a DNS label people can read).
 const ID_LETTERS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
 
-/// How phones reach the library.
+/// How phones reach the library (Settings › Phone, `siftshot mobile on --mode`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Reach {
     /// On the same network: the name points at this computer's LAN address.
-    #[default]
     Lan,
+    /// Anywhere, through this install's Cloudflare Tunnel; nothing is served on the LAN.
+    Tunnel,
+    /// Both. Phones are given the tunnel's address (it works everywhere, WARP on or not), this
+    /// network's while the tunnel isn't up.
+    #[default]
+    Auto,
+}
+
+impl Reach {
+    /// Serves on the LAN addresses.
+    pub fn lan(self) -> bool {
+        matches!(self, Reach::Lan | Reach::Auto)
+    }
+    /// Runs the tunnel.
+    pub fn tunnel(self) -> bool {
+        matches!(self, Reach::Tunnel | Reach::Auto)
+    }
+    /// `lan`, `tunnel` or `auto` (the CLI's `--mode`; `anywhere` and `automatic` too).
+    pub fn parse(s: &str) -> Option<Reach> {
+        Some(match s.trim().to_ascii_lowercase().as_str() {
+            "lan" | "local" | "network" => Reach::Lan,
+            "tunnel" | "anywhere" | "cloudflare" => Reach::Tunnel,
+            "auto" | "automatic" => Reach::Auto,
+            _ => return None,
+        })
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reach::Lan => "lan",
+            Reach::Tunnel => "tunnel",
+            Reach::Auto => "auto",
+        }
+    }
 }
 
 /// Settings › Phone.
@@ -82,12 +118,22 @@ pub struct MobileSettings {
     pub port: u16,
     /// Let's Encrypt or its staging server (trying out; phones don't trust staging certificates).
     pub acme: acme::AcmeServer,
+    /// On this network, anywhere (Cloudflare Tunnel), or both (Automatic, the default).
     pub reach: Reach,
+    /// The loopback port cloudflared brings the tunnel's requests to (only 127.0.0.1 listens).
+    pub tunnel_port: u16,
 }
 
 impl Default for MobileSettings {
     fn default() -> Self {
-        MobileSettings { on: false, install_id: String::new(), port: DEFAULT_PORT, acme: acme::AcmeServer::Production, reach: Reach::Lan }
+        MobileSettings {
+            on: false,
+            install_id: String::new(),
+            port: DEFAULT_PORT,
+            acme: acme::AcmeServer::Production,
+            reach: Reach::Auto,
+            tunnel_port: tunnel::DEFAULT_PORT,
+        }
     }
 }
 
@@ -129,7 +175,12 @@ pub fn origin(host: &str, port: u16) -> String {
 /// The pairing address in the QR code. The code is in the fragment, which a browser never sends
 /// to a server or in a Referer: only the app's own page reads it.
 pub fn pair_url(host: &str, port: u16, code: &str) -> String {
-    format!("{}/pair#code={code}", origin(host, port))
+    pair_url_at(&origin(host, port), code)
+}
+
+/// The pairing address at `origin` (this network's or the tunnel's).
+pub fn pair_url_at(origin: &str, code: &str) -> String {
+    format!("{origin}/pair#code={code}")
 }
 
 /// A QR code as SVG (Settings) for `text`.
@@ -208,14 +259,32 @@ pub struct Runtime {
     /// Does this computer's own DNS find the name at one of those addresses? None: not checked yet.
     /// False for a while after it's been set means the router hides it (DNS-rebinding protection).
     pub dns_ok: Option<bool>,
+    /// The tunnel, in a tunnel mode (None on this network only).
+    pub tunnel: Option<TunnelRuntime>,
     /// When this was written (ms since 1970).
     pub at_ms: f64,
 }
 
 impl Default for Runtime {
     fn default() -> Self {
-        Runtime { step: Step::Off, message: "Off".into(), addresses: vec![], dns_ok: None, at_ms: devices::now_ms() }
+        Runtime { step: Step::Off, message: "Off".into(), addresses: vec![], dns_ok: None, tunnel: None, at_ms: devices::now_ms() }
     }
+}
+
+/// The tunnel as the running app sees it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type, schemars::JsonSchema)]
+#[serde(rename = "MobileTunnel")]
+pub struct TunnelRuntime {
+    /// `https://siftshot-<install-id>.<zone>`.
+    pub url: String,
+    /// Connected to Cloudflare: a phone anywhere can open `url`.
+    pub up: bool,
+    /// The DNS broker won't give this install a tunnel (not enabled for it, or not set up).
+    pub unavailable: bool,
+    /// Still coming up (downloading cloudflared, connecting).
+    pub working: bool,
+    /// What to tell the owner.
+    pub message: String,
 }
 
 /// The pairing code being shown, with its address and QR code.
@@ -235,10 +304,17 @@ pub struct PairingShown {
 #[serde(rename = "MobileStatus")]
 pub struct Status {
     pub on: bool,
-    /// `<install-id>.siftshot.<zone>` (None until the install id is made, when first switched on or paired).
+    /// On this network, anywhere, or both.
+    pub reach: Reach,
+    /// The host of `url` (None until the install id is made, when first switched on or paired).
     pub host: Option<String>,
-    /// What phones open.
+    /// What phones are given (the QR code): the tunnel's address in tunnel mode, and in Automatic
+    /// unless only this network's is serving.
     pub url: Option<String>,
+    /// This network's address `https://<install-id>.siftshot.<zone>:<port>`.
+    pub lan_url: Option<String>,
+    /// The tunnel's address `https://siftshot-<install-id>.<zone>`.
+    pub tunnel_url: Option<String>,
     pub port: u16,
     /// The certificate on disk.
     pub cert: Option<acme::CertInfo>,
@@ -259,41 +335,65 @@ pub fn last_runtime(config: &Path) -> Option<Runtime> {
     (devices::now_ms() - r.at_ms < 3.0 * TICK.as_millis() as f64).then_some(r)
 }
 
+/// What phones are given in `reach`: in Automatic the tunnel's address unless only this
+/// network's is serving (the tunnel not up, the LAN ready).
+pub fn primary(reach: Reach, lan: Option<String>, tunnel: Option<String>, rt: Option<&Runtime>) -> Option<String> {
+    match reach {
+        Reach::Lan => lan,
+        Reach::Tunnel => tunnel,
+        Reach::Auto => {
+            let up = rt.and_then(|r| r.tunnel.as_ref()).is_some_and(|t| t.up);
+            let lan_ready = rt.is_some_and(|r| r.step == Step::Ready && !r.addresses.is_empty());
+            if up || !lan_ready { tunnel } else { lan }
+        }
+    }
+}
+
 /// The status as it stands; `runtime` from the running server (None: read the app's file).
 /// Reads only: it never makes the install id (that's a settings change).
 pub fn status(config: &Path, runtime: Option<Runtime>) -> Status {
     let s = Settings::load_from(config).mobile;
-    let host = valid_label(&s.install_id).then(|| host_name(&s.install_id));
+    let id = valid_label(&s.install_id).then_some(s.install_id.as_str());
+    let lan_host = id.map(host_name);
+    let lan_url = lan_host.as_ref().map(|h| origin(h, s.port));
+    let tunnel_url = id.map(tunnel::origin);
+    let runtime = runtime.or_else(|| last_runtime(config));
+    let url = primary(s.reach, lan_url.clone(), tunnel_url.clone(), runtime.as_ref());
+    let host = url.as_deref().map(|u| u.trim_start_matches("https://").split(':').next().unwrap_or("").to_string());
     let devs = devices::Devices::beside(config);
-    let pairing = host.as_ref().and_then(|h| shown(h, s.port, devs.pairing()?));
+    let pairing = url.as_ref().and_then(|u| shown(u, devs.pairing()?));
     let cert = acme::Store::new(&state_dir(config))
         .load()
         .map(|(_, i)| i)
-        .filter(|i| host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&i.host)));
+        .filter(|i| lan_host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&i.host)));
     Status {
         on: s.on,
-        url: host.as_ref().map(|h| origin(h, s.port)),
+        reach: s.reach,
+        url,
+        lan_url,
+        tunnel_url,
         host,
         port: s.port,
         cert,
         staging: s.acme == acme::AcmeServer::Staging,
         devices: devs.list(),
         pairing,
-        runtime: runtime.or_else(|| last_runtime(config)),
+        runtime,
     }
 }
 
-fn shown(host: &str, port: u16, p: devices::Pairing) -> Option<PairingShown> {
-    let url = pair_url(host, port, &p.code);
+fn shown(origin: &str, p: devices::Pairing) -> Option<PairingShown> {
+    let url = pair_url_at(origin, &p.code);
     Some(PairingShown { code: devices::spaced(&p.code), qr_svg: qr_svg(&url).ok()?, url, until_ms: p.until_ms })
 }
 
-/// Open a pairing window (a new code, the old one stops working) and show it.
-pub fn open_pairing(config: &Path) -> Result<PairingShown> {
-    let host = host_name(&install_id(config)?);
-    let s = Settings::load_from(config).mobile;
+/// Open a pairing window (a new code, the old one stops working) and show it, at the address
+/// phones are given now (`runtime`: the running server's, None: the app's last word).
+pub fn open_pairing(config: &Path, runtime: Option<Runtime>) -> Result<PairingShown> {
+    install_id(config)?;
+    let url = status(config, runtime).url.ok_or_else(|| anyhow::anyhow!("the phone library has no address yet"))?;
     let p = devices::Devices::beside(config).open_pairing()?;
-    shown(&host, s.port, p).ok_or_else(|| anyhow::anyhow!("couldn't draw the QR code"))
+    shown(&url, p).ok_or_else(|| anyhow::anyhow!("couldn't draw the QR code"))
 }
 
 // ======================= the runner =======================
@@ -325,7 +425,9 @@ fn advertise(name: &str, install_id: &str, url: &str, port: u16) -> Option<Adver
 }
 
 /// Keeps the phone library going while it's on: the name's DNS record, the certificate, the
-/// listeners and Bonjour, checked every [`TICK`] and whenever [`Runner::wake`] is called.
+/// listeners and Bonjour on this network; the tunnel's listener, token and connector anywhere;
+/// checked every [`TICK`] (every few seconds while the tunnel connects) and whenever
+/// [`Runner::wake`] is called.
 pub struct Runner {
     inner: Arc<Inner>,
 }
@@ -340,27 +442,59 @@ struct Inner {
     on_change: Box<dyn Fn(&Runtime) + Send + Sync>,
     state: Mutex<Runtime>,
     wake: (Mutex<bool>, Condvar),
+    /// cloudflared, while a tunnel mode is on (here, not in the runner's own state, so quitting
+    /// can stop it from another thread at once).
+    connector: Mutex<Option<tunnel::Supervisor>>,
+    quitting: std::sync::atomic::AtomicBool,
 }
+
+/// After the broker said no to a tunnel, or failed, ask again this much later.
+const TUNNEL_RETRY: Duration = Duration::from_secs(10 * 60);
+/// After cloudflared couldn't be downloaded, try again this much later.
+const FETCH_BACKOFF: Duration = Duration::from_secs(30 * 60);
+/// How often to look while the tunnel is connecting.
+const TICK_CONNECTING: Duration = Duration::from_secs(3);
 
 /// What the runner keeps between ticks.
 #[derive(Default)]
 struct Live {
     host: String,
     port: u16,
+    reach: Reach,
+    tunnel_port: u16,
+    registered: Option<Instant>,
     pointed: Option<(Vec<IpAddr>, Instant)>,
     issue_failed: Option<Instant>,
     certs: Arc<server::Certs>,
     listeners: BTreeMap<IpAddr, server::Stop>,
     advert: Option<Advert>,
+    tunnel_listener: Option<server::Stop>,
+    tunnel_asked: Option<Instant>,
+    /// The broker's last refusal or failure: (words, the install can't have a tunnel at all).
+    tunnel_error: Option<(String, bool)>,
+    fetching: Option<std::thread::JoinHandle<std::result::Result<PathBuf, String>>>,
+    fetch_failed: Option<(Instant, String)>,
 }
 
 impl Live {
-    fn stop(&mut self) {
+    fn stop_lan(&mut self) {
         for (_, s) in std::mem::take(&mut self.listeners) {
             s.stop();
         }
         self.advert = None;
         self.pointed = None;
+    }
+    fn stop_tunnel(&mut self) {
+        if let Some(s) = self.tunnel_listener.take() {
+            s.stop();
+        }
+        self.tunnel_asked = None;
+        self.tunnel_error = None;
+    }
+    fn stop(&mut self) {
+        self.stop_lan();
+        self.stop_tunnel();
+        self.registered = None;
     }
 }
 
@@ -374,6 +508,8 @@ impl Runner {
         name: String,
         on_change: impl Fn(&Runtime) + Send + Sync + 'static,
     ) -> Runner {
+        // A connector left running by a Siftshot that crashed.
+        tunnel::reap(&tunnel::pidfile(&config));
         let inner = Arc::new(Inner {
             config,
             secrets,
@@ -383,15 +519,23 @@ impl Runner {
             on_change: Box::new(on_change),
             state: Mutex::new(Runtime::default()),
             wake: (Mutex::new(false), Condvar::new()),
+            connector: Mutex::new(None),
+            quitting: Default::default(),
         });
         let i = inner.clone();
         let _ = std::thread::Builder::new().name("phone-library".into()).spawn(move || {
             let mut live = Live::default();
             loop {
+                if i.quitting.load(std::sync::atomic::Ordering::SeqCst) {
+                    live.stop();
+                    i.stop_connector();
+                    return;
+                }
                 let rt = i.tick(&mut live);
                 let changed = {
                     let mut st = i.state.lock().unwrap_or_else(|p| p.into_inner());
-                    let changed = (st.step, &st.message, &st.addresses, st.dns_ok) != (rt.step, &rt.message, &rt.addresses, rt.dns_ok);
+                    let changed = (st.step, &st.message, &st.addresses, st.dns_ok, &st.tunnel)
+                        != (rt.step, &rt.message, &rt.addresses, rt.dns_ok, &rt.tunnel);
                     *st = rt.clone();
                     changed
                 };
@@ -399,9 +543,11 @@ impl Runner {
                 if changed {
                     (i.on_change)(&rt);
                 }
+                let connecting = rt.tunnel.as_ref().is_some_and(|t| t.working);
                 let (m, cv) = &i.wake;
                 let g = m.lock().unwrap_or_else(|p| p.into_inner());
-                let (mut g, _) = cv.wait_timeout_while(g, TICK, |w| !*w).unwrap_or_else(|p| p.into_inner());
+                let (mut g, _) =
+                    cv.wait_timeout_while(g, if connecting { TICK_CONNECTING } else { TICK }, |w| !*w).unwrap_or_else(|p| p.into_inner());
                 *g = false;
             }
         });
@@ -417,6 +563,13 @@ impl Runner {
     pub fn runtime(&self) -> Runtime {
         self.inner.state.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
+
+    /// Siftshot is quitting: stop cloudflared now (the listeners end with the process).
+    pub fn stop_for_exit(&self) {
+        self.inner.quitting.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.stop_connector();
+        self.wake();
+    }
 }
 
 fn rt(step: Step, message: impl Into<String>) -> Runtime {
@@ -424,10 +577,17 @@ fn rt(step: Step, message: impl Into<String>) -> Runtime {
 }
 
 impl Inner {
+    fn stop_connector(&self) {
+        // Dropping the supervisor stops cloudflared and waits for it.
+        let old = self.connector.lock().unwrap_or_else(|p| p.into_inner()).take();
+        drop(old);
+    }
+
     fn tick(&self, live: &mut Live) -> Runtime {
         let s = Settings::load_from(&self.config).mobile;
         if !s.on {
             live.stop();
+            self.stop_connector();
             return rt(Step::Off, "Off");
         }
         let id = match install_id(&self.config) {
@@ -435,15 +595,10 @@ impl Inner {
             Err(e) => return rt(Step::Problem, format!("Couldn't save the settings: {e:#}")),
         };
         let host = host_name(&id);
-        let ips = lan_ips();
-        if ips.is_empty() {
+        if live.host != host || live.port != s.port || live.reach != s.reach || live.tunnel_port != s.tunnel_port {
             live.stop();
-            return rt(Step::NoNetwork, "Not on a network: join Wi-Fi or plug in Ethernet");
-        }
-        if live.host != host || live.port != s.port {
-            live.stop();
-            live.host = host.clone();
-            live.port = s.port;
+            self.stop_connector();
+            (live.host, live.port, live.reach, live.tunnel_port) = (host.clone(), s.port, s.reach, s.tunnel_port);
         }
         let broker = match broker::Broker::url()
             .and_then(|u| Ok((u, broker::install_key(&*self.secrets)?)))
@@ -452,14 +607,56 @@ impl Inner {
             Ok(b) => b,
             Err(e) => return rt(Step::Problem, format!("{e:#}")),
         };
+        // The tunnel first: in Automatic it's the address phones are given.
+        let tunnel = if s.reach.tunnel() {
+            Some(self.tunnel(&s, live, &broker, &id))
+        } else {
+            live.stop_tunnel();
+            self.stop_connector();
+            None
+        };
+        let lan = if s.reach.lan() {
+            Some(self.lan(&s, live, &broker, &id, &host))
+        } else {
+            live.stop_lan();
+            None
+        };
+        combine(lan, tunnel)
+    }
+
+    /// The name is bound to this install's key (checked again every [`REPOINT`]).
+    fn register(&self, live: &mut Live, broker: &broker::Broker, host: &str) -> std::result::Result<(), Runtime> {
+        if live.registered.is_some_and(|t| t.elapsed() < REPOINT) {
+            return Ok(());
+        }
+        match broker.register(None) {
+            Ok(_) => {
+                live.registered = Some(Instant::now());
+                Ok(())
+            }
+            Err(e) => {
+                let m = format!("{e:#}");
+                let step = if m.contains("another key") { Step::NameTaken } else { Step::Problem };
+                Err(rt(step, format!("Couldn't register {host}: {m}")))
+            }
+        }
+    }
+
+    /// On this network: the name points here, the certificate, a listener per LAN address,
+    /// Bonjour, and whether this network's DNS finds the name.
+    fn lan(&self, s: &MobileSettings, live: &mut Live, broker: &broker::Broker, id: &str, host: &str) -> Runtime {
+        let host = host.to_string();
+        let ips = lan_ips();
+        if ips.is_empty() {
+            live.stop_lan();
+            return rt(Step::NoNetwork, "Not on a network: join Wi-Fi or plug in Ethernet");
+        }
         // 1. The name is ours and points here.
         let stale = live.pointed.as_ref().is_none_or(|(p, t)| *p != ips || t.elapsed() > REPOINT);
         if stale {
-            if let Err(e) = broker.register(None) {
-                live.stop();
-                let m = format!("{e:#}");
-                let step = if m.contains("another key") { Step::NameTaken } else { Step::Problem };
-                return rt(step, format!("Couldn't register {host}: {m}"));
+            if let Err(r) = self.register(live, broker, &host) {
+                live.stop_lan();
+                return r;
             }
             match broker.set_address(&ips) {
                 Ok(()) => live.pointed = Some((ips.clone(), Instant::now())),
@@ -475,7 +672,7 @@ impl Inner {
             if have.is_none() {
                 self.publish(rt(Step::Working, "Getting a certificate from Let's Encrypt (about a minute)…"));
             }
-            match acme::ensure(&store, &host, &le, &broker, devices::now_ms()) {
+            match acme::ensure(&store, &host, &le, broker, devices::now_ms()) {
                 Ok(_) => live.issue_failed = None,
                 Err(e) => {
                     live.issue_failed = Some(Instant::now());
@@ -537,7 +734,7 @@ impl Inner {
         let url = origin(&host, s.port);
         if live.advert.is_none() {
             live.advert =
-                advertise(&crate::tether::phone::instance_name(&Settings::load_from(&self.config).sync.device_name), &id, &url, s.port);
+                advertise(&crate::tether::phone::instance_name(&Settings::load_from(&self.config).sync.device_name), id, &url, s.port);
         }
         // 4. Can this network find the name? (A router's DNS-rebinding protection drops answers
         // that are private addresses.) Asked through the system's resolver, as the phone will.
@@ -561,12 +758,163 @@ impl Inner {
             ),
             _ => format!("Serving at {url}"),
         };
-        Runtime { step: Step::Ready, message, addresses, dns_ok, at_ms: devices::now_ms() }
+        Runtime { step: Step::Ready, message, addresses, dns_ok, tunnel: None, at_ms: devices::now_ms() }
+    }
+
+    /// Anywhere: the loopback listener, the tunnel's token from the broker (kept in the keychain),
+    /// cloudflared (downloaded the first time), and the connector running. The step says whether
+    /// it's still coming (Working) or stuck (Problem).
+    fn tunnel(&self, s: &MobileSettings, live: &mut Live, broker: &broker::Broker, id: &str) -> (TunnelRuntime, Step) {
+        let url = tunnel::origin(id);
+        let out = |up: bool, unavailable: bool, step: Step, message: String| {
+            (TunnelRuntime { url: url.clone(), up, unavailable, working: step == Step::Working, message }, step)
+        };
+        // 1. The listener cloudflared brings requests to: loopback only, the tunnel's name only.
+        if live.tunnel_listener.is_none() {
+            let api = api::Api::new(
+                devices::Devices::beside(&self.config),
+                self.config.clone(),
+                self.name.clone(),
+                vec![tunnel::host(id)],
+                self.thumbs.clone(),
+                self.shell.clone(),
+            )
+            .behind_tunnel();
+            match server::bind(SocketAddr::from(([127, 0, 0, 1], s.tunnel_port))) {
+                Ok(l) => {
+                    let stop = server::Stop::default();
+                    let st = stop.clone();
+                    let api = Arc::new(api);
+                    let _ = std::thread::Builder::new().name("phone-library-tunnel".into()).spawn(move || {
+                        if let Err(e) = server::serve_plain(l, api, st) {
+                            tracing::warn!("siftshot: phone library (tunnel): {e:#}");
+                        }
+                    });
+                    live.tunnel_listener = Some(stop);
+                }
+                Err(e) => {
+                    return out(
+                        false,
+                        false,
+                        Step::Problem,
+                        format!("Couldn't listen on 127.0.0.1:{} for the tunnel: {e:#}", s.tunnel_port),
+                    );
+                }
+            }
+        }
+        // 2. The tunnel and its token, from the broker.
+        let again = if live.tunnel_error.is_some() { TUNNEL_RETRY } else { REPOINT };
+        if live.tunnel_asked.is_none_or(|t| t.elapsed() > again) {
+            live.tunnel_asked = Some(Instant::now());
+            let host = host_name(id);
+            let got = self.register(live, broker, &host).map_err(|r| anyhow::anyhow!(r.message)).and_then(|_| broker.tunnel(s.tunnel_port));
+            match got {
+                Ok(g) => {
+                    live.tunnel_error = None;
+                    if let Err(e) = tunnel::keep_token(&*self.secrets, &g.token) {
+                        return out(false, false, Step::Problem, format!("Couldn't keep the tunnel's token in the keychain: {e:#}"));
+                    }
+                }
+                Err(e) => {
+                    let unavailable = tunnel::unavailable(&e);
+                    if unavailable {
+                        // Taken away (or never given): the connector stops and the old token goes.
+                        self.stop_connector();
+                        let _ = self.secrets.delete(tunnel::TOKEN_NAME);
+                    }
+                    live.tunnel_error = Some((format!("{e:#}"), unavailable));
+                }
+            }
+        }
+        let token = match self.secrets.get(tunnel::TOKEN_NAME) {
+            Ok(Some(t)) if !t.trim().is_empty() => t,
+            _ => {
+                return match live.tunnel_error.clone() {
+                    Some((m, true)) => out(false, true, Step::Problem, format!("Anywhere isn't available for this install: {m}")),
+                    Some((m, false)) => {
+                        out(false, false, Step::Problem, format!("Couldn't set up the tunnel: {m} (trying again in 10 minutes)"))
+                    }
+                    None => out(false, false, Step::Working, "Setting up the tunnel…".into()),
+                };
+            }
+        };
+        // 3. cloudflared: Siftshot's own copy (downloaded now, in the background) or one on PATH.
+        if let Some(h) = live.fetching.take_if(|h| h.is_finished()) {
+            match h.join() {
+                Ok(Ok(_)) => live.fetch_failed = None,
+                Ok(Err(e)) => live.fetch_failed = Some((Instant::now(), e)),
+                Err(_) => live.fetch_failed = Some((Instant::now(), "the download stopped unexpectedly".into())),
+            }
+        }
+        let Some(exe) = crate::components::cloudflared_path() else {
+            if live.fetching.is_some() {
+                return out(false, false, Step::Working, "Downloading cloudflared, Cloudflare's tunnel connector…".into());
+            }
+            if let Some((t, e)) = &live.fetch_failed
+                && t.elapsed() < FETCH_BACKOFF
+            {
+                return out(false, false, Step::Problem, format!("Couldn't download cloudflared: {e} (trying again in 30 minutes)"));
+            }
+            live.fetching = std::thread::Builder::new()
+                .name("cloudflared-download".into())
+                .spawn(|| {
+                    crate::components::ensure_cloudflared(&crate::components::Ctl::default(), &mut |_, _, _, _| {})
+                        .map_err(|e| format!("{e:#}"))
+                })
+                .ok();
+            return out(false, false, Step::Working, "Downloading cloudflared, Cloudflare's tunnel connector…".into());
+        };
+        // 4. The connector, restarted when the program or the token changes.
+        let mut c = self.connector.lock().unwrap_or_else(|p| p.into_inner());
+        if !c.as_ref().is_some_and(|x| x.runs(&exe, &token)) {
+            drop(c.take());
+            let _ = std::fs::create_dir_all(state_dir(&self.config));
+            *c = Some(tunnel::Supervisor::start(exe, token, Some(tunnel::pidfile(&self.config)), tunnel::Backoff::default()));
+        }
+        let st = c.as_ref().map(tunnel::Supervisor::state).unwrap_or_default();
+        drop(c);
+        if st.connections > 0 {
+            let note = match &live.tunnel_error {
+                Some((m, _)) => format!(" (the DNS broker couldn't be asked just now: {m})"),
+                None => String::new(),
+            };
+            out(true, false, Step::Ready, format!("Open from anywhere at {url}{note}"))
+        } else if let Some(e) = st.last_error {
+            out(false, false, if st.restarts > 2 { Step::Problem } else { Step::Working }, format!("Connecting to Cloudflare… ({e})"))
+        } else {
+            out(false, false, Step::Working, "Connecting to Cloudflare…".into())
+        }
     }
 
     fn publish(&self, r: Runtime) {
         *self.state.lock().unwrap_or_else(|p| p.into_inner()) = r.clone();
         (self.on_change)(&r);
+    }
+}
+
+/// One runtime from this network's part and the tunnel's.
+fn combine(lan: Option<Runtime>, tunnel: Option<(TunnelRuntime, Step)>) -> Runtime {
+    match (lan, tunnel) {
+        (Some(l), None) => l,
+        (None, Some((t, step))) => {
+            let message = if t.up { format!("Serving at {} (from anywhere)", t.url) } else { t.message.clone() };
+            Runtime { step, message, tunnel: Some(t), ..Runtime::default() }
+        }
+        (Some(mut l), Some((t, _))) => {
+            if t.up {
+                l.message = if l.step == Step::Ready {
+                    format!("Serving at {} (from anywhere) and {} on this network", t.url, l.message.trim_start_matches("Serving at "))
+                } else {
+                    format!("Serving at {} (from anywhere). On this network: {}", t.url, l.message)
+                };
+                l.step = Step::Ready;
+            } else if l.step == Step::Ready {
+                l.message = format!("{} (this network only for now. Anywhere: {})", l.message, t.message);
+            }
+            l.tunnel = Some(t);
+            l
+        }
+        (None, None) => rt(Step::Off, "Off"),
     }
 }
 
