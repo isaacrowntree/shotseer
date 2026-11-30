@@ -622,6 +622,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
             [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
             [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget this computer: switch the phone library off, remove its tunnel and names at Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries, certificate and ACME accounts, and make a new address for next time. Asks first')
             [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -663,6 +664,16 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'siftshot;mobile;forget' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be removed; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be removed; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'siftshot;mobile;revoke' {
             [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Every paired phone')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say which phones would be revoked; change nothing')
@@ -680,6 +691,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
             [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
             [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget this computer: switch the phone library off, remove its tunnel and names at Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries, certificate and ACME accounts, and make a new address for next time. Asks first')
             [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -697,6 +709,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;mobile;help;qr' {
+            break
+        }
+        'siftshot;mobile;help;forget' {
             break
         }
         'siftshot;mobile;help;revoke' {
@@ -1558,11 +1573,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;suggest-edit' {
-            [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'The look as JSON: only the fields you change, in the develop sliders'' units, e.g. ''{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}''')
+            [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'The look as JSON: only the fields you change, in the develop sliders'' units, e.g. ''{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}''. Face keep-outs as "keepouts" (the whole list, in the cropped frame, like the JSON''s "keepouts"); who a people mask lifts as "people" ([{"at":[x,y],"role":"subject|partner|crowd"}])')
             [CompletionResult]::new('--style', '--style', [CompletionResultType]::ParameterName, 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist''s glow, a warm halation round the lights, colour as shot: premium club photos)')
             [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Why, in a few words (shown to the owner). --auto gives its own when left out')
             [CompletionResult]::new('--auto', '--auto', [CompletionResultType]::ParameterName, 'Compute it from the faces (or marked subjects) and the frame''s stats; --params then refines it')
-            [CompletionResult]::new('--no-check', '--no-check', [CompletionResultType]::ParameterName, 'Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)')
+            [CompletionResult]::new('--no-check', '--no-check', [CompletionResultType]::ParameterName, 'Skip the face keep-out check (Pop and Sheen on and off over the faces and people found) and its fix')
+            [CompletionResult]::new('--no-fix', '--no-fix', [CompletionResultType]::ParameterName, 'Check only: don''t add keep-outs round the heads the check finds changing (or grow those too small). The fix is on by default and reported as "fixed"')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
             [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
@@ -1842,6 +1858,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
             [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
             [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('forget', 'forget', [CompletionResultType]::ParameterValue, 'Forget this computer: switch the phone library off, remove its tunnel and names at Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries, certificate and ACME accounts, and make a new address for next time. Asks first')
             [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
             break
         }
@@ -1858,6 +1875,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;mobile;qr' {
+            break
+        }
+        'siftshot;help;mobile;forget' {
             break
         }
         'siftshot;help;mobile;revoke' {

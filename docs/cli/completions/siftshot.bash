@@ -421,6 +421,9 @@ _siftshot() {
             siftshot__subcmd__help__subcmd__lightroom,import)
                 cmd="siftshot__subcmd__help__subcmd__lightroom__subcmd__import"
                 ;;
+            siftshot__subcmd__help__subcmd__mobile,forget)
+                cmd="siftshot__subcmd__help__subcmd__mobile__subcmd__forget"
+                ;;
             siftshot__subcmd__help__subcmd__mobile,off)
                 cmd="siftshot__subcmd__help__subcmd__mobile__subcmd__off"
                 ;;
@@ -619,6 +622,9 @@ _siftshot() {
             siftshot__subcmd__lightroom__subcmd__help,import)
                 cmd="siftshot__subcmd__lightroom__subcmd__help__subcmd__import"
                 ;;
+            siftshot__subcmd__mobile,forget)
+                cmd="siftshot__subcmd__mobile__subcmd__forget"
+                ;;
             siftshot__subcmd__mobile,help)
                 cmd="siftshot__subcmd__mobile__subcmd__help"
                 ;;
@@ -639,6 +645,9 @@ _siftshot() {
                 ;;
             siftshot__subcmd__mobile,status)
                 cmd="siftshot__subcmd__mobile__subcmd__status"
+                ;;
+            siftshot__subcmd__mobile__subcmd__help,forget)
+                cmd="siftshot__subcmd__mobile__subcmd__help__subcmd__forget"
                 ;;
             siftshot__subcmd__mobile__subcmd__help,help)
                 cmd="siftshot__subcmd__mobile__subcmd__help__subcmd__help"
@@ -2274,8 +2283,22 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__help__subcmd__mobile)
-            opts="status on off pair qr revoke"
+            opts="status on off pair qr forget revoke"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__help__subcmd__mobile__subcmd__forget)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -3830,7 +3853,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__mobile)
-            opts="-h --help status on off pair qr revoke help"
+            opts="-h --help status on off pair qr forget revoke help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3843,9 +3866,37 @@ _siftshot() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
-        siftshot__subcmd__mobile__subcmd__help)
-            opts="status on off pair qr revoke help"
+        siftshot__subcmd__mobile__subcmd__forget)
+            opts="-n -y -h --dry-run --yes --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__mobile__subcmd__help)
+            opts="status on off pair qr forget revoke help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        siftshot__subcmd__mobile__subcmd__help__subcmd__forget)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -5768,7 +5819,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__suggest__subcmd__edit)
-            opts="-n -y -h --params --auto --style --reason --no-check --dry-run --yes --json --help"
+            opts="-n -y -h --params --auto --style --reason --no-check --no-fix --dry-run --yes --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

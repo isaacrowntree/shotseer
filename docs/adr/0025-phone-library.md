@@ -53,7 +53,8 @@ Worker that alone holds a Zone · DNS · Edit token (a Worker secret).
 - **`PUT` and `DELETE /v1/txt`** put up and take down only that name's `_acme-challenge` TXT record (DNS-01 values
   only, at most four at once).
 - **Limits.** Rate limits apply per address (60 a minute) and per install (20 a minute). Records have a TTL of 60 s. A
-  name not refreshed for **90 days** is released (its KV entry expires) and the daily cron removes its records.
+  name not refreshed for **30 days** is released (its KV entry expires) and the daily cron removes its records (90
+  days at first; see the addendum "Forget this computer, and 30 days without a heartbeat").
 - **A seam for Nexxara.** `register` takes an optional `proof`, so a later version can ask for a Nexxara sign-in
   before giving out a name. It's ignored today.
 
@@ -141,8 +142,8 @@ See the addendum below: tunnel mode (built in stream TUNNEL).
   address changes need it now and then. Serving the phone never does.
 - **The broker must be deployed before anyone can use the feature** (`services/dns-broker/README.md`). Moving the
   settings to a new computer moves the install id but not the install key (it stays in the old keychain), so the
-  broker refuses the new computer until the name is released after 90 days or the binding is cleared in the
-  Worker's KV.
+  broker refuses the new computer until the name is released after 30 days without a heartbeat, or the binding is
+  cleared in the Worker's KV (or the old computer forgets itself first: Settings › Phone › Forget this computer).
 - **Let's Encrypt's limits** (50 certificates per registered domain per week) cap new installs on one zone. That's
   fine for the owner. A released product would ask Let's Encrypt for a higher limit or move to a zone of its own.
 
@@ -164,7 +165,7 @@ the proxied CNAME `siftshot-<install-id>.<zone>` → `<tunnel-id>.cfargotunnel.c
 token. One tunnel per install, found by its name, so asking again is idempotent; a new port only moves the ingress.
 The broker uses a second token for this (`CF_TUNNEL_TOKEN`: Account · Cloudflare Tunnel · Edit and Zone · DNS · Edit),
 so the LAN routes keep their narrower one. The daily cron removes the tunnel (its connections first) and the CNAME of
-every install released after 90 days.
+every install released after 90 days (30 since the addendum below).
 
 **2. Tunnels are given out by hand** (`TUNNEL_INSTALLS` in `wrangler.toml`, comma-separated install ids; `*` for
 all). This differs from the LAN names on purpose. A LAN name can only point at a private address, so a stranger
@@ -300,3 +301,62 @@ with Rampset's, which has had more work as a Home Screen app (docs/research/pwa-
 - Shots on the timeline are ordered by the catalog's time (camera-local), not the Days view's stack order.
 - Both origins (LAN, tunnel) remain separate apps on the phone: their own worker, kept pictures and pairing.
 
+
+## Addendum: Forget this computer, and 30 days without a heartbeat (stream FORGET, 2026-11-30)
+
+### Context
+
+Switching the phone library off stopped the server and cloudflared, but at Cloudflare everything stayed: the tunnel
+`siftshot-<id>`, its proxied CNAME `siftshot-<id>.<zone>`, the LAN A/AAAA `<id>.siftshot.<zone>`, any
+`_acme-challenge` TXT and the broker's KV `install:<id>` entry. Only the broker's 90-day expiry and its daily cron
+removed them. There was no way to say "this computer is done" (sold, wiped, or starting again), and 90 days was long
+for a public name to outlive its computer. The owner asked for both: a forget, and **30 days**, counted only from
+the last use, never from registration ("only expire if unused").
+
+### Decision
+
+**1. Released after 30 days without a heartbeat; a heartbeat is sent daily while the phone library is on.**
+`STALE_DAYS = 30` (one constant in the broker, mirrored as `mobile::STALE_DAYS` on the computer). Every signed
+request that refreshes the install (register, address, tunnel and the new **`POST /v1/heartbeat`**) renews the KV
+entry's expiry to 30 days from then; the entry's `created` is kept but never counts. While the phone library is on,
+the runner sends a heartbeat at least every 12 hours of wall-clock time (`mobile::Heartbeat`, `HEARTBEAT`; a Mac's
+monotonic clock stands still while it sleeps, so the 6-hour re-register alone could stretch to days), and any other
+refresh counts as one. A failed heartbeat is tried again ten minutes later; a broker that answers 404 (deployed
+before this route) is sent a register instead; a broker that no longer knows the install (released while the Mac
+was off for over 30 days) gets a register, which binds the name again, and the records and tunnel are put back at
+once. So an install that is on is never released, whatever its addresses do; only one not heard from for 30 days
+(library off, computer gone or wiped) is, and the cron then removes its records, tunnel and CNAME. Phones being
+served count through the Mac's heartbeat: the library is on whenever it serves them.
+
+**2. `DELETE /v1/install`** (signed, fresh, never replayed, rate-limited like every route). For the signing
+install only, it removes the tunnel (its connections first), the tunnel CNAME, the A/AAAA records, any
+`_acme-challenge` TXT and the KV entry, so the id is free for anyone. Cloudflare first, the entry last: a request
+that fails half way leaves the install registered to ask again. It is **idempotent**: the forgotten key is kept as
+`forgot:<id>` for 30 days, so a retry signed by it answers 200 with nothing removed; once another install registers
+the id, the old key is refused. The daily cron and this route share one function, `removeInstall` (the cron finds
+the ids of released installs among the LAN records, the tunnels and the tunnel CNAMEs, then removes each).
+
+**3. Forget this computer** (Settings › Phone, behind a confirm that lists what goes; `siftshot mobile forget
+[--yes] [--dry-run] [--json]`; `mobile::forget`). In order: switch off (the app's runner waits for a tick in
+progress and stops cloudflared, so no tick that read "on" can re-create anything after the delete; the CLI waits for
+the running app to report off, then stops a leftover cloudflared); ask the broker; revoke every phone (the devices
+file goes, with its media key and any code shown); delete the tunnel token and the install key from the keychain;
+delete the certificate, its key, the ACME accounts and the runner's leftovers; make a new install id; report. When
+the broker can't be reached the local part still happens: the id goes into `mobile-forget-pending.json` beside the
+settings and the old signing key into the keychain as `phone library forget key <id>`, and the runner tries again
+when the app starts and every ten minutes until the broker says done (or no longer knows the install); then both
+go. `Status.forget_pending` shows what's waiting.
+
+**4. Switching off is not forgetting.** Off leaves every record and the tunnel as they are, so switching on again
+resumes at once at the same address, with the phones' home-screen apps still paired and working; the computer just
+stops sending heartbeats, and 30 days later the broker cleans up by itself.
+
+### Consequences
+
+- An install off for over 30 days comes back under the same id (the computer keeps it and its key), re-registered on
+  the first look; a certificate still valid is used again, the tunnel is made anew.
+- A computer whose settings were copied elsewhere frees its name 30 days after the old computer stops, or at once
+  when the old computer forgets itself.
+- **The broker must be redeployed** for `/v1/heartbeat`, `DELETE /v1/install` and the 30 days
+  (`services/dns-broker/README.md`). Until then the computer falls back to registering as its heartbeat, and a
+  forget's Cloudflare part waits (pending) until the new broker answers.

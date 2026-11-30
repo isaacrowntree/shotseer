@@ -765,6 +765,17 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(forget)
+_arguments "${_arguments_options[@]}" : \
+'-n[Say what would be removed; change nothing]' \
+'--dry-run[Say what would be removed; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (revoke)
 _arguments "${_arguments_options[@]}" : \
 '--all[Every paired phone]' \
@@ -807,6 +818,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (qr)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(forget)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1991,11 +2006,12 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (suggest-edit)
 _arguments "${_arguments_options[@]}" : \
-'--params=[The look as JSON\: only the fields you change, in the develop sliders'\'' units, e.g. '\''{"exposure"\:1.1,"blacks"\:-40,"rolloff"\:60,"purple_sat"\:-25,"skin_lum"\:12,"mask"\:{"ellipses"\:\[{"cx"\:0.55,"cy"\:0.47,"rx"\:0.26,"ry"\:0.32}\],"ev"\:1.4},"pop"\:20,"mist"\:40}'\'']:PARAMS:_default' \
+'--params=[The look as JSON\: only the fields you change, in the develop sliders'\'' units, e.g. '\''{"exposure"\:1.1,"blacks"\:-40,"rolloff"\:60,"purple_sat"\:-25,"skin_lum"\:12,"mask"\:{"ellipses"\:\[{"cx"\:0.55,"cy"\:0.47,"rx"\:0.26,"ry"\:0.32}\],"ev"\:1.4},"pop"\:20,"mist"\:40}'\''. Face keep-outs as "keepouts" (the whole list, in the cropped frame, like the JSON'\''s "keepouts"); who a people mask lifts as "people" (\[{"at"\:\[x,y\],"role"\:"subject|partner|crowd"}\])]:PARAMS:_default' \
 '--style=[The look --auto makes\: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist'\''s glow, a warm halation round the lights, colour as shot\: premium club photos)]:STYLE:(natural club)' \
 '--reason=[Why, in a few words (shown to the owner). --auto gives its own when left out]:REASON:_default' \
 '--auto[Compute it from the faces (or marked subjects) and the frame'\''s stats; --params then refines it]' \
-'--no-check[Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)]' \
+'--no-check[Skip the face keep-out check (Pop and Sheen on and off over the faces and people found) and its fix]' \
+'--no-fix[Check only\: don'\''t add keep-outs round the heads the check finds changing (or grow those too small). The fix is on by default and reported as "fixed"]' \
 '-n[Show the look that would be stored; store nothing]' \
 '--dry-run[Show the look that would be stored; store nothing]' \
 '-y[Don'\''t ask]' \
@@ -2346,6 +2362,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (qr)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(forget)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -3289,9 +3309,15 @@ _siftshot__subcmd__help__subcmd__mobile_commands() {
 'off:Stop serving it (paired phones stay paired)' \
 'pair:Show a pairing QR code and code (once, for 10 minutes)' \
 'qr:The QR code\: the pairing address while a code is shown, else the library'\''s address' \
+'forget:Forget this computer\: switch the phone library off, remove its tunnel and names at Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries, certificate and ACME accounts, and make a new address for next time. Asks first' \
 'revoke:Revoke a paired phone (by name or id), or every one with --all. Asks first' \
     )
     _describe -t commands 'siftshot help mobile commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mobile__subcmd__forget_commands] )) ||
+_siftshot__subcmd__help__subcmd__mobile__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mobile forget commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__mobile__subcmd__off_commands] )) ||
 _siftshot__subcmd__help__subcmd__mobile__subcmd__off_commands() {
@@ -3880,10 +3906,16 @@ _siftshot__subcmd__mobile_commands() {
 'off:Stop serving it (paired phones stay paired)' \
 'pair:Show a pairing QR code and code (once, for 10 minutes)' \
 'qr:The QR code\: the pairing address while a code is shown, else the library'\''s address' \
+'forget:Forget this computer\: switch the phone library off, remove its tunnel and names at Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries, certificate and ACME accounts, and make a new address for next time. Asks first' \
 'revoke:Revoke a paired phone (by name or id), or every one with --all. Asks first' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot mobile commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__forget_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile forget commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__mobile__subcmd__help_commands] )) ||
 _siftshot__subcmd__mobile__subcmd__help_commands() {
@@ -3893,10 +3925,16 @@ _siftshot__subcmd__mobile__subcmd__help_commands() {
 'off:Stop serving it (paired phones stay paired)' \
 'pair:Show a pairing QR code and code (once, for 10 minutes)' \
 'qr:The QR code\: the pairing address while a code is shown, else the library'\''s address' \
+'forget:Forget this computer\: switch the phone library off, remove its tunnel and names at Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries, certificate and ACME accounts, and make a new address for next time. Asks first' \
 'revoke:Revoke a paired phone (by name or id), or every one with --all. Asks first' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'siftshot mobile help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__forget_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help__subcmd__forget_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile help forget commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__help_commands] )) ||
 _siftshot__subcmd__mobile__subcmd__help__subcmd__help_commands() {

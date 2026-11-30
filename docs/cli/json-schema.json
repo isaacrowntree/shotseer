@@ -2623,6 +2623,26 @@
         ],
         "type": "object"
       },
+      "LiftRole": {
+        "description": "What someone is to the photo.",
+        "oneOf": [
+          {
+            "const": "subject",
+            "description": "Who the photo is about: lifted.",
+            "type": "string"
+          },
+          {
+            "const": "partner",
+            "description": "With a subject (an embrace, a dance hold): lifted.",
+            "type": "string"
+          },
+          {
+            "const": "crowd",
+            "description": "Everyone else: left in the falloff.",
+            "type": "string"
+          }
+        ]
+      },
       "Look": {
         "additionalProperties": false,
         "description": "The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an\nagent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move\nthe owner's geometry. Units are the develop sliders' (`SLIDERS`).",
@@ -2850,6 +2870,13 @@
             },
             "type": "array"
           },
+          "people": {
+            "description": "In `people` mode, who the lift follows (stream AUTOFIX, `develop::people`): a point on each\nperson in the upright photo with their role; the subjects and partners are lifted, the crowd\nstays in the falloff. Empty: everyone the matte finds (edits made before this).",
+            "items": {
+              "$ref": "#/$defs/PersonRole"
+            },
+            "type": "array"
+          },
           "subject": {
             "$ref": "#/$defs/SubjectShape",
             "description": "What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;\nstream AUTOFACE: the lift follows the person, not only an ellipse)."
@@ -2861,6 +2888,28 @@
         ],
         "type": "object"
       },
+      "PersonRole": {
+        "description": "One person's role in an edit: a point on them in the upright photo (fractions of its width and\nheight, like `Mask::keepouts`) and the role. The person under the point gets the role.",
+        "properties": {
+          "at": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/$defs/LiftRole"
+          }
+        },
+        "required": [
+          "at",
+          "role"
+        ],
+        "type": "object"
+      },
       "Region": {
         "description": "One place the check measured.",
         "properties": {
@@ -2869,9 +2918,27 @@
             "format": "float",
             "type": "number"
           },
+          "h": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "ignored": {
+            "description": "Why it doesn't count against the frame, when it doesn't: \"the back of a head\" (hair, which\nSheen is for), \"cut off by the frame's top edge\", \"in the falloff\" (crowd, not lifted).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kept_out": {
             "description": "Inside a keep-out of the edit.",
             "type": "boolean"
+          },
+          "w": {
+            "default": 0.0,
+            "description": "A head's box size (fractions of the output's width and height); 0 for a person or area.",
+            "format": "float",
+            "type": "number"
           },
           "what": {
             "description": "What it is: \"face\" or \"pose\" (a head found, kept out or not, measured), \"person\" (a person\nwith no face found and no keep-out at all; \"skin\" off a Mac: a skin-hued area in the upper\nframe with none), or \"outside the lift\" (a person mostly in the mask's falloff: `changed` is\nthen the share of them outside, percent, and the centre theirs).",
@@ -3390,6 +3457,227 @@
     "title": "MigrateOut",
     "type": "object"
   },
+  "mobile forget": {
+    "$defs": {
+      "MobileCloudflareCleanup": {
+        "description": "How the Cloudflare part went.",
+        "oneOf": [
+          {
+            "const": "done",
+            "description": "The broker removed the tunnel, the names and its entry.",
+            "type": "string"
+          },
+          {
+            "const": "pending",
+            "description": "The broker couldn't be reached: retried when the app starts and while it runs.",
+            "type": "string"
+          },
+          {
+            "const": "nothing",
+            "description": "Nothing there: this computer never set up a name.",
+            "type": "string"
+          },
+          {
+            "const": "skipped",
+            "description": "Not asked (a test instance without a broker, or the signing key was already gone): the\nbroker releases it after 30 days without a heartbeat.",
+            "type": "string"
+          }
+        ]
+      },
+      "MobileDevice": {
+        "description": "A paired phone as the app and the CLI show it (never its token).",
+        "properties": {
+          "address": {
+            "description": "The address it last came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Stable id (for Revoke).",
+            "type": "string"
+          },
+          "last_ms": {
+            "description": "When it last asked for anything.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name it gave (\"iPhone\", \"Anna's iPhone\").",
+            "type": "string"
+          },
+          "paired_ms": {
+            "description": "When it paired (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "scope": {
+            "$ref": "#/$defs/Scope"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "paired_ms"
+        ],
+        "type": "object"
+      },
+      "MobileForgetPending": {
+        "description": "A forget whose Cloudflare cleanup hasn't gone through yet.",
+        "properties": {
+          "id": {
+            "description": "The forgotten install id.",
+            "type": "string"
+          },
+          "last_error": {
+            "description": "Why the last one failed.",
+            "type": "string"
+          },
+          "since_ms": {
+            "description": "When it was forgotten here (ms since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "tries": {
+            "description": "Tries at the broker so far.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "since_ms",
+          "tries",
+          "last_error"
+        ],
+        "type": "object"
+      },
+      "MobileForgotten": {
+        "description": "What a forget did (`siftshot mobile forget --json`, Settings › Phone).",
+        "properties": {
+          "cloudflare": {
+            "$ref": "#/$defs/MobileCloudflareCleanup"
+          },
+          "cloudflare_message": {
+            "description": "The Cloudflare part in words.",
+            "type": "string"
+          },
+          "files_removed": {
+            "description": "Files deleted (beside the settings).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keychain_removed": {
+            "description": "Keychain entries deleted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "new_id": {
+            "description": "The id the phone library will use next time it's switched on.",
+            "type": "string"
+          },
+          "old_id": {
+            "description": "The install id forgotten (None: there was none).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phones_revoked": {
+            "description": "The phones that were paired.",
+            "items": {
+              "$ref": "#/$defs/MobileDevice"
+            },
+            "type": "array"
+          },
+          "was_on": {
+            "description": "It was on, and was switched off.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "new_id",
+          "was_on",
+          "cloudflare",
+          "cloudflare_message",
+          "phones_revoked",
+          "keychain_removed",
+          "files_removed"
+        ],
+        "type": "object"
+      },
+      "Scope": {
+        "description": "What a paired device may do.",
+        "oneOf": [
+          {
+            "const": "read",
+            "description": "Browse the library and share pictures from it.",
+            "type": "string"
+          },
+          {
+            "const": "write",
+            "description": "Also flag, star and label (not offered yet: the API refuses every write).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "done": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MobileForgotten"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What was done; null with --dry-run."
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "install_id": {
+        "description": "The install id forgotten (or that would be); null: none was ever made.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "pending": {
+        "description": "Earlier forgets whose Cloudflare part is still waiting for the DNS broker (tried again first).",
+        "items": {
+          "$ref": "#/$defs/MobileForgetPending"
+        },
+        "type": "array"
+      },
+      "phones": {
+        "description": "The phones that are (or would be) revoked.",
+        "items": {
+          "$ref": "#/$defs/MobileDevice"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "phones",
+      "pending",
+      "dry_run"
+    ],
+    "title": "ForgetOut",
+    "type": "object"
+  },
   "mobile off": {
     "$defs": {
       "Reach": {
@@ -3722,6 +4010,37 @@
         ],
         "type": "object"
       },
+      "MobileForgetPending": {
+        "description": "A forget whose Cloudflare cleanup hasn't gone through yet.",
+        "properties": {
+          "id": {
+            "description": "The forgotten install id.",
+            "type": "string"
+          },
+          "last_error": {
+            "description": "Why the last one failed.",
+            "type": "string"
+          },
+          "since_ms": {
+            "description": "When it was forgotten here (ms since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "tries": {
+            "description": "Tries at the broker so far.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "since_ms",
+          "tries",
+          "last_error"
+        ],
+        "type": "object"
+      },
       "MobilePairingShown": {
         "description": "The pairing code being shown, with its address and QR code.",
         "properties": {
@@ -3922,6 +4241,13 @@
         },
         "type": "array"
       },
+      "forget_pending": {
+        "description": "Computers forgotten here whose Cloudflare cleanup (tunnel, names) hasn't gone through yet:\nretried when the app starts and every 10 minutes while it runs. Empty almost always.",
+        "items": {
+          "$ref": "#/$defs/MobileForgetPending"
+        },
+        "type": "array"
+      },
       "host": {
         "description": "The host of `url` (None until the install id is made, when first switched on or paired).",
         "type": [
@@ -3993,7 +4319,8 @@
       "reach",
       "port",
       "staging",
-      "devices"
+      "devices",
+      "forget_pending"
     ],
     "title": "MobileStatus",
     "type": "object"
@@ -6618,9 +6945,27 @@
             "format": "float",
             "type": "number"
           },
+          "h": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "ignored": {
+            "description": "Why it doesn't count against the frame, when it doesn't: \"the back of a head\" (hair, which\nSheen is for), \"cut off by the frame's top edge\", \"in the falloff\" (crowd, not lifted).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kept_out": {
             "description": "Inside a keep-out of the edit.",
             "type": "boolean"
+          },
+          "w": {
+            "default": 0.0,
+            "description": "A head's box size (fractions of the output's width and height); 0 for a person or area.",
+            "format": "float",
+            "type": "number"
           },
           "what": {
             "description": "What it is: \"face\" or \"pose\" (a head found, kept out or not, measured), \"person\" (a person\nwith no face found and no keep-out at all; \"skin\" off a Mac: a skin-hued area in the upper\nframe with none), or \"outside the lift\" (a person mostly in the mask's falloff: `changed` is\nthen the share of them outside, percent, and the centre theirs).",
@@ -7296,6 +7641,61 @@
         ],
         "type": "object"
       },
+      "Fixed": {
+        "description": "A keep-out the fix added or grew.",
+        "properties": {
+          "at": {
+            "description": "Centre in the cropped output (fractions).",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "size": {
+            "description": "Radii in the cropped output (shares of its long edge).",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "why": {
+            "description": "Why, in a few words (\"a face changed 2.1% with no keep-out: kept out\", \"grown ×1.3: still 1.2%\").",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "size",
+          "why"
+        ],
+        "type": "object"
+      },
+      "LiftRole": {
+        "description": "What someone is to the photo.",
+        "oneOf": [
+          {
+            "const": "subject",
+            "description": "Who the photo is about: lifted.",
+            "type": "string"
+          },
+          {
+            "const": "partner",
+            "description": "With a subject (an embrace, a dance hold): lifted.",
+            "type": "string"
+          },
+          {
+            "const": "crowd",
+            "description": "Everyone else: left in the falloff.",
+            "type": "string"
+          }
+        ]
+      },
       "Look": {
         "additionalProperties": false,
         "description": "The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an\nagent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move\nthe owner's geometry. Units are the develop sliders' (`SLIDERS`).",
@@ -7430,6 +7830,13 @@
             },
             "type": "array"
           },
+          "people": {
+            "description": "In `people` mode, who the lift follows (stream AUTOFIX, `develop::people`): a point on each\nperson in the upright photo with their role; the subjects and partners are lifted, the crowd\nstays in the falloff. Empty: everyone the matte finds (edits made before this).",
+            "items": {
+              "$ref": "#/$defs/PersonRole"
+            },
+            "type": "array"
+          },
           "subject": {
             "$ref": "#/$defs/SubjectShape",
             "description": "What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;\nstream AUTOFACE: the lift follows the person, not only an ellipse)."
@@ -7441,6 +7848,56 @@
         ],
         "type": "object"
       },
+      "PersonOut": {
+        "description": "A person's role in `suggest-edit --json`.",
+        "properties": {
+          "at": {
+            "description": "A point on them, fractions of the cropped output.",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/$defs/LiftRole"
+          },
+          "why": {
+            "description": "Why (\"the best score: salient, near, large\", \"joined to a subject…\", \"set by --params\").",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "role",
+          "why"
+        ],
+        "type": "object"
+      },
+      "PersonRole": {
+        "description": "One person's role in an edit: a point on them in the upright photo (fractions of its width and\nheight, like `Mask::keepouts`) and the role. The person under the point gets the role.",
+        "properties": {
+          "at": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/$defs/LiftRole"
+          }
+        },
+        "required": [
+          "at",
+          "role"
+        ],
+        "type": "object"
+      },
       "Region": {
         "description": "One place the check measured.",
         "properties": {
@@ -7449,9 +7906,27 @@
             "format": "float",
             "type": "number"
           },
+          "h": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "ignored": {
+            "description": "Why it doesn't count against the frame, when it doesn't: \"the back of a head\" (hair, which\nSheen is for), \"cut off by the frame's top edge\", \"in the falloff\" (crowd, not lifted).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kept_out": {
             "description": "Inside a keep-out of the edit.",
             "type": "boolean"
+          },
+          "w": {
+            "default": 0.0,
+            "description": "A head's box size (fractions of the output's width and height); 0 for a person or area.",
+            "format": "float",
+            "type": "number"
           },
           "what": {
             "description": "What it is: \"face\" or \"pose\" (a head found, kept out or not, measured), \"person\" (a person\nwith no face found and no keep-out at all; \"skin\" off a Mac: a skin-hued area in the upper\nframe with none), or \"outside the lift\" (a person mostly in the mask's falloff: `changed` is\nthen the share of them outside, percent, and the centre theirs).",
@@ -7508,13 +7983,20 @@
             "type": "null"
           }
         ],
-        "description": "The keep-out check of the look on this photo (null with --no-check)."
+        "description": "The keep-out check of the look on this photo, after the fix (null with --no-check)."
       },
       "dry_run": {
         "type": "boolean"
       },
       "file": {
         "type": "string"
+      },
+      "fixed": {
+        "description": "What the fix did (on by default; --no-fix): keep-outs added round heads the check found\nchanging, or grown where one was too small; centres and radii in the cropped output.",
+        "items": {
+          "$ref": "#/$defs/Fixed"
+        },
+        "type": "array"
       },
       "keepouts": {
         "description": "The look's face keep-outs in the cropped output now, for convenience (stored in the upright\nphoto: `look.mask.keepouts`; `mask.faces` an agent sends are moved there).",
@@ -7527,6 +8009,13 @@
         "$ref": "#/$defs/Look",
         "description": "The look stored (or that would be, with --dry-run): the colour/subject half of the edit."
       },
+      "people": {
+        "description": "In a mask that follows the people: who the lift follows, and why (the subjects and their\npartners lifted, the crowd left in the falloff), at a point on each in the cropped output.\nOverride with `--params '{\"people\":[{\"at\":[x,y],\"role\":\"subject|partner|crowd\"}]}'`.",
+        "items": {
+          "$ref": "#/$defs/PersonOut"
+        },
+        "type": "array"
+      },
       "reason": {
         "type": "string"
       }
@@ -7537,6 +8026,8 @@
       "reason",
       "by",
       "keepouts",
+      "fixed",
+      "people",
       "dry_run"
     ],
     "title": "SuggestOut",
@@ -7606,6 +8097,26 @@
         ],
         "type": "object"
       },
+      "LiftRole": {
+        "description": "What someone is to the photo.",
+        "oneOf": [
+          {
+            "const": "subject",
+            "description": "Who the photo is about: lifted.",
+            "type": "string"
+          },
+          {
+            "const": "partner",
+            "description": "With a subject (an embrace, a dance hold): lifted.",
+            "type": "string"
+          },
+          {
+            "const": "crowd",
+            "description": "Everyone else: left in the falloff.",
+            "type": "string"
+          }
+        ]
+      },
       "Look": {
         "additionalProperties": false,
         "description": "The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an\nagent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move\nthe owner's geometry. Units are the develop sliders' (`SLIDERS`).",
@@ -7740,6 +8251,13 @@
             },
             "type": "array"
           },
+          "people": {
+            "description": "In `people` mode, who the lift follows (stream AUTOFIX, `develop::people`): a point on each\nperson in the upright photo with their role; the subjects and partners are lifted, the crowd\nstays in the falloff. Empty: everyone the matte finds (edits made before this).",
+            "items": {
+              "$ref": "#/$defs/PersonRole"
+            },
+            "type": "array"
+          },
           "subject": {
             "$ref": "#/$defs/SubjectShape",
             "description": "What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;\nstream AUTOFACE: the lift follows the person, not only an ellipse)."
@@ -7748,6 +8266,28 @@
         "required": [
           "ellipses",
           "ev"
+        ],
+        "type": "object"
+      },
+      "PersonRole": {
+        "description": "One person's role in an edit: a point on them in the upright photo (fractions of its width and\nheight, like `Mask::keepouts`) and the role. The person under the point gets the role.",
+        "properties": {
+          "at": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/$defs/LiftRole"
+          }
+        },
+        "required": [
+          "at",
+          "role"
         ],
         "type": "object"
       },

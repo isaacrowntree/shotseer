@@ -33,6 +33,7 @@ name = "PER_INSTALL"
 namespace_id = "24002"
 simple = { limit = 20, period = 60 }
 
-# Daily: remove the records, tunnels and tunnel CNAMEs of names no install refreshed for 90 days.
+# Daily: remove the records, tunnels and tunnel CNAMEs of installs released after 30 days without a heartbeat
+# (STALE_DAYS in src/index.ts).
 [triggers]
 crons = ["17 3 * * *"]

@@ -116,6 +116,7 @@ The error object, `error`:
 | [`siftshot mobile pair`](#mobile-pair) | one object | yes, `--dry-run` |
 | [`siftshot mobile qr`](#mobile-qr) | one object | no |
 | [`siftshot mobile revoke`](#mobile-revoke) | one object | yes, `--dry-run` |
+| [`siftshot mobile forget`](#mobile-forget) | one object | yes, `--dry-run` |
 | [`siftshot watermark list`](#watermark-list) | one object | no |
 | [`siftshot export`](#export) | one object | yes, `--dry-run` |
 | [`siftshot watermark add`](#watermark-add) | one object | yes, `--dry-run` |
@@ -755,6 +756,7 @@ Besides `schema` and `command`:
 |---|---|---|
 | `cert` | MobileCert or null (may be absent) | The certificate on disk. |
 | `devices` | array of MobileDevice |  |
+| `forget_pending` | array of MobileForgetPending | Computers forgotten here whose Cloudflare cleanup (tunnel, names) hasn't gone through yet: retried when the app starts and every 10 minutes while it runs. Empty almost always. |
 | `host` | string or null (may be absent) | The host of `url` (None until the install id is made, when first switched on or paired). |
 | `lan_url` | string or null (may be absent) | This network's address `https://<install-id>.siftshot.<zone>:<port>`. |
 | `on` | boolean |  |
@@ -835,6 +837,21 @@ Besides `schema` and `command`:
 |---|---|---|
 | `dry_run` | boolean |  |
 | `revoked` | array of MobileDevice |  |
+
+
+### mobile-forget
+
+`siftshot mobile forget --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `done` | MobileForgotten or null (may be absent) | What was done; null with --dry-run. |
+| `dry_run` | boolean |  |
+| `install_id` | string or null (may be absent) | The install id forgotten (or that would be); null: none was ever made. |
+| `pending` | array of MobileForgetPending | Earlier forgets whose Cloudflare part is still waiting for the DNS broker (tried again first). |
+| `phones` | array of MobileDevice | The phones that are (or would be) revoked. |
 
 
 ### watermark-list
@@ -1557,11 +1574,13 @@ Besides `schema` and `command`:
 | field | type | |
 |---|---|---|
 | `by` | string | "agent" (--params) or "auto" (--auto alone). |
-| `check` | Check or null (may be absent) | The keep-out check of the look on this photo (null with --no-check). |
+| `check` | Check or null (may be absent) | The keep-out check of the look on this photo, after the fix (null with --no-check). |
 | `dry_run` | boolean |  |
 | `file` | string |  |
+| `fixed` | array of Fixed | What the fix did (on by default; --no-fix): keep-outs added round heads the check found changing, or grown where one was too small; centres and radii in the cropped output. |
 | `keepouts` | array of Ellipse | The look's face keep-outs in the cropped output now, for convenience (stored in the upright photo: `look.mask.keepouts`; `mask.faces` an agent sends are moved there). |
 | `look` | Look | The look stored (or that would be, with --dry-run): the colour/subject half of the edit. |
+| `people` | array of PersonOut | In a mask that follows the people: who the lift follows, and why (the subjects and their partners lifted, the crowd left in the falloff), at a point on each in the cropped output. Override with `--params '{"people":[{"at":[x,y],"role":"subject|partner|crowd"}]}'`. |
 | `reason` | string |  |
 
 

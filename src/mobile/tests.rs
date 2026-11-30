@@ -603,3 +603,89 @@ fn runtimes_combine_into_one_sentence() {
     assert_eq!((tunnel_only.step, tunnel_only.addresses.len()), (Step::Working, 0));
     assert_eq!(combine(None, Some(t(true))).message, "Serving at https://t (from anywhere)");
 }
+
+/// The broker as a heartbeat sees it: up, down, released (it no longer knows the install), or from
+/// before heartbeats. Counts what it was sent.
+#[derive(Default)]
+struct FakePulse {
+    mode: std::cell::Cell<&'static str>,
+    beats: std::cell::Cell<u32>,
+    registers: std::cell::Cell<u32>,
+}
+impl Pulse for FakePulse {
+    fn heartbeat(&self) -> Result<()> {
+        match self.mode.get() {
+            "down" => anyhow::bail!("couldn't reach the DNS broker"),
+            "released" => Err(broker::Refused { status: 401, message: "register first".into() }.into()),
+            "old" => Err(broker::Refused { status: 404, message: "not found".into() }.into()),
+            _ => {
+                self.beats.set(self.beats.get() + 1);
+                Ok(())
+            }
+        }
+    }
+    fn register(&self) -> Result<()> {
+        if self.mode.get() == "down" {
+            anyhow::bail!("couldn't reach the DNS broker");
+        }
+        self.registers.set(self.registers.get() + 1);
+        self.mode.set("");
+        Ok(())
+    }
+}
+
+#[test]
+fn an_install_in_use_is_never_released() {
+    // Simulated time: the runner looks every half minute (here every 10 minutes, the same rule)
+    // for 45 days. The broker releases after STALE_DAYS without hearing from the install.
+    let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_790_000_000);
+    let p = FakePulse::default();
+    let mut hb = Heartbeat::default();
+    let mut last_heard = start;
+    let mut longest = Duration::ZERO;
+    let step = Duration::from_secs(600);
+    let mut t = start;
+    while t < start + Duration::from_secs(45 * 86_400) {
+        // Three hours with the broker down on day 10.
+        let day = t.duration_since(start).unwrap().as_secs() / 86_400;
+        let hour = t.duration_since(start).unwrap().as_secs() % 86_400 / 3600;
+        p.mode.set(if day == 10 && hour < 3 { "down" } else { "" });
+        if hb.beat(&p, t) == Beat::Sent {
+            longest = longest.max(t.duration_since(last_heard).unwrap());
+            last_heard = t;
+        }
+        t += step;
+    }
+    assert!(longest <= Duration::from_secs(24 * 3600), "at least daily: {longest:?}");
+    assert!(longest < Duration::from_secs(STALE_DAYS * 86_400));
+    // About two a day, not one a tick.
+    assert!((80..=100).contains(&p.beats.get()), "{}", p.beats.get());
+}
+
+#[test]
+fn heartbeats_retry_after_a_failure_and_rebind_a_released_name() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_790_000_000);
+    let p = FakePulse::default();
+    let mut hb = Heartbeat::default();
+    assert_eq!(hb.beat(&p, t0), Beat::Sent);
+    assert_eq!(hb.beat(&p, t0 + Duration::from_secs(3600)), Beat::NotDue);
+    // Something else the broker refreshes on (registering, the address, the tunnel) counts.
+    hb.sent(t0 + Duration::from_secs(11 * 3600));
+    assert_eq!(hb.beat(&p, t0 + HEARTBEAT), Beat::NotDue);
+    let t1 = t0 + Duration::from_secs(11 * 3600) + HEARTBEAT;
+    p.mode.set("down");
+    assert!(matches!(hb.beat(&p, t1), Beat::Failed(_)));
+    assert_eq!(hb.beat(&p, t1 + Duration::from_secs(60)), Beat::NotDue, "not every tick");
+    p.mode.set("");
+    assert_eq!(hb.beat(&p, t1 + Duration::from_secs(600)), Beat::Sent);
+    // A Mac asleep for weeks: the name was released; registering takes it back.
+    p.mode.set("released");
+    assert_eq!(hb.beat(&p, t1 + Duration::from_secs(40 * 86_400)), Beat::Reregistered);
+    assert_eq!(p.registers.get(), 1);
+    // A broker from before heartbeats: registering refreshes the same way.
+    p.mode.set("old");
+    assert_eq!(hb.beat(&p, t1 + Duration::from_secs(41 * 86_400)), Beat::Sent);
+    assert_eq!(p.registers.get(), 2);
+    // A clock set back counts as long ago.
+    assert_eq!(hb.beat(&p, t0), Beat::Sent);
+}

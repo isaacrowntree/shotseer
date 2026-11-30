@@ -22,11 +22,17 @@
 //!   requests to a loopback listener; works with WARP on and on Wi-Fi that keeps clients apart),
 //!   or both ([`Reach::Auto`], the default: phones are given the tunnel's address, this network's
 //!   while the tunnel isn't up). The same API, pairing and tokens behind every one.
+//! - **Kept while in use, released when not.** While it's on, the broker hears from this install at
+//!   least daily ([`Heartbeat`], every [`HEARTBEAT`]); an install it hasn't heard from for
+//!   [`STALE_DAYS`] is released and its records and tunnel removed. Switching off leaves everything
+//!   at Cloudflare as it is (switching on again resumes at once, at the same address);
+//!   **Forget this computer** ([`forget`]) removes it all now.
 
 pub mod acme;
 pub mod api;
 pub mod broker;
 pub mod devices;
+pub mod forget;
 pub mod http;
 pub mod server;
 pub mod timeline;
@@ -39,7 +45,7 @@ use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The zone every library's name is under (fixed per build: `SIFTSHOT_PHONE_ZONE` at build time;
 /// `nexxara.media` is the likely alternative for a released product).
@@ -60,6 +66,16 @@ pub const SERVICE: &str = "_siftshot-phone._tcp.local.";
 const TICK: Duration = Duration::from_secs(30);
 /// The DNS record is written again this often even when nothing changed (it may have been edited).
 const REPOINT: Duration = Duration::from_secs(6 * 3600);
+/// The broker releases an install it hasn't heard from for this many days (`services/dns-broker`
+/// `STALE_DAYS`): the library off, the computer gone or wiped.
+pub const STALE_DAYS: u64 = 30;
+/// While the phone library is on, the broker hears from this install at least this often (wall
+/// clock: a Mac asleep counts too), so an install in use is never released.
+pub const HEARTBEAT: Duration = Duration::from_secs(12 * 3600);
+/// After a heartbeat failed, try again this much later.
+const HEARTBEAT_RETRY: Duration = Duration::from_secs(10 * 60);
+/// After the Cloudflare part of a forget failed, try again this much later.
+const FORGET_RETRY: Duration = Duration::from_secs(10 * 60);
 /// After a failed certificate request, wait this long (Let's Encrypt limits failed checks).
 const ISSUE_BACKOFF: Duration = Duration::from_secs(30 * 60);
 /// Install id letters (lowercase base32 without l, o: a DNS label people can read).
@@ -324,6 +340,9 @@ pub struct Status {
     pub pairing: Option<PairingShown>,
     /// The app's own state (None: the app isn't running it, CLI only).
     pub runtime: Option<Runtime>,
+    /// Computers forgotten here whose Cloudflare cleanup (tunnel, names) hasn't gone through yet:
+    /// retried when the app starts and every 10 minutes while it runs. Empty almost always.
+    pub forget_pending: Vec<forget::Pending>,
 }
 
 fn runtime_file(config: &Path) -> PathBuf {
@@ -380,6 +399,7 @@ pub fn status(config: &Path, runtime: Option<Runtime>) -> Status {
         devices: devs.list(),
         pairing,
         runtime,
+        forget_pending: forget::pending(config),
     }
 }
 
@@ -447,6 +467,9 @@ struct Inner {
     /// can stop it from another thread at once).
     connector: Mutex<Option<tunnel::Supervisor>>,
     quitting: std::sync::atomic::AtomicBool,
+    /// Held through each tick: [`Runner::stop_now`] waits on it, so no tick that read "on" is
+    /// still talking to the broker when a forget starts.
+    ticking: Mutex<()>,
 }
 
 /// After the broker said no to a tunnel, or failed, ask again this much later.
@@ -475,6 +498,9 @@ struct Live {
     tunnel_error: Option<(String, bool)>,
     fetching: Option<std::thread::JoinHandle<std::result::Result<PathBuf, String>>>,
     fetch_failed: Option<(Instant, String)>,
+    beat: Heartbeat,
+    /// When a pending forget's Cloudflare part was last tried (None: not since the app started).
+    forget_tried: Option<SystemTime>,
 }
 
 impl Live {
@@ -496,6 +522,82 @@ impl Live {
         self.stop_lan();
         self.stop_tunnel();
         self.registered = None;
+        self.beat = Heartbeat::default();
+    }
+}
+
+/// What a heartbeat goes through: the broker, or a fake in tests.
+pub trait Pulse {
+    /// `POST /v1/heartbeat`.
+    fn heartbeat(&self) -> Result<()>;
+    /// `POST /v1/register`: binds the name again after a release, and counts as a heartbeat.
+    fn register(&self) -> Result<()>;
+}
+
+impl Pulse for broker::Broker {
+    fn heartbeat(&self) -> Result<()> {
+        broker::Broker::heartbeat(self)
+    }
+    fn register(&self) -> Result<()> {
+        broker::Broker::register(self, None).map(drop)
+    }
+}
+
+/// What [`Heartbeat::beat`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Beat {
+    NotDue,
+    Sent,
+    /// The broker had released the name (it hadn't heard from this computer for [`STALE_DAYS`]):
+    /// registered again, so the records and tunnel must be put back now.
+    Reregistered,
+    Failed(String),
+}
+
+/// "Still in use", told to the broker at least every [`HEARTBEAT`] while the phone library is on,
+/// on the wall clock (a Mac's `Instant` stands still while it sleeps). Anything else signed that
+/// the broker refreshes on (register, address, tunnel) counts too: [`Heartbeat::sent`].
+#[derive(Debug, Default, Clone)]
+pub struct Heartbeat {
+    ok: Option<SystemTime>,
+    failed: Option<SystemTime>,
+}
+
+impl Heartbeat {
+    fn since(t: SystemTime, now: SystemTime) -> Duration {
+        // A clock set back reads as "long ago": better one heartbeat too many.
+        now.duration_since(t).unwrap_or(Duration::MAX)
+    }
+    pub fn due(&self, now: SystemTime) -> bool {
+        self.ok.is_none_or(|t| Self::since(t, now) >= HEARTBEAT) && self.failed.is_none_or(|t| Self::since(t, now) >= HEARTBEAT_RETRY)
+    }
+    /// The broker just refreshed the install some other way.
+    pub fn sent(&mut self, now: SystemTime) {
+        self.ok = Some(now);
+        self.failed = None;
+    }
+    /// Send one if it's due.
+    pub fn beat(&mut self, p: &dyn Pulse, now: SystemTime) -> Beat {
+        if !self.due(now) {
+            return Beat::NotDue;
+        }
+        let r = match p.heartbeat() {
+            Ok(()) => Ok(Beat::Sent),
+            // A broker from before heartbeats: registering refreshes the same way.
+            Err(e) if broker::no_such_route(&e) => p.register().map(|_| Beat::Sent),
+            Err(e) if broker::unknown_install(&e) => p.register().map(|_| Beat::Reregistered),
+            Err(e) => Err(e),
+        };
+        match r {
+            Ok(b) => {
+                self.sent(now);
+                b
+            }
+            Err(e) => {
+                self.failed = Some(now);
+                Beat::Failed(format!("{e:#}"))
+            }
+        }
     }
 }
 
@@ -522,6 +624,7 @@ impl Runner {
             wake: (Mutex::new(false), Condvar::new()),
             connector: Mutex::new(None),
             quitting: Default::default(),
+            ticking: Mutex::new(()),
         });
         let i = inner.clone();
         let _ = std::thread::Builder::new().name("phone-library".into()).spawn(move || {
@@ -532,8 +635,11 @@ impl Runner {
                     i.stop_connector();
                     return;
                 }
-                let rt = i.tick(&mut live);
-                let changed = {
+                let (rt, forgot) = {
+                    let _t = i.ticking.lock().unwrap_or_else(|p| p.into_inner());
+                    (i.tick(&mut live), i.finish_forgets(&mut live))
+                };
+                let changed = forgot || {
                     let mut st = i.state.lock().unwrap_or_else(|p| p.into_inner());
                     let changed = (st.step, &st.message, &st.addresses, st.dns_ok, &st.tunnel)
                         != (rt.step, &rt.message, &rt.addresses, rt.dns_ok, &rt.tunnel);
@@ -563,6 +669,20 @@ impl Runner {
 
     pub fn runtime(&self) -> Runtime {
         self.inner.state.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Stop serving now, for a forget: the settings already say off. Waits for a tick in progress
+    /// (one that read "on" may still be asking the broker for something), stops cloudflared, then
+    /// waits (a few seconds at most) for the listeners to close.
+    pub fn stop_now(&self) {
+        drop(self.inner.ticking.lock().unwrap_or_else(|p| p.into_inner()));
+        self.inner.stop_connector();
+        self.wake();
+        let until = Instant::now() + Duration::from_secs(5);
+        while self.runtime().step != Step::Off && Instant::now() < until {
+            self.wake();
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// Siftshot is quitting: stop cloudflared now (the listeners end with the process).
@@ -622,7 +742,40 @@ impl Inner {
             live.stop_lan();
             None
         };
+        // 3. Still in use: the broker hears so at least daily (usually the refreshes above count).
+        match live.beat.beat(&broker, SystemTime::now()) {
+            Beat::Reregistered => {
+                // Released while away, and its records with it: put them back at the next look.
+                live.registered = Some(Instant::now());
+                live.pointed = None;
+                live.tunnel_asked = None;
+                self.wake_soon();
+            }
+            Beat::Failed(m) => tracing::warn!("siftshot: phone library: heartbeat: {m}"),
+            Beat::NotDue | Beat::Sent => {}
+        }
         combine(lan, tunnel)
+    }
+
+    fn wake_soon(&self) {
+        *self.wake.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
+    }
+
+    /// Finish forgets whose Cloudflare part failed (the broker couldn't be reached): when the app
+    /// starts, then every [`FORGET_RETRY`]. True when one finished.
+    fn finish_forgets(&self, live: &mut Live) -> bool {
+        let now = SystemTime::now();
+        if live.forget_tried.is_some_and(|t| now.duration_since(t).is_ok_and(|d| d < FORGET_RETRY)) {
+            return false;
+        }
+        let before = forget::pending(&self.config);
+        if before.is_empty() {
+            return false;
+        }
+        live.forget_tried = Some(now);
+        let Ok(cf) = forget::ViaBroker::new() else { return false };
+        let left = forget::finish_pending(&self.config, &*self.secrets, &cf);
+        left.len() < before.len()
     }
 
     /// The name is bound to this install's key (checked again every [`REPOINT`]).
@@ -633,6 +786,7 @@ impl Inner {
         match broker.register(None) {
             Ok(_) => {
                 live.registered = Some(Instant::now());
+                live.beat.sent(SystemTime::now());
                 Ok(())
             }
             Err(e) => {

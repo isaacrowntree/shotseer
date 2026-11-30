@@ -197,6 +197,31 @@ impl Broker {
         self.call("DELETE", "/v1/txt", serde_json::json!({}))?;
         Ok(())
     }
+
+    /// "Still in use": the broker keeps this install's name [`super::STALE_DAYS`] days from now.
+    /// Sent at least daily while the phone library is on ([`super::HEARTBEAT`]).
+    pub fn heartbeat(&self) -> Result<()> {
+        self.call("POST", "/v1/heartbeat", serde_json::json!({}))?;
+        Ok(())
+    }
+
+    /// Forget this install at Cloudflare: its tunnel, tunnel CNAME, A/AAAA, challenge TXT and the
+    /// broker's entry (the id is free afterwards). Asked again, it answers the same.
+    pub fn forget(&self) -> Result<()> {
+        self.call("DELETE", "/v1/install", serde_json::json!({}))?;
+        Ok(())
+    }
+}
+
+/// The broker no longer knows the install (never registered, or released): nothing of it is left
+/// there that the daily cleanup won't take away.
+pub fn unknown_install(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Refused>().is_some_and(|r| r.status == 401 && r.message.contains("register first"))
+}
+
+/// A broker from before a route existed (not redeployed yet).
+pub fn no_such_route(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Refused>().is_some_and(|r| r.status == 404)
 }
 
 /// The DNS-01 record through the broker.
@@ -288,6 +313,31 @@ mod tests {
         let (url, h) = fake_broker(pk(&b0), 200, other);
         assert!(Broker::new(&url, "k3j9x2qa", &k).unwrap().tunnel(47823).is_err());
         h.join().unwrap();
+    }
+
+    #[test]
+    fn heartbeat_and_forget_are_signed_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::publish::secrets::FileStore::new(dir.path().join("s.json"));
+        let k = install_key(&store).unwrap();
+        let b0 = Broker::new("http://127.0.0.1:1", "k3j9x2qa", &k).unwrap();
+        let pk = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, b0.public_key()).unwrap();
+        let (url, h) = fake_broker(pk.clone(), 200, r#"{"host":"k3j9x2qa.siftshot.zackdesign.biz","released_after_days":30}"#.into());
+        Broker::new(&url, "k3j9x2qa", &k).unwrap().heartbeat().unwrap();
+        assert_eq!(h.join().unwrap(), ("POST /v1/heartbeat".into(), "{}".into()));
+        let ok = r#"{"id":"k3j9x2qa","removed":{"tunnels":1,"cnames":1,"records":3},"forgotten":true}"#;
+        let (url, h) = fake_broker(pk.clone(), 200, ok.into());
+        Broker::new(&url, "k3j9x2qa", &k).unwrap().forget().unwrap();
+        assert_eq!(h.join().unwrap(), ("DELETE /v1/install".into(), "{}".into()));
+        // A broker that no longer knows the install, and one from before the route.
+        let (url, h) = fake_broker(pk.clone(), 401, r#"{"error":"register first"}"#.into());
+        let e = Broker::new(&url, "k3j9x2qa", &k).unwrap().forget().unwrap_err();
+        h.join().unwrap();
+        assert!(unknown_install(&e) && !no_such_route(&e));
+        let (url, h) = fake_broker(pk, 404, r#"{"error":"not found"}"#.into());
+        let e = Broker::new(&url, "k3j9x2qa", &k).unwrap().heartbeat().unwrap_err();
+        h.join().unwrap();
+        assert!(no_such_route(&e) && !unknown_install(&e));
     }
 
     #[test]

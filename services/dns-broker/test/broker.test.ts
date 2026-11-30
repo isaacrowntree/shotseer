@@ -1,7 +1,7 @@
 // The broker against an in-memory KV, rate limiters and a fake Cloudflare DNS API. Run with
 // `npm test` in this folder (Node's WebCrypto stands in for the Workers runtime's).
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import worker, { type Env, b64urlDecode, cleanup, cleanupTunnels, privateAddress, signedText } from "../src/index";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import worker, { type Env, STALE_DAYS, b64urlDecode, cleanup, cleanupTunnels, privateAddress, signedText } from "../src/index";
 
 type Rec = { id: string; type: string; name: string; content: string; comment?: string; proxied?: boolean };
 type Tun = { id: string; name: string; config_src: string; config?: unknown; connections: number; deleted_at: string | null };
@@ -15,6 +15,9 @@ class FakeKV {
   }
   async put(k: string, v: string, o?: { expirationTtl?: number }) {
     this.m.set(k, { v, until: o?.expirationTtl ? Date.now() + o.expirationTtl * 1000 : undefined });
+  }
+  async delete(k: string) {
+    this.m.delete(k);
   }
 }
 
@@ -98,6 +101,10 @@ function fakeCloudflare(input: RequestInfo | URL, init?: RequestInit): Promise<R
   return ok({ id: m[1] });
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 let env: Env & { INSTALLS: FakeKV; PER_IP: Limiter; PER_INSTALL: Limiter };
 
 beforeEach(() => {
@@ -126,10 +133,11 @@ async function install(id = "k3j9x2qa") {
   const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
   const key = enc((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
   let n = 0;
+  const salt = Math.random().toString(36).slice(2, 10); // two installs of one id never share nonces
   async function send(method: string, path: string, data: unknown, o: { time?: number; nonce?: string; id?: string; sign?: CryptoKey } = {}) {
     const body = new TextEncoder().encode(JSON.stringify(data));
     const time = o.time ?? Math.floor(Date.now() / 1000);
-    const nonce = o.nonce ?? `nonce-${id}-${++n}-aaaaaaaaaa`;
+    const nonce = o.nonce ?? `nonce-${id}-${salt}-${++n}-aaaaaaaaaa`;
     const sid = o.id ?? id;
     const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, o.sign ?? pair.privateKey, new TextEncoder().encode(await signedText(method, path, sid, time, nonce, body)));
     const req = new Request(`https://broker.test${path}`, {
@@ -339,7 +347,7 @@ describe("tunnel mode", () => {
     await b.register();
     await b.send("POST", "/v1/tunnel", { port: 47823 });
     tunnels.find((t) => t.name === "siftshot-abcdefgh")!.connections = 2; // its computer still runs it
-    // b's name is released (90 days unrefreshed: its KV entry expired).
+    // b's name is released (STALE_DAYS without a heartbeat: its KV entry expired).
     env.INSTALLS.m.delete("install:abcdefgh");
     // Not ours: the broker's own name, a hand-made tunnel, another CNAME.
     tunnels.push({ id: "hand", name: "my-tunnel", config_src: "cloudflare", connections: 0, deleted_at: null });
@@ -360,5 +368,149 @@ describe("tunnel mode", () => {
     tunnels.push({ id: "last", name: "siftshot-qqqqqqqq", config_src: "cloudflare", connections: 0, deleted_at: null });
     expect(await cleanupTunnels(env)).toBe(1);
     expect(tunnels.find((t) => t.id === "last")!.deleted_at).toBe("now");
+  });
+});
+
+describe("forget (DELETE /v1/install)", () => {
+  const A = "k3j9x2qa";
+  const B = "abcdefgh";
+
+  /** Everything an install can have at Cloudflare: tunnel + CNAME, A/AAAA, a challenge TXT. */
+  async function full(id: string) {
+    const x = await install(id);
+    expect((await x.register()).status).toBe(200);
+    expect((await x.send("POST", "/v1/tunnel", { port: 47823 })).status).toBe(200);
+    expect((await x.send("PUT", "/v1/address", { ips: ["192.168.1.20", "fd00::5"] })).status).toBe(200);
+    expect((await x.send("PUT", "/v1/txt", { value: "v".repeat(43) })).status).toBe(200);
+    return x;
+  }
+  const live = () => tunnels.filter((t) => !t.deleted_at).map((t) => t.name).sort();
+
+  it("removes the install's tunnel, CNAME, A/AAAA, TXT and KV entry, and nothing of another install's", async () => {
+    const a = await full(A);
+    await full(B);
+    tunnels.find((t) => t.name === `siftshot-${A}`)!.connections = 2; // cloudflared still running
+    expect(dns).toHaveLength(8);
+    const r = await a.send("DELETE", "/v1/install", {});
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toEqual({ id: A, removed: { tunnels: 1, cnames: 1, records: 3 }, forgotten: true });
+    expect(live()).toEqual([`siftshot-${B}`]);
+    expect(dns.every((d) => d.name.includes(B))).toBe(true);
+    expect(dns).toHaveLength(4);
+    expect(await env.INSTALLS.get(`install:${A}`)).toBeNull();
+    expect(await env.INSTALLS.get(`install:${B}`)).not.toBeNull();
+    // The id is free: another computer may take it now.
+    const next = await install(A);
+    expect((await next.register()).status).toBe(200);
+  });
+
+  it("is idempotent: asked again, 200 with nothing left", async () => {
+    const a = await full(A);
+    expect((await a.send("DELETE", "/v1/install", {})).status).toBe(200);
+    const again = await a.send("DELETE", "/v1/install", {});
+    expect(again.status).toBe(200);
+    expect(again.body.removed).toEqual({ tunnels: 0, cnames: 0, records: 0 });
+    expect(dns).toEqual([]);
+    expect(live()).toEqual([]);
+    expect(await env.INSTALLS.get(`install:${A}`)).toBeNull();
+  });
+
+  it("works without tunnel mode (LAN records only)", async () => {
+    const a = await install();
+    await a.register();
+    await a.send("PUT", "/v1/address", { ips: ["10.0.0.7"] });
+    env.CF_TUNNEL_TOKEN = undefined;
+    const r = await a.send("DELETE", "/v1/install", {});
+    expect(r.body.removed).toEqual({ tunnels: 0, cnames: 0, records: 1 });
+    expect(dns).toEqual([]);
+  });
+
+  it("refuses unsigned requests, other installs' keys, replays, and the old key once the id is taken again", async () => {
+    const a = await full(A);
+    const b = await full(B);
+    const before = JSON.stringify(dns);
+    // Unsigned.
+    const r = await worker.fetch(new Request("https://broker.test/v1/install", { method: "DELETE", body: "{}" }), env);
+    expect(r.status).toBe(401);
+    // B's key signing as A, and B naming A.
+    expect((await a.send("DELETE", "/v1/install", {}, { sign: b.pair.privateKey })).status).toBe(401);
+    expect((await b.send("DELETE", "/v1/install", {}, { id: A })).status).toBe(401);
+    // An id never registered.
+    expect((await (await install("zzzzzzzz")).send("DELETE", "/v1/install", {})).status).toBe(401);
+    // A replayed nonce.
+    expect((await a.send("POST", "/v1/heartbeat", {}, { nonce: "replay-nonce-00000" })).status).toBe(200);
+    expect((await a.send("DELETE", "/v1/install", {}, { nonce: "replay-nonce-00000" })).status).toBe(409);
+    expect(JSON.stringify(dns)).toBe(before);
+    expect(live()).toEqual([`siftshot-${B}`, `siftshot-${A}`]);
+    // Forgotten, then taken by another computer: the old key can't remove the new one's records.
+    expect((await a.send("DELETE", "/v1/install", {})).status).toBe(200);
+    const c = await install(A);
+    await c.register();
+    await c.send("PUT", "/v1/address", { ips: ["10.0.0.9"] });
+    expect((await a.send("DELETE", "/v1/install", {})).status).toBe(401);
+    expect(dns.some((d) => d.content === "10.0.0.9")).toBe(true);
+  });
+
+  it("is rate-limited like every other route", async () => {
+    const a = await install();
+    await a.register();
+    env.PER_INSTALL = new Limiter(0);
+    expect((await a.send("DELETE", "/v1/install", {})).status).toBe(429);
+  });
+});
+
+describe("released only after STALE_DAYS without a heartbeat", () => {
+  const DAY_MS = 86_400_000;
+  const advance = (days: number) => vi.setSystemTime(Date.now() + days * DAY_MS);
+
+  it("is 30 days", () => {
+    expect(STALE_DAYS).toBe(30);
+  });
+
+  it("a heartbeat renews the entry's expiry", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const a = await install();
+    await a.register();
+    const first = env.INSTALLS.m.get("install:k3j9x2qa")!.until!;
+    expect(first - Date.now()).toBe(STALE_DAYS * DAY_MS);
+    advance(10);
+    const r = await a.send("POST", "/v1/heartbeat", {});
+    expect(r.body).toEqual({ host: "k3j9x2qa.siftshot.zackdesign.biz", released_after_days: 30 });
+    expect(env.INSTALLS.m.get("install:k3j9x2qa")!.until! - first).toBe(10 * DAY_MS);
+    // Registration time is kept: expiry counts from the last heartbeat, not from it.
+    const v = JSON.parse(env.INSTALLS.m.get("install:k3j9x2qa")!.v);
+    expect(v.seen - v.created).toBe(10 * 86_400);
+  });
+
+  it("an install heartbeating daily is kept past 30 days; one that stops is released 30 days later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const a = await install();
+    await a.register();
+    await a.send("POST", "/v1/tunnel", { port: 47823 });
+    await a.send("PUT", "/v1/address", { ips: ["192.168.1.20"] });
+    for (let day = 1; day <= 45; day++) {
+      advance(1);
+      expect((await a.send("POST", "/v1/heartbeat", {})).status).toBe(200);
+      expect(await cleanup(env)).toBe(0);
+      expect(await cleanupTunnels(env)).toBe(0);
+    }
+    expect(dns).toHaveLength(2);
+    expect(tunnels.filter((t) => !t.deleted_at)).toHaveLength(1);
+    // The library is switched off: no more heartbeats. Day 29: still there.
+    advance(29);
+    expect(await cleanup(env)).toBe(0);
+    expect(await cleanupTunnels(env)).toBe(0);
+    // Day 31: released, and the cron takes everything away.
+    advance(2);
+    expect(await env.INSTALLS.get("install:k3j9x2qa")).toBeNull();
+    expect(await cleanup(env)).toBe(1);
+    expect(await cleanupTunnels(env)).toBe(2);
+    expect(dns).toEqual([]);
+    expect(tunnels.filter((t) => !t.deleted_at)).toEqual([]);
+  });
+
+  it("a heartbeat needs a registered install", async () => {
+    const a = await install();
+    expect((await a.send("POST", "/v1/heartbeat", {})).status).toBe(401);
   });
 });

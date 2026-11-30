@@ -28,5 +28,8 @@ Show a pairing QR code and code (once, for 10 minutes)
 siftshot\-mobile\-qr(1)
 The QR code: the pairing address while a code is shown, else the library\*(Aqs address
 .TP
+siftshot\-mobile\-forget(1)
+Forget this computer: switch the phone library off, remove its tunnel and names at Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries, certificate and ACME accounts, and make a new address for next time. Asks first
+.TP
 siftshot\-mobile\-revoke(1)
 Revoke a paired phone (by name or id), or every one with \-\-all. Asks first

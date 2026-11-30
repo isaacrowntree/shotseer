@@ -372,9 +372,10 @@ export const commands = {
 	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
 	/**
 	 *  The photo's person matte for the WebGL preview of a mask that follows the people
-	 *  (`develop::matte`, stream AUTOFACE); null where Vision doesn't run or finds no one.
+	 *  (`develop::matte`, stream AUTOFACE), over the people the edit's mask lifts (`people`: its
+	 *  `Mask::people`, stream AUTOFIX; empty: everyone); null where Vision doesn't run or finds no one.
 	 */
-	personMatte: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Wire | null>("person_matte", { path }, options),
+	personMatte: (path: string, people: PersonRole[], options?: InvokeOptions) => __TAURI_INVOKE<Wire | null>("person_matte", { path, people }, options),
 	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
 	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
@@ -486,6 +487,12 @@ export const commands = {
 	mobileStopPairing: (options?: InvokeOptions) => __TAURI_INVOKE<null>("mobile_stop_pairing", undefined, options),
 	/**  Revoke a paired phone: it can't open the library (or any picture it had) until paired again. */
 	mobileRevoke: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<MobileStatus_Serialize>("mobile_revoke", { id }, options),
+	/**
+	 *  Forget this computer (Settings › Phone, after a confirm): off, its tunnel and names removed at
+	 *  Cloudflare (or pending, retried by the runner), every phone revoked, the keychain entries,
+	 *  certificate and ACME accounts deleted, a new install id. What was done.
+	 */
+	mobileForget: (options?: InvokeOptions) => __TAURI_INVOKE<MobileForgotten_Serialize>("mobile_forget", undefined, options),
 };
 
 /** Events */
@@ -2265,6 +2272,15 @@ export type LibraryUse_Serialize = {
 	missing: boolean,
 };
 
+/**  What someone is to the photo. */
+export type LiftRole = 
+/**  Who the photo is about: lifted. */
+"subject" | 
+/**  With a subject (an embrace, a dance hold): lifted. */
+"partner" | 
+/**  Everyone else: left in the falloff. */
+"crowd";
+
 /**  A Lightroom sidecar that followed a mark or edit couldn't be written (J6-03): (photo, why). */
 export type LightroomFailedEvent = [string, string];
 
@@ -2647,6 +2663,12 @@ export type Mask_Deserialize = {
 	 *  stream AUTOFACE: the lift follows the person, not only an ellipse).
 	 */
 	subject?: SubjectShape,
+	/**
+	 *  In `people` mode, who the lift follows (stream AUTOFIX, `develop::people`): a point on each
+	 *  person in the upright photo with their role; the subjects and partners are lifted, the crowd
+	 *  stays in the falloff. Empty: everyone the matte finds (edits made before this).
+	 */
+	people?: PersonRole[],
 };
 
 /**
@@ -2674,6 +2696,12 @@ export type Mask_Serialize = {
 	 *  stream AUTOFACE: the lift follows the person, not only an ellipse).
 	 */
 	subject?: SubjectShape,
+	/**
+	 *  In `people` mode, who the lift follows (stream AUTOFIX, `develop::people`): a point on each
+	 *  person in the upright photo with their role; the subjects and partners are lifted, the crowd
+	 *  stays in the falloff. Empty: everyone the matte finds (edits made before this).
+	 */
+	people?: PersonRole[],
 };
 
 /**  What matching changed on one photo. */
@@ -2933,6 +2961,20 @@ export type MobileCert = {
 	issuer: string,
 };
 
+/**  How the Cloudflare part went. */
+export type MobileCloudflareCleanup = 
+/**  The broker removed the tunnel, the names and its entry. */
+"done" | 
+/**  The broker couldn't be reached: retried when the app starts and while it runs. */
+"pending" | 
+/**  Nothing there: this computer never set up a name. */
+"nothing" | 
+/**
+ *  Not asked (a test instance without a broker, or the signing key was already gone): the
+ *  broker releases it after 30 days without a heartbeat.
+ */
+"skipped";
+
 /**  A paired phone as the app and the CLI show it (never its token). */
 export type MobileDevice = MobileDevice_Serialize | MobileDevice_Deserialize;
 
@@ -2964,6 +3006,59 @@ export type MobileDevice_Serialize = {
 	last_ms: number | null,
 	/**  The address it last came from. */
 	address: string | null,
+};
+
+/**  A forget whose Cloudflare cleanup hasn't gone through yet. */
+export type MobileForgetPending = {
+	/**  The forgotten install id. */
+	id: string,
+	/**  When it was forgotten here (ms since 1970). */
+	since_ms: number,
+	/**  Tries at the broker so far. */
+	tries: number,
+	/**  Why the last one failed. */
+	last_error: string,
+};
+
+/**  What a forget did (`siftshot mobile forget --json`, Settings › Phone). */
+export type MobileForgotten = MobileForgotten_Serialize | MobileForgotten_Deserialize;
+
+/**  What a forget did (`siftshot mobile forget --json`, Settings › Phone). */
+export type MobileForgotten_Deserialize = {
+	/**  The install id forgotten (None: there was none). */
+	old_id?: string | null,
+	/**  The id the phone library will use next time it's switched on. */
+	new_id: string,
+	/**  It was on, and was switched off. */
+	was_on: boolean,
+	cloudflare: MobileCloudflareCleanup,
+	/**  The Cloudflare part in words. */
+	cloudflare_message: string,
+	/**  The phones that were paired. */
+	phones_revoked: MobileDevice_Deserialize[],
+	/**  Keychain entries deleted. */
+	keychain_removed: string[],
+	/**  Files deleted (beside the settings). */
+	files_removed: string[],
+};
+
+/**  What a forget did (`siftshot mobile forget --json`, Settings › Phone). */
+export type MobileForgotten_Serialize = {
+	/**  The install id forgotten (None: there was none). */
+	old_id: string | null,
+	/**  The id the phone library will use next time it's switched on. */
+	new_id: string,
+	/**  It was on, and was switched off. */
+	was_on: boolean,
+	cloudflare: MobileCloudflareCleanup,
+	/**  The Cloudflare part in words. */
+	cloudflare_message: string,
+	/**  The phones that were paired. */
+	phones_revoked: MobileDevice_Serialize[],
+	/**  Keychain entries deleted. */
+	keychain_removed: string[],
+	/**  Files deleted (beside the settings). */
+	files_removed: string[],
 };
 
 /**  The pairing code being shown, with its address and QR code. */
@@ -3092,6 +3187,11 @@ export type MobileStatus_Deserialize = {
 	pairing?: MobilePairingShown | null,
 	/**  The app's own state (None: the app isn't running it, CLI only). */
 	runtime?: MobileRuntime_Deserialize | null,
+	/**
+	 *  Computers forgotten here whose Cloudflare cleanup (tunnel, names) hasn't gone through yet:
+	 *  retried when the app starts and every 10 minutes while it runs. Empty almost always.
+	 */
+	forget_pending: MobileForgetPending[],
 };
 
 /**  Settings › Phone and `siftshot mobile status`. */
@@ -3118,6 +3218,11 @@ export type MobileStatus_Serialize = {
 	pairing: MobilePairingShown | null,
 	/**  The app's own state (None: the app isn't running it, CLI only). */
 	runtime: MobileRuntime_Serialize | null,
+	/**
+	 *  Computers forgotten here whose Cloudflare cleanup (tunnel, names) hasn't gone through yet:
+	 *  retried when the app starts and every 10 minutes while it runs. Empty almost always.
+	 */
+	forget_pending: MobileForgetPending[],
 };
 
 /**  Where setting up stands. */
@@ -3561,6 +3666,15 @@ export type PersonFace_Serialize = {
 	shot: string,
 	rect: [number, number, number, number],
 	open: boolean | null,
+};
+
+/**
+ *  One person's role in an edit: a point on them in the upright photo (fractions of its width and
+ *  height, like `Mask::keepouts`) and the role. The person under the point gets the role.
+ */
+export type PersonRole = {
+	at: [number, number],
+	role: LiftRole,
 };
 
 /**  One person as the UI and the CLI show them. */
