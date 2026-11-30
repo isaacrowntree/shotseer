@@ -158,12 +158,12 @@
 
 <style>
   .loupe { position: fixed; inset: 0; background: var(--stage); display: grid; grid-template-rows: auto 1fr auto; z-index: 10; }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 4px) 8px 4px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 8px) 4px calc(env(safe-area-inset-left) + 8px); }
   header button { background: transparent; border-color: transparent; }
   .count { color: var(--stage-muted); font-size: var(--step-0); }
   .stage { overflow: hidden; display: grid; place-items: center; touch-action: none; min-height: 0; }
   img, video { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; background-size: contain; background-repeat: no-repeat; background-position: center; user-select: none; -webkit-user-select: none; }
-  footer { padding: 8px 16px calc(env(safe-area-inset-bottom) + 12px); display: grid; gap: 6px; }
+  footer { padding: 8px calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 16px); display: grid; gap: 6px; }
   .share { min-height: 56px; font-size: var(--step-2); }
   .msg { margin: 0; color: var(--warn); text-align: center; }
   .opts { margin: 0; color: var(--stage-muted); font-size: var(--step--1); text-align: center; }

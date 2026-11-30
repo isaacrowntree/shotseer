@@ -1,9 +1,9 @@
 # Your library on your phone
 
-Siftshot can show your library on your phone, at home or anywhere. You can browse days, collections
-and search results, then share pictures and clips through the phone's own share sheet: Instagram Stories, Feed
-and Reels, WhatsApp, AirDrop, Messages or Save to Photos. Nothing to install from an App Store: it's a web app you
-add to the home screen.
+Siftshot can show your library on your phone, at home or anywhere. It opens on your whole library as one
+timeline, newest first, like the Photos app, with days, collections and search a tap away; then share pictures
+and clips through the phone's own share sheet: Instagram Stories, Feed and Reels, WhatsApp, AirDrop, Messages or
+Save to Photos. Nothing to install from an App Store: it's a web app you add to the home screen.
 
 ## How the phone reaches it
 
@@ -38,11 +38,26 @@ on the same Wi-Fi; through Cloudflare, both just need the internet.
 A phone paired under one address and then given the other (you switched modes) pairs once more: the home-screen app
 keeps its sign-in per address.
 
+## Browse
+
+- **Library** is every photo and clip, newest first, with the day over each group. Pinch to make the pictures
+  bigger or smaller (2 to 7 across). Drag the handle on the right edge to jump to a month.
+- **Picks or All.** The phone shows your **picks** only, everywhere (the library, days, collections, search),
+  until you tap **All** at the top. It remembers your choice on that phone.
+- **Days**, **Collections** and **Search** are the tabs at the bottom. Swipe from the left edge, or tap ‹, to go
+  back; the library keeps its place.
+- **Offline.** The app still opens from the phone when the computer can't be reached (asleep, another network,
+  the tunnel down) and says so; pictures seen lately still show. It loads again by itself when the connection
+  comes back.
+- **Updates.** When Siftshot on the computer is updated, the phone says *Siftshot on this phone was updated* with a
+  **Reload** button.
+
 ## Share
 
 - **One photo.** Open a photo and tap **Share**, then pick Instagram, and in Instagram, Feed, Story, Reel or
   Message. The picture is prepared as soon as the photo opens, so the share sheet appears at once.
-- **Several.** In a day, tap **Select**, tap up to ten shots, then **Share**.
+- **Several.** Tap **Select**, then tap up to ten shots (or drag sideways across them), then **Share**. In the
+  library you can pick from different days.
 - **Size.** The ⚙︎ button sets the size: **2048 px** (the default, what Instagram keeps anyway) or **full size**.
 - **Watermark.** In the same place, *Add my watermark* lays the watermarks you switched on in Settings ›
   Watermarks. It's off by default.
@@ -84,7 +99,10 @@ The phone can look but not change anything: flags, stars and labels are shown, n
   the phone's DNS to 1.1.1.1 for that Wi-Fi: Settings › Wi-Fi › ⓘ › Configure DNS › Manual.
 - **"Can't reach the computer".** Check that Siftshot is open and Phone is on, and that the phone is on the same Wi-Fi
   and not on mobile data or a guest network.
-- **The page asks for a code again.** The phone was revoked, or its storage was cleared. Pair it again.
+- **The page asks for a code again.** The phone was revoked, or its storage was cleared. Pair it again. A revoke
+  also clears the pictures the phone kept.
+- **"No picks yet".** The phone shows picks only until you tap **All**. Pick photos in Siftshot on the computer
+  (P), and they appear on the phone at once.
 - **A firewall prompt on the Mac.** Allow Siftshot to accept incoming connections.
 
 ## For scripts and agents

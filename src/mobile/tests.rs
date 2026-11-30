@@ -52,14 +52,17 @@ fn fixture() -> Fixture {
         Some(e) => thumbs.get_edited(p, w, e).map(|(b, _, _)| b),
         None => thumbs.get(p, w).map(|(b, _)| b),
     });
-    let api = Arc::new(api::Api::new(
-        devices::Devices::beside(&config),
-        config.clone(),
-        "Siftshot on Test".into(),
-        vec![HOST.into(), format!("{HOST}:443")],
-        t,
-        Arc::new(api::NoShell),
-    ));
+    let api = Arc::new(
+        api::Api::new(
+            devices::Devices::beside(&config),
+            config.clone(),
+            "Siftshot on Test".into(),
+            vec![HOST.into(), format!("{HOST}:443")],
+            t,
+            Arc::new(api::NoShell),
+        )
+        .with_catalogs(dir.path().join("catalogs")),
+    );
     let l = server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let addr = l.local_addr().unwrap();
     let stop = server::Stop::default();
@@ -245,6 +248,62 @@ fn nothing_outside_the_library_is_served() {
     let page = get(&f, "/pair", None);
     assert_eq!(page.status, 200);
     assert!(page.header("content-security-policy").unwrap().contains("frame-ancestors 'none'"));
+}
+
+#[test]
+fn the_timeline_pages_every_shot_newest_first_and_picks_are_filtered_here() {
+    let f = fixture();
+    let token = pair(&f);
+    for p in ["/api/timeline", "/api/timeline/days"] {
+        assert_eq!(get(&f, p, None).status, 401, "{p}");
+    }
+    // The layout: each day and its count, all shots or picks only, counted by the computer.
+    let all = get(&f, "/api/timeline/days", Some(&token)).json();
+    assert_eq!(all["days"], serde_json::json!([["2026-11-08", 2]]), "{all}");
+    assert_eq!(all["total"], 2);
+    let picks = get(&f, "/api/timeline/days?picks=1", Some(&token)).json();
+    assert_eq!(picks["days"], serde_json::json!([["2026-11-08", 1]]));
+    assert_ne!(all["version"], serde_json::Value::Null);
+    // Pages: newest first, a cursor to continue, none after the last.
+    let p1 = get(&f, "/api/timeline?limit=1", Some(&token)).json();
+    assert_eq!(p1["shots"][0]["name"], "DSC00002", "{p1}");
+    let next = p1["next"].as_str().unwrap().to_string();
+    let p2 = get(&f, &format!("/api/timeline?limit=1&after={next}"), Some(&token)).json();
+    assert_eq!(p2["shots"][0]["name"], "DSC00001");
+    assert_eq!(p2["next"], serde_json::Value::Null);
+    assert!(!p1.to_string().contains(f.lib.to_str().unwrap()), "no path leaves the computer");
+    // Picks only: the server's filter, the pick's thumbnail by its signed address.
+    let pk = get(&f, "/api/timeline?picks=1", Some(&token)).json();
+    let shots = pk["shots"].as_array().unwrap();
+    assert_eq!(shots.len(), 1);
+    assert_eq!((shots[0]["name"].as_str(), shots[0]["flag"].as_str()), (Some("DSC00001"), Some("pick")));
+    let thumb = get(&f, shots[0]["thumb"].as_str().unwrap(), None);
+    assert_eq!(thumb.status, 200);
+    assert_eq!(thumb.header("cache-control"), Some("private, max-age=86400"));
+    // A day with nothing on it starts at the next older one; before everything, nothing.
+    assert_eq!(get(&f, "/api/timeline?at=2026-12-01", Some(&token)).json()["shots"].as_array().unwrap().len(), 2);
+    assert!(get(&f, "/api/timeline?at=2026-11-07", Some(&token)).json()["shots"].as_array().unwrap().is_empty());
+    // The other views take the same filter.
+    let days = get(&f, "/api/days?picks=1", Some(&token)).json();
+    assert_eq!(days[0]["shots"], 1, "{days}");
+    let day = get(&f, &format!("/api/day?picks=1&id={}", days[0]["id"].as_str().unwrap()), Some(&token)).json();
+    assert_eq!(day["shots"].as_array().unwrap().len(), 1);
+    // A pick taken back on the computer leaves the picks at once (the flags file is watched).
+    std::fs::write(f.lib.join(".siftshot").join("flags.json"), b"{}").unwrap();
+    let t = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().write(true).open(f.lib.join(".siftshot").join("flags.json")).unwrap().set_modified(t).unwrap();
+    let none = get(&f, "/api/timeline/days?picks=1", Some(&token)).json();
+    assert_eq!(none["days"], serde_json::json!([]));
+    assert_ne!(none["version"], picks["version"]);
+    assert!(get(&f, "/api/days?picks=1", Some(&token)).json().as_array().unwrap().is_empty());
+    // The API is never kept by any cache; every answer carries the security headers.
+    let api = get(&f, "/api/timeline", Some(&token));
+    assert_eq!(api.header("cache-control"), Some("no-store"));
+    for g in [&api, &thumb] {
+        assert_eq!(g.header("cross-origin-opener-policy"), Some("same-origin"));
+        assert!(g.header("permissions-policy").unwrap().contains("camera=()"));
+        assert_eq!(g.header("x-content-type-options"), Some("nosniff"));
+    }
 }
 
 #[test]

@@ -92,7 +92,24 @@ html, body {
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
 }
-body { min-height: 100dvh; }
+body {
+  min-height: 100dvh;
+  /* An app, not a document: no grey flash on tap, no callout or selection on long-press of the
+     chrome (text you type stays selectable; the loupe's picture keeps its own long-press). */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, dd, .selectable { -webkit-user-select: text; user-select: text; }
+/* Installed on iOS: the rubber-band bounce back (a page that stops dead reads as a web page;
+   standalone apps have no pull-to-refresh to guard against). Browser tabs keep the guard. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    html, body { overscroll-behavior: auto; }
+  }
+}
+/* No double-tap zoom delay on controls; pinch zoom on content still works. */
+button, a, input, label, [role="button"], [role="slider"] { touch-action: manipulation; }
 button, input { font: inherit; color: inherit; }
 button {
   min-height: 44px;
