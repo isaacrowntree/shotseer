@@ -240,7 +240,9 @@
       im.src = developedUrl(s.view, 2560); // the raw developed from its sensor data, as exports start (ADR 0023)
       im.onload = () => {
         if (shot !== s || !gl) return;
-        try { gl.setImage(im); gl.setLens(null); lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+        try { gl.setImage(im); gl.setLens(null); gl.setMatte(null); lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+        // The person matte a mask that follows the people uses (develop::matte); none until it arrives.
+        commands.personMatte(s.view).then((m) => { if (shot === s && gl) { gl.setMatte(m); queueRender(); } }).catch(() => {});
         // Lens correction table for this photo (lib/glens.ts); none until it arrives.
         commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
         dustShow(s);

@@ -21,6 +21,7 @@ pub const YUNET_FILE: &str = "face_detection_yunet.onnx";
 pub const MESH_FILE: &str = "face_landmarks.onnx";
 pub const BLEND_FILE: &str = "face_blendshapes.onnx";
 
+pub mod heads;
 mod onnx;
 #[cfg(target_os = "macos")]
 pub mod vision;
@@ -273,6 +274,16 @@ impl Engine {
                 let _ = min_h;
                 vision::detect(img)
             }
+        }
+    }
+
+    /// Face rectangles only (px of `img`, with the detector's confidence, no cut): for face
+    /// keep-outs (`heads::look`), which gates them itself.
+    pub fn face_rects(&self, img: &RgbImage) -> anyhow::Result<Vec<heads::Cue>> {
+        match self {
+            #[cfg(target_os = "macos")]
+            Engine::Vision => Ok(vision::people(img, false)?.faces),
+            _ => Ok(self.detect(img, f32::INFINITY)?.into_iter().map(|f| heads::Cue { rect: f.rect, score: f.score }).collect()),
         }
     }
 
