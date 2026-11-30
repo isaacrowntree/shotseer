@@ -3,9 +3,10 @@
 //! hips ran into the −2.3 EV falloff).
 //!
 //! A mask in `people` mode (`Mask::subject`) lifts the people Vision's person segmentation finds as
-//! well as its ellipses: the darkening weight is the least of the ellipses' and `1 − person`, where
-//! `person` = smoothstep(0.3, 0.7) of the matte, the matte softened by a Gaussian of
-//! [`SOFT`] × its long edge (a feather like the ellipses'). Mirrored in gldevelop.ts (`matteTex`).
+//! well as its ellipses: the falloff's weight is the ellipses' × `1 − person`, where `person` =
+//! smoothstep(0.3, 0.7) of the matte, the matte softened by a Gaussian of [`SOFT`] × its long edge
+//! (a feather like the ellipses'); where the lift is, what of the people's brightness is past the
+//! roll-off knee is taken back ([`tame`], ADR 0027). Mirrored in gldevelop.ts (`matteTex`).
 //!
 //! The matte is the **upright photo's** (like the face keep-outs, `keepout`), so turns and crops
 //! keep it on the people: every render maps its output pixels back through the edit's crop,
@@ -47,17 +48,22 @@ pub const EASE: f32 = 0.25;
 /// share of the long edge) and regularisation.
 pub const GUIDE_R: f32 = 0.008;
 pub const GUIDE_EPS: f32 = 0.002;
-/// The bump when how the matte is made changes (cache key).
-const VERSION: u32 = 3;
+/// The bump when how the matte is made changes (cache key). 4: the camera's picture kept beside
+/// it (the guide for `people::selected`).
+const VERSION: u32 = 4;
 
 /// A person matte over the upright photo (0…255, softened), any aspect (sampled by fractions), with
-/// how dark the surroundings are at each point (`dark`, 0…255: 255 a black room).
+/// how dark the surroundings are at each point (`dark`, 0…255: 255 a black room), how bright the
+/// lifted person there is (`bright`, [`bright_code`]; empty or 0: unknown, the full lift) and the
+/// camera's picture at its size (`guide`, for `people::selected`; never sampled by renders).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Matte {
     pub w: u32,
     pub h: u32,
     pub data: Vec<u8>,
     pub dark: Vec<u8>,
+    pub bright: Vec<u8>,
+    pub guide: Option<Arc<image::RgbImage>>,
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -72,7 +78,7 @@ impl Matte {
         let (w, h) = dims(upright_aspect);
         let small = image::imageops::resize(g, w, h, image::imageops::FilterType::Triangle);
         let soft = image::imageops::blur(&small, SOFT * w.max(h) as f32);
-        Matte { w, h, data: soft.into_raw(), dark: vec![255; (w * h) as usize] }
+        Matte { w, h, data: soft.into_raw(), dark: vec![255; (w * h) as usize], bright: vec![], guide: None }
     }
 
     /// Bilinear at a point (fractions of the photo), texel centres at (i + ½) / w, edges clamped (as
@@ -86,6 +92,12 @@ impl Matte {
     #[inline]
     pub fn dark(&self, u: f32, v: f32) -> f32 {
         self.sample(&self.dark, u, v)
+    }
+
+    /// How bright the lifted person at a point is ([`bright_code`], 0 unknown).
+    #[inline]
+    pub fn bright(&self, u: f32, v: f32) -> f32 {
+        if self.bright.len() != self.data.len() { 0.0 } else { self.sample(&self.bright, u, v) }
     }
 
     #[inline]
@@ -107,10 +119,15 @@ impl Matte {
         smoothstep(0.3, 0.7, self.at(u, v))
     }
 
-    /// As an RGB PNG: red the matte, green the surroundings' darkness (the cache, and the Edit
-    /// view's texture).
+    /// The bytes per pixel the Edit view's texture takes: person, surroundings' darkness, brightness.
+    pub fn rgb(&self) -> Vec<u8> {
+        (0..self.data.len()).flat_map(|i| [self.data[i], self.dark[i], self.bright.get(i).copied().unwrap_or(0)]).collect()
+    }
+
+    /// As an RGB PNG: red the matte, green the surroundings' darkness, blue the brightness (the
+    /// cache, and the Edit view's texture).
     pub fn png(&self) -> Option<Vec<u8>> {
-        let rgb: Vec<u8> = self.data.iter().zip(&self.dark).flat_map(|(&m, &d)| [m, d, 0]).collect();
+        let rgb = self.rgb();
         let g = image::RgbImage::from_raw(self.w, self.h, rgb)?;
         let mut out = std::io::Cursor::new(Vec::new());
         g.write_to(&mut out, image::ImageFormat::Png).ok()?;
@@ -119,7 +136,14 @@ impl Matte {
 
     /// From [`Matte::png`]'s picture.
     pub fn from_rgb(img: &image::RgbImage) -> Matte {
-        Matte { w: img.width(), h: img.height(), data: img.pixels().map(|p| p[0]).collect(), dark: img.pixels().map(|p| p[1]).collect() }
+        Matte {
+            w: img.width(),
+            h: img.height(),
+            data: img.pixels().map(|p| p[0]).collect(),
+            dark: img.pixels().map(|p| p[1]).collect(),
+            bright: img.pixels().map(|p| p[2]).collect(),
+            guide: None,
+        }
     }
 }
 
@@ -153,7 +177,7 @@ fn box_mean(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
 }
 
 /// Grey-level dilation by a (2r+1)² square, separable.
-fn dilate(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
+pub(crate) fn dilate(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let mut a = vec![0f32; w * h];
     for y in 0..h {
         for x in 0..w {
@@ -169,7 +193,7 @@ fn dilate(v: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     b
 }
 
-fn blur_f(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
+pub(crate) fn blur_f(v: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     let g = image::ImageBuffer::<image::Luma<f32>, Vec<f32>>::from_raw(w as u32, h as u32, v.to_vec()).unwrap_or_default();
     image::imageops::blur(&g, sigma.max(0.01)).into_raw()
 }
@@ -271,11 +295,14 @@ impl OutputMap {
     }
 }
 
-/// A matte placed in a render's output (what `Mask::weight` samples).
+/// A matte placed in a render's output (what `Mask::weight` samples), with the edit's exposure (EV)
+/// and its process's roll-off knee, which the lift adapts to ([`tame`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placed {
     pub matte: Arc<Matte>,
     pub map: OutputMap,
+    pub exposure: f32,
+    pub knee: f32,
 }
 
 impl Placed {
@@ -292,10 +319,17 @@ impl Placed {
         let (u, v) = self.map.apply(x / w, y / h);
         (self.matte.person(u, v), self.matte.dark(u, v))
     }
+
+    /// (person, surroundings' darkness, brightness code) at an output pixel.
+    #[inline]
+    pub fn all(&self, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32) {
+        let (u, v) = self.map.apply(x / w, y / h);
+        (self.matte.person(u, v), self.matte.dark(u, v), self.matte.bright(u, v))
+    }
 }
 
 /// A photo's matte for the Edit view's WebGL preview (`gldevelop.ts`): `w`×`h`, `data` base64 of
-/// interleaved bytes (person, surroundings' darkness), rows top first.
+/// interleaved bytes (person, surroundings' darkness, brightness: [`Matte::rgb`]), rows top first.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct Wire {
     pub w: u32,
@@ -307,14 +341,35 @@ pub struct Wire {
 pub fn wire(file: &Path, people: &[super::people::PersonRole]) -> Option<Wire> {
     use base64::Engine as _;
     let m = for_edit(file, people)?;
-    let rg: Vec<u8> = m.data.iter().zip(&m.dark).flat_map(|(&a, &b)| [a, b]).collect();
-    Some(Wire { w: m.w, h: m.h, data: base64::engine::general_purpose::STANDARD.encode(rg) })
+    Some(Wire { w: m.w, h: m.h, data: base64::engine::general_purpose::STANDARD.encode(m.rgb()) })
 }
 
 /// The share of the falloff kept at a point whose surroundings are `dark` (0 lit … 1 black).
 #[inline]
 pub fn ease(dark: f32) -> f32 {
     EASE + (1.0 - EASE) * dark
+}
+
+/// A lifted person's brightness (the 95th percentile of their brightest channel, linear, in the
+/// camera's picture) as a code 1/255…1 (log2 from −8 to 0; 0 stays "unknown").
+pub fn bright_code(p95: f32) -> f32 {
+    ((p95.max(1e-6).log2() + 8.0) / 8.0).clamp(1.0 / 255.0, 1.0)
+}
+
+/// The lift that adapts to exposure (stream MATTEEDGE, the owner: "a woman with too much exposure
+/// get even more exposure"): how far (EV) a lifted person is darkened for being bright already.
+/// Their brightness `code` ([`bright_code`]; 0 unknown: not at all) at the edit's `exposure` puts
+/// their 95th percentile (brightest channel) somewhere; whatever of it is past the roll-off `knee`
+/// is taken back, at most the mask's whole falloff `ev`: a dark subject keeps the whole lift, a
+/// flash-lit one near clipping is brought to the knee. One number per person (their code is), so
+/// it is even over their whole body, wherever the falloff round them eases. Mirrored in
+/// gldevelop.ts (`tame`).
+#[inline]
+pub fn tame(code: f32, ev: f32, exposure: f32, knee: f32) -> f32 {
+    if ev <= 0.0 || code <= 0.0 {
+        return 0.0;
+    }
+    (code * 8.0 - 8.0 + exposure - knee.max(1e-3).log2()).clamp(0.0, ev)
 }
 
 /// How much Pop is held back at a point: on the outline's band (`person` near ½) where the
@@ -356,14 +411,20 @@ pub fn for_photo(file: &Path) -> Option<Arc<Matte>> {
             return m.clone();
         }
     }
-    let path = cache_dir().join(format!("{k}.png"));
+    let (path, guide) = (cache_dir().join(format!("{k}.png")), cache_dir().join(format!("{k}-guide.png")));
     let made: Option<Arc<Matte>> = match std::fs::read(&path) {
         // An empty file: looked, no one there.
         Ok(b) if b.is_empty() => None,
-        Ok(b) => image::load_from_memory(&b).ok().map(|i| Arc::new(Matte::from_rgb(&i.to_rgb8()))),
+        Ok(b) => image::load_from_memory(&b).ok().map(|i| {
+            let g = image::open(&guide).ok().map(|g| Arc::new(g.to_rgb8()));
+            Arc::new(Matte { guide: g, bright: vec![], ..Matte::from_rgb(&i.to_rgb8()) })
+        }),
         Err(_) => {
             let m = compute(&file, aspect)?;
             let _ = std::fs::create_dir_all(cache_dir());
+            if let Some(g) = m.as_ref().and_then(|m| m.guide.as_ref()) {
+                let _ = g.save(&guide);
+            }
             let bytes = m.as_ref().and_then(|m| m.png()).unwrap_or_default();
             let _ = std::fs::write(&path, bytes);
             m.map(Arc::new)
@@ -394,7 +455,8 @@ fn compute(file: &Path, aspect: f32) -> Option<Option<Matte>> {
         let raw = image::imageops::resize(&g, w, h, image::imageops::FilterType::Triangle);
         let lum = image::imageops::resize(&image::imageops::grayscale(&img), w, h, image::imageops::FilterType::Triangle);
         let (m, dark) = refine(&raw, &lum);
-        Some(Some(Matte { w, h, data: m.into_raw(), dark: dark.into_raw() }))
+        let guide = Arc::new(image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle));
+        Some(Some(Matte { w, h, data: m.into_raw(), dark: dark.into_raw(), bright: vec![], guide: Some(guide) }))
     }
     #[cfg(not(target_os = "macos"))]
     None
@@ -403,14 +465,12 @@ fn compute(file: &Path, aspect: f32) -> Option<Option<Matte>> {
 static SELECTED: Mutex<Option<HashMap<String, Arc<Matte>>>> = Mutex::new(None);
 
 /// The matte a `people` mask lifts: the photo's ([`for_photo`]) over the people `people` lift
-/// (`people::selected`: subjects and partners, not the crowd); the whole matte when `people` is
-/// empty or the photo's people can't be told apart.
+/// (`people::selected`: subjects and partners, not the crowd; everyone when `people` is empty),
+/// whole, with each one's brightness; the matte as it is when the photo's people can't be told
+/// apart.
 pub fn for_edit(file: &Path, people: &[super::people::PersonRole]) -> Option<Arc<Matte>> {
     let matte = for_photo(file)?;
-    if people.is_empty() {
-        return Some(matte);
-    }
-    let Some(layout) = super::people::for_photo(file) else { return Some(matte) };
+    let Some(layout) = super::people::for_photo(file) else { return Some(Arc::new(Matte { guide: None, ..(*matte).clone() })) };
     let k = format!("{}|{}", key(&super::edit_key(file)).unwrap_or_default(), serde_json::to_string(people).unwrap_or_default());
     let mut mem = SELECTED.lock().unwrap_or_else(|p| p.into_inner());
     let mem = mem.get_or_insert_with(HashMap::new);
@@ -431,7 +491,12 @@ pub fn resolve(file: &Path, e: &super::Edit, upright_aspect: f32) -> super::Edit
     match &e.mask {
         Some(m) if m.subject == super::grade::SubjectShape::People && m.matte.is_none() => match for_edit(file, &m.people) {
             Some(matte) => {
-                let placed = Placed { matte, map: OutputMap::new(e.quarter, &e.geometry_of(), upright_aspect) };
+                let placed = Placed {
+                    matte,
+                    map: OutputMap::new(e.quarter, &e.geometry_of(), upright_aspect),
+                    exposure: e.exposure,
+                    knee: super::process(e.process).knee,
+                };
                 super::Edit { mask: Some(super::grade::Mask { matte: Some(Arc::new(placed)), ..m.clone() }), ..e.clone() }
             }
             None => e.clone(),
@@ -468,7 +533,7 @@ mod tests {
             image::Luma([(v * 255.0f32).round() as u8])
         });
         let (mm, dk) = refine(&raw, &lum);
-        let m = Matte { w, h, data: mm.into_raw(), dark: dk.into_raw() };
+        let m = Matte { w, h, data: mm.into_raw(), dark: dk.into_raw(), bright: vec![], guide: None };
         let at = |x: f32, y: f32| m.person(x / w as f32, y / h as f32);
         assert!(at(200.0, 170.0) > 0.99, "the head");
         for (x, y) in [(132.0, 170.0), (200.0, 102.0), (250.0, 120.0)] {
@@ -493,14 +558,19 @@ mod tests {
         for (bg, lit) in [(0.45f32, true), (0.01, false)] {
             let lum = GrayImage::from_fn(w, h, |x, y| image::Luma([((if body(x, y) { 0.25 } else { bg }) * 255.0f32).round() as u8]));
             let (mm, dk) = refine(&raw, &lum);
-            let matte = Arc::new(Matte { w, h, data: mm.into_raw(), dark: dk.into_raw() });
+            let matte = Arc::new(Matte { w, h, data: mm.into_raw(), dark: dk.into_raw(), bright: vec![], guide: None });
             let edge = 316.0; // the body's right edge, px
             let person = |dx: f32| matte.person((edge + dx) / w as f32, 200.0 / h as f32);
             let mask = Mask {
                 ellipses: vec![Ellipse { cx: 0.1, cy: 0.1, rx: 0.02, ry: 0.02, feather: 0.4, angle: 0.0 }],
                 ev: 2.3,
                 subject: SubjectShape::People,
-                matte: Some(Arc::new(Placed { matte: matte.clone(), map: OutputMap::new(0, &Geometry::default(), w as f32 / h as f32) })),
+                matte: Some(Arc::new(Placed {
+                    matte: matte.clone(),
+                    map: OutputMap::new(0, &Geometry::default(), w as f32 / h as f32),
+                    exposure: 0.0,
+                    knee: 0.55,
+                })),
                 ..Default::default()
             };
             let falloff = |x: f32, y: f32| mask.ev * mask.ease(x, y, w as f32, h as f32) * mask.weight(x, y, w as f32, h as f32);
@@ -545,13 +615,14 @@ mod tests {
         let ell = Ellipse { cx: 0.8, cy: 0.5, rx: 0.1, ry: 0.1, feather: 0.3, angle: 0.0 };
         let mut m = Mask { ellipses: vec![ell], ev: 2.0, subject: SubjectShape::People, ..Default::default() };
         assert_eq!(m.weight(30.0, 100.0, 300.0, 200.0), 1.0, "no matte placed: the ellipses alone");
-        m.matte = Some(Arc::new(Placed { matte: matte.clone(), map: OutputMap::new(0, &Geometry::default(), 1.5) }));
+        m.matte =
+            Some(Arc::new(Placed { matte: matte.clone(), map: OutputMap::new(0, &Geometry::default(), 1.5), exposure: 0.0, knee: 0.55 }));
         assert!(m.weight(30.0, 100.0, 300.0, 200.0) < 0.01, "the person is lifted");
         assert!(m.weight(240.0, 100.0, 300.0, 200.0) < 0.01, "the ellipse still lifts");
         assert!(m.weight(170.0, 30.0, 300.0, 200.0) > 0.99, "the room is not");
         // Turned a quarter: the person is now along the top of the 200×300 output.
         let e = crate::develop::Edit { quarter: 1, mask: Some(Mask { matte: None, ..m.clone() }), ..Default::default() };
-        let placed = Placed { matte, map: OutputMap::new(e.quarter, &e.geometry_of(), 1.5) };
+        let placed = Placed { matte, map: OutputMap::new(e.quarter, &e.geometry_of(), 1.5), exposure: 0.0, knee: 0.55 };
         assert!(placed.person(100.0, 20.0, 200.0, 300.0) > 0.99 && placed.person(100.0, 250.0, 200.0, 300.0) < 0.01);
     }
 }

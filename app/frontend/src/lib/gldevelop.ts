@@ -52,7 +52,7 @@ uniform float popA, sheenA, popGain, sheenGain, sheenLift, halo;
 // 1: the picture goes to a texture for Mist (texel row j = output row j from the top), not the canvas.
 uniform int picOut;
 // A mask that follows the people (develop::matte): the person matte over the upright source (r: person,
-// g: the surroundings' darkness), sampled where each output pixel comes from.
+// g: the surroundings' darkness, b: the lifted person's brightness), sampled where each output pixel comes from.
 uniform int people;
 uniform sampler2D matteTex;
 // The faces Sheen keeps out of (develop::grade::Mask::faces).
@@ -76,21 +76,27 @@ vec2 ellD(vec2 px, vec4 e, float a, float l) {
   if (a != 0.0) { float t = radians(a), c = cos(t), s = sin(t); p = vec2(p.x * c + p.y * s, -p.x * s + p.y * c); }
   return p / (e.zw * l);
 }
-// develop::matte: (person, surroundings' darkness) at output pixel px, through the crop, straighten and turns.
-vec2 matteAt(vec2 px) {
+// develop::matte: (person, surroundings' darkness, brightness) at output pixel px, through the crop, straighten and turns.
+vec3 matteAt(vec2 px) {
   vec2 f = (crop.xy * fsize + px - fsize / 2.0) / k;
   vec2 s = vec2(f.x * cs - f.y * sn, f.x * sn + f.y * cs) + fsize / 2.0;
   if (quarter == 1) s = vec2(s.y, fsize.x - s.x);
   else if (quarter == 2) s = fsize - s;
   else if (quarter == 3) s = vec2(fsize.y - s.y, s.x);
-  vec2 m = texture(matteTex, s / size).rg;
-  return vec2(smoothstep(0.3, 0.7, m.x), m.y);
+  vec3 m = texture(matteTex, s / size).rgb;
+  return vec3(smoothstep(0.3, 0.7, m.x), m.y, m.z);
 }
 // matte::ease: the share of the falloff left where the surroundings are lit (EASE = 0.25).
 float easeAt(vec2 px) { return people == 1 ? 0.25 + 0.75 * matteAt(px).y : 1.0; }
 // matte::pop_hold: Pop held back on the outline's band where the surroundings are lit.
-float popHold(vec2 px) { if (people != 1) return 1.0; vec2 m = matteAt(px); return 1.0 - 4.0 * m.x * (1.0 - m.x) * (1.0 - m.y); }
-float maskW(vec2 px) {
+float popHold(vec2 px) { if (people != 1) return 1.0; vec3 m = matteAt(px); return 1.0 - 4.0 * m.x * (1.0 - m.x) * (1.0 - m.y); }
+// matte::tame: how far (EV) a lifted person is darkened for being bright already (0: the whole lift).
+float tame(vec3 m) {
+  if (maskEv <= 0.0 || m.z <= 0.0) return 0.0;
+  return clamp(m.z * 8.0 - 8.0 + log2(gain) - log2(max(knee, 1e-3)), 0.0, maskEv);
+}
+// grade::outside: 0 on a subject (an ellipse, a lifted person), 1 outside them all.
+float ellW(vec2 px) {
   float l = max(outSize.x, outSize.y), m = 1.0;
   for (int i = 0; i < 8; i++) {
     if (i >= nEll) break;
@@ -100,8 +106,15 @@ float maskW(vec2 px) {
     float t = f > 0.0 ? clamp((r - 1.0) / f + 1.0, 0.0, 1.0) : (r > 1.0 ? 1.0 : 0.0);
     m = min(m, t * t * (3.0 - 2.0 * t));
   }
-  if (people == 1 && m > 0.0) m = min(m, 1.0 - matteAt(px).x);
   return m;
+}
+// grade::Mask::weight: the falloff's share, 0 on a subject (an ellipse, a lifted person).
+float maskW(vec2 px) { float m = ellW(px); return people == 1 ? m * (1.0 - matteAt(px).x) : m; }
+// grade::Mask::darkening: the falloff, and where the lift is what is taken back for the people being bright.
+float darkening(vec2 px) {
+  float w = maskW(px), d = maskEv * easeAt(px) * w;
+  if (people != 1) return d;
+  return d + (1.0 - w) * tame(matteAt(px));
 }
 float band(float h, float c, float w) { float d = abs(mod(h - c + 180.0, 360.0) - 180.0); return clamp(1.0 - d / w, 0.0, 1.0); }
 // develop::grade::hsv_adjust: purple saturation/value and skin value, the hue held.
@@ -128,7 +141,7 @@ vec3 baseAt(vec2 px, out vec2 s) {
   else if (quarter == 3) s = vec2(fsize.y - s.y, s.x);
   vec3 c, l3 = lensSample(s) * gain * wb; // dust (inside srcAt), then the lens, in linear light: as develop::render
   if (grade == 1) {
-    if (nEll > 0) l3 *= exp2(-maskEv * easeAt(px) * maskW(px));
+    if (nEll > 0) l3 *= exp2(-darkening(px));
     if (blacks != 0.0) l3 *= 1.0 + blacks * clamp(1.0 - (l3.r + l3.g + l3.b) / 3.0 / floorL, 0.0, 1.0);
     if (rolloff != 0.0) {
       float kk = rolloff * 3.0 / (1.0 - knee);
@@ -586,7 +599,7 @@ export class GlDevelop {
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
       gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, m.w, m.h, 0, gl.RG, gl.UNSIGNED_BYTE, bytes);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, m.w, m.h, 0, gl.RGB, gl.UNSIGNED_BYTE, bytes);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);

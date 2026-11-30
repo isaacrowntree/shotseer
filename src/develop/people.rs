@@ -20,9 +20,11 @@
 //!   **partner** is someone at [`PARTNER`] of it whose outline runs along a subject's for
 //!   [`JOINED`] head sizes at a similar scale ([`SCALE`]): an embrace or a dance hold, at most two;
 //!   everyone else is **crowd**;
-//! - the lift ([`selected`]) keeps the matte only over the subjects and partners (each matte pixel
-//!   belongs to the nearest person within [`REACH`]), and the falloff eases where lit only round
-//!   them ([`EASE_AROUND`]): the room and the crowd stay as dark as the ellipses alone made them.
+//! - the lift ([`selected`], stream MATTEEDGE, ADR 0027) keeps the matte over the subjects and
+//!   partners, whole: where claims meet, the photo's edges decide (the crowd starts only past one),
+//!   limbs and holes are taken in, and each body's brightness is kept for the lift that adapts
+//!   (`matte::tame`); the falloff eases where lit only round them ([`EASE_AROUND`]): the room and
+//!   the crowd stay as dark as the ellipses alone made them.
 //!
 //! Kept per photo in `<cache>/siftshot/people` (labels and saliency as a PNG, the people as JSON),
 //! from the camera's picture lifted where dark, upright, like the matte. An edit carries its roles
@@ -62,8 +64,12 @@ pub const LIMB_SURE: f32 = 0.3;
 pub const REACH: f32 = 0.04;
 /// Pieces of the segmentation smaller than this share of the frame aren't people.
 const MIN_PIECE: f32 = 0.003;
-/// The bump when how people are found or scored changes (cache key).
-const VERSION: u32 = 1;
+/// Limbs the lift grows along count from this confidence (stream MATTEEDGE: a motion-blurred arm
+/// under a slow shutter and flash is what Vision's segmentation drops and its pose is least sure
+/// of, DSC01033).
+pub const LIMB_GROW: f32 = 0.15;
+/// The bump when how people are found or scored changes (cache key). 2: limbs kept.
+const VERSION: u32 = 2;
 
 /// What someone is to the photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
@@ -110,6 +116,10 @@ pub struct Found {
     pub near: f32,
     /// The subject score.
     pub score: f32,
+    /// Their arms and thighs as found by the pose: (from, to) in fractions of the upright photo and a
+    /// radius as a share of its long edge (the lift grows along them where the photo shows a limb).
+    #[serde(default)]
+    pub limbs: Vec<([f32; 2], [f32; 2], f32)>,
 }
 
 /// The people in a photo: a label per pixel of the matte's size (0 nobody), and each person.
@@ -240,6 +250,8 @@ struct Claim {
     head: f32,
     /// How far (px, along the person) the claim reaches past its shapes: hair, a hand, the hips.
     reach: f32,
+    /// Arms (to the hand) and thighs, px, with a radius, from joints at [`LIMB_GROW`].
+    limbs: Vec<([f32; 2], [f32; 2], f32)>,
 }
 
 impl Claim {
@@ -343,7 +355,24 @@ fn claim(b: &Body, w: f32, h: f32) -> Option<Claim> {
         return None;
     }
     let size = head_box.map(|r| r[2].min(r[3])).or(ears).unwrap_or(0.0);
-    Some(Claim { segs, quad, head_box, legs_from, legs_x, head: size / w.max(h), reach: width * 0.5 })
+    // Limbs for the lift: generous (a blurred arm is wider than a sharp one), the forearm carried on
+    // to the hand.
+    let grow = |n: &str| b.joints.iter().find(|(k, _, c)| k == n && *c >= LIMB_GROW).map(|(_, p, _)| [p[0] * w, p[1] * h]);
+    let mut limbs = vec![];
+    for side in ["left", "right"] {
+        let (s, e, wr) = (grow(&format!("{side}_shoulder")), grow(&format!("{side}_elbow")), grow(&format!("{side}_wrist")));
+        if let (Some(s), Some(e)) = (s, e) {
+            limbs.push((s, e, width * 0.3));
+        }
+        if let (Some(e), Some(wr)) = (e, wr) {
+            let hand = [wr[0] + (wr[0] - e[0]) * 0.25, wr[1] + (wr[1] - e[1]) * 0.25];
+            limbs.push((e, hand, width * 0.25));
+        }
+        if let (Some(hp), Some(k)) = (grow(&format!("{side}_hip")), grow(&format!("{side}_knee"))) {
+            limbs.push((hp, k, width * 0.35));
+        }
+    }
+    Some(Claim { segs, quad, head_box, legs_from, legs_x, head: size / w.max(h), reach: width * 0.5, limbs })
 }
 
 /// The people from Vision's layers, all at the matte's size `w`×`h`: `segment` the person
@@ -458,6 +487,14 @@ pub fn layout(segment: &GrayImage, saliency: Option<&GrayImage>, bodies: &[Body]
         // A piece no body was found on is the crowd's: a dim figure behind, or someone the
         // picture cuts off; nothing says it is near.
         let near = head;
+        let l = w.max(h) as f32;
+        let limbs = claims
+            .get(lab as usize - 1)
+            .filter(|_| (lab as usize) <= claims.len())
+            .map(|c| {
+                c.limbs.iter().map(|(a, b, r)| ([a[0] / w as f32, a[1] / h as f32], [b[0] / w as f32, b[1] / h as f32], r / l)).collect()
+            })
+            .unwrap_or_default();
         people.push(Found {
             label: lab,
             at: [((at.0 % w) as f32 + 0.5) / w as f32, ((at.0 / w) as f32 + 0.5) / h as f32],
@@ -467,6 +504,7 @@ pub fn layout(segment: &GrayImage, saliency: Option<&GrayImage>, bodies: &[Body]
             head,
             near,
             score: 0.0,
+            limbs,
         });
     }
     let max_near = people.iter().map(|p| p.near).fold(0f32, f32::max).max(1e-6);
@@ -696,32 +734,444 @@ impl Layout {
     }
 }
 
-/// The matte over the people `people` lift only (see the module): each matte pixel belongs to the
-/// nearest person within [`REACH`]; those of a lifted person keep their value, the rest (the crowd,
-/// and matte nobody is near) go, over a short soft edge. `people` empty: the matte as it is.
-pub fn selected(matte: &Matte, layout: &Layout, people: &[PersonRole]) -> Matte {
-    if people.is_empty() {
-        return matte.clone();
+/// How far either side of where two people's claims meet the photo decides who a pixel is (a share
+/// of the long edge): the claims are shapes round skeletons, not outlines, so their line is a guess.
+pub const CONTESTED: f32 = 0.03;
+/// What crossing an edge of the photo costs, per unit of colour difference (0…1 sRGB, Euclidean),
+/// in px of travel: a clear edge (0.3) costs about as much as 4% of the long edge of the same
+/// surface at 512 px.
+pub const EDGE_COST: f32 = 70.0;
+/// Colour differences below this between neighbours are the surface's own (noise, shading).
+pub const EDGE_NOISE: f32 = 0.02;
+/// Crowd is only where the photo has an edge between it and the lifted people: a pixel the lifted
+/// reach by a path whose every step changes colour by less than this (0…1 sRGB of the picture
+/// lifted where dark, softened by a pixel) is theirs: the same garment or skin continuing, folds
+/// and shading and all (DSC01123's skirt).
+pub const EDGE_FREE: f32 = 0.08;
+/// Generous to the lifted: a pixel is theirs unless the crowd is this many times nearer (in the
+/// edge-aware distance).
+pub const GENEROUS: f32 = 1.5;
+/// Holes in a lifted person's matte are filled up to this share of the frame always, and up to
+/// [`HOLE_MAX`] when the photo inside is as bright as the person round it (a sleeve, a forearm:
+/// DSC01053) or Vision's segmentation calls it person (hair over a lit backdrop, which the tight
+/// matte leaves out: DSC01123); a darker hole that big outside the segmentation is the room seen
+/// between an arm and the body.
+pub const HOLE_SMALL: f32 = 0.004;
+pub const HOLE_MAX: f32 = 0.03;
+/// Gaps in the lifted people narrower than this (a share of the long edge) are closed.
+pub const CLOSE: f32 = 0.01;
+/// How far round the lifted people their brightness is carried (Gaussian, a share of the long
+/// edge): over the subject ellipses' inside, so the lift is tamed there as on them.
+pub const BRIGHT_AROUND: f32 = 0.1;
+/// How widely each lifted person's brightness is blended into the next's (the scale of the weights
+/// `exp(−distance / this)` in the edge-aware distance, a share of the long edge): the lift adapts
+/// per person, changing at an edge between them and gently over one surface.
+pub const BRIGHT_BLEND: f32 = 0.03;
+
+/// A float min-heap entry for [`geodesic`].
+#[derive(PartialEq)]
+struct Node(f32, usize);
+impl Eq for Node {}
+impl PartialOrd for Node {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
     }
-    let lifted = layout.lifted(people);
+}
+impl Ord for Node {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
+    }
+}
+
+/// Edge-aware distance from `seeds` over `dom` (8-neighbours): each step costs its length plus
+/// [`EDGE_COST`] × the colour difference above [`EDGE_NOISE`]. Returns, per pixel, the distance, the
+/// edge part of it along the path taken, and the seed's label (`seed_label`, 0 unreached).
+fn geodesic(dom: &[bool], guide: &[[f32; 3]], w: usize, h: usize, seeds: &[(usize, u8)]) -> (Vec<f32>, Vec<f32>, Vec<u8>) {
+    let n = w * h;
+    let (mut d, mut e, mut lab) = (vec![f32::INFINITY; n], vec![f32::INFINITY; n], vec![0u8; n]);
+    let mut heap = std::collections::BinaryHeap::new();
+    for &(i, l) in seeds {
+        d[i] = 0.0;
+        e[i] = 0.0;
+        lab[i] = l;
+        heap.push(Node(0.0, i));
+    }
+    let diff = |a: &[f32; 3], b: &[f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+    while let Some(Node(di, i)) = heap.pop() {
+        if di > d[i] {
+            continue;
+        }
+        let (x, y) = ((i % w) as i64, (i / w) as i64);
+        for (dx, dy, len) in
+            [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0), (-1, -1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (1, 1, 1.414)]
+        {
+            let (nx, ny) = (x + dx, y + dy);
+            if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                continue;
+            }
+            let j = ny as usize * w + nx as usize;
+            if !dom[j] {
+                continue;
+            }
+            let edge = EDGE_COST * (diff(&guide[i], &guide[j]) - EDGE_NOISE).max(0.0);
+            let nd = di + len + edge;
+            if nd < d[j] {
+                d[j] = nd;
+                e[j] = e[i] + edge;
+                lab[j] = lab[i];
+                heap.push(Node(nd, j));
+            }
+        }
+    }
+    (d, e, lab)
+}
+
+/// The bottleneck from `seeds` over `dom`: per pixel, the least over paths from a seed of the
+/// largest colour step along the path (how strong an edge must be crossed to get there).
+fn bottleneck(dom: &[bool], guide: &[[f32; 3]], w: usize, h: usize, seeds: &[(usize, u8)]) -> Vec<f32> {
+    let mut b = vec![f32::INFINITY; w * h];
+    let mut heap = std::collections::BinaryHeap::new();
+    for &(i, _) in seeds {
+        b[i] = 0.0;
+        heap.push(Node(0.0, i));
+    }
+    let diff = |a: &[f32; 3], c: &[f32; 3]| ((a[0] - c[0]).powi(2) + (a[1] - c[1]).powi(2) + (a[2] - c[2]).powi(2)).sqrt();
+    while let Some(Node(bi, i)) = heap.pop() {
+        if bi > b[i] {
+            continue;
+        }
+        let (x, y) = (i % w, i / w);
+        for (ok, j) in [(x > 0, i.wrapping_sub(1)), (x + 1 < w, i + 1), (y > 0, i.wrapping_sub(w)), (y + 1 < h, i + w)] {
+            if ok && dom[j] {
+                let nb = bi.max(diff(&guide[i], &guide[j]));
+                if nb < b[j] {
+                    b[j] = nb;
+                    heap.push(Node(nb, j));
+                }
+            }
+        }
+    }
+    b
+}
+
+/// Normalised Gaussian blur: `v` weighted by `wt`, so what's outside the weights doesn't pull it.
+fn blur_norm(v: &[f32], wt: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
+    let vw: Vec<f32> = v.iter().zip(wt).map(|(a, b)| a * b).collect();
+    let (num, den) = (super::matte::blur_f(&vw, w, h, sigma), super::matte::blur_f(wt, w, h, sigma));
+    num.iter().zip(&den).map(|(a, b)| if *b > 1e-4 { a / b } else { 0.0 }).collect()
+}
+
+/// Display luminance of an sRGB colour (0…1).
+fn luma(c: &[f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+fn linear(v: f32) -> f32 {
+    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+}
+
+/// The matte a `people` mask lifts (stream MATTEEDGE, ADR 0027): the subjects and partners
+/// `people` name (everyone when it's empty), whole, with no edge the photo doesn't have.
+///
+/// 1. **Who each pixel is**, edge-aware: the claims round skeletons ([`layout`]) are shapes, so
+///    where two meet inside one piece of the segmentation (within [`CONTESTED`]) their line is not
+///    the people's. Each pixel goes to whoever is nearest in an edge-aware distance ([`geodesic`]:
+///    crossing an edge of the photo costs [`EDGE_COST`]), the lifted [`GENEROUS`]ly; and a crowd
+///    pixel the lifted reach crossing no edge stronger than [`EDGE_FREE`] ([`bottleneck`]) is theirs
+///    (the same skirt or skin continuing: DSC01123, whose lower body was a headless piece left to the
+///    crowd and cut along her hip line). Where the photo shows the bodies' separation the change
+///    follows it; it is then softened by `matte::SOFT`, like the matte.
+/// 2. **Limbs**: each lifted person's arms (to the hand) and thighs as their pose found them
+///    ([`LIMB_GROW`]) join where the photo is brighter there than the surroundings and continues
+///    from the person without an edge ([`bottleneck`] under twice [`EDGE_FREE`]): a blurred arm
+///    Vision's segmentation dropped (DSC01033), not the wall behind a raised hand (DSC00962).
+/// 3. **No holes**: gaps narrower than [`CLOSE`] closed, holes filled ([`HOLE_SMALL`], or up to
+///    [`HOLE_MAX`] when the photo inside is as bright as round it or is in the segmentation:
+///    DSC01053's forearm and sleeve, DSC01123's hair).
+/// 4. **Each person's brightness** for the lift that adapts (`matte::tame`): the 95th
+///    percentile of their brightest channel, linear, in the camera's picture (each pixel theirs whose core is
+///    nearest, edge-aware; people with no edge between them, and pieces with no head, measured as
+///    one), blended across people by that distance ([`BRIGHT_BLEND`]).
+///
+/// The falloff eases where the surroundings are lit only round the lifted people (no cut-out look
+/// at their outline); elsewhere the room keeps the full falloff (DSC01151, DSC01015).
+pub fn selected(matte: &Matte, layout: &Layout, people: &[PersonRole]) -> Matte {
+    let lifted: Vec<u8> = if people.is_empty() { layout.people.iter().map(|p| p.label).collect() } else { layout.lifted(people) };
     let (w, h) = (matte.w as usize, matte.h as usize);
+    let (n, l) = (w * h, w.max(h) as f32);
     let labels: Vec<u8> = if (layout.w, layout.h) == (matte.w, matte.h) {
         layout.labels.clone()
     } else {
         let g = GrayImage::from_raw(layout.w, layout.h, layout.labels.clone()).unwrap_or_default();
         image::imageops::resize(&g, matte.w, matte.h, image::imageops::FilterType::Nearest).into_raw()
     };
-    let near = nearest(&labels, w, h, ((REACH * w.max(h) as f32).round() as usize).max(1));
-    let keep: Vec<f32> = near.iter().map(|l| if *l != 0 && lifted.contains(l) { 1.0 } else { 0.0 }).collect();
-    let g = image::ImageBuffer::<image::Luma<f32>, Vec<f32>>::from_raw(w as u32, h as u32, keep).unwrap_or_default();
-    let soft = image::imageops::blur(&g, (0.004 * w.max(h) as f32).max(0.5)).into_raw();
-    let data: Vec<u8> = matte.data.iter().zip(&soft).map(|(&m, &k)| (m as f32 * smoothstep(0.2, 0.8, k)).round() as u8).collect();
-    // The falloff eases where the surroundings are lit only round the lifted people (no cut-out
-    // look at their outline); elsewhere the room keeps the full falloff, as dark as the ellipses
-    // alone made it (DSC01151, DSC01015: a lit room no longer dark).
+    // The camera's picture as it is (brightness), and lifted where dark as Vision saw it (edges: a
+    // club frame's edges are in its shadows).
+    let rgb = |g: &image::RgbImage| -> Vec<[f32; 3]> {
+        let ch = |c: usize| super::matte::blur_f(&g.pixels().map(|p| p[c] as f32 / 255.0).collect::<Vec<_>>(), w, h, 1.0);
+        let (r, gg, b) = (ch(0), ch(1), ch(2));
+        (0..n).map(|i| [r[i], gg[i], b[i]]).collect()
+    };
+    let (guide, edges) = match matte.guide.as_deref().filter(|g| (g.width(), g.height()) == (matte.w, matte.h)) {
+        Some(g) => (rgb(g), rgb(&super::autoface::lift(g))),
+        None => (vec![[0.0; 3]; n], vec![[0.0; 3]; n]),
+    };
+    let m: Vec<f32> = matte.data.iter().map(|&v| v as f32 / 255.0).collect();
+    // 1. Who each pixel is. Cores: each person's pixels away from anyone else's.
+    let dom: Vec<bool> = (0..n).map(|i| labels[i] != 0 || m[i] > 0.1).collect();
+    let mut meet = vec![u32::MAX; n];
+    let mut front = vec![];
+    for i in 0..n {
+        let (x, y) = (i % w, i / w);
+        if labels[i] != 0
+            && [(x > 0, i.wrapping_sub(1)), (x + 1 < w, i + 1), (y > 0, i.wrapping_sub(w)), (y + 1 < h, i + w)]
+                .iter()
+                .any(|&(ok, j)| ok && labels[j] != 0 && labels[j] != labels[i])
+        {
+            meet[i] = 0;
+            front.push(i);
+        }
+    }
+    let reach = (CONTESTED * l).round().max(1.0) as u32;
+    let mut step = 0;
+    while !front.is_empty() && step < reach {
+        step += 1;
+        let mut next = vec![];
+        for &i in &front {
+            let (x, y) = ((i % w) as i64, (i / w) as i64);
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx >= 0 && ny >= 0 && nx < w as i64 && ny < h as i64 {
+                    let j = ny as usize * w + nx as usize;
+                    if meet[j] == u32::MAX {
+                        meet[j] = step;
+                        next.push(j);
+                    }
+                }
+            }
+        }
+        front = next;
+    }
+    let core = |i: usize| labels[i] != 0 && meet[i] == u32::MAX;
+    let up: Vec<(usize, u8)> = (0..n).filter(|&i| core(i) && lifted.contains(&labels[i])).map(|i| (i, labels[i])).collect();
+    let (ds, _, _) = geodesic(&dom, &edges, w, h, &up);
+    let es = bottleneck(&dom, &edges, w, h, &up);
+    // A crowd seed sits on a surface of its own (not on an edge's ramp, which every outline has).
+    let flat = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        let d = |j: usize| {
+            let (a, c) = (&edges[i], &edges[j]);
+            ((a[0] - c[0]).powi(2) + (a[1] - c[1]).powi(2) + (a[2] - c[2]).powi(2)).sqrt()
+        };
+        [(x > 0, i.wrapping_sub(1)), (x + 1 < w, i + 1), (y > 0, i.wrapping_sub(w)), (y + 1 < h, i + w)]
+            .iter()
+            .all(|&(ok, j)| !ok || d(j) < EDGE_FREE / 2.0)
+    };
+    let down: Vec<(usize, u8)> =
+        (0..n).filter(|&i| core(i) && !lifted.contains(&labels[i]) && es[i] >= EDGE_FREE && flat(i)).map(|i| (i, labels[i])).collect();
+    let (dc, _, _) = geodesic(&dom, &edges, w, h, &down);
+    let keep: Vec<f32> = (0..n).map(|i| if dom[i] && ds[i].is_finite() && ds[i] <= GENEROUS * dc[i] { 1.0 } else { 0.0 }).collect();
+    let domf: Vec<f32> = dom.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect();
+    let keep = blur_norm(&keep, &domf, w, h, super::matte::SOFT * l);
+    let mut p: Vec<f32> = (0..n).map(|i| m[i] * keep[i]).collect();
+    // 2. Limbs, where the photo shows one against the surroundings.
+    let mut limb = vec![0f32; n];
+    for f in layout.people.iter().filter(|f| lifted.contains(&f.label)) {
+        for (a, b, r) in &f.limbs {
+            let (a, b, r) = ([a[0] * w as f32, a[1] * h as f32], [b[0] * w as f32, b[1] * h as f32], r * l);
+            let (x0, x1) = ((a[0].min(b[0]) - 1.6 * r).max(0.0) as usize, ((a[0].max(b[0]) + 1.6 * r) as usize).min(w - 1));
+            let (y0, y1) = ((a[1].min(b[1]) - 1.6 * r).max(0.0) as usize, ((a[1].max(b[1]) + 1.6 * r) as usize).min(h - 1));
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let i = y * w + x;
+                    let d = to_segment([x as f32 + 0.5, y as f32 + 0.5], a, b);
+                    let along = 1.0 - smoothstep(r, 1.6 * r, d);
+                    // The surroundings' brightness from their darkness (`matte::refine`'s DARK…LIT).
+                    let bg = super::matte::DARK + (super::matte::LIT - super::matte::DARK) * (1.0 - matte.dark[i] as f32 / 255.0);
+                    let shows = smoothstep(bg + 0.02, 2.0 * bg + 0.06, luma(&guide[i]));
+                    limb[i] = limb[i].max(along * shows);
+                }
+            }
+        }
+    }
+    // Only what continues from the person without crossing an edge of the photo (an arm, not the
+    // wall a pose's guess at a hand lands on: DSC00962).
+    let body: Vec<(usize, u8)> = (0..n).filter(|&i| p[i] > 0.5).map(|i| (i, 1)).collect();
+    let reach: Vec<bool> = (0..n).map(|i| limb[i] > 0.05 || p[i] > 0.5).collect();
+    let joined = bottleneck(&reach, &edges, w, h, &body);
+    for i in 0..n {
+        limb[i] *= 1.0 - smoothstep(EDGE_FREE, 2.0 * EDGE_FREE, joined[i]);
+    }
+    let limb = super::matte::blur_f(&limb, w, h, super::matte::SOFT * l);
+    for i in 0..n {
+        p[i] = p[i].max(limb[i]);
+    }
+    // 3. No holes: close narrow gaps, fill what's enclosed.
+    let on: Vec<f32> = p.iter().map(|&v| if v > 0.5 { 1.0 } else { 0.0 }).collect();
+    let r = (CLOSE * l).round().max(1.0) as usize;
+    let grown = super::matte::dilate(&on, w, h, r);
+    let inv: Vec<f32> = grown.iter().map(|v| 1.0 - v).collect();
+    let closed: Vec<bool> = super::matte::dilate(&inv, w, h, r).iter().map(|v| *v < 0.5).collect();
+    let open: Vec<bool> = closed.iter().map(|b| !b).collect();
+    let (piece, sizes) = pieces(&open, w, h);
+    let mut fill = vec![false; sizes.len()];
+    let (mut ring_l, mut ring_n, mut in_l) = (vec![0f32; sizes.len()], vec![0usize; sizes.len()], vec![0f32; sizes.len()]);
+    let mut in_seg = vec![0usize; sizes.len()];
+    let mut border = vec![false; sizes.len()];
+    for i in 0..n {
+        let k = piece[i] as usize;
+        let (x, y) = (i % w, i / w);
+        if k != 0 {
+            in_l[k] += luma(&guide[i]);
+            if labels[i] != 0 {
+                in_seg[k] += 1;
+            }
+            if x == 0 || y == 0 || x + 1 == w || y + 1 == h {
+                border[k] = true;
+            }
+        } else if closed[i] {
+            for (ok, j) in [(x > 0, i.wrapping_sub(1)), (x + 1 < w, i + 1), (y > 0, i.wrapping_sub(w)), (y + 1 < h, i + w)] {
+                if ok && piece[j] != 0 {
+                    ring_l[piece[j] as usize] += luma(&guide[i]);
+                    ring_n[piece[j] as usize] += 1;
+                }
+            }
+        }
+    }
+    for k in 1..sizes.len() {
+        let share = sizes[k] as f32 / n as f32;
+        let as_bright = ring_n[k] > 0 && in_l[k] / sizes[k] as f32 >= 0.5 * ring_l[k] / ring_n[k] as f32;
+        // Vision's segmentation calls it person (hair the tight matte left out where lit).
+        let theirs = in_seg[k] * 2 >= sizes[k];
+        fill[k] = !border[k] && (share <= HOLE_SMALL || (share <= HOLE_MAX && (as_bright || theirs)));
+    }
+    let whole: Vec<f32> = (0..n).map(|i| if closed[i] || fill[piece[i] as usize] { 1.0 } else { 0.0 }).collect();
+    let whole = super::matte::blur_f(&whole, w, h, super::matte::SOFT * l);
+    for i in 0..n {
+        p[i] = p[i].max(whole[i]);
+    }
+    let data: Vec<u8> = p.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
+    // 4. Each lifted person's brightness, blended by how near each is in the edge-aware distance:
+    // across an edge between two people it changes at the edge, over one surface gently.
+    let person: Vec<f32> = data.iter().map(|&v| smoothstep(0.3, 0.7, v as f32 / 255.0)).collect();
+    // One brightness per body: a lifted piece with no head (an arm, a hip the claims left over) is
+    // part of the headed lifted person nearest it, edge-aware (DSC01112: the man's arms and his
+    // torso were three pieces, lifted differently).
+    let headed = |id: u8| layout.people.iter().any(|p| p.label == id && p.head > 0.0);
+    let heads: Vec<(usize, u8)> = up.iter().copied().filter(|s| headed(s.1)).collect();
+    let (_, _, owner) = geodesic(&dom, &edges, w, h, &heads);
+    let mut ids: Vec<u8> = lifted.clone();
+    ids.sort_unstable();
+    ids.dedup();
+    let group = |id: u8| -> u8 {
+        if headed(id) || heads.is_empty() {
+            return id;
+        }
+        let mut votes: HashMap<u8, usize> = HashMap::new();
+        for &(i, l) in &up {
+            if l == id && owner[i] != 0 {
+                *votes.entry(owner[i]).or_default() += 1;
+            }
+        }
+        votes.into_iter().max_by_key(|(k, v)| (*v, *k)).map_or(id, |(k, _)| k)
+    };
+    let groups: Vec<(u8, u8)> = ids.iter().map(|&id| (id, group(id))).collect();
+    let mut bodies: Vec<u8> = groups.iter().map(|g| g.1).collect();
+    bodies.sort_unstable();
+    bodies.dedup();
+    // Bodies the photo shows no edge between (one surface: a claim's line through a man's arm,
+    // DSC00972) share one brightness, so no one is lifted in parts.
+    // Per body: its seeds, its edge-aware distance and its bottleneck.
+    type Reach = (Vec<(usize, u8)>, Vec<f32>, Vec<f32>);
+    let mut each: Vec<Reach> = vec![];
+    for &body in &bodies {
+        let seeds: Vec<(usize, u8)> = up.iter().copied().filter(|s| groups.iter().any(|g| g.0 == s.1 && g.1 == body)).collect();
+        if seeds.is_empty() {
+            continue;
+        }
+        let (d, _, _) = geodesic(&dom, &edges, w, h, &seeds);
+        let b = bottleneck(&dom, &edges, w, h, &seeds);
+        each.push((seeds, d, b));
+    }
+    let mut set: Vec<usize> = (0..each.len()).collect();
+    fn root(set: &mut [usize], k: usize) -> usize {
+        let mut r = k;
+        while set[r] != r {
+            r = set[r];
+        }
+        set[k] = r;
+        r
+    }
+    for a in 0..each.len() {
+        for c in a + 1..each.len() {
+            if each[c].0.iter().any(|&(i, _)| each[a].2[i] < EDGE_FREE) {
+                let (ra, rc) = (root(&mut set, a), root(&mut set, c));
+                set[rc] = ra;
+            }
+        }
+    }
+    let mut near_each: Vec<(f32, Vec<f32>)> = vec![];
+    let mut done: Vec<usize> = vec![];
+    for k in 0..each.len() {
+        let r = root(&mut set, k);
+        if done.contains(&r) {
+            continue;
+        }
+        done.push(r);
+        let members: Vec<usize> = (0..each.len()).filter(|&j| root(&mut set, j) == r).collect();
+        let d: Vec<f32> = (0..n).map(|i| members.iter().map(|&j| each[j].1[i]).fold(f32::INFINITY, f32::min)).collect();
+        near_each.push((0.0, d));
+    }
+    let who: Vec<usize> =
+        (0..n).map(|i| near_each.iter().enumerate().min_by(|a, b| a.1.1[i].total_cmp(&b.1.1[i])).map_or(usize::MAX, |(k, _)| k)).collect();
+    let mut lums: Vec<Vec<f32>> = vec![vec![]; near_each.len()];
+    for i in 0..n {
+        if person[i] > 0.7 && who[i] != usize::MAX && near_each[who[i]].1[i].is_finite() {
+            // The brightest channel: the roll-off acts per channel, and purple light on skin is
+            // near clipping in red and blue while its luminance is moderate (DSC01112).
+            let c = &guide[i];
+            lums[who[i]].push(linear(c[0].max(c[1]).max(c[2])));
+        }
+    }
+    for (k, mut v) in lums.into_iter().enumerate() {
+        if v.len() >= 16 {
+            v.sort_by(f32::total_cmp);
+            near_each[k].0 = super::matte::bright_code(v[((v.len() - 1) as f32 * 0.95) as usize]);
+        }
+    }
+    near_each.retain(|(code, _)| *code > 0.0);
+    let tau = BRIGHT_BLEND * l;
+    let code: Vec<f32> = (0..n)
+        .map(|i| {
+            let best = near_each.iter().map(|(_, d)| d[i]).fold(f32::INFINITY, f32::min);
+            if !best.is_finite() {
+                return 0.0;
+            }
+            let (mut num, mut den) = (0f32, 0f32);
+            for (c, d) in &near_each {
+                let wgt = (-(d[i] - best) / tau).exp();
+                num += wgt * c;
+                den += wgt;
+            }
+            num / den
+        })
+        .collect();
+    // On the people their own; round them (the subject ellipses' inside, where the lift is theirs
+    // too: `grade::Mask::darkening`) theirs carried out smoothly, so a bright subject isn't darker
+    // than the lifted room beside her.
+    let bright: Vec<u8> = if near_each.is_empty() {
+        vec![]
+    } else {
+        let has: Vec<f32> = code.iter().map(|&c| if c > 0.0 { 1.0 } else { 0.0 }).collect();
+        let near = blur_norm(&code, &has, w, h, super::matte::SOFT * l);
+        let wt: Vec<f32> = (0..n).map(|i| has[i] * person[i]).collect();
+        let far = blur_norm(&code, &wt, w, h, BRIGHT_AROUND * l);
+        let far = if far.iter().all(|v| *v == 0.0) { near.clone() } else { far };
+        (0..n).map(|i| ((person[i] * near[i] + (1.0 - person[i]) * far[i]).clamp(0.0, 1.0) * 255.0).round() as u8).collect()
+    };
+    // The falloff eases where lit only round the lifted people.
     let near: Vec<f32> = data.iter().map(|&v| if v > 127 { 1.0 } else { 0.0 }).collect();
-    let g = image::ImageBuffer::<image::Luma<f32>, Vec<f32>>::from_raw(w as u32, h as u32, near).unwrap_or_default();
-    let around = image::imageops::blur(&g, (EASE_AROUND * w.max(h) as f32).max(0.5)).into_raw();
+    let around = super::matte::blur_f(&near, w, h, (EASE_AROUND * l).max(0.5));
     let dark = matte
         .dark
         .iter()
@@ -731,7 +1181,7 @@ pub fn selected(matte: &Matte, layout: &Layout, people: &[PersonRole]) -> Matte 
             (255.0 - (255.0 - d as f32) * k).round() as u8
         })
         .collect();
-    Matte { w: matte.w, h: matte.h, data, dark }
+    Matte { w: matte.w, h: matte.h, data, dark, bright, guide: None }
 }
 
 // ---------- per photo, cached ----------
@@ -972,13 +1422,23 @@ mod tests {
         assert_eq!(at(0.08, 0.6).map(|d| d.role), Some(LiftRole::Crowd), "the man beside her: {roles:#?}");
         // Lifted: her, not him.
         let people: Vec<PersonRole> = roles.iter().map(|d| PersonRole { at: d.at, role: d.role }).collect();
-        let matte = Matte { w: 400, h: 300, data: seg.as_raw().clone(), dark: vec![0; 400 * 300] };
+        // He wears dark grey, she is lit: the photo has the edge between them.
+        let guide = image::RgbImage::from_fn(400, 300, |x, _| image::Rgb(if x < 132 { [50, 50, 60] } else { [190, 150, 130] }));
+        let matte = Matte {
+            w: 400,
+            h: 300,
+            data: seg.as_raw().clone(),
+            dark: vec![0; 400 * 300],
+            bright: vec![],
+            guide: Some(std::sync::Arc::new(guide)),
+        };
         let sel = selected(&matte, &l, &people);
         assert!(sel.at(0.5, 0.6) > 0.95 && sel.at(0.08, 0.6) < 0.05, "{} {}", sel.at(0.5, 0.6), sel.at(0.08, 0.6));
         // Away from her the falloff is full (no easing over a lit room), at her outline eased.
         assert!(sel.dark(0.9, 0.2) > 0.99 && sel.dark(0.5, 0.6) < 0.05, "{} {}", sel.dark(0.9, 0.2), sel.dark(0.5, 0.6));
         // No roles: everyone, as before.
-        assert_eq!(selected(&matte, &l, &[]), matte);
+        let all = selected(&matte, &l, &[]);
+        assert!(all.at(0.5, 0.6) > 0.95 && all.at(0.08, 0.6) > 0.95, "{} {}", all.at(0.5, 0.6), all.at(0.08, 0.6));
     }
 
     /// A couple in an embrace at the same scale: the less striking one is a partner, lifted; a
@@ -1015,5 +1475,214 @@ mod tests {
         let d = roles.iter().find(|d| l.at(d.at[0], d.at[1]).map(|p| p.label) == lab).unwrap();
         assert_eq!(d.role, LiftRole::Subject, "{roles:#?}");
         assert!(d.why.contains("ellipse"), "{}", d.why);
+    }
+
+    /// The lift (EV, ≤ 0) over a 400×300 output of `sel`, the falloff 2.3 EV in a black room, no
+    /// ellipse near.
+    fn lift_map(sel: &Matte) -> Vec<f32> {
+        use crate::develop::grade::{Ellipse, Mask, SubjectShape};
+        use crate::develop::matte::{OutputMap, Placed};
+        let placed = Placed {
+            matte: std::sync::Arc::new(sel.clone()),
+            map: OutputMap::new(0, &crate::develop::Geometry::default(), 400.0 / 300.0),
+            exposure: 0.0,
+            knee: 0.55,
+        };
+        let mask = Mask {
+            ellipses: vec![Ellipse { cx: 0.02, cy: 0.02, rx: 0.01, ry: 0.01, feather: 0.2, angle: 0.0 }],
+            ev: 2.3,
+            subject: SubjectShape::People,
+            matte: Some(std::sync::Arc::new(placed)),
+            ..Default::default()
+        };
+        (0..300 * 400)
+            .map(|i| {
+                let (x, y) = ((i % 400) as f32 + 0.5, (i / 400) as f32 + 0.5);
+                -mask.darkening(x, y, 400.0, 300.0)
+            })
+            .collect()
+    }
+
+    /// The photo for a test matte: `colour(u, v)` over a black room, at the matte's size.
+    fn matte_of(seg: &GrayImage, colour: impl Fn(f32, f32) -> [u8; 3]) -> Matte {
+        let mut m = Matte::from_gray(seg, 400.0 / 300.0);
+        let guide =
+            image::RgbImage::from_fn(m.w, m.h, |x, y| image::Rgb(colour((x as f32 + 0.5) / m.w as f32, (y as f32 + 0.5) / m.h as f32)));
+        m.guide = Some(std::sync::Arc::new(guide));
+        m
+    }
+
+    /// Stream MATTEEDGE (DSC01123): one piece of the segmentation, two skeletons, and a uniform
+    /// garment across where their claims meet. The subject's claim ended at her hip line and the
+    /// rest went to the crowd, cutting her white skirt in two. Now the garment continues, so the
+    /// lift does: along the claim line the lift changes no faster than the photo (which doesn't
+    /// change at all) plus a small tolerance.
+    #[test]
+    fn a_garment_across_two_claims_has_no_step() {
+        // One blob from x 0.15 to 0.85; her body at 0.3, a second skeleton at 0.66 in the same white.
+        let seg = segment(&[(0.15, 0.08, 0.7, 0.92)]);
+        // A white under the roll-off's knee (a brighter one is brought down evenly: `matte::tame`).
+        let white = |u: f32, v: f32| if (0.15..0.85).contains(&u) && v >= 0.08 { [180, 175, 170] } else { [6, 4, 10] };
+        let matte = matte_of(&seg, white);
+        let l = layout(&seg, None, &[body(0.3, 0.1, 0.07), body(0.66, 0.1, 0.07)]);
+        assert!(l.people.len() >= 2, "two claims: {:?}", l.people);
+        let her = l.at(0.3, 0.6).unwrap().label;
+        let other = l.people.iter().find(|p| p.label != her).unwrap().at;
+        let people = [PersonRole { at: [0.3, 0.6], role: LiftRole::Subject }, PersonRole { at: other, role: LiftRole::Crowd }];
+        // Before (a claim's line, softened 0.4%): a step along the claim line.
+        let sel = selected(&matte, &l, &people);
+        let lift = lift_map(&sel);
+        let mut worst = (0f32, 0, 0);
+        for y in 150..290 {
+            for x in 80..330 {
+                let g = (lift[y * 400 + x + 1] - lift[y * 400 + x]).abs().max((lift[(y + 1) * 400 + x] - lift[y * 400 + x]).abs());
+                if g > worst.0 {
+                    worst = (g, x, y);
+                }
+            }
+        }
+        // The photo's own gradient there is 0; 0.02 EV per px at 400 px is 0.08 EV per 1% of the
+        // long edge, invisible.
+        assert!(worst.0 <= 0.02, "the lift steps {:.3} EV per px across the garment at ({}, {})", worst.0, worst.1, worst.2);
+        assert!(lift[200 * 400 + 120] > -0.05 && lift[200 * 400 + 260] > -0.05, "the whole garment is lifted");
+    }
+
+    /// The same blob, but the second person wears dark blue with a clear edge at x 0.5: the crowd
+    /// keeps the falloff, and the change sits on the edge (within the matte's feather), not in
+    /// the white.
+    #[test]
+    fn the_crowd_starts_at_a_real_edge() {
+        let seg = segment(&[(0.15, 0.08, 0.7, 0.92)]);
+        let colour = |u: f32, v: f32| {
+            if !((0.15..0.85).contains(&u) && v >= 0.08) {
+                [6, 4, 10]
+            } else if u < 0.5 {
+                [180, 175, 170]
+            } else {
+                [40, 40, 120]
+            }
+        };
+        let matte = matte_of(&seg, colour);
+        let l = layout(&seg, None, &[body(0.3, 0.1, 0.07), body(0.66, 0.1, 0.07)]);
+        let other = l.people.iter().find(|p| p.label != l.at(0.3, 0.6).unwrap().label).unwrap().at;
+        let people = [PersonRole { at: [0.3, 0.6], role: LiftRole::Subject }, PersonRole { at: other, role: LiftRole::Crowd }];
+        let lift = lift_map(&selected(&matte, &l, &people));
+        let at = |u: f32, v: f32| lift[(v * 300.0) as usize * 400 + (u * 400.0) as usize];
+        assert!(at(0.4, 0.6) > -0.05, "her white is lifted: {}", at(0.4, 0.6));
+        assert!(at(0.7, 0.6) < -2.2, "the crowd keeps the falloff: {}", at(0.7, 0.6));
+        // Where it changes: from 10% to 90% of the way, within 3% of the long edge round x 0.5.
+        let row: Vec<f32> = (120..400).map(|x| at(x as f32 / 400.0, 0.6)).collect();
+        let first = (row.iter().position(|v| *v < -0.23).unwrap() + 120) as f32 / 400.0;
+        let last = (row.iter().position(|v| *v < -2.07).unwrap() + 120) as f32 / 400.0;
+        assert!(first > 0.47 && last < 0.53, "the change from {first} to {last}, the edge at 0.5");
+    }
+
+    /// DSC01053: a hole in the segmentation on a forearm (as bright as round it) is filled; the dark
+    /// gap between an arm and the body (the room, outside the segmentation, darker) stays out.
+    #[test]
+    fn holes_are_filled_and_the_room_between_arm_and_body_is_not() {
+        let hole = |u: f32, v: f32| ((u - 0.4) / 0.02).hypot((v - 0.5) / 0.03) < 1.0;
+        // A torso (0.3…0.5) and an arm (0.55…0.6) joined at the top and bottom: the gap between.
+        let gap = |u: f32, v: f32| (0.5..0.55).contains(&u) && (0.3..0.8).contains(&v);
+        let body_at = |u: f32, v: f32| (0.3..0.6).contains(&u) && (0.15..0.95).contains(&v) && !gap(u, v);
+        let seg = GrayImage::from_fn(400, 300, |x, y| {
+            let (u, v) = (x as f32 / 400.0, y as f32 / 300.0);
+            image::Luma([if body_at(u, v) && !hole(u, v) { 255 } else { 0 }])
+        });
+        let matte = matte_of(&seg, |u, v| if body_at(u, v) { [150, 120, 100] } else { [8, 6, 12] });
+        let mut m = matte.clone();
+        // A lit room round them: the matte stays tight (no growth over the gap).
+        m.dark = vec![0; m.data.len()];
+        let l = layout(&seg, None, &[body(0.42, 0.1, 0.07)]);
+        let sel = selected(&m, &l, &[PersonRole { at: [0.35, 0.6], role: LiftRole::Subject }]);
+        assert!(sel.person(0.4, 0.5) > 0.95, "the hole: {}", sel.person(0.4, 0.5));
+        assert!(sel.person(0.525, 0.55) < 0.2, "the room between arm and body: {}", sel.person(0.525, 0.55));
+    }
+
+    /// DSC01033: a motion-blurred arm Vision's segmentation dropped, which the pose found, is lifted
+    /// with the body; the black room beside it is not.
+    #[test]
+    fn a_blurred_arm_the_pose_found_is_lifted() {
+        let torso = |u: f32, v: f32| (0.4..0.6).contains(&u) && v >= 0.25;
+        let mut b = body(0.5, 0.1, 0.07);
+        // The left arm out to the side: elbow (0.25, 0.45), wrist (0.12, 0.5), unsure but there.
+        b.joints.push(("left_elbow".into(), [0.25, 0.45], 0.2));
+        b.joints.push(("left_wrist".into(), [0.12, 0.5], 0.2));
+        // The arm as the photo shows it: shoulder (the body's left), elbow, wrist, a hand past it.
+        let arm = |u: f32, v: f32| {
+            let p = [u * 400.0, v * 300.0];
+            let (s, e, wr) = ([0.444 * 400.0, 0.177 * 300.0], [0.25 * 400.0, 0.45 * 300.0], [0.1 * 400.0, 0.51 * 300.0]);
+            to_segment(p, s, e).min(to_segment(p, e, wr)) < 14.0
+        };
+        let seg = GrayImage::from_fn(400, 300, |x, y| image::Luma([if torso(x as f32 / 400.0, y as f32 / 300.0) { 255 } else { 0 }]));
+        let matte = matte_of(&seg, |u, v| if torso(u, v) || arm(u, v) { [120, 90, 80] } else { [5, 4, 9] });
+        let l = layout(&seg, None, &[b]);
+        let sel = selected(&matte, &l, &[PersonRole { at: [0.5, 0.6], role: LiftRole::Subject }]);
+        assert!(sel.person(0.2, 0.47) > 0.9, "the forearm: {}", sel.person(0.2, 0.47));
+        assert!(sel.person(0.2, 0.75) < 0.05, "the room under it: {}", sel.person(0.2, 0.75));
+    }
+
+    /// The owner's DSC01088: a lift that adapts. A flash-lit subject already at the roll-off's knee
+    /// under the falloff gains at most 0.1 EV from the lift and doesn't clip; a dark one beside her
+    /// gets the whole lift; each is lifted evenly over their whole body.
+    #[test]
+    fn a_bright_subject_is_not_lifted_further_and_a_dark_one_is() {
+        use crate::develop::grade::{Ellipse, Mask, SubjectShape};
+        use crate::develop::matte::{OutputMap, Placed};
+        // Two people apart (a dark gap between them), the left one bright (0.5 linear in the camera's
+        // picture: at the +2.44 EV exposure, at the knee even under the 2.3 EV falloff), the right dark.
+        let seg = segment(&[(0.1, 0.1, 0.3, 0.9), (0.6, 0.1, 0.3, 0.9)]);
+        let lin_to_srgb = |v: f32| (if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 } * 255.0).round() as u8;
+        let bright = lin_to_srgb(0.5);
+        let dark = lin_to_srgb(0.03);
+        let matte = matte_of(&seg, |u, v| {
+            if v < 0.1 {
+                [3, 3, 3]
+            } else if (0.1..0.4).contains(&u) {
+                [bright; 3]
+            } else if (0.6..0.9).contains(&u) {
+                [dark; 3]
+            } else {
+                [3, 3, 3]
+            }
+        });
+        let l = layout(&seg, None, &[body(0.25, 0.1, 0.07), body(0.75, 0.1, 0.07)]);
+        let sel = std::sync::Arc::new(selected(
+            &matte,
+            &l,
+            &[PersonRole { at: [0.25, 0.6], role: LiftRole::Subject }, PersonRole { at: [0.75, 0.6], role: LiftRole::Partner }],
+        ));
+        let mask = |exposure: f32| Mask {
+            ellipses: vec![Ellipse { cx: 0.5, cy: 0.02, rx: 0.01, ry: 0.01, feather: 0.2, angle: 0.0 }],
+            ev: 2.3,
+            subject: SubjectShape::People,
+            matte: Some(std::sync::Arc::new(Placed {
+                matte: sel.clone(),
+                map: OutputMap::new(0, &crate::develop::Geometry::default(), 400.0 / 300.0),
+                exposure,
+                knee: 0.55,
+            })),
+            ..Default::default()
+        };
+        let exposure = 2.3 + 1.1f32.log2();
+        let m = mask(exposure);
+        // The darkening (EV) at a point; the falloff is 2.3 EV (a black room: no easing).
+        let dim = |u: f32, v: f32| m.darkening(u * 400.0, v * 300.0, 400.0, 300.0);
+        for v in [0.3, 0.6, 0.9] {
+            for u in [0.15, 0.25, 0.35] {
+                // Her lift over the falloff: 2.3 − dim.
+                assert!(2.3 - dim(u, v) <= 0.1, "the bright subject at ({u}, {v}) gains {:.2} EV", 2.3 - dim(u, v));
+                // Her brightest at the knee or under it: the roll-off keeps it from clipping.
+                let p95 = 0.5 * 2f32.powf(exposure - dim(u, v));
+                assert!(p95 <= 0.55 * 1.1, "her 95th percentile {p95:.3} past the knee");
+            }
+            for u in [0.65, 0.75, 0.85] {
+                assert!(dim(u, v) < 0.05, "the dark partner at ({u}, {v}) keeps {:.2} EV of falloff", dim(u, v));
+            }
+        }
+        // The same subject at −1 EV exposure is dark: the whole lift.
+        let m = mask(-1.0);
+        let dim = |u: f32, v: f32| m.darkening(u * 400.0, v * 300.0, 400.0, 300.0);
+        assert!(dim(0.25, 0.6) < 0.05, "{}", dim(0.25, 0.6));
     }
 }
