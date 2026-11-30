@@ -328,6 +328,7 @@ pub fn upload(server_url: Option<String>, a: UploadArgs) -> Result<()> {
     let json = out::json();
     let jobs = publish::jobs_dir();
     let UploadArgs { edition, picks, files, send, share, watermark, resume, bracket, brackets, replace, dry_run } = a;
+    let mut unchanged = 0u32;
     let mut job = match resume {
         Some(_) if bracket.is_some() || brackets.is_some() => {
             return Err(fail(Code::Usage, "--resume keeps the brackets the upload started with: drop --bracket/--brackets"));
@@ -375,6 +376,7 @@ pub fn upload(server_url: Option<String>, a: UploadArgs) -> Result<()> {
                     say!("Dry run: nothing sent.");
                     return Ok(());
                 }
+                unchanged = plan.counts.skip;
                 // Skipped photos don't go at all; the rest go as planned.
                 let going: std::collections::HashSet<&str> =
                     plan.items.iter().filter(|i| i.action != publish::replace::Action::Skip).map(|i| i.photo.as_str()).collect();
@@ -419,7 +421,7 @@ pub fn upload(server_url: Option<String>, a: UploadArgs) -> Result<()> {
         },
         &cancel,
     );
-    print_report(&rep, json)?;
+    print_report(&rep, unchanged, json)?;
     if rep.cancelled {
         return Err(fail_hint(Code::Cancelled, "Stopped.", format!("Resume with: siftshot publish nexxara upload --resume {}", rep.job)));
     }
@@ -432,9 +434,11 @@ pub fn upload(server_url: Option<String>, a: UploadArgs) -> Result<()> {
     Ok(())
 }
 
-fn print_report(rep: &Report, json: bool) -> Result<()> {
+/// `unchanged`: photos `--replace` left out because the gallery already has them exactly as they are
+/// now (never sent, so they're not in the job's report, but they belong in its count).
+fn print_report(rep: &Report, unchanged: u32, json: bool) -> Result<()> {
     if json {
-        out::event("end", &serde_json::json!({ "report": rep }));
+        out::event("end", &serde_json::json!({ "report": rep, "unchanged": unchanged }));
         return Ok(());
     }
     for r in &rep.results {
@@ -447,7 +451,7 @@ fn print_report(rep: &Report, json: bool) -> Result<()> {
             (None, false, false) => println!("sent    {name}{note}"),
         }
     }
-    println!("{} sent, {} replaced, {} already there, {} failed.", rep.sent, rep.replaced, rep.duplicates, rep.failed);
+    println!("{} sent, {} replaced, {} already there, {} failed.", rep.sent, rep.replaced, rep.duplicates + unchanged, rep.failed);
     if let Some(p) = &rep.problem {
         println!("Stopped: {p}");
     }

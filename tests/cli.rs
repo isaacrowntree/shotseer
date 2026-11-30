@@ -831,6 +831,8 @@ fn publish_upload_replace_from_the_cli() {
     ok(&o);
     let report = &line(&o, "end")["report"];
     assert_eq!((report["sent"].as_u64(), report["replaced"].as_u64()), (Some(1), Some(2)), "{report}");
+    // F was left out as already in the gallery exactly as it is: it counts, though it never went.
+    assert_eq!(line(&o, "end")["unchanged"], 1, "{}", String::from_utf8_lossy(&o.stdout));
     let photos = fake.photos();
     assert_eq!(photos.len(), 4, "E and H replaced in place, I added");
     assert_eq!(photos.iter().find(|p| p.id == h).unwrap().replaced, 1);
