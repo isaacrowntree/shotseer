@@ -10,6 +10,10 @@
 //! GET  /api/collection?id=   a collection's shots
 //! GET  /api/search?q=   the search box (the same reading as the app's), at most 300 shots
 //! GET  /api/photo?id=   one shot's details (camera, exposure, caption, keywords)
+//! GET  /api/timeline/days?picks=   the timeline's days and their counts, newest first (its layout)
+//! GET  /api/timeline?picks=&at=YYYY-MM-DD|after=<cursor>&limit=   a page of the timeline
+//!                       ([`super::timeline`]: every shot newest first, from the catalogs)
+//! `picks=1` on days, day, collection, search and the timeline: picked shots only, filtered here
 //! GET  /m/<t|v|s|c>/<id>?…&d=&x=&s=   pictures and clips (see below)
 //! GET  anything else    the web app's own files (the shell), or its page for an app route
 //! ```
@@ -51,7 +55,7 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The web app's files: path ("/index.html", "/assets/app-1a2b.js") → bytes and content type.
 pub trait Shell: Send + Sync {
@@ -86,6 +90,21 @@ const PAIR_OVERALL: usize = 30;
 const PAIR_SPAN: Duration = Duration::from_secs(10 * 60);
 /// Shots in one search answer, at most.
 const SEARCH_MAX: usize = 300;
+/// The timeline's catalogs are read from the drive again (in the background) when older than this.
+const TIMELINE_FRESH: Duration = Duration::from_secs(5 * 60);
+
+/// The timeline index and the catalogs it was built from (see [`super::timeline`]).
+#[derive(Default)]
+struct TimelineCache {
+    roots: Vec<(char, PathBuf)>,
+    catalogs: Vec<(char, Arc<crate::catalog::Catalog>)>,
+    /// Each library's `flags.json` modification time when the index was built.
+    flags_seen: Vec<Option<SystemTime>>,
+    index: Option<Arc<super::timeline::Index>>,
+    /// When the catalogs were last read from the drive (`None`: only the saved ones so far).
+    refreshed: Option<Instant>,
+    refreshing: bool,
+}
 
 /// Everything a request needs.
 pub struct Api {
@@ -101,6 +120,9 @@ pub struct Api {
     pub shell: Arc<dyn Shell>,
     /// Served through the Cloudflare Tunnel: the client is `Cf-Connecting-IP`.
     pub tunnel: bool,
+    /// Where the libraries' catalogs are kept ([`crate::catalog::default_dir`]; tests their own).
+    pub catalogs: PathBuf,
+    timeline: Arc<Mutex<TimelineCache>>,
     renders: crate::thumbs::MemCache,
     slots: (Mutex<usize>, Condvar),
     pairs: Mutex<Vec<(Instant, IpAddr)>>,
@@ -116,6 +138,8 @@ impl Api {
             thumbs,
             shell,
             tunnel: false,
+            catalogs: crate::catalog::default_dir(),
+            timeline: Arc::default(),
             renders: crate::thumbs::MemCache::new(256 << 20),
             slots: (Mutex::new(0), Condvar::new()),
             pairs: Mutex::new(vec![]),
@@ -125,6 +149,12 @@ impl Api {
     /// The same API, served through the tunnel (see the module's docs).
     pub fn behind_tunnel(mut self) -> Api {
         self.tunnel = true;
+        self
+    }
+
+    /// The same API with the catalogs kept in `dir` (tests).
+    pub fn with_catalogs(mut self, dir: PathBuf) -> Api {
+        self.catalogs = dir;
         self
     }
 
@@ -215,6 +245,8 @@ impl Api {
         let roots = self.roots();
         let signer = Signer { key: self.devices.media_key().map_err(e500)?, device: dev.id.clone(), until: expiry() };
         let need = |k: &str| req.q(k).filter(|v| !v.is_empty()).ok_or((400, format!("missing {k}")));
+        let picks = req.q("picks") == Some("1");
+        let only = |v: Vec<ShotOut>| if picks { v.into_iter().filter(|s| s.flag.as_deref() == Some("pick")).collect() } else { v };
         Ok(match req.path.as_str() {
             "/api/me" => {
                 let s = Settings::load_from(&self.config);
@@ -237,6 +269,22 @@ impl Api {
                         days.push(DayOut { id: format!("{k}.{}", b64(&d.rel)), name: d.name, shots: d.shots, cover, videos: k == 'v' });
                     }
                 }
+                if picks {
+                    // Counted from the timeline's index (catalog + flags), never by reading each day.
+                    let idx = self.timeline(&roots)?;
+                    let mut n: HashMap<(char, &str), usize> = HashMap::new();
+                    for &i in &idx.picks {
+                        let e = &idx.entries[i];
+                        *n.entry((e.lib, super::timeline::day_folder(&e.files[0]))).or_default() += 1;
+                    }
+                    days.retain_mut(|d| {
+                        let (k, enc) = d.id.split_once('.').unwrap_or_default();
+                        let rel = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, enc).unwrap_or_default();
+                        let c = n.get(&(k.chars().next().unwrap_or(' '), &*String::from_utf8_lossy(&rel))).copied().unwrap_or(0);
+                        d.shots = c;
+                        c > 0
+                    });
+                }
                 days.sort_by(|a, b| b.name.cmp(&a.name));
                 Response::json(&days)
             }
@@ -245,7 +293,7 @@ impl Api {
                 let shots = crate::browse::shots_in(&dir);
                 Response::json(&serde_json::json!({
                     "name": dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                    "shots": shots_out(&roots, &signer, shots),
+                    "shots": only(shots_out(&roots, &signer, shots)),
                 }))
             }
             "/api/collections" => {
@@ -256,30 +304,51 @@ impl Api {
                 let lib = roots.photos.clone().ok_or((404, "no photo library".to_string()))?;
                 let id = need("id")?;
                 let c = crate::collections::load(&lib).into_iter().find(|c| c.id == id).ok_or((404, "no such collection".to_string()))?;
-                let cat = crate::catalog::Catalog::refresh_in(&crate::catalog::default_dir(), &lib).map_err(e500)?;
+                let cat = crate::catalog::Catalog::refresh_in(&self.catalogs, &lib).map_err(e500)?;
                 let l2 = lib.clone();
                 let text = move |t: &str| crate::collections::text_files(&l2, t, 2000);
                 let people = crate::find::Directory::load(&lib);
                 let found = crate::find::run(&lib, &cat, &c.query, &text, &people).map_err(e500)?;
-                Response::json(&serde_json::json!({ "name": c.name, "shots": found_out(&roots, &signer, &lib, found) }))
+                Response::json(&serde_json::json!({ "name": c.name, "shots": only(found_out(&roots, &signer, &lib, found)) }))
             }
             "/api/search" => {
                 let lib = roots.photos.clone().ok_or((404, "no photo library".to_string()))?;
                 let q = need("q")?;
-                let cat = crate::catalog::Catalog::refresh_in(&crate::catalog::default_dir(), &lib).map_err(e500)?;
+                let cat = crate::catalog::Catalog::refresh_in(&self.catalogs, &lib).map_err(e500)?;
                 let l2 = lib.clone();
                 let text = move |t: &str| crate::collections::text_files(&l2, t, 2000);
                 let mut a = crate::find::search(&lib, &cat, q, chrono::Local::now().date_naive(), &text).map_err(e500)?;
                 if let Some(v) = roots.videos.clone()
-                    && let Ok(vcat) = crate::catalog::Catalog::refresh_in(&crate::catalog::default_dir(), &v)
+                    && let Ok(vcat) = crate::catalog::Catalog::refresh_in(&self.catalogs, &v)
                 {
                     let vl = v.clone();
                     let vtext = move |t: &str| crate::collections::text_files(&vl, t, 2000);
                     let _ = crate::find::also_in(&mut a, &v, &vcat, &vtext);
                 }
+                // Picks only looks further down the results for picks among them (still bounded).
                 let mut found = a.found;
-                found.truncate(SEARCH_MAX);
-                Response::json(&serde_json::json!({ "shots": found_out(&roots, &signer, &lib, found) }))
+                found.truncate(if picks { SEARCH_MAX * 8 } else { SEARCH_MAX });
+                let mut shots = only(found_out(&roots, &signer, &lib, found));
+                shots.truncate(SEARCH_MAX);
+                Response::json(&serde_json::json!({ "shots": shots }))
+            }
+            "/api/timeline/days" => {
+                let idx = self.timeline(&roots)?;
+                let days = idx.days(picks);
+                let total: usize = days.iter().map(|(_, n)| n).sum();
+                Response::json(&serde_json::json!({ "version": idx.version, "days": days, "total": total }))
+            }
+            "/api/timeline" => {
+                use super::timeline::{PAGE, Start};
+                let idx = self.timeline(&roots)?;
+                let start = match (req.q("after"), req.q("at")) {
+                    (Some(c), _) if !c.is_empty() => Start::After(c.to_string()),
+                    (_, Some(d)) if !d.is_empty() => Start::Day(d.to_string()),
+                    _ => Start::Top,
+                };
+                let limit = req.q("limit").and_then(|l| l.parse().ok()).unwrap_or(PAGE);
+                let (page, next) = idx.page(picks, &start, limit);
+                Response::json(&serde_json::json!({ "version": idx.version, "shots": page_out(&roots, &signer, &page), "next": next }))
             }
             "/api/photo" => {
                 let id = need("id")?;
@@ -288,6 +357,68 @@ impl Api {
             }
             _ => Response::error(404, "no such call"),
         })
+    }
+
+    // ---------- the timeline ----------
+
+    /// The timeline's index for `roots`: from memory; rebuilt when a flags file changed; from the
+    /// saved catalogs the first time (the drive is read now only for a library never catalogued),
+    /// then read from the drive again in the background whenever it's older than [`TIMELINE_FRESH`].
+    fn timeline(&self, roots: &Roots) -> Result<Arc<super::timeline::Index>, (u16, String)> {
+        use crate::catalog::Catalog;
+        let list: Vec<(char, PathBuf)> = roots
+            .list()
+            .into_iter()
+            .filter(|(_, r)| r.join(crate::library::STATE_DIR).is_dir())
+            .map(|(k, r)| (k, r.to_path_buf()))
+            .collect();
+        let flags_now: Vec<Option<SystemTime>> = list
+            .iter()
+            .map(|(_, r)| std::fs::metadata(r.join(crate::library::STATE_DIR).join("flags.json")).and_then(|m| m.modified()).ok())
+            .collect();
+        let mut c = self.timeline.lock().unwrap_or_else(|p| p.into_inner());
+        if c.roots != list {
+            *c = TimelineCache { roots: list.clone(), ..Default::default() };
+        }
+        if c.catalogs.is_empty() && !list.is_empty() {
+            let mut all_fresh = true;
+            for (k, root) in &list {
+                let id = crate::library::library_id(root).map_err(e500)?;
+                let mut cat = Catalog::load_in(&self.catalogs, &id);
+                if cat.files.is_empty() {
+                    cat = Catalog::refresh_in(&self.catalogs, root).map_err(e500)?;
+                } else {
+                    all_fresh = false;
+                }
+                c.catalogs.push((*k, Arc::new(cat)));
+            }
+            c.refreshed = all_fresh.then(Instant::now);
+            c.index = None;
+        }
+        if c.index.is_none() || c.flags_seen != flags_now {
+            let flags: Vec<HashMap<String, String>> = list.iter().map(|(_, r)| crate::library::load_flags(r)).collect();
+            let libs: Vec<(char, &Catalog, &HashMap<String, String>)> =
+                c.catalogs.iter().zip(&flags).map(|((k, cat), f)| (*k, cat.as_ref(), f)).collect();
+            let idx = Arc::new(super::timeline::build(&libs));
+            c.index = Some(idx);
+            c.flags_seen = flags_now;
+        }
+        if c.refreshed.is_none_or(|t| t.elapsed() > TIMELINE_FRESH) && !c.refreshing && !list.is_empty() {
+            c.refreshing = true;
+            let (shared, dir) = (self.timeline.clone(), self.catalogs.clone());
+            std::thread::spawn(move || {
+                let fresh: Vec<(char, Arc<Catalog>)> =
+                    list.iter().filter_map(|(k, r)| Catalog::refresh_in(&dir, r).ok().map(|cat| (*k, Arc::new(cat)))).collect();
+                let mut c = shared.lock().unwrap_or_else(|p| p.into_inner());
+                if c.roots == list && fresh.len() == list.len() {
+                    c.catalogs = fresh;
+                    c.index = None;
+                }
+                c.refreshed = Some(Instant::now());
+                c.refreshing = false;
+            });
+        }
+        Ok(c.index.clone().unwrap_or_default())
     }
 
     // ---------- pictures and clips ----------
@@ -412,11 +543,11 @@ impl Api {
             None => (path.to_string(), None),
         };
         let Some((bytes, ct)) = found else { return Response::error(404, "not found") };
-        let r = Response::new(200, ct, bytes.into_owned());
+        // The policy goes on every file of the app, not only its page: a worker's policy is the one
+        // its own script came with, so this is what holds the service worker (`/sw.js`) to it too.
+        let r = Response::new(200, ct, bytes.into_owned()).header("Content-Security-Policy", CSP);
         if name.starts_with("/assets/") {
             r.header("Cache-Control", "public, max-age=31536000, immutable")
-        } else if ct.starts_with("text/html") {
-            r.header("Cache-Control", "no-cache").header("Content-Security-Policy", CSP)
         } else {
             r.header("Cache-Control", "no-cache")
         }
@@ -622,6 +753,27 @@ fn found_out(roots: &Roots, s: &Signer, lib: &Path, found: Vec<crate::collection
     }
     crate::browse::fill_marks(&mut shots);
     shots_out(roots, s, shots)
+}
+
+/// A page of the timeline as the phone sees it: one entry per position (`null` for a shot whose
+/// files have gone since the catalog was read), so the phone's layout never shifts.
+fn page_out(roots: &Roots, s: &Signer, page: &[&super::timeline::Entry]) -> Vec<Option<ShotOut>> {
+    let mut at = vec![];
+    let mut shots = vec![];
+    for (i, e) in page.iter().enumerate() {
+        let Some(root) = roots.root(e.lib) else { continue };
+        let items: Vec<crate::media::Item> = e.files.iter().filter_map(|r| crate::media::Item::from_path(&root.join(r))).collect();
+        let Some(first) = items.first() else { continue };
+        let refs: Vec<&crate::media::Item> = items.iter().collect();
+        shots.push(crate::browse::make_shot(&first.shot_id(), &refs));
+        at.push(i);
+    }
+    crate::browse::fill_marks(&mut shots);
+    let mut out: Vec<Option<ShotOut>> = (0..page.len()).map(|_| None).collect();
+    for (i, shot) in at.into_iter().zip(shots) {
+        out[i] = shots_out(roots, s, vec![shot]).pop();
+    }
+    out
 }
 
 fn percent(s: &str) -> String {

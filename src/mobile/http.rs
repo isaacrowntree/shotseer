@@ -191,13 +191,17 @@ pub fn reason(status: u16) -> &'static str {
 }
 
 /// Headers every answer carries: HTTPS only from now on, no sniffing, no referrer, never framed,
+/// no powerful features the library never uses (camera, microphone, location, payments, USB…;
+/// sharing stays), its own browsing context group (no other site's window keeps a handle on it),
 /// and no CORS headers at all (so no other site's page can read an answer).
-const SECURITY: [(&str, &str); 5] = [
+pub const SECURITY: [(&str, &str); 7] = [
     ("Strict-Transport-Security", "max-age=31536000"),
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
     ("X-Frame-Options", "DENY"),
     ("Cross-Origin-Resource-Policy", "same-origin"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+    ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=()"),
 ];
 
 /// Write `r` (without its body for HEAD).
@@ -311,6 +315,9 @@ mod tests {
         let s = String::from_utf8(out).unwrap();
         assert!(s.starts_with("HTTP/1.1 401 Unauthorized\r\n"));
         assert!(s.contains("Strict-Transport-Security"));
+        assert!(s.contains("Cross-Origin-Opener-Policy: same-origin\r\n"));
+        assert!(s.contains("Permissions-Policy: camera=()"));
+        assert!(!s.contains("web-share"), "sharing is the app's job: never switched off");
         assert!(!s.to_ascii_lowercase().contains("access-control-allow"));
         assert!(!s.contains("\r\nSet-Cookie"));
     }

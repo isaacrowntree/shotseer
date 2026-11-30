@@ -2,14 +2,14 @@
   // A grid of shots, drawn a screenful at a time as it scrolls (thumbnails load lazily and stay in
   // the service worker's cache). Tap opens the loupe; in Select mode taps pick shots to share together.
   import type { Shot } from "./api";
-  import { MAX_SHARE, STEP } from "./logic";
+  import { MAX_SHARE, STEP, shotWords } from "./logic";
 
   let {
     shots,
     selecting = false,
-    selected = $bindable(new Set<string>()),
+    selected = $bindable(new Map<string, Shot>()),
     onopen,
-  }: { shots: Shot[]; selecting?: boolean; selected?: Set<string>; onopen: (i: number) => void } = $props();
+  }: { shots: Shot[]; selecting?: boolean; selected?: Map<string, Shot>; onopen: (i: number) => void } = $props();
 
   let shown = $state(STEP);
   let sentinel: HTMLElement | undefined = $state();
@@ -31,20 +31,10 @@
   function tap(i: number) {
     const s = shots[i];
     if (!selecting) return onopen(i);
-    const next = new Set(selected);
+    const next = new Map(selected);
     if (next.has(s.id)) next.delete(s.id);
-    else if (next.size < MAX_SHARE) next.add(s.id);
+    else if (next.size < MAX_SHARE) next.set(s.id, s);
     selected = next;
-  }
-
-  function words(s: Shot): string {
-    const parts = [s.name, s.video ? "clip" : "photo"];
-    if (s.flag === "pick") parts.push("Pick");
-    if (s.flag === "reject") parts.push("Rejected");
-    if (s.rating) parts.push(`${s.rating} star${s.rating > 1 ? "s" : ""}`);
-    if (s.label) parts.push(`${s.label} label`);
-    if (s.edited) parts.push("edited");
-    return parts.join(", ");
   }
 </script>
 
@@ -55,7 +45,7 @@
         class="tile"
         class:sel={selected.has(s.id)}
         aria-pressed={selecting ? selected.has(s.id) : undefined}
-        aria-label={words(s)}
+        aria-label={shotWords(s)}
         onclick={() => tap(i)}
       >
         <img src={s.thumb} alt="" loading="lazy" decoding="async" />
@@ -70,7 +60,7 @@
 {#if shown < shots.length}<div bind:this={sentinel} class="more" aria-hidden="true"></div>{/if}
 
 <style>
-  .grid { list-style: none; margin: 0; padding: 2px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(31vw, 9rem), 1fr)); gap: 2px; }
+  .grid { list-style: none; margin: 0; padding: 2px calc(env(safe-area-inset-right) + 2px) 2px calc(env(safe-area-inset-left) + 2px); display: grid; grid-template-columns: repeat(auto-fill, minmax(min(31vw, 9rem), 1fr)); gap: 2px; }
   li { aspect-ratio: 1; }
   .tile { position: relative; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: var(--stage-well); overflow: hidden; display: block; }
   .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }

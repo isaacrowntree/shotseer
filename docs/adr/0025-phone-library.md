@@ -265,3 +265,38 @@ Cloudflare streams them. Responses are `Cache-Control: private`, so the edge nev
   tunnel mode can come up (`services/dns-broker/README.md`). Until then Automatic stays on the LAN and says why.
 - New installs default to Automatic. An existing settings file keeps its `reach` (the owner's says `lan`), so the
   switch is made in Settings › Phone or with `siftshot mobile on --mode auto`.
+
+## Addendum: the library timeline, picks first, and the installed app (stream PWA2, 2026-11-30)
+
+### Context
+
+The owner asked for the phone to open on the whole library, newest first, like Apple Photos or Google Photos,
+rather than a list of days, and for **picks only to be the default** everywhere. Separately, the PWA was compared
+with Rampset's, which has had more work as a Home Screen app (docs/research/pwa-from-rampset.md).
+
+### Decision
+
+- **`GET /api/timeline/days?picks=`** and **`GET /api/timeline?picks=&at=YYYY-MM-DD|after=<cursor>&limit=`**
+  (`mobile::timeline`). The index is built from the libraries' catalogs and `flags.json`, never by walking a library
+  per request: kept in memory, rebuilt when a flags file's time changes (a pick made on the computer shows at once),
+  first from the saved catalogs (the drive is read then only for a library never catalogued), and read from the
+  drive again in the background when older than five minutes. The phone lays out the whole timeline from the day
+  counts and asks for pages of shots as they come into view, by day or by cursor. Cursors are positions (shot time
+  and file), so a page asked for after an import still continues where the last ended; every answer carries the
+  index's `version`, and the phone lays out again when it changes. A shot whose files went since the catalog was read
+  is `null` in its page, so positions never shift. Pages are built like a day's shots (marks, edit stamps, signed
+  addresses), at most 300.
+- **`picks=1`** is the server's filter on the timeline, days (counted from the index), a day, a collection and
+  search. The phone defaults to it and remembers All per paired device. No client-side filtering of a full list.
+- **The service worker** keeps the build's whole shell (versioned per build), never the API or shared files,
+  thumbnails only until their signed date and only for the pairing that fetched them; navigations time out to the
+  kept page. **Headers:** the CSP is on every file of the app (it governs the worker too); `Permissions-Policy` and
+  `Cross-Origin-Opener-Policy: same-origin` on every answer.
+
+### Consequences
+
+- The timeline costs one index per computer in memory (a few hundred bytes per shot) and a background catalog
+  refresh every five minutes while a phone browses. A library never catalogued is read once, on the first request.
+- Shots on the timeline are ordered by the catalog's time (camera-local), not the Days view's stack order.
+- Both origins (LAN, tunnel) remain separate apps on the phone: their own worker, kept pictures and pairing.
+

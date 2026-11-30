@@ -29,6 +29,7 @@ pub mod broker;
 pub mod devices;
 pub mod http;
 pub mod server;
+pub mod timeline;
 pub mod tunnel;
 
 use crate::config::Settings;
