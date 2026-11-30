@@ -170,7 +170,14 @@ fn clean_name(name: &str) -> String {
 }
 
 fn shown(d: &Stored) -> Device {
-    Device { id: d.id.clone(), name: d.name.clone(), scope: d.scope, paired_ms: d.paired_ms, last_ms: d.last_ms, address: d.address.clone() }
+    Device {
+        id: d.id.clone(),
+        name: d.name.clone(),
+        scope: d.scope,
+        paired_ms: d.paired_ms,
+        last_ms: d.last_ms,
+        address: d.address.clone(),
+    }
 }
 
 /// The paired devices and the pairing window (see the module's docs).

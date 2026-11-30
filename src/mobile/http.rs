@@ -129,7 +129,11 @@ pub enum Body {
     /// A shared buffer (a cached picture).
     Shared(std::sync::Arc<Vec<u8>>),
     /// A file, whole or a byte range of it.
-    File { file: std::fs::File, start: u64, len: u64 },
+    File {
+        file: std::fs::File,
+        start: u64,
+        len: u64,
+    },
 }
 
 pub struct Response {
@@ -225,7 +229,7 @@ pub fn write_response(w: &mut impl Write, r: Response, head_only: bool, keep_ali
 
 /// A `Range: bytes=a-b` header against a file of `size` bytes: `(start, len)`, `Err` when it can't be
 /// satisfied, `Ok(None)` without one (or with several ranges: the whole file is sent).
-pub fn range(header: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
+pub(crate) fn range(header: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
     let Some(spec) = header.and_then(|h| h.trim().strip_prefix("bytes=")) else { return Ok(None) };
     if spec.contains(',') {
         return Ok(None);

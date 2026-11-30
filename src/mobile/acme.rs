@@ -86,12 +86,7 @@ pub fn info(chain_pem: &str) -> Result<CertInfo> {
         })
         .unwrap_or_default();
     let issuer = cert.issuer().iter_common_name().next().and_then(|c| c.as_str().ok()).unwrap_or("").to_string();
-    Ok(CertInfo {
-        host,
-        from_ms: v.not_before.timestamp() as f64 * 1000.0,
-        until_ms: v.not_after.timestamp() as f64 * 1000.0,
-        issuer,
-    })
+    Ok(CertInfo { host, from_ms: v.not_before.timestamp() as f64 * 1000.0, until_ms: v.not_after.timestamp() as f64 * 1000.0, issuer })
 }
 
 /// Should a certificate for `host` be (re)issued? None on disk, another name, or within its
@@ -184,7 +179,11 @@ impl LetsEncrypt {
             return Ok(Account::builder()?.from_credentials(creds).await?);
         }
         let (acct, creds) = Account::builder()?
-            .create(&NewAccount { contact: &[], terms_of_service_agreed: true, only_return_existing: false }, self.server.directory().into(), None)
+            .create(
+                &NewAccount { contact: &[], terms_of_service_agreed: true, only_return_existing: false },
+                self.server.directory().into(),
+                None,
+            )
             .await
             .context("creating a Let's Encrypt account")?;
         std::fs::create_dir_all(&self.store.dir)?;

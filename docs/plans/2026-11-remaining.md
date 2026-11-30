@@ -118,6 +118,20 @@ Mist, a Black Pro-Mist filter (process 4, ADR 0019 addendum "stream MIST"): CPU 
 - The macOS and Windows UI routes for the GPU parity step (Linux route run).
 - Perhaps Mist through the subject mask (today the whole frame, as a real filter).
 
+### PHONE: done (branch stream-PHONE, 2026-11-30)
+The phone library (ADR 0024, docs/phone.md): a PWA served by the app over HTTPS on LAN addresses only, named
+`<install-id>.siftshot.zackdesign.biz` through the DNS broker Worker (`services/dns-broker`), Let's Encrypt by DNS-01,
+paired per phone with a QR code, read-only, sharing through `navigator.share` with files (2048 px default, full size,
+watermarks on request). CLI `siftshot mobile status|on|off|pair|qr|revoke`. Left:
+- **Owner, with a helper:** deploy the broker (its README: KV namespace, zone id, `CF_API_TOKEN` secret,
+  `wrangler deploy`); then switch Phone on, pair the iPhone, Add to Home Screen, share to Instagram (Story, Post,
+  Reel) and WhatsApp. Never tried on a real phone or against the real Let's Encrypt yet.
+- Flags, stars and labels from the phone (`POST /api/mark`, `Scope::Write`, a tick when pairing).
+- A Nexxara sign-in at broker registration (`proof`), for a released product (zone `nexxara.media`).
+- Moving to a new computer keeps the install id but not the install key: a "move my phone name" path (export the
+  key with the settings, or a broker re-bind signed by the old key).
+- A Cloudflare Tunnel mode (`Reach::Tunnel`) for use away from home.
+
 ### CULLSLOW: slow shutter plus flash means the blur is intended (owner, 2026-11-30)
 The first real night (Sony A7 V, 0.4 s, f/8, ISO 100, rear-curtain flash, light trails) showed the sharpness
 check has no idea of intended motion blur: it reads only pixels, not shutter or flash, so a dance-floor night's best

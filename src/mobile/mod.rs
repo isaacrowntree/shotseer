@@ -109,7 +109,11 @@ pub fn install_id(config: &Path) -> Result<String> {
 }
 
 fn valid_label(l: &str) -> bool {
-    !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !l.starts_with('-') && !l.ends_with('-')
+    !l.is_empty()
+        && l.len() <= 63
+        && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !l.starts_with('-')
+        && !l.ends_with('-')
 }
 
 /// This library's name: `<install-id>.siftshot.<ZONE>`.
@@ -262,7 +266,10 @@ pub fn status(config: &Path, runtime: Option<Runtime>) -> Status {
     let host = valid_label(&s.install_id).then(|| host_name(&s.install_id));
     let devs = devices::Devices::beside(config);
     let pairing = host.as_ref().and_then(|h| shown(h, s.port, devs.pairing()?));
-    let cert = acme::Store::new(&state_dir(config)).load().map(|(_, i)| i).filter(|i| host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&i.host)));
+    let cert = acme::Store::new(&state_dir(config))
+        .load()
+        .map(|(_, i)| i)
+        .filter(|i| host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&i.host)));
     Status {
         on: s.on,
         url: host.as_ref().map(|h| origin(h, s.port)),
@@ -438,7 +445,10 @@ impl Inner {
             live.host = host.clone();
             live.port = s.port;
         }
-        let broker = match broker::Broker::url().and_then(|u| Ok((u, broker::install_key(&*self.secrets)?))).and_then(|(u, k)| broker::Broker::new(&u, &id, &k)) {
+        let broker = match broker::Broker::url()
+            .and_then(|u| Ok((u, broker::install_key(&*self.secrets)?)))
+            .and_then(|(u, k)| broker::Broker::new(&u, &id, &k))
+        {
             Ok(b) => b,
             Err(e) => return rt(Step::Problem, format!("{e:#}")),
         };
@@ -526,7 +536,8 @@ impl Inner {
         }
         let url = origin(&host, s.port);
         if live.advert.is_none() {
-            live.advert = advertise(&crate::tether::phone::instance_name(&Settings::load_from(&self.config).sync.device_name), &id, &url, s.port);
+            live.advert =
+                advertise(&crate::tether::phone::instance_name(&Settings::load_from(&self.config).sync.device_name), &id, &url, s.port);
         }
         // 4. Can this network find the name? (A router's DNS-rebinding protection drops answers
         // that are private addresses.) Asked through the system's resolver, as the phone will.
@@ -535,7 +546,13 @@ impl Inner {
             let found: Vec<IpAddr> = (host.as_str(), s.port).to_socket_addrs().map(|a| a.map(|a| a.ip()).collect()).unwrap_or_default();
             let ok = found.iter().any(|f| ips.contains(f));
             let settled = live.pointed.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(3 * 60));
-            if ok { Some(true) } else if settled { Some(false) } else { None }
+            if ok {
+                Some(true)
+            } else if settled {
+                Some(false)
+            } else {
+                None
+            }
         };
         let addresses: Vec<String> = live.listeners.keys().map(IpAddr::to_string).collect();
         let message = match dns_ok {

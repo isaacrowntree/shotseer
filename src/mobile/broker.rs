@@ -198,7 +198,9 @@ mod tests {
         assert_eq!(pk.len(), 65);
         let msg = signed_text("PUT", "/v1/address", "k3j9x2qa", 1, "n", b"{}");
         let sig = b.key.sign(&SystemRandom::new(), msg.as_bytes()).unwrap();
-        ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &pk).verify(msg.as_bytes(), sig.as_ref()).unwrap();
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &pk)
+            .verify(msg.as_bytes(), sig.as_ref())
+            .unwrap();
         assert!(msg.ends_with("44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"));
     }
 }

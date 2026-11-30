@@ -42,7 +42,11 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
     match cmd {
         crate::MobileCmd::Status => {
             let st = mobile::status(&config, None);
-            say!("Phone library: {} at {}", if st.on { "on" } else { "off" }, st.url.as_deref().unwrap_or("(no address until first switched on)"));
+            say!(
+                "Phone library: {} at {}",
+                if st.on { "on" } else { "off" },
+                st.url.as_deref().unwrap_or("(no address until first switched on)")
+            );
             match &st.runtime {
                 Some(r) => say!("  {}", r.message),
                 None if st.on => say!("  The app isn't serving it now (it serves while Siftshot is open)."),
@@ -55,7 +59,13 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
                 say!("  No phone paired: `siftshot mobile pair` shows a code.");
             }
             for d in &st.devices {
-                say!("  {}  (last {}, {})  id {}", d.name, d.last_ms.map(fmt_ms).unwrap_or_else(|| "never".into()), d.address.as_deref().unwrap_or("?"), d.id);
+                say!(
+                    "  {}  (last {}, {})  id {}",
+                    d.name,
+                    d.last_ms.map(fmt_ms).unwrap_or_else(|| "never".into()),
+                    d.address.as_deref().unwrap_or("?"),
+                    d.id
+                );
             }
             if out::json() {
                 out::emit("mobile status", &st)?;
@@ -101,7 +111,12 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
             if out::json() {
                 out::emit(
                     "mobile pair",
-                    &PairOut { url: p.as_ref().map(|p| p.url.clone()), code: p.as_ref().map(|p| p.code.clone()), until_ms: p.map(|p| p.until_ms), dry_run },
+                    &PairOut {
+                        url: p.as_ref().map(|p| p.url.clone()),
+                        code: p.as_ref().map(|p| p.code.clone()),
+                        until_ms: p.map(|p| p.until_ms),
+                        dry_run,
+                    },
                 )?;
             }
             Ok(())
@@ -111,7 +126,13 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
             let (url, pairing) = match (&st.pairing, &st.url) {
                 (Some(p), _) => (p.url.clone(), true),
                 (None, Some(u)) => (u.clone(), false),
-                (None, None) => return Err(fail_hint(Code::NotFound, "The phone library has no address yet.", "`siftshot mobile on` or `siftshot mobile pair` makes one.")),
+                (None, None) => {
+                    return Err(fail_hint(
+                        Code::NotFound,
+                        "The phone library has no address yet.",
+                        "`siftshot mobile on` or `siftshot mobile pair` makes one.",
+                    ));
+                }
             };
             if !out::json() {
                 println!("{}", mobile::qr_text(&url)?);
@@ -127,9 +148,14 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
                 return Err(fail(Code::Usage, "name one phone, or --all"));
             }
             let devs = mobile::devices::Devices::beside(&config);
-            let chosen: Vec<Device> = devs.list().into_iter().filter(|d| device.as_deref().is_none_or(|w| d.id == w || d.name == w)).collect();
+            let chosen: Vec<Device> =
+                devs.list().into_iter().filter(|d| device.as_deref().is_none_or(|w| d.id == w || d.name == w)).collect();
             if chosen.is_empty() && device.is_some() {
-                return Err(fail_hint(Code::NotFound, format!("No paired phone is called {:?}.", device.unwrap_or_default()), "`siftshot mobile status` lists them."));
+                return Err(fail_hint(
+                    Code::NotFound,
+                    format!("No paired phone is called {:?}.", device.unwrap_or_default()),
+                    "`siftshot mobile status` lists them.",
+                ));
             }
             let names = chosen.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
             let revoked = if dry_run {

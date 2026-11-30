@@ -108,7 +108,10 @@ pub fn serve(listener: TcpListener, tls: Arc<rustls::ServerConfig>, api: Arc<Api
                 if !local_peer(peer.ip()) || active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
                     continue; // dropped: closed without a word
                 }
-                if stream.set_nonblocking(false).is_err() || stream.set_read_timeout(Some(IDLE)).is_err() || stream.set_write_timeout(Some(IDLE)).is_err() {
+                if stream.set_nonblocking(false).is_err()
+                    || stream.set_read_timeout(Some(IDLE)).is_err()
+                    || stream.set_write_timeout(Some(IDLE)).is_err()
+                {
                     continue;
                 }
                 active.fetch_add(1, Ordering::SeqCst);

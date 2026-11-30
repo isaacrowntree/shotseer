@@ -5,8 +5,8 @@
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
 use crate::cli::{
-    ai, aiedit, components, cull, dust, export, find, handoff, import, lens, lightroom, mobile, out, people, places, sync, tether, tidy, tools,
-    watermark, xmp,
+    ai, aiedit, components, cull, dust, export, find, handoff, import, lens, lightroom, mobile, out, people, places, sync, tether, tidy,
+    tools, watermark, xmp,
 };
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Serialize;

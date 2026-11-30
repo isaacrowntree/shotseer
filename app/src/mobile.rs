@@ -29,7 +29,11 @@ struct Embedded;
 impl Shell for Embedded {
     fn get(&self, path: &str) -> Option<(Cow<'static, [u8]>, &'static str)> {
         let want = if path == "/" { "/index.html" } else { path };
-        assets::PHONE_ASSETS.iter().find(|(p, _, _)| *p == want).map(|(_, b, ct)| (Cow::Borrowed(*b), *ct)).or_else(|| siftshot::mobile::api::NoShell.get(want))
+        assets::PHONE_ASSETS
+            .iter()
+            .find(|(p, _, _)| *p == want)
+            .map(|(_, b, ct)| (Cow::Borrowed(*b), *ct))
+            .or_else(|| siftshot::mobile::api::NoShell.get(want))
     }
 }
 

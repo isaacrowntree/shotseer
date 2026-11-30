@@ -59,7 +59,9 @@ impl Shell for NoShell {
     fn get(&self, path: &str) -> Option<(std::borrow::Cow<'static, [u8]>, &'static str)> {
         (path == "/index.html").then(|| {
             (
-                std::borrow::Cow::Borrowed(&b"<!doctype html><meta charset=utf-8><title>Siftshot</title><p>Siftshot's phone app isn't in this build.</p>"[..]),
+                std::borrow::Cow::Borrowed(
+                    &b"<!doctype html><meta charset=utf-8><title>Siftshot</title><p>Siftshot's phone app isn't in this build.</p>"[..],
+                ),
                 "text/html; charset=utf-8",
             )
         })
@@ -116,7 +118,7 @@ impl Api {
     pub fn handle(&self, req: &Request, peer: IpAddr) -> Response {
         if !self.hosts.is_empty() {
             let host = req.header("host").unwrap_or("").to_ascii_lowercase();
-            if !self.hosts.iter().any(|h| *h == host) {
+            if !self.hosts.contains(&host) {
                 return Response::error(421, "wrong host");
             }
         }
@@ -309,11 +311,19 @@ impl Api {
                 let ct = if ext == "mov" { "video/quicktime" } else { "video/mp4" };
                 match super::http::range(req.header("range"), size) {
                     Err(()) => Ok(Response::error(416, "bad range").header("Content-Range", format!("bytes */{size}"))),
-                    Ok(None) => Ok(cache(Response { status: 200, headers: vec![("Content-Type", ct.into())], body: Body::File { file, start: 0, len: size } })
-                        .header("Accept-Ranges", "bytes")),
-                    Ok(Some((start, len))) => Ok(cache(Response { status: 206, headers: vec![("Content-Type", ct.into())], body: Body::File { file, start, len } })
-                        .header("Accept-Ranges", "bytes")
-                        .header("Content-Range", format!("bytes {start}-{}/{size}", start + len - 1))),
+                    Ok(None) => Ok(cache(Response {
+                        status: 200,
+                        headers: vec![("Content-Type", ct.into())],
+                        body: Body::File { file, start: 0, len: size },
+                    })
+                    .header("Accept-Ranges", "bytes")),
+                    Ok(Some((start, len))) => Ok(cache(Response {
+                        status: 206,
+                        headers: vec![("Content-Type", ct.into())],
+                        body: Body::File { file, start, len },
+                    })
+                    .header("Accept-Ranges", "bytes")
+                    .header("Content-Range", format!("bytes {start}-{}/{size}", start + len - 1))),
                 }
             }
             _ => Err((404, "not found".into())),
@@ -332,7 +342,8 @@ impl Api {
         let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
         let stamp = crate::develop::effective_stamp_of(path).unwrap_or_default();
         let key = blake3::hash(
-            format!("{}|{}|{mtime}|{stamp}|{edge:?}|{}|{}", path.display(), md.len(), serde_json::to_string(&marks)?, s.develop_from_raw).as_bytes(),
+            format!("{}|{}|{mtime}|{stamp}|{edge:?}|{}|{}", path.display(), md.len(), serde_json::to_string(&marks)?, s.develop_from_raw)
+                .as_bytes(),
         )
         .to_hex()
         .to_string();
@@ -372,7 +383,9 @@ impl Api {
         // shell has, by exact name: nothing is listed, nothing is read from disk.
         let (name, found) = match page(path) {
             Some(f) => (path.to_string(), Some(f)),
-            None if !path.starts_with("/assets/") && !path.rsplit('/').next().unwrap_or("").contains('.') => ("/index.html".to_string(), page("/index.html")),
+            None if !path.starts_with("/assets/") && !path.rsplit('/').next().unwrap_or("").contains('.') => {
+                ("/index.html".to_string(), page("/index.html"))
+            }
             None => (path.to_string(), None),
         };
         let Some((bytes, ct)) = found else { return Response::error(404, "not found") };
@@ -478,7 +491,9 @@ impl Roots {
 
     /// The id of a file inside one of the libraries.
     pub fn id_of(&self, file: &Path) -> Option<String> {
-        self.list().into_iter().find_map(|(k, root)| crate::relpath::RelPath::from_abs(root, file).map(|r| format!("{k}.{}", b64(r.as_str()))))
+        self.list()
+            .into_iter()
+            .find_map(|(k, root)| crate::relpath::RelPath::from_abs(root, file).map(|r| format!("{k}.{}", b64(r.as_str()))))
     }
 
     /// The file (or day folder, `dir`) an id names, only if it is safely inside its library (see
@@ -551,9 +566,13 @@ fn shots_out(roots: &Roots, s: &Signer, shots: Vec<crate::browse::Shot>) -> Vec<
             let bytes = if video { std::fs::metadata(&main).map(|m| m.len()).unwrap_or(0) } else { 0 };
             Some(ShotOut {
                 thumb: s.url("t", &id, &format!("w=400{e}")),
-                view: if video { s.url("c", &id, "") } else { s.url("v", &id, &e.trim_start_matches('&').to_string()) },
-                share: if video { s.url("c", &id, "") } else { s.url("s", &id, &e.trim_start_matches('&').to_string()) },
-                file: if video { main.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(stem.clone()) } else { format!("{stem}.jpg") },
+                view: if video { s.url("c", &id, "") } else { s.url("v", &id, e.trim_start_matches('&')) },
+                share: if video { s.url("c", &id, "") } else { s.url("s", &id, e.trim_start_matches('&')) },
+                file: if video {
+                    main.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(stem.clone())
+                } else {
+                    format!("{stem}.jpg")
+                },
                 id,
                 name: stem,
                 video,
@@ -583,7 +602,9 @@ fn found_out(roots: &Roots, s: &Signer, lib: &Path, found: Vec<crate::collection
 }
 
 fn percent(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
 }
 
 /// One photo's details, as the info panel shows them.
