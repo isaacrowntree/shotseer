@@ -28,7 +28,9 @@ pub(crate) async fn lens_report(path: String) -> Option<siftshot::lens::Report> 
 pub(crate) async fn lens_correction(path: String, width: u32, height: u32) -> Option<siftshot::lens::model::Correction> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path)?;
-        (width > 0 && height > 0).then(|| siftshot::lens::correction(&p, width as f64 / height as f64, width.max(height))).flatten()
+        (width > 0 && height > 0)
+            .then(|| siftshot::lens::correction(&p, width as f64 / height as f64, width.max(height), siftshot::rawdev::develops(&p)))
+            .flatten()
     })
     .await
     .ok()

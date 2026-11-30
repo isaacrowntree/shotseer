@@ -642,6 +642,7 @@ complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -s h -l 
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l out -d 'The JPEG to write' -r -F
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l size -d 'Long edge, px' -r
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l suggested -d 'With the photo\'s suggested edit applied'
+complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l camera-picture -d 'Start from the camera\'s own JPEG instead of developing the raw\'s sensor data (to compare; Settings `develop_from_raw` sets the default)'
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'
 complete -c siftshot -n "__fish_siftshot_using_subcommand render" -s h -l help -d 'Print help'
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggestions" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'

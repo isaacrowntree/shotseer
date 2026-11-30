@@ -13,7 +13,7 @@
   import { app } from "../lib/state.svelte";
   import { marks as markStore } from "../lib/marks.svelte";
   import { commands, COPY_TOOLS, SLIDERS, type LensReport, type Step_Serialize, type Tool as CopyTool, type ToolMade } from "../lib/bindings";
-  import { thumbUrl } from "../lib/api";
+  import { developedUrl, thumbUrl } from "../lib/api";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
   import { LABEL_COLORS, fmtBytes, fmtN, kbd, plural, stars, store } from "../lib/format";
   import { onMount, untrack } from "svelte";
@@ -237,7 +237,7 @@
     if (!glFailed) {
       const im = new Image();
       im.crossOrigin = "anonymous";
-      im.src = thumbUrl(s.view, 2560);
+      im.src = developedUrl(s.view, 2560); // the raw developed from its sensor data, as exports start (ADR 0023)
       im.onload = () => {
         if (shot !== s || !gl) return;
         try { gl.setImage(im); gl.setLens(null); lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }

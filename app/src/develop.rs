@@ -40,7 +40,7 @@ pub(crate) use develop_commands;
 // ---------- develop ----------
 
 /// The photo last previewed: its path, upright image and EXIF orientation (for dust spots).
-pub(crate) static DEV_CACHE: std::sync::Mutex<Option<(String, image::RgbImage, u16)>> = std::sync::Mutex::new(None);
+pub(crate) static DEV_CACHE: std::sync::Mutex<Option<(String, siftshot::develop::Decoded)>> = std::sync::Mutex::new(None);
 
 /// Render an edit for the live preview (decoded once per photo, ~1600 px), as a data URL.
 #[tauri::command]
@@ -50,18 +50,19 @@ pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit,
         let local = local_path(&path).ok_or("Not a local file.")?;
         // The decoded pixels are kept for the photo (as stored, with their orientation), so each change
         // only renders; the render itself is the library's one path (develop::render_decoded).
-        let (src, o) = {
+        // A raw is developed from its sensor data once per photo (ADR 0023), then only rendered.
+        let src = {
             let mut c = DEV_CACHE.lock().unwrap_or_else(|p| p.into_inner());
             match c.as_ref() {
-                Some((p, img, o)) if *p == path => (img.clone(), *o),
+                Some((p, d)) if *p == path => d.clone(),
                 _ => {
-                    let (img, o) = siftshot::develop::decode_for_render(&local, max.clamp(400, 2400)).ok_or("Couldn't read this photo")?;
-                    *c = Some((path.clone(), img.clone(), o));
-                    (img, o)
+                    let d = siftshot::develop::decode_for_render(&local, max.clamp(400, 2400)).ok_or("Couldn't read this photo")?;
+                    *c = Some((path.clone(), d.clone()));
+                    d
                 }
             }
         };
-        let out = siftshot::develop::render_decoded(&local, src, o, &edit);
+        let out = siftshot::develop::render_decoded(&local, src, &edit);
         let buf = siftshot::preview::encode_jpeg(&out, 88).ok_or("Couldn't encode the preview")?;
         use base64::Engine as _;
         Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf)))

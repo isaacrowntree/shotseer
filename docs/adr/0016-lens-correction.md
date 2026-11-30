@@ -115,4 +115,10 @@ radius: green's source-radius multiplier at R = 0.5 / 0.75 / 0.9 / 1.0 is 0.9922
 1.0042 / 0.9881 / 0.9802 / 0.9816 from Sony's data (whose curve has a small mid-field bump).
 The profiles normalise radius on the calibration frame's aspect (3:2), as the lensfun path does;
 a photo cropped in camera to another aspect is corrected with that assumption.
+## Addendum (2026-11-30, ADR 0023)
+
+The ARW raw develop exists (`rawdev`). A photo rendered from it is `Picture::RawDevelop` (the caller says so:
+`lens::correction(…, developed)`, `develop::Decoded::developed`), and Sony's in-file parameters then apply in full
+(distortion, vignetting, CA). Its vignetting is balanced so the result equals the camera's correction on the sensor
+data (ADR 0023 §1). Thumbnails and the camera's picture keep the rule above.
 

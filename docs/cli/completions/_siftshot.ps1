@@ -1456,6 +1456,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'The JPEG to write')
             [CompletionResult]::new('--size', '--size', [CompletionResultType]::ParameterName, 'Long edge, px')
             [CompletionResult]::new('--suggested', '--suggested', [CompletionResultType]::ParameterName, 'With the photo''s suggested edit applied')
+            [CompletionResult]::new('--camera-picture', '--camera-picture', [CompletionResultType]::ParameterName, 'Start from the camera''s own JPEG instead of developing the raw''s sensor data (to compare; Settings `develop_from_raw` sets the default)')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')

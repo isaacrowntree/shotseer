@@ -24,3 +24,4 @@
 | [0020](0020-per-photo-state-registry.md) | Per-photo state: one registry of stores; moves outside Siftshot re-attach by exact content identity; edits travel in sidecars | Accepted, 2026-11-28 |
 | [0021](0021-siftshot-as-a-front-end-for-tools.md) | Siftshot as the desktop front end for the owner's tools (CLI contract, tools as components) and publishing to Nexxara | Accepted, 2026-11-28 |
 | [0022](0022-map-place-names-and-tiles.md) | The map: GeoNames place names as a downloaded component, OpenStreetMap tiles on by default (owner's choice) under the OSMF policy, a bundled offline outline; place tagging into Lightroom's IPTC fields, never over a place | Accepted, 2026-11-29 |
+| [0023](0023-raw-develop-matched-to-the-camera.md) | Raw photos are developed from their sensor data (in-house Sony ARW decoder, Core Image on a Mac for other makes), matched per photo to the camera's own JPEG; thumbnails keep the embedded previews | Accepted, 2026-11-30 |

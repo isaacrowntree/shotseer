@@ -2,7 +2,8 @@
 //! photo or clip, served from a bounded worker pool so a big grid doesn't
 //! hammer the card reader with hundreds of parallel reads.
 //!
-//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&p=view|pre|grid|edit][&e=<stamp>][&s=<size>&m=<mtime secs>]
+//! URL: thumb://localhost/<percent-encoded absolute path>?w=<max px>[&p=view|pre|grid|edit][&e=<stamp>][&d=1][&s=<size>&m=<mtime secs>]
+//! (`d=1`: the Edit view's source, a raw developed from its sensor data when Settings say so, ADR 0023)
 //! (`s`/`m`: stream LIB's offline catalog, for a file whose drive is unplugged; `e`: drawn with the photo's
 //! edit, `Shot.edit_stamp`, in the `edit` lane after every plain tile unless `p` says otherwise)
 //!
@@ -150,7 +151,10 @@ fn handle(req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     // PIPE: `e` asks for the picture with its edit; a stamp that's no longer the photo's gets the current
     // picture, not kept under that address. An unplugged file is shown from its plain thumbnails.
     let stamp = param(req, "e").filter(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+    // ADR 0023: `d=1` asks for the Edit view's source, a raw developed from its sensor data.
+    let developed = param(req, "d") == Some("1");
     let got = match stamp {
+        _ if developed && std::fs::metadata(&path).is_ok() => cache().get_developed(&path, width(req)).map(|(b, src)| (b, src, true)),
         Some(s) if std::fs::metadata(&path).is_ok() => cache().get_edited(&path, width(req), s),
         _ => cache().get_seen(&path, width(req), seen).map(|(b, src)| (b, src, true)),
     };

@@ -133,6 +133,8 @@ objc2-core-foundation = { version = "0.3.2", features = ["CFURL", "CFDictionary"
 objc2-image-io = { version = "0.3.2", features = ["CGImageSource", "CGImageProperties", "objc2-core-graphics"] }
 objc2-av-foundation = { version = "0.3.2", features = ["AVAsset", "AVAssetImageGenerator", "block2", "objc2-core-media", "objc2-core-graphics"] }
 objc2-core-media = { version = "0.3.2", features = ["CMTime"] }
+# Raw photos developed by Core Image's RAW engine (src/apple/rawfilter.rs, ADR 0023).
+objc2-core-image = { version = "0.3.2", default-features = false, features = ["std", "CIRAWFilter", "CIFilter", "CIImage", "CIContext", "objc2-core-foundation", "objc2-core-graphics", "objc2-image-io"] }
 # Card insert/remove events instead of polling /Volumes.
 objc2-disk-arbitration = "0.3.2"
 

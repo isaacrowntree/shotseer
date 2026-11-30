@@ -4,6 +4,7 @@
 //! | Route | Used for | Falls back to |
 //! |---|---|---|
 //! | [`imageio`] (ImageIO, hardware HEVC) | HEIF/HEIC/HIF photos: thumbnails, previews, culling, AI | none on Windows: a placeholder tile with a plain sentence ([`crate::preview::undecodable`]) |
+//! | [`rawfilter`] (Core Image's RAW engine) | developing raw photos from their sensor data (`crate::rawdev`) | the in-house Sony ARW decoder, then the camera's embedded picture |
 //! | [`avframe`] (AVFoundation, VideoToolbox) | a clip's first frame | ffmpeg (`video::frame`), then the card's thumbnail |
 //! | [`volumes`] (DiskArbitration) | card inserted / removed events | the 2 s mount-table poll |
 //! | [`backup`] (`NSURLIsExcludedFromBackupKey`) | keep re-downloadable components out of Time Machine | nothing (they're backed up) |
@@ -13,6 +14,7 @@
 pub mod avframe;
 pub mod backup;
 pub mod imageio;
+pub mod rawfilter;
 pub mod volumes;
 
 #[cfg(test)]

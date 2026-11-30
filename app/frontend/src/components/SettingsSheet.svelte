@@ -75,6 +75,9 @@
           <button class="btn" type="button" id="set-exports-pick" onclick={async () => { const f = await commands.pickFolder("Exports go to…", work.exports ?? null); if (f) work.exports = f; }}>Choose…</button>
           {#if work.exports}<button class="btn" type="button" id="set-exports-default" onclick={() => (work.exports = null)}>Beside the library</button>{/if}
           <span class="hint">Each export goes in a folder by year and day here, unless you choose another folder in the Export sheet.</span></div>
+        <!-- stream RAWDEV (ADR 0023): exports, Publish and Edit start from the raw's sensor data. -->
+        <label class="check"><input type="checkbox" id="set-raw-develop" bind:checked={work.develop_from_raw} />Develop raw photos from their sensor data</label>
+        <span class="hint">Exports, Publish and the Edit view start from the raw itself, matched to the camera's colours, without the camera's sharpening and JPEG compression (smoother skin when you brighten). Off: they start from the JPEG the camera put in the raw. Thumbnails always use the camera's picture.</span>
         <label class="check"><input type="checkbox" id="set-confirm" bind:checked={work.confirm} />Ask before importing</label>
         <label class="check"><input type="checkbox" id="set-verify" bind:checked={work.verify} />Verify every copy (re-read and compare checksums)</label>
         <label class="check"><input type="checkbox" id="set-eject" bind:checked={work.eject} />Eject the card after a clean import</label>

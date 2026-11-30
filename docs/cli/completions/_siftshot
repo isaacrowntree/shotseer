@@ -1866,6 +1866,7 @@ _arguments "${_arguments_options[@]}" : \
 '--out=[The JPEG to write]:OUT:_files' \
 '--size=[Long edge, px]:SIZE:_default' \
 '--suggested[With the photo'\''s suggested edit applied]' \
+'--camera-picture[Start from the camera'\''s own JPEG instead of developing the raw'\''s sensor data (to compare; Settings \`develop_from_raw\` sets the default)]' \
 '--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
