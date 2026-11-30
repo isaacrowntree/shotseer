@@ -523,11 +523,11 @@ export const COPY_TOOLS = [{"label":"Light","on":true,"tool":"light"},{"label":"
 
 export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
 
-export const PROCESS = 2 as const;
+export const PROCESS = 3 as const;
 
-export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"knee":0.550000011920929,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"knee":0.550000011920929,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805}] as const;
+export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"halo":0.0,"knee":0.550000011920929,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halo":0.0,"knee":0.550000011920929,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halo":0.11999999731779099,"knee":0.550000011920929,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":3,"wb":0.004000000189989805}] as const;
 
-export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
+export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
 
 /* Types */
 /**  Who Siftshot is signed in as at a destination. */
@@ -1398,6 +1398,16 @@ export type Edit_Deserialize = {
 	skin_lum?: number,
 	/**  Process 2: the subject mask, in the coordinates of the cropped output (`grade::Mask`). */
 	mask?: Mask_Deserialize | null,
+	/**
+	 *  Process 3: local contrast at a large radius on luminance (Lightroom's Clarity), inside the
+	 *  subject mask (the whole frame without one), 0…100.
+	 */
+	pop?: number,
+	/**
+	 *  Process 3: highlights on long hair (strands lifted, fine local contrast), inside the subject
+	 *  mask and never on faces (`Mask::faces`) or skin, 0…100.
+	 */
+	sheen?: number,
 };
 
 export type Edit_Serialize = {
@@ -1444,6 +1454,16 @@ export type Edit_Serialize = {
 	skin_lum?: number,
 	/**  Process 2: the subject mask, in the coordinates of the cropped output (`grade::Mask`). */
 	mask?: Mask_Serialize,
+	/**
+	 *  Process 3: local contrast at a large radius on luminance (Lightroom's Clarity), inside the
+	 *  subject mask (the whole frame without one), 0…100.
+	 */
+	pop?: number,
+	/**
+	 *  Process 3: highlights on long hair (strands lifted, fine local contrast), inside the subject
+	 *  mask and never on faces (`Mask::faces`) or skin, 0…100.
+	 */
+	sheen?: number,
 };
 
 export type Editor = "lightroom" | "lightcraft";
@@ -2386,6 +2406,10 @@ export type Look_Deserialize = {
 	purple_lum?: number,
 	skin_lum?: number,
 	mask?: Mask_Deserialize | null,
+	/**  Process 3: local contrast through the subject mask (Clarity), 0…100. */
+	pop?: number,
+	/**  Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100. */
+	sheen?: number,
 };
 
 /**
@@ -2408,6 +2432,10 @@ export type Look_Serialize = {
 	purple_lum: number,
 	skin_lum: number,
 	mask: Mask_Serialize | null,
+	/**  Process 3: local contrast through the subject mask (Clarity), 0…100. */
+	pop: number,
+	/**  Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100. */
+	sheen: number,
 };
 
 /**  Travel machine: its main library appeared on the network (its name). */
@@ -2505,28 +2533,33 @@ export type MapSettings_Serialize = {
 
 /**
  *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
- *  centred on the people).
+ *  centred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same
+ *  coordinates: Sheen is for long hair, never faces or the wisps at their edge.
  */
 export type Mask = Mask_Serialize | Mask_Deserialize;
 
 /**
  *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
- *  centred on the people).
+ *  centred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same
+ *  coordinates: Sheen is for long hair, never faces or the wisps at their edge.
  */
 export type Mask_Deserialize = {
 	ellipses: Ellipse_Deserialize[],
 	/**  Darkening outside, in EV (0…4; negative brightens the surround, −2 at most). */
 	ev: number,
+	faces?: Ellipse_Deserialize[],
 };
 
 /**
  *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
- *  centred on the people).
+ *  centred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same
+ *  coordinates: Sheen is for long hair, never faces or the wisps at their edge.
  */
 export type Mask_Serialize = {
 	ellipses: Ellipse_Serialize[],
 	/**  Darkening outside, in EV (0…4; negative brightens the surround, −2 at most). */
 	ev: number,
+	faces?: Ellipse_Serialize[],
 };
 
 /**  What matching changed on one photo. */
