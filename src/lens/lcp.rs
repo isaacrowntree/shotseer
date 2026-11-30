@@ -242,7 +242,7 @@ pub fn parse(xml: &str) -> Result<Vec<Profile>, String> {
             skipped.push("fisheye model".to_string());
         }
         let persp = kids.iter().find(|n| n.name == "PerspectiveModel");
-        let entry = persp.and_then(|p| {
+        let entry = persp.map(|p| {
             // A model's focal length and centre default to the perspective model's; its focal
             // length to the 35 mm-equivalent focal length over a full frame's 36 mm long side.
             let f35 = focal * crop / 36.0;
@@ -265,7 +265,7 @@ pub fn parse(xml: &str) -> Result<Vec<Profile>, String> {
             let sub: Vec<&Node> = p.children.iter().map(|&i| &nodes[i]).collect();
             let model = |names: &[&str], vig: bool| sub.iter().find(|n| names.contains(&n.name.as_str())).map(|n| geo(n, Some(&main), vig));
             let has_dist = (1..=3).any(|i| p.get(&format!("RadialDistortParam{i}")).is_some());
-            Some(Entry {
+            Entry {
                 focal,
                 aperture: li.num("ApertureValue").map(|av| 2f64.powf(av / 2.0)).filter(|a| a.is_finite() && *a > 0.5),
                 distance: li.num("FocusDistance").filter(|d| *d > 0.0),
@@ -274,7 +274,7 @@ pub fn parse(xml: &str) -> Result<Vec<Profile>, String> {
                 red: model(&["ChromaticRedGreenModel", "ChromaticRedModel"], false),
                 blue: model(&["ChromaticBlueGreenModel", "ChromaticBlueModel"], false),
                 vignette: model(&["VignetteModel"], true),
-            })
+            }
         });
         if entry.is_none() && !skipped.iter().any(|s| s == "fisheye model") {
             skipped.push("a calibration without a perspective model".to_string());
@@ -407,17 +407,16 @@ impl Profile {
         let dist_on =
             parts.distortion && geo.as_ref().is_some_and(|(a, b, _)| a.dist.or(a.green).is_some() && b.dist.or(b.green).is_some());
         let ca_on = parts.ca && geo.as_ref().is_some_and(|(a, b, _)| a.has_ca() && b.has_ca());
-        let vigs: Vec<&Entry> = self.entries.iter().filter(|e| e.vignette.is_some()).collect();
+        let vigs: Vec<(&Entry, Geo)> = self.entries.iter().filter_map(|e| e.vignette.map(|v| (e, v))).collect();
         let vig_on = parts.vignetting && !vigs.is_empty();
         let center = geo
             .as_ref()
             .and_then(|(a, _, _)| a.dist.or(a.green))
-            .or_else(|| vigs.first().and_then(|e| e.vignette))
+            .or_else(|| vigs.first().map(|(_, v)| *v))
             .map(|g| [g.cx.clamp(0.0, 1.0), g.cy.clamp(0.0, 1.0)])
             .unwrap_or([0.5, 0.5]);
         let unit = self.unit(center, crop);
-        let d = (dist_on || ca_on).then(|| {
-            let (a, b, t) = geo.clone().expect("checked above");
+        let d = geo.filter(|_| dist_on || ca_on).map(|(a, b, t)| {
             let one = |e: &Entry, rho: f64| -> [f64; 3] {
                 // Green's distortion: its own model when CA is corrected (Adobe's), else the main one.
                 let g = if ca_on { e.green.or(e.dist) } else { e.dist.or(e.green) };
@@ -440,7 +439,7 @@ impl Profile {
         let v = vig_on.then(|| {
             let ws: Vec<(f64, Geo)> = vigs
                 .iter()
-                .map(|e| {
+                .map(|&(e, v)| {
                     let stops = match (e.aperture, aperture) {
                         (Some(x), Some(y)) => 2.0 * (lf(x) - lf(y)) / 2f64.ln(),
                         _ => 0.0,
@@ -448,7 +447,7 @@ impl Profile {
                     let gap = ((lf(e.focal) - lf(focal)) * 4.0)
                         .hypot(stops)
                         .hypot(0.1 * (lf(e.distance.unwrap_or(far)) - lf(distance.unwrap_or(far))));
-                    (gap, e.vignette.expect("filtered"))
+                    (gap, v)
                 })
                 .collect();
             let exact = ws.iter().find(|(g, _)| *g < 1e-6).map(|(_, v)| *v);
@@ -521,7 +520,8 @@ pub fn load_dir(dir: &Path) -> Vec<Stored> {
 }
 
 type Listing = Vec<(PathBuf, u64, Option<std::time::SystemTime>)>;
-static CACHE: Mutex<Option<(PathBuf, Listing, Arc<Vec<Profile>>)>> = Mutex::new(None);
+type Cached = (PathBuf, Listing, Arc<Vec<Profile>>);
+static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
 
 /// The owner's profiles (parsed again only when the folder's files change).
 pub fn installed() -> Arc<Vec<Profile>> {
