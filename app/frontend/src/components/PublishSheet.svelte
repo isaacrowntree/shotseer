@@ -23,6 +23,10 @@
   let plan = $state<PublishPlanView | null>(null);
   let planning = $state(false);
   let planFor = "";
+  // Bumped when a send ends: the gallery changed, so the summary is read again.
+  let sends = $state(0);
+  // What the last send left out as unchanged (the report's count; the summary moves on).
+  let skipped = $state(0);
   let nothingToSend = $state<string | null>(null);
   let server = $state("");
   let account = $state<Account | null>(null);
@@ -54,9 +58,9 @@
   $effect(() => { const d = chosen?.id; if (d) { bracket = untrack(() => brackets[d]?.[0] ?? ""); replaceTouched = false; } });
   // The summary: planned against the gallery (read, nothing sent), again when the choices change.
   $effect(() => {
-    const d = chosen?.id, list = photos, s = send, m = useMarks && marksOn.length > 0, r = replace;
+    const d = chosen?.id, list = photos, s = send, m = useMarks && marksOn.length > 0, r = replace, n = sends;
     if (!d || !list.length || !account) { plan = null; return; }
-    const key = JSON.stringify([d, list, s, m, r]);
+    const key = JSON.stringify([d, list, s, m, r, n]);
     const t = setTimeout(() => {
       planFor = key; planning = true;
       commands.publishPlan(d, list, s, m, r).then((p) => {
@@ -95,7 +99,7 @@
         else if (p.error) problem = p.error;
       }),
       events.publishProgress.listen(({ payload: p }) => { progress = p; running = true; }),
-      events.publishDone.listen(({ payload: r }) => { report = r; running = false; progress = null; commands.publishStatus().then((s) => (jobs = s.jobs)).catch(() => {}); }),
+      events.publishDone.listen(({ payload: r }) => { report = r; running = false; progress = null; sends += 1; commands.publishStatus().then((s) => (jobs = s.jobs)).catch(() => {}); }),
     ];
     return () => { offs.forEach((o) => o.then((f) => f())); };
   });
@@ -121,13 +125,14 @@
       const b = bracket.trim();
       const st = await commands.publishStart(chosen, photos, send, share, useMarks && marksOn.length > 0, b || null, replace);
       plan = st.plan;
+      skipped = st.plan.unchanged;
       if (b && chosen) brackets = { ...brackets, [chosen.id]: [b, ...(brackets[chosen.id] ?? []).filter((x) => x.toLowerCase() !== b.toLowerCase())].slice(0, 12) };
       if (st.job) running = true;
       else nothingToSend = `Nothing to send: ${plural(st.plan.unchanged, "photo")} ${st.plan.unchanged === 1 ? "is" : "are"} in the gallery as ${st.plan.unchanged === 1 ? "it is" : "they are"} now.`;
     } catch (e) { problem = String(e); }
   }
   async function resume(id: string) {
-    problem = null; report = null;
+    problem = null; report = null; skipped = 0;
     try { await commands.publishResume(id); running = true; } catch (e) { problem = String(e); }
   }
   async function forget(id: string) { await commands.publishForget(id); jobs = jobs.filter((j) => j.id !== id); }
@@ -233,7 +238,7 @@
       {#if nothingToSend}<p class="muted" id="publish-nothing">{nothingToSend}</p>{/if}
       {#if report}
         <div class="result" id="publish-result">
-          <p><b>{report.cancelled ? "Cancelled: " : ""}{report.sent} sent{report.replaced ? `, ${report.replaced} replaced` : ""}{plan?.unchanged ? `, ${plan.unchanged} unchanged (not sent)` : ""}{report.duplicates ? `, ${report.duplicates} already there` : ""}{report.failed ? `, ${report.failed} failed` : ""}{report.pending ? `, ${report.pending} not sent yet` : ""}.</b></p>
+          <p><b>{report.cancelled ? "Cancelled: " : ""}{report.sent} sent{report.replaced ? `, ${report.replaced} replaced` : ""}{skipped ? `, ${skipped} unchanged (not sent)` : ""}{report.duplicates ? `, ${report.duplicates} already there` : ""}{report.failed ? `, ${report.failed} failed` : ""}{report.pending ? `, ${report.pending} not sent yet` : ""}.</b></p>
           {#if report.problem}<p class="problem">{report.problem}</p>{/if}
           {#if report.failed}<ul class="failures">{#each report.results.filter((r) => !r.ok) as r (r.photo)}<li>{name(r.photo)}: {r.error}</li>{/each}</ul>{/if}
           <p class="row">

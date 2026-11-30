@@ -118,6 +118,10 @@ impl WebDriver {
     /// Press at `(fx, fy)` of the element (fractions of its size, 0.5 = centre), move by `(dx, dy)` px in steps, release.
     pub async fn drag(&self, css: &str, from: (f64, f64), by: (f64, f64), pause: Duration) {
         let el = self.find(css).await;
+        // As for a click: a control below a scrolling panel's fold (Edit's sliders under the Looks
+        // panel) is out of bounds for pointer actions until it's scrolled to.
+        let arg = serde_json::to_value(&el).unwrap_or_default();
+        let _ = self.c.execute("arguments[0].scrollIntoView({ block: 'nearest' })", vec![arg]).await;
         let r = el.rectangle().await.unwrap_or_else(|e| panic!("rect of {css}: {e}"));
         let (x, y) = ((from.0 - 0.5) * r.2, (from.1 - 0.5) * r.3);
         let mut m = MouseActions::new("mouse".into())
