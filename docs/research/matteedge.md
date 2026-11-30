@@ -73,3 +73,38 @@ Vision's segmentation has no pixel of the motion-blurred arm and its pose finds 
 turns, lifted). The arm lies over the bright light behind her; the edge-aware limb growth needs a pose, and
 growing by brightness alone lifted the light with it, so it was dropped. Next step: a pose on the edit's
 developed render (the keep-outs already look there) or depth.
+
+## Stream CROWDBLUR: a motion blur into the next person (DSC01001)
+
+The man in white beside her is a headless piece (label 4, 18% of the frame) with her raised arm and
+a light streak. No pixel step from her to his shirt exceeds `EDGE_FREE` (bottleneck 0.024): her arm's
+motion blur is a ramp. Tried, on the camera's picture lifted where dark (512 px):
+
+| Measure | his shirt | DSC01123's skirt piece | verdict |
+|---|---|---|---|
+| RGB change across a window of 1% / 2% (bottleneck) | 0.13 / 0.16 | 0.14 / 0.17 | no: the skirt goes from white to shadow (0.83 → 0.38) |
+| chromaticity change across a window of 1% (bottleneck) | 0.06 | 0.01–0.05, flecks ≥ 0.08 at the frame's edge | close; anything past a colour change (legs under a skirt) would go |
+| chromaticity change **summed** along the gentlest path (`hue_travel`) | 0.08–0.17 | 0.00–0.03 | kept: a ramp counts in full, shading not at all |
+
+Seeds where the summed change is ≥ 0.08 (`HUE_FAR`), in pieces ≥ 0.2% of the frame. Her raised arm is
+in his piece, blurred over the purple haze that is seeded too, so the edge-aware distance (Euclidean
+over a ramp) gave its forearm to the crowd: −1.4 to −2.2 EV. Adding the hue change to that distance
+(350 px per unit) drew a cut across the forearm instead (its hue drifts along the blur). Kept: with
+no edge on the way, under half `HUE_FAR` of hue travel is the lifted's whoever is nearer, fading out
+by `HUE_FAR` (the arm 0.013–0.047, the shirt 0.076–0.17, the hand's tip 0.18).
+
+Roles: her pose has no wrist on the held arm; the man's pose (label 1, 0.7% of the frame) has his
+hand on her, at 0.28 of the best score and scale 0.70: partner; his larger piece (label 3, a head
+alone, 0.38) runs along label 1 for 33% of the long edge: partner by joining a partner.
+
+| DSC01001 lift (EV, output) | main | this stream |
+|---|---|---|
+| the man in white (shirt, jeans) | −0.67, −0.56 | −1.97, −1.52 |
+| her back, her raised arm | −0.71, −0.65 | 0.00, 0.00 |
+| the man in glasses (face, chest) | −0.44, −0.44 | 0.00, 0.00 |
+
+The other six frames checked (DSC01123, 01104, 01112, 01053, 00962, 01159) render the same (01112
+within 4 of 255 levels); `liftscan` 0 of 69 flagged with `--edit saved` and with the owner's steps.
+
+Before, the light streak in his piece was hers and set her brightness (p95 0.74 → everyone darkened
+0.72 EV); now her own p95 is 0.28, under the knee, so she keeps the whole lift.

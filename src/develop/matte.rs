@@ -49,8 +49,8 @@ pub const EASE: f32 = 0.25;
 pub const GUIDE_R: f32 = 0.008;
 pub const GUIDE_EPS: f32 = 0.002;
 /// The bump when how the matte is made changes (cache key). 4: the camera's picture kept beside
-/// it (the guide for `people::selected`).
-const VERSION: u32 = 4;
+/// it (the guide for `people::selected`). 5: the crowd past a change of hue (stream CROWDBLUR).
+const VERSION: u32 = 5;
 
 /// A person matte over the upright photo (0…255, softened), any aspect (sampled by fractions), with
 /// how dark the surroundings are at each point (`dark`, 0…255: 255 a black room), how bright the
