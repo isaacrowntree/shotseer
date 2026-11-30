@@ -1,0 +1,19 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-mobile-pair 1  "pair " 
+.SH NAME
+siftshot\-mobile\-pair \- Show a pairing QR code and code (once, for 10 minutes)
+.SH SYNOPSIS
+\fBsiftshot mobile pair\fR [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Show a pairing QR code and code (once, for 10 minutes)
+.SH OPTIONS
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say what would happen; show no code
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

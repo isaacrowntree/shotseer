@@ -85,7 +85,7 @@ fn server() -> String {
     Settings::load().publish.nexxara_url
 }
 
-fn store() -> Box<dyn siftshot::publish::SecretStore> {
+pub(crate) fn store() -> Box<dyn siftshot::publish::SecretStore> {
     if testing() && std::env::var_os("SIFTSHOT_TEST_KEYCHAIN").is_none() {
         return Box::new(publish::secrets::FileStore::new(Settings::path().with_file_name("test-secrets.json")));
     }

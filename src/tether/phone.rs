@@ -321,7 +321,7 @@ fn clean_name(name: &str) -> String {
 }
 
 /// [`crate::records::write_atomic`], readable by this user alone (the file names the paired phones).
-fn write_private(p: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(p: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = p.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
     let r = (|| -> Result<()> {
         let mut o = std::fs::OpenOptions::new();

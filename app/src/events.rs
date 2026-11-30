@@ -31,6 +31,8 @@ events! {
     "card-inserted" => CardInsertedEvent(CardInfo);
     /// A tray or Mac menu item the UI handles (its id).
     "menu" => MenuEvent(String);
+    /// The phone library's state changed (serving, a problem, the certificate…).
+    "mobile-status" => MobileStatusEvent(siftshot::mobile::Status);
     /// A message to show briefly (Mac menu actions).
     "toast" => ToastEvent(String);
     /// A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`.

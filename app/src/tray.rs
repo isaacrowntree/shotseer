@@ -15,8 +15,10 @@ pub(crate) fn show_main(app: &AppHandle) {
 
 /// The tray / menu bar icon's menu: open, inserted cards, sync, updates, settings, quit.
 pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Menu<tauri::Wry>> {
-    use tauri::menu::{MenuBuilder, MenuItemBuilder};
+    use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
     let mut m = MenuBuilder::new(app).item(&MenuItemBuilder::with_id("open", "Open Siftshot").build(app)?);
+    // Stream PHONE: the phone library's switch (ADR 0024).
+    let phone = CheckMenuItemBuilder::with_id("tray-phone", "Phone Library").checked(crate::mobile::is_on()).build(app)?;
     if !cards.is_empty() {
         m = m.separator();
         for c in cards {
@@ -32,13 +34,14 @@ pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Men
         if updates == "Updates Available…" {
             m = m.separator().item(&MenuItemBuilder::with_id("tray-updates", updates).build(app)?);
         }
-        return m.separator().item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?).build();
+        return m.separator().item(&phone).separator().item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?).build();
     }
     let settings = "Settings";
     m.separator()
         .item(&MenuItemBuilder::with_id("tray-sync", "Main Library & Travel…").build(app)?)
         .item(&MenuItemBuilder::with_id("tray-updates", updates).build(app)?)
         .item(&MenuItemBuilder::with_id("tray-settings", settings).build(app)?)
+        .item(&phone)
         .separator()
         .item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?)
         .build()
@@ -49,6 +52,11 @@ pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
         "open" => show_main(app),
         // Through the exit request, like ⌘Q: a running import finishes its file first (import::on_exit_requested).
         "quit" => app.exit(0),
+        "tray-phone" => {
+            if let Err(e) = crate::mobile::set_on(app, !crate::mobile::is_on()) {
+                let _ = ToastEvent(e).emit(app);
+            }
+        }
         "tray-sync" | "tray-updates" | "tray-settings" => {
             show_main(app);
             let _ = MenuEvent(id.trim_start_matches("tray-").to_string()).emit(app);

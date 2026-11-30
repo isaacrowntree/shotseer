@@ -96,6 +96,17 @@ keyring = "4.2"
 walkdir = "2.5.0"
 ureq = { version = "3.1.4", features = ["json"] }
 mdns-sd = "0.13"
+# The phone library (src/mobile, ADR 0025): HTTPS on the LAN with a Let's Encrypt certificate for a
+# per-install name under the build's zone (ACME DNS-01 through the DNS broker). ring as the one crypto provider.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+instant-acme = { version = "0.8.5", default-features = false, features = ["ring", "hyper-rustls", "rcgen", "time"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
+# The pairing QR code (SVG for Settings, text for the CLI).
+qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }
+# The install key that signs requests to the DNS broker (ECDSA P-256); already rustls' provider.
+ring = "0.17"
+# When the certificate runs out (renewal), read from the certificate itself.
+x509-parser = "0.18"
 # Every network address with its adapter name (the tether Host Name must not be a VPN tunnel).
 if-addrs = "0.13"
 zip = { version = "9.4.1", default-features = false, features = ["deflate"] }
@@ -158,6 +169,8 @@ windows-core = "0.62.2" # #[implement] names it
 [dev-dependencies]
 tempfile = "3.27.0"
 proptest = "1.7"
+# Test certificates' dates (rcgen takes `time`).
+time = "0.3"
 clap_mangen = "0.3"
 # LightCraft round trip (ADR 0019, tests/xmp_lightcraft.rs): LightCraft's own XMP reader, writer and merge,
 # at the craft-libs revision LightCraft 4d83814 pins. Tests only; never in the binaries. Bump both together

@@ -73,6 +73,8 @@ pub struct Settings {
     /// Exports, Publish and the Edit view develop raw photos from their sensor data (`rawdev`, ADR
     /// 0023), matched to the camera's colour; off, they start from the JPEG the camera put in the raw.
     pub develop_from_raw: bool,
+    /// The phone library (ADR 0024, `mobile`): off until switched on; its Cloudflare zone and name.
+    pub mobile: crate::mobile::MobileSettings,
 }
 
 /// The map's background (ADR 0022). OpenStreetMap's tiles are on by default (the owner's choice);
@@ -379,6 +381,7 @@ impl Default for Settings {
             map: MapSettings::default(),
             watermarks: vec![],
             develop_from_raw: true,
+            mobile: crate::mobile::MobileSettings::default(),
         }
     }
 }

@@ -17,3 +17,4 @@ Thumbs.db
 *.local.md
 .claude/settings.local.json
 /target-main
+/app/dist-phone/

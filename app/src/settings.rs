@@ -138,6 +138,9 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<Setti
     if settings.tether.password.is_empty() {
         settings.tether.password = Settings::load().tether.password;
     }
+    // The phone library's switch and install id change only through its own commands (Settings ›
+    // Phone, the tray, the CLI): a sheet opened before them never turns it back.
+    settings.mobile = Settings::load().mobile;
     // A newly chosen watermark picture becomes Siftshot's own copy (the original may be deleted).
     settings.watermarks = std::mem::take(&mut settings.watermarks)
         .into_iter()
@@ -147,6 +150,7 @@ pub(crate) fn save_settings(app: AppHandle, mut settings: Settings) -> Res<Setti
     settings.save().map_err(err)?;
     crate::thumbs::apply_settings(&settings);
     crate::tether::apply_tether(&app);
+    crate::mobile::apply();
     crate::people::spawn_people(app); // stream PEOPLE: starts finding faces once switched on
     Ok(settings)
 }

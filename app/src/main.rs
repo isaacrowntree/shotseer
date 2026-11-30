@@ -13,6 +13,7 @@ mod lens;
 mod library;
 mod logging;
 mod media;
+mod mobile;
 mod open;
 mod paths;
 mod people;
@@ -106,7 +107,7 @@ pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
 /// that every `#[tauri::command]` in app/src is in one of them.
 macro_rules! every_command {
     ($end:ident) => {
-        join_commands!($end [] settings::settings_commands updates::updates_commands media::media_commands sync::sync_commands tether::tether_commands tidy::tidy_commands logging::logging_commands platform::platform_commands import::import_commands library::library_commands open::open_commands cull::cull_commands ai::ai_commands find::find_commands develop::develop_commands lens::lens_commands perf::perf_commands thumbs::thumbs_commands people::people_commands places::places_commands tools::tools_commands publish::publish_commands share::share_commands)
+        join_commands!($end [] settings::settings_commands updates::updates_commands media::media_commands sync::sync_commands tether::tether_commands tidy::tidy_commands logging::logging_commands platform::platform_commands import::import_commands library::library_commands open::open_commands cull::cull_commands ai::ai_commands find::find_commands develop::develop_commands lens::lens_commands perf::perf_commands thumbs::thumbs_commands people::people_commands places::places_commands tools::tools_commands publish::publish_commands share::share_commands mobile::mobile_commands)
     };
 }
 
@@ -220,6 +221,7 @@ fn main() {
             apply_role(app.handle());
             spawn_home_watch(app.handle().clone());
             tether::apply_tether(app.handle());
+            mobile::start(app.handle()); // stream PHONE: serves the phone library while it's on
             tidy::watch_lightroom_held(app.handle());
             develop::watch_saved_edits(app.handle());
             // Test builds only (feature `e2e`): the UI test's bridge, when the test asks for it.
