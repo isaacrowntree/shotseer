@@ -1224,12 +1224,47 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(create-edition)
+_arguments "${_arguments_options[@]}" : \
+'--company=[The company\: its id or name (from \`destinations\`), or "none" for an event of your own. Without it, your one company if you have exactly one]:ID|NAME:_default' \
+'(--event-id)--event=[The event'\''s name (reused if the company has one by that name)]:NAME:_default' \
+'--event-id=[An existing event'\''s id instead of its name]:ID:_default' \
+'--edition=[The gallery'\''s name ("Day 1")]:NAME:_default' \
+'--starts=[Its first day (YYYY-MM-DD or an ISO date-time; default today)]:DATE:_default' \
+'--ends=[Its last day (default\: the first)]:DATE:_default' \
+'--timezone=[The gallery'\''s timezone for capture times (IANA, e.g. Australia/Sydney)]:ZONE:_default' \
+'--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
+'-n[Say what would be created (and whether it exists already); create nothing]' \
+'--dry-run[Say what would be created (and whether it exists already); create nothing]' \
+'-y[Don'\''t ask before creating (needed without a terminal)]' \
+'--yes[Don'\''t ask before creating (needed without a terminal)]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(edition-watermark)
+_arguments "${_arguments_options[@]}" : \
+'--edition=[The gallery'\''s id (from \`destinations\` or \`create-edition\`)]:ID:_default' \
+'--position=[Where it goes]:POSITION:(top-left top-right bottom-left bottom-right center tile)' \
+'--opacity=[0 (invisible) to 1]:OPACITY:_default' \
+'--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
+'-n[Check the picture and say what would be sent; send nothing]' \
+'--dry-run[Check the picture and say what would be sent; send nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file -- The picture:_files' \
+&& ret=0
+;;
 (upload)
 _arguments "${_arguments_options[@]}" : \
 '--edition=[The gallery'\''s id (from \`destinations\`)]:ID:_default' \
 '--picks=[Also the photos picked under this folder (a day, a segment or a library)]:DIR:_files' \
 '--send=[What goes\: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)]:SEND:(original full web)' \
 '--resume=[Carry on with an interrupted upload (its id from \`jobs\` or the end of the run)]:JOB:_default' \
+'--bracket=[Put every photo in this bracket in the gallery (photos named in --brackets go in theirs)]:NAME:_default' \
+'--brackets=[A JSON object of file → bracket name (or {"name", "key", "order"}) deciding each photo'\''s bracket; its files are uploaded too. Relative paths are from the manifest'\''s folder]:MANIFEST:_files' \
 '--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
 '--no-time[Don'\''t send the capture time]' \
 '--no-keywords[Don'\''t send keywords]' \
@@ -1307,6 +1342,14 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(create-edition)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edition-watermark)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (upload)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1368,6 +1411,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (destinations)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(create-edition)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edition-watermark)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -2220,6 +2271,14 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(create-edition)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(edition-watermark)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (upload)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -3039,17 +3098,29 @@ _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara_commands() {
 'signin:Sign in\: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain' \
 'signout:Forget the sign-in on this computer (revoke it in your Nexxara profile'\''s Connected apps)' \
 'status:Who you'\''re signed in as' \
-'destinations:The galleries (company › event › edition) you can upload to' \
+'destinations:The galleries (company › event › edition) you can upload to, and the companies you can create galleries in' \
+'create-edition:Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery' \
+'edition-watermark:Set a gallery'\''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)' \
 'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
 'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
     )
     _describe -t commands 'siftshot help publish nexxara commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__create-edition_commands] )) ||
+_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__create-edition_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help publish nexxara create-edition commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__destinations_commands] )) ||
 _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__destinations_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help publish nexxara destinations commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__edition-watermark_commands] )) ||
+_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__edition-watermark_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help publish nexxara edition-watermark commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__jobs_commands] )) ||
 _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__jobs_commands() {
@@ -3690,17 +3761,29 @@ _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara_commands() {
 'signin:Sign in\: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain' \
 'signout:Forget the sign-in on this computer (revoke it in your Nexxara profile'\''s Connected apps)' \
 'status:Who you'\''re signed in as' \
-'destinations:The galleries (company › event › edition) you can upload to' \
+'destinations:The galleries (company › event › edition) you can upload to, and the companies you can create galleries in' \
+'create-edition:Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery' \
+'edition-watermark:Set a gallery'\''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)' \
 'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
 'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
     )
     _describe -t commands 'siftshot publish help nexxara commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__create-edition_commands] )) ||
+_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__create-edition_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish help nexxara create-edition commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__destinations_commands] )) ||
 _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__destinations_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot publish help nexxara destinations commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__edition-watermark_commands] )) ||
+_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__edition-watermark_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish help nexxara edition-watermark commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__jobs_commands] )) ||
 _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__jobs_commands() {
@@ -3738,7 +3821,9 @@ _siftshot__subcmd__publish__subcmd__nexxara_commands() {
 'signin:Sign in\: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain' \
 'signout:Forget the sign-in on this computer (revoke it in your Nexxara profile'\''s Connected apps)' \
 'status:Who you'\''re signed in as' \
-'destinations:The galleries (company › event › edition) you can upload to' \
+'destinations:The galleries (company › event › edition) you can upload to, and the companies you can create galleries in' \
+'create-edition:Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery' \
+'edition-watermark:Set a gallery'\''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)' \
 'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
 'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
@@ -3746,10 +3831,20 @@ _siftshot__subcmd__publish__subcmd__nexxara_commands() {
     )
     _describe -t commands 'siftshot publish nexxara commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__create-edition_commands] )) ||
+_siftshot__subcmd__publish__subcmd__nexxara__subcmd__create-edition_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish nexxara create-edition commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__destinations_commands] )) ||
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__destinations_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot publish nexxara destinations commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__edition-watermark_commands] )) ||
+_siftshot__subcmd__publish__subcmd__nexxara__subcmd__edition-watermark_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish nexxara edition-watermark commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help_commands] )) ||
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help_commands() {
@@ -3757,7 +3852,9 @@ _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help_commands() {
 'signin:Sign in\: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain' \
 'signout:Forget the sign-in on this computer (revoke it in your Nexxara profile'\''s Connected apps)' \
 'status:Who you'\''re signed in as' \
-'destinations:The galleries (company › event › edition) you can upload to' \
+'destinations:The galleries (company › event › edition) you can upload to, and the companies you can create galleries in' \
+'create-edition:Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery' \
+'edition-watermark:Set a gallery'\''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)' \
 'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
 'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
@@ -3765,10 +3862,20 @@ _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help_commands() {
     )
     _describe -t commands 'siftshot publish nexxara help commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__create-edition_commands] )) ||
+_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__create-edition_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish nexxara help create-edition commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__destinations_commands] )) ||
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__destinations_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot publish nexxara help destinations commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__edition-watermark_commands] )) ||
+_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__edition-watermark_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish nexxara help edition-watermark commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__help_commands] )) ||
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__help_commands() {

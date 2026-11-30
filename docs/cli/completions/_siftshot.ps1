@@ -953,7 +953,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('signin', 'signin', [CompletionResultType]::ParameterValue, 'Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain')
             [CompletionResult]::new('signout', 'signout', [CompletionResultType]::ParameterValue, 'Forget the sign-in on this computer (revoke it in your Nexxara profile''s Connected apps)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Who you''re signed in as')
-            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
+            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
+            [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
+            [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
             [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
@@ -989,11 +991,43 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'siftshot;publish;nexxara;create-edition' {
+            [CompletionResult]::new('--company', '--company', [CompletionResultType]::ParameterName, 'The company: its id or name (from `destinations`), or "none" for an event of your own. Without it, your one company if you have exactly one')
+            [CompletionResult]::new('--event', '--event', [CompletionResultType]::ParameterName, 'The event''s name (reused if the company has one by that name)')
+            [CompletionResult]::new('--event-id', '--event-id', [CompletionResultType]::ParameterName, 'An existing event''s id instead of its name')
+            [CompletionResult]::new('--edition', '--edition', [CompletionResultType]::ParameterName, 'The gallery''s name ("Day 1")')
+            [CompletionResult]::new('--starts', '--starts', [CompletionResultType]::ParameterName, 'Its first day (YYYY-MM-DD or an ISO date-time; default today)')
+            [CompletionResult]::new('--ends', '--ends', [CompletionResultType]::ParameterName, 'Its last day (default: the first)')
+            [CompletionResult]::new('--timezone', '--timezone', [CompletionResultType]::ParameterName, 'The gallery''s timezone for capture times (IANA, e.g. Australia/Sydney)')
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be created (and whether it exists already); create nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be created (and whether it exists already); create nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask before creating (needed without a terminal)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask before creating (needed without a terminal)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;edition-watermark' {
+            [CompletionResult]::new('--edition', '--edition', [CompletionResultType]::ParameterName, 'The gallery''s id (from `destinations` or `create-edition`)')
+            [CompletionResult]::new('--position', '--position', [CompletionResultType]::ParameterName, 'Where it goes')
+            [CompletionResult]::new('--opacity', '--opacity', [CompletionResultType]::ParameterName, '0 (invisible) to 1')
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Check the picture and say what would be sent; send nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Check the picture and say what would be sent; send nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'siftshot;publish;nexxara;upload' {
             [CompletionResult]::new('--edition', '--edition', [CompletionResultType]::ParameterName, 'The gallery''s id (from `destinations`)')
             [CompletionResult]::new('--picks', '--picks', [CompletionResultType]::ParameterName, 'Also the photos picked under this folder (a day, a segment or a library)')
             [CompletionResult]::new('--send', '--send', [CompletionResultType]::ParameterName, 'What goes: original (as it is; a RAW as its JPEG, else rendered), full (rendered with its edit), web (2560 px)')
             [CompletionResult]::new('--resume', '--resume', [CompletionResultType]::ParameterName, 'Carry on with an interrupted upload (its id from `jobs` or the end of the run)')
+            [CompletionResult]::new('--bracket', '--bracket', [CompletionResultType]::ParameterName, 'Put every photo in this bracket in the gallery (photos named in --brackets go in theirs)')
+            [CompletionResult]::new('--brackets', '--brackets', [CompletionResultType]::ParameterName, 'A JSON object of file → bracket name (or {"name", "key", "order"}) deciding each photo''s bracket; its files are uploaded too. Relative paths are from the manifest''s folder')
             [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
             [CompletionResult]::new('--no-time', '--no-time', [CompletionResultType]::ParameterName, 'Don''t send the capture time')
             [CompletionResult]::new('--no-keywords', '--no-keywords', [CompletionResultType]::ParameterName, 'Don''t send keywords')
@@ -1042,7 +1076,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('signin', 'signin', [CompletionResultType]::ParameterValue, 'Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain')
             [CompletionResult]::new('signout', 'signout', [CompletionResultType]::ParameterValue, 'Forget the sign-in on this computer (revoke it in your Nexxara profile''s Connected apps)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Who you''re signed in as')
-            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
+            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
+            [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
+            [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
             [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
@@ -1059,6 +1095,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;publish;nexxara;help;destinations' {
+            break
+        }
+        'siftshot;publish;nexxara;help;create-edition' {
+            break
+        }
+        'siftshot;publish;nexxara;help;edition-watermark' {
             break
         }
         'siftshot;publish;nexxara;help;upload' {
@@ -1082,7 +1124,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('signin', 'signin', [CompletionResultType]::ParameterValue, 'Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain')
             [CompletionResult]::new('signout', 'signout', [CompletionResultType]::ParameterValue, 'Forget the sign-in on this computer (revoke it in your Nexxara profile''s Connected apps)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Who you''re signed in as')
-            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
+            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
+            [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
+            [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
             [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
@@ -1098,6 +1142,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;publish;help;nexxara;destinations' {
+            break
+        }
+        'siftshot;publish;help;nexxara;create-edition' {
+            break
+        }
+        'siftshot;publish;help;nexxara;edition-watermark' {
             break
         }
         'siftshot;publish;help;nexxara;upload' {
@@ -1702,7 +1752,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('signin', 'signin', [CompletionResultType]::ParameterValue, 'Sign in: shows a code to approve on Nexxara (opens it in the browser); the token goes in the keychain')
             [CompletionResult]::new('signout', 'signout', [CompletionResultType]::ParameterValue, 'Forget the sign-in on this computer (revoke it in your Nexxara profile''s Connected apps)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Who you''re signed in as')
-            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to')
+            [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
+            [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
+            [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
             [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
@@ -1718,6 +1770,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;publish;nexxara;destinations' {
+            break
+        }
+        'siftshot;help;publish;nexxara;create-edition' {
+            break
+        }
+        'siftshot;help;publish;nexxara;edition-watermark' {
             break
         }
         'siftshot;help;publish;nexxara;upload' {

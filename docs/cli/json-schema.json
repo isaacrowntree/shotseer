@@ -4418,10 +4418,190 @@
     "title": "ProfileInfo",
     "type": "object"
   },
-  "publish nexxara destinations": {
+  "publish nexxara create-edition": {
+    "$defs": {
+      "Company": {
+        "description": "A company (or \"No company\": `id` None) the user may create galleries in.",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreatedEdition": {
+        "description": "The gallery a [`NewEdition`] gave.",
+        "properties": {
+          "company_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created": {
+            "description": "False: it already existed (same company, event and gallery names).",
+            "type": "boolean"
+          },
+          "event_created": {
+            "type": "boolean"
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "event_id",
+          "created",
+          "event_created"
+        ],
+        "type": "object"
+      },
+      "NewEdition": {
+        "description": "A gallery to create (Nexxara: an edition, in an event created too if there's none by that\nname in the company). Creating the same names again gives back the same gallery.",
+        "properties": {
+          "companyId": {
+            "description": "None: an event of the user's own, in no company.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "editionName": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eventId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "eventName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startsAt": {
+            "description": "`YYYY-MM-DD` or an ISO date-time (its date is used); none: today.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "description": "IANA zone for the gallery's capture times (\"Australia/Sydney\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "editionName"
+        ],
+        "type": "object"
+      }
+    },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "`publish nexxara destinations`: the galleries you may upload to.",
+    "description": "`publish nexxara create-edition --json`: the gallery (created, or the existing one with the same\ncompany, event and gallery names), or with `--dry-run` what would be asked for and whether it\nalready exists.",
     "properties": {
+      "company": {
+        "$ref": "#/$defs/Company"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "edition": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CreatedEdition"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The gallery (null with --dry-run)."
+      },
+      "existing": {
+        "description": "A gallery you can already upload to with these names (`destinations`' shape), if any."
+      },
+      "request": {
+        "$ref": "#/$defs/NewEdition"
+      },
+      "server": {
+        "type": "string"
+      },
+      "url": {
+        "description": "The gallery's page, when it's among your destinations.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "server",
+      "company",
+      "request",
+      "dry_run"
+    ],
+    "title": "PublishCreateEditionOut",
+    "type": "object"
+  },
+  "publish nexxara destinations": {
+    "$defs": {
+      "Company": {
+        "description": "A company (or \"No company\": `id` None) the user may create galleries in.",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`publish nexxara destinations`: the galleries you may upload to, and the companies you may\ncreate galleries in (`create-edition --company`).",
+    "properties": {
+      "companies": {
+        "description": "`{ \"id\" (null: no company, an event of your own), \"name\" }` each.",
+        "items": {
+          "$ref": "#/$defs/Company"
+        },
+        "type": "array"
+      },
       "destinations": {
         "description": "`{ \"id\", \"group\", \"subgroup\", \"name\", \"date\", \"protected\" }` each.",
         "items": true,
@@ -4429,9 +4609,105 @@
       }
     },
     "required": [
-      "destinations"
+      "destinations",
+      "companies"
     ],
     "title": "PublishDestinations",
+    "type": "object"
+  },
+  "publish nexxara edition-watermark": {
+    "$defs": {
+      "WatermarkSet": {
+        "description": "A gallery watermark as the destination stored it.",
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "edition": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "opacity": {
+            "format": "float",
+            "type": "number"
+          },
+          "position": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edition",
+          "key",
+          "file_name",
+          "content_type",
+          "position",
+          "opacity"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`publish nexxara edition-watermark --json`: what was sent (an SVG goes as a PNG drawn from it)\nand, unless `--dry-run`, the watermark as Nexxara stored it.",
+    "properties": {
+      "bytes": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "content_type": {
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "edition": {
+        "type": "string"
+      },
+      "file": {
+        "type": "string"
+      },
+      "opacity": {
+        "format": "float",
+        "type": "number"
+      },
+      "position": {
+        "type": "string"
+      },
+      "rasterised": {
+        "description": "The file was an SVG, drawn as a PNG (Nexxara's overlay doesn't draw SVG).",
+        "type": "boolean"
+      },
+      "server": {
+        "type": "string"
+      },
+      "watermark": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/WatermarkSet"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "server",
+      "edition",
+      "file",
+      "content_type",
+      "bytes",
+      "rasterised",
+      "position",
+      "opacity",
+      "dry_run"
+    ],
+    "title": "PublishEditionWatermarkOut",
     "type": "object"
   },
   "publish nexxara jobs": {
