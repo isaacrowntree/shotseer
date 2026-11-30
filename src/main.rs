@@ -1000,13 +1000,6 @@ pub(crate) enum StyleArg {
 }
 
 /// `tether --source`.
-/// `suggest-edit --style`.
-#[derive(Clone, Copy, ValueEnum)]
-pub(crate) enum StyleArg {
-    Natural,
-    Club,
-}
-
 #[derive(Clone, Copy, ValueEnum)]
 pub(crate) enum SourceArg {
     /// The camera's FTP transfer.
