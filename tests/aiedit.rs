@@ -175,7 +175,7 @@ fn suggest_render_apply_keeps_the_crop_and_stale_is_skipped() {
     assert!(o["skipped"][0]["why"].as_str().unwrap().contains("stale"), "{o}");
     let e = siftshot::develop::edit_for(&a);
     assert_eq!((e.exposure, e.blacks, e.angle, e.pop, e.sheen, e.mist), (1.6, -40.0, 1.5, 35.0, 40.0, 40.0));
-    assert_eq!(e.process, siftshot::develop::MIST_PROCESS, "Mist renders with process 4");
+    assert_eq!(e.process, siftshot::develop::PROCESS, "a suggestion renders with the current process (Mist and later)");
     assert_eq!(e.crop, crop.crop, "the owner's crop kept");
     assert!(siftshot::develop::suggest::get(&a).is_none());
     // Dismiss the stale one.

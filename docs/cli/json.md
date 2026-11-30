@@ -116,6 +116,7 @@ The error object, `error`:
 | [`siftshot mobile pair`](#mobile-pair) | one object | yes, `--dry-run` |
 | [`siftshot mobile qr`](#mobile-qr) | one object | no |
 | [`siftshot mobile revoke`](#mobile-revoke) | one object | yes, `--dry-run` |
+| [`siftshot mobile forget`](#mobile-forget) | one object | yes, `--dry-run` |
 | [`siftshot watermark list`](#watermark-list) | one object | no |
 | [`siftshot export`](#export) | one object | yes, `--dry-run` |
 | [`siftshot watermark add`](#watermark-add) | one object | yes, `--dry-run` |
@@ -755,6 +756,7 @@ Besides `schema` and `command`:
 |---|---|---|
 | `cert` | MobileCert or null (may be absent) | The certificate on disk. |
 | `devices` | array of MobileDevice |  |
+| `forget_pending` | array of MobileForgetPending | Computers forgotten here whose Cloudflare cleanup (tunnel, names) hasn't gone through yet: retried when the app starts and every 10 minutes while it runs. Empty almost always. |
 | `host` | string or null (may be absent) | The host of `url` (None until the install id is made, when first switched on or paired). |
 | `lan_url` | string or null (may be absent) | This network's address `https://<install-id>.siftshot.<zone>:<port>`. |
 | `on` | boolean |  |
@@ -835,6 +837,21 @@ Besides `schema` and `command`:
 |---|---|---|
 | `dry_run` | boolean |  |
 | `revoked` | array of MobileDevice |  |
+
+
+### mobile-forget
+
+`siftshot mobile forget --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `done` | MobileForgotten or null (may be absent) | What was done; null with --dry-run. |
+| `dry_run` | boolean |  |
+| `install_id` | string or null (may be absent) | The install id forgotten (or that would be); null: none was ever made. |
+| `pending` | array of MobileForgetPending | Earlier forgets whose Cloudflare part is still waiting for the DNS broker (tried again first). |
+| `phones` | array of MobileDevice | The phones that are (or would be) revoked. |
 
 
 ### watermark-list
