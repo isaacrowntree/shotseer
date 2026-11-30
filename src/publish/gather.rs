@@ -254,6 +254,9 @@ impl Context {
                     .map(|fs| fs.faces.iter().map(|f| FaceBox { x: f.x, y: f.y, w: f.w, h: f.h }).collect()),
             };
             if let Some(b) = boxes {
+                // A face at the frame's edge can be detected partly outside it; Nexxara takes
+                // boxes inside the picture only (and refuses the batch otherwise): clip them.
+                let b: Vec<FaceBox> = b.into_iter().filter_map(clip_box).collect();
                 pr.metadata.faces = Some(Faces { count: b.len() as u32, boxes: b });
             }
         }
@@ -278,5 +281,33 @@ mod tests {
         assert_eq!(jpeg_twin(&d.path().join("DSC1.ARW")), Some(d.path().join("DSC1.JPG")));
         assert_eq!(jpeg_twin(&d.path().join("DSC2.ARW")), None);
         assert_eq!(jpeg_twin(&d.path().join("DSC1.JPG")), None);
+    }
+}
+
+/// A face box clipped to the picture (fractions 0–1); None when nothing of it is inside or it isn't a number.
+fn clip_box(b: FaceBox) -> Option<FaceBox> {
+    if ![b.x, b.y, b.w, b.h].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    if b.x >= 0.0 && b.y >= 0.0 && b.x + b.w <= 1.0 && b.y + b.h <= 1.0 && b.w > 0.0 && b.h > 0.0 {
+        return Some(b);
+    }
+    let (x0, y0) = (b.x.max(0.0), b.y.max(0.0));
+    let (x1, y1) = ((b.x + b.w).min(1.0), (b.y + b.h).min(1.0));
+    (x1 > x0 && y1 > y0).then_some(FaceBox { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+
+    #[test]
+    fn a_face_past_the_edge_is_clipped_to_the_picture_and_one_outside_it_dropped() {
+        let c = clip_box(FaceBox { x: 0.9, y: -0.05, w: 0.2, h: 0.2 }).unwrap();
+        assert!((c.x - 0.9).abs() < 1e-6 && c.y == 0.0 && (c.w - 0.1).abs() < 1e-6 && (c.h - 0.15).abs() < 1e-6);
+        assert_eq!(clip_box(FaceBox { x: 1.2, y: 0.5, w: 0.1, h: 0.1 }), None);
+        assert_eq!(clip_box(FaceBox { x: f32::NAN, y: 0.5, w: 0.1, h: 0.1 }), None);
+        let inside = FaceBox { x: 0.2, y: 0.3, w: 0.1, h: 0.1 };
+        assert_eq!(clip_box(inside), Some(inside));
     }
 }

@@ -34,6 +34,39 @@ mod updates;
 
 use prelude::*;
 
+/// Started as `siftshot` (lowercase) means the CLI was wanted: on a case-insensitive disk (macOS,
+/// Windows) a build's `target/release/siftshot` and this app's `Siftshot` are one file, so building
+/// the app replaces the CLI there, and running it would open the app (and start tethering) instead
+/// of answering. The installed app is always started as `Siftshot`. Hand over to the CLI the build
+/// sets aside (`target/siftshot-cli`, see xtask) when it's there; else say what happened.
+fn cli_by_mistake() {
+    let Some(arg0) = std::env::args_os().next() else { return };
+    let p = std::path::PathBuf::from(&arg0);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    if stem != "siftshot" {
+        return;
+    }
+    let exe = std::env::current_exe().unwrap_or(p);
+    let aside = exe
+        .parent()
+        .and_then(|d| d.parent())
+        .map(|t| t.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" }));
+    if let Some(cli) = aside.filter(|c| c.is_file()) {
+        let status = std::process::Command::new(&cli).args(std::env::args_os().skip(1)).status();
+        match status {
+            Ok(s) => std::process::exit(s.code().unwrap_or(1)),
+            Err(e) => eprintln!("siftshot: couldn't run {}: {e}", cli.display()),
+        }
+    } else {
+        eprintln!(
+            "siftshot: this is the Siftshot app, not the CLI: on this disk the two share a file name, and building the \
+             app replaced the CLI. Run `cargo build --release --bin siftshot` again, or use target/siftshot-cli after \
+             `cargo xtask mac-install`."
+        );
+    }
+    std::process::exit(2);
+}
+
 /// One card's scan: its photos and clips, and everything else on it.
 pub(crate) type CardScan = (Vec<Item>, Vec<card::Leftover>);
 
@@ -117,6 +150,7 @@ fn specta() -> tauri_specta::Builder<tauri::Wry> {
 }
 
 fn main() {
+    cli_by_mistake();
     perf::init(); // SIFTSHOT_PERF trace (no-op when unset)
     // Velopack's install / update / uninstall hooks run (and exit) here, before anything else.
     update::velopack_hooks(unregister_explorer_menu, cli_on_path);
