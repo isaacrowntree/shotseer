@@ -745,6 +745,11 @@ pub enum Base {
 /// upright aspect as the RAW's built-in picture (within 0.5%), so crops, spots and masks, which are
 /// fractions of the frame, land in the same place; a JPEG the camera cut to another aspect (16:9,
 /// 1:1) is passed over.
+/// Bumped whenever the develop maths change what a saved edit renders to (not for new tools, which
+/// change the edit): publishing keys renders by it, so `upload --replace` re-sends what now looks
+/// different. 2: Sheen only against a dark backdrop.
+pub const RENDER_VERSION: u32 = 2;
+
 pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
     pixels_for(path, Base::Best)
 }

@@ -110,6 +110,10 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
 }
 
 /// One edit's Pop and Sheen for a `w`×`h` output.
+/// Sheen's backdrop: the luminance of the wider surroundings (the Pop level, 1.5% of the long edge)
+/// below which hair counts as against a dark background, fading out by the second value.
+pub const BACKDROP: (f32, f32) = (0.05, 0.12);
+
 pub struct Presence {
     pop: f32,
     sheen: f32,
@@ -135,7 +139,9 @@ impl Presence {
         }
         let levels: Vec<(u32, f32)> = [(pop, p.pop_grid, p.pop_radius), (sheen, p.sheen_grid, p.sheen_radius)]
             .iter()
-            .map(|&(a, g, r)| (if a != 0.0 { g } else { 0 }, r))
+            .enumerate()
+            // The Pop level doubles as Sheen's backdrop (the wider surroundings), so it's built for either.
+            .map(|(k, &(a, g, r))| (if a != 0.0 || (k == 0 && sheen != 0.0) { g } else { 0 }, r))
             .collect();
         let dims: Vec<(usize, usize)> = levels
             .iter()
@@ -254,7 +260,11 @@ impl Presence {
                 let d = l - b;
                 let up = smoothstep(0.0, 0.02, d);
                 let band = smoothstep(0.01, 0.04, l) * (1.0 - smoothstep(0.18, 0.3, l));
-                let w = self.sheen * inside * hair * up;
+                // Only hair against a dark backdrop (the owner: "should only be on black / dark
+                // backgrounds"): curls over skin or clothes left light trails, the fine contrast
+                // brightening the skin beside every dark strand.
+                let backdrop = self.pop_level.as_ref().map_or(1.0, |pl| 1.0 - smoothstep(BACKDROP.0, BACKDROP.1, pl.sample(x, y)));
+                let w = self.sheen * inside * hair * up * backdrop;
                 let dark = 1.0 - smoothstep(0.1, 0.5, b);
                 l2 = l2 * (self.sheen_lift * w * band).exp2() + self.sheen_gain * w * dark * limit(d);
             }
@@ -413,6 +423,39 @@ mod tests {
             faces: vec![Ellipse { cx: 0.5, cy: 80.0 / 300.0, rx: 40.0 / 400.0 * 1.67, ry: 50.0 / 400.0 * 1.67, feather: 0.25 }],
         };
         (img, m)
+    }
+
+    /// Hair lying over a lit body gets no Sheen (it left light trails on the skin beside each curl,
+    /// DSC00975); the same strands against a black room still do.
+    #[test]
+    fn sheen_only_where_the_backdrop_is_dark() {
+        let (w, h) = (400u32, 300u32);
+        // Dark strands every 9 px with a faint highlight; left half over a dim purple-lit body
+        // (no skin hue: the case the skin test missed), right half over black.
+        let img = RgbImage::from_fn(w, h, |x, _| {
+            let strand = x % 9;
+            let lit = x < w / 2;
+            match (lit, strand) {
+                (_, 0) => Rgb([60, 55, 62]),
+                (_, 1..=3) => Rgb([14, 12, 16]),
+                (true, _) => Rgb([92, 70, 104]),
+                (false, _) => Rgb([4, 4, 5]),
+            }
+        });
+        let mut out = img.clone();
+        tone(&mut out, &Edit { sheen: 100.0, ..Default::default() });
+        let change = |x0: u32, x1: u32| {
+            let mut m = 0i32;
+            for y in 100..200 {
+                for x in x0..x1 {
+                    let (a, b) = (img.get_pixel(x, y), out.get_pixel(x, y));
+                    m = m.max((0..3).map(|c| (b[c] as i32 - a[c] as i32).abs()).max().unwrap_or(0));
+                }
+            }
+            m
+        };
+        assert!(change(40, 160) <= 2, "hair over a lit body changed by {}", change(40, 160));
+        assert!(change(240, 360) >= 8, "hair against black should still gain sheen ({})", change(240, 360));
     }
 
     /// Sheen lifts the highlights on long hair (strands), leaves the hair between them, the face, the
