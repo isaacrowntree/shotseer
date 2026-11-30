@@ -47,6 +47,12 @@ const COMPONENTS: &[(&str, &str, &str, &str)] = &[
         "Apache-2.0",
         "Model weights by Google; downloaded on request.",
     ),
+    (
+        "cloudflared (phone library tunnel connector)",
+        "cloudflare/cloudflared GitHub releases",
+        "Apache-2.0",
+        "Downloaded on request, only once a tunnel mode is chosen for the phone library, checked against GitHub's published SHA-256, and run as a separate program; never linked or redistributed by Siftshot. Source: github.com/cloudflare/cloudflared.",
+    ),
     ("YuNet face detector", "opencv/opencv_zoo face_detection_yunet", "MIT", "Downloaded on request (Windows)."),
     (
         "SFace face recognition (People)",

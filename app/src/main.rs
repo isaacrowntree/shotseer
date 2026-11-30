@@ -348,7 +348,10 @@ fn main() {
             // only as Exit, just before the process ends, so that one waits right there.
             match &_event {
                 tauri::RunEvent::ExitRequested { api, .. } => on_exit_requested(_app, api),
-                tauri::RunEvent::Exit => finish_for_exit(_app),
+                tauri::RunEvent::Exit => {
+                    mobile::stop_for_exit(); // cloudflared ends with Siftshot
+                    finish_for_exit(_app)
+                }
                 _ => {}
             }
             // stream MAC: once launched, the Finder service and Dock menu, then show the window

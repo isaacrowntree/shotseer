@@ -75,6 +75,13 @@
       <a class="chip" href="#siftshot-phone-status">siftshot phone status</a>
       <a class="chip" href="#siftshot-phone-pair">siftshot phone pair</a>
       <a class="chip" href="#siftshot-phone-forget">siftshot phone forget</a>
+      <a class="chip" href="#siftshot-mobile">siftshot mobile</a>
+      <a class="chip" href="#siftshot-mobile-status">siftshot mobile status</a>
+      <a class="chip" href="#siftshot-mobile-on">siftshot mobile on</a>
+      <a class="chip" href="#siftshot-mobile-off">siftshot mobile off</a>
+      <a class="chip" href="#siftshot-mobile-pair">siftshot mobile pair</a>
+      <a class="chip" href="#siftshot-mobile-qr">siftshot mobile qr</a>
+      <a class="chip" href="#siftshot-mobile-revoke">siftshot mobile revoke</a>
       <a class="chip" href="#siftshot-segment">siftshot segment</a>
       <a class="chip" href="#siftshot-segment-list">siftshot segment list</a>
       <a class="chip" href="#siftshot-segment-rename">siftshot segment rename</a>
@@ -183,6 +190,7 @@
       <li><a href="#siftshot-watch"><code>watch</code></a> Wait for a camera card in the terminal and offer to import it (what the tray does)</li>
       <li><a href="#siftshot-tether"><code>tether</code></a> Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera's FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)</li>
       <li><a href="#siftshot-phone"><code>phone</code></a> Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones</li>
+      <li><a href="#siftshot-mobile"><code>mobile</code></a> The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)</li>
       <li><a href="#siftshot-segment"><code>segment</code></a> A day's segments: numbered sub-folders (&quot;01 Ceremony&quot;, &quot;02&quot;) started while tethered, named now or later</li>
       <li><a href="#siftshot-export"><code>export</code></a> Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits</li>
       <li><a href="#siftshot-watermark"><code>watermark</code></a> Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on</li>
@@ -1021,6 +1029,105 @@
       <dd>Every paired phone</dd>
       <dt><code>-n, --dry-run</code></dt>
       <dd>Say which phones would be forgotten; change nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask &quot;are you sure?&quot;</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-mobile">
+    <h2><a href="#siftshot-mobile">siftshot mobile</a></h2>
+    <p>The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)</p>
+    <pre class="usage">siftshot mobile &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-mobile-status"><code>status</code></a> On or off, its address, the certificate, what the app reports and the paired phones</li>
+      <li><a href="#siftshot-mobile-on"><code>on</code></a> Serve the library to paired phones (the app does, while it's open)</li>
+      <li><a href="#siftshot-mobile-off"><code>off</code></a> Stop serving it (paired phones stay paired)</li>
+      <li><a href="#siftshot-mobile-pair"><code>pair</code></a> Show a pairing QR code and code (once, for 10 minutes)</li>
+      <li><a href="#siftshot-mobile-qr"><code>qr</code></a> The QR code: the pairing address while a code is shown, else the library's address</li>
+      <li><a href="#siftshot-mobile-revoke"><code>revoke</code></a> Revoke a paired phone (by name or id), or every one with --all. Asks first</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-mobile-status">
+    <h2><a href="#siftshot-mobile-status">siftshot mobile status</a></h2>
+    <p>On or off, its address, the certificate, what the app reports and the paired phones</p>
+    <pre class="usage">siftshot mobile status [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-mobile-on">
+    <h2><a href="#siftshot-mobile-on">siftshot mobile on</a></h2>
+    <p>Serve the library to paired phones (the app does, while it's open)</p>
+    <pre class="usage">siftshot mobile on [OPTIONS]</pre>
+    <dl>
+      <dt><code>--mode &lt;MODE&gt;</code></dt>
+      <dd>How phones reach it: `auto` (the tunnel's address, which works anywhere, also with WARP; this network's while the tunnel isn't up), `tunnel` (anywhere only, through Cloudflare) or `lan` (this network only). Unchanged when not given <span class="muted">(one of <code>auto</code>, <code>tunnel</code>, <code>lan</code>)</span></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would change; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-mobile-off">
+    <h2><a href="#siftshot-mobile-off">siftshot mobile off</a></h2>
+    <p>Stop serving it (paired phones stay paired)</p>
+    <pre class="usage">siftshot mobile off [OPTIONS]</pre>
+    <dl>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would change; change nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-mobile-pair">
+    <h2><a href="#siftshot-mobile-pair">siftshot mobile pair</a></h2>
+    <p>Show a pairing QR code and code (once, for 10 minutes)</p>
+    <pre class="usage">siftshot mobile pair [OPTIONS]</pre>
+    <dl>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would happen; show no code</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-mobile-qr">
+    <h2><a href="#siftshot-mobile-qr">siftshot mobile qr</a></h2>
+    <p>The QR code: the pairing address while a code is shown, else the library's address</p>
+    <pre class="usage">siftshot mobile qr [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-mobile-revoke">
+    <h2><a href="#siftshot-mobile-revoke">siftshot mobile revoke</a></h2>
+    <p>Revoke a paired phone (by name or id), or every one with --all. Asks first</p>
+    <pre class="usage">siftshot mobile revoke [OPTIONS] [DEVICE]</pre>
+    <dl>
+      <dt><code>&lt;DEVICE&gt;</code></dt>
+      <dd>The phone's name or id (from `mobile status`)</dd>
+      <dt><code>--all</code></dt>
+      <dd>Every paired phone</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say which phones would be revoked; change nothing</dd>
       <dt><code>-y, --yes</code></dt>
       <dd>Don't ask &quot;are you sure?&quot;</dd>
       <dt><code>--json</code></dt>

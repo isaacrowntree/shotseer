@@ -51,6 +51,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
             [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
+            [CompletionResult]::new('mobile', 'mobile', [CompletionResultType]::ParameterValue, 'The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
             [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits')
             [CompletionResult]::new('watermark', 'watermark', [CompletionResultType]::ParameterValue, 'Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on')
@@ -611,6 +612,97 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;phone;help;help' {
+            break
+        }
+        'siftshot;mobile' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'On or off, its address, the certificate, what the app reports and the paired phones')
+            [CompletionResult]::new('on', 'on', [CompletionResultType]::ParameterValue, 'Serve the library to paired phones (the app does, while it''s open)')
+            [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
+            [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;mobile;status' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;on' {
+            [CompletionResult]::new('--mode', '--mode', [CompletionResultType]::ParameterName, 'How phones reach it: `auto` (the tunnel''s address, which works anywhere, also with WARP; this network''s while the tunnel isn''t up), `tunnel` (anywhere only, through Cloudflare) or `lan` (this network only). Unchanged when not given')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;off' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;pair' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would happen; show no code')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would happen; show no code')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;qr' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;revoke' {
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Every paired phone')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say which phones would be revoked; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say which phones would be revoked; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;help' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'On or off, its address, the certificate, what the app reports and the paired phones')
+            [CompletionResult]::new('on', 'on', [CompletionResultType]::ParameterValue, 'Serve the library to paired phones (the app does, while it''s open)')
+            [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
+            [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;mobile;help;status' {
+            break
+        }
+        'siftshot;mobile;help;on' {
+            break
+        }
+        'siftshot;mobile;help;off' {
+            break
+        }
+        'siftshot;mobile;help;pair' {
+            break
+        }
+        'siftshot;mobile;help;qr' {
+            break
+        }
+        'siftshot;mobile;help;revoke' {
+            break
+        }
+        'siftshot;mobile;help;help' {
             break
         }
         'siftshot;segment' {
@@ -1577,6 +1669,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
             [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
+            [CompletionResult]::new('mobile', 'mobile', [CompletionResultType]::ParameterValue, 'The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
             [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits')
             [CompletionResult]::new('watermark', 'watermark', [CompletionResultType]::ParameterValue, 'Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on')
@@ -1741,6 +1834,33 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;phone;forget' {
+            break
+        }
+        'siftshot;help;mobile' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'On or off, its address, the certificate, what the app reports and the paired phones')
+            [CompletionResult]::new('on', 'on', [CompletionResultType]::ParameterValue, 'Serve the library to paired phones (the app does, while it''s open)')
+            [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
+            [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
+            break
+        }
+        'siftshot;help;mobile;status' {
+            break
+        }
+        'siftshot;help;mobile;on' {
+            break
+        }
+        'siftshot;help;mobile;off' {
+            break
+        }
+        'siftshot;help;mobile;pair' {
+            break
+        }
+        'siftshot;help;mobile;qr' {
+            break
+        }
+        'siftshot;help;mobile;revoke' {
             break
         }
         'siftshot;help;segment' {

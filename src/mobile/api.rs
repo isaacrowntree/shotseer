@@ -35,6 +35,11 @@
 //! path (links followed) must still be inside the library, and it must be a photo or clip file (or,
 //! for a day, a folder). Nothing lists a folder that isn't a library day.
 //!
+//! **Behind the tunnel** ([`Api::behind_tunnel`], ADR 0025 addendum) the same rules hold; only the
+//! peer is cloudflared on loopback, so the phone's address (for pairing's per-address limit and
+//! "last seen") is Cloudflare's `Cf-Connecting-IP`. That header is believed only on the tunnel's
+//! loopback listener, which nothing but cloudflared reaches from outside this computer.
+//!
 //! **Read-only.** Every other method on `/api/` is 403 for now. Flagging and starring from the phone
 //! will be `POST /api/mark`, allowed only to devices paired with [`super::devices::Scope::Write`].
 
@@ -94,6 +99,8 @@ pub struct Api {
     pub hosts: Vec<String>,
     pub thumbs: Arc<Thumbnails>,
     pub shell: Arc<dyn Shell>,
+    /// Served through the Cloudflare Tunnel: the client is `Cf-Connecting-IP`.
+    pub tunnel: bool,
     renders: crate::thumbs::MemCache,
     slots: (Mutex<usize>, Condvar),
     pairs: Mutex<Vec<(Instant, IpAddr)>>,
@@ -108,14 +115,30 @@ impl Api {
             hosts,
             thumbs,
             shell,
+            tunnel: false,
             renders: crate::thumbs::MemCache::new(256 << 20),
             slots: (Mutex::new(0), Condvar::new()),
             pairs: Mutex::new(vec![]),
         }
     }
 
+    /// The same API, served through the tunnel (see the module's docs).
+    pub fn behind_tunnel(mut self) -> Api {
+        self.tunnel = true;
+        self
+    }
+
+    /// Who's asking: `peer`, or behind the tunnel the address Cloudflare saw.
+    pub fn client(&self, req: &Request, peer: IpAddr) -> IpAddr {
+        if self.tunnel && peer.is_loopback() {
+            return req.header("cf-connecting-ip").and_then(|v| v.trim().parse().ok()).unwrap_or(peer);
+        }
+        peer
+    }
+
     /// Answer one request from `peer`.
     pub fn handle(&self, req: &Request, peer: IpAddr) -> Response {
+        let peer = self.client(req, peer);
         if !self.hosts.is_empty() {
             let host = req.header("host").unwrap_or("").to_ascii_lowercase();
             if !self.hosts.contains(&host) {

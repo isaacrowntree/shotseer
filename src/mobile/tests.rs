@@ -280,3 +280,267 @@ fn install_id_is_made_once_and_kept() {
     assert_eq!(Settings::load_from(&config).mobile.install_id, a);
     assert!(!Settings::default().mobile.on, "off by default");
 }
+
+// ======================= tunnel mode (ADR 0025 addendum) =======================
+
+const TUNNEL_HOST: &str = "siftshot-k3j9x2qa.example.com";
+
+/// The library behind a tunnel: the same API on a plain-HTTP loopback listener, answering only to
+/// the tunnel's name, as cloudflared reaches it. Beside it, the LAN listener of [`fixture`] for the
+/// same settings and devices.
+struct TunnelFixture {
+    lan: Fixture,
+    addr: SocketAddr,
+    stop: server::Stop,
+}
+
+impl Drop for TunnelFixture {
+    fn drop(&mut self) {
+        self.stop.stop();
+    }
+}
+
+fn tunnel_fixture() -> TunnelFixture {
+    let lan = fixture();
+    let thumbs = Arc::new(crate::thumbs::Thumbs::open(&lan.config.with_file_name("thumbs-t"), 64 << 20, 16 << 20));
+    let t: Arc<api::Thumbnails> = Arc::new(move |p: &Path, w: u32, _: Option<&str>| thumbs.get(p, w).map(|(b, _)| b));
+    let api = Arc::new(
+        api::Api::new(
+            devices::Devices::beside(&lan.config),
+            lan.config.clone(),
+            "Siftshot on Test".into(),
+            vec![TUNNEL_HOST.into()],
+            t,
+            Arc::new(api::NoShell),
+        )
+        .behind_tunnel(),
+    );
+    let l = server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = l.local_addr().unwrap();
+    let stop = server::Stop::default();
+    let st = stop.clone();
+    std::thread::spawn(move || server::serve_plain(l, api, st));
+    TunnelFixture { lan, addr, stop }
+}
+
+/// One request as cloudflared forwards it: plain HTTP on loopback, `Host` the tunnel's name (or
+/// `host`), Cloudflare's headers for the phone's address.
+fn via_tunnel(f: &TunnelFixture, method: &str, target: &str, token: Option<&str>, body: &str, extra: &[(&str, &str)]) -> Got {
+    let mut s = TcpStream::connect(f.addr).unwrap();
+    let host = extra.iter().find(|(k, _)| *k == "Host").map_or(TUNNEL_HOST, |(_, v)| *v);
+    let mut req = format!("{method} {target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+    if let Some(t) = token {
+        req.push_str(&format!("Authorization: Bearer {t}\r\n"));
+    }
+    if !extra.iter().any(|(k, _)| *k == "Cf-Connecting-IP") {
+        req.push_str("Cf-Connecting-IP: 203.0.113.7\r\n");
+    }
+    for (k, v) in extra.iter().filter(|(k, _)| *k != "Host") {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    s.write_all(req.as_bytes()).unwrap();
+    let mut r = BufReader::new(s);
+    let mut line = String::new();
+    r.read_line(&mut line).unwrap();
+    let status = line.split(' ').nth(1).unwrap().parse().unwrap();
+    let mut headers = vec![];
+    loop {
+        let mut l = String::new();
+        r.read_line(&mut l).unwrap();
+        let l = l.trim_end().to_string();
+        if l.is_empty() {
+            break;
+        }
+        let (k, v) = l.split_once(':').unwrap();
+        headers.push((k.trim().to_string(), v.trim().to_string()));
+    }
+    let len: usize = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length")).map(|(_, v)| v.parse().unwrap()).unwrap();
+    let mut body = vec![0; len];
+    if method != "HEAD" {
+        r.read_exact(&mut body).unwrap();
+    }
+    Got { status, headers, body }
+}
+
+fn tunnel_pair(f: &TunnelFixture) -> String {
+    let p = devices::Devices::beside(&f.lan.config).open_pairing().unwrap();
+    let origin = format!("https://{TUNNEL_HOST}");
+    let g = via_tunnel(f, "POST", "/api/pair", None, &format!(r#"{{"code":"{}","name":"iPhone (WARP)"}}"#, p.code), &[("Origin", &origin)]);
+    assert_eq!(g.status, 200, "{:?}", g.json());
+    g.json()["token"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn pairs_browses_and_shares_through_the_tunnel() {
+    let f = tunnel_fixture();
+    // The public name makes nothing public: without pairing, nothing.
+    for p in ["/api/me", "/api/days", "/api/collections", "/api/search?q=x"] {
+        assert_eq!(via_tunnel(&f, "GET", p, None, "", &[]).status, 401, "{p}");
+    }
+    let token = tunnel_pair(&f);
+    let me = via_tunnel(&f, "GET", "/api/me", Some(&token), "", &[]);
+    assert_eq!(me.status, 200);
+    assert_eq!(me.json()["can_write"], false, "read-only through the tunnel too");
+    // The phone's address is Cloudflare's view of it, not cloudflared's loopback.
+    let dev = devices::Devices::beside(&f.lan.config).list().into_iter().find(|d| d.name == "iPhone (WARP)").unwrap();
+    assert_eq!(dev.address.as_deref(), Some("203.0.113.7"));
+    let days = via_tunnel(&f, "GET", "/api/days", Some(&token), "", &[]).json();
+    let day = via_tunnel(&f, "GET", &format!("/api/day?id={}", days[0]["id"].as_str().unwrap()), Some(&token), "", &[]).json();
+    let first = day["shots"].as_array().unwrap().iter().find(|s| s["name"] == "DSC00001").unwrap().clone();
+    // Signed addresses are relative: the same ones work on either name.
+    assert!(first["thumb"].as_str().unwrap().starts_with("/m/t/"));
+    let thumb = via_tunnel(&f, "GET", first["thumb"].as_str().unwrap(), None, "", &[]);
+    assert_eq!((thumb.status, &thumb.body[..2]), (200, &[0xFF, 0xD8][..]));
+    let share = via_tunnel(&f, "GET", &format!("{}&size=2048&wm=0", first["share"].as_str().unwrap()), None, "", &[]);
+    assert_eq!(share.status, 200);
+    assert!(share.header("strict-transport-security").is_some(), "the same security headers through the tunnel");
+    assert!(share.headers.iter().all(|(k, _)| !k.to_ascii_lowercase().starts_with("access-control")));
+    // A token paired through the tunnel works on this network too (one device list), and revoking
+    // stops both.
+    assert_eq!(get(&f.lan, "/api/me", Some(&token)).status, 200);
+    devices::Devices::beside(&f.lan.config).revoke(None).unwrap();
+    assert_eq!(via_tunnel(&f, "GET", "/api/me", Some(&token), "", &[]).status, 401);
+    assert_eq!(via_tunnel(&f, "GET", first["thumb"].as_str().unwrap(), None, "", &[]).status, 403);
+}
+
+#[test]
+fn each_listener_answers_only_to_its_own_name_and_origin() {
+    let f = tunnel_fixture();
+    let token = tunnel_pair(&f);
+    // The tunnel's listener: never the LAN name, nor another site's origin, nor the LAN origin.
+    for host in [HOST, "evil.example", "siftshot-zzzzzzzz.example.com", ""] {
+        assert_eq!(via_tunnel(&f, "GET", "/api/me", Some(&token), "", &[("Host", host)]).status, 421, "{host}");
+    }
+    for origin in ["https://evil.example", &format!("https://{HOST}"), &format!("http://{TUNNEL_HOST}")] {
+        assert_eq!(via_tunnel(&f, "GET", "/api/me", Some(&token), "", &[("Origin", origin)]).status, 403, "{origin}");
+    }
+    assert_eq!(via_tunnel(&f, "GET", "/api/me", Some(&token), "", &[("Origin", &format!("https://{TUNNEL_HOST}"))]).status, 200);
+    // The LAN listener: never the tunnel's name.
+    let mut roots = rustls::RootCertStore::empty();
+    use rustls::pki_types::pem::PemObject;
+    for c in rustls::pki_types::CertificateDer::pem_slice_iter(f.lan.ca.as_bytes()) {
+        roots.add(c.unwrap()).unwrap();
+    }
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let conn = rustls::ClientConnection::new(Arc::new(cfg), HOST.try_into().unwrap()).unwrap();
+    let mut s = rustls::StreamOwned::new(conn, TcpStream::connect(f.lan.addr).unwrap());
+    s.write_all(
+        format!("GET /api/me HTTP/1.1\r\nHost: {TUNNEL_HOST}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n").as_bytes(),
+    )
+    .unwrap();
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).unwrap();
+    assert!(line.contains(" 421 "), "{line}");
+    // Writes stay refused.
+    assert_eq!(via_tunnel(&f, "POST", "/api/mark", Some(&token), "{}", &[]).status, 403);
+}
+
+#[test]
+fn pairing_tries_are_limited_per_phone_behind_the_tunnel() {
+    let f = tunnel_fixture();
+    let _open = devices::Devices::beside(&f.lan.config).open_pairing().unwrap();
+    let mut limited = false;
+    for _ in 0..12 {
+        let s = via_tunnel(&f, "POST", "/api/pair", None, r#"{"code":"AAAAAAAAAA"}"#, &[("Cf-Connecting-IP", "198.51.100.1")]).status;
+        limited |= s == 429;
+    }
+    assert!(limited, "one address's tries are limited");
+    // Another phone isn't held up by the first one's (every request comes from 127.0.0.1).
+    let p = devices::Devices::beside(&f.lan.config).open_pairing().unwrap();
+    let g = via_tunnel(&f, "POST", "/api/pair", None, &format!(r#"{{"code":"{}"}}"#, p.code), &[("Cf-Connecting-IP", "198.51.100.2")]);
+    assert_eq!(g.status, 200, "{:?}", g.json());
+}
+
+#[test]
+fn cloudflare_headers_are_believed_only_behind_the_tunnel() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("settings.json");
+    let thumbs: Arc<api::Thumbnails> = Arc::new(|_: &Path, _: u32, _: Option<&str>| None);
+    let mk =
+        || api::Api::new(devices::Devices::beside(&config), config.clone(), "x".into(), vec![], thumbs.clone(), Arc::new(api::NoShell));
+    let raw = b"GET / HTTP/1.1\r\nHost: x\r\nCf-Connecting-IP: 203.0.113.9\r\n\r\n";
+    let req = http::read_request(&mut BufReader::new(&raw[..])).unwrap().unwrap();
+    let lo: IpAddr = "127.0.0.1".parse().unwrap();
+    let lan: IpAddr = "192.168.1.5".parse().unwrap();
+    assert_eq!(mk().client(&req, lan), lan, "a LAN peer can't claim another address");
+    assert_eq!(mk().client(&req, lo), lo);
+    assert_eq!(mk().behind_tunnel().client(&req, lo), "203.0.113.9".parse::<IpAddr>().unwrap());
+    assert_eq!(mk().behind_tunnel().client(&req, lan), lan, "only cloudflared's loopback connection is believed");
+    // The tunnel's listener is plain HTTP only on loopback.
+    let l = server::bind("0.0.0.0:0".parse().unwrap()).unwrap();
+    assert!(server::serve_plain(l, Arc::new(mk()), server::Stop::default()).is_err());
+}
+
+#[test]
+fn the_qr_code_carries_the_address_that_works_in_each_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("settings.json");
+    let mut s = Settings::default();
+    assert_eq!(s.mobile.reach, Reach::Auto, "Automatic is the default");
+    s.mobile.install_id = "k3j9x2qa".into();
+    s.save_to(&config).unwrap();
+    let lan = format!("https://k3j9x2qa.siftshot.{ZONE}:{DEFAULT_PORT}");
+    let tun = format!("https://siftshot-k3j9x2qa.{ZONE}");
+    let serving = |up: bool| Runtime {
+        step: Step::Ready,
+        addresses: vec!["192.168.1.20".into()],
+        tunnel: Some(TunnelRuntime { url: tun.clone(), up, unavailable: !up, working: false, message: String::new() }),
+        ..Runtime::default()
+    };
+    // Automatic: the tunnel's address once it's up, this network's while only that serves.
+    let st = status(&config, Some(serving(true)));
+    assert_eq!((st.url.as_deref(), st.lan_url.as_deref(), st.tunnel_url.as_deref()), (Some(&tun[..]), Some(&lan[..]), Some(&tun[..])));
+    assert_eq!(st.host.as_deref(), Some(&tun["https://".len()..]));
+    assert_eq!(status(&config, Some(serving(false))).url.as_deref(), Some(&lan[..]));
+    assert_eq!(status(&config, Some(rt(Step::Working, "…"))).url.as_deref(), Some(&tun[..]), "nothing serving yet: the tunnel's");
+    let p = open_pairing(&config, Some(serving(true))).unwrap();
+    assert!(p.url.starts_with(&format!("{tun}/pair#code=")), "{}", p.url);
+    // Tunnel: always the tunnel's. LAN: always this network's.
+    for (reach, want) in [(Reach::Tunnel, &tun), (Reach::Lan, &lan)] {
+        let mut s = Settings::load_from(&config);
+        s.mobile.reach = reach;
+        s.save_to(&config).unwrap();
+        for r in [Some(serving(true)), Some(serving(false)), None] {
+            assert_eq!(status(&config, r).url.as_deref(), Some(&want[..]), "{reach:?}");
+        }
+        assert!(open_pairing(&config, None).unwrap().url.starts_with(&format!("{want}/pair#code=")));
+        assert!(status(&config, None).pairing.unwrap().url.starts_with(want.as_str()));
+    }
+    for (w, r) in [("auto", Reach::Auto), ("anywhere", Reach::Tunnel), ("tunnel", Reach::Tunnel), ("LAN", Reach::Lan)] {
+        assert_eq!(Reach::parse(w), Some(r));
+    }
+    assert_eq!(Reach::parse("nope"), None);
+}
+
+#[test]
+fn runtimes_combine_into_one_sentence() {
+    let t = |up: bool| {
+        (
+            TunnelRuntime { url: "https://t".into(), up, unavailable: false, working: !up, message: "Connecting to Cloudflare…".into() },
+            if up { Step::Ready } else { Step::Working },
+        )
+    };
+    let lan = || Runtime {
+        step: Step::Ready,
+        message: "Serving at https://l:47822".into(),
+        addresses: vec!["10.0.0.2".into()],
+        ..Runtime::default()
+    };
+    let both = combine(Some(lan()), Some(t(true)));
+    assert_eq!(both.step, Step::Ready);
+    assert!(both.message.contains("https://t (from anywhere)") && both.message.contains("https://l:47822"), "{}", both.message);
+    let lan_only = combine(Some(lan()), Some(t(false)));
+    assert!(lan_only.message.contains("this network only for now"), "{}", lan_only.message);
+    // No network, but the tunnel is up: serving.
+    let no_net = combine(Some(rt(Step::NoNetwork, "Not on a network")), Some(t(true)));
+    assert_eq!(no_net.step, Step::Ready);
+    let tunnel_only = combine(None, Some(t(false)));
+    assert_eq!((tunnel_only.step, tunnel_only.addresses.len()), (Step::Working, 0));
+    assert_eq!(combine(None, Some(t(true))).message, "Serving at https://t (from anywhere)");
+}

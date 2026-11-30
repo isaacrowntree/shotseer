@@ -1,9 +1,10 @@
 // The broker against an in-memory KV, rate limiters and a fake Cloudflare DNS API. Run with
 // `npm test` in this folder (Node's WebCrypto stands in for the Workers runtime's).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import worker, { type Env, b64urlDecode, cleanup, privateAddress, signedText } from "../src/index";
+import worker, { type Env, b64urlDecode, cleanup, cleanupTunnels, privateAddress, signedText } from "../src/index";
 
-type Rec = { id: string; type: string; name: string; content: string; comment?: string };
+type Rec = { id: string; type: string; name: string; content: string; comment?: string; proxied?: boolean };
+type Tun = { id: string; name: string; config_src: string; config?: unknown; connections: number; deleted_at: string | null };
 
 class FakeKV {
   m = new Map<string, { v: string; until?: number }>();
@@ -28,22 +29,60 @@ class Limiter {
 }
 
 let dns: Rec[] = [];
+let tunnels: Tun[] = [];
 let next = 0;
 let calls: { method: string; url: string; auth: string | null }[] = [];
+
+function fakeTunnels(url: URL, method: string, body: Record<string, unknown> | undefined): unknown {
+  const m = url.pathname.match(/\/accounts\/acc123\/cfd_tunnel(?:\/([^/]+))?(?:\/(configurations|token|connections))?$/);
+  if (!m) return undefined;
+  const [, id, sub] = m;
+  if (!id && method === "GET") {
+    const name = url.searchParams.get("name");
+    const live = tunnels.filter((t) => !t.deleted_at && (!name || t.name === name));
+    const per = Number(url.searchParams.get("per_page") ?? "20");
+    const page = Number(url.searchParams.get("page") ?? "1");
+    return live.slice((page - 1) * per, page * per);
+  }
+  if (!id && method === "POST") {
+    const t: Tun = { id: `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`, name: String(body!.name), config_src: String(body!.config_src), connections: 0, deleted_at: null };
+    tunnels.push(t);
+    return t;
+  }
+  const t = tunnels.find((x) => x.id === id && !x.deleted_at);
+  if (!t) return null;
+  if (sub === "configurations" && method === "PUT") return (t.config = body!.config), t;
+  if (sub === "token" && method === "GET") return `token-for-${t.id}`;
+  if (sub === "connections" && method === "DELETE") return (t.connections = 0), t;
+  if (!sub && method === "DELETE") {
+    if (t.connections) return null; // Cloudflare refuses a tunnel that still has connectors
+    t.deleted_at = "now";
+    return t;
+  }
+  return null;
+}
 
 function fakeCloudflare(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input));
   const method = init?.method ?? "GET";
   calls.push({ method, url: url.toString(), auth: new Headers(init?.headers).get("authorization") });
   const ok = (result: unknown) => Promise.resolve(new Response(JSON.stringify({ success: true, result }), { status: 200 }));
-  const m = url.pathname.match(/\/zones\/zone123\/dns_records(?:\/(.+))?$/);
-  if (!m) return Promise.resolve(new Response(JSON.stringify({ success: false, errors: [{ message: "no" }] }), { status: 404 }));
+  const no = () => Promise.resolve(new Response(JSON.stringify({ success: false, errors: [{ message: "no" }] }), { status: 404 }));
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+  if (url.pathname.includes("/accounts/")) {
+    const r = fakeTunnels(url, method, body);
+    return r === undefined || r === null ? no() : ok(r);
+  }
+  const m = url.pathname.match(/\/zones\/zone123\/dns_records(?:\/(.+))?$/);
+  if (!m) return no();
   if (method === "GET") {
     const type = url.searchParams.get("type");
     const name = url.searchParams.get("name");
     const ends = url.searchParams.get("name.endswith");
-    return ok(dns.filter((r) => (!type || r.type === type) && (!name || r.name === name) && (!ends || r.name.endsWith(ends))));
+    const starts = url.searchParams.get("name.startswith");
+    return ok(
+      dns.filter((r) => (!type || r.type === type) && (!name || r.name === name) && (!ends || r.name.endsWith(ends)) && (!starts || r.name.startsWith(starts))),
+    );
   }
   if (method === "POST") {
     const r = { id: `r${++next}`, ...body };
@@ -63,6 +102,7 @@ let env: Env & { INSTALLS: FakeKV; PER_IP: Limiter; PER_INSTALL: Limiter };
 
 beforeEach(() => {
   dns = [];
+  tunnels = [];
   next = 0;
   calls = [];
   vi.stubGlobal("fetch", vi.fn(fakeCloudflare));
@@ -71,6 +111,9 @@ beforeEach(() => {
     ZONE_ID: "zone123",
     CF_API_TOKEN: "secret-token",
     CF_API: "https://cf.test/client/v4",
+    ACCOUNT_ID: "acc123",
+    CF_TUNNEL_TOKEN: "tunnel-token",
+    TUNNEL_INSTALLS: "k3j9x2qa, abcdefgh",
     INSTALLS: new FakeKV(),
     PER_IP: new Limiter(1000),
     PER_INSTALL: new Limiter(1000),
@@ -210,5 +253,112 @@ describe("limits and cleanup", () => {
     const r = await worker.fetch(new Request("https://broker.test/v1/address", { method: "PUT", body: "x".repeat(5000) }), env);
     expect(r.status).toBe(413);
     expect((await worker.fetch(new Request("https://broker.test/"), env)).status).toBe(404);
+  });
+});
+
+describe("tunnel mode", () => {
+  const HOST = "siftshot-k3j9x2qa.zackdesign.biz";
+
+  it("makes one tunnel per install, its ingress, a proxied CNAME, and returns the connector token", async () => {
+    const a = await install();
+    await a.register();
+    const r = await a.send("POST", "/v1/tunnel", { port: 47823 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(tunnels).toHaveLength(1);
+    const t = tunnels[0];
+    expect(t).toMatchObject({ name: "siftshot-k3j9x2qa", config_src: "cloudflare" });
+    expect(r.body).toEqual({ host: HOST, tunnel: t.id, token: `token-for-${t.id}` });
+    // Ingress: the public name to the install's loopback listener, everything else 404.
+    expect(t.config).toEqual({
+      ingress: [{ hostname: HOST, service: "http://127.0.0.1:47823", originRequest: {} }, { service: "http_status:404" }],
+    });
+    // One level under the zone (Universal SSL covers *.zackdesign.biz), proxied through Cloudflare.
+    expect(dns).toEqual([expect.objectContaining({ type: "CNAME", name: HOST, content: `${t.id}.cfargotunnel.com`, proxied: true })]);
+    // Tunnel calls use the tunnel token; it goes only to Cloudflare's API.
+    const tunnelCalls = calls.filter((c) => c.url.includes("/accounts/") || c.url.includes("CNAME") || c.url.includes(encodeURIComponent(HOST)));
+    expect(tunnelCalls.length).toBeGreaterThan(0);
+    expect(tunnelCalls.every((c) => c.url.startsWith("https://cf.test/") && c.auth === "Bearer tunnel-token")).toBe(true);
+  });
+
+  it("is idempotent: asking again returns the same tunnel and record, a new port moves the ingress", async () => {
+    const a = await install();
+    await a.register();
+    const first = await a.send("POST", "/v1/tunnel", { port: 47823 });
+    const again = await a.send("POST", "/v1/tunnel", { port: 47823 });
+    expect(again.body).toEqual(first.body);
+    expect(tunnels).toHaveLength(1);
+    expect(dns).toHaveLength(1);
+    await a.send("POST", "/v1/tunnel", { port: 50000 });
+    expect(tunnels).toHaveLength(1);
+    expect((tunnels[0].config as { ingress: { service: string }[] }).ingress[0].service).toBe("http://127.0.0.1:50000");
+    // A record pointing elsewhere (edited by hand) is put back.
+    dns[0].content = "elsewhere.example";
+    dns[0].proxied = false;
+    await a.send("POST", "/v1/tunnel", { port: 50000 });
+    expect(dns).toEqual([expect.objectContaining({ content: `${tunnels[0].id}.cfargotunnel.com`, proxied: true })]);
+  });
+
+  it("refuses unsigned, unregistered, unlisted installs, bad ports and an unconfigured broker", async () => {
+    const a = await install();
+    expect((await a.send("POST", "/v1/tunnel", { port: 47823 })).status).toBe(401); // not registered
+    await a.register();
+    const other = await install();
+    expect((await a.send("POST", "/v1/tunnel", { port: 47823 }, { sign: other.pair.privateKey })).status).toBe(401);
+    for (const port of [0, 80, 1023, 65536, 47823.5, "47823", null]) expect((await a.send("POST", "/v1/tunnel", { port })).status, String(port)).toBe(400);
+    const notListed = await install("zzzzzzzz");
+    await notListed.register();
+    const r = await notListed.send("POST", "/v1/tunnel", { port: 47823 });
+    expect(r.status).toBe(403);
+    expect(r.body.error).toMatch(/isn't enabled/);
+    env.CF_TUNNEL_TOKEN = undefined;
+    expect((await a.send("POST", "/v1/tunnel", { port: 47823 })).status).toBe(503);
+    expect(tunnels).toEqual([]);
+    expect(dns).toEqual([]);
+  });
+
+  it("refuses a name that already holds another kind of record", async () => {
+    dns.push({ id: "mine", type: "A", name: HOST, content: "203.0.113.5" });
+    const a = await install();
+    await a.register();
+    expect((await a.send("POST", "/v1/tunnel", { port: 47823 })).status).toBe(409);
+    expect(dns.map((r) => r.id)).toEqual(["mine"]);
+  });
+
+  it("\"*\" lets every registered install have one", async () => {
+    env.TUNNEL_INSTALLS = "*";
+    const a = await install("zzzzzzzz");
+    await a.register();
+    expect((await a.send("POST", "/v1/tunnel", { port: 47823 })).status).toBe(200);
+  });
+
+  it("cleanup removes released installs' tunnels (connections first) and CNAMEs, nothing else", async () => {
+    const a = await install();
+    await a.register();
+    await a.send("POST", "/v1/tunnel", { port: 47823 });
+    const b = await install("abcdefgh");
+    await b.register();
+    await b.send("POST", "/v1/tunnel", { port: 47823 });
+    tunnels.find((t) => t.name === "siftshot-abcdefgh")!.connections = 2; // its computer still runs it
+    // b's name is released (90 days unrefreshed: its KV entry expired).
+    env.INSTALLS.m.delete("install:abcdefgh");
+    // Not ours: the broker's own name, a hand-made tunnel, another CNAME.
+    tunnels.push({ id: "hand", name: "my-tunnel", config_src: "cloudflare", connections: 0, deleted_at: null });
+    tunnels.push({ id: "broker", name: "siftshot-dns", config_src: "cloudflare", connections: 0, deleted_at: null });
+    dns.push({ id: "dnsname", type: "CNAME", name: "siftshot-dns.zackdesign.biz", content: "x.cfargotunnel.com" });
+    dns.push({ id: "www", type: "CNAME", name: "siftshot-zzzzzzzz.zackdesign.biz.evil.example", content: "y.cfargotunnel.com" });
+    expect(await cleanupTunnels(env)).toBe(2);
+    expect(tunnels.filter((t) => !t.deleted_at).map((t) => t.name).sort()).toEqual(["my-tunnel", "siftshot-dns", "siftshot-k3j9x2qa"]);
+    expect(dns.map((r) => r.name).sort()).toEqual(["siftshot-dns.zackdesign.biz", HOST, "siftshot-zzzzzzzz.zackdesign.biz.evil.example"]);
+    // The LAN cleanup leaves tunnel CNAMEs alone, and a broker without tunnel mode cleans no tunnels.
+    expect(await cleanup(env)).toBe(0);
+    env.CF_TUNNEL_TOKEN = undefined;
+    expect(await cleanupTunnels(env)).toBe(0);
+  });
+
+  it("cleanup pages through many tunnels", async () => {
+    for (let i = 0; i < 230; i++) tunnels.push({ id: `t${i}`, name: `other-${i}`, config_src: "cloudflare", connections: 0, deleted_at: null });
+    tunnels.push({ id: "last", name: "siftshot-qqqqqqqq", config_src: "cloudflare", connections: 0, deleted_at: null });
+    expect(await cleanupTunnels(env)).toBe(1);
+    expect(tunnels.find((t) => t.id === "last")!.deleted_at).toBe("now");
   });
 });

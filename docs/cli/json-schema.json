@@ -3390,6 +3390,614 @@
     "title": "MigrateOut",
     "type": "object"
   },
+  "mobile off": {
+    "$defs": {
+      "Reach": {
+        "description": "How phones reach the library (Settings › Phone, `siftshot mobile on --mode`).",
+        "oneOf": [
+          {
+            "const": "lan",
+            "description": "On the same network: the name points at this computer's LAN address.",
+            "type": "string"
+          },
+          {
+            "const": "tunnel",
+            "description": "Anywhere, through this install's Cloudflare Tunnel; nothing is served on the LAN.",
+            "type": "string"
+          },
+          {
+            "const": "auto",
+            "description": "Both. Phones are given the tunnel's address (it works everywhere, WARP on or not), this\nnetwork's while the tunnel isn't up.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "lan_url": {
+        "description": "This network's address, when it's served.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "mode": {
+        "$ref": "#/$defs/Reach",
+        "description": "`auto`, `tunnel` or `lan`."
+      },
+      "on": {
+        "type": "boolean"
+      },
+      "tunnel_url": {
+        "description": "The tunnel's address, when it runs.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "url": {
+        "description": "What phones are given (the tunnel's address in tunnel and automatic modes).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "on",
+      "mode",
+      "url",
+      "dry_run"
+    ],
+    "title": "SwitchOut",
+    "type": "object"
+  },
+  "mobile on": {
+    "$defs": {
+      "Reach": {
+        "description": "How phones reach the library (Settings › Phone, `siftshot mobile on --mode`).",
+        "oneOf": [
+          {
+            "const": "lan",
+            "description": "On the same network: the name points at this computer's LAN address.",
+            "type": "string"
+          },
+          {
+            "const": "tunnel",
+            "description": "Anywhere, through this install's Cloudflare Tunnel; nothing is served on the LAN.",
+            "type": "string"
+          },
+          {
+            "const": "auto",
+            "description": "Both. Phones are given the tunnel's address (it works everywhere, WARP on or not), this\nnetwork's while the tunnel isn't up.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "lan_url": {
+        "description": "This network's address, when it's served.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "mode": {
+        "$ref": "#/$defs/Reach",
+        "description": "`auto`, `tunnel` or `lan`."
+      },
+      "on": {
+        "type": "boolean"
+      },
+      "tunnel_url": {
+        "description": "The tunnel's address, when it runs.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "url": {
+        "description": "What phones are given (the tunnel's address in tunnel and automatic modes).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "on",
+      "mode",
+      "url",
+      "dry_run"
+    ],
+    "title": "SwitchOut",
+    "type": "object"
+  },
+  "mobile pair": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "code": {
+        "description": "The code to type if the camera can't scan (\"7KQ2M-X9D4R\").",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "until_ms": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "url": {
+        "description": "The address in the QR code (`https://<name>/pair#code=…`); null with --dry-run.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "dry_run"
+    ],
+    "title": "PairOut",
+    "type": "object"
+  },
+  "mobile qr": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "pairing": {
+        "type": "boolean"
+      },
+      "url": {
+        "description": "What the QR code holds: the pairing address while a code is shown, else the library's address.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "url",
+      "pairing"
+    ],
+    "title": "QrOut",
+    "type": "object"
+  },
+  "mobile revoke": {
+    "$defs": {
+      "MobileDevice": {
+        "description": "A paired phone as the app and the CLI show it (never its token).",
+        "properties": {
+          "address": {
+            "description": "The address it last came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Stable id (for Revoke).",
+            "type": "string"
+          },
+          "last_ms": {
+            "description": "When it last asked for anything.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name it gave (\"iPhone\", \"Anna's iPhone\").",
+            "type": "string"
+          },
+          "paired_ms": {
+            "description": "When it paired (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "scope": {
+            "$ref": "#/$defs/Scope"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "paired_ms"
+        ],
+        "type": "object"
+      },
+      "Scope": {
+        "description": "What a paired device may do.",
+        "oneOf": [
+          {
+            "const": "read",
+            "description": "Browse the library and share pictures from it.",
+            "type": "string"
+          },
+          {
+            "const": "write",
+            "description": "Also flag, star and label (not offered yet: the API refuses every write).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "revoked": {
+        "items": {
+          "$ref": "#/$defs/MobileDevice"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "revoked",
+      "dry_run"
+    ],
+    "title": "RevokeOut",
+    "type": "object"
+  },
+  "mobile status": {
+    "$defs": {
+      "MobileCert": {
+        "description": "What the certificate on disk is for and until when.",
+        "properties": {
+          "from_ms": {
+            "description": "Valid from / until (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "host": {
+            "description": "The one name it covers.",
+            "type": "string"
+          },
+          "issuer": {
+            "description": "Who issued it (\"R11\", \"(STAGING) …\").",
+            "type": "string"
+          },
+          "until_ms": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "host",
+          "from_ms",
+          "until_ms",
+          "issuer"
+        ],
+        "type": "object"
+      },
+      "MobileDevice": {
+        "description": "A paired phone as the app and the CLI show it (never its token).",
+        "properties": {
+          "address": {
+            "description": "The address it last came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Stable id (for Revoke).",
+            "type": "string"
+          },
+          "last_ms": {
+            "description": "When it last asked for anything.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name it gave (\"iPhone\", \"Anna's iPhone\").",
+            "type": "string"
+          },
+          "paired_ms": {
+            "description": "When it paired (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "scope": {
+            "$ref": "#/$defs/Scope"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "paired_ms"
+        ],
+        "type": "object"
+      },
+      "MobilePairingShown": {
+        "description": "The pairing code being shown, with its address and QR code.",
+        "properties": {
+          "code": {
+            "description": "\"7KQ2M-X9D4R\": to type on the phone if the camera can't scan.",
+            "type": "string"
+          },
+          "qr_svg": {
+            "description": "The QR code as SVG.",
+            "type": "string"
+          },
+          "until_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "url",
+          "until_ms",
+          "qr_svg"
+        ],
+        "type": "object"
+      },
+      "MobileRuntime": {
+        "description": "What the running app knows (written beside the settings for the CLI, `mobile-status.json`).",
+        "properties": {
+          "addresses": {
+            "description": "Served on these addresses.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "at_ms": {
+            "description": "When this was written (ms since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "dns_ok": {
+            "description": "Does this computer's own DNS find the name at one of those addresses? None: not checked yet.\nFalse for a while after it's been set means the router hides it (DNS-rebinding protection).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "What to tell the owner.",
+            "type": "string"
+          },
+          "step": {
+            "$ref": "#/$defs/MobileStep"
+          },
+          "tunnel": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MobileTunnel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tunnel, in a tunnel mode (None on this network only)."
+          }
+        },
+        "required": [
+          "step",
+          "message",
+          "addresses",
+          "at_ms"
+        ],
+        "type": "object"
+      },
+      "MobileStep": {
+        "description": "Where setting up stands.",
+        "oneOf": [
+          {
+            "const": "off",
+            "description": "Switched off.",
+            "type": "string"
+          },
+          {
+            "const": "no-network",
+            "description": "No LAN address (not on a network).",
+            "type": "string"
+          },
+          {
+            "const": "name-taken",
+            "description": "The DNS broker refused this install's name (bound to another key).",
+            "type": "string"
+          },
+          {
+            "const": "working",
+            "description": "Writing the DNS record or getting the certificate.",
+            "type": "string"
+          },
+          {
+            "const": "ready",
+            "description": "Serving.",
+            "type": "string"
+          },
+          {
+            "const": "problem",
+            "description": "Stopped by a problem (`message` says which).",
+            "type": "string"
+          }
+        ]
+      },
+      "MobileTunnel": {
+        "description": "The tunnel as the running app sees it.",
+        "properties": {
+          "message": {
+            "description": "What to tell the owner.",
+            "type": "string"
+          },
+          "unavailable": {
+            "description": "The DNS broker won't give this install a tunnel (not enabled for it, or not set up).",
+            "type": "boolean"
+          },
+          "up": {
+            "description": "Connected to Cloudflare: a phone anywhere can open `url`.",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "`https://siftshot-<install-id>.<zone>`.",
+            "type": "string"
+          },
+          "working": {
+            "description": "Still coming up (downloading cloudflared, connecting).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url",
+          "up",
+          "unavailable",
+          "working",
+          "message"
+        ],
+        "type": "object"
+      },
+      "Reach": {
+        "description": "How phones reach the library (Settings › Phone, `siftshot mobile on --mode`).",
+        "oneOf": [
+          {
+            "const": "lan",
+            "description": "On the same network: the name points at this computer's LAN address.",
+            "type": "string"
+          },
+          {
+            "const": "tunnel",
+            "description": "Anywhere, through this install's Cloudflare Tunnel; nothing is served on the LAN.",
+            "type": "string"
+          },
+          {
+            "const": "auto",
+            "description": "Both. Phones are given the tunnel's address (it works everywhere, WARP on or not), this\nnetwork's while the tunnel isn't up.",
+            "type": "string"
+          }
+        ]
+      },
+      "Scope": {
+        "description": "What a paired device may do.",
+        "oneOf": [
+          {
+            "const": "read",
+            "description": "Browse the library and share pictures from it.",
+            "type": "string"
+          },
+          {
+            "const": "write",
+            "description": "Also flag, star and label (not offered yet: the API refuses every write).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Settings › Phone and `siftshot mobile status`.",
+    "properties": {
+      "cert": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MobileCert"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The certificate on disk."
+      },
+      "devices": {
+        "items": {
+          "$ref": "#/$defs/MobileDevice"
+        },
+        "type": "array"
+      },
+      "host": {
+        "description": "The host of `url` (None until the install id is made, when first switched on or paired).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "lan_url": {
+        "description": "This network's address `https://<install-id>.siftshot.<zone>:<port>`.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "on": {
+        "type": "boolean"
+      },
+      "pairing": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MobilePairingShown"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "port": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "reach": {
+        "$ref": "#/$defs/Reach",
+        "description": "On this network, anywhere, or both."
+      },
+      "runtime": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MobileRuntime"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The app's own state (None: the app isn't running it, CLI only)."
+      },
+      "staging": {
+        "type": "boolean"
+      },
+      "tunnel_url": {
+        "description": "The tunnel's address `https://siftshot-<install-id>.<zone>`.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "url": {
+        "description": "What phones are given (the QR code): the tunnel's address in tunnel mode, and in Automatic\nunless only this network's is serving.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "on",
+      "reach",
+      "port",
+      "staging",
+      "devices"
+    ],
+    "title": "MobileStatus",
+    "type": "object"
+  },
   "open-in": {
     "$defs": {
       "Editor": {

@@ -3,6 +3,12 @@
 //! on isn't served), a thread per connection with keep-alive, at most [`MAX_CONNECTIONS`] at once.
 //! Connections from public addresses are dropped before TLS starts (the server is for this
 //! network; port forwarding it to the internet doesn't work).
+//!
+//! Tunnel mode (ADR 0025 addendum) adds [`serve_plain`]: the same API over plain HTTP on a
+//! loopback-only listener, for cloudflared alone. Cloudflare's edge holds the certificate and does
+//! TLS with the phone; cloudflared carries it to the edge over its own encrypted connection; the
+//! last hop never leaves this computer. So tunnel mode needs no certificate of ours, and doesn't
+//! wait on Let's Encrypt.
 
 use super::api::Api;
 use super::http::{Response, read_request, write_response};
@@ -94,6 +100,23 @@ pub fn bind(addr: SocketAddr) -> Result<TcpListener> {
 
 /// Serve on `listener` until `stop`; returns once it has (its port is then free).
 pub fn serve(listener: TcpListener, tls: Arc<rustls::ServerConfig>, api: Arc<Api>, stop: Stop) -> Result<()> {
+    accept_loop(listener, Some(tls), api, stop, local_peer)
+}
+
+/// Serve plain HTTP on a loopback `listener` until `stop`: only for cloudflared, whose tunnel's
+/// ingress is this port. Anyone else connecting is dropped (only loopback peers are answered).
+pub fn serve_plain(listener: TcpListener, api: Arc<Api>, stop: Stop) -> Result<()> {
+    anyhow::ensure!(listener.local_addr()?.ip().is_loopback(), "the tunnel's listener must be on loopback");
+    accept_loop(listener, None, api, stop, |ip| ip.is_loopback() || ip.to_canonical().is_loopback())
+}
+
+fn accept_loop(
+    listener: TcpListener,
+    tls: Option<Arc<rustls::ServerConfig>>,
+    api: Arc<Api>,
+    stop: Stop,
+    allowed: fn(IpAddr) -> bool,
+) -> Result<()> {
     listener.set_nonblocking(true)?;
     let active = Arc::new(AtomicUsize::new(0));
     struct Slot(Arc<AtomicUsize>);
@@ -105,7 +128,7 @@ pub fn serve(listener: TcpListener, tls: Arc<rustls::ServerConfig>, api: Arc<Api
     while !stop.stopped() {
         match listener.accept() {
             Ok((stream, peer)) => {
-                if !local_peer(peer.ip()) || active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
+                if !allowed(peer.ip()) || active.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
                     continue; // dropped: closed without a word
                 }
                 if stream.set_nonblocking(false).is_err()
@@ -114,12 +137,19 @@ pub fn serve(listener: TcpListener, tls: Arc<rustls::ServerConfig>, api: Arc<Api
                 {
                     continue;
                 }
+                let _ = stream.set_nodelay(true);
                 active.fetch_add(1, Ordering::SeqCst);
                 let (slot, tls, api, stop) = (Slot(active.clone()), tls.clone(), api.clone(), stop.clone());
                 let _ = std::thread::Builder::new().name("phone-lib-conn".into()).spawn(move || {
                     let _slot = slot;
                     // A panic while answering costs this connection, never the server.
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| connection(stream, peer.ip(), tls, &api, &stop)));
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match tls {
+                        Some(tls) => tls_connection(stream, peer.ip(), tls, &api, &stop),
+                        None => {
+                            let mut r = BufReader::new(stream);
+                            exchange(&mut r, peer.ip(), &api, &stop);
+                        }
+                    }));
                 });
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(20)),
@@ -132,11 +162,19 @@ pub fn serve(listener: TcpListener, tls: Arc<rustls::ServerConfig>, api: Arc<Api
     Ok(())
 }
 
-fn connection(tcp: TcpStream, peer: IpAddr, tls: Arc<rustls::ServerConfig>, api: &Api, stop: &Stop) {
+fn tls_connection(tcp: TcpStream, peer: IpAddr, tls: Arc<rustls::ServerConfig>, api: &Api, stop: &Stop) {
     let Ok(conn) = rustls::ServerConnection::new(tls) else { return };
     let mut r = BufReader::new(rustls::StreamOwned::new(conn, tcp));
+    exchange(&mut r, peer, api, stop);
+    let s = r.get_mut();
+    s.conn.send_close_notify();
+    let _ = s.conn.complete_io(&mut s.sock);
+}
+
+/// Requests and answers on one connection until either side is done.
+fn exchange<S: std::io::Read + std::io::Write>(r: &mut BufReader<S>, peer: IpAddr, api: &Api, stop: &Stop) {
     loop {
-        let (resp, head_only, keep) = match read_request(&mut r) {
+        let (resp, head_only, keep) = match read_request(r) {
             Ok(None) => return,
             Err(bad) => (Response::error(bad.0, bad.1), false, false),
             Ok(Some(req)) => {
@@ -145,12 +183,9 @@ fn connection(tcp: TcpStream, peer: IpAddr, tls: Arc<rustls::ServerConfig>, api:
             }
         };
         if write_response(r.get_mut(), resp, head_only, keep).is_err() || !keep {
-            break;
+            return;
         }
     }
-    let s = r.get_mut();
-    s.conn.send_close_notify();
-    let _ = s.conn.complete_io(&mut s.sock);
 }
 
 #[cfg(test)]

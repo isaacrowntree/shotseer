@@ -1,4 +1,4 @@
-//! `siftshot mobile status|on|off|pair|qr|revoke`: the phone library (ADR 0024) from a script or
+//! `siftshot mobile status|on [--mode auto|tunnel|lan]|off|pair|qr|revoke`: the phone library (ADR 0025) from a script or
 //! an agent. The app serves it; these read and change its settings and paired phones (shared files,
 //! so the running app follows within half a minute).
 
@@ -10,7 +10,14 @@ use siftshot::mobile::{self, devices::Device};
 #[derive(Serialize, JsonSchema)]
 pub struct SwitchOut {
     pub on: bool,
+    /// `auto`, `tunnel` or `lan`.
+    pub mode: mobile::Reach,
+    /// What phones are given (the tunnel's address in tunnel and automatic modes).
     pub url: String,
+    /// This network's address, when it's served.
+    pub lan_url: Option<String>,
+    /// The tunnel's address, when it runs.
+    pub tunnel_url: Option<String>,
     pub dry_run: bool,
 }
 
@@ -43,10 +50,14 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
         crate::MobileCmd::Status => {
             let st = mobile::status(&config, None);
             say!(
-                "Phone library: {} at {}",
+                "Phone library: {} ({}) at {}",
                 if st.on { "on" } else { "off" },
+                mode_words(st.reach),
                 st.url.as_deref().unwrap_or("(no address until first switched on)")
             );
+            if let Some(t) = st.runtime.as_ref().and_then(|r| r.tunnel.as_ref()) {
+                say!("  Tunnel: {}", t.message);
+            }
             match &st.runtime {
                 Some(r) => say!("  {}", r.message),
                 None if st.on => say!("  The app isn't serving it now (it serves while Siftshot is open)."),
@@ -72,20 +83,31 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
             }
             Ok(())
         }
-        crate::MobileCmd::On { dry_run } | crate::MobileCmd::Off { dry_run } => {
-            let on = matches!(cmd, crate::MobileCmd::On { .. });
-            let host = mobile::host_name(&mobile::install_id(&config)?);
+        crate::MobileCmd::On { dry_run, .. } | crate::MobileCmd::Off { dry_run } => {
+            let (on, mode) = match &cmd {
+                crate::MobileCmd::On { mode, .. } => (true, mode.as_deref().and_then(mobile::Reach::parse)),
+                _ => (false, None),
+            };
+            let id = mobile::install_id(&config)?;
             let mut s = Settings::load();
-            let url = mobile::origin(&host, s.mobile.port);
+            let reach = mode.unwrap_or(s.mobile.reach);
+            let lan_url = reach.lan().then(|| mobile::origin(&mobile::host_name(&id), s.mobile.port));
+            let tunnel_url = reach.tunnel().then(|| mobile::tunnel::origin(&id));
+            let url = tunnel_url.clone().or(lan_url.clone()).unwrap_or_default();
+            let what = if on { format!("on, {}", mode_words(reach)) } else { "off".into() };
             if dry_run {
-                say!("Would switch the phone library {} ({url}). Nothing changed.", if on { "on" } else { "off" });
+                say!("Would switch the phone library {what} ({url}). Nothing changed.");
             } else {
                 s.mobile.on = on;
+                s.mobile.reach = reach;
                 s.save()?;
-                say!("Phone library {} ({url}); the app follows within half a minute.", if on { "on" } else { "off" });
+                say!("Phone library {what} ({url}); the app follows within half a minute.");
+            }
+            if on && reach.tunnel() && !dry_run {
+                say!("The first time, the app downloads cloudflared (Cloudflare's tunnel connector, about 20 MB).");
             }
             if out::json() {
-                out::emit(if on { "mobile on" } else { "mobile off" }, &SwitchOut { on, url, dry_run })?;
+                out::emit(if on { "mobile on" } else { "mobile off" }, &SwitchOut { on, mode: reach, url, lan_url, tunnel_url, dry_run })?;
             }
             Ok(())
         }
@@ -94,7 +116,7 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
                 say!("Would show a new pairing code (any code shown before stops working). Nothing changed.");
                 None
             } else {
-                let p = mobile::open_pairing(&config)?;
+                let p = mobile::open_pairing(&config, None)?;
                 if !out::json()
                     && std::io::IsTerminal::is_terminal(&std::io::stdout())
                     && let Ok(q) = mobile::qr_text(&p.url)
@@ -175,6 +197,14 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
             }
             Ok(())
         }
+    }
+}
+
+fn mode_words(r: mobile::Reach) -> &'static str {
+    match r {
+        mobile::Reach::Auto => "automatic: anywhere through Cloudflare, this network as a fallback",
+        mobile::Reach::Tunnel => "anywhere, through Cloudflare",
+        mobile::Reach::Lan => "on this network",
     }
 }
 

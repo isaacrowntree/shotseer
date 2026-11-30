@@ -709,6 +709,123 @@ esac
     ;;
 esac
 ;;
+(mobile)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__mobile_commands" \
+"*::: :->mobile" \
+&& ret=0
+
+    case $state in
+    (mobile)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-mobile-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(on)
+_arguments "${_arguments_options[@]}" : \
+'--mode=[How phones reach it\: \`auto\` (the tunnel'\''s address, which works anywhere, also with WARP; this network'\''s while the tunnel isn'\''t up), \`tunnel\` (anywhere only, through Cloudflare) or \`lan\` (this network only). Unchanged when not given]:MODE:(auto tunnel lan)' \
+'-n[Say what would change; change nothing]' \
+'--dry-run[Say what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(off)
+_arguments "${_arguments_options[@]}" : \
+'-n[Say what would change; change nothing]' \
+'--dry-run[Say what would change; change nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+'-n[Say what would happen; show no code]' \
+'--dry-run[Say what would happen; show no code]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(qr)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+'--all[Every paired phone]' \
+'-n[Say which phones would be revoked; change nothing]' \
+'--dry-run[Say which phones would be revoked; change nothing]' \
+'-y[Don'\''t ask "are you sure?"]' \
+'--yes[Don'\''t ask "are you sure?"]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::device -- The phone'\''s name or id (from `mobile status`):_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__mobile__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-mobile-help-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(on)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(off)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(qr)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (segment)
 _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
@@ -2200,6 +2317,46 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(mobile)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__mobile_commands" \
+"*::: :->mobile" \
+&& ret=0
+
+    case $state in
+    (mobile)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-mobile-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(on)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(off)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pair)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(qr)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(revoke)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (segment)
 _arguments "${_arguments_options[@]}" : \
 ":: :_siftshot__subcmd__help__subcmd__segment_commands" \
@@ -2638,6 +2795,7 @@ _siftshot_commands() {
 'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
 'tether:Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source)\: the camera'\''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with \`siftshot phone pair\`)' \
 'phone:Phones as a tether source (Shutterdrop on iOS or Android)\: pairing and the paired phones' \
+'mobile:The phone library\: the library on a phone on the same network, to browse and share (Settings ▸ Phone)' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
 'export:Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does\: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits' \
 'watermark:Your watermarks\: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on' \
@@ -2888,6 +3046,7 @@ _siftshot__subcmd__help_commands() {
 'watch:Wait for a camera card in the terminal and offer to import it (what the tray does)' \
 'tether:Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source)\: the camera'\''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with \`siftshot phone pair\`)' \
 'phone:Phones as a tether source (Shutterdrop on iOS or Android)\: pairing and the paired phones' \
+'mobile:The phone library\: the library on a phone on the same network, to browse and share (Settings ▸ Phone)' \
 'segment:A day'\''s segments\: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later' \
 'export:Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does\: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits' \
 'watermark:Your watermarks\: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on' \
@@ -3121,6 +3280,48 @@ _siftshot__subcmd__help__subcmd__merge_commands() {
 _siftshot__subcmd__help__subcmd__migrate-keepouts_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help migrate-keepouts commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mobile_commands] )) ||
+_siftshot__subcmd__help__subcmd__mobile_commands() {
+    local commands; commands=(
+'status:On or off, its address, the certificate, what the app reports and the paired phones' \
+'on:Serve the library to paired phones (the app does, while it'\''s open)' \
+'off:Stop serving it (paired phones stay paired)' \
+'pair:Show a pairing QR code and code (once, for 10 minutes)' \
+'qr:The QR code\: the pairing address while a code is shown, else the library'\''s address' \
+'revoke:Revoke a paired phone (by name or id), or every one with --all. Asks first' \
+    )
+    _describe -t commands 'siftshot help mobile commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mobile__subcmd__off_commands] )) ||
+_siftshot__subcmd__help__subcmd__mobile__subcmd__off_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mobile off commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mobile__subcmd__on_commands] )) ||
+_siftshot__subcmd__help__subcmd__mobile__subcmd__on_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mobile on commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mobile__subcmd__pair_commands] )) ||
+_siftshot__subcmd__help__subcmd__mobile__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mobile pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mobile__subcmd__qr_commands] )) ||
+_siftshot__subcmd__help__subcmd__mobile__subcmd__qr_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mobile qr commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mobile__subcmd__revoke_commands] )) ||
+_siftshot__subcmd__help__subcmd__mobile__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mobile revoke commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__mobile__subcmd__status_commands] )) ||
+_siftshot__subcmd__help__subcmd__mobile__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help mobile status commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__open-in_commands] )) ||
 _siftshot__subcmd__help__subcmd__open-in_commands() {
@@ -3670,6 +3871,97 @@ _siftshot__subcmd__merge_commands() {
 _siftshot__subcmd__migrate-keepouts_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot migrate-keepouts commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile_commands] )) ||
+_siftshot__subcmd__mobile_commands() {
+    local commands; commands=(
+'status:On or off, its address, the certificate, what the app reports and the paired phones' \
+'on:Serve the library to paired phones (the app does, while it'\''s open)' \
+'off:Stop serving it (paired phones stay paired)' \
+'pair:Show a pairing QR code and code (once, for 10 minutes)' \
+'qr:The QR code\: the pairing address while a code is shown, else the library'\''s address' \
+'revoke:Revoke a paired phone (by name or id), or every one with --all. Asks first' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot mobile commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help_commands() {
+    local commands; commands=(
+'status:On or off, its address, the certificate, what the app reports and the paired phones' \
+'on:Serve the library to paired phones (the app does, while it'\''s open)' \
+'off:Stop serving it (paired phones stay paired)' \
+'pair:Show a pairing QR code and code (once, for 10 minutes)' \
+'qr:The QR code\: the pairing address while a code is shown, else the library'\''s address' \
+'revoke:Revoke a paired phone (by name or id), or every one with --all. Asks first' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot mobile help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__off_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help__subcmd__off_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile help off commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__on_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help__subcmd__on_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile help on commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__pair_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile help pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__qr_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help__subcmd__qr_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile help qr commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__revoke_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile help revoke commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__help__subcmd__status_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile help status commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__off_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__off_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile off commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__on_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__on_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile on commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__pair_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__pair_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile pair commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__qr_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__qr_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile qr commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__revoke_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__revoke_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile revoke commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__mobile__subcmd__status_commands] )) ||
+_siftshot__subcmd__mobile__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot mobile status commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__open-in_commands] )) ||
 _siftshot__subcmd__open-in_commands() {

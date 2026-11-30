@@ -8,6 +8,8 @@
 //! * **Face models** — YuNet (OpenCV Zoo, MIT) and MediaPipe Face Mesh V2 + blendshapes
 //!   (Apache-2.0, ONNX conversions) for culling's eye and face checks. macOS uses Apple Vision,
 //!   built in (shown as "built in").
+//! * **cloudflared** — Cloudflare's tunnel connector (Apache-2.0), for the phone library away from
+//!   this network (ADR 0025 addendum); listed only once a tunnel mode is chosen.
 //!
 //! Everything lands in `<data>/siftshot/components/<id>/` with a `component.json` saying which
 //! version is there. [`check`] asks the internet what's newest; [`install`] fetches what's missing
@@ -34,9 +36,22 @@ pub const PEOPLE_ARCFACE: &str = "people-arcface";
 /// uv (astral-sh/uv): one static program that brings its own Python, so Python tools such as
 /// clean-backdrop install without the user setting up Python (ADR 0021, `crate::tools::install`).
 pub const UV: &str = "uv";
+/// cloudflared (cloudflare/cloudflared, Apache-2.0): the connector of the phone library's Cloudflare
+/// Tunnel (ADR 0025 addendum), run by `mobile::tunnel` while a tunnel mode is on.
+pub const CLOUDFLARED: &str = "cloudflared";
 /// Every component, in the order the list shows them (recovery, removal and the CLI go through this).
-pub const ALL: [&str; 9] =
-    [FFMPEG, RUNTIME, MODEL, FACES, crate::lens::lensfun::COMPONENT, UV, PEOPLE_SFACE, PEOPLE_ARCFACE, crate::places::COMPONENT];
+pub const ALL: [&str; 10] = [
+    FFMPEG,
+    RUNTIME,
+    MODEL,
+    FACES,
+    crate::lens::lensfun::COMPONENT,
+    UV,
+    PEOPLE_SFACE,
+    PEOPLE_ARCFACE,
+    crate::places::COMPONENT,
+    CLOUDFLARED,
+];
 const HF_REPO: &str = "onnx-community/siglip2-base-patch16-512-ONNX";
 const UA: &str = concat!("siftshot/", env!("CARGO_PKG_VERSION"), " (+https://github.com/siftshot)");
 
@@ -245,6 +260,7 @@ const WITHOUT_FACES: &str = "Without it: no closed-eyes or soft-face checks whil
 const WITHOUT_LENS: &str = "Without it: lenses whose photos carry their own corrections are still corrected; others aren't.";
 const WITHOUT_PLACES: &str = "Without it: photos still show on the map and \"near\" searches by name don't work; no place is named or tagged. Everything else works.";
 const WITHOUT_UV: &str = "Without it: tools written in Python (Clean backdrop) can't be installed. Everything else works.";
+const WITHOUT_CLOUDFLARED: &str = "Without it: the phone library works only on the same network as this computer. Everything else works.";
 
 /// A single-file download: (url, saved name, sha256).
 type FileDl = (String, String, Option<String>);
@@ -1168,7 +1184,11 @@ pub fn check() -> Vec<Status> {
     let mut rows = check_rows();
     // The test feed is the whole list: a test never asks the real download sites.
     if test_feed().is_none() {
-        rows.extend(people_rows(&crate::config::Settings::load().people));
+        let settings = crate::config::Settings::load();
+        rows.extend(people_rows(&settings.people));
+        if settings.mobile.reach.tunnel() || installed(CLOUDFLARED).is_some() {
+            rows.push(cloudflared_row());
+        }
     }
     for s in &mut rows {
         if pending(s.id).is_some_and(|v| s.latest.as_ref() == Some(&v)) {
@@ -1984,7 +2004,11 @@ fn build(id: &str, plan: &Plan, stage: &Path, total: u64, ctl: &Ctl, progress: P
                 // The test site serves the same files: built into the index like the real download.
                 files = crate::places::index::build_in(stage)?;
             }
+            if id == CLOUDFLARED {
+                make_executable(&stage.join(cloudflared_exe_name()))?;
+            }
             match id {
+                CLOUDFLARED => "cloudflare/cloudflared (Apache-2.0)".to_string(),
                 FACES => format!("{YUNET_REPO}, {MEDIAPIPE_REPO}"),
                 crate::places::COMPONENT => "GeoNames (CC BY 4.0), https://www.geonames.org".to_string(),
                 PEOPLE_SFACE => format!("{SFACE_REPO} (Apache-2.0)"),
@@ -2341,6 +2365,120 @@ fn uv_row() -> Status {
             {
                 s.action = "system";
                 s.note = Some(format!("Using uv already on this computer ({})", p.display()));
+            } else {
+                s.failed(&e);
+            }
+        }
+    }
+    s
+}
+
+// ---------- cloudflared (the phone library's tunnel connector) ----------
+
+const CLOUDFLARED_REPO: &str = "cloudflare/cloudflared";
+
+/// The release asset for `os`/`arch`, and whether it's the program itself (else a .tgz holding it).
+/// Windows on Arm runs the x64 build (there is no Arm one).
+fn cloudflared_asset(os: &str, arch: &str) -> Option<(&'static str, bool)> {
+    Some(match (os, arch) {
+        ("macos", "aarch64") => ("cloudflared-darwin-arm64.tgz", false),
+        ("macos", "x86_64") => ("cloudflared-darwin-amd64.tgz", false),
+        ("linux", "x86_64") => ("cloudflared-linux-amd64", true),
+        ("linux", "aarch64") => ("cloudflared-linux-arm64", true),
+        ("windows", "x86_64" | "aarch64") => ("cloudflared-windows-amd64.exe", true),
+        _ => return None,
+    })
+}
+
+fn cloudflared_exe_name() -> &'static str {
+    if cfg!(windows) { "cloudflared.exe" } else { "cloudflared" }
+}
+
+/// What to fetch from a GitHub release (`releases/latest`'s JSON) for `os`/`arch`: (version, plan,
+/// size). Only with GitHub's published SHA-256 of the asset: no checksum, no install.
+fn cloudflared_plan(rel: &Value, os: &str, arch: &str) -> Result<(String, Plan, u64)> {
+    let (asset, bare) = cloudflared_asset(os, arch).ok_or_else(|| anyhow!("cloudflared has no build for this computer"))?;
+    let tag = rel["tag_name"].as_str().ok_or_else(|| anyhow!("no cloudflared release"))?.to_string();
+    let a = rel["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(asset)))
+        .ok_or_else(|| anyhow!("cloudflared {tag} has no {asset}"))?;
+    let url = a["browser_download_url"].as_str().ok_or_else(|| anyhow!("no download for {asset}"))?.to_string();
+    let sha = a["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|d| d.len() == 64)
+        .ok_or_else(|| anyhow!("cloudflared {tag}'s {asset} has no published checksum"))?
+        .to_string();
+    let size = a["size"].as_u64().unwrap_or(0);
+    let exe = if os == "windows" { "cloudflared.exe" } else { "cloudflared" };
+    let plan = if bare {
+        Plan::Files(vec![(url, exe.to_string(), Some(sha))])
+    } else {
+        Plan::Zips {
+            zips: vec![Zip { url, sha256: Some(sha), size: Some(size) }],
+            keep: vec![if os == "windows" { "cloudflared.exe" } else { "cloudflared" }],
+        }
+    };
+    Ok((tag, plan, size))
+}
+
+#[cfg(unix)]
+fn make_executable(p: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    Ok(std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755))?)
+}
+#[cfg(not(unix))]
+fn make_executable(_: &Path) -> Result<()> {
+    Ok(())
+}
+
+/// The cloudflared to run: Siftshot's own, else one on PATH (Homebrew's works as well).
+pub fn cloudflared_path() -> Option<PathBuf> {
+    installed(CLOUDFLARED).map(|_| dir(CLOUDFLARED).join(cloudflared_exe_name())).filter(|p| p.is_file()).or_else(|| which("cloudflared"))
+}
+
+/// cloudflared, installing Siftshot's own copy first when there's none (progress as for [`install`]).
+pub fn ensure_cloudflared(ctl: &Ctl, progress: Progress) -> Result<PathBuf> {
+    if let Some(p) = cloudflared_path() {
+        return Ok(p);
+    }
+    let row = cloudflared_row();
+    if let Some(p) = &row.problem {
+        bail!("{} {}", p.sentence, p.todo);
+    }
+    let r = install_with(&[row], Some(&[CLOUDFLARED.to_string()]), ctl, progress);
+    if let Some((_, p)) = r.problems.first() {
+        bail!("{} ({})", p.sentence, p.detail);
+    }
+    cloudflared_path().ok_or_else(|| anyhow!("cloudflared was installed but isn't there"))
+}
+
+fn cloudflared_row() -> Status {
+    let mut s = Status::row(
+        CLOUDFLARED,
+        "Phone library tunnel (cloudflared)",
+        "Lets a paired phone open the library from anywhere, through Cloudflare",
+        WITHOUT_CLOUDFLARED,
+    );
+    let none = s.installed.is_none();
+    let system = || which("cloudflared").filter(|_| none);
+    match get_json(&format!("https://api.github.com/repos/{CLOUDFLARED_REPO}/releases/latest"))
+        .and_then(|rel| cloudflared_plan(&rel, std::env::consts::OS, std::env::consts::ARCH))
+    {
+        Ok((ver, plan, size)) => {
+            if let Some(p) = system() {
+                s.action = "system";
+                s.latest = Some(ver);
+                s.note = Some(format!("Using cloudflared already on this computer ({})", p.display()));
+            } else {
+                s.offer(ver, size, plan);
+            }
+        }
+        Err(e) => {
+            if let Some(p) = system() {
+                s.action = "system";
+                s.note = Some(format!("Using cloudflared already on this computer ({})", p.display()));
             } else {
                 s.failed(&e);
             }
@@ -2803,6 +2941,112 @@ mod install_tests {
 
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A GitHub `releases/latest` answer for cloudflared with these (name, url, bytes) assets.
+    fn release(assets: &[(&str, String, &[u8])]) -> Value {
+        use sha2::Digest;
+        let list: Vec<Value> = assets
+            .iter()
+            .map(|(name, url, body)| {
+                let sha: String = sha2::Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
+                serde_json::json!({ "name": name, "browser_download_url": url, "size": body.len(), "digest": format!("sha256:{sha}") })
+            })
+            .collect();
+        serde_json::json!({ "tag_name": "2026.11.2", "assets": list })
+    }
+
+    /// A .tgz holding `./cloudflared` (ustar, as Cloudflare packs the Mac builds).
+    fn tgz(program: &[u8]) -> Vec<u8> {
+        let mut h = [0u8; 512];
+        h[..13].copy_from_slice(b"./cloudflared");
+        h[100..108].copy_from_slice(b"0000755\0");
+        h[108..116].copy_from_slice(b"0000000\0");
+        h[116..124].copy_from_slice(b"0000000\0");
+        h[124..136].copy_from_slice(format!("{:011o}\0", program.len()).as_bytes());
+        h[136..148].copy_from_slice(b"00000000000\0");
+        h[156] = b'0';
+        h[257..263].copy_from_slice(b"ustar\0");
+        h[263..265].copy_from_slice(b"00");
+        h[148..156].copy_from_slice(b"        ");
+        let sum: u32 = h.iter().map(|b| *b as u32).sum();
+        h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        let mut tar = h.to_vec();
+        tar.extend(program);
+        tar.resize(512 + program.len().div_ceil(512) * 512 + 1024, 0);
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&tar).unwrap();
+        gz.finish().unwrap()
+    }
+
+    fn cloudflared_status(plan: Plan, ver: String, size: u64) -> Status {
+        let mut s = Status::row(CLOUDFLARED, "cloudflared", "test", WITHOUT_CLOUDFLARED);
+        s.offer(ver, size, plan);
+        s
+    }
+
+    #[test]
+    fn cloudflared_picks_this_computers_build_and_needs_a_checksum() {
+        let rel = release(&[
+            ("cloudflared-darwin-arm64.tgz", "https://x/mac-arm".into(), b"a"),
+            ("cloudflared-darwin-amd64.tgz", "https://x/mac-x64".into(), b"b"),
+            ("cloudflared-linux-amd64", "https://x/linux".into(), b"c"),
+            ("cloudflared-linux-arm64", "https://x/linux-arm".into(), b"d"),
+            ("cloudflared-windows-amd64.exe", "https://x/win".into(), b"e"),
+        ]);
+        let pick = |os, arch| match cloudflared_plan(&rel, os, arch).unwrap() {
+            (v, Plan::Zips { zips, keep }, _) => (v, zips[0].url.clone(), keep[0].to_string(), zips[0].sha256.clone().unwrap().len()),
+            (v, Plan::Files(f), _) => (v, f[0].0.clone(), f[0].1.clone(), f[0].2.clone().unwrap().len()),
+            _ => panic!(),
+        };
+        assert_eq!(pick("macos", "aarch64"), ("2026.11.2".into(), "https://x/mac-arm".into(), "cloudflared".into(), 64));
+        assert_eq!(pick("macos", "x86_64").1, "https://x/mac-x64");
+        assert_eq!(pick("linux", "x86_64").1, "https://x/linux");
+        assert_eq!(pick("linux", "aarch64").1, "https://x/linux-arm");
+        assert_eq!(pick("windows", "x86_64"), ("2026.11.2".into(), "https://x/win".into(), "cloudflared.exe".into(), 64));
+        assert_eq!(pick("windows", "aarch64").1, "https://x/win", "Windows on Arm runs the x64 build");
+        assert!(cloudflared_plan(&rel, "freebsd", "x86_64").is_err());
+        // No published checksum, no install.
+        let mut bare = rel.clone();
+        bare["assets"][0]["digest"] = Value::Null;
+        assert!(format!("{:#}", cloudflared_plan(&bare, "macos", "aarch64").unwrap_err()).contains("checksum"));
+        assert!(cloudflared_plan(&serde_json::json!({ "tag_name": "x", "assets": [] }), "macos", "aarch64").is_err());
+    }
+
+    #[test]
+    fn cloudflared_installs_from_its_tgz_or_as_the_program_itself_checked() {
+        let site = Site::start();
+        let program = b"#!/bin/sh\necho cloudflared\n".to_vec();
+        let packed = tgz(&program);
+        site.put("/mac.tgz", packed.clone(), Serve::Fast);
+        site.put("/linux", program.clone(), Serve::Fast);
+        for (os, arch, asset, path, body) in [
+            ("macos", "aarch64", "cloudflared-darwin-arm64.tgz", "/mac.tgz", &packed),
+            ("linux", "x86_64", "cloudflared-linux-amd64", "/linux", &program),
+        ] {
+            let rel = release(&[(asset, site.url(path), body)]);
+            let (ver, plan, size) = cloudflared_plan(&rel, os, arch).unwrap();
+            let d = tempfile::tempdir().unwrap();
+            let r = install_with(&[cloudflared_status(plan, ver, size)], Some(&ids(&[CLOUDFLARED])), &ctl(d.path()), &mut |_, _, _, _| {});
+            assert!(r.problems.is_empty(), "{asset}: {:?}", r.problems.iter().map(|p| &p.1.detail).collect::<Vec<_>>());
+            let i = installed_in(d.path(), CLOUDFLARED).unwrap();
+            assert_eq!(i.version, "2026.11.2");
+            assert_eq!(i.files, ["cloudflared"], "{asset}: only the program is kept");
+            let exe = d.path().join(CLOUDFLARED).join("cloudflared");
+            assert_eq!(std::fs::read(&exe).unwrap(), program);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(std::fs::metadata(&exe).unwrap().permissions().mode() & 0o111, 0o111, "{asset}: runnable");
+            }
+        }
+        // A download that doesn't match GitHub's checksum is refused and leaves nothing.
+        let rel = release(&[("cloudflared-linux-amd64", site.url("/linux"), b"something else")]);
+        let (ver, plan, size) = cloudflared_plan(&rel, "linux", "x86_64").unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let r = install_with(&[cloudflared_status(plan, ver, size)], Some(&ids(&[CLOUDFLARED])), &ctl(d.path()), &mut |_, _, _, _| {});
+        assert!(r.problems[0].1.detail.contains("checksum"), "{:?}", r.problems[0].1);
+        assert!(installed_in(d.path(), CLOUDFLARED).is_none());
     }
 
     #[test]
