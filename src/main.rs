@@ -821,6 +821,9 @@ pub(crate) enum NexxaraCmd {
         dry_run: bool,
     },
     /// Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable.
+    /// With --replace, photos already in the gallery (by Siftshot's record of what it sent, else by
+    /// file name) whose file changed (a new edit) take over their gallery photo instead of arriving
+    /// as new ones; unchanged ones are skipped.
     Upload {
         /// The gallery's id (from `destinations`).
         #[arg(long, value_name = "ID")]
@@ -840,7 +843,37 @@ pub(crate) enum NexxaraCmd {
         /// bracket; its files are uploaded too. Relative paths are from the manifest's folder.
         #[arg(long, value_name = "MANIFEST")]
         brackets: Option<PathBuf>,
+        /// Send a changed photo already in the gallery as a replacement: it keeps its place, id,
+        /// brackets (unless --bracket/--brackets name one: it moves there) and downloads.
+        #[arg(long, conflicts_with = "resume")]
+        replace: bool,
+        /// Read the gallery and say what would go (new, replace, skip); send nothing.
+        #[arg(long, short = 'n', conflicts_with = "resume")]
+        dry_run: bool,
         /// Photos to upload.
+        files: Vec<PathBuf>,
+    },
+    /// Match local photos to the photos already in a gallery (Siftshot's record of what it sent,
+    /// else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so
+    /// `upload --replace` knows which gallery photo each one is. Says, per photo, whether it
+    /// changed since (replace) or not (skip).
+    Match {
+        /// The gallery's id (from `destinations`).
+        #[arg(long, value_name = "ID")]
+        edition: String,
+        /// The photos picked under this folder (a day, a segment or a library).
+        #[arg(long, value_name = "DIR")]
+        picks: Option<PathBuf>,
+        /// How they're sent (as for `upload`: it decides whether a photo changed).
+        #[arg(long, default_value = "original", value_parser = ["original", "full", "web"])]
+        send: String,
+        /// They're sent with your watermarks (as `upload --watermark`).
+        #[arg(long)]
+        watermark: bool,
+        /// Say what matches; remember nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Photos to match.
         files: Vec<PathBuf>,
     },
     /// Uploads that didn't finish (to --resume).
@@ -1543,18 +1576,25 @@ fn run(cmd: Cmd) -> Result<()> {
             NexxaraCmd::EditionWatermark { edition, file, position, opacity, dry_run } => {
                 cli::publish::edition_watermark(server, edition, file, position, opacity, dry_run)
             }
-            NexxaraCmd::Upload { edition, picks, share, resume, bracket, brackets, files } => cli::publish::upload(
+            NexxaraCmd::Upload { edition, picks, share, resume, bracket, brackets, replace, dry_run, files } => cli::publish::upload(
                 server,
-                edition,
-                picks,
-                files,
-                share.send.clone(),
-                share.share(),
-                share.watermark,
-                resume,
-                bracket,
-                brackets,
+                cli::publish::UploadArgs {
+                    edition,
+                    picks,
+                    files,
+                    send: share.send.clone(),
+                    share: share.share(),
+                    watermark: share.watermark,
+                    resume,
+                    bracket,
+                    brackets,
+                    replace,
+                    dry_run,
+                },
             ),
+            NexxaraCmd::Match { edition, picks, send, watermark, dry_run, files } => {
+                cli::publish::match_photos(server, edition, picks, files, &send, watermark, dry_run)
+            }
             NexxaraCmd::Live { edition, share, source, port, dry_run, yes, .. } => {
                 cli::publish::live(server, edition, &share.send, share.share(), share.watermark, source, port, dry_run, yes)
             }

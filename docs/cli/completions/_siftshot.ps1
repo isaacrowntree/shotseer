@@ -1009,7 +1009,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
             [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
             [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
-            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'Match local photos to the photos already in a gallery (Siftshot''s record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -1090,6 +1091,22 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--no-captions', '--no-captions', [CompletionResultType]::ParameterName, 'Don''t send titles and captions')
             [CompletionResult]::new('--no-ai', '--no-ai', [CompletionResultType]::ParameterName, 'Don''t let Nexxara''s AI describe what Siftshot didn''t send')
             [CompletionResult]::new('--watermark', '--watermark', [CompletionResultType]::ParameterName, 'Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)')
+            [CompletionResult]::new('--replace', '--replace', [CompletionResultType]::ParameterName, 'Send a changed photo already in the gallery as a replacement: it keeps its place, id, brackets (unless --bracket/--brackets name one: it moves there) and downloads')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Read the gallery and say what would go (new, replace, skip); send nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Read the gallery and say what would go (new, replace, skip); send nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;match' {
+            [CompletionResult]::new('--edition', '--edition', [CompletionResultType]::ParameterName, 'The gallery''s id (from `destinations`)')
+            [CompletionResult]::new('--picks', '--picks', [CompletionResultType]::ParameterName, 'The photos picked under this folder (a day, a segment or a library)')
+            [CompletionResult]::new('--send', '--send', [CompletionResultType]::ParameterName, 'How they''re sent (as for `upload`: it decides whether a photo changed)')
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('--watermark', '--watermark', [CompletionResultType]::ParameterName, 'They''re sent with your watermarks (as `upload --watermark`)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what matches; remember nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what matches; remember nothing')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1132,7 +1149,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
             [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
             [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
-            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'Match local photos to the photos already in a gallery (Siftshot''s record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -1159,6 +1177,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;publish;nexxara;help;upload' {
             break
         }
+        'siftshot;publish;nexxara;help;match' {
+            break
+        }
         'siftshot;publish;nexxara;help;jobs' {
             break
         }
@@ -1180,7 +1201,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
             [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
             [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
-            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'Match local photos to the photos already in a gallery (Siftshot''s record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             break
@@ -1204,6 +1226,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;publish;help;nexxara;upload' {
+            break
+        }
+        'siftshot;publish;help;nexxara;match' {
             break
         }
         'siftshot;publish;help;nexxara;jobs' {
@@ -1824,7 +1849,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
             [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
             [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
-            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'Match local photos to the photos already in a gallery (Siftshot''s record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             break
@@ -1848,6 +1874,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;publish;nexxara;upload' {
+            break
+        }
+        'siftshot;help;publish;nexxara;match' {
             break
         }
         'siftshot;help;publish;nexxara;jobs' {

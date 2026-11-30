@@ -5237,6 +5237,176 @@
     "title": "PublishLiveEvent",
     "type": "object"
   },
+  "publish nexxara match": {
+    "$defs": {
+      "Action": {
+        "description": "What happens to a local photo.",
+        "oneOf": [
+          {
+            "const": "new",
+            "description": "Uploaded as a new photo.",
+            "type": "string"
+          },
+          {
+            "const": "replace",
+            "description": "Its new file takes over the gallery photo it matched.",
+            "type": "string"
+          },
+          {
+            "const": "skip",
+            "description": "Nothing to send: this file is in the gallery already.",
+            "type": "string"
+          }
+        ]
+      },
+      "Counts": {
+        "description": "The counts of a plan.",
+        "properties": {
+          "new": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "replace": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skip": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "replace",
+          "skip"
+        ],
+        "type": "object"
+      },
+      "Item": {
+        "description": "One local photo's plan.",
+        "properties": {
+          "action": {
+            "$ref": "#/$defs/Action"
+          },
+          "content_hash": {
+            "description": "Its idempotency key now.",
+            "type": "string"
+          },
+          "file_name": {
+            "description": "The name it goes as.",
+            "type": "string"
+          },
+          "matched_by": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MatchedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "description": "Anything worth saying (\"3 gallery photos are named DSC01019: the oldest is replaced\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "type": "string"
+          },
+          "remote_id": {
+            "description": "The gallery photo it matched (replaced, or already there).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "photo",
+          "action",
+          "content_hash",
+          "file_name"
+        ],
+        "type": "object"
+      },
+      "MatchedBy": {
+        "description": "How a local photo was matched to a gallery photo.",
+        "oneOf": [
+          {
+            "const": "record",
+            "description": "Siftshot's record of what it sent.",
+            "type": "string"
+          },
+          {
+            "const": "name",
+            "description": "The file name.",
+            "type": "string"
+          },
+          {
+            "const": "hash",
+            "description": "Its idempotency key: the same file is in the gallery.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Your photos matched to a gallery's (contract v1.2): each one new, replace (its file changed\nsince it went: a new edit) or skip (that file is there already), how it was matched, and the\ncounts. `upload --replace|--dry-run`'s `plan` line, and `publish nexxara match`'s answer.",
+    "properties": {
+      "counts": {
+        "$ref": "#/$defs/Counts"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "edition": {
+        "type": "string"
+      },
+      "gallery_photos": {
+        "description": "Photos in the gallery now.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "items": {
+        "items": {
+          "$ref": "#/$defs/Item"
+        },
+        "type": "array"
+      },
+      "recorded": {
+        "description": "Matches remembered for `upload --replace` (`match` without --dry-run, and `upload` for the\nphotos it skips).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "replace": {
+        "description": "Changed photos go as replacements (`--replace`; `match` plans as if).",
+        "type": "boolean"
+      },
+      "server": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "server",
+      "edition",
+      "replace",
+      "counts",
+      "gallery_photos",
+      "items",
+      "recorded",
+      "dry_run"
+    ],
+    "title": "PublishPlan",
+    "type": "object"
+  },
   "publish nexxara signin": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "`publish nexxara signin` lines: `code` (`userCode`, `verificationUri`, `verificationUriComplete`,\n`expiresIn`), then `signed_in` (`account`).",
@@ -5300,11 +5470,189 @@
     "type": "object"
   },
   "publish nexxara upload": {
+    "$defs": {
+      "Action": {
+        "description": "What happens to a local photo.",
+        "oneOf": [
+          {
+            "const": "new",
+            "description": "Uploaded as a new photo.",
+            "type": "string"
+          },
+          {
+            "const": "replace",
+            "description": "Its new file takes over the gallery photo it matched.",
+            "type": "string"
+          },
+          {
+            "const": "skip",
+            "description": "Nothing to send: this file is in the gallery already.",
+            "type": "string"
+          }
+        ]
+      },
+      "Counts": {
+        "description": "The counts of a plan.",
+        "properties": {
+          "new": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "replace": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skip": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "replace",
+          "skip"
+        ],
+        "type": "object"
+      },
+      "Item": {
+        "description": "One local photo's plan.",
+        "properties": {
+          "action": {
+            "$ref": "#/$defs/Action"
+          },
+          "content_hash": {
+            "description": "Its idempotency key now.",
+            "type": "string"
+          },
+          "file_name": {
+            "description": "The name it goes as.",
+            "type": "string"
+          },
+          "matched_by": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MatchedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "description": "Anything worth saying (\"3 gallery photos are named DSC01019: the oldest is replaced\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "type": "string"
+          },
+          "remote_id": {
+            "description": "The gallery photo it matched (replaced, or already there).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "photo",
+          "action",
+          "content_hash",
+          "file_name"
+        ],
+        "type": "object"
+      },
+      "MatchedBy": {
+        "description": "How a local photo was matched to a gallery photo.",
+        "oneOf": [
+          {
+            "const": "record",
+            "description": "Siftshot's record of what it sent.",
+            "type": "string"
+          },
+          {
+            "const": "name",
+            "description": "The file name.",
+            "type": "string"
+          },
+          {
+            "const": "hash",
+            "description": "Its idempotency key: the same file is in the gallery.",
+            "type": "string"
+          }
+        ]
+      },
+      "PublishPlan": {
+        "description": "Your photos matched to a gallery's (contract v1.2): each one new, replace (its file changed\nsince it went: a new edit) or skip (that file is there already), how it was matched, and the\ncounts. `upload --replace|--dry-run`'s `plan` line, and `publish nexxara match`'s answer.",
+        "properties": {
+          "counts": {
+            "$ref": "#/$defs/Counts"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "edition": {
+            "type": "string"
+          },
+          "gallery_photos": {
+            "description": "Photos in the gallery now.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Item"
+            },
+            "type": "array"
+          },
+          "recorded": {
+            "description": "Matches remembered for `upload --replace` (`match` without --dry-run, and `upload` for the\nphotos it skips).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "replace": {
+            "description": "Changed photos go as replacements (`--replace`; `match` plans as if).",
+            "type": "boolean"
+          },
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "edition",
+          "replace",
+          "counts",
+          "gallery_photos",
+          "items",
+          "recorded",
+          "dry_run"
+        ],
+        "type": "object"
+      }
+    },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "`publish nexxara upload` lines: `progress` (`progress`: done, total, failed, stage…) then `end`\n(`report`: sent, duplicates, failed, results per photo, job id, url).",
+    "description": "`publish nexxara upload` lines: `plan` (with `--replace` or `--dry-run`: `plan`, the gallery's\nphotos matched to yours, each new, replace or skip, and their counts; with `--dry-run` the only\nline), `progress` (`progress`: done, total, failed, stage…) then `end` (`report`: sent,\nreplaced, duplicates, failed, results per photo, job id, url).",
     "properties": {
       "event": {
         "type": "string"
+      },
+      "plan": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/PublishPlan"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "progress": true,
       "report": true

@@ -4,7 +4,7 @@
 
 use super::{
     Account, Backoff, Cancel, Cancelled, Company, CreatedEdition, Destination, DeviceCode, EditionWatermark, Fatal, NewEdition, Outcome,
-    Prepared, Publisher, SecretStore, Share, Try, WatermarkSet, retry,
+    Prepared, Publisher, RemotePhoto, SecretStore, Share, Try, WatermarkSet, retry,
 };
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -428,6 +428,45 @@ impl Publisher for Nexxara {
         })
     }
 
+    fn edition_photos(&self, edition: &str) -> Result<Vec<RemotePhoto>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Page {
+            photos: Vec<Listed>,
+            next: Option<String>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Listed {
+            id: String,
+            file_name: String,
+            content_hash: Option<String>,
+            file_size: Option<u64>,
+            created_at: Option<String>,
+        }
+        let mut out = vec![];
+        let mut after: Option<String> = None;
+        loop {
+            let path = match &after {
+                Some(a) => format!("/api/device/editions/{edition}/photos?limit=1000&after={a}"),
+                None => format!("/api/device/editions/{edition}/photos?limit=1000"),
+            };
+            let r = self.call("GET", &path, None, true, &Cancel::new(), &mut |_| {})?;
+            let page: Page = serde_json::from_value(self.answer(r)?)?;
+            out.extend(page.photos.into_iter().map(|p| RemotePhoto {
+                id: p.id,
+                file_name: p.file_name,
+                content_hash: p.content_hash,
+                file_size: p.file_size,
+                created_at: p.created_at,
+            }));
+            match page.next {
+                Some(n) if after.as_ref() != Some(&n) => after = Some(n),
+                _ => return Ok(out),
+            }
+        }
+    }
+
     fn set_edition_watermark(&self, edition: &str, mark: &EditionWatermark) -> Result<WatermarkSet> {
         let path = format!("/api/device/editions/{edition}/watermark");
         let query = [
@@ -458,7 +497,13 @@ impl Publisher for Nexxara {
     ) -> Result<Vec<Outcome>> {
         let files: Vec<Value> = batch
             .iter()
-            .map(|p| json!({ "fileName": p.file_name, "fileType": p.mime, "fileSize": p.size, "contentHash": p.content_hash }))
+            .map(|p| {
+                let mut f = json!({ "fileName": p.file_name, "fileType": p.mime, "fileSize": p.size, "contentHash": p.content_hash });
+                if let Some(id) = &p.replaces {
+                    f["replacesPhotoId"] = json!(id);
+                }
+                f
+            })
             .collect();
         let r = self.call(
             "POST",
@@ -477,7 +522,7 @@ impl Publisher for Nexxara {
         let mut to_confirm: Vec<(usize, String)> = vec![];
         for (i, (pr, slot)) in batch.iter().zip(&slots).enumerate() {
             if let Some(id) = slot["existing"]["photoId"].as_str() {
-                out[i] = Some(Outcome::Done { remote_id: Some(id.to_string()), duplicate: true });
+                out[i] = Some(Outcome::Done { remote_id: Some(id.to_string()), duplicate: true, replaced: false });
                 continue;
             }
             let (Some(url), Some(key)) = (slot["uploadUrl"].as_str(), slot["key"].as_str()) else {
@@ -508,6 +553,9 @@ impl Publisher for Nexxara {
                     if let Some(d) = &p.description {
                         f["description"] = json!(d);
                     }
+                    if let Some(id) = &p.replaces {
+                        f["replacesPhotoId"] = json!(id);
+                    }
                     f
                 })
                 .collect();
@@ -520,7 +568,8 @@ impl Publisher for Nexxara {
                 out[*i] = Some(match r {
                     Some(r) if r["status"] == "success" => Outcome::Done {
                         remote_id: r["photoId"].as_str().map(str::to_string),
-                        duplicate: r["duplicate"].as_bool().unwrap_or(false),
+                        duplicate: r["duplicate"].as_bool().unwrap_or(false) || r["unchanged"].as_bool().unwrap_or(false),
+                        replaced: r["replaced"].as_bool().unwrap_or(false),
                     },
                     Some(r) => Outcome::Failed(message(r).unwrap_or_else(|| "Nexxara couldn't add it".into())),
                     None => Outcome::Failed("Nexxara didn't confirm it".into()),

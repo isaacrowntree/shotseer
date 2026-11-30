@@ -113,6 +113,7 @@
       <a class="chip" href="#siftshot-publish-nexxara-create-edition">siftshot publish nexxara create-edition</a>
       <a class="chip" href="#siftshot-publish-nexxara-edition-watermark">siftshot publish nexxara edition-watermark</a>
       <a class="chip" href="#siftshot-publish-nexxara-upload">siftshot publish nexxara upload</a>
+      <a class="chip" href="#siftshot-publish-nexxara-match">siftshot publish nexxara match</a>
       <a class="chip" href="#siftshot-publish-nexxara-jobs">siftshot publish nexxara jobs</a>
       <a class="chip" href="#siftshot-publish-nexxara-live">siftshot publish nexxara live</a>
       <a class="chip" href="#siftshot-places">siftshot places</a>
@@ -1526,7 +1527,8 @@
       <li><a href="#siftshot-publish-nexxara-destinations"><code>destinations</code></a> The galleries (company › event › edition) you can upload to, and the companies you can create galleries in</li>
       <li><a href="#siftshot-publish-nexxara-create-edition"><code>create-edition</code></a> Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery</li>
       <li><a href="#siftshot-publish-nexxara-edition-watermark"><code>edition-watermark</code></a> Set a gallery's own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)</li>
-      <li><a href="#siftshot-publish-nexxara-upload"><code>upload</code></a> Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable</li>
+      <li><a href="#siftshot-publish-nexxara-upload"><code>upload</code></a> Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot's record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped</li>
+      <li><a href="#siftshot-publish-nexxara-match"><code>match</code></a> Match local photos to the photos already in a gallery (Siftshot's record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)</li>
       <li><a href="#siftshot-publish-nexxara-jobs"><code>jobs</code></a> Uploads that didn't finish (to --resume)</li>
       <li><a href="#siftshot-publish-nexxara-live"><code>live</code></a> Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what's left when you stop resumes with `upload --resume`</li>
     </ul>
@@ -1641,7 +1643,7 @@
   </article>
   <article class="cli-cmd" id="siftshot-publish-nexxara-upload">
     <h2><a href="#siftshot-publish-nexxara-upload">siftshot publish nexxara upload</a></h2>
-    <p>Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable</p>
+    <p>Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot's record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped</p>
     <pre class="usage">siftshot publish nexxara upload [OPTIONS] [FILES]...</pre>
     <dl>
       <dt><code>--edition &lt;ID&gt;</code></dt>
@@ -1672,8 +1674,37 @@
       <dd>Put every photo in this bracket in the gallery (photos named in --brackets go in theirs)</dd>
       <dt><code>--brackets &lt;MANIFEST&gt;</code></dt>
       <dd>A JSON object of file → bracket name (or {&quot;name&quot;, &quot;key&quot;, &quot;order&quot;}) deciding each photo's bracket; its files are uploaded too. Relative paths are from the manifest's folder</dd>
+      <dt><code>--replace</code></dt>
+      <dd>Send a changed photo already in the gallery as a replacement: it keeps its place, id, brackets (unless --bracket/--brackets name one: it moves there) and downloads</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Read the gallery and say what would go (new, replace, skip); send nothing</dd>
       <dt><code>&lt;FILES&gt;</code></dt>
       <dd>Photos to upload</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>--server &lt;URL&gt;</code></dt>
+      <dd>Nexxara's address (default: Settings, else production)</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-publish-nexxara-match">
+    <h2><a href="#siftshot-publish-nexxara-match">siftshot publish nexxara match</a></h2>
+    <p>Match local photos to the photos already in a gallery (Siftshot's record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)</p>
+    <pre class="usage">siftshot publish nexxara match [OPTIONS] --edition &lt;ID&gt; [FILES]...</pre>
+    <dl>
+      <dt><code>--edition &lt;ID&gt;</code></dt>
+      <dd>The gallery's id (from `destinations`)</dd>
+      <dt><code>--picks &lt;DIR&gt;</code></dt>
+      <dd>The photos picked under this folder (a day, a segment or a library)</dd>
+      <dt><code>--send &lt;SEND&gt;</code></dt>
+      <dd>How they're sent (as for `upload`: it decides whether a photo changed) <span class="muted">(default: <code>original</code>; one of <code>original</code>, <code>full</code>, <code>web</code>)</span></dd>
+      <dt><code>--watermark</code></dt>
+      <dd>They're sent with your watermarks (as `upload --watermark`)</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what matches; remember nothing</dd>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd>Photos to match</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>--server &lt;URL&gt;</code></dt>

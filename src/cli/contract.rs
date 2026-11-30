@@ -85,11 +85,14 @@ pub struct PublishSigninEvent {
     pub verification_uri_complete: Option<String>,
     pub account: Option<serde_json::Value>,
 }
-/// `publish nexxara upload` lines: `progress` (`progress`: done, total, failed, stage…) then `end`
-/// (`report`: sent, duplicates, failed, results per photo, job id, url).
+/// `publish nexxara upload` lines: `plan` (with `--replace` or `--dry-run`: `plan`, the gallery's
+/// photos matched to yours, each new, replace or skip, and their counts; with `--dry-run` the only
+/// line), `progress` (`progress`: done, total, failed, stage…) then `end` (`report`: sent,
+/// replaced, duplicates, failed, results per photo, job id, url).
 #[derive(Serialize, JsonSchema)]
 pub struct PublishUploadEvent {
     pub event: String,
+    pub plan: Option<crate::cli::publish::PublishPlan>,
     pub progress: Option<serde_json::Value>,
     pub report: Option<serde_json::Value>,
 }
@@ -171,7 +174,8 @@ contract! {
     "publish nexxara destinations" => PublishDestinations, Document, Writes::No;
     "publish nexxara create-edition" => crate::cli::publish::PublishCreateEditionOut, Document, Writes::DryRun;
     "publish nexxara edition-watermark" => crate::cli::publish::PublishEditionWatermarkOut, Document, Writes::DryRun;
-    "publish nexxara upload" => PublishUploadEvent, Lines, Writes::Exempt("uploads to the site and never changes the library; resumable with --resume");
+    "publish nexxara upload" => PublishUploadEvent, Lines, Writes::DryRun;
+    "publish nexxara match" => crate::cli::publish::PublishPlan, Document, Writes::DryRun;
     "publish nexxara jobs" => PublishJobs, Document, Writes::No;
     "publish nexxara live" => crate::cli::publish::PublishLiveEvent, Lines, Writes::DryRun;
     "places status" => places::StatusOut, Document, Writes::No;

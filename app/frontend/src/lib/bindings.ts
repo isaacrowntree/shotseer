@@ -3543,6 +3543,8 @@ export type PublishFileResult_Deserialize = {
 	photo: string,
 	ok: boolean,
 	duplicate: boolean,
+	/**  It took over a photo already in the gallery (contract v1.2). */
+	replaced: boolean,
 	remote_id?: string | null,
 	error?: string | null,
 	note?: string | null,
@@ -3553,6 +3555,8 @@ export type PublishFileResult_Serialize = {
 	photo: string,
 	ok: boolean,
 	duplicate: boolean,
+	/**  It took over a photo already in the gallery (contract v1.2). */
+	replaced: boolean,
 	remote_id: string | null,
 	error: string | null,
 	note: string | null,
@@ -3634,7 +3638,10 @@ export type PublishReport = PublishReport_Serialize | PublishReport_Deserialize;
 /**  How a job ended (this run of it). */
 export type PublishReport_Deserialize = {
 	job: string,
+	/**  New photos added. */
 	sent: number,
+	/**  Photos in the gallery given their new file (contract v1.2). */
+	replaced: number,
 	duplicates: number,
 	failed: number,
 	/**  Photos not tried yet (cancelled, or stopped by an error that ends the job). */
@@ -3650,7 +3657,10 @@ export type PublishReport_Deserialize = {
 /**  How a job ended (this run of it). */
 export type PublishReport_Serialize = {
 	job: string,
+	/**  New photos added. */
 	sent: number,
+	/**  Photos in the gallery given their new file (contract v1.2). */
+	replaced: number,
 	duplicates: number,
 	failed: number,
 	/**  Photos not tried yet (cancelled, or stopped by an error that ends the job). */
