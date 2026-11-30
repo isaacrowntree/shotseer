@@ -5,8 +5,8 @@
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
 use crate::cli::{
-    ai, aiedit, components, cull, dust, export, find, handoff, import, lens, lightroom, mobile, out, people, places, sync, tether, tidy,
-    tools, watermark, xmp,
+    ai, aiedit, components, cull, dust, export, find, handoff, import, lens, lightroom, looks, mobile, out, people, places, sync, tether,
+    tidy, tools, watermark, xmp,
 };
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Serialize;
@@ -202,6 +202,12 @@ contract! {
     "editors" => handoff::EditorsOut, Document, Writes::No;
     "look" => aiedit::LookOut, Document, Writes::Exempt("writes only small previews into a new temporary folder (or --out); the library isn't changed");
     "suggest-edit" => aiedit::SuggestOut, Document, Writes::DryRun;
+    "looks list" => looks::LooksListOut, Document, Writes::No;
+    "looks apply" => looks::LooksApplyOut, Document, Writes::DryRun;
+    "looks save" => looks::LooksChangeOut, Document, Writes::DryRun;
+    "looks rename" => looks::LooksChangeOut, Document, Writes::DryRun;
+    "looks delete" => looks::LooksChangeOut, Document, Writes::DryRun;
+    "looks favourite" => looks::LooksChangeOut, Document, Writes::DryRun;
     "render" => aiedit::RenderOut, Document, Writes::Exempt("writes only the JPEG named by --out; the library isn't changed");
     "migrate-keepouts" => aiedit::MigrateOut, Document, Writes::DryRun;
     "suggestions" => aiedit::SuggestionsOut, Document, Writes::No;

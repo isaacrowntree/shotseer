@@ -543,6 +543,12 @@ pub(crate) enum Cmd {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Edit's looks (the Looks panel): list them, apply one to photos at an amount, save an edit as
+    /// a look of yours, rename, delete or favour yours.
+    Looks {
+        #[command(subcommand)]
+        cmd: LooksCmd,
+    },
     /// Editing as an agent: small previews of photos as they look now (their edit, cropped) in a
     /// temporary folder, with each frame's crop, subjects (the owner's marks, else detected faces,
     /// mapped into the cropped frame), exposure stats and any suggestion. Reads only.
@@ -581,13 +587,16 @@ pub(crate) enum Cmd {
         #[arg(long)]
         auto: bool,
         /// The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness,
-        /// the people lifted and popped, a black mist's glow, a warm halation round the lights, colour as shot: premium club photos).
+        /// the people lifted and popped, a black mist's glow, a warm halation round the lights, colour as shot: premium club photos)
+        /// or club-soft (the club look held back). With a people lift the check also runs the lift check
+        /// (hard edges, holes, split skin: "check.lift").
         #[arg(long, value_enum, default_value_t = StyleArg::Natural, requires = "auto")]
         style: StyleArg,
         /// Why, in a few words (shown to the owner). --auto gives its own when left out.
         #[arg(long)]
         reason: Option<String>,
-        /// Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)
+        /// Skip the face keep-out check (Pop and Sheen on and off over the faces and people found), the
+        /// lift check
         /// and its fix.
         #[arg(long)]
         no_check: bool,
@@ -1078,6 +1087,7 @@ pub enum SegmentCmd {
 pub(crate) enum StyleArg {
     Natural,
     Club,
+    ClubSoft,
 }
 
 /// `tether --source`.
@@ -1235,6 +1245,70 @@ pub(crate) enum LensCmd {
         /// Don't ask.
         #[arg(long, short = 'y')]
         yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum LooksCmd {
+    /// Every look: built-in (Club, Club soft, Natural) and yours, with what each does.
+    List,
+    /// Apply a look to photos, one at a time: made per photo when it follows the people (who is
+    /// lifted, faces kept out and fixed, the keep-out and lift checks), else its sliders set. The
+    /// crop and angle stay. One saved change per photo (Edit's history has it).
+    Apply {
+        /// The look's name or id (from `looks list`).
+        look: String,
+        /// The photos.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// How much of the look's change from each photo's edit, percent: 0 to 200 (100: as made).
+        #[arg(long, default_value_t = 100.0)]
+        amount: f32,
+        /// Say what each photo would get, with its check; save nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Save a photo's edit as a look of yours (a look of that name is replaced).
+    Save {
+        /// What to call it.
+        name: String,
+        /// The photo whose edit it takes.
+        #[arg(long)]
+        from: PathBuf,
+        /// What it carries, comma-separated: profile, light (with Presence: Pop, Sheen, Mist,
+        /// Halation), colour, lens, mask (a subject mask following the people makes it per-photo).
+        #[arg(long, default_value = "light,colour")]
+        tools: String,
+        /// Say what would be saved; save nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Rename a look of yours.
+    Rename {
+        name: String,
+        to: String,
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Delete a look of yours. Asks first.
+    Delete {
+        name: String,
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Mark a look of yours a favourite (listed first), or --off.
+    Favourite {
+        name: String,
+        #[arg(long)]
+        off: bool,
+        #[arg(long, short = 'n')]
+        dry_run: bool,
     },
 }
 
@@ -1709,6 +1783,14 @@ fn run(cmd: Cmd) -> Result<()> {
             };
             cli::export::run(files, picks, out, size, quality, sharpen, no_watermark, clash, dry_run, yes)
         }
+        Cmd::Looks { cmd } => match cmd {
+            LooksCmd::List => cli::looks::list(),
+            LooksCmd::Apply { look, files, amount, dry_run, yes } => cli::looks::apply(look, files, amount, dry_run, yes),
+            LooksCmd::Save { name, from, tools, dry_run } => cli::looks::save(name, from, tools, dry_run),
+            LooksCmd::Rename { name, to, dry_run } => cli::looks::rename(name, to, dry_run),
+            LooksCmd::Delete { name, dry_run, yes } => cli::looks::delete(name, dry_run, yes),
+            LooksCmd::Favourite { name, off, dry_run } => cli::looks::favourite(name, off, dry_run),
+        },
         Cmd::Watermark { cmd } => match cmd {
             WatermarkCmd::List => cli::watermark::list(),
             WatermarkCmd::Add { picture, text, name, look, off, dry_run } => {
@@ -1744,6 +1826,7 @@ fn run(cmd: Cmd) -> Result<()> {
             let style = match style {
                 StyleArg::Natural => siftshot::develop::suggest::Style::Natural,
                 StyleArg::Club => siftshot::develop::suggest::Style::Club,
+                StyleArg::ClubSoft => siftshot::develop::suggest::Style::ClubSoft,
             };
             cli::aiedit::suggest_edit(file, params, auto, style, reason, !no_check, !no_fix, dry_run, yes)
         }

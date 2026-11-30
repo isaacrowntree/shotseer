@@ -168,6 +168,12 @@ The error object, `error`:
 | [`siftshot editors`](#editors) | one object | no |
 | [`siftshot look`](#look) | one object | yes, no dry run: writes only small previews into a new temporary folder (or --out); the library isn't changed |
 | [`siftshot suggest-edit`](#suggest-edit) | one object | yes, `--dry-run` |
+| [`siftshot looks list`](#looks-list) | one object | no |
+| [`siftshot looks apply`](#looks-apply) | one object | yes, `--dry-run` |
+| [`siftshot looks save`](#looks-save) | one object | yes, `--dry-run` |
+| [`siftshot looks rename`](#looks-rename) | one object | yes, `--dry-run` |
+| [`siftshot looks delete`](#looks-delete) | one object | yes, `--dry-run` |
+| [`siftshot looks favourite`](#looks-favourite) | one object | yes, `--dry-run` |
 | [`siftshot render`](#render) | one object | yes, no dry run: writes only the JPEG named by --out; the library isn't changed |
 | [`siftshot migrate-keepouts`](#migrate-keepouts) | one object | yes, `--dry-run` |
 | [`siftshot suggestions`](#suggestions) | one object | no |
@@ -1582,6 +1588,86 @@ Besides `schema` and `command`:
 | `look` | Look | The look stored (or that would be, with --dry-run): the colour/subject half of the edit. |
 | `people` | array of PersonOut | In a mask that follows the people: who the lift follows, and why (the subjects and their partners lifted, the crowd left in the falloff), at a point on each in the cropped output. Override with `--params '{"people":[{"at":[x,y],"role":"subject|partner|crowd"}]}'`. |
 | `reason` | string |  |
+
+
+### looks-list
+
+`siftshot looks list --json`: one object. `looks list --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `file` | string | Where yours are kept. |
+| `looks` | array of LookInfo | Built-in first, then yours (favourites first). |
+
+
+### looks-apply
+
+`siftshot looks apply --json`: one object. `looks apply --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `amount` | number | Percent of the look's change (100: as made). |
+| `done` | array of LookRow |  |
+| `dry_run` | boolean |  |
+| `failed` | array of LookFailed | Photos it couldn't be made on, with why. |
+| `look` | string |  |
+| `needs_look` | array of string | The photos whose check isn't ok (a face may be missed, the lift misses part of someone): the ones to look at. |
+
+
+### looks-save
+
+`siftshot looks save --json`: one object. `looks save|rename|delete|favourite --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `deleted` | string or null (may be absent) | The name deleted, if any. |
+| `dry_run` | boolean |  |
+| `look` | LookInfo or null (may be absent) | The look as it is now (null once deleted). |
+
+
+### looks-rename
+
+`siftshot looks rename --json`: one object. `looks save|rename|delete|favourite --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `deleted` | string or null (may be absent) | The name deleted, if any. |
+| `dry_run` | boolean |  |
+| `look` | LookInfo or null (may be absent) | The look as it is now (null once deleted). |
+
+
+### looks-delete
+
+`siftshot looks delete --json`: one object. `looks save|rename|delete|favourite --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `deleted` | string or null (may be absent) | The name deleted, if any. |
+| `dry_run` | boolean |  |
+| `look` | LookInfo or null (may be absent) | The look as it is now (null once deleted). |
+
+
+### looks-favourite
+
+`siftshot looks favourite --json`: one object. `looks save|rename|delete|favourite --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `deleted` | string or null (may be absent) | The name deleted, if any. |
+| `dry_run` | boolean |  |
+| `look` | LookInfo or null (may be absent) | The look as it is now (null once deleted). |
 
 
 ### render

@@ -202,24 +202,7 @@ fn photos(targets: &[PathBuf], picks: bool) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// Each photo's faces from the cull's cache (measured now where missing): its main faces (the
-/// subjects' circles) and all of them (for keep-outs); none with face checks off
-/// (`SIFTSHOT_FACES=off`) or without an engine.
-fn faces(paths: &[PathBuf], engine: Option<&siftshot::faces::Engine>) -> Vec<(Vec<siftshot::faces::Face>, Vec<siftshot::faces::Face>)> {
-    let Some(engine) = engine else { return vec![(vec![], vec![]); paths.len()] };
-    let mut cache = siftshot::cull::Cache::load();
-    let sig = siftshot::cull::measure_all_with(paths, &mut cache, Some(engine));
-    cache.save();
-    sig.into_iter()
-        .map(|s| {
-            let Some(s) = s else { return (vec![], vec![]) };
-            let Some(set) = s.faces else { return (vec![], vec![]) };
-            let main = siftshot::faces::main_faces(&set.faces, s.aspect);
-            let m = if main.is_empty() { set.faces.clone() } else { main.into_iter().map(|i| set.faces[i].clone()).collect() };
-            (m, set.faces)
-        })
-        .collect()
-}
+use suggest::faces_of as faces;
 
 /// An edit's keep-outs in its cropped output.
 fn keepouts_out(file: &Path, e: &Edit) -> Vec<Ellipse> {
@@ -230,7 +213,7 @@ fn keepouts_out(file: &Path, e: &Edit) -> Vec<Ellipse> {
 /// The keep-out check of `edit` on `file` (heads found in it, the cull's faces among them).
 fn check_of(file: &Path, edit: &Edit, all: &[siftshot::faces::Face], engine: Option<&siftshot::faces::Engine>) -> Option<Check> {
     let found = autoface::detect(file, edit, all, engine)?;
-    autoface::check(file, edit, &found)
+    autoface::check(file, edit, &found).map(|c| c.with_lift(file, edit))
 }
 
 /// A check in a line for people.
@@ -408,39 +391,19 @@ pub fn suggest_edit(
         m.keepouts = k.iter().map(|e| siftshot::develop::keepout::to_source(e, now.quarter, &g, aspect)).collect();
         m.faces.clear();
     }
-    // Who a people mask lifts: as sent, else decided (`develop::people`).
-    let mut people_out: Vec<PersonOut> = vec![];
-    if let Some(sent) = &sent_people
-        && let Some(m) = look.mask.as_mut()
-    {
-        m.people = sent.iter().map(|p| siftshot::develop::people::PersonRole { at: to_upright(p.at[0], p.at[1]), role: p.role }).collect();
-        people_out = sent.iter().map(|p| PersonOut { at: p.at, role: p.role, why: "set by --params".into() }).collect();
-    } else if look.mask.as_ref().is_some_and(|m| m.subject == siftshot::develop::grade::SubjectShape::People && m.people.is_empty())
-        && let Some(roles) = siftshot::develop::people::roles_for(&file, &look.onto(&now), engine.as_ref())
-        && let Some(m) = look.mask.as_mut()
-    {
-        m.people = roles.iter().map(|d| siftshot::develop::people::PersonRole { at: d.at, role: d.role }).collect();
-        people_out = roles.into_iter().map(|d| PersonOut { at: to_output(&now, aspect, d.at), role: d.role, why: d.why }).collect();
-    }
-    let mut edit = look.onto(&now);
-    let mut fixed = vec![];
-    let checked = if check {
-        match autoface::detect(&file, &edit, &all, engine.as_ref()) {
-            Some(found) if fix => {
-                let f = autoface::fix(&file, &edit, &found);
-                fixed = f.fixed;
-                if !fixed.is_empty() {
-                    edit = f.edit;
-                    look = Look::of(&edit);
-                }
-                f.check
-            }
-            Some(found) => autoface::check(&file, &edit, &found),
-            None => None,
+    // Who a people mask lifts (as sent, else decided), the check, its fix and the lift check: the
+    // library's one path (`suggest::finish`), shared with the app's looks.
+    let sent_roles = sent_people.as_ref().map(|sent| {
+        sent.iter().map(|p| siftshot::develop::people::PersonRole { at: to_upright(p.at[0], p.at[1]), role: p.role }).collect()
+    });
+    let done = suggest::finish(&file, &now, &look, sent_roles, &all, check, fix, engine.as_ref());
+    let people_out: Vec<PersonOut> = match &sent_people {
+        Some(sent) if look.mask.is_some() => {
+            sent.iter().map(|p| PersonOut { at: p.at, role: p.role, why: "set by --params".into() }).collect()
         }
-    } else {
-        None
+        _ => done.decided.into_iter().map(|d| PersonOut { at: to_output(&now, aspect, d.at), role: d.role, why: d.why }).collect(),
     };
+    let (look, edit, fixed, checked) = (done.look, done.edit, done.fixed, done.check);
     if !dry_run {
         out::confirm(&format!("Store a suggested edit for {}?", file.display()), yes)?;
         suggest::suggest(&file, &look, &reason, by)?;

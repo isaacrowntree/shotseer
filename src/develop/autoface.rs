@@ -186,6 +186,27 @@ pub struct Check {
     /// Keep-outs (output fractions, centres) with no head found near them: on empty background or a
     /// shoulder, perhaps stale. Said, not failed.
     pub empty_keepouts: Vec<[f32; 2]>,
+    /// The lift check of a `people` lift (`liftcheck`, ADR 0028): hard edges, holes and split skin
+    /// the lift draws that the photo doesn't have. Not ok fails the check too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lift: Option<super::liftcheck::LiftCheck>,
+}
+
+impl Check {
+    /// This check with the lift check of `edit` on `file` folded in (a `people` lift only; the
+    /// keep-out check's reason comes first).
+    pub fn with_lift(mut self, file: &Path, edit: &Edit) -> Check {
+        if let Some(l) = super::liftcheck::check(file, edit) {
+            if !l.ok {
+                self.ok = false;
+                if self.why.is_none() {
+                    self.why = l.why.clone();
+                }
+            }
+            self.lift = Some(l);
+        }
+        self
+    }
 }
 
 /// More change than this (percent, mean |Δ luminance| / luminance) from Pop and Sheen on a main
@@ -275,7 +296,7 @@ fn skin_in(img: &RgbImage, bx: [f32; 4]) -> f32 {
 pub fn check(file: &Path, edit: &Edit, found: &Detected) -> Option<Check> {
     let e = edit.sanitize();
     if e.pop == 0.0 && e.sheen == 0.0 && e.mask.is_none() {
-        return Some(Check { ok: true, why: None, worst: 0.0, regions: vec![], empty_keepouts: vec![] });
+        return Some(Check { ok: true, why: None, worst: 0.0, regions: vec![], empty_keepouts: vec![], lift: None });
     }
     // Pop and Sheen alone: Mist and Halation off in both (they are optical, over the whole frame;
     // keep-outs don't govern them, and the owner approved Mist's softening everywhere).
@@ -495,7 +516,7 @@ pub fn check(file: &Path, edit: &Edit, found: &Detected) -> Option<Check> {
     };
     let empty_keepouts =
         kept.iter().filter(|k| (0.0..1.0).contains(&k.cx) && (0.0..1.0).contains(&k.cy) && !near_head(k)).map(|k| [k.cx, k.cy]).collect();
-    Some(Check { ok: why.is_none(), why, worst, regions, empty_keepouts })
+    Some(Check { ok: why.is_none(), why, worst, regions, empty_keepouts, lift: None })
 }
 
 // ---------- the fix: keep-outs added where the check names a head ----------

@@ -667,6 +667,7 @@ fn every_field() -> Edit {
         sheen: 40.0,
         mist: 40.0,
         halation: 50.0,
+        profile: crate::develop::Profile::CameraJpeg,
     }
 }
 

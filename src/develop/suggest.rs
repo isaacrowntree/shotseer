@@ -590,12 +590,15 @@ pub fn auto_for(file: &Path, faces: &[crate::faces::Face]) -> Option<(Look, Stri
 
 /// A look's style on top of [`auto`]: `Natural` corrects (the colour tamed); `Club` is the owner's
 /// premium club look (2026-11-30): lean into the darkness, lift the colours, lift the people.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
+/// `ClubSoft` is the club look held back (stream UICLUB): less Pop, Sheen, Mist and Halation, a
+/// gentler falloff, for frames already lit well or wanted quieter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum Style {
     #[default]
     Natural,
     Club,
+    ClubSoft,
 }
 
 /// [`auto`] in a style: deterministic, from the frame's stats and its faces (or marked subjects).
@@ -613,7 +616,7 @@ pub fn auto_styled(
     let (look, why) = auto(&s.edit, &s.stats, &s.subjects, s.marked);
     Some(match style {
         Style::Natural => (look, why),
-        Style::Club => {
+        Style::Club | Style::ClubSoft => {
             let keepouts = match super::autoface::detect(file, &look.onto(&s.edit), all_faces, engine) {
                 Some(d) => d.keepouts,
                 None => {
@@ -622,7 +625,7 @@ pub fn auto_styled(
                     out.iter().map(|e| super::keepout::to_source(e, s.edit.quarter, &s.edit.geometry_of(), a)).collect()
                 }
             };
-            let (mut look, why) = club(look, &why, &keepouts);
+            let (mut look, why) = if style == Style::ClubSoft { club_soft(look, &why, &keepouts) } else { club(look, &why, &keepouts) };
             // The lift follows the people's outline where Vision outlines them (`matte`), else the
             // ellipses as before.
             if super::matte::for_photo(file).is_some()
@@ -694,6 +697,126 @@ pub fn club(mut look: Look, why: &str, keepouts: &[Ellipse]) -> (Look, String) {
             "club: the people {ev:+.2} EV and popped, hair lifted, a black mist's glow, a warm halation round the lights, deep blacks, the dark around them leaned into, colour as shot ({why})"
         ),
     )
+}
+
+/// The club look held back (stream UICLUB): [`club`] with Pop, Sheen, Mist and Halation at about
+/// 60%, half its falloff and a softer floor.
+pub fn club_soft(look: Look, why: &str, keepouts: &[Ellipse]) -> (Look, String) {
+    let (mut look, _) = club(look, why, keepouts);
+    look.exposure = (look.exposure - 0.15).clamp(-4.0, 4.0);
+    look.blacks = -40.0;
+    look.rolloff = 55.0;
+    look.pop = 12.0;
+    look.sheen = 30.0;
+    look.mist = 25.0;
+    look.halation = 30.0;
+    if let Some(m) = look.mask.as_mut() {
+        m.ev = 1.4;
+        for e in &mut m.ellipses {
+            e.feather = 0.5;
+        }
+    }
+    let ev = look.exposure;
+    (look, format!("club, soft: the people {ev:+.2} EV, a lighter mist and halation, the dark around them eased, colour as shot ({why})"))
+}
+
+// ---------- the whole suggestion, shared by `suggest-edit` and the app's looks ----------
+
+/// Each photo's faces from the cull's cache (measured now where missing): its main faces (the
+/// subjects' circles) and all of them (for keep-outs); none with face checks off
+/// (`SIFTSHOT_FACES=off`) or without an engine.
+pub fn faces_of(paths: &[PathBuf], engine: Option<&crate::faces::Engine>) -> Vec<(Vec<crate::faces::Face>, Vec<crate::faces::Face>)> {
+    let Some(engine) = engine else { return vec![(vec![], vec![]); paths.len()] };
+    let mut cache = crate::cull::Cache::load();
+    let sig = crate::cull::measure_all_with(paths, &mut cache, Some(engine));
+    cache.save();
+    sig.into_iter()
+        .map(|s| {
+            let Some(s) = s else { return (vec![], vec![]) };
+            let Some(set) = s.faces else { return (vec![], vec![]) };
+            let main = crate::faces::main_faces(&set.faces, s.aspect);
+            let m = if main.is_empty() { set.faces.clone() } else { main.into_iter().map(|i| set.faces[i].clone()).collect() };
+            (m, set.faces)
+        })
+        .collect()
+}
+
+/// What [`finish`] made of a look on a photo.
+#[derive(Debug, Clone)]
+pub struct Finished {
+    /// The look with the people it follows and the fix's keep-outs (in the upright photo).
+    pub look: Look,
+    /// The photo's edit now with the look on it.
+    pub edit: Edit,
+    /// Who a `people` lift follows, when [`finish`] decided it (points in the upright photo).
+    pub decided: Vec<super::people::Decided>,
+    /// What the fix did.
+    pub fixed: Vec<super::autoface::Fixed>,
+    /// The keep-out check after the fix, with the lift check of a `people` lift folded in
+    /// (`autoface::Check::lift`); None when not checked or no engine could look.
+    pub check: Option<super::autoface::Check>,
+}
+
+/// The rest of a suggestion once its look is chosen (stream UICLUB: one path for `suggest-edit`
+/// and the app's looks): keep-outs an agent placed moved into the upright photo, who a `people`
+/// lift follows (`people` as given, else decided by `people::roles_for`), then with `check` the
+/// keep-out check, fixed with `fix` (keep-outs added or grown, `autoface::fix`), and the lift check
+/// (`liftcheck`). `now` is the photo's edit (its geometry is kept); `all_faces` the cull's faces.
+#[allow(clippy::too_many_arguments, reason = "the steps' inputs, each optional")]
+pub fn finish(
+    file: &Path,
+    now: &Edit,
+    look: &Look,
+    people: Option<Vec<super::people::PersonRole>>,
+    all_faces: &[crate::faces::Face],
+    check: bool,
+    fix: bool,
+    engine: Option<&crate::faces::Engine>,
+) -> Finished {
+    let mut look = normalize(file, look);
+    let mut decided = vec![];
+    if let Some(sent) = people {
+        if let Some(m) = look.mask.as_mut() {
+            m.people = sent;
+        }
+    } else if look.mask.as_ref().is_some_and(|m| m.subject == super::grade::SubjectShape::People && m.people.is_empty())
+        && let Some(roles) = super::people::roles_for(file, &look.onto(now), engine)
+        && let Some(m) = look.mask.as_mut()
+    {
+        m.people = roles.iter().map(|d| super::people::PersonRole { at: d.at, role: d.role }).collect();
+        decided = roles;
+    }
+    let mut edit = look.onto(now);
+    let mut fixed = vec![];
+    let checked = if check {
+        match super::autoface::detect(file, &edit, all_faces, engine) {
+            Some(found) if fix => {
+                let f = super::autoface::fix(file, &edit, &found);
+                fixed = f.fixed;
+                if !fixed.is_empty() {
+                    edit = f.edit;
+                    look = Look::of(&edit);
+                }
+                f.check
+            }
+            Some(found) => super::autoface::check(file, &edit, &found),
+            None => None,
+        }
+        .map(|c| c.with_lift(file, &edit))
+    } else {
+        None
+    };
+    Finished { look, edit, decided, fixed, check: checked }
+}
+
+/// `suggest-edit --auto --style …` as a whole: the photo's faces, the look in the style, who the lift
+/// follows, the check and its fix, and the lift check. None when the photo can't be rendered.
+pub fn auto_full(file: &Path, style: Style, engine: Option<&crate::faces::Engine>) -> Option<(Finished, String)> {
+    let file = super::edit_key(file);
+    let (fc, all) = faces_of(std::slice::from_ref(&file), engine).pop().unwrap_or_default();
+    let (look, why) = auto_styled(&file, &fc, &all, style, engine)?;
+    let now = super::effective_edit(&file);
+    Some((finish(&file, &now, &look, None, &all, true, true, engine), why))
 }
 
 // ---------- the store ----------

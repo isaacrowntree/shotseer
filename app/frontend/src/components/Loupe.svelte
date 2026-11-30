@@ -31,7 +31,7 @@
   import CropOverlay from "./CropOverlay.svelte";
   import SpotOverlay from "./SpotOverlay.svelte"; // stream DUST2: the Spot tool (J5-11)
   import SubjectOverlay from "./SubjectOverlay.svelte"; // stream AIEDIT: subjects marked by hand
-  import type { Subject, SuggestionView_Serialize as SuggestionView } from "../lib/bindings";
+  import type { Profile, Subject, SuggestionView_Serialize as SuggestionView } from "../lib/bindings";
   import type { SpotView } from "../lib/gldust";
   import type { LensCorrection, Spot_Serialize as SpotT } from "../lib/bindings";
   import { revealLabel } from "../lib/menu.svelte"; // stream G
@@ -244,28 +244,39 @@
   }
   $effect(() => () => { commitCrop(); flushSave(); }); // leaving the viewer
   let lastShot: Shot | null = null;
+  // ---- Profiles (stream UICLUB, ADR 0028): the GPU source is the picture the edit's profile starts
+  // from: the raw developed and matched to the camera (`&d=1`, ADR 0023), or the camera's JPEG.
+  let glProfile: Profile = "matched";
+  const sourceUrl = (s: Shot, w: number, p: Profile) => (p === "camera_jpeg" ? thumbUrl(s.view, w) : developedUrl(s.view, w));
+  function loadGlSource(s: Shot, p: Profile) {
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.src = sourceUrl(s, 2560, p); // as exports start (ADR 0023)
+    glProfile = p;
+    glFullFor = null; glFullAsked = null;
+    im.onload = () => {
+      if (shot !== s || !gl || glProfile !== p) return;
+      try { gl.setImage(im); gl.setLens(null); gl.setMatte(null); lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
+      matteKey = ""; // the person matte follows (the effect below)
+      // Lens correction table for this photo (lib/glens.ts); none until it arrives.
+      commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight, p).then((c) => { if (shot === s && gl && glProfile === p) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
+      dustShow(s);
+    };
+  }
+  $effect(() => {
+    const p = edit.profile ?? "matched";
+    untrack(() => { if (gl && !glFailed && developing && editable && editFor === shot && p !== glProfile) loadGlSource(shot, p); });
+  });
   $effect(() => {
     const s = shot;
     untrack(() => {
       commitCrop();
       flushSave();
-      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; spotSel = -1; orient = 1; lensCorr = null; suggestion = null; showSuggestion = false; subjects = []; subjectsFor = null; subjSel = -1; }
+      if (s !== lastShot) { lastShot = s; origin = null; edit = { ...NO_EDIT }; editFor = null; crop = [0, 0, 1, 1]; devSrc = null; before = false; history = []; sizeNote = null; spotSel = -1; orient = 1; lensCorr = null; suggestion = null; showSuggestion = false; subjects = []; subjectsFor = null; subjSel = -1; lookPreview = null; lookApplied = null; }
     });
     if (!developing || !editable) { devSrc = null; return; }
     glShot = null;
-    if (!glFailed) {
-      const im = new Image();
-      im.crossOrigin = "anonymous";
-      im.src = developedUrl(s.view, 2560); // the raw developed from its sensor data, as exports start (ADR 0023)
-      im.onload = () => {
-        if (shot !== s || !gl) return;
-        try { gl.setImage(im); gl.setLens(null); gl.setMatte(null); lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
-        matteKey = ""; // the person matte follows (the effect below)
-        // Lens correction table for this photo (lib/glens.ts); none until it arrives.
-        commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
-        dustShow(s);
-      };
-    }
+    if (!glFailed) loadGlSource(s, untrack(() => (editFor === s ? edit.profile : undefined)) ?? "matched");
     if (untrack(() => editFor) !== s) {
       commands.getEdit(s.view).then((e) => {
         if (shot !== s) return;
@@ -355,7 +366,7 @@
     // The CPU route needs the lens table too, to place spots where the render draws them.
     if (spotTool && !gpu && !lensCorr && img?.naturalWidth) {
       const s = shot;
-      commands.lensCorrection(s.view, 1000, 1000).then((c) => { if (shot === s) lensCorr = c; }).catch(() => {});
+      commands.lensCorrection(s.view, 1000, 1000, edit.profile ?? null).then((c) => { if (shot === s) lensCorr = c; }).catch(() => {});
     }
     announce(spotTool ? `Spot tool on. ${spotWords(handCount)}. Click the photo to take out a speck.` : "Spot tool off");
     queueRender();
@@ -446,7 +457,7 @@
   let suggestion = $state<SuggestionView | null>(null);
   let showSuggestion = $state(false);
   /** What the view draws: the suggestion while it is shown, else the edit. */
-  const drawnEdit = (): Edit => (showSuggestion && suggestion ? ({ ...NO_EDIT, ...suggestion.edit } as Edit) : ($state.snapshot(edit) as Edit));
+  const drawnEdit = (): Edit => (lookPreview ? ($state.snapshot(lookPreview) as Edit) : showSuggestion && suggestion ? ({ ...NO_EDIT, ...suggestion.edit } as Edit) : ($state.snapshot(edit) as Edit));
   function loadSuggestion(s: Shot) {
     commands.getSuggestion(s.view).then((g) => { if (shot === s) { suggestion = g; if (!g) showSuggestion = false; queueRender(); } }).catch(() => {});
   }
@@ -567,6 +578,47 @@
     subjectsChanged(subjects.filter((_, j) => j !== i), "Subject removed", true);
   }
   // ---- end suggested edits and subjects
+  // ---- Looks (stream UICLUB, ADR 0028): hover draws a look (the GPU path), a click applies it as one
+  // edit (one undo step), the Amount scales it from the edit it was applied to (each drag one step).
+  let lookPreview = $state<Edit | null>(null);
+  let lookApplied = $state<{ path: string; name: string; before: Edit; made: Edit; amount: number; why: string | null } | null>(null);
+  let lookBusy = $state<string | null>(null);
+  async function applyLook(id: string, name: string) {
+    if (!editLoaded || lookBusy || cropping) return;
+    const s = shot;
+    lookBusy = id;
+    try {
+      await flushSave();
+      const m = await commands.lookMake(s.view, id);
+      if (shot !== s) return;
+      lookPreview = null;
+      const why = m.check && !m.check.ok ? m.check.why : null;
+      changed({ ...NO_EDIT, ...m.edit } as Edit, true);
+      lookApplied = { path: s.view, name: m.name, before: { ...NO_EDIT, ...m.before } as Edit, made: { ...NO_EDIT, ...m.edit } as Edit, amount: 100, why };
+      announce(`${m.name} applied${why ? `. Needs a look: ${why}` : ""}`);
+    } catch (e) { app.showToast(`Couldn't apply ${name}: ${e}`, true); }
+    finally { lookBusy = null; }
+  }
+  let amountSeq = 0;
+  async function lookAmount(pct: number, commit: boolean) {
+    const a = lookApplied;
+    if (!a || a.path !== shot.view) return;
+    a.amount = pct;
+    const seq = ++amountSeq;
+    const e = await commands.lookAmount(a.before, a.made, pct);
+    if (shot.view !== a.path || (seq !== amountSeq && !commit)) return;
+    changed({ ...NO_EDIT, ...e } as Edit, commit);
+  }
+  const looksHooks = $derived({
+    path: shot.view,
+    edit,
+    applied: lookApplied && lookApplied.path === shot.view ? { name: lookApplied.name, amount: lookApplied.amount, why: lookApplied.why } : null,
+    busy: lookBusy,
+    preview: (e: Edit | null) => { if (cropping) return; lookPreview = e ? ({ ...NO_EDIT, ...e, crop: edit.crop, angle: edit.angle, quarter: edit.quarter } as Edit) : null; queueRender(); },
+    apply: (id: string, name: string) => { applyLook(id, name); },
+    amount: (pct: number, commit: boolean) => { lookAmount(pct, commit); },
+    profile: (p: Profile) => { lookApplied = null; changed({ ...($state.snapshot(edit) as Edit), profile: p }, true); },
+  });
   function queueRender() {
     if (gl && glShot === shot) {
       cancelAnimationFrame(frame);
@@ -1137,12 +1189,12 @@
     glFullAsked = s;
     const im = new Image();
     im.crossOrigin = "anonymous";
-    im.src = developedUrl(s.view, 8192);
+    im.src = sourceUrl(s, 8192, glProfile);
     im.onload = () => {
       if (shot !== s || !gl || glShot !== s) { glFullAsked = null; return; }
       try { gl.setImage(im); glFullFor = s; } catch { return; }
       fullRatio = Math.max(1, Math.max(im.naturalWidth, im.naturalHeight) / 2560);
-      commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
+      commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight, glProfile).then((c) => { if (shot === s && gl) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
       queueRender();
     };
   }
@@ -1333,7 +1385,7 @@
       onpreview={(s) => { toolSrc = s; toolBefore = false; }} ondone={toolDone} />
   {/if}
   {#if developing && editable && app.panels}
-    <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={changed} oncrop={toggleCrop} onaspect={setAspect}
+    <DevelopPanel {edit} disabled={!editLoaded} {cropping} {aspect} {portrait} {custom} onchange={(e, c) => { lookApplied = null; changed(e, c); }} looks={editLoaded ? looksHooks : null} oncrop={toggleCrop} onaspect={setAspect}
       onswap={swapCrop} onrotate={rotate} oncustom={setCustom} {ruler} onruler={toggleRuler} onreset={resetEdit} onexport={exportThis}
       onauto={autoStraighten} {autoBusy} lensNote={lensRep ? `${lensRep.lens ?? "Lens not identified"}: ${lensRep.note}` : null}
       {before} onbefore={() => { before = !before; if (!before) queueRender(); }} {history} onhistory={goToStep}

@@ -105,7 +105,7 @@ export class AppState {
   /** stream ONBOARD (J12-04): the Report a Problem sheet. */
   reportOpen = $state(false);
   /** stream PUBLISH: the Publish sheet, with the day's picks and the selection (photos' main files). */
-  publishOpen = $state<{ title: string; picks: string[]; selected: string[] } | null>(null);
+  publishOpen = $state<{ title: string; picks: string[]; selected: string[]; /** stream UICLUB: those with an edit */ edited: string[] } | null>(null);
   /** Stream D: the Export sheet (`current` is the loupe's photo, if any; paths are each shot's `view`). */
   /** Stream G: the keyword sheet's photos (J10-15). */
   keywordsFor = $state<Shot[] | null>(null);

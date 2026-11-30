@@ -247,7 +247,8 @@ pub struct PublishPlan {
     pub dry_run: bool,
 }
 
-/// Read the gallery's photos and plan `photos` against them (keys computed without rendering).
+/// Read the gallery's photos and plan `photos` against them (keys computed without rendering; the
+/// library's `replace::plan_against`, shared with the app's Publish sheet).
 fn plan_for(
     p: &dyn Publisher,
     server_url: &str,
@@ -257,19 +258,10 @@ fn plan_for(
     marks: &[siftshot::develop::export::Watermark],
     replace: bool,
 ) -> Result<(Vec<publish::replace::Item>, Vec<publish::RemotePhoto>)> {
-    let remote = p.edition_photos(edition).map_err(|e| fail(Code::Failed, format!("reading the gallery's photos: {e:#}")))?;
     if !out::json() {
-        eprintln!("Reading {} photos (the gallery has {})…", photos.len(), remote.len());
+        eprintln!("Reading the gallery and {} photos…", photos.len());
     }
-    let mut locals = vec![];
-    for photo in photos {
-        let (as_is, content_hash, _) =
-            publish::gather::content_key(photo, send, marks).map_err(|e| fail(Code::Failed, format!("{}: {e:#}", photo.display())))?;
-        let file_name = publish::gather::sent_name(photo, as_is.as_deref());
-        locals.push(publish::replace::Local { photo: photo.clone(), content_hash, file_name });
-    }
-    let records = publish::records::for_edition(&publish::records::default_path(), server_url, edition);
-    Ok((publish::replace::plan(&locals, &remote, &records, replace), remote))
+    publish::replace::plan_against(p, server_url, edition, photos, send, marks, replace).map_err(|e| fail(Code::Failed, format!("{e:#}")))
 }
 
 /// Remember the matches of `items` whose gallery photo is known (its key as the gallery has it).
@@ -280,23 +272,10 @@ fn record_matches(
     remote: &[publish::RemotePhoto],
     only_skips: bool,
 ) -> u32 {
-    let recs: Vec<publish::records::Record> = items
-        .iter()
-        .filter(|i| !only_skips || i.action == publish::replace::Action::Skip)
-        .filter_map(|i| {
-            let r = remote.iter().find(|r| Some(&r.id) == i.remote_id.as_ref())?;
-            let hash = r.content_hash.clone().unwrap_or_else(|| i.content_hash.clone());
-            Some(publish::records::Record::new(server_url, edition, &i.photo, &r.id, &hash, &r.file_name))
-        })
-        .collect();
-    let n = recs.len() as u32;
-    match publish::records::remember(&publish::records::default_path(), recs) {
-        Ok(()) => n,
-        Err(e) => {
-            eprintln!("Couldn't remember the matches: {e:#}");
-            0
-        }
-    }
+    publish::replace::remember_matches(server_url, edition, items, remote, only_skips).unwrap_or_else(|e| {
+        eprintln!("Couldn't remember the matches: {e:#}");
+        0
+    })
 }
 
 fn print_plan(plan: &PublishPlan) {

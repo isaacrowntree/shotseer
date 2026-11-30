@@ -109,6 +109,23 @@ pub struct PublishSettings {
     pub share: crate::publish::Share,
     /// The edition chosen last time.
     pub last_destination: Option<String>,
+    /// Brackets sent to each gallery (by edition id), the last used first (at most 12; stream UICLUB):
+    /// offered and preselected by the Publish sheet. The device API doesn't list a gallery's brackets.
+    pub brackets: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+impl PublishSettings {
+    /// Remember `bracket` as the last one sent to `edition`.
+    pub fn remember_bracket(&mut self, edition: &str, bracket: &str) {
+        let b = bracket.trim();
+        if b.is_empty() {
+            return;
+        }
+        let list = self.brackets.entry(edition.to_string()).or_default();
+        list.retain(|x| !x.eq_ignore_ascii_case(b));
+        list.insert(0, b.to_string());
+        list.truncate(12);
+    }
 }
 
 impl Default for PublishSettings {
@@ -118,6 +135,7 @@ impl Default for PublishSettings {
             send: crate::publish::SendAs::Original,
             share: crate::publish::Share::default(),
             last_destination: None,
+            brackets: Default::default(),
         }
     }
 }

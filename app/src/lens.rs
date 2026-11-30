@@ -26,11 +26,18 @@ pub(crate) async fn lens_report(path: String) -> Option<siftshot::lens::Report> 
 /// preview shows (`width` × `height`); null when there is nothing to correct.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn lens_correction(path: String, width: u32, height: u32) -> Option<siftshot::lens::model::Correction> {
+pub(crate) async fn lens_correction(
+    path: String,
+    width: u32,
+    height: u32,
+    profile: Option<siftshot::develop::Profile>,
+) -> Option<siftshot::lens::model::Correction> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = local_path(&path)?;
+        // "Camera JPEG" (ADR 0028) shows the camera's picture, corrected as one.
+        let developed = siftshot::rawdev::develops(&p) && profile != Some(siftshot::develop::Profile::CameraJpeg);
         (width > 0 && height > 0)
-            .then(|| siftshot::lens::correction(&p, width as f64 / height as f64, width.max(height), siftshot::rawdev::develops(&p)))
+            .then(|| siftshot::lens::correction(&p, width as f64 / height as f64, width.max(height), developed))
             .flatten()
     })
     .await

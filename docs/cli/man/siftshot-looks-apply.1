@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-looks-apply 1  "apply " 
+.SH NAME
+siftshot\-looks\-apply \- Apply a look to photos, one at a time: made per photo when it follows the people (who is lifted, faces kept out and fixed, the keep\-out and lift checks), else its sliders set. The crop and angle stay. One saved change per photo (Edit\*(Aqs history has it)
+.SH SYNOPSIS
+\fBsiftshot looks apply\fR [\fB\-\-amount\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fILOOK\fR> <\fIFILES\fR> 
+.SH DESCRIPTION
+Apply a look to photos, one at a time: made per photo when it follows the people (who is lifted, faces kept out and fixed, the keep\-out and lift checks), else its sliders set. The crop and angle stay. One saved change per photo (Edit\*(Aqs history has it)
+.SH OPTIONS
+.TP
+\fB\-\-amount\fR \fI<AMOUNT>\fR [default: 100]
+How much of the look\*(Aqs change from each photo\*(Aqs edit, percent: 0 to 200 (100: as made)
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say what each photo would get, with its check; save nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fILOOK\fR>
+The look\*(Aqs name or id (from `looks list`)
+.TP
+<\fIFILES\fR>
+The photos

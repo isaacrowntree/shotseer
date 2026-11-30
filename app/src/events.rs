@@ -40,6 +40,8 @@ events! {
     /// A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`.
     "open-path" => OpenPathEvent(String);
     /// A tool run (or install) moved on: photos done of how many, the stage, download bytes.
+    /// Stream UICLUB: "Apply a look" to a selection moved on (a photo done, or the run ended).
+    "looks-progress" => LooksProgressEvent(crate::looks::LooksProgress);
     "tool-progress" => ToolProgressEvent(crate::tools::ToolProgress);
     /// A tool run (or install) ended.
     "tool-done" => ToolDoneEvent(crate::tools::ToolDone);

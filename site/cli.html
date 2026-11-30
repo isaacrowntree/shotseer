@@ -141,6 +141,13 @@
       <a class="chip" href="#siftshot-lightroom">siftshot lightroom</a>
       <a class="chip" href="#siftshot-lightroom-import">siftshot lightroom import</a>
       <a class="chip" href="#siftshot-edit">siftshot edit</a>
+      <a class="chip" href="#siftshot-looks">siftshot looks</a>
+      <a class="chip" href="#siftshot-looks-list">siftshot looks list</a>
+      <a class="chip" href="#siftshot-looks-apply">siftshot looks apply</a>
+      <a class="chip" href="#siftshot-looks-save">siftshot looks save</a>
+      <a class="chip" href="#siftshot-looks-rename">siftshot looks rename</a>
+      <a class="chip" href="#siftshot-looks-delete">siftshot looks delete</a>
+      <a class="chip" href="#siftshot-looks-favourite">siftshot looks favourite</a>
       <a class="chip" href="#siftshot-look">siftshot look</a>
       <a class="chip" href="#siftshot-suggest-edit">siftshot suggest-edit</a>
       <a class="chip" href="#siftshot-render">siftshot render</a>
@@ -207,6 +214,7 @@
       <li><a href="#siftshot-xmp"><code>xmp</code></a> Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)</li>
       <li><a href="#siftshot-lightroom"><code>lightroom</code></a> Lightroom Classic: bring a catalog's folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)</li>
       <li><a href="#siftshot-edit"><code>edit</code></a> The develop settings a photo starts from: Siftshot's edit, else Lightroom's basic tone, white balance and crop read back from its sidecar (saved as Siftshot's only once you edit). Reads only</li>
+      <li><a href="#siftshot-looks"><code>looks</code></a> Edit's looks (the Looks panel): list them, apply one to photos at an amount, save an edit as a look of yours, rename, delete or favour yours</li>
       <li><a href="#siftshot-look"><code>look</code></a> Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame's crop, subjects (the owner's marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only</li>
       <li><a href="#siftshot-suggest-edit"><code>suggest-edit</code></a> Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen, mist and halation), never its crop. The owner applies or dismisses it in the library</li>
       <li><a href="#siftshot-render"><code>render</code></a> Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it</li>
@@ -2162,6 +2170,125 @@
       <dd>Print help</dd>
     </dl>
   </article>
+  <article class="cli-cmd" id="siftshot-looks">
+    <h2><a href="#siftshot-looks">siftshot looks</a></h2>
+    <p>Edit's looks (the Looks panel): list them, apply one to photos at an amount, save an edit as a look of yours, rename, delete or favour yours</p>
+    <pre class="usage">siftshot looks &lt;COMMAND&gt;</pre>
+    <dl>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+    <ul class="cli-subs">
+      <li><a href="#siftshot-looks-list"><code>list</code></a> Every look: built-in (Club, Club soft, Natural) and yours, with what each does</li>
+      <li><a href="#siftshot-looks-apply"><code>apply</code></a> Apply a look to photos, one at a time: made per photo when it follows the people (who is lifted, faces kept out and fixed, the keep-out and lift checks), else its sliders set. The crop and angle stay. One saved change per photo (Edit's history has it)</li>
+      <li><a href="#siftshot-looks-save"><code>save</code></a> Save a photo's edit as a look of yours (a look of that name is replaced)</li>
+      <li><a href="#siftshot-looks-rename"><code>rename</code></a> Rename a look of yours</li>
+      <li><a href="#siftshot-looks-delete"><code>delete</code></a> Delete a look of yours. Asks first</li>
+      <li><a href="#siftshot-looks-favourite"><code>favourite</code></a> Mark a look of yours a favourite (listed first), or --off</li>
+    </ul>
+  </article>
+  <article class="cli-cmd" id="siftshot-looks-list">
+    <h2><a href="#siftshot-looks-list">siftshot looks list</a></h2>
+    <p>Every look: built-in (Club, Club soft, Natural) and yours, with what each does</p>
+    <pre class="usage">siftshot looks list [OPTIONS]</pre>
+    <dl>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-looks-apply">
+    <h2><a href="#siftshot-looks-apply">siftshot looks apply</a></h2>
+    <p>Apply a look to photos, one at a time: made per photo when it follows the people (who is lifted, faces kept out and fixed, the keep-out and lift checks), else its sliders set. The crop and angle stay. One saved change per photo (Edit's history has it)</p>
+    <pre class="usage">siftshot looks apply [OPTIONS] &lt;LOOK&gt; &lt;FILES&gt;...</pre>
+    <dl>
+      <dt><code>&lt;LOOK&gt;</code></dt>
+      <dd>The look's name or id (from `looks list`)</dd>
+      <dt><code>&lt;FILES&gt;</code></dt>
+      <dd>The photos</dd>
+      <dt><code>--amount &lt;AMOUNT&gt;</code></dt>
+      <dd>How much of the look's change from each photo's edit, percent: 0 to 200 (100: as made) <span class="muted">(default: <code>100</code>)</span></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what each photo would get, with its check; save nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-looks-save">
+    <h2><a href="#siftshot-looks-save">siftshot looks save</a></h2>
+    <p>Save a photo's edit as a look of yours (a look of that name is replaced)</p>
+    <pre class="usage">siftshot looks save [OPTIONS] --from &lt;FROM&gt; &lt;NAME&gt;</pre>
+    <dl>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd>What to call it</dd>
+      <dt><code>--from &lt;FROM&gt;</code></dt>
+      <dd>The photo whose edit it takes</dd>
+      <dt><code>--tools &lt;TOOLS&gt;</code></dt>
+      <dd>What it carries, comma-separated: profile, light (with Presence: Pop, Sheen, Mist, Halation), colour, lens, mask (a subject mask following the people makes it per-photo) <span class="muted">(default: <code>light,colour</code>)</span></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would be saved; save nothing</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-looks-rename">
+    <h2><a href="#siftshot-looks-rename">siftshot looks rename</a></h2>
+    <p>Rename a look of yours</p>
+    <pre class="usage">siftshot looks rename [OPTIONS] &lt;NAME&gt; &lt;TO&gt;</pre>
+    <dl>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>&lt;TO&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-looks-delete">
+    <h2><a href="#siftshot-looks-delete">siftshot looks delete</a></h2>
+    <p>Delete a look of yours. Asks first</p>
+    <pre class="usage">siftshot looks delete [OPTIONS] &lt;NAME&gt;</pre>
+    <dl>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd></dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-looks-favourite">
+    <h2><a href="#siftshot-looks-favourite">siftshot looks favourite</a></h2>
+    <p>Mark a look of yours a favourite (listed first), or --off</p>
+    <pre class="usage">siftshot looks favourite [OPTIONS] &lt;NAME&gt;</pre>
+    <dl>
+      <dt><code>&lt;NAME&gt;</code></dt>
+      <dd></dd>
+      <dt><code>--off</code></dt>
+      <dd></dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd></dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
   <article class="cli-cmd" id="siftshot-look">
     <h2><a href="#siftshot-look">siftshot look</a></h2>
     <p>Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame's crop, subjects (the owner's marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only</p>
@@ -2195,11 +2322,11 @@
       <dt><code>--auto</code></dt>
       <dd>Compute it from the faces (or marked subjects) and the frame's stats; --params then refines it</dd>
       <dt><code>--style &lt;STYLE&gt;</code></dt>
-      <dd>The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist's glow, a warm halation round the lights, colour as shot: premium club photos) <span class="muted">(default: <code>natural</code>; one of <code>natural</code>, <code>club</code>)</span></dd>
+      <dd>The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist's glow, a warm halation round the lights, colour as shot: premium club photos) or club-soft (the club look held back). With a people lift the check also runs the lift check (hard edges, holes, split skin: &quot;check.lift&quot;) <span class="muted">(default: <code>natural</code>; one of <code>natural</code>, <code>club</code>, <code>club-soft</code>)</span></dd>
       <dt><code>--reason &lt;REASON&gt;</code></dt>
       <dd>Why, in a few words (shown to the owner). --auto gives its own when left out</dd>
       <dt><code>--no-check</code></dt>
-      <dd>Skip the face keep-out check (Pop and Sheen on and off over the faces and people found) and its fix</dd>
+      <dd>Skip the face keep-out check (Pop and Sheen on and off over the faces and people found), the lift check and its fix</dd>
       <dt><code>--no-fix</code></dt>
       <dd>Check only: don't add keep-outs round the heads the check finds changing (or grow those too small). The fix is on by default and reported as &quot;fixed&quot;</dd>
       <dt><code>-n, --dry-run</code></dt>

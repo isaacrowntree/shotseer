@@ -93,6 +93,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "import", scope: "global", label: "Import from the camera card", hint: "import", combos: [{ key: "i", mod: true, shift: true }] },
   { id: "find", scope: "global", label: "Search the library (shows the sidebar if it's hidden)", hint: "search", combos: [{ key: "f", mod: true }] },
   { id: "keywords", scope: "global", label: "Keywords for the selected photos (add, remove, suggestions)", hint: "keywords", combos: [{ key: "k", mod: true }] },
+  // Stream UICLUB (ADR 0028): the Looks sheet for the selection (Club, Club soft, Natural, yours), applied in the background.
+  { id: "apply-look", scope: "global", label: "Apply a look to the selected photos (Club, Natural, yours; one undo step), or to the loupe's photo", hint: "look", combos: [{ key: "y", mod: true, shift: true }] },
   { id: "copy-image", scope: "global", label: "Copy the selected photo as a picture, with its edit (to paste into another app)", combos: [{ key: "c", mod: true, native: true }] },
   { id: "back", scope: "global", label: "Back", combos: [{ key: "arrowleft", alt: true, mac: false }, { key: "[", mod: true, mac: true }] },
   { id: "forward", scope: "global", label: "Forward", combos: [{ key: "arrowright", alt: true, mac: false }, { key: "]", mod: true, mac: true }] },
