@@ -11,6 +11,13 @@
 //!    edits tuned on that JPEG keep their look.
 //! 3. 8-bit sRGB, the size asked for, oriented later like every other picture.
 //!
+//! Whenever the output fits it (the Edit view, shares, web and sharing exports, `look`, `render
+//! --size` up to half the sensor, after the crop: [`half_serves`]), the in-house route develops at
+//! **half size**, one pixel per 2×2 quad with every channel moved to the quad's centre
+//! ([`demosaic::Mode::Half`]); only a larger output demosaics every pixel. Half-size develops are
+//! kept on disk (`half_cache`), so a photo developed before comes back without reading its sensor
+//! data.
+//!
 //! Anything that can't be developed (another make off the Mac, a damaged file, a fit that doesn't
 //! match the camera's picture) falls back to the camera's picture, and the decision is remembered
 //! for the file in this process, so the lens correction (`lens`) follows what was actually used.
@@ -27,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Bumped when what a raw develop looks like changes (caches of developed pictures key on it).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The long edge of the copies the camera match is fitted on.
 const FIT_LONG: u32 = 1024;
@@ -161,24 +168,52 @@ fn camera_picture(path: &Path) -> Option<RgbImage> {
 fn cache_file(path: &Path, route: Route) -> Option<PathBuf> {
     let len = std::fs::metadata(path).ok()?.len();
     let key = crate::thumbs::content_key(path, len)?;
-    let root = std::env::var_os("SIFTSHOT_RAWDEV_CACHE")
+    Some(cache_root().join(format!("v{VERSION}")).join(format!("{key}-{route:?}.bin").to_lowercase()))
+}
+
+/// A temporary name beside `f` no other writer (process or thread) uses.
+fn tmp_name(f: &Path) -> PathBuf {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    f.with_extension(format!("tmp{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
+}
+
+/// `<cache>/siftshot/rawdev`, or `SIFTSHOT_RAWDEV_CACHE`.
+fn cache_root() -> PathBuf {
+    if cfg!(test) {
+        // Tests never touch the user's cache.
+        return std::env::temp_dir().join(format!("siftshot-test-rawdev-{}", std::process::id()));
+    }
+    std::env::var_os("SIFTSHOT_RAWDEV_CACHE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("rawdev"));
-    Some(root.join(format!("v{VERSION}")).join(format!("{key}-{route:?}.bin").to_lowercase()))
+        .unwrap_or_else(|| dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("siftshot").join("rawdev"))
 }
 
 /// The photo's camera match: from the cache, else fitted (`small` makes the scene-linear copy to fit
 /// on: pixels, width, height) and kept.
 fn camera_match(path: &Path, route: Route, small: impl FnOnce() -> Option<(Vec<f32>, usize, usize)>) -> Option<fit::Model> {
-    let file = cache_file(path, route);
-    if let Some(m) = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| fit::Model::from_bytes(&b)) {
+    if let Some(m) = cached_model(path, route) {
         return Some(m);
     }
-    let camera = camera_picture(path)?;
-    let (lin, w, h) = small()?;
-    let model = match_camera(path, &lin, w, h, &camera)?;
-    if let Some(f) = file {
-        let tmp = f.with_extension(format!("tmp{}", std::process::id()));
+    let camera = timed("the camera's picture", || camera_picture(path))?;
+    fit_and_keep(path, route, &camera, small)
+}
+
+/// The photo's fitted camera match from the cache.
+fn cached_model(path: &Path, route: Route) -> Option<fit::Model> {
+    std::fs::read(cache_file(path, route)?).ok().and_then(|b| fit::Model::from_bytes(&b))
+}
+
+/// Fit the camera match against `camera` (the camera's picture) and keep it in the cache.
+fn fit_and_keep(
+    path: &Path,
+    route: Route,
+    camera: &RgbImage,
+    small: impl FnOnce() -> Option<(Vec<f32>, usize, usize)>,
+) -> Option<fit::Model> {
+    let (lin, w, h) = timed("the fit's copy", small)?;
+    let model = timed("the camera match", || match_camera(path, &lin, w, h, camera))?;
+    if let Some(f) = cache_file(path, route) {
+        let tmp = tmp_name(&f);
         let saved = f.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
             && std::fs::write(&tmp, model.to_bytes()).is_ok()
             && std::fs::rename(&tmp, &f).is_ok();
@@ -232,7 +267,8 @@ fn match_camera(path: &Path, small: &[f32], sw: usize, sh: usize, camera: &RgbIm
 fn soften(img: &mut [f32], w: usize, h: usize) {
     let src = img.to_vec();
     let at = |x: isize, y: isize, c: usize| src[((y.clamp(0, h as isize - 1) as usize) * w + x.clamp(0, w as isize - 1) as usize) * 3 + c];
-    for y in 0..h as isize {
+    img.par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
+        let y = y as isize;
         for x in 0..w as isize {
             for c in 0..3 {
                 let mut v = 0.0;
@@ -241,10 +277,10 @@ fn soften(img: &mut [f32], w: usize, h: usize) {
                         v += ky * kx * at(x + dx, y + dy, c);
                     }
                 }
-                img[(y as usize * w + x as usize) * 3 + c] = v / 16.0;
+                row[x as usize * 3 + c] = v / 16.0;
             }
         }
-    }
+    });
 }
 
 /// Area-average an RGB float picture to exactly `nw`×`nh` (fractional pixel footprints, so both
@@ -353,14 +389,26 @@ fn write_rows(out: &mut RgbImage, y0: u32, rows: &[f32], model: &fit::Model, vig
     let byte = |v: f32| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
     dst.par_chunks_mut(w * 3).zip(rows.par_chunks(w * 3)).enumerate().for_each(|(j, (d, s))| {
         let v = (y0 as usize + j) as f32 + 0.5;
-        for (x, (o, p)) in d.as_chunks_mut::<3>().0.iter_mut().zip(s.as_chunks::<3>().0).enumerate() {
-            *o = match vig {
-                None => model.apply(*p).map(byte),
-                Some(vg) => {
-                    let g = vg.gain((x as f32 + 0.5) / w as f32, v / h);
-                    model.apply(p.map(|c| c * g)).map(|c| byte(vg.divide(c, g)))
+        let mut px: Vec<[f32; 3]> = s.as_chunks::<3>().0.to_vec();
+        let gains: Option<Vec<f32>> = vig.map(|vg| (0..w).map(|x| vg.gain((x as f32 + 0.5) / w as f32, v / h)).collect());
+        if let Some(g) = &gains {
+            for (p, &g) in px.iter_mut().zip(g) {
+                *p = p.map(|c| c * g);
+            }
+        }
+        model.apply_many(&mut px);
+        let o = d.as_chunks_mut::<3>().0;
+        match (vig, &gains) {
+            (Some(vg), Some(g)) => {
+                for ((o, p), &g) in o.iter_mut().zip(&px).zip(g) {
+                    *o = p.map(|c| byte(vg.divide(c, g)));
                 }
-            };
+            }
+            _ => {
+                for (o, p) in o.iter_mut().zip(&px) {
+                    *o = p.map(byte);
+                }
+            }
         }
     });
 }
@@ -398,23 +446,186 @@ fn core_image(_: &Path, _: u32, _: f32, _: f32) -> Option<(RgbImage, fit::Model)
     None
 }
 
+/// Does a half-size develop (one pixel per 2×2 quad, `long` / 2 on the long edge) serve a request
+/// of `max` px? Up to its own size, plus the margin `develop::render_sized` asks over what the output
+/// needs (2% + 4 px), so a render whose output fits half size takes it. A crop raises what
+/// `render_sized` asks for (it decodes so the cropped frame has the output's pixels), so it only
+/// lands here when the cropped frame still fits.
+pub fn half_serves(max: u32, long: usize) -> bool {
+    max as f32 <= ((long / 2) as f32 * 1.02).ceil() + 4.0
+}
+
+/// Log how long a step of a develop took (`SIFTSHOT_LOG=debug`).
+fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    let t = std::time::Instant::now();
+    let v = f();
+    tracing::debug!("rawdev: {what} {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+    v
+}
+
 fn in_house(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, fit::Model)> {
-    let m = arw::read(path)?;
+    // A half-size develop made before (the disk cache) serves without reading the sensor data.
+    if let Some(hit) = half_cache::get(path, max, chroma) {
+        return Some(hit);
+    }
+    // Without a fit yet, the camera's picture (a JPEG decode, mostly on one core) is read while
+    // the sensor data is.
+    let cached = cached_model(path, Route::Arw);
+    let (m, camera) = match cached {
+        Some(_) => (timed("read the mosaic", || arw::read(path)), None),
+        None => rayon::join(|| timed("read the mosaic", || arw::read(path)), || timed("the camera's picture", || camera_picture(path))),
+    };
+    let m = m?;
     // The fit's copy from whole quads (half size), then area-averaged.
-    let half = demosaic::Developer::new(&m, true, 0);
-    let model = camera_match(path, Route::Arw, || Some((half.rows(0, half.height), half.width as usize, half.height as usize)))?;
-    let long = m.w.max(m.h) as u32;
-    // Half size covers anything up to half the sensor (a little over: the final resize evens it).
-    let dev = if max as usize * 2 <= long as usize + 2 { half } else { demosaic::Developer::new(&m, false, chroma) };
+    let model = match cached {
+        Some(model) => model,
+        None => fit_and_keep(path, Route::Arw, &camera?, || {
+            let q = demosaic::Developer::new(&m, demosaic::Mode::Quads, 0);
+            Some((q.rows(0, q.height), q.width as usize, q.height as usize))
+        })?,
+    };
+    let half = half_serves(max, m.w.max(m.h));
+    let dev = demosaic::Developer::new(&m, if half { demosaic::Mode::Half } else { demosaic::Mode::Full }, chroma);
     let vig = Vignette::of(path, dev.width as f32 / dev.height as f32);
     let mut out = RgbImage::new(dev.width, dev.height);
-    let mut y = 0;
-    while y < dev.height {
-        let y1 = (y + BAND).min(dev.height);
-        write_rows(&mut out, y, &dev.rows(y, y1), &model, vig.as_ref());
-        y = y1;
+    timed(if half { "develop at half size" } else { "develop at full size" }, || {
+        let (mut t_rows, mut t_apply) = (0f64, 0f64);
+        let mut y = 0;
+        while y < dev.height {
+            let y1 = (y + BAND).min(dev.height);
+            let t = std::time::Instant::now();
+            let rows = dev.rows(y, y1);
+            let t2 = std::time::Instant::now();
+            write_rows(&mut out, y, &rows, &model, vig.as_ref());
+            t_rows += (t2 - t).as_secs_f64();
+            t_apply += t2.elapsed().as_secs_f64();
+            y = y1;
+        }
+        tracing::debug!("rawdev: demosaic and noise reduction {:.0} ms, camera match applied {:.0} ms", t_rows * 1e3, t_apply * 1e3);
+    });
+    if half {
+        half_cache::put(path, chroma, vig.as_ref(), &out);
     }
     Some((crate::preview::fit(out, max), model))
+}
+
+/// Half-size develops kept on disk (`<cache>/siftshot/rawdev/v<VERSION>/half`), so the Edit view's
+/// source, previews, shares and web-sized exports of a photo developed before come back in
+/// milliseconds instead of reading the sensor data again: 8-bit RGB as the camera match rendered it
+/// (before any edit, orientation or lens step), keyed by the photo's content, the noise reduction
+/// and the vignetting divided out (Sony's data, or a lens profile the owner added). The model comes
+/// from its own cache (a hit needs both). Least recently used files go once the folder passes
+/// [`half_cache::CAP_MB`] (`SIFTSHOT_RAWDEV_HALF_MB` overrides; 0 switches it off).
+mod half_cache {
+    use super::*;
+
+    /// About 80 photos of a 33 MP body (24.5 MB each).
+    pub const CAP_MB: u64 = 2048;
+    const TAG: &[u8] = b"SRDH1\0";
+
+    fn cap() -> u64 {
+        std::env::var("SIFTSHOT_RAWDEV_HALF_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(CAP_MB) << 20
+    }
+
+    fn dir() -> PathBuf {
+        cache_root().join(format!("v{VERSION}")).join("half")
+    }
+
+    fn file(path: &Path, chroma: usize) -> Option<PathBuf> {
+        let len = std::fs::metadata(path).ok()?.len();
+        let key = crate::thumbs::content_key(path, len)?;
+        Some(dir().join(format!("{key}-r{chroma}.rgb")))
+    }
+
+    /// What the vignetting divided out was (a lens profile added later changes it).
+    fn vig_key(vig: Option<&Vignette>) -> [u8; 16] {
+        let mut h = blake3::Hasher::new();
+        if let Some(v) = vig {
+            for e in &v.c.lut {
+                e.iter().for_each(|f| _ = h.update(&f.to_le_bytes()));
+            }
+            v.c.center.iter().for_each(|f| _ = h.update(&f.to_le_bytes()));
+        }
+        let mut k = [0u8; 16];
+        k.copy_from_slice(&h.finalize().as_bytes()[..16]);
+        k
+    }
+
+    const HEAD: usize = 6 + 8 + 16;
+
+    /// The cached half-size develop of `path` (resized to `max`) and its model, when there is one and
+    /// half size serves `max`.
+    pub fn get(path: &Path, max: u32, chroma: usize) -> Option<(RgbImage, fit::Model)> {
+        use std::io::Read;
+        if cap() == 0 {
+            return None;
+        }
+        let f = file(path, chroma)?;
+        let mut fh = std::fs::File::open(&f).ok()?;
+        let mut head = [0u8; HEAD];
+        fh.read_exact(&mut head).ok()?;
+        let (w, h) = (u32::from_le_bytes(head[6..10].try_into().ok()?), u32::from_le_bytes(head[10..14].try_into().ok()?));
+        if !head.starts_with(TAG) || w == 0 || h == 0 || !half_serves(max, 2 * w.max(h) as usize) {
+            return None;
+        }
+        let model = std::fs::read(cache_file(path, Route::Arw)?).ok().and_then(|b| fit::Model::from_bytes(&b))?;
+        if head[14..] != vig_key(Vignette::of(path, w as f32 / h as f32).as_ref()) {
+            return None;
+        }
+        let mut px = vec![0u8; w as usize * h as usize * 3];
+        fh.read_exact(&mut px).ok()?;
+        let img = RgbImage::from_raw(w, h, px)?;
+        // Recently used: kept longest.
+        let _ = fh.set_modified(std::time::SystemTime::now());
+        tracing::debug!("rawdev: half size from the disk cache");
+        Some((crate::preview::fit(img, max), model))
+    }
+
+    pub fn put(path: &Path, chroma: usize, vig: Option<&Vignette>, img: &RgbImage) {
+        let cap = cap();
+        if cap == 0 {
+            return;
+        }
+        let Some(f) = file(path, chroma) else { return };
+        let tmp = tmp_name(&f);
+        let mut b = Vec::with_capacity(HEAD + img.as_raw().len());
+        b.extend_from_slice(TAG);
+        b.extend_from_slice(&img.width().to_le_bytes());
+        b.extend_from_slice(&img.height().to_le_bytes());
+        b.extend_from_slice(&vig_key(vig));
+        b.extend_from_slice(img.as_raw());
+        let saved = f.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+            && std::fs::write(&tmp, &b).is_ok()
+            && std::fs::rename(&tmp, &f).is_ok();
+        if !saved {
+            let _ = std::fs::remove_file(&tmp);
+            return;
+        }
+        trim(&dir(), cap);
+    }
+
+    /// Delete the least recently used files until the folder holds at most `cap` bytes.
+    fn trim(dir: &Path, cap: u64) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
+            .flatten()
+            .filter_map(|e| {
+                let m = e.metadata().ok()?;
+                (m.is_file() && e.path().extension().is_some_and(|x| x == "rgb"))
+                    .then(|| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), e.path()))
+            })
+            .collect();
+        let mut total: u64 = files.iter().map(|f| f.1).sum();
+        files.sort();
+        for (_, len, p) in files {
+            if total <= cap {
+                break;
+            }
+            if std::fs::remove_file(&p).is_ok() {
+                total -= len;
+            }
+        }
+    }
 }
 
 #[cfg(test)]

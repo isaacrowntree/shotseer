@@ -36,7 +36,8 @@ Options looked at:
      - the in-house Sony ARW decoder first wherever it reads the file (`rawdev::arw`: lossless compressed,
        uncompressed and compressed "ARW2"; `rawdev::demosaic`: black level, as-shot WB, Malvar–He–Cutler with each
        interpolated value held inside its neighbours' range, so nothing overshoots or sharpens; colour noise
-       reduction on R−G/B−G, radius by ISO; half size and below from whole 2×2 quads);
+       reduction on R−G/B−G, radius by ISO; half size, the default whenever the output fits, from whole 2×2 quads:
+       see the addendum);
      - then Core Image on a Mac for every other camera (`apple::rawfilter`: boost 0, sharpness 0, detail 0,
        contrast 0, local tone map 0, luminance NR 0.10–0.40 and colour NR 0.45–0.75 by ISO, lens correction off,
        extended range on). `SIFTSHOT_RAW_ROUTE=coreimage|arw` forces one.
@@ -70,7 +71,8 @@ Options looked at:
    when the raw isn't developed.
 4. **The Edit view** gets its WebGL source from `thumb://…&d=1` (`Thumbs::get_developed`: the raw develop at the
    2560 rung, upright, cached on disk) and the matching lens table (`lens_correction` asks `rawdev::develops`); the
-   Rust fallback preview caches the developed pixels per photo (`DEV_CACHE`). 100% zoom stays the camera's pixels.
+   Rust fallback preview caches the developed pixels of the last three photos (`DEV_CACHE`), so slider moves only
+   render. 100% zoom stays the camera's pixels.
 
 ## Consequences
 
@@ -104,3 +106,57 @@ straighten, upright and in orientation 6. Time, `siftshot render --size 8192` on
   than the camera's JPEG; that's the roll-off, not a mismatch in skin or mid-tones.
 - With `Edit.lens` off, the base keeps the vignetting divide (corners a little brighter than an uncorrected raw).
 - Amends ADR 0016: "the gain arrives with the ARW raw develop" has arrived; ARWs now get Sony's full correction.
+
+## Addendum: half size by default, and faster (stream RAWFAST, 2026-11-30)
+
+Owner's decision: a half-size "superpixel" develop, "similar to what Sony does in camera anyway", is the default
+whenever the output fits it.
+
+- **Half size** (`demosaic::Mode::Half`): one pixel per 2×2 quad, green the mean of its two greens (centred on the
+  quad), red and blue each moved the quarter pixel from its sample to the quad's centre (9/16, 3/16, 3/16, 1/16 over
+  its own and the next quads on the far side), for whichever corner the CFA (re-indexed to the default crop's
+  origin, odd or even) puts them in. Chroma NR at half the full-size radius, rounded up (the same reach on the
+  sensor); the camera match is the same fitted model (still fitted on the plain quad means at 1024 px, so fits and
+  full-size pictures are unchanged). An A7 V gives 3504×2336.
+- **When**: `rawdev::half_serves`: the size asked for is at most the half-size long edge plus the margin
+  `develop::render_sized` adds (2% + 4 px, `develop::decode_size`), which already grows with the crop (a 2048 px
+  sharing export of a 50% crop needs ~4180 source px: full size). So the Edit view (2400/2560), shares (2560),
+  sharing/web exports, Nexxara web sends, `look` and `siftshot render --size N` take half size whenever the cropped
+  output fits; full size only when it really needs more.
+- **Geometry**: `rawdev::tests::a_raw_develop_lands_on_the_camera_pictures_features` now also runs the half-size
+  path (orientations 1, 6, 8; crop origins even and odd): features land within 0.06 px of the camera's render at
+  that scale (limit 0.5); `demosaic::tests::half_size_channels_share_the_quads_centre` checks all four CFA phases.
+- **Caches**: half-size develops are kept on disk in `<cache>/siftshot/rawdev/v<VERSION>/half/<content key>-r<NR>.rgb`
+  (8-bit RGB as the camera match rendered it, before edits, orientation and the lens step; the header holds a key
+  of the vignetting divided out, so an added lens profile refreshes it), least recently used first past 2 GB (~80
+  photos of 24.5 MB; `SIFTSHOT_RAWDEV_HALF_MB`, 0 switches it off). A hit needs no sensor read: the Edit view's
+  source, shares and web exports of a photo developed before come back in ~50 ms. The Rust preview keeps the last
+  three photos' decoded pixels (`DEV_CACHE`). `VERSION` is 2 (half-size pictures changed).
+- **Speed, same pictures**: the full-size path and the fit keep their arithmetic exactly (results to the bit):
+  MHC reads a padded plane of the band's normalised samples instead of mirroring per tap; the chroma NR's two
+  passes run in parallel (rows; columns a 256-column strip per task, row by row); the camera match is applied in
+  staged vector loops (`fit::Model::apply_many`, tested equal to `apply` bit for bit); the fit's per-sample work
+  (curve logs and table, the matrix's curve inverses, the cube's bases, ΔE) runs in parallel with every sum kept in
+  its order; the camera's picture decodes while the sensor data is read. `stats` (for `render --json`) sorts by
+  radix (the same order). Checked: `examples/rawdev.rs --identity` (full-size develop and render of DSC01019,
+  DSC00946, DSC01112 against main: 0/255 difference), and `siftshot render --size 8192 --json` of four edited
+  picks by main and by this build: byte-identical JPEGs and stats, raw and camera paths.
+- A 3D LUT for the camera match was not used: it can't give the same pictures, and the per-pixel model is ~25 ns.
+
+Measured on the M3 Pro **while other builds loaded it to 30–45** (so absolute times are about twice an idle
+machine's; main and this build ran interleaved, file by file). `siftshot render` on 10 of the edited picks
+(one process per photo, the owner's edits included, mean s):
+
+| | main | now |
+|---|---|---|
+| full size (8192), fit first time | 3.65 | 3.04 |
+| full size, fit cached | 2.92 | 2.28 |
+| half size (sharing 2048), first time | 1.19 | 0.94 |
+| half size, cached (now: from the half-size cache) | 0.77 | 0.48 |
+| camera's picture, full size | 2.20 | |
+
+The Edit view's source (`--preview`, 2560 rung, 5 picks): first open 694 → 425 ms, fit cached 224 → 179 ms, again
+(disk cache) 228 → 53 ms. Per step (`--profile`, DSC01019, wall): chroma NR rows 379 → 67 ms, fit included 1160 →
+566 ms, full develop with the fit cached 574 → 394 ms, `render_sized` 8192 705 → 458 ms and 2560 156 → 46 ms. What
+remains at full size is applying the camera match (~25 ns a pixel, ~0.3 s of 33 M pixels on a loaded machine), and
+outside rawdev the edit's own tone, Pop and Mist (≈1.2 s of a loaded full-size render) and the JPEG encode.

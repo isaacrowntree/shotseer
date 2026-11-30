@@ -84,7 +84,13 @@ fn scene(x: f32, y: f32) -> [f32; 3] {
 /// outside it bright, so a wrong crop shows), black 512, white 16383, as-shot WB (2, 1, 1.5), and
 /// the camera's picture of the crop (sRGB of the scene) as its embedded JPEG.
 fn arw(dir: &std::path::Path, name: &str, orientation: u16) -> std::path::PathBuf {
-    let (ox, oy, cw, ch) = CROP;
+    arw_at(dir, name, orientation, (CROP.0, CROP.1))
+}
+
+/// [`arw`] with the default crop's origin at `origin` (an odd one shifts the CFA's phase in the crop).
+fn arw_at(dir: &std::path::Path, name: &str, orientation: u16, origin: (usize, usize)) -> std::path::PathBuf {
+    let (ox, oy) = origin;
+    let (cw, ch) = (CROP.2, CROP.3);
     let wb = [2.0f32, 1.0, 1.5];
     let mut mosaic = vec![0u8; RAW.0 * RAW.1 * 2];
     for y in 0..RAW.1 {
@@ -169,47 +175,85 @@ fn an_uncompressed_arw_is_read() {
 
 /// ADR 0023's geometry promise: a raw develop is the camera's frame, so a point given as fractions
 /// of the edited output (crop and straighten included) lands on the same feature whether the render
-/// starts from the raw or from the camera's picture, upright or turned by its EXIF orientation. And
-/// its colours match the camera's picture.
+/// starts from the raw or from the camera's picture, upright or turned by its EXIF orientation, at
+/// full size and through the half-size (superpixel) develop, whatever the CFA's phase in the crop.
+/// And its colours match the camera's picture.
 #[test]
 fn a_raw_develop_lands_on_the_camera_pictures_features() {
     let d = tempfile::tempdir().unwrap();
     let edit = Edit { angle: 3.0, crop: Some([0.1, 0.12, 0.8, 0.76]), ..Edit::default() };
-    for orientation in [1u16, 6] {
-        let p = arw(d.path(), &format!("DSC0000{orientation}.ARW"), orientation);
-        let dev = develop_with(&p, crate::develop::FULL, Some(Route::Arw)).expect("developed");
+    let half = (CROP.2.max(CROP.3) / 2) as u32;
+    // (orientation, crop origin, size asked for, how close: px of that render)
+    let cases = [
+        (1u16, (CROP.0, CROP.1), crate::develop::FULL, 0.35),
+        (6, (CROP.0, CROP.1), crate::develop::FULL, 0.35),
+        (1, (CROP.0, CROP.1), half, 0.5),
+        (6, (CROP.0, CROP.1), half, 0.5),
+        (1, (CROP.0 + 1, CROP.1 + 1), half, 0.5),
+        (8, (CROP.0 + 1, CROP.1), half, 0.5),
+    ];
+    for (k, &(orientation, origin, max, tol)) in cases.iter().enumerate() {
+        let p = arw_at(d.path(), &format!("DSC0010{k}.ARW"), orientation, origin);
+        let dev = develop_with(&p, max, Some(Route::Arw)).expect("developed");
         assert!(dev.model.fit_de < 3.0, "camera match ΔE {}", dev.model.fit_de);
+        let (dw, dh) = dev.image.dimensions();
+        if max == half {
+            assert_eq!((dw, dh), (CROP.2 as u32 / 2, CROP.3 as u32 / 2), "half size is the frame at half scale");
+        }
         let raw = render_decoded(&p, Decoded { image: dev.image, orientation, developed: true }, &edit);
-        let cam = render_decoded(&p, decode_base(&p, crate::develop::FULL, Base::Camera).unwrap(), &edit);
-        assert_eq!(raw.dimensions(), cam.dimensions(), "orientation {orientation}");
+        let cam = render_decoded(&p, decode_base(&p, max, Base::Camera).unwrap(), &edit);
+        let case = format!("orientation {orientation}, origin {origin:?}, {dw}x{dh}");
+        assert_eq!(raw.dimensions(), cam.dimensions(), "{case}");
         // Each dot, found in the camera's render, is at the same place in the raw's.
         let g = edit.geometry_of();
-        let aspect = if orientation == 6 { CROP.3 as f32 / CROP.2 as f32 } else { CROP.2 as f32 / CROP.3 as f32 };
+        let turned = orientation >= 5;
+        let aspect = if turned { CROP.3 as f32 / CROP.2 as f32 } else { CROP.2 as f32 / CROP.3 as f32 };
         for (sx, sy) in [(60.0, 40.0), (180.0, 50.0), (120.0, 120.0)] {
             // The dot in the upright photo (fractions), then in the cropped output (pixels).
             let (u, v) = (sx / CROP.2 as f32, sy / CROP.3 as f32);
-            let (u, v) = if orientation == 6 { (1.0 - v, u) } else { (u, v) };
+            let (u, v) = match orientation {
+                6 => (1.0 - v, u),
+                8 => (v, 1.0 - u),
+                _ => (u, v),
+            };
             let (ox, oy) = g.from_source(aspect, u, v);
             let (w, h) = (cam.width() as f32, cam.height() as f32);
             let (cx, cy) = dot_near(&cam, ox * w, oy * h);
             let (rx, ry) = dot_near(&raw, cx, cy);
             assert!(
                 (cx - ox * w).abs() < 1.5 && (cy - oy * h).abs() < 1.5,
-                "camera dot ({cx}, {cy}) vs predicted ({}, {})",
+                "{case}: camera dot ({cx}, {cy}) vs predicted ({}, {})",
                 ox * w,
                 oy * h
             );
-            assert!(
-                (rx - cx).abs() < 0.35 && (ry - cy).abs() < 0.35,
-                "orientation {orientation}: raw dot ({rx}, {ry}) vs camera ({cx}, {cy})"
-            );
+            assert!((rx - cx).abs() < tol && (ry - cy).abs() < tol, "{case}: raw dot ({rx}, {ry}) vs camera ({cx}, {cy})");
         }
         // Colour: the middle of the frame, away from the dots.
         let (a, b) = (cam.get_pixel(cam.width() / 2, cam.height() / 3).0, raw.get_pixel(cam.width() / 2, cam.height() / 3).0);
         let f = |p: [u8; 3]| p.map(|v| v as f32 / 255.0);
         let de = fit::delta_e76(fit::lab(f(a)), fit::lab(f(b)));
-        assert!(de < 3.0, "orientation {orientation}: {a:?} vs {b:?} (ΔE {de})");
+        assert!(de < 3.0, "{case}: {a:?} vs {b:?} (ΔE {de})");
     }
+}
+
+/// A web-sized render takes the half-size develop; a larger one, or a crop whose frame then needs
+/// more than half the sensor, the full one (`render_sized` asks for what the cropped frame needs).
+#[test]
+fn half_size_serves_what_fits_it() {
+    use crate::develop::{decode_size, export::Size};
+    let long = 7008; // an A7 V: half size 3504 px
+    let at = |px: u32, crop: Option<[f32; 4]>| decode_size(&Edit { crop, ..Edit::default() }, &Size::LongEdge { px });
+    for (px, crop, half) in [
+        (3504, None, true),
+        (2560, None, true),
+        (1024, Some([0.2, 0.2, 0.5, 0.5]), true),
+        (3505, None, false),
+        (3504, Some([0.0, 0.0, 0.9, 1.0]), false),
+        (2048, Some([0.2, 0.2, 0.5, 0.5]), false),
+    ] {
+        assert_eq!(half_serves(at(px, crop), long), half, "{px} px, crop {crop:?}");
+    }
+    assert!(!half_serves(decode_size(&Edit::default(), &Size::Full), long));
 }
 
 /// Without sensor data it reads (a JPEG, a raw it can't decode), nothing is developed and the
@@ -224,4 +268,26 @@ fn what_cannot_be_developed_falls_back() {
     std::fs::write(&fake, crate::testkit::raw_bytes("2026:11:29 22:00:00", None, b"not sensor data")).unwrap();
     assert!(develop_with(&fake, 1024, Some(Route::Arw)).is_none());
     assert!(!decode_base(&jpg, 1024, Base::Best).unwrap().developed);
+}
+
+/// The staged [`fit::Model::apply_many`] gives [`fit::Model::apply`]'s results to the bit, over the
+/// curve's whole domain (black, negative, past its top) and the cube.
+#[test]
+fn applying_many_pixels_is_applying_each() {
+    let d = tempfile::tempdir().unwrap();
+    let p = arw(d.path(), "DSC00011.ARW", 1);
+    let model = develop_with(&p, 64, Some(Route::Arw)).unwrap().model;
+    assert!(!model.cube.is_empty());
+    let px: Vec<[f32; 3]> = (0..20_000)
+        .map(|i| {
+            let a = (i as f32 * 0.618_034).fract();
+            let b = (i as f32 * 0.414_213).fract();
+            [a * a * 3.0 - 0.1, a * b * 2.0, b * model.xmax * 1.2]
+        })
+        .collect();
+    let mut many = px.clone();
+    model.apply_many(&mut many);
+    for (p, m) in px.iter().zip(&many) {
+        assert_eq!(model.apply(*p).map(f32::to_bits), m.map(f32::to_bits), "{p:?}");
+    }
 }

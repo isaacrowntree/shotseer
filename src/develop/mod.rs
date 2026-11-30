@@ -837,16 +837,22 @@ pub fn render_sized(path: &Path, e: &Edit, size: &export::Size) -> Option<RgbIma
 /// [`render_sized`] from a chosen [`Base`] (edited thumbnails: the camera's picture).
 pub fn render_sized_from(path: &Path, e: &Edit, size: &export::Size, base: Base) -> Option<RgbImage> {
     let g = e.sanitize();
-    let [_, _, cw, ch] = g.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
-    let decode = match size.long_edge() {
+    let img = render_from(path, &g, decode_size(&g, size), base)?;
+    let (w, h) = size.fit(img.width(), img.height());
+    Some(if (w, h) == img.dimensions() { img } else { crate::preview::resize(&img, w, h, fast_image_resize::FilterType::Lanczos3) })
+}
+
+/// How large [`render_sized`] decodes the source for an edit at an export size: enough that the
+/// **cropped** frame still has the size's pixels. A raw develops at half size when this fits it
+/// (`rawdev::half_serves` allows for the margin added here).
+pub fn decode_size(e: &Edit, size: &export::Size) -> u32 {
+    let [_, _, cw, ch] = e.sanitize().crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    match size.long_edge() {
         None => FULL,
         // The output's long side is at least decode × min(cw, ch) (whichever side of the frame is long);
         // a little more, so the final resize sets the exact size rather than the decoder's rounding.
         Some(n) => ((n as f32 / cw.min(ch) * 1.02).ceil() as u32 + 4).clamp(1, FULL),
-    };
-    let img = render_from(path, &g, decode, base)?;
-    let (w, h) = size.fit(img.width(), img.height());
-    Some(if (w, h) == img.dimensions() { img } else { crate::preview::resize(&img, w, h, fast_image_resize::FilterType::Lanczos3) })
+    }
 }
 
 /// The rotation that levels a photo, when one is found with confidence (`horizon::level_photo`).

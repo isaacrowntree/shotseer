@@ -283,6 +283,39 @@ fn hue_sat(c: [f32; 3]) -> (f32, f32) {
 }
 
 /// Measure a rendered frame; `subjects` in its coordinates.
+/// Sort non-negative floats ascending, as `sort_by(total_cmp)` would (the same order to the bit:
+/// for floats ≥ +0 the bits order as the values do), by a three-pass radix sort on those bits:
+/// several times faster than a comparison sort on a frame's 33 million luminances.
+fn sort_non_negative(v: &mut [f32]) {
+    if v.iter().any(|x| x.is_sign_negative() || x.is_nan()) {
+        v.sort_by(|a, b| a.total_cmp(b));
+        return;
+    }
+    const BITS: u32 = 11;
+    const B: usize = 1 << BITS;
+    let mut src: Vec<u32> = v.iter().map(|x| x.to_bits()).collect();
+    let mut dst = vec![0u32; src.len()];
+    for pass in 0..3 {
+        let shift = pass * BITS;
+        let mut count = vec![0usize; B + 1];
+        for &k in &src {
+            count[((k >> shift) as usize & (B - 1)) + 1] += 1;
+        }
+        for i in 0..B {
+            count[i + 1] += count[i];
+        }
+        for &k in &src {
+            let b = (k >> shift) as usize & (B - 1);
+            dst[count[b]] = k;
+            count[b] += 1;
+        }
+        std::mem::swap(&mut src, &mut dst);
+    }
+    for (o, k) in v.iter_mut().zip(src) {
+        *o = f32::from_bits(k);
+    }
+}
+
 pub fn stats(img: &image::RgbImage, subjects: &[Subject]) -> Stats {
     let (w, h) = img.dimensions();
     let n = (w * h).max(1) as f32;
@@ -316,7 +349,7 @@ pub fn stats(img: &image::RgbImage, subjects: &[Subject]) -> Stats {
             s_n += 1.0;
         }
     }
-    lums.sort_by(|a, b| a.total_cmp(b));
+    sort_non_negative(&mut lums);
     let at = |q: f32| lums.get(((lums.len() as f32 - 1.0) * q) as usize).copied().unwrap_or(0.0);
     let (rb, g) =
         if mid > 0.0 { ((r_sum / b_sum.max(1e-6)) as f32, (g_sum / ((r_sum + b_sum) / 2.0).max(1e-6)) as f32) } else { (1.0, 1.0) };
@@ -661,6 +694,18 @@ impl PhotoStore for Suggestions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The radix sort orders luminances exactly as the comparison sort did (stats keep their values).
+    #[test]
+    fn luminances_sort_as_before() {
+        let mut a: Vec<f32> =
+            (0..100_000u32).map(|i| ((i.wrapping_mul(2_654_435_761) >> 8) as f32 / 16_777_216.0) * (i % 3) as f32).collect();
+        a.extend([0.0, 1.0, 1e-30, 0.5, 0.5]);
+        let mut b = a.clone();
+        b.sort_by(|x, y| x.total_cmp(y));
+        super::sort_non_negative(&mut a);
+        assert_eq!(a.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), b.iter().map(|x| x.to_bits()).collect::<Vec<_>>());
+    }
 
     fn library() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let t = tempfile::tempdir().unwrap();
