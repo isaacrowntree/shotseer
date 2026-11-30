@@ -41,7 +41,7 @@ uniform vec3 wb;
 // Process 2's grading (develop::grade): mask ellipses (cx, cy, rx, ry) + feathers, blacks, roll-off, purple/skin.
 uniform int grade, nEll;
 uniform vec4 ell[8];
-uniform float feath[8];
+uniform float feath[8], ellAng[8];
 uniform float maskEv, blacks, rolloff, knee, floorL, psat, plum, slum;
 // Process 3's presence (develop::presence): mode 1 renders each output pixel's luminance, mode 0 the
 // picture; popTex / sheenTex are the blurred grids.
@@ -51,10 +51,14 @@ uniform ivec2 popSz, sheenSz;
 uniform float popA, sheenA, popGain, sheenGain, sheenLift, halo;
 // 1: the picture goes to a texture for Mist (texel row j = output row j from the top), not the canvas.
 uniform int picOut;
+// A mask that follows the people (develop::matte): the person matte over the upright source (r: person,
+// g: the surroundings' darkness), sampled where each output pixel comes from.
+uniform int people;
+uniform sampler2D matteTex;
 // The faces Sheen keeps out of (develop::grade::Mask::faces).
 uniform int nFace;
 uniform vec4 face[8];
-uniform float ffeath[8];
+uniform float ffeath[8], fang[8];
 out vec4 o;
 const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
 ${PACK_GLSL}
@@ -66,16 +70,37 @@ ${SPOTS_FS}
 // The source as the sensor saw it, dust taken out (dust::remove::apply in Rust, before the lens).
 vec3 srcAt(vec2 p) { return spots(texture(src, p / size).rgb, p); }
 ${LENS_GLSL}
+// A point in an ellipse's own axes over its radii (grade::outside): its x axis turned a degrees clockwise.
+vec2 ellD(vec2 px, vec4 e, float a, float l) {
+  vec2 p = px - e.xy * outSize;
+  if (a != 0.0) { float t = radians(a), c = cos(t), s = sin(t); p = vec2(p.x * c + p.y * s, -p.x * s + p.y * c); }
+  return p / (e.zw * l);
+}
+// develop::matte: (person, surroundings' darkness) at output pixel px, through the crop, straighten and turns.
+vec2 matteAt(vec2 px) {
+  vec2 f = (crop.xy * fsize + px - fsize / 2.0) / k;
+  vec2 s = vec2(f.x * cs - f.y * sn, f.x * sn + f.y * cs) + fsize / 2.0;
+  if (quarter == 1) s = vec2(s.y, fsize.x - s.x);
+  else if (quarter == 2) s = fsize - s;
+  else if (quarter == 3) s = vec2(fsize.y - s.y, s.x);
+  vec2 m = texture(matteTex, s / size).rg;
+  return vec2(smoothstep(0.3, 0.7, m.x), m.y);
+}
+// matte::ease: the share of the falloff left where the surroundings are lit (EASE = 0.25).
+float easeAt(vec2 px) { return people == 1 ? 0.25 + 0.75 * matteAt(px).y : 1.0; }
+// matte::pop_hold: Pop held back on the outline's band where the surroundings are lit.
+float popHold(vec2 px) { if (people != 1) return 1.0; vec2 m = matteAt(px); return 1.0 - 4.0 * m.x * (1.0 - m.x) * (1.0 - m.y); }
 float maskW(vec2 px) {
   float l = max(outSize.x, outSize.y), m = 1.0;
   for (int i = 0; i < 8; i++) {
     if (i >= nEll) break;
     vec4 e = ell[i];
-    vec2 d = vec2((px.x - e.x * outSize.x) / (e.z * l), (px.y - e.y * outSize.y) / (e.w * l));
+    vec2 d = ellD(px, e, ellAng[i], l);
     float r = length(d), f = feath[i];
     float t = f > 0.0 ? clamp((r - 1.0) / f + 1.0, 0.0, 1.0) : (r > 1.0 ? 1.0 : 0.0);
     m = min(m, t * t * (3.0 - 2.0 * t));
   }
+  if (people == 1 && m > 0.0) m = min(m, 1.0 - matteAt(px).x);
   return m;
 }
 float band(float h, float c, float w) { float d = abs(mod(h - c + 180.0, 360.0) - 180.0); return clamp(1.0 - d / w, 0.0, 1.0); }
@@ -103,7 +128,7 @@ vec3 baseAt(vec2 px, out vec2 s) {
   else if (quarter == 3) s = vec2(fsize.y - s.y, s.x);
   vec3 c, l3 = lensSample(s) * gain * wb; // dust (inside srcAt), then the lens, in linear light: as develop::render
   if (grade == 1) {
-    if (nEll > 0) l3 *= exp2(-maskEv * maskW(px));
+    if (nEll > 0) l3 *= exp2(-maskEv * easeAt(px) * maskW(px));
     if (blacks != 0.0) l3 *= 1.0 + blacks * clamp(1.0 - (l3.r + l3.g + l3.b) / 3.0 / floorL, 0.0, 1.0);
     if (rolloff != 0.0) {
       float kk = rolloff * 3.0 / (1.0 - knee);
@@ -129,7 +154,7 @@ float faceW(vec2 px) {
   for (int i = 0; i < 8; i++) {
     if (i >= nFace) break;
     vec4 e = face[i];
-    vec2 d = vec2((px.x - e.x * outSize.x) / (e.z * l), (px.y - e.y * outSize.y) / (e.w * l));
+    vec2 d = ellD(px, e, fang[i], l);
     float r = length(d), f = ffeath[i];
     float t = f > 0.0 ? clamp((r - 1.0) / f + 1.0, 0.0, 1.0) : (r > 1.0 ? 1.0 : 0.0);
     m = min(m, t * t * (3.0 - 2.0 * t));
@@ -166,7 +191,7 @@ vec3 presence(vec3 c, vec2 px) {
   float l2 = l;
   if (popA != 0.0) {
     float d = l - gridAt(popTex, popSz, px);
-    l2 += popA * popGain * inside * notFaceW(c, px) * 4.0 * l * (1.0 - l) * (d / (1.0 + abs(d) / halo));
+    l2 += popA * popGain * inside * popHold(px) * notFaceW(c, px) * 4.0 * l * (1.0 - l) * (d / (1.0 + abs(d) / halo));
   }
   if (sheenA != 0.0) {
     float hair = hairW(c, px);
@@ -420,7 +445,7 @@ export class GlDevelop {
     for (const n of ["pic", ...MIST_LEVELS, "microSz", "glowSz", "outSize", "soft", "add", "squash", "veil", "share"]) this.um[n] = gl.getUniformLocation(this.mistProg, n);
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "grade", "nEll", "ell", "feath", "maskEv", "blacks", "rolloff", "knee", "floorL", "psat", "plum", "slum", "spotTex", "nSpots", "viz", "nMarks", "marks", "mode", "popTex", "sheenTex", "popA", "sheenA", "popGain", "sheenGain", "sheenLift", "halo", "nFace", "face", "ffeath", "popSz", "sheenSz", "picOut"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "grade", "nEll", "ell", "feath", "ellAng", "maskEv", "blacks", "rolloff", "knee", "floorL", "psat", "plum", "slum", "spotTex", "nSpots", "viz", "nMarks", "marks", "mode", "popTex", "sheenTex", "popA", "sheenA", "popGain", "sheenGain", "sheenLift", "halo", "nFace", "face", "ffeath", "fang", "popSz", "sheenSz", "picOut", "people", "matteTex"]) this.u[n] = gl.getUniformLocation(p, n);
     this.lens = new LensGl(gl, p);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -471,6 +496,27 @@ export class GlDevelop {
     this.h = img.naturalHeight;
   }
 
+  /** The photo's person matte (`commands.personMatte`: develop::matte::Wire), or null: a mask in
+   *  `people` mode follows it, else (none to be had) its ellipses alone, as the Rust renderer does. */
+  setMatte(m: { w: number; h: number; data: string } | null) {
+    const gl = this.gl;
+    if (!m) { this.matteOn = false; return; }
+    const bytes = Uint8Array.from(atob(m.data), (ch) => ch.charCodeAt(0));
+    this.matteTex ??= gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.matteTex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, m.w, m.h, 0, gl.RG, gl.UNSIGNED_BYTE, bytes);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    this.matteOn = true;
+  }
+  private matteTex: WebGLTexture | null = null;
+  private matteOn = false;
+
   /** The photo's lens correction (`commands.lensCorrection`), or null. */
   setLens(c: LensCorrection | null) { this.lens.set(c); }
 
@@ -506,7 +552,7 @@ export class GlDevelop {
     gl.uniform1f(u.sh, e.shadows / 100);
     gl.uniform1f(u.sat, e.saturation / 100);
     gl.uniform1f(u.vib, e.vibrance / 100);
-    this.bindGrade(e, pv);
+    this.bindGrade(e, pv, withCrop ? e.crop : null, w / h);
     this.lens.bind(e.lens !== "off");
     this.uploadSpots(e);
     this.presence(e, pv, ow, oh);
@@ -694,24 +740,34 @@ export class GlDevelop {
 
   /** Process 2's grading (develop::grade). An edit using a grading tool renders with process 2 at
    *  least (develop::Edit::sanitize), whatever version it was saved with. */
-  private bindGrade(e: Edit, pv: (typeof PROCESSES)[number]) {
+  private bindGrade(e: Edit, pv: (typeof PROCESSES)[number], crop: readonly number[] | null | undefined, aspect: number) {
     const gl = this.gl, u = this.u;
     const uses = !!(e.blacks || e.rolloff || e.purple_sat || e.purple_lum || e.skin_lum || e.mask);
     const p = uses && !pv.grade ? (PROCESSES.find((x) => x.grade) ?? pv) : pv;
     gl.uniform1i(u.grade, p.grade && uses ? 1 : 0);
     // The ellipses also say where Pop and Sheen act, so a mask that darkens nothing still binds them.
     const ells = (p.grade && e.mask ? e.mask.ellipses : []).slice(0, 8);
-    const ev = new Float32Array(32), fe = new Float32Array(8);
-    ells.forEach((m, i) => { ev.set([m.cx, m.cy, Math.max(m.rx, 0.01), Math.max(m.ry, 0.01)], i * 4); fe[i] = m.feather ?? 0.6; });
+    const ev = new Float32Array(32), fe = new Float32Array(8), ea = new Float32Array(8);
+    ells.forEach((m, i) => { ev.set([m.cx, m.cy, Math.max(m.rx, 0.01), Math.max(m.ry, 0.01)], i * 4); fe[i] = m.feather ?? 0.6; ea[i] = m.angle ?? 0; });
     gl.uniform1i(u.nEll, ells.length);
-    const faces = (p.grade && e.mask?.faces ? e.mask.faces : []).slice(0, 8);
-    const fv = new Float32Array(32), ff = new Float32Array(8);
-    faces.forEach((m, i) => { fv.set([m.cx, m.cy, Math.max(m.rx, 0.01), Math.max(m.ry, 0.01)], i * 4); ff[i] = m.feather ?? 0.6; });
+    // The face keep-outs in this output: the old output-frame ones, then those kept in the upright photo mapped.
+    const faces = p.grade && e.mask ? keepoutsInOutput(e.mask, e.quarter ?? 0, e.angle, crop, aspect) : [];
+    const fv = new Float32Array(32), ff = new Float32Array(8), fa = new Float32Array(8);
+    faces.forEach((m, i) => { fv.set([m.cx, m.cy, Math.max(m.rx, 0.01), Math.max(m.ry, 0.01)], i * 4); ff[i] = m.feather ?? 0.6; fa[i] = m.angle ?? 0; });
     gl.uniform1i(u.nFace, faces.length);
+    // A mask that follows the people, with the photo's matte loaded (develop::matte::resolve).
+    const people = p.grade && e.mask?.subject === "people" && this.matteOn;
+    gl.uniform1i(u.people, people ? 1 : 0);
+    gl.uniform1i(u.matteTex, 7);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, people ? this.matteTex : this.blank);
+    gl.activeTexture(gl.TEXTURE0);
     gl.uniform4fv(u.face, fv);
     gl.uniform1fv(u.ffeath, ff);
+    gl.uniform1fv(u.fang, fa);
     gl.uniform4fv(u.ell, ev);
     gl.uniform1fv(u.feath, fe);
+    gl.uniform1fv(u.ellAng, ea);
     gl.uniform1f(u.maskEv, e.mask?.ev ?? 0);
     gl.uniform1f(u.blacks, (e.blacks ?? 0) / 100);
     gl.uniform1f(u.rolloff, (e.rolloff ?? 0) / 100);
@@ -725,6 +781,36 @@ export class GlDevelop {
   dispose() {
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
+}
+
+type Ell = { cx: number; cy: number; rx: number; ry: number; feather?: number; angle?: number };
+
+/** develop::keepout::to_output: a face keep-out kept in the upright photo (`Mask.keepouts`) into the
+ *  output of an edit turned `quarter` quarters, straightened `angle`° and cropped `crop`, for a photo of
+ *  upright `aspect` (width / height). */
+export function keepoutToOutput(k: Ell, quarter: number, angle: number, crop: readonly number[] | null | undefined, aspect: number): Ell {
+  const q = ((quarter % 4) + 4) % 4;
+  let t = { ...k };
+  for (let i = 0; i < q; i++) t = { ...t, cx: 1 - t.cy, cy: t.cx, rx: t.ry, ry: t.rx };
+  const w = Math.max(q % 2 ? 1 / Math.max(aspect, 1e-3) : aspect, 1e-3), h = 1;
+  const kk = fillScale(w, h, angle);
+  const [cx, cy, cw, ch] = clampCrop(crop) || [0, 0, 1, 1];
+  const a = (-angle * Math.PI) / 180, sn = Math.sin(a), cs = Math.cos(a);
+  const dx = t.cx * w - w / 2, dy = t.cy * h - h / 2;
+  const fx = (dx * cs + dy * sn) * kk, fy = (-dx * sn + dy * cs) * kk;
+  const share = Math.max(cw * w, ch * h) / Math.max(w, h), sc = kk / Math.max(share, 1e-6);
+  let ang = (t.angle ?? 0) + angle;
+  ang = ((((ang + 180) % 360) + 360) % 360) - 180;
+  return { cx: (fx + w / 2 - cx * w) / (cw * w), cy: (fy + h / 2 - cy * h) / (ch * h), rx: t.rx * sc, ry: t.ry * sc, feather: t.feather ?? 0.6, angle: ang };
+}
+
+/** develop::keepout::in_output: the mask's old output-frame keep-outs, then its upright ones mapped
+ *  (those that can reach the output), at most 8. */
+export function keepoutsInOutput(m: { faces?: Ell[]; keepouts?: Ell[] }, quarter: number, angle: number, crop: readonly number[] | null | undefined, aspect: number): Ell[] {
+  const mapped = (m.keepouts ?? [])
+    .map((k) => keepoutToOutput(k, quarter, angle, crop, aspect))
+    .filter((k) => { const r = Math.max(k.rx, k.ry) * (1 + (k.feather ?? 0.6)) * 2; return k.cx > -r && k.cx < 1 + r && k.cy > -r && k.cy < 1 + r; });
+  return [...(m.faces ?? []), ...mapped].slice(0, 8);
 }
 
 /** The EXIF orientation that shows a photo stored with orientation `o` turned `quarter` quarters clockwise

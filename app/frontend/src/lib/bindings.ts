@@ -370,6 +370,11 @@ export const commands = {
 	lensCorrection: (path: string, width: number, height: number, options?: InvokeOptions) => __TAURI_INVOKE<LensCorrection | null>("lens_correction", { path, width, height }, options),
 	/**  Every lens a library (or folder) was shot with, most used first. */
 	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
+	/**
+	 *  The photo's person matte for the WebGL preview of a mask that follows the people
+	 *  (`develop::matte`, stream AUTOFACE); null where Vision doesn't run or finds no one.
+	 */
+	personMatte: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Wire | null>("person_matte", { path }, options),
 	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
 	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
@@ -1481,14 +1486,16 @@ export type Editor = "lightroom" | "lightcraft";
 /**
  *  One subject's ellipse, in the cropped output: centre as fractions of its width and height,
  *  radii as shares of its long edge, `feather` the share of the radius over which the darkening
- *  fades in (0: a hard edge).
+ *  fades in (0: a hard edge), `angle` its turn in degrees, clockwise (`rx` along the turned x axis;
+ *  0: upright, the usual case: a face keep-out mapped through a straighten comes out turned).
  */
 export type Ellipse = Ellipse_Serialize | Ellipse_Deserialize;
 
 /**
  *  One subject's ellipse, in the cropped output: centre as fractions of its width and height,
  *  radii as shares of its long edge, `feather` the share of the radius over which the darkening
- *  fades in (0: a hard edge).
+ *  fades in (0: a hard edge), `angle` its turn in degrees, clockwise (`rx` along the turned x axis;
+ *  0: upright, the usual case: a face keep-out mapped through a straighten comes out turned).
  */
 export type Ellipse_Deserialize = {
 	cx: number,
@@ -1496,12 +1503,14 @@ export type Ellipse_Deserialize = {
 	rx: number,
 	ry: number,
 	feather?: number,
+	angle?: number,
 };
 
 /**
  *  One subject's ellipse, in the cropped output: centre as fractions of its width and height,
  *  radii as shares of its long edge, `feather` the share of the radius over which the darkening
- *  fades in (0: a hard edge).
+ *  fades in (0: a hard edge), `angle` its turn in degrees, clockwise (`rx` along the turned x axis;
+ *  0: upright, the usual case: a face keep-out mapped through a straighten comes out turned).
  */
 export type Ellipse_Serialize = {
 	cx: number,
@@ -1509,6 +1518,7 @@ export type Ellipse_Serialize = {
 	rx: number,
 	ry: number,
 	feather: number,
+	angle?: number,
 };
 
 /**  One photo or clip found in two or more places. */
@@ -2559,33 +2569,71 @@ export type MapSettings_Serialize = {
 
 /**
  *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
- *  centred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same
- *  coordinates: Sheen is for long hair, never faces or the wisps at their edge.
+ *  centred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:
+ *  Sheen is for long hair, never faces or the wisps at their edge.
+ * 
+ *  Keep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,
+ *  straighten and crop: centre as fractions of its width and height, radii as shares of its long
+ *  edge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render
+ *  maps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in
+ *  the cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may
+ *  still send them: `suggest` moves them into `keepouts` for the geometry they were made in); they
+ *  render where they are, and become `keepouts` when the edit is read (`keepout::migrate`).
  */
 export type Mask = Mask_Serialize | Mask_Deserialize;
 
 /**
  *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
- *  centred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same
- *  coordinates: Sheen is for long hair, never faces or the wisps at their edge.
+ *  centred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:
+ *  Sheen is for long hair, never faces or the wisps at their edge.
+ * 
+ *  Keep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,
+ *  straighten and crop: centre as fractions of its width and height, radii as shares of its long
+ *  edge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render
+ *  maps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in
+ *  the cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may
+ *  still send them: `suggest` moves them into `keepouts` for the geometry they were made in); they
+ *  render where they are, and become `keepouts` when the edit is read (`keepout::migrate`).
  */
 export type Mask_Deserialize = {
 	ellipses: Ellipse_Deserialize[],
 	/**  Darkening outside, in EV (0…4; negative brightens the surround, −2 at most). */
 	ev: number,
 	faces?: Ellipse_Deserialize[],
+	/**  Face keep-outs in the upright photo (see above). */
+	keepouts?: Ellipse_Deserialize[],
+	/**
+	 *  What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;
+	 *  stream AUTOFACE: the lift follows the person, not only an ellipse).
+	 */
+	subject?: SubjectShape,
 };
 
 /**
  *  The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
- *  centred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same
- *  coordinates: Sheen is for long hair, never faces or the wisps at their edge.
+ *  centred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:
+ *  Sheen is for long hair, never faces or the wisps at their edge.
+ * 
+ *  Keep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,
+ *  straighten and crop: centre as fractions of its width and height, radii as shares of its long
+ *  edge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render
+ *  maps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in
+ *  the cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may
+ *  still send them: `suggest` moves them into `keepouts` for the geometry they were made in); they
+ *  render where they are, and become `keepouts` when the edit is read (`keepout::migrate`).
  */
 export type Mask_Serialize = {
 	ellipses: Ellipse_Serialize[],
 	/**  Darkening outside, in EV (0…4; negative brightens the surround, −2 at most). */
 	ev: number,
 	faces?: Ellipse_Serialize[],
+	/**  Face keep-outs in the upright photo (see above). */
+	keepouts?: Ellipse_Serialize[],
+	/**
+	 *  What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;
+	 *  stream AUTOFACE: the lift follows the person, not only an ellipse).
+	 */
+	subject?: SubjectShape,
 };
 
 /**  What matching changed on one photo. */
@@ -4518,6 +4566,16 @@ export type Subject = {
 	r: number,
 };
 
+/**  What a subject mask lifts. */
+export type SubjectShape = 
+/**  Its ellipses. */
+"ellipses" | 
+/**
+ *  Its ellipses and the people's outline (the person matte, `matte`), on a Mac; elsewhere its
+ *  ellipses.
+ */
+"people";
+
 /**  A suggestion for one photo. */
 export type Suggestion = Suggestion_Serialize | Suggestion_Deserialize;
 
@@ -5569,6 +5627,16 @@ export type Watermark_Serialize = {
 
 /**  Where a shot's words were found. */
 export type Why = "Folder" | "FileName" | "Keyword" | "Caption" | "Place" | "TextInPhoto";
+
+/**
+ *  A photo's matte for the Edit view's WebGL preview (`gldevelop.ts`): `w`×`h`, `data` base64 of
+ *  interleaved bytes (person, surroundings' darkness), rows top first.
+ */
+export type Wire = {
+	w: number,
+	h: number,
+	data: string,
+};
 
 /**  What siftshot writes into the XMP sidecars Lightroom Classic reads (ADR 0005). */
 export type XmpSettings = XmpSettings_Serialize | XmpSettings_Deserialize;

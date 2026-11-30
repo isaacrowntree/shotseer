@@ -85,6 +85,17 @@ async fn ui() {
     // Insert the fixture card (removed again when the test ends, however it ends).
     route.mount_card();
     tools::tools_file(&route);
+    // Stream AUTOFACE: every photo's person matte (develop::matte) is this one, so the Edit view's
+    // GPU path is checked against the Rust renderer on every route (Vision makes real ones on a Mac):
+    // a person down the left 28/64 of the frame, the surroundings dark in the top half, lit below.
+    let (mw, mh) = (64u32, 48u32);
+    let matte = siftshot::develop::matte::Matte {
+        w: mw,
+        h: mh,
+        data: (0..mw * mh).map(|i| if i % mw < 28 { 255 } else { 0 }).collect(),
+        dark: (0..mw * mh).map(|i| if i / mw < mh / 2 { 255 } else { 0 }).collect(),
+    };
+    std::fs::write(route.run.join("person-matte.png"), matte.png().expect("a matte PNG")).expect("person-matte.png");
     // Fresh, isolated state: no settings file → first-run sheet; only the test card is seen.
     let env = [
         ("SIFTSHOT_CONFIG", route.app(&["settings.json"])),
@@ -115,6 +126,7 @@ async fn ui() {
         // Stream PUBLISH: Nexxara is the fake on loopback; the sign-in goes to a scratch file, never the keychain.
         ("SIFTSHOT_TEST_NEXXARA", nexxara.url.clone()),
         ("SIFTSHOT_TEST_KEYCHAIN", route.app(&["publish-secrets.json"])),
+        ("SIFTSHOT_TEST_MATTE", route.app(&["person-matte.png"])),
     ];
     let s = Session::launch(route, &env).await;
     let mut c = Ctx { s, day: String::new(), year: String::new(), old, arws, card_b, site, feed, nexxara };
