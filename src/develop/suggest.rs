@@ -466,6 +466,20 @@ pub fn faces_in_output(faces: &[crate::faces::Face], g: &Geometry, aspect: f32) 
         .collect()
 }
 
+/// A face box (fractions of the upright photo) turned `quarter` quarters clockwise, as the edit's
+/// ⟲/⟳ turns the picture.
+pub fn turn_face(f: &crate::faces::Face, quarter: u8) -> crate::faces::Face {
+    let mut t = f.clone();
+    for _ in 0..quarter % 4 {
+        let (x, y, w, h) = (t.x, t.y, t.w, t.h);
+        t.x = 1.0 - y - h;
+        t.y = x;
+        t.w = h;
+        t.h = w;
+    }
+    t
+}
+
 /// Faces as subjects (a circle round each box) in an output of `out_aspect` = width / height.
 pub fn subjects_of(faces: &[FaceBox], out_aspect: f32) -> Vec<Subject> {
     let (ow, oh) = (out_aspect.max(1e-3), 1.0f32);
@@ -492,9 +506,14 @@ pub fn see(file: &Path, faces: &[crate::faces::Face], size: u32) -> Option<Seen>
 /// [`see`] with a given edit (`render --suggested` sees the suggestion).
 pub fn see_with(file: &Path, edit: &Edit, faces: &[crate::faces::Face], size: u32) -> Option<Seen> {
     let image = super::render_sized(file, edit, &super::export::Size::LongEdge { px: size })?;
-    let aspect = super::subjects::aspect_of(file).unwrap_or(image.width() as f32 / image.height().max(1) as f32);
+    // Faces are found in the upright photo; the edit's quarter turns come before its straighten and
+    // crop (`render_decoded`), so the boxes turn with them, and so does the aspect they're mapped in.
+    let q = edit.quarter % 4;
+    let upright = super::subjects::aspect_of(file).unwrap_or(image.width() as f32 / image.height().max(1) as f32);
+    let aspect = if q % 2 == 1 { 1.0 / upright.max(1e-3) } else { upright };
+    let turned: Vec<crate::faces::Face> = faces.iter().map(|f| turn_face(f, q)).collect();
     let g = edit.geometry_of();
-    let boxes = faces_in_output(faces, &g, aspect);
+    let boxes = faces_in_output(&turned, &g, aspect);
     let marked_now = super::subjects::get(file);
     let marked = !marked_now.is_empty();
     let subjects = if marked { marked_now } else { subjects_of(&boxes, image.width() as f32 / image.height().max(1) as f32) };
@@ -817,5 +836,43 @@ mod tests {
         assert!((m.cy - (0.3 + FACE_TO_BODY)).abs() < 1e-4 && m.rx >= 0.3 && m.ry >= 0.38, "{m:?}");
         let m = auto(&Edit::default(), &st(0.05), &face, true).0.mask.unwrap().ellipses[0];
         assert!((m.cy - 0.3).abs() < 1e-4, "marked subjects stay put: {m:?}");
+    }
+}
+
+#[cfg(test)]
+mod turn_face_tests {
+    use super::*;
+
+    fn face(x: f32, y: f32, w: f32, h: f32) -> crate::faces::Face {
+        crate::faces::Face {
+            x,
+            y,
+            w,
+            h,
+            score: 1.0,
+            turn: 0.5,
+            closed: None,
+            ear: None,
+            sharpness: None,
+            eye_px: 0.0,
+            pitch: None,
+            quality: None,
+            eye_sharpness: None,
+            head_sharpness: None,
+        }
+    }
+
+    #[test]
+    fn a_face_turns_with_the_picture() {
+        // Top-left face; a quarter clockwise puts it top-right, a half bottom-right, three quarters bottom-left.
+        let f = face(0.1, 0.2, 0.2, 0.1);
+        let q1 = turn_face(&f, 1);
+        assert!((q1.x - 0.7).abs() < 1e-6 && (q1.y - 0.1).abs() < 1e-6 && (q1.w - 0.1).abs() < 1e-6 && (q1.h - 0.2).abs() < 1e-6);
+        let q2 = turn_face(&f, 2);
+        assert!((q2.x - 0.7).abs() < 1e-6 && (q2.y - 0.7).abs() < 1e-6);
+        let q3 = turn_face(&f, 3);
+        assert!((q3.x - 0.2).abs() < 1e-6 && (q3.y - 0.7).abs() < 1e-6);
+        let q4 = turn_face(&f, 4);
+        assert!((q4.x - f.x).abs() < 1e-6 && (q4.y - f.y).abs() < 1e-6);
     }
 }
