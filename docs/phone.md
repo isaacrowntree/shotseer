@@ -91,6 +91,21 @@ The phone can look but not change anything: flags, stars and labels are shown, n
   Cloudflare on the way (encrypted to and from Cloudflare, like any HTTPS site behind it), and are never stored
   there.
 
+## Switching off, and forgetting this computer
+
+- **Off** (the switch, the tray, `siftshot mobile off`) stops serving at once, but keeps the address, the tunnel and
+  the paired phones, so switching on again works straight away at the same address, and the phones' home-screen
+  apps carry on.
+- **Kept while in use.** While the phone library is on, Siftshot tells Cloudflare at least once a day that it's still
+  in use. A computer not heard from for **30 days** (left off, gone, or wiped) has its address and tunnel removed at
+  Cloudflare by themselves. Switching on after that sets them up again.
+- **Forget this computer…** (Settings › Phone, at the bottom; `siftshot mobile forget`) takes everything away now: it
+  switches the phone library off, removes the tunnel and the address at Cloudflare, revokes every phone, deletes the
+  tunnel token, signing key, certificate and Let's Encrypt account from this computer, and makes a new address for
+  next time. Use it before you sell or wipe the computer, or to start again from scratch. If Cloudflare can't be
+  reached at that moment, everything on the computer is still done, and Siftshot finishes the Cloudflare part by
+  itself when it next starts or comes online (Settings › Phone says so until then).
+
 ## When it doesn't connect
 
 - **With WARP on, or on hotel or venue Wi-Fi**, use Automatic or Anywhere: on this network the phone can't reach
@@ -121,6 +136,7 @@ siftshot mobile on [--mode auto|tunnel|lan] | off   # the same switch and choice
 siftshot mobile pair             # a QR code and code in the terminal (once, for 10 minutes)
 siftshot mobile qr               # the QR code again
 siftshot mobile revoke <name-or-id> | --all
+siftshot mobile forget [--yes] [--dry-run]   # Forget this computer (below)
 ```
 
 ## Owner's setup for tunnel mode (once)

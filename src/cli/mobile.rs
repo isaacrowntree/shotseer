@@ -1,4 +1,4 @@
-//! `siftshot mobile status|on [--mode auto|tunnel|lan]|off|pair|qr|revoke`: the phone library (ADR 0025) from a script or
+//! `siftshot mobile status|on [--mode auto|tunnel|lan]|off|pair|qr|revoke|forget`: the phone library (ADR 0025) from a script or
 //! an agent. The app serves it; these read and change its settings and paired phones (shared files,
 //! so the running app follows within half a minute).
 
@@ -44,6 +44,19 @@ pub struct RevokeOut {
     pub dry_run: bool,
 }
 
+#[derive(Serialize, JsonSchema)]
+pub struct ForgetOut {
+    /// The install id forgotten (or that would be); null: none was ever made.
+    pub install_id: Option<String>,
+    /// The phones that are (or would be) revoked.
+    pub phones: Vec<Device>,
+    /// What was done; null with --dry-run.
+    pub done: Option<mobile::forget::Forgotten>,
+    /// Earlier forgets whose Cloudflare part is still waiting for the DNS broker (tried again first).
+    pub pending: Vec<mobile::forget::Pending>,
+    pub dry_run: bool,
+}
+
 pub fn run(cmd: crate::MobileCmd) -> Result<()> {
     let config = Settings::path();
     match cmd {
@@ -65,6 +78,9 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
             }
             if let Some(c) = &st.cert {
                 say!("  Certificate from {} until {}", c.issuer, fmt_ms(c.until_ms));
+            }
+            for p in &st.forget_pending {
+                say!("  Forgot {} here; its Cloudflare cleanup is still to do ({}).", p.id, p.last_error);
             }
             if st.devices.is_empty() {
                 say!("  No phone paired: `siftshot mobile pair` shows a code.");
@@ -165,6 +181,7 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
             }
             Ok(())
         }
+        crate::MobileCmd::Forget { dry_run, yes } => forget(&config, dry_run, yes),
         crate::MobileCmd::Revoke { device, all, dry_run, yes } => {
             if all == device.is_some() {
                 return Err(fail(Code::Usage, "name one phone, or --all"));
@@ -198,6 +215,74 @@ pub fn run(cmd: crate::MobileCmd) -> Result<()> {
             Ok(())
         }
     }
+}
+
+fn forget(config: &std::path::Path, dry_run: bool, yes: bool) -> Result<()> {
+    use mobile::forget::{self, CloudflareCleanup};
+    let s = Settings::load().mobile;
+    let install_id = (!s.install_id.is_empty()).then(|| s.install_id.clone());
+    let phones = mobile::devices::Devices::beside(config).list();
+    let secrets = siftshot::publish::secrets::default_store();
+    let cf = forget::ViaBroker::new().ok();
+    let cf_dyn = cf.as_ref().map(|c| c as &dyn forget::Cloudflare);
+    // Earlier forgets still waiting for the broker: try them first.
+    let mut pending = forget::pending(config);
+    if !dry_run
+        && !pending.is_empty()
+        && let Some(c) = cf_dyn
+    {
+        pending = forget::finish_pending(config, &*secrets, c);
+    }
+    let what = match &install_id {
+        Some(id) => format!(
+            "the phone library is switched off; {}'s tunnel and names at Cloudflare are removed; {}; its keychain entries, certificate and ACME accounts are deleted; it gets a new address next time",
+            mobile::tunnel::host(id),
+            match phones.len() {
+                0 => "no phone is paired".to_string(),
+                1 => format!("{} is revoked", phones[0].name),
+                n => format!("{n} paired phones are revoked"),
+            }
+        ),
+        None => "nothing was set up; a new address is made for next time".into(),
+    };
+    let done = if dry_run {
+        say!("Would forget this computer: {what}. Nothing changed.");
+        None
+    } else {
+        out::confirm(&format!("Forget this computer? {what}. Phones pair again from scratch."), yes)?;
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+        let app_running = mobile::last_runtime(config).is_some_and(|r| r.step != mobile::Step::Off);
+        let f = forget::forget(config, &*secrets, cf_dyn, &mut || {
+            if app_running {
+                say!("Waiting for Siftshot to stop serving (up to a minute)…");
+            }
+            forget::wait_for_app(config, since, std::time::Duration::from_secs(75));
+        })?;
+        say!("Forgot this computer{}.", f.old_id.as_deref().map(|i| format!(" ({i})")).unwrap_or_default());
+        if f.was_on {
+            say!("  Switched the phone library off.");
+        }
+        say!("  {}", f.cloudflare_message);
+        if !f.phones_revoked.is_empty() {
+            say!("  Revoked {}.", f.phones_revoked.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", "));
+        }
+        if !f.keychain_removed.is_empty() {
+            say!("  Deleted from the keychain: {}.", f.keychain_removed.join(", "));
+        }
+        if !f.files_removed.is_empty() {
+            say!("  Deleted: {}.", f.files_removed.join(", "));
+        }
+        say!("  Next time it's switched on: {}", mobile::tunnel::origin(&f.new_id));
+        if f.cloudflare == CloudflareCleanup::Pending {
+            say!("  Siftshot finishes the Cloudflare part when it next starts or comes online (`siftshot mobile status` shows it).");
+        }
+        pending = forget::pending(config);
+        Some(f)
+    };
+    if out::json() {
+        out::emit("mobile forget", &ForgetOut { install_id, phones, done, pending, dry_run })?;
+    }
+    Ok(())
 }
 
 fn mode_words(r: mobile::Reach) -> &'static str {

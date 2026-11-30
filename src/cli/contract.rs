@@ -150,6 +150,7 @@ contract! {
     "mobile pair" => mobile::PairOut, Document, Writes::DryRun;
     "mobile qr" => mobile::QrOut, Document, Writes::No;
     "mobile revoke" => mobile::RevokeOut, Document, Writes::DryRun;
+    "mobile forget" => mobile::ForgetOut, Document, Writes::DryRun;
     "watermark list" => watermark::WatermarkListOut, Document, Writes::No;
     "export" => export::ExportOut, Document, Writes::DryRun;
     "watermark add" => watermark::WatermarkChangeOut, Document, Writes::DryRun;

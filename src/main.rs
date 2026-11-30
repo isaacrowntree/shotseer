@@ -1147,6 +1147,17 @@ pub enum MobileCmd {
     },
     /// The QR code: the pairing address while a code is shown, else the library's address.
     Qr,
+    /// Forget this computer: switch the phone library off, remove its tunnel and names at
+    /// Cloudflare (through the DNS broker), revoke every paired phone, delete its keychain entries,
+    /// certificate and ACME accounts, and make a new address for next time. Asks first.
+    Forget {
+        /// Say what would be removed; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
     /// Revoke a paired phone (by name or id), or every one with --all. Asks first.
     Revoke {
         /// The phone's name or id (from `mobile status`).

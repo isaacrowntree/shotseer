@@ -2,9 +2,10 @@
   // Settings › Phone (stream PHONE, ADR 0025 and its tunnel addendum): the library on a phone, to
   // browse and share. One switch, how the phone reaches it (this network, anywhere through
   // Cloudflare, or Automatic), a QR code to pair, the paired phones with Revoke. Applies at once.
+  // Forget this computer… (behind a confirm) takes everything away, here and at Cloudflare.
   import { app } from "../lib/state.svelte";
   import { commands, events } from "../lib/bindings";
-  import type { MobileStatus, MobilePairingShown, Reach } from "../lib/bindings";
+  import type { MobileStatus, MobilePairingShown, MobileForgotten, Reach } from "../lib/bindings";
   import { announce } from "../lib/announce";
 
   let st = $state<MobileStatus | null>(null);
@@ -73,6 +74,40 @@
     }
   }
 
+  let forgetting = $state(false);
+  let forgotten = $state<MobileForgotten | null>(null);
+
+  function askForget() {
+    const phones = st?.devices.length ?? 0;
+    app.confirm = {
+      title: "Forget this computer?",
+      body: "Siftshot removes everything it set up for the phone library, here and at Cloudflare. Use it before you sell or wipe this computer, or to start again from scratch.",
+      items: [
+        { k: "Switched off", v: ["the server and Cloudflare's connector stop"] },
+        { k: "Removed at Cloudflare", v: [st?.tunnel_url ?? "this computer's tunnel", st?.lan_url ?? "its name on this network"] },
+        { k: phones === 1 ? "1 phone revoked" : `${phones} phones revoked`, v: phones ? st!.devices.map((d) => d.name) : ["none paired"] },
+        { k: "Deleted here", v: ["the tunnel token and signing key (keychain)", "the certificate and Let's Encrypt account"] },
+      ],
+      note: "Next time you switch it on, it gets a new address and every phone pairs again. If Cloudflare can't be reached now, Siftshot finishes that part later by itself.",
+      go: "Forget", focusGo: false,
+      onGo: forget,
+    };
+  }
+
+  async function forget() {
+    forgetting = true;
+    pairing = null;
+    try {
+      forgotten = await commands.mobileForget();
+      await load();
+      announce(forgotten.cloudflare === "pending" ? "Computer forgotten; the Cloudflare part finishes later" : "Computer forgotten");
+    } catch (e) {
+      app.showToast(String(e), true);
+    } finally {
+      forgetting = false;
+    }
+  }
+
   const rt = $derived(st?.runtime ?? null);
   // Stream DESKUI: "Pair a phone…" in the window's phone badge opens Settings here and shows a code
   // as soon as the address is ready.
@@ -128,6 +163,27 @@
       {/each}
     </ul>
   {/if}
+  {#if st}
+    <div class="forget">
+      {#if forgotten}
+        <div class="done" id="phone-forgotten">
+          <p>Forgot this computer{forgotten.old_id ? ` (${forgotten.old_id})` : ""}.</p>
+          <ul>
+            {#if forgotten.was_on}<li>Switched the phone library off.</li>{/if}
+            <li class:warn={forgotten.cloudflare === "pending"}>{forgotten.cloudflare_message}</li>
+            {#if forgotten.phones_revoked.length}<li>Revoked {forgotten.phones_revoked.map((d) => d.name).join(", ")}.</li>{/if}
+            {#if forgotten.keychain_removed.length || forgotten.files_removed.length}<li>Deleted the keychain entries, certificate and Let's Encrypt account.</li>{/if}
+            <li>Next time it's switched on, it gets a new address.</li>
+          </ul>
+        </div>
+      {/if}
+      {#each st.forget_pending as p (p.id)}
+        <span class="hint warn">Forgot {p.id} here; removing its tunnel and names at Cloudflare is still to do (tried {p.tries} {p.tries === 1 ? "time" : "times"}: {p.last_error}). Siftshot tries again by itself.</span>
+      {/each}
+      <div class="row"><button class="btn" type="button" id="phone-forget" onclick={askForget} disabled={busy || forgetting}>{forgetting ? "Forgetting…" : "Forget this computer…"}</button>
+        <span class="hint">Removes this computer's address, tunnel and paired phones, here and at Cloudflare. Switching off keeps them, so it comes back at once at the same address; after 30 days off, Cloudflare's part is removed by itself.</span></div>
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -148,5 +204,9 @@
   .hint.warn { color: var(--warn); }
   .devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .devices li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+  .forget { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .done p { margin: 0 0 4px; font-weight: 600; }
+  .done ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+  .done .warn { color: var(--warn); }
   @media (max-width: 560px) { .pair { grid-template-columns: 1fr; } }
 </style>

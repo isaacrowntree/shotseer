@@ -12,10 +12,16 @@
 //                                        Tunnel `siftshot-<id>`, its ingress to http://127.0.0.1:<port>,
 //                                        the proxied CNAME `siftshot-<id>.<zone>`; returns the connector
 //                                        token. Only for installs listed in TUNNEL_INSTALLS.
+// POST   /v1/heartbeat {}                "still in use": renews the install's entry, nothing else
+// DELETE /v1/install  {}                 forget this install (ADR 0025 addendum "Forget this computer"):
+//                                        its tunnel, tunnel CNAME, A/AAAA, `_acme-challenge` TXT and KV
+//                                        entry, so the id is free. Idempotent: again answers 200.
 //
 // Every request is signed (see `signedText`), fresh (five minutes) and never replayed (nonces kept
-// ten minutes). Rate limits per address and per install. A name no install has refreshed for 90
-// days is released and its records, tunnel and tunnel CNAME removed by the daily cleanup (`scheduled`).
+// ten minutes). Rate limits per address and per install. An install is released after STALE_DAYS
+// without a heartbeat (any signed register, address, tunnel or heartbeat request counts; Siftshot
+// sends one at least daily while its phone library is on), and the daily cleanup (`scheduled`)
+// removes its records, tunnel and tunnel CNAME: the same `removeInstall` as `DELETE /v1/install`.
 
 export interface RateLimit {
   limit(o: { key: string }): Promise<{ success: boolean }>;
@@ -27,7 +33,9 @@ export interface Env {
   ZONE_ID: string;
   /** Secret: a Cloudflare API token with Zone · DNS · Edit on ZONE only. */
   CF_API_TOKEN: string;
-  /** install:<id> → {key, created, seen}; nonce:<id>:<nonce> → 1. */
+  /** install:<id> → {key, created, seen} (expires STALE_DAYS after the last heartbeat);
+   * nonce:<id>:<nonce> → 1; forgot:<id> → the key of an install forgotten lately (a retried
+   * `DELETE /v1/install` is still signed by it, and answers 200). */
   INSTALLS: KVNamespace;
   PER_IP: RateLimit;
   PER_INSTALL: RateLimit;
@@ -43,8 +51,10 @@ export interface Env {
 }
 
 const CF_API = "https://api.cloudflare.com/client/v4";
-/** A name unused this long is released. */
-export const STALE_DAYS = 90;
+/** An install with no heartbeat (no signed register, address, tunnel or heartbeat request) for this
+ * long is released: its KV entry expires and the daily cleanup removes its records and tunnel.
+ * Counted from the last heartbeat, never from registration. Owner's choice (was 90). */
+export const STALE_DAYS = 30;
 const DAY = 86_400;
 const SKEW = 300;
 const TTL = 60;
@@ -226,39 +236,90 @@ async function tunnel(env: Env, id: string, port: number) {
   return { host, tunnel: tun.id, token };
 }
 
-/** Remove the tunnels and tunnel CNAMEs of installs released after STALE_DAYS. */
+// ---------- removing an install (forget, and the daily cleanup) ----------
+
+/** What `removeInstall` took away. */
+export type Removed = { tunnels: number; cnames: number; records: number };
+
+/** The install's tunnel (connections first: a computer may still run its connector) and its
+ * proxied CNAME. Nothing without tunnel mode. */
+async function removeTunnel(env: Env, id: string, known?: Tunnel[]): Promise<Pick<Removed, "tunnels" | "cnames">> {
+  const t = tunnelsOn(env);
+  if (!t) return { tunnels: 0, cnames: 0 };
+  const name = tunnelName(id);
+  const mine = (known ?? (await cf<Tunnel[]>(env, "GET", `/accounts/${t.account}/cfd_tunnel?name=${encodeURIComponent(name)}&is_deleted=false`, undefined, t.token)))
+    .filter((x) => x.name === name && !x.deleted_at);
+  let tunnels = 0;
+  for (const x of mine) {
+    await cf(env, "DELETE", `/accounts/${t.account}/cfd_tunnel/${x.id}/connections`, undefined, t.token);
+    await cf(env, "DELETE", `/accounts/${t.account}/cfd_tunnel/${x.id}`, undefined, t.token);
+    tunnels++;
+  }
+  const host = tunnelHostOf(env, id);
+  const recs = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?type=CNAME&name=${encodeURIComponent(host)}&per_page=50`, undefined, t.token);
+  let cnames = 0;
+  for (const r of recs.filter((r) => r.name === host && r.content.endsWith(".cfargotunnel.com"))) {
+    await cf(env, "DELETE", `/zones/${env.ZONE_ID}/dns_records/${r.id}`, undefined, t.token);
+    cnames++;
+  }
+  return { tunnels, cnames };
+}
+
+/** The install's LAN name: its A and AAAA records and any `_acme-challenge` TXT. */
+async function removeLan(env: Env, id: string): Promise<number> {
+  const host = hostOf(env, id);
+  let n = 0;
+  for (const [name, type] of [[host, "A"], [host, "AAAA"], [`_acme-challenge.${host}`, "TXT"]]) {
+    for (const r of await records(env, name, type)) {
+      if (r.name !== name) continue;
+      await cf(env, "DELETE", `/zones/${env.ZONE_ID}/dns_records/${r.id}`);
+      n++;
+    }
+  }
+  return n;
+}
+
+/** Everything Cloudflare holds for install `id`, and nothing of any other install's. Its KV entry
+ * is the caller's to drop (the cleanup only reaches installs whose entry already expired). */
+export async function removeInstall(env: Env, id: string): Promise<Removed> {
+  const { tunnels, cnames } = await removeTunnel(env, id);
+  return { tunnels, cnames, records: await removeLan(env, id) };
+}
+
+const released = async (env: Env, id: string) => !(await env.INSTALLS.get(`install:${id}`));
+
+/** Remove the tunnels and tunnel CNAMEs of installs released after STALE_DAYS without a heartbeat. */
 export async function cleanupTunnels(env: Env): Promise<number> {
   const t = tunnelsOn(env);
   if (!t) return 0;
-  let removed = 0;
   const tunnels: Tunnel[] = [];
   for (let page = 1; page <= 50; page++) {
     const got = await cf<Tunnel[]>(env, "GET", `/accounts/${t.account}/cfd_tunnel?is_deleted=false&per_page=100&page=${page}`, undefined, t.token);
     tunnels.push(...got);
     if (got.length < 100) break;
   }
+  const ids = new Set<string>();
   for (const x of tunnels) {
     const m = x.name.match(TUNNEL_NAME);
-    if (!m || x.deleted_at || (await env.INSTALLS.get(`install:${m[1]}`))) continue;
-    // A connector may still be attached (a computer that kept running): drop it, then the tunnel.
-    await cf(env, "DELETE", `/accounts/${t.account}/cfd_tunnel/${x.id}/connections`, undefined, t.token);
-    await cf(env, "DELETE", `/accounts/${t.account}/cfd_tunnel/${x.id}`, undefined, t.token);
-    removed++;
+    if (m && !x.deleted_at) ids.add(m[1]);
   }
   const names = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?type=CNAME&per_page=5000&name.startswith=siftshot-`, undefined, t.token);
   for (const r of names) {
     const m = r.name.match(/^siftshot-([a-km-np-z2-9]{8})\./);
-    if (!m || r.name !== tunnelHostOf(env, m[1]) || !r.content.endsWith(".cfargotunnel.com")) continue;
-    if (await env.INSTALLS.get(`install:${m[1]}`)) continue;
-    await cf(env, "DELETE", `/zones/${env.ZONE_ID}/dns_records/${r.id}`, undefined, t.token);
-    removed++;
+    if (m && r.name === tunnelHostOf(env, m[1]) && r.content.endsWith(".cfargotunnel.com")) ids.add(m[1]);
+  }
+  let removed = 0;
+  for (const id of ids) {
+    if (!(await released(env, id))) continue;
+    const r = await removeTunnel(env, id, tunnels);
+    removed += r.tunnels + r.cnames;
   }
   return removed;
 }
 
 // ---------- requests ----------
 
-async function authenticate(req: Request, env: Env, body: Uint8Array, path: string, keyFromBody?: string) {
+async function authenticate(req: Request, env: Env, body: Uint8Array, path: string, keyFromBody?: string, orForgotten = false) {
   const id = req.headers.get("x-siftshot-id") ?? "";
   const time = Number(req.headers.get("x-siftshot-time") ?? "");
   const nonce = req.headers.get("x-siftshot-nonce") ?? "";
@@ -267,7 +328,10 @@ async function authenticate(req: Request, env: Env, body: Uint8Array, path: stri
   if (Math.abs(Date.now() / 1000 - time) > SKEW) throw new Refusal(401, "the computer's clock is off by more than five minutes");
   if (!(await env.PER_INSTALL.limit({ key: id })).success) throw new Refusal(429, "too many requests for this install");
   const stored = await env.INSTALLS.get<Install>(`install:${id}`, "json");
-  const key = keyFromBody ?? stored?.key;
+  // A forget retried after it went through is still signed by the forgotten key (`forgot:<id>`),
+  // but only while no other install has taken the id.
+  const forgotten = orForgotten && !stored ? await env.INSTALLS.get(`forgot:${id}`) : null;
+  const key = keyFromBody ?? stored?.key ?? forgotten ?? undefined;
   if (!key) throw new Refusal(401, "register first");
   if (!(await verify(key, sig, await signedText(req.method, path, id, time, nonce, body)))) throw new Refusal(401, "bad signature");
   // Signed by the key it brings, but the name is already someone else's (trust on first use).
@@ -349,22 +413,38 @@ async function handle(req: Request, env: Env): Promise<Response> {
       await touch(env, id, key, stored?.created);
       return json(r);
     }
+    case "POST /v1/heartbeat": {
+      // Still in use: the entry lives STALE_DAYS from now.
+      const { id, stored, key } = await authenticate(req, env, body, url.pathname);
+      await touch(env, id, key, stored?.created);
+      return json({ host: hostOf(env, id), released_after_days: STALE_DAYS });
+    }
+    case "DELETE /v1/install": {
+      const { id, stored, key } = await authenticate(req, env, body, url.pathname, undefined, true);
+      // Cloudflare first: if it fails half way, the install is still registered and asks again.
+      const removed = await removeInstall(env, id);
+      if (stored) {
+        await env.INSTALLS.put(`forgot:${id}`, key, { expirationTtl: STALE_DAYS * DAY });
+        await env.INSTALLS.delete(`install:${id}`);
+      }
+      return json({ id, removed, forgotten: true });
+    }
     default:
       throw new Refusal(404, "not found");
   }
 }
 
-/** Remove the records of names no install holds any more (released after STALE_DAYS). */
+/** Remove the LAN records (A/AAAA, `_acme-challenge` TXT) of installs released after STALE_DAYS
+ * without a heartbeat. */
 export async function cleanup(env: Env): Promise<number> {
   const all = await cf<DnsRecord[]>(env, "GET", `/zones/${env.ZONE_ID}/dns_records?per_page=5000&name.endswith=${encodeURIComponent(`.siftshot.${env.ZONE}`)}`);
-  let removed = 0;
+  const ids = new Set<string>();
   for (const r of all) {
-    const m = r.name.match(/^(?:_acme-challenge\.)?([a-z0-9]{8})\.siftshot\./);
-    if (!m || !["A", "AAAA", "TXT"].includes(r.type)) continue;
-    if (await env.INSTALLS.get(`install:${m[1]}`)) continue;
-    await cf(env, "DELETE", `/zones/${env.ZONE_ID}/dns_records/${r.id}`);
-    removed++;
+    const m = r.name.match(/^(?:_acme-challenge\.)?([a-km-np-z2-9]{8})\.siftshot\./);
+    if (m && ["A", "AAAA", "TXT"].includes(r.type)) ids.add(m[1]);
   }
+  let removed = 0;
+  for (const id of ids) if (await released(env, id)) removed += await removeLan(env, id);
   return removed;
 }
 

@@ -18,6 +18,7 @@ macro_rules! mobile_commands {
             mobile::mobile_stop_pairing,
             mobile::mobile_revoke,
             mobile::mobile_reach,
+            mobile::mobile_forget,
         ] $($rest)*)
     };
 }
@@ -267,6 +268,7 @@ mod tests {
             devices: vec![],
             pairing: None,
             runtime: rt,
+            forget_pending: vec![],
         }
     }
     fn rt(step: Step, addresses: &[&str], tunnel: Option<(bool, bool, bool)>) -> Runtime {
@@ -315,4 +317,27 @@ mod tests {
         hidden.dns_ok = Some(false);
         assert_eq!(state(true, Reach::Lan, Some(hidden)), Problem);
     }
+}
+
+/// Forget this computer (Settings › Phone, after a confirm): off, its tunnel and names removed at
+/// Cloudflare (or pending, retried by the runner), every phone revoked, the keychain entries,
+/// certificate and ACME accounts deleted, a new install id. What was done.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn mobile_forget(app: AppHandle) -> Res<mobile::forget::Forgotten> {
+    let f = tauri::async_runtime::spawn_blocking(|| {
+        let secrets = crate::publish::store();
+        let cf = mobile::forget::ViaBroker::new().ok();
+        mobile::forget::forget(&Settings::path(), &*secrets, cf.as_ref().map(|c| c as &dyn mobile::forget::Cloudflare), &mut || {
+            if let Some(r) = RUNNER.get() {
+                r.stop_now();
+            }
+        })
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)?;
+    crate::tray::refresh_tray(&app);
+    let _ = MobileStatusEvent(now(true)).emit(&app);
+    Ok(f)
 }
