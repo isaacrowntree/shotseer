@@ -5,9 +5,9 @@
 //!   looked at four ways by `faces::heads`, cached per photo and edit; with the kept ones as
 //!   keep-outs in the upright photo (`Mask::keepouts`, so later turns and crops keep them on faces).
 //! - [`check`]: the frame rendered with and without Pop and Sheen at [`CHECK_PX`], and how much the
-//!   tones moved on likely skin inside the people: every head found (kept as a keep-out or not), and
-//!   skin-hued cells inside a person (Vision's segmentation, on a Mac). Over [`CHANGED_MAX`] somewhere
-//!   means a face may be missed or a keep-out has gone stale: the frame needs a human look. Mist is
+//!   tones moved on the main faces found (kept out or not); over [`CHANGED_MAX`], or a person with no
+//!   face found and no keep-out, or a main subject mostly outside the lift, means a face may be missed
+//!   or a keep-out or the mask is off: the frame needs a human look. Mist is
 //!   left on in both: it is a filter over the whole frame by design (the owner's Black Pro-Mist softens
 //!   skin as the glass does), and no keep-out applies to it, so it can't tell a missed face.
 
@@ -176,9 +176,11 @@ pub struct Check {
     pub empty_keepouts: Vec<[f32; 2]>,
 }
 
-/// More change than this (percent, mean |Δ luminance| / luminance) on a main face fails the check. Calibrated on the owner's 69 hand-checked club picks
-/// (2026-11-30): see docs/research/autoface.md.
-pub const CHANGED_MAX: f32 = 3.0;
+/// More change than this (percent, mean |Δ luminance| / luminance) on a main face fails the check.
+/// Calibrated on the owner's 69 hand-checked club picks (2026-11-30, renders after stream FILM's
+/// dithered, crop-first sizing): faces kept out move 0–1.35%, the owner's stripped DSC01033 1.59%,
+/// DSC01082 2.06%, DSC01038 2.87%; see docs/research/autoface.md.
+pub const CHANGED_MAX: f32 = 1.5;
 /// Heads found this sure (kept or not) are measured.
 const MEASURE_MIN: f32 = 0.3;
 /// A measured head is a main one: at least this share of the largest head's size (background faces

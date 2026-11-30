@@ -66,11 +66,13 @@ The frame at 1024 px with and without Pop and Sheen (Mist stays on in both: it i
 chose, no keep-out applies to it, so it can't reveal a missed face). It fails when:
 
 - a **main face found** (kept out or not; at least 0.7 of the largest head's size: background faces the owner leaves
-  to Pop are smaller) moved more than **3.0%** (mean |Δ luminance| / luminance over its lit, unsaturated pixels:
+  to Pop are smaller) moved more than **1.5%** (mean |Δ luminance| / luminance over its lit, unsaturated pixels:
   not the black room, not dark hair, which Sheen is for);
 - a **person** (Vision's segmentation, ≥ 8% of the frame) has neither a face found nor a keep-out (off a Mac: a
   skin-hued area in the upper frame);
-- a **person is mostly outside the lift** (over half their segmented pixels in the mask's falloff).
+- a **main subject is mostly outside the lift** (over half of the person pixels round a kept face, from the
+  head down about four head heights, in the mask's falloff); informational at that level: the owner's approved
+  frames put up to 45% of a subject there (DSC00975 with its hand fix 20%, without it 35%).
 
 It says why with the place (`"a face changed 5.2% inside a person at (0.68, 0.25): a face may be missed"`), lists the
 places measured and keep-outs with no head near them (stale, said, not failed). Calibration and results:
