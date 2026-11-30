@@ -138,6 +138,13 @@ vec2 skinW(vec3 c) {
   float s = mx > 0.0 ? (mx - mn) / (mx + 1e-9) : 0.0;
   return vec2(band(h, 25.0, 25.0) * clamp((s - 0.12) / 0.2, 0.0, 1.0), s);
 }
+// presence::Presence::not_face: Pop never reaches faces or skin.
+float notFaceW(vec3 c, vec2 px) {
+  float f = nFace > 0 ? faceW(px) : 1.0;
+  if (f <= 0.0) return 0.0;
+  vec2 k = skinW(clamp(c, 0.0, 1.0));
+  return f * (1.0 - smoothstep(0.05, 0.3, k.x));
+}
 // presence::Presence::hair: long hair for Sheen, never faces, skin or saturated colour.
 float hairW(vec3 c, vec2 px) {
   float f = nFace > 0 ? faceW(px) : 1.0;
@@ -154,7 +161,7 @@ vec3 presence(vec3 c, vec2 px) {
   float l2 = l;
   if (popA != 0.0) {
     float d = l - gridAt(popTex, popSz, px);
-    l2 += popA * popGain * inside * 4.0 * l * (1.0 - l) * (d / (1.0 + abs(d) / halo));
+    l2 += popA * popGain * inside * notFaceW(c, px) * 4.0 * l * (1.0 - l) * (d / (1.0 + abs(d) / halo));
   }
   if (sheenA != 0.0) {
     float hair = hairW(c, px);

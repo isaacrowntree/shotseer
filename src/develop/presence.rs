@@ -206,6 +206,18 @@ impl Presence {
         })
     }
 
+    /// How much Pop reaches a pixel: never faces or skin (a bald head is skin), so faces keep their
+    /// texture as shot (the owner: "no facial changes"); bodies, clothes and hair get the crispness.
+    #[inline]
+    fn not_face(&self, c: [f32; 3], x: f32, y: f32) -> f32 {
+        let face = self.mask.as_ref().map_or(1.0, |m| m.face_weight(x, y, self.w, self.h));
+        if face <= 0.0 {
+            return 0.0;
+        }
+        let (skin, _) = super::grade::skin_weight(c.map(|v| v.clamp(0.0, 1.0)));
+        face * (1.0 - smoothstep(0.05, 0.3, skin))
+    }
+
     /// How much a pixel is long hair for Sheen: 0 on faces, skin and saturated colour.
     #[inline]
     fn hair(&self, c: [f32; 3], x: f32, y: f32) -> f32 {
@@ -233,7 +245,7 @@ impl Presence {
         let mut l2 = l;
         if let Some(pl) = &self.pop_level {
             let d = l - pl.sample(x, y);
-            l2 += self.pop * self.pop_gain * inside * 4.0 * l * (1.0 - l) * limit(d);
+            l2 += self.pop * self.pop_gain * inside * self.not_face(c, x, y) * 4.0 * l * (1.0 - l) * limit(d);
         }
         if let Some(sl) = &self.sheen_level {
             let hair = self.hair(c, x, y);
@@ -272,7 +284,8 @@ mod tests {
             let corner = x < 60 && y < 60;
             let base: i32 = if person || corner { 110 } else { 14 };
             let v = |k: i32| (base + if person || corner { tex } else { 0 } + k).clamp(0, 255) as u8;
-            Rgb([v(18), v(0), v(-10)])
+            // Clothing: a cool grey (not skin, which Pop and Sheen leave alone).
+            Rgb([v(-8), v(0), v(14)])
         })
     }
 
@@ -319,6 +332,13 @@ mod tests {
         assert!(local_sd(&whole, 5, 5, 40) > local_sd(&flat, 5, 5, 40) * 1.2);
         // The flat black room isn't crunched (its noise floor stays where it was).
         assert_eq!(whole.get_pixel(300, 20), flat.get_pixel(300, 20));
+        // A face kept out (Mask::faces) keeps its texture as shot: Pop never reaches faces.
+        let (w, h) = (flat.width() as f32, flat.height() as f32);
+        let l = w.max(h);
+        let face = Ellipse { cx: 180.0 / w, cy: 130.0 / h, rx: 70.0 / l, ry: 70.0 / l, feather: 0.25 };
+        let kept = Edit { pop: 35.0, mask: Some(Mask { faces: vec![face], ..subject() }), ..Default::default() };
+        let (a, b) = (local_sd(&flat, 180, 130, 30), local_sd(&render(&kept), 180, 130, 30));
+        assert!((b - a).abs() <= a * 0.01 + 0.01, "a kept-out face: {a} → {b}");
     }
 
     /// Luminance only: every pixel's channels keep their ratios (hue and chroma ratio), a skin patch
@@ -333,15 +353,24 @@ mod tests {
         let mut sheened = skin.clone();
         tone(&mut sheened, &Edit { sheen: 100.0, ..Default::default() });
         assert_eq!(sheened, skin, "Sheen never touches skin");
+        // Nor does Pop (faces and skin keep their texture as shot: the owner's "no facial changes").
+        let mut popped = skin.clone();
+        tone(&mut popped, &Edit { pop: 100.0, ..Default::default() });
+        assert_eq!(popped, skin, "Pop never touches skin");
+        // On clothing Pop changes luminance only: every pixel keeps its channels' ratios.
+        let cloth = RgbImage::from_fn(200, 200, |x, y| {
+            let k = if (x / 5 + y / 7) % 2 == 0 { 1.0 } else { 0.8 } * if x < 100 { 1.0 } else { 0.5 };
+            Rgb([(110.0 * k) as u8, (130.0 * k) as u8, (170.0 * k) as u8])
+        });
         for e in [Edit { pop: 100.0, ..Default::default() }] {
-            let mut out = skin.clone();
+            let mut out = cloth.clone();
             tone(&mut out, &e);
-            assert_ne!(out, skin, "{e:?} changes something");
-            for (p, q) in skin.pixels().zip(out.pixels()) {
+            assert_ne!(out, cloth, "{e:?} changes something");
+            for (p, q) in cloth.pixels().zip(out.pixels()) {
                 let (p, q) = (p.0.map(|v| v as f32), q.0.map(|v| v as f32));
-                let ratio = |c: [f32; 3]| ((c[0] - c[2]) / c[0], c[1] / c[0]);
+                let ratio = |c: [f32; 3]| ((c[2] - c[0]) / c[2], c[1] / c[2]);
                 let (a, b) = (ratio(p), ratio(q));
-                assert!((a.0 - b.0).abs() < 0.01 + 1.5 / q[0] && (a.1 - b.1).abs() < 0.01 + 1.5 / q[0], "{p:?} → {q:?}");
+                assert!((a.0 - b.0).abs() < 0.01 + 1.5 / q[2] && (a.1 - b.1).abs() < 0.01 + 1.5 / q[2], "{p:?} → {q:?}");
             }
         }
         // A flat mid-tone skin patch: nothing to pop, unchanged within 1%.
