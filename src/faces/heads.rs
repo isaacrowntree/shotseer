@@ -18,7 +18,7 @@ use image::{GrayImage, RgbImage};
 use serde::{Deserialize, Serialize};
 
 /// The rules [`fuse`] applies: part of every cache key (`develop::autoface`), so a change re-measures.
-pub const RULES: &str = "h1";
+pub const RULES: &str = "h2";
 
 /// A box an engine found, in px of the picture it was given (top-left origin), with its confidence.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -28,7 +28,9 @@ pub struct Cue {
 }
 
 /// One body joint (`nose`, `left_eye`, `right_eye`, `left_ear`, `right_ear`, `neck`, `left_shoulder`,
-/// `right_shoulder`) in px, with its confidence.
+/// `right_shoulder`; and for telling people apart, `develop::people`: `left_elbow`, `right_elbow`,
+/// `left_wrist`, `right_wrist`, `left_hip`, `right_hip`, `left_knee`, `right_knee`) in px, with its
+/// confidence.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Joint {
     pub name: String,
@@ -258,6 +260,10 @@ pub struct Head {
     pub person: Option<f32>,
     /// Share of the box's inner ellipse that is lit (not the black room): a face the flash reached.
     pub lit: f32,
+    /// How sure the pose is of an eye on it (0 when none, 1 for a face rectangle): a head seen from
+    /// behind can still get a guessed nose and eyes, weakly (DSC01129).
+    #[serde(default)]
+    pub eyes: f32,
     pub kept: bool,
 }
 
@@ -373,10 +379,11 @@ pub fn plausible(img: &RgbImage, b: [f32; 4]) -> f32 {
 pub fn fuse(seen: &Seen, img: &RgbImage) -> Vec<Head> {
     let (w, h) = (seen.w.max(1) as f32, seen.h.max(1) as f32);
     // Proposals in px: (box, score, by).
-    let mut props: Vec<([f32; 4], f32, By)> = vec![];
-    props.extend(seen.faces.iter().map(|f| (f.rect, f.score, By::Face)));
-    props.extend(seen.poses.iter().filter_map(pose_head).map(|(r, s)| (r, s, By::Pose)));
-    props.extend(seen.bodies.iter().map(|b| (body_head(b), b.score, By::Body)));
+    let mut props: Vec<([f32; 4], f32, By, f32)> = vec![];
+    props.extend(seen.faces.iter().map(|f| (f.rect, f.score, By::Face, 1.0)));
+    let eyes = |p: &Pose| p.joints.iter().filter(|j| j.name.ends_with("_eye")).map(|j| j.score).fold(0f32, f32::max);
+    props.extend(seen.poses.iter().filter_map(|p| pose_head(p).map(|(r, s)| (r, s, By::Pose, eyes(p)))));
+    props.extend(seen.bodies.iter().map(|b| (body_head(b), b.score, By::Body, 0.0)));
     // Faces first (their box is the most exact), then poses, then bodies; most sure first in each.
     let rank = |b: By| match b {
         By::Face => 0,
@@ -393,9 +400,10 @@ pub fn fuse(seen: &Seen, img: &RgbImage) -> Vec<Head> {
         body: f32,
         /// How many face rectangles (passes, turns, the cull) agree.
         faces: u32,
+        eyes: f32,
     }
     let mut groups: Vec<Group> = vec![];
-    for (r, s, by) in props {
+    for (r, s, by, eye) in props {
         let c = centre(&r);
         let size = r[2].max(r[3]);
         let hit = groups.iter_mut().find(|g| {
@@ -406,11 +414,12 @@ pub fn fuse(seen: &Seen, img: &RgbImage) -> Vec<Head> {
         let g = match hit {
             Some(g) => g,
             None => {
-                groups.push(Group { rect: r, by, face: 0.0, pose: 0.0, body: 0.0, faces: 0 });
+                groups.push(Group { rect: r, by, face: 0.0, pose: 0.0, body: 0.0, faces: 0, eyes: 0.0 });
                 let Some(g) = groups.last_mut() else { continue };
                 g
             }
         };
+        g.eyes = g.eyes.max(eye);
         match by {
             By::Face => {
                 g.face = g.face.max(s);
@@ -447,7 +456,7 @@ pub fn fuse(seen: &Seen, img: &RgbImage) -> Vec<Head> {
                 By::Pose => g.pose,
                 By::Body => g.body,
             };
-            Head { x: b[0], y: b[1], w: b[2], h: b[3], score, by: g.by, person, lit, kept }
+            Head { x: b[0], y: b[1], w: b[2], h: b[3], score, by: g.by, person, lit, eyes: g.eyes, kept }
         })
         .collect();
     heads.sort_by(|a, b| b.kept.cmp(&a.kept).then(b.score.total_cmp(&a.score)));

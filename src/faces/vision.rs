@@ -601,6 +601,62 @@ fn segmentation(handler: &VNImageRequestHandler, quality: VNGeneratePersonSegmen
     }
 }
 
+/// A pixel buffer's one plane as 8 bits: one-component 8-bit as it is (a mask's levels), 32-bit float 0…1 (saliency) scaled to 0…255. None for other formats.
+///
+/// # Safety
+/// `buf` must be a valid Core Video pixel buffer (Vision's result).
+unsafe fn plane(buf: &objc2_core_video::CVPixelBuffer) -> Option<image::GrayImage> {
+    use objc2_core_video::{
+        CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetPixelFormatType,
+        CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+        kCVPixelFormatType_OneComponent8, kCVPixelFormatType_OneComponent32Float,
+    };
+    let fmt = CVPixelBufferGetPixelFormatType(buf);
+    if fmt != kCVPixelFormatType_OneComponent8 && fmt != kCVPixelFormatType_OneComponent32Float {
+        return None;
+    }
+    // SAFETY: the buffer is read only while locked, within its rows.
+    unsafe {
+        if CVPixelBufferLockBaseAddress(buf, CVPixelBufferLockFlags::ReadOnly) != 0 {
+            return None;
+        }
+        let (mw, mh, row) = (CVPixelBufferGetWidth(buf), CVPixelBufferGetHeight(buf), CVPixelBufferGetBytesPerRow(buf));
+        let base = CVPixelBufferGetBaseAddress(buf) as *const u8;
+        let out = (!base.is_null() && mw > 0 && mh > 0).then(|| {
+            let bytes = std::slice::from_raw_parts(base, row * mh);
+            image::GrayImage::from_fn(mw as u32, mh as u32, |x, y| {
+                let at = y as usize * row;
+                if fmt == kCVPixelFormatType_OneComponent8 {
+                    image::Luma([bytes[at + x as usize]])
+                } else {
+                    let i = at + x as usize * 4;
+                    let v = f32::from_ne_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+                    image::Luma([(v.clamp(0.0, 1.0) * 255.0).round() as u8])
+                }
+            })
+        });
+        CVPixelBufferUnlockBaseAddress(buf, CVPixelBufferLockFlags::ReadOnly);
+        out
+    }
+}
+
+/// Stream AUTOFIX: where the eye goes in a picture (Vision's attention-based saliency, 0…255, at
+/// its own small size), for telling the subject from the crowd (`develop::people`). None when the
+/// request gives nothing.
+pub fn saliency(img: &RgbImage) -> anyhow::Result<Option<image::GrayImage>> {
+    let _turn = VisionSlot::take();
+    autoreleasepool(|_| {
+        let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
+        // SAFETY: objc2 Vision bindings on objects this function holds; the pixel buffer is
+        // Vision's result, read by `plane`.
+        unsafe {
+            let sal = VNGenerateAttentionBasedSaliencyImageRequest::new();
+            perform(&handler(&cg), &[req!(sal)])?;
+            Ok(sal.results().and_then(|r| r.firstObject()).and_then(|o| plane(&o.pixelBuffer())))
+        }
+    })
+}
+
 /// Stream AUTOFACE: the people in a picture as a matte (Vision's person segmentation at its accurate
 /// quality, 0…255, at Vision's own size), for the subject lift that follows the person outline.
 pub fn person_matte(img: &RgbImage) -> anyhow::Result<Option<image::GrayImage>> {
@@ -639,7 +695,7 @@ pub fn people(img: &RgbImage, segment: bool) -> anyhow::Result<super::heads::See
             for b in bodies.results().map(|r| r.to_vec()).unwrap_or_default() {
                 seen.bodies.push(super::heads::Cue { rect: px(b.boundingBox()), score: b.confidence() });
             }
-            let names: [(&VNHumanBodyPoseObservationJointName, &str); 8] = [
+            let names: [(&VNHumanBodyPoseObservationJointName, &str); 16] = [
                 (VNHumanBodyPoseObservationJointNameNose, "nose"),
                 (VNHumanBodyPoseObservationJointNameLeftEye, "left_eye"),
                 (VNHumanBodyPoseObservationJointNameRightEye, "right_eye"),
@@ -648,6 +704,15 @@ pub fn people(img: &RgbImage, segment: bool) -> anyhow::Result<super::heads::See
                 (VNHumanBodyPoseObservationJointNameNeck, "neck"),
                 (VNHumanBodyPoseObservationJointNameLeftShoulder, "left_shoulder"),
                 (VNHumanBodyPoseObservationJointNameRightShoulder, "right_shoulder"),
+                // The body, for telling people apart (stream AUTOFIX, `develop::people`).
+                (VNHumanBodyPoseObservationJointNameLeftElbow, "left_elbow"),
+                (VNHumanBodyPoseObservationJointNameRightElbow, "right_elbow"),
+                (VNHumanBodyPoseObservationJointNameLeftWrist, "left_wrist"),
+                (VNHumanBodyPoseObservationJointNameRightWrist, "right_wrist"),
+                (VNHumanBodyPoseObservationJointNameLeftHip, "left_hip"),
+                (VNHumanBodyPoseObservationJointNameRightHip, "right_hip"),
+                (VNHumanBodyPoseObservationJointNameLeftKnee, "left_knee"),
+                (VNHumanBodyPoseObservationJointNameRightKnee, "right_knee"),
             ];
             for o in pose.results().map(|r| r.to_vec()).unwrap_or_default() {
                 let mut joints = vec![];

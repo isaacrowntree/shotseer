@@ -130,6 +130,18 @@
   let glShot = $state<unknown>(null);
   /** \ : the photo as it was before its edit. */
   let before = $state(false);
+  // The person matte a mask that follows the people uses (develop::matte), over the people it lifts
+  // (`mask.people`: subjects and partners, not the crowd; develop::people); fetched again when they
+  // change, none until it arrives.
+  let matteKey = "";
+  $effect(() => {
+    const s = glShot as Shot | null;
+    const people = edit.mask?.people ?? [];
+    const k = s ? s.view + JSON.stringify(people) : "";
+    if (!s || !gl || k === matteKey) return;
+    matteKey = k;
+    commands.personMatte(s.view, people).then((m) => { if (glShot === s && gl) { gl.setMatte(m); queueRender(); } }).catch(() => {});
+  });
   const gpu = $derived(developing && editable && !glFailed && glShot === shot && !before);
   /** Library shots carry your marks (a card's shots in the import view don't). */
   const markable = $derived(!shot.status);
@@ -241,8 +253,7 @@
       im.onload = () => {
         if (shot !== s || !gl) return;
         try { gl.setImage(im); gl.setLens(null); gl.setMatte(null); lensCorr = null; glShot = s; queueRender(); } catch { glFailed = true; queueRender(); }
-        // The person matte a mask that follows the people uses (develop::matte); none until it arrives.
-        commands.personMatte(s.view).then((m) => { if (shot === s && gl) { gl.setMatte(m); queueRender(); } }).catch(() => {});
+        matteKey = ""; // the person matte follows (the effect below)
         // Lens correction table for this photo (lib/glens.ts); none until it arrives.
         commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
         dustShow(s);

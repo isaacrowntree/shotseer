@@ -18,6 +18,7 @@ pub mod history;
 pub mod keepout;
 pub mod matte;
 pub mod mist;
+pub mod people;
 pub mod presence;
 pub mod subjects;
 pub mod suggest;

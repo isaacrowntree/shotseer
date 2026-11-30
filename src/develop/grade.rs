@@ -81,6 +81,12 @@ pub struct Mask {
     #[serde(default, skip_serializing_if = "SubjectShape::is_ellipses")]
     #[specta(optional)]
     pub subject: SubjectShape,
+    /// In `people` mode, who the lift follows (stream AUTOFIX, `develop::people`): a point on each
+    /// person in the upright photo with their role; the subjects and partners are lifted, the crowd
+    /// stays in the falloff. Empty: everyone the matte finds (edits made before this).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub people: Vec<super::people::PersonRole>,
     /// The person matte placed in a render's output (`matte::resolve`): never saved.
     #[serde(skip)]
     #[specta(skip)]
@@ -138,6 +144,7 @@ impl Mask {
             faces,
             keepouts,
             subject: self.subject,
+            people: self.people.iter().filter(|p| p.at.iter().all(|v| v.is_finite())).take(32).copied().collect(),
             matte: self.matte.clone(),
         })
     }

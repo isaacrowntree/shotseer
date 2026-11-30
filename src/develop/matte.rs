@@ -304,9 +304,9 @@ pub struct Wire {
 }
 
 /// [`for_photo`] for the preview.
-pub fn wire(file: &Path) -> Option<Wire> {
+pub fn wire(file: &Path, people: &[super::people::PersonRole]) -> Option<Wire> {
     use base64::Engine as _;
-    let m = for_photo(file)?;
+    let m = for_edit(file, people)?;
     let rg: Vec<u8> = m.data.iter().zip(&m.dark).flat_map(|(&a, &b)| [a, b]).collect();
     Some(Wire { w: m.w, h: m.h, data: base64::engine::general_purpose::STANDARD.encode(rg) })
 }
@@ -400,11 +400,36 @@ fn compute(file: &Path, aspect: f32) -> Option<Option<Matte>> {
     None
 }
 
+static SELECTED: Mutex<Option<HashMap<String, Arc<Matte>>>> = Mutex::new(None);
+
+/// The matte a `people` mask lifts: the photo's ([`for_photo`]) over the people `people` lift
+/// (`people::selected`: subjects and partners, not the crowd); the whole matte when `people` is
+/// empty or the photo's people can't be told apart.
+pub fn for_edit(file: &Path, people: &[super::people::PersonRole]) -> Option<Arc<Matte>> {
+    let matte = for_photo(file)?;
+    if people.is_empty() {
+        return Some(matte);
+    }
+    let Some(layout) = super::people::for_photo(file) else { return Some(matte) };
+    let k = format!("{}|{}", key(&super::edit_key(file)).unwrap_or_default(), serde_json::to_string(people).unwrap_or_default());
+    let mut mem = SELECTED.lock().unwrap_or_else(|p| p.into_inner());
+    let mem = mem.get_or_insert_with(HashMap::new);
+    if let Some(m) = mem.get(&k) {
+        return Some(m.clone());
+    }
+    let sel = Arc::new(super::people::selected(&matte, &layout, people));
+    if mem.len() > 64 {
+        mem.clear();
+    }
+    mem.insert(k, sel.clone());
+    Some(sel)
+}
+
 /// The edit as the renderers read it: a `people` mask gets the photo's matte placed in this
 /// output (none to be had: its ellipses alone).
 pub fn resolve(file: &Path, e: &super::Edit, upright_aspect: f32) -> super::Edit {
     match &e.mask {
-        Some(m) if m.subject == super::grade::SubjectShape::People && m.matte.is_none() => match for_photo(file) {
+        Some(m) if m.subject == super::grade::SubjectShape::People && m.matte.is_none() => match for_edit(file, &m.people) {
             Some(matte) => {
                 let placed = Placed { matte, map: OutputMap::new(e.quarter, &e.geometry_of(), upright_aspect) };
                 super::Edit { mask: Some(super::grade::Mask { matte: Some(Arc::new(placed)), ..m.clone() }), ..e.clone() }

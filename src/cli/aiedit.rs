@@ -68,9 +68,26 @@ pub struct SuggestOut {
     /// The look's face keep-outs in the cropped output now, for convenience (stored in the upright
     /// photo: `look.mask.keepouts`; `mask.faces` an agent sends are moved there).
     pub keepouts: Vec<Ellipse>,
-    /// The keep-out check of the look on this photo (null with --no-check).
+    /// The keep-out check of the look on this photo, after the fix (null with --no-check).
     pub check: Option<Check>,
+    /// What the fix did (on by default; --no-fix): keep-outs added round heads the check found
+    /// changing, or grown where one was too small; centres and radii in the cropped output.
+    pub fixed: Vec<autoface::Fixed>,
+    /// In a mask that follows the people: who the lift follows, and why (the subjects and their
+    /// partners lifted, the crowd left in the falloff), at a point on each in the cropped output.
+    /// Override with `--params '{"people":[{"at":[x,y],"role":"subject|partner|crowd"}]}'`.
+    pub people: Vec<PersonOut>,
     pub dry_run: bool,
+}
+
+/// A person's role in `suggest-edit --json`.
+#[derive(Serialize, JsonSchema)]
+pub struct PersonOut {
+    /// A point on them, fractions of the cropped output.
+    pub at: [f32; 2],
+    pub role: siftshot::develop::people::LiftRole,
+    /// Why ("the best score: salient, near, large", "joined to a subject…", "set by --params").
+    pub why: String,
 }
 
 /// `render --json`.
@@ -224,6 +241,21 @@ fn said(c: &Check) -> String {
     }
 }
 
+/// A person's role sent in `--params` (`people`), at a point in the cropped output.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SentPerson {
+    at: [f32; 2],
+    role: siftshot::develop::people::LiftRole,
+}
+
+/// A point of the upright photo in an edit's cropped output.
+fn to_output(e: &Edit, aspect: f32, at: [f32; 2]) -> [f32; 2] {
+    let p = Ellipse { cx: at[0], cy: at[1], rx: 0.01, ry: 0.01, feather: 0.0, angle: 0.0 };
+    let o = siftshot::develop::keepout::to_output(&p, e.quarter, &e.geometry_of(), aspect);
+    [o.cx, o.cy]
+}
+
 fn stem(f: &Path) -> String {
     f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "photo".into())
 }
@@ -311,6 +343,7 @@ pub fn suggest_edit(
     style: suggest::Style,
     reason: Option<String>,
     check: bool,
+    fix: bool,
     dry_run: bool,
     yes: bool,
 ) -> Result<()> {
@@ -332,9 +365,29 @@ pub fn suggest_edit(
         (look, why) = suggest::auto_styled(&file, &fc, &all, style, engine.as_ref())
             .ok_or_else(|| fail(Code::Failed, format!("couldn't render {}", file.display())))?;
     }
+    // Keep-outs and people sent in the cropped output (`keepouts`, `people` at the top level).
+    let (mut sent_keepouts, mut sent_people): (Option<Vec<Ellipse>>, Option<Vec<SentPerson>>) = (None, None);
     if let Some(p) = &params {
-        let v: serde_json::Value = serde_json::from_str(p).map_err(|e| fail(Code::Usage, format!("--params isn't JSON: {e}")))?;
-        look = Look::overlay(&look, &v).map_err(|e| fail_hint(Code::Usage, format!("{e:#}"), "Fields: exposure, contrast, highlights, shadows, blacks, rolloff, temp, tint, vibrance, saturation, purple_sat, purple_lum, skin_lum, mask {ellipses: [{cx, cy, rx, ry, feather}], ev, faces: [ellipses Sheen keeps out of]}, pop, sheen, mist, halation (0…100: local contrast inside the mask; sheen on long hair only; mist a Black Pro-Mist over the whole frame; halation a warm red fringe around the brightest lights). Never crop or angle."))?;
+        let mut v: serde_json::Value = serde_json::from_str(p).map_err(|e| fail(Code::Usage, format!("--params isn't JSON: {e}")))?;
+        if let Some(o) = v.as_object_mut() {
+            if let Some(mut k) = o.remove("keepouts") {
+                // A keep-out's own feather when none is given (the club look's 0.25), not a mask's 0.6.
+                for e in k.as_array_mut().into_iter().flatten() {
+                    if let Some(m) = e.as_object_mut() {
+                        m.entry("feather").or_insert(serde_json::json!(0.25));
+                    }
+                }
+                sent_keepouts = Some(serde_json::from_value(k).map_err(|e| {
+                    fail_hint(Code::Usage, format!("keepouts: {e}"), r#""keepouts": [{"cx":0.6,"cy":0.3,"rx":0.06,"ry":0.06}] in the cropped frame (radii as shares of its long edge); [] removes them all"#)
+                })?);
+            }
+            if let Some(k) = o.remove("people") {
+                sent_people = Some(serde_json::from_value(k).map_err(|e| {
+                    fail_hint(Code::Usage, format!("people: {e}"), r#""people": [{"at":[0.4,0.6],"role":"subject"},{"at":[0.1,0.5],"role":"crowd"}] in the cropped frame; role subject, partner or crowd"#)
+                })?);
+            }
+        }
+        look = Look::overlay(&look, &v).map_err(|e| fail_hint(Code::Usage, format!("{e:#}"), "Fields: exposure, contrast, highlights, shadows, blacks, rolloff, temp, tint, vibrance, saturation, purple_sat, purple_lum, skin_lum, mask {ellipses: [{cx, cy, rx, ry, feather}], ev, subject: ellipses|people}, keepouts [{cx, cy, rx, ry}] (faces Pop and Sheen leave alone, in the cropped frame: the whole list), people [{at: [x, y], role: subject|partner|crowd}] (who a people mask lifts, in the cropped frame), pop, sheen, mist, halation (0…100: local contrast inside the mask; sheen on long hair only; mist a Black Pro-Mist over the whole frame; halation a warm red fringe around the brightest lights). Never crop or angle."))?;
     }
     let reason = match (reason, auto) {
         (Some(r), _) if !r.trim().is_empty() => r,
@@ -342,21 +395,72 @@ pub fn suggest_edit(
         _ => return Err(fail_hint(Code::Usage, "a suggestion needs a reason", "Pass --reason 'what and why, in a few words'.")),
     };
     let by = if params.is_some() { "agent" } else { "auto" };
-    // Keep-outs sent in the cropped output move into the upright photo, as stored.
-    let look = suggest::normalize(&file, &look);
-    let edit = look.onto(&now);
-    let checked = if check { check_of(&file, &edit, &all, engine.as_ref()) } else { None };
+    // Keep-outs sent in the cropped output (legacy `mask.faces`, once) move into the upright photo.
+    let mut look = suggest::normalize(&file, &look);
+    let aspect = subjects::aspect_of(&file).unwrap_or(1.5);
+    let g = now.geometry_of();
+    let to_upright = |x: f32, y: f32| {
+        let e = Ellipse { cx: x, cy: y, rx: 0.01, ry: 0.01, feather: 0.0, angle: 0.0 };
+        let k = siftshot::develop::keepout::to_source(&e, now.quarter, &g, aspect);
+        [k.cx, k.cy]
+    };
+    if let (Some(k), Some(m)) = (&sent_keepouts, look.mask.as_mut()) {
+        m.keepouts = k.iter().map(|e| siftshot::develop::keepout::to_source(e, now.quarter, &g, aspect)).collect();
+        m.faces.clear();
+    }
+    // Who a people mask lifts: as sent, else decided (`develop::people`).
+    let mut people_out: Vec<PersonOut> = vec![];
+    if let Some(sent) = &sent_people
+        && let Some(m) = look.mask.as_mut()
+    {
+        m.people = sent.iter().map(|p| siftshot::develop::people::PersonRole { at: to_upright(p.at[0], p.at[1]), role: p.role }).collect();
+        people_out = sent.iter().map(|p| PersonOut { at: p.at, role: p.role, why: "set by --params".into() }).collect();
+    } else if look.mask.as_ref().is_some_and(|m| m.subject == siftshot::develop::grade::SubjectShape::People && m.people.is_empty())
+        && let Some(roles) = siftshot::develop::people::roles_for(&file, &look.onto(&now), engine.as_ref())
+        && let Some(m) = look.mask.as_mut()
+    {
+        m.people = roles.iter().map(|d| siftshot::develop::people::PersonRole { at: d.at, role: d.role }).collect();
+        people_out = roles.into_iter().map(|d| PersonOut { at: to_output(&now, aspect, d.at), role: d.role, why: d.why }).collect();
+    }
+    let mut edit = look.onto(&now);
+    let mut fixed = vec![];
+    let checked = if check {
+        match autoface::detect(&file, &edit, &all, engine.as_ref()) {
+            Some(found) if fix => {
+                let f = autoface::fix(&file, &edit, &found);
+                fixed = f.fixed;
+                if !fixed.is_empty() {
+                    edit = f.edit;
+                    look = Look::of(&edit);
+                }
+                f.check
+            }
+            Some(found) => autoface::check(&file, &edit, &found),
+            None => None,
+        }
+    } else {
+        None
+    };
     if !dry_run {
         out::confirm(&format!("Store a suggested edit for {}?", file.display()), yes)?;
         suggest::suggest(&file, &look, &reason, by)?;
     }
     say!("{}{}: {reason}", file.display(), if dry_run { " (dry run)" } else { "" });
+    for f in &fixed {
+        say!("fixed: {} at ({:.2}, {:.2}), radius {:.3}", f.why, f.at[0], f.at[1], f.size[0].max(f.size[1]));
+    }
+    for p in people_out.iter().filter(|p| p.role != siftshot::develop::people::LiftRole::Crowd) {
+        say!("lifts the {} at ({:.2}, {:.2}): {}", format!("{:?}", p.role).to_lowercase(), p.at[0], p.at[1], p.why);
+    }
     if let Some(c) = &checked {
         say!("{}", said(c));
     }
     if out::json() {
         let keepouts = keepouts_out(&file, &edit);
-        out::emit("suggest-edit", &SuggestOut { file, look, reason, by: by.into(), keepouts, check: checked, dry_run })?;
+        out::emit(
+            "suggest-edit",
+            &SuggestOut { file, look, reason, by: by.into(), keepouts, check: checked, fixed, people: people_out, dry_run },
+        )?;
     }
     Ok(())
 }
