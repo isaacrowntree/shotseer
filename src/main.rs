@@ -761,8 +761,59 @@ pub(crate) enum NexxaraCmd {
     Signout,
     /// Who you're signed in as.
     Status,
-    /// The galleries (company › event › edition) you can upload to.
+    /// The galleries (company › event › edition) you can upload to, and the companies you can
+    /// create galleries in.
     Destinations,
+    /// Create a gallery (and its event, if the company has none by that name) to upload to. Asking
+    /// again with the same company, event and gallery names gives back the same gallery.
+    CreateEdition {
+        /// The company: its id or name (from `destinations`), or "none" for an event of your own.
+        /// Without it, your one company if you have exactly one.
+        #[arg(long, value_name = "ID|NAME")]
+        company: Option<String>,
+        /// The event's name (reused if the company has one by that name).
+        #[arg(long, value_name = "NAME", conflicts_with = "event_id")]
+        event: Option<String>,
+        /// An existing event's id instead of its name.
+        #[arg(long, value_name = "ID")]
+        event_id: Option<String>,
+        /// The gallery's name ("Day 1").
+        #[arg(long, value_name = "NAME")]
+        edition: String,
+        /// Its first day (YYYY-MM-DD or an ISO date-time; default today).
+        #[arg(long, value_name = "DATE")]
+        starts: Option<String>,
+        /// Its last day (default: the first).
+        #[arg(long, value_name = "DATE")]
+        ends: Option<String>,
+        /// The gallery's timezone for capture times (IANA, e.g. Australia/Sydney).
+        #[arg(long, value_name = "ZONE")]
+        timezone: Option<String>,
+        /// Say what would be created (and whether it exists already); create nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask before creating (needed without a terminal).
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Set a gallery's own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG
+    /// is drawn as a PNG first).
+    EditionWatermark {
+        /// The gallery's id (from `destinations` or `create-edition`).
+        #[arg(long, value_name = "ID")]
+        edition: String,
+        /// The picture.
+        file: PathBuf,
+        /// Where it goes.
+        #[arg(long, default_value = "bottom-right", value_parser = siftshot::publish::WATERMARK_POSITIONS)]
+        position: String,
+        /// 0 (invisible) to 1.
+        #[arg(long, default_value_t = 0.8)]
+        opacity: f32,
+        /// Check the picture and say what would be sent; send nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
     /// Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable.
     Upload {
         /// The gallery's id (from `destinations`).
@@ -776,6 +827,13 @@ pub(crate) enum NexxaraCmd {
         /// Carry on with an interrupted upload (its id from `jobs` or the end of the run).
         #[arg(long, value_name = "JOB")]
         resume: Option<String>,
+        /// Put every photo in this bracket in the gallery (photos named in --brackets go in theirs).
+        #[arg(long, value_name = "NAME")]
+        bracket: Option<String>,
+        /// A JSON object of file → bracket name (or {"name", "key", "order"}) deciding each photo's
+        /// bracket; its files are uploaded too. Relative paths are from the manifest's folder.
+        #[arg(long, value_name = "MANIFEST")]
+        brackets: Option<PathBuf>,
         /// Photos to upload.
         files: Vec<PathBuf>,
     },
@@ -1443,9 +1501,27 @@ fn run(cmd: Cmd) -> Result<()> {
             NexxaraCmd::Signout => cli::publish::signout(server),
             NexxaraCmd::Status => cli::publish::status(server),
             NexxaraCmd::Destinations => cli::publish::destinations(server),
-            NexxaraCmd::Upload { edition, picks, share, resume, files, .. } => {
-                cli::publish::upload(server, edition, picks, files, share.send.clone(), share.share(), share.watermark, resume)
+            NexxaraCmd::CreateEdition { company, event, event_id, edition, starts, ends, timezone, dry_run, yes } => {
+                cli::publish::create_edition(
+                    server,
+                    cli::publish::CreateEditionArgs { company, event, event_id, edition, starts, ends, timezone, dry_run, yes },
+                )
             }
+            NexxaraCmd::EditionWatermark { edition, file, position, opacity, dry_run } => {
+                cli::publish::edition_watermark(server, edition, file, position, opacity, dry_run)
+            }
+            NexxaraCmd::Upload { edition, picks, share, resume, bracket, brackets, files } => cli::publish::upload(
+                server,
+                edition,
+                picks,
+                files,
+                share.send.clone(),
+                share.share(),
+                share.watermark,
+                resume,
+                bracket,
+                brackets,
+            ),
             NexxaraCmd::Live { edition, share, source, port, dry_run, yes, .. } => {
                 cli::publish::live(server, edition, &share.send, share.share(), share.watermark, source, port, dry_run, yes)
             }

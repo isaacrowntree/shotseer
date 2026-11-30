@@ -3,7 +3,8 @@
 //! The API is described in docs/publish/nexxara.md (both sides build to it).
 
 use super::{
-    Account, Backoff, Cancel, Cancelled, Destination, DeviceCode, Fatal, Outcome, Prepared, Publisher, SecretStore, Share, Try, retry,
+    Account, Backoff, Cancel, Cancelled, Company, CreatedEdition, Destination, DeviceCode, EditionWatermark, Fatal, NewEdition, Outcome,
+    Prepared, Publisher, SecretStore, Share, Try, WatermarkSet, retry,
 };
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -127,6 +128,40 @@ impl Nexxara {
         }
     }
 
+    /// PUT `bytes` to one of Nexxara's own routes (Bearer, query parameters), retried like
+    /// [`call`](Self::call). Returns (status, JSON body).
+    fn put_bytes(&self, path: &str, query: &[(&str, String)], mime: &str, bytes: &[u8]) -> Result<(u16, Value)> {
+        let token = self.token()?;
+        retry(self.backoff, &Cancel::new(), &mut |_| {}, || {
+            let mut rb = self.agent.put(self.url(path)).header("Authorization", &format!("Bearer {token}")).header("Content-Type", mime);
+            for (k, v) in query {
+                rb = rb.query(*k, v);
+            }
+            match rb.send(bytes) {
+                Err(e) => Try::Again(format!("Nexxara can't be reached ({e})")),
+                Ok(mut resp) => {
+                    let status = resp.status().as_u16();
+                    let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().unwrap_or_default();
+                    let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                    if status == 408 || status == 429 || status >= 500 {
+                        Try::Again(format!("Nexxara answered {status}{}", message(&v).map(|m| format!(": {m}")).unwrap_or_default()))
+                    } else {
+                        Try::Ok((status, v))
+                    }
+                }
+            }
+        })
+    }
+
+    /// A 2xx answer, else the destination's own sentence (a refusal here ends nothing else).
+    fn answer(&self, (status, v): (u16, Value)) -> Result<Value> {
+        match status {
+            200..=299 => Ok(v),
+            401 => self.ok((status, v)),
+            _ => Err(anyhow!("{}", message(&v).unwrap_or_else(|| format!("Nexxara answered {status}")))),
+        }
+    }
+
     /// PUT a file to a presigned URL: streamed, with progress, cancellable, retried.
     fn put(&self, url: &str, pr: &Prepared, on_bytes: &mut dyn FnMut(&str, u64, u64), cancel: &Cancel) -> Result<()> {
         retry(self.backoff, cancel, &mut |_| {}, || {
@@ -214,11 +249,15 @@ struct TokenUser {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Tree {
-    companies: Vec<Company>,
+    companies: Vec<TreeCompany>,
+    /// Contract v1.1: where the user may create galleries.
+    #[serde(default)]
+    creatable_companies: Vec<Company>,
 }
 #[derive(Deserialize)]
-struct Company {
+struct TreeCompany {
     name: String,
     #[serde(default)]
     events: Vec<Event>,
@@ -365,6 +404,48 @@ impl Publisher for Nexxara {
             }
         }
         Ok(out)
+    }
+
+    fn companies(&self) -> Result<Vec<Company>> {
+        let r = self.call("GET", "/api/device/destinations", None, true, &Cancel::new(), &mut |_| {})?;
+        let t: Tree = serde_json::from_value(self.ok(r)?)?;
+        Ok(t.creatable_companies)
+    }
+
+    fn create_edition(&self, new: &NewEdition) -> Result<CreatedEdition> {
+        let body = serde_json::to_value(new)?;
+        let r = self.call("POST", "/api/device/editions", Some(&body), true, &Cancel::new(), &mut |_| {})?;
+        let v = self.answer(r)?;
+        let e = &v["edition"];
+        let s = |k: &str| e[k].as_str().map(str::to_string);
+        Ok(CreatedEdition {
+            id: s("id").ok_or_else(|| anyhow!("Nexxara's answer had no edition id"))?,
+            name: s("name").unwrap_or_else(|| new.edition_name.clone()),
+            event_id: s("eventId").unwrap_or_default(),
+            company_id: s("companyId"),
+            created: v["created"].as_bool().unwrap_or(false),
+            event_created: v["eventCreated"].as_bool().unwrap_or(false),
+        })
+    }
+
+    fn set_edition_watermark(&self, edition: &str, mark: &EditionWatermark) -> Result<WatermarkSet> {
+        let path = format!("/api/device/editions/{edition}/watermark");
+        let query = [
+            ("position", mark.position.clone()),
+            ("opacity", format!("{}", (mark.opacity.clamp(0.0, 1.0) * 1000.0).round() / 1000.0)),
+            ("fileName", mark.file_name.clone()),
+        ];
+        let v = self.answer(self.put_bytes(&path, &query, &mark.mime, &mark.bytes)?)?;
+        let w = &v["edition"]["watermark"];
+        let s = |k: &str| w[k].as_str().map(str::to_string).unwrap_or_default();
+        Ok(WatermarkSet {
+            edition: edition.to_string(),
+            key: s("key"),
+            file_name: s("fileName"),
+            content_type: s("contentType"),
+            position: s("position"),
+            opacity: w["opacity"].as_f64().unwrap_or(mark.opacity as f64) as f32,
+        })
     }
 
     fn send(

@@ -60,11 +60,14 @@ pub struct PublishSignout {
     pub server: String,
     pub signed_out: bool,
 }
-/// `publish nexxara destinations`: the galleries you may upload to.
+/// `publish nexxara destinations`: the galleries you may upload to, and the companies you may
+/// create galleries in (`create-edition --company`).
 #[derive(Serialize, JsonSchema)]
 pub struct PublishDestinations {
     /// `{ "id", "group", "subgroup", "name", "date", "protected" }` each.
     pub destinations: Vec<serde_json::Value>,
+    /// `{ "id" (null: no company, an event of your own), "name" }` each.
+    pub companies: Vec<siftshot::publish::Company>,
 }
 /// `publish nexxara jobs`: uploads that didn't finish.
 #[derive(Serialize, JsonSchema)]
@@ -163,6 +166,8 @@ contract! {
     "publish nexxara signout" => PublishSignout, Document, Writes::Exempt("forgetting the sign-in is the change asked for");
     "publish nexxara status" => PublishStatus, Document, Writes::No;
     "publish nexxara destinations" => PublishDestinations, Document, Writes::No;
+    "publish nexxara create-edition" => crate::cli::publish::PublishCreateEditionOut, Document, Writes::DryRun;
+    "publish nexxara edition-watermark" => crate::cli::publish::PublishEditionWatermarkOut, Document, Writes::DryRun;
     "publish nexxara upload" => PublishUploadEvent, Lines, Writes::Exempt("uploads to the site and never changes the library; resumable with --resume");
     "publish nexxara jobs" => PublishJobs, Document, Writes::No;
     "publish nexxara live" => crate::cli::publish::PublishLiveEvent, Lines, Writes::DryRun;

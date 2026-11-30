@@ -547,3 +547,123 @@ fn watermark_add_list_set_remove_clear() {
     ok(&w.run(&["watermark", "clear", "--yes", "--json"]));
     assert_eq!(stdout_json(&w.run(&["watermark", "list", "--json"]))["watermarks"].as_array().unwrap().len(), 0);
 }
+
+/// Nexxara contract v1.1 from the CLI, as an agent drives it: `destinations` lists the companies a
+/// gallery can be created in; `create-edition` dry-runs, needs `--yes` without a terminal, then
+/// creates once (the same names give back the same gallery); `edition-watermark` sends an SVG as a
+/// PNG drawn from it (a dry run sends nothing); `upload --brackets` gives each photo its bracket and
+/// `--bracket` the rest, and photos given none carry none.
+#[test]
+fn publish_create_edition_watermark_and_brackets_from_the_cli() {
+    let sc = Scratch::new();
+    let fake = siftshot::publish::fake::FakeNexxara::start();
+    let keychain = sc.path("secrets.json");
+    let n = siftshot::publish::nexxara::Nexxara::new(&fake.url, Box::new(siftshot::publish::secrets::FileStore::new(keychain.clone())))
+        .with_poll(std::time::Duration::from_millis(20));
+    let code = siftshot::publish::Publisher::begin_sign_in(&n, "Siftshot on test").unwrap();
+    assert!(fake.approve(&code.user_code, true));
+    siftshot::publish::Publisher::finish_sign_in(&n, &code, &siftshot::publish::Cancel::new()).unwrap();
+    let run = |args: &[&str]| {
+        let mut c = sc.cmd();
+        c.env("SIFTSHOT_TEST_KEYCHAIN", &keychain).env("SIFTSHOT_NEXXARA_URL", &fake.url);
+        c.args(["publish", "nexxara"]).args(args).output().unwrap()
+    };
+    let ok = |o: &Output| assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    let d = stdout_json(&run(&["destinations", "--json"]));
+    assert_eq!(d["companies"], serde_json::json!([{ "id": "co-zack", "name": "Zack Events" }, { "id": null, "name": "No company" }]));
+
+    let make = [
+        "create-edition",
+        "--company",
+        "zack events",
+        "--event",
+        "Winter Ball",
+        "--edition",
+        "Night 1",
+        "--starts",
+        "2026-12-05",
+        "--json",
+    ];
+    let o = run(&[&make[..], &["--dry-run"]].concat());
+    ok(&o);
+    let v = stdout_json(&o);
+    assert_eq!((v["dry_run"].as_bool(), v["company"]["id"].as_str(), v["existing"].is_null()), (Some(true), Some("co-zack"), true), "{v}");
+    assert!(fake.made().is_empty(), "a dry run creates nothing");
+    assert_eq!(stderr_error(&run(&make))["code"], "needs_confirmation");
+    let o = run(&[&make[..], &["--yes"]].concat());
+    ok(&o);
+    let v = stdout_json(&o);
+    let id = v["edition"]["id"].as_str().unwrap().to_string();
+    assert_eq!((v["edition"]["created"].as_bool(), v["dry_run"].as_bool()), (Some(true), Some(false)), "{v}");
+    assert!(v["url"].as_str().unwrap().ends_with(&id), "{v}");
+    // Again: already there, so it needs no --yes and gives back the same gallery.
+    let o = run(&make);
+    ok(&o);
+    let v = stdout_json(&o);
+    assert_eq!((v["edition"]["id"].as_str(), v["edition"]["created"].as_bool()), (Some(id.as_str()), Some(false)), "{v}");
+    assert_eq!(fake.made().len(), 1);
+    assert_eq!(
+        stderr_error(&run(&["create-edition", "--company", "Other Studio", "--event", "X", "--edition", "Y", "--yes", "--json"]))["code"],
+        "not_found"
+    );
+
+    // The gallery's watermark: an SVG goes as a PNG drawn from it.
+    let svg = sc.path("logo.svg");
+    fs::write(
+        &svg,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="white"/></svg>"#,
+    )
+    .unwrap();
+    let o = run(&["edition-watermark", "--edition", &id, s(&svg), "--position", "top-right", "--opacity", "0.5", "--dry-run", "--json"]);
+    ok(&o);
+    let v = stdout_json(&o);
+    assert_eq!(
+        (v["rasterised"].as_bool(), v["content_type"].as_str(), v["dry_run"].as_bool()),
+        (Some(true), Some("image/png"), Some(true))
+    );
+    assert!(fake.mark(&id).is_none(), "a dry run sends nothing");
+    let o = run(&["edition-watermark", "--edition", &id, s(&svg), "--position", "top-right", "--opacity", "0.5", "--json"]);
+    ok(&o);
+    let v = stdout_json(&o);
+    assert_eq!(v["watermark"]["position"], "top-right", "{v}");
+    let m = fake.mark(&id).unwrap();
+    assert_eq!((m.content_type.as_str(), m.file_name.as_str(), m.opacity), ("image/png", "logo.png", 0.5));
+    assert_eq!(image::load_from_memory(&m.bytes).unwrap().width(), 1600);
+    assert_eq!(run(&["edition-watermark", "--edition", &id, s(&svg), "--position", "middle"]).status.code(), Some(2));
+
+    // Brackets per photo from a manifest, --bracket for the rest.
+    let shots = sc.path("shots");
+    for (i, name) in ["A", "B", "C", "D"].iter().enumerate() {
+        siftshot::testkit::photo_in(
+            &shots,
+            name,
+            &siftshot::testkit::picture(i as u64 * 40, 64, 48),
+            &siftshot::testkit::Exif::at("2026:12:05 19:00:00"),
+        );
+    }
+    let manifest = shots.join("brackets.json");
+    fs::write(&manifest, r#"{ "A.JPG": "First dance", "B.JPG": { "name": "Speeches", "order": 1 } }"#).unwrap();
+    let o = run(&[
+        "upload",
+        "--edition",
+        &id,
+        "--brackets",
+        s(&manifest),
+        "--bracket",
+        "Candids",
+        "--no-ai",
+        "--json",
+        s(&shots.join("C.JPG")),
+    ]);
+    ok(&o);
+    let o = run(&["upload", "--edition", &id, "--no-ai", "--json", s(&shots.join("D.JPG"))]);
+    ok(&o);
+    let photos = fake.photos();
+    let by = |n: &str| photos.iter().find(|p| p.file_name == n).unwrap_or_else(|| panic!("{n} not sent")).metadata.clone();
+    assert_eq!(by("A.JPG")["bracket"], serde_json::json!({ "key": "first-dance", "name": "First dance" }), "manifest files go too");
+    assert_eq!(by("B.JPG")["bracket"], serde_json::json!({ "key": "speeches", "name": "Speeches", "order": 1 }));
+    assert_eq!(by("C.JPG")["bracket"]["name"], "Candids");
+    assert!(by("D.JPG").get("bracket").is_none(), "no bracket given, none sent");
+    assert_eq!(run(&["upload", "--edition", &id, "--bracket", "!!!", s(&shots.join("D.JPG"))]).status.code(), Some(2));
+}

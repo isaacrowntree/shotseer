@@ -5,11 +5,13 @@
 //! changed. Every test owns its library, secrets file, jobs folder and fake.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
-use siftshot::publish::fake::{EDITION, FakeNexxara, OTHER_EDITION};
+use siftshot::publish::fake::{COMPANY, EDITION, FakeNexxara, OTHER_COMPANY, OTHER_EDITION};
 use siftshot::publish::gather::Context;
 use siftshot::publish::nexxara::Nexxara;
 use siftshot::publish::secrets::FileStore;
-use siftshot::publish::{self, Backoff, Cancel, Destination, Job, Publisher, SecretStore, SendAs, Share, State};
+use siftshot::publish::{
+    self, Backoff, Bracket, Cancel, Destination, EditionWatermark, Job, NewEdition, Publisher, SecretStore, SendAs, Share, State,
+};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -460,4 +462,132 @@ fn a_ticked_watermark_goes_on_the_rendered_jpeg_only() {
     let mut orig = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &w.photos()).with_watermarks(mark);
     let rep = w.run(&n, &mut orig, &Cancel::new(), &mut |_| {});
     assert_eq!(rep.results[0].note, None, "the original went as it is");
+}
+
+/// Contract v1.1: the companies a gallery can be created in, and creating one is idempotent on
+/// company + event + gallery names (case and spacing blind); another company's is refused.
+#[test]
+fn create_edition_is_idempotent_and_only_where_the_user_may() {
+    let w = world(0);
+    let n = w.sign_in();
+    let companies = n.companies().unwrap();
+    assert_eq!(
+        companies.iter().map(|c| (c.id.as_deref(), c.name.as_str())).collect::<Vec<_>>(),
+        [(Some(COMPANY), "Zack Events"), (None, "No company")]
+    );
+    let new = NewEdition {
+        company_id: Some(COMPANY.into()),
+        event_name: Some("Winter Ball".into()),
+        edition_name: "Night 1".into(),
+        starts_at: Some("2026-12-05".into()),
+        timezone: Some("Australia/Sydney".into()),
+        ..Default::default()
+    };
+    let first = n.create_edition(&new).unwrap();
+    assert!(first.created && first.event_created, "{first:?}");
+    assert_eq!(first.company_id.as_deref(), Some(COMPANY));
+    let again =
+        n.create_edition(&NewEdition { event_name: Some("winter  BALL".into()), edition_name: "night 1".into(), ..new.clone() }).unwrap();
+    assert_eq!(again.id, first.id, "the same names give the same gallery");
+    assert!(!again.created && !again.event_created);
+    let night2 = n.create_edition(&NewEdition { edition_name: "Night 2".into(), ..new.clone() }).unwrap();
+    assert!(night2.created && !night2.event_created, "a second gallery of the same event");
+    assert_eq!(night2.event_id, first.event_id);
+    assert_eq!(w.fake.made().len(), 2);
+    assert_eq!(w.fake.made()[0].starts.as_deref(), Some("2026-12-05"));
+
+    // The gallery is then one the user can upload to.
+    let d = n.destinations().unwrap();
+    let made = d.iter().find(|d| d.id == first.id).expect("listed");
+    assert_eq!((made.group.as_str(), made.subgroup.as_str(), made.name.as_str()), ("Zack Events", "Winter Ball", "Night 1"));
+
+    // An existing seeded gallery comes back as it is.
+    let day1 =
+        n.create_edition(&NewEdition { event_name: Some("Summer Gala".into()), edition_name: "Day 1".into(), ..new.clone() }).unwrap();
+    assert_eq!((day1.id.as_str(), day1.created), (EDITION, false));
+
+    let refused = n.create_edition(&NewEdition { company_id: Some(OTHER_COMPANY.into()), ..new.clone() }).unwrap_err();
+    assert!(refused.to_string().contains("can't create galleries"), "{refused}");
+    assert_eq!(w.fake.made().len(), 2, "nothing created where refused");
+}
+
+fn png_bytes() -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(40, 20, |x, _| image::Rgba([255, 255, 255, (x * 6) as u8]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// Contract v1.1: a gallery's watermark goes as PNG/JPEG/WebP with its corner and opacity; an SVG
+/// is refused by Nexxara, so Siftshot draws it as a PNG first; another company's gallery refuses.
+#[test]
+fn gallery_watermark_is_set_and_an_svg_goes_as_a_png() {
+    let w = world(0);
+    let n = w.sign_in();
+    let png = png_bytes();
+    let mark = EditionWatermark {
+        bytes: png.clone(),
+        mime: "image/png".into(),
+        file_name: "Studio Logo.png".into(),
+        position: "bottom-left".into(),
+        opacity: 0.9,
+    };
+    let set = n.set_edition_watermark(EDITION, &mark).unwrap();
+    assert_eq!((set.position.as_str(), set.content_type.as_str(), set.file_name.as_str()), ("bottom-left", "image/png", "Studio Logo.png"));
+    assert!((set.opacity - 0.9).abs() < 1e-6);
+    let stored = w.fake.mark(EDITION).unwrap();
+    assert_eq!(stored.bytes, png, "the picture's bytes, as they were");
+    assert_eq!((stored.position.as_str(), stored.file_name.as_str()), ("bottom-left", "Studio Logo.png"));
+
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" rx="20" fill="white" fill-opacity="0.8"/></svg>"#;
+    let raw = EditionWatermark { bytes: svg.to_vec(), mime: "image/svg+xml".into(), file_name: "logo.svg".into(), ..mark.clone() };
+    let e = n.set_edition_watermark(EDITION, &raw).unwrap_err();
+    assert!(e.to_string().contains("SVG"), "{e}");
+    let drawn = siftshot::develop::export::watermark::svg_to_png(svg, 800).unwrap();
+    let img = image::load_from_memory(&drawn).unwrap();
+    assert_eq!((img.width(), img.height()), (800, 400), "drawn at the asked width, its shape kept");
+    let set =
+        n.set_edition_watermark("ed-day-2", &EditionWatermark { bytes: drawn, file_name: "logo.png".into(), ..mark.clone() }).unwrap();
+    assert_eq!(set.content_type, "image/png");
+
+    let e = n.set_edition_watermark(OTHER_EDITION, &mark).unwrap_err();
+    assert!(e.to_string().contains("permission"), "{e}");
+    assert!(w.fake.mark(OTHER_EDITION).is_none());
+}
+
+/// Contract v1.1: each photo carries the bracket it was given (decided per photo), photos given
+/// none carry none, and a resumed job keeps them.
+#[test]
+fn brackets_go_per_photo_and_are_absent_when_not_given() {
+    let w = world(3);
+    let n = w.sign_in();
+    let photos = w.photos();
+    let dance = Bracket::named("First Dance!").unwrap();
+    assert_eq!(dance.key, "first-dance");
+    let speeches = Bracket { order: Some(2), ..Bracket::named("Speeches").unwrap() };
+    let map: std::collections::HashMap<PathBuf, Bracket> =
+        [(photos[0].clone(), dance.clone()), (photos[1].clone(), speeches.clone())].into_iter().collect();
+    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &photos).with_brackets(&map);
+    // Interrupted after the first batch would leave this on disk: the brackets are in the job.
+    publish::save_job(&w.jobs, &job).unwrap();
+    let saved = publish::load_job(&w.jobs, &job.id).unwrap();
+    assert_eq!(saved.items[1].bracket.as_ref(), Some(&speeches));
+    assert!(saved.items[2].bracket.is_none());
+
+    let rep = w.run(&n, &mut job, &Cancel::new(), &mut |_| {});
+    assert_eq!(rep.sent, 3, "{rep:?}");
+    let sent = w.fake.photos();
+    let by = |name: &str| sent.iter().find(|p| p.file_name == name).unwrap().metadata.clone();
+    assert_eq!(by("DSC00100.JPG")["bracket"], serde_json::json!({ "key": "first-dance", "name": "First Dance!" }));
+    assert_eq!(by("DSC00101.JPG")["bracket"], serde_json::json!({ "key": "speeches", "name": "Speeches", "order": 2 }));
+    assert!(by("DSC00102.JPG").get("bracket").is_none(), "no bracket given, none sent");
+}
+
+#[test]
+fn bracket_keys_are_stable_ascii() {
+    assert_eq!(publish::bracket_key("  First Dance – Town Hall! "), "first-dance-town-hall");
+    assert_eq!(publish::bracket_key("Café"), "cafu00e9");
+    assert_eq!(publish::bracket_key("!!!"), "");
+    assert!(Bracket::named("   ").is_none());
+    assert!(publish::bracket_key(&"a b ".repeat(80)).len() <= 100);
 }
