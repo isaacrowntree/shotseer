@@ -10,10 +10,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+pub mod autoface;
 pub mod export;
 pub mod grade;
 pub mod halation;
 pub mod history;
+pub mod keepout;
+pub mod matte;
 pub mod mist;
 pub mod presence;
 pub mod subjects;
@@ -949,6 +952,11 @@ pub fn render_decoded(path: &Path, d: Decoded, e: &Edit) -> RgbImage {
 /// (resizing after it would average the dither away and round again). Mist, Halation, Pop and Sheen
 /// are sized as shares of the output's long edge, so where the resize happens doesn't change them.
 fn render_decoded_to(path: &Path, d: Decoded, e: &Edit, to: Option<(&export::Size, Quantise)>) -> RgbImage {
+    // Face keep-outs kept in the upright photo, and a people mask's matte, mapped into this render's
+    // output (`keepout`, `matte`).
+    let (sw, sh) = d.image.dimensions();
+    let upright = if (5..=8).contains(&d.orientation) { sh as f32 / sw.max(1) as f32 } else { sw as f32 / sh.max(1) as f32 };
+    let e = &matte::resolve(path, &keepout::resolve(e, upright), upright);
     let o = crate::preview::turn(d.orientation, e.quarter % 4);
     let mut src = crate::preview::orient(d.image, o);
     // Dust first, on the sensor's own pixels (spots are in sensor coordinates), then the lens, then
@@ -1074,6 +1082,17 @@ pub fn save_edit(file: &Path, e: &Edit) -> Result<String> {
     let rel = key.strip_prefix(&root)?.to_string_lossy().replace('\\', "/");
     let mut all = load_edits(&root);
     let was = edit_in(&all, &root, file).unwrap_or_default();
+    // Output-frame keep-outs (`Mask::faces`) move into the upright photo through the geometry they
+    // were placed in: the saved edit's when they are its own, carried over unchanged, else this one's.
+    let e = &if keepout::needs_migration(e) {
+        let made_in = if was.mask.as_ref().map(|m| &m.faces) == e.mask.as_ref().map(|m| &m.faces) { &was } else { e };
+        match subjects::aspect_of(&key) {
+            Some(a) => keepout::migrate_from(e, made_in, a).sanitize(),
+            None => e.clone(),
+        }
+    } else {
+        e.clone()
+    };
     // An edit saved under the pair's JPEG before (library data: moved to the shot's key, never lost).
     let mut moved: Vec<String> = vec![];
     if key != file
@@ -1094,7 +1113,8 @@ pub fn save_edit(file: &Path, e: &Edit) -> Result<String> {
     for old in &moved {
         crate::records::touch(&root, old, crate::records::EDITS)?;
     }
-    let what = history::record(&root, &rel, &was, e, chrono::Utc::now().timestamp())?;
+    // In words against the saved edit as read (its keep-outs moved too), so a move alone says nothing.
+    let what = history::record(&root, &rel, &keepout::migrate_for(&key, was), e, chrono::Utc::now().timestamp())?;
     crate::xmp::after_change(&key, crate::xmp::Force { develop: true, ..Default::default() });
     if let Some(f) = ON_SAVED.get() {
         // An identity edit falls back to Lightroom's read-back, as everything that renders does.
@@ -1110,8 +1130,12 @@ pub fn history_of(file: &Path) -> Vec<history::Step> {
     key.strip_prefix(&root).map(|r| history::steps(&root, &r.to_string_lossy().replace('\\', "/"))).unwrap_or_default()
 }
 
+/// A photo's saved edit (its old output-frame keep-outs moved into the upright photo: `keepout`).
 pub fn edit_for(file: &Path) -> Edit {
-    crate::library::root_of(file).and_then(|root| edit_in(&load_edits(&root), &root, file)).unwrap_or_default()
+    crate::library::root_of(file)
+        .and_then(|root| edit_in(&load_edits(&root), &root, file))
+        .map(|e| keepout::migrate_for(&edit_key(file), e))
+        .unwrap_or_default()
 }
 
 /// Where the develop panel's starting settings come from.
@@ -1132,7 +1156,7 @@ pub enum EditSource {
 pub fn initial_edit(file: &Path) -> (Edit, EditSource, Vec<String>) {
     let root = crate::library::root_of(file);
     if let Some(e) = root.as_ref().and_then(|root| edit_in(&load_edits(root), root, file)) {
-        return (e, EditSource::Siftshot, vec![]);
+        return (keepout::migrate_for(&edit_key(file), e), EditSource::Siftshot, vec![]);
     }
     match crate::xmp::lightroom_edit_for(&edit_key(file)) {
         Some(l) => (l.edit, EditSource::Lightroom, l.not_carried),

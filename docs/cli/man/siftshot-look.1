@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-look \- Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame\*(Aqs crop, subjects (the owner\*(Aqs marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only
 .SH SYNOPSIS
-\fBsiftshot look\fR [\fB\-\-picks\fR] [\fB\-\-size\fR] [\fB\-\-out\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fITARGETS\fR> 
+\fBsiftshot look\fR [\fB\-\-picks\fR] [\fB\-\-size\fR] [\fB\-\-out\fR] [\fB\-\-check\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fITARGETS\fR> 
 .SH DESCRIPTION
 Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame\*(Aqs crop, subjects (the owner\*(Aqs marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only
 .SH OPTIONS
@@ -17,6 +17,9 @@ Long edge of each preview, px
 .TP
 \fB\-\-out\fR \fI<OUT>\fR
 Write the previews here instead of a new temporary folder
+.TP
+\fB\-\-check\fR
+Check each frame\*(Aqs face keep\-outs (what the owner would see: the suggestion, else the edit): Pop and Sheen on and off, the change on the faces found and the people. Lists only the frames that need a human look
 .TP
 \fB\-\-json\fR
 Print the result as JSON (docs/cli/json.md); messages go to stderr

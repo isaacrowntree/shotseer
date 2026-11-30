@@ -9,6 +9,7 @@ macro_rules! lens_commands {
             lens::lens_report,
             lens::lens_correction,
             lens::library_lenses,
+            lens::person_matte,
         ] $($rest)*)
     };
 }
@@ -44,4 +45,12 @@ pub(crate) async fn library_lenses(root: String) -> Vec<siftshot::lens::LensUse>
     tauri::async_runtime::spawn_blocking(move || local_path(&root).map(|p| siftshot::lens::library_lenses(&p)).unwrap_or_default())
         .await
         .unwrap_or_default()
+}
+
+/// The photo's person matte for the WebGL preview of a mask that follows the people
+/// (`develop::matte`, stream AUTOFACE); null where Vision doesn't run or finds no one.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn person_matte(path: String) -> Option<siftshot::develop::matte::Wire> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::develop::matte::wire(&p))).await.ok().flatten()
 }

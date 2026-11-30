@@ -80,6 +80,8 @@ pub fn caches_in(cache: &Path, data: &Path) -> Vec<CacheUse> {
         c("storyboards", "Clip storyboards", cache.join("siftshot").join("storyboards"), true),
         c("cull", "Culling analysis", cache.join("siftshot").join("cull-v5.json"), true),
         c("rawdev", "Raw develop colour matches", cache.join("siftshot").join("rawdev"), true),
+        c("heads", "Faces found for keep-outs", cache.join("siftshot").join("heads"), true),
+        c("matte", "Person outlines for the subject lift", cache.join("siftshot").join("matte"), true),
         c("components", "Components (ffmpeg, AI runtime and models)", data.join("siftshot").join("components"), false),
         c("models", "Exported AI models", data.join("siftshot").join("models"), false),
     ]

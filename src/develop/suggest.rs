@@ -152,10 +152,26 @@ fn save(lib: &Path, m: &Map) -> Result<()> {
     crate::photo_state::save(&path(lib), &serde_json::to_vec_pretty(m)?)
 }
 
+/// A look for a photo as it is stored: keep-outs an agent placed in the cropped output
+/// (`mask.faces`, its convenient frame) moved into the upright photo (`mask.keepouts`) through the
+/// photo's geometry now, so a later turn or crop keeps them on the faces (`keepout`).
+pub fn normalize(file: &Path, look: &Look) -> Look {
+    let now = super::effective_edit(file);
+    let e = look.onto(&now);
+    if !super::keepout::needs_migration(&e) {
+        return look.clone();
+    }
+    match super::subjects::aspect_of(file) {
+        Some(a) => Look::of(&super::keepout::migrate_from(&e, &now, a)),
+        None => look.clone(),
+    }
+}
+
 /// Store a suggestion for a photo, made for its geometry now (replaces any earlier one).
 pub fn suggest(file: &Path, look: &Look, reason: &str, by: &str) -> Result<Suggestion> {
     let (root, rel) = key_of(file)?;
     let now = super::effective_edit(file);
+    let look = normalize(file, look);
     let s = Suggestion {
         look: Look::of(&look.onto(&Edit::default())),
         reason: reason.trim().to_string(),
@@ -448,12 +464,20 @@ pub fn auto(now: &Edit, st: &Stats, subjects: &[Subject], marked: bool) -> (Look
             why.push(format!("vignette on the {}", if marked { "marked subjects" } else { "people" }));
             let (cy, min_rx, min_ry) = if marked { (cy, 0.2, 0.26) } else { ((cy + FACE_TO_BODY).min(0.7), 0.3, 0.38) };
             Mask {
-                ellipses: vec![Ellipse { cx, cy, rx: (hw * 1.6).max(min_rx), ry: (hh * 1.8).max(min_ry), feather: 0.6 }],
+                ellipses: vec![Ellipse { cx, cy, rx: (hw * 1.6).max(min_rx), ry: (hh * 1.8).max(min_ry), feather: 0.6, angle: 0.0 }],
                 ev: 1.3,
                 faces: vec![],
+                keepouts: vec![],
+                ..Default::default()
             }
         }
-        None => Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.38, ry: 0.45, feather: 0.6 }], ev: 0.8, faces: vec![] },
+        None => Mask {
+            ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.38, ry: 0.45, feather: 0.6, angle: 0.0 }],
+            ev: 0.8,
+            faces: vec![],
+            keepouts: vec![],
+            ..Default::default()
+        },
     });
     let reason = if why.is_empty() { "a firmer floor and a gentle vignette".to_string() } else { why.join(", ") };
     (look, reason)
@@ -561,7 +585,7 @@ pub fn see_with(file: &Path, edit: &Edit, faces: &[crate::faces::Face], size: u3
 
 /// `suggest-edit --auto`: the default look for a photo from what [`see`] measures.
 pub fn auto_for(file: &Path, faces: &[crate::faces::Face]) -> Option<(Look, String)> {
-    auto_styled(file, faces, Style::Natural)
+    auto_styled(file, faces, faces, Style::Natural, None)
 }
 
 /// A look's style on top of [`auto`]: `Natural` corrects (the colour tamed); `Club` is the owner's
@@ -575,30 +599,46 @@ pub enum Style {
 }
 
 /// [`auto`] in a style: deterministic, from the frame's stats and its faces (or marked subjects).
-pub fn auto_styled(file: &Path, faces: &[crate::faces::Face], style: Style) -> Option<(Look, String)> {
+/// The club style keeps faces out of Pop and Sheen: the heads `develop::autoface` finds in the frame
+/// developed with the natural look (lifted where still dark, looked at four ways, `all_faces` from the
+/// cull among them), as keep-outs in the upright photo; without an engine, the detected faces.
+pub fn auto_styled(
+    file: &Path,
+    faces: &[crate::faces::Face],
+    all_faces: &[crate::faces::Face],
+    style: Style,
+    engine: Option<&crate::faces::Engine>,
+) -> Option<(Look, String)> {
     let s = see(file, faces, 800)?;
     let (look, why) = auto(&s.edit, &s.stats, &s.subjects, s.marked);
     Some(match style {
         Style::Natural => (look, why),
-        Style::Club => club(look, &why, &face_keepouts(&s.faces, s.image.width(), s.image.height())),
+        Style::Club => {
+            let keepouts = match super::autoface::detect(file, &look.onto(&s.edit), all_faces, engine) {
+                Some(d) => d.keepouts,
+                None => {
+                    let out = face_keepouts(&s.faces, s.image.width(), s.image.height());
+                    let a = super::subjects::aspect_of(file).unwrap_or(s.image.width() as f32 / s.image.height().max(1) as f32);
+                    out.iter().map(|e| super::keepout::to_source(e, s.edit.quarter, &s.edit.geometry_of(), a)).collect()
+                }
+            };
+            let (mut look, why) = club(look, &why, &keepouts);
+            // The lift follows the people's outline where Vision outlines them (`matte`), else the
+            // ellipses as before.
+            if super::matte::for_photo(file).is_some()
+                && let Some(m) = look.mask.as_mut()
+            {
+                m.subject = super::grade::SubjectShape::People;
+            }
+            (look, why)
+        }
     })
 }
 
-/// The detected faces as the ellipses Sheen keeps out of (`Mask::faces`): each box grown 25% with
-/// nothing changed inside, fading in over a further third (the wisps at the face's edge stay as shot).
+/// Detected faces (boxes in the cropped output) as keep-outs there (`keepout::around`).
 pub fn face_keepouts(faces: &[FaceBox], w: u32, h: u32) -> Vec<Ellipse> {
-    let l = w.max(h).max(1) as f32;
-    faces
-        .iter()
-        .take(super::grade::MAX_ELLIPSES)
-        .map(|f| Ellipse {
-            cx: f.x + f.w / 2.0,
-            cy: f.y + f.h / 2.0,
-            rx: f.w * w as f32 / l / 2.0 * 1.25 / 0.75,
-            ry: f.h * h as f32 / l / 2.0 * 1.25 / 0.75,
-            feather: 0.25,
-        })
-        .collect()
+    let boxes: Vec<(f32, f32, f32, f32, f32)> = faces.iter().map(|f| (f.x, f.y, f.w, f.h, 0.0)).collect();
+    super::keepout::around(&boxes, w, h)
 }
 
 /// Pop, Sheen and Mist in the club look: the people crisp, not crunchy (Pop lowered from 35 when Mist
@@ -619,7 +659,8 @@ pub const CLUB_HALATION: f32 = 50.0;
 /// whole (Pop) inside it, highlights on their long hair (Sheen, the `faces` kept out), and a Black
 /// Pro-Mist over it all (Mist: the lights bloom, skin and fine texture soften, the blacks stay deep).
 /// White balance, saturation, vibrance, contrast and the purple and skin tools are left at zero.
-pub fn club(mut look: Look, why: &str, faces: &[Ellipse]) -> (Look, String) {
+/// `keepouts` are the faces kept out, in the upright photo (`Mask::keepouts`).
+pub fn club(mut look: Look, why: &str, keepouts: &[Ellipse]) -> (Look, String) {
     look.exposure = (look.exposure + 0.35).clamp(-4.0, 4.0);
     look.blacks = look.blacks.min(-65.0);
     look.rolloff = look.rolloff.max(65.0);
@@ -637,7 +678,8 @@ pub fn club(mut look: Look, why: &str, faces: &[Ellipse]) -> (Look, String) {
     look.halation = CLUB_HALATION;
     if let Some(m) = look.mask.as_mut() {
         m.ev = 2.3;
-        m.faces = faces.to_vec();
+        m.faces = vec![];
+        m.keepouts = keepouts.to_vec();
         for e in &mut m.ellipses {
             e.feather = 0.4;
             e.rx = (e.rx + 0.04).min(2.0);
@@ -855,7 +897,7 @@ mod tests {
         assert_eq!(c.halation, CLUB_HALATION, "the club look halates");
         let (m, n) = (c.mask.clone().unwrap(), natural.mask.clone().unwrap());
         let (e, ne) = (m.ellipses[0], n.ellipses[0]);
-        assert!(m.ev == 2.3 && e.feather == 0.4 && e.cx == ne.cx && m.faces == faces, "{m:?}");
+        assert!(m.ev == 2.3 && e.feather == 0.4 && e.cx == ne.cx && m.keepouts == faces && m.faces.is_empty(), "{m:?}");
         assert!(
             (e.rx - ne.rx - 0.04).abs() < 1e-5 && (e.ry - ne.ry - 0.06).abs() < 1e-5 && (e.cy - ne.cy - 0.03).abs() < 1e-5,
             "{e:?} {ne:?}"

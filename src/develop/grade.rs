@@ -21,7 +21,8 @@ pub const MAX_ELLIPSES: usize = 8;
 
 /// One subject's ellipse, in the cropped output: centre as fractions of its width and height,
 /// radii as shares of its long edge, `feather` the share of the radius over which the darkening
-/// fades in (0: a hard edge).
+/// fades in (0: a hard edge), `angle` its turn in degrees, clockwise (`rx` along the turned x axis;
+/// 0: upright, the usual case: a face keep-out mapped through a straighten comes out turned).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
 pub struct Ellipse {
     pub cx: f32,
@@ -30,15 +31,39 @@ pub struct Ellipse {
     pub ry: f32,
     #[serde(default = "feather")]
     pub feather: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub angle: f32,
 }
 
 fn feather() -> f32 {
     0.6
 }
 
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+/// An angle in degrees as −180…180 (NaN: 0).
+pub(crate) fn wrap_deg(a: f32) -> f32 {
+    if !a.is_finite() {
+        return 0.0;
+    }
+    let w = (a + 180.0).rem_euclid(360.0) - 180.0;
+    if w == -180.0 { 180.0 } else { w }
+}
+
 /// The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
-/// centred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same
-/// coordinates: Sheen is for long hair, never faces or the wisps at their edge.
+/// centred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:
+/// Sheen is for long hair, never faces or the wisps at their edge.
+///
+/// Keep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,
+/// straighten and crop: centre as fractions of its width and height, radii as shares of its long
+/// edge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render
+/// maps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in
+/// the cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may
+/// still send them: `suggest` moves them into `keepouts` for the geometry they were made in); they
+/// render where they are, and become `keepouts` when the edit is read (`keepout::migrate`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
 pub struct Mask {
     pub ellipses: Vec<Ellipse>,
@@ -47,6 +72,38 @@ pub struct Mask {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[specta(optional)]
     pub faces: Vec<Ellipse>,
+    /// Face keep-outs in the upright photo (see above).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub keepouts: Vec<Ellipse>,
+    /// What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;
+    /// stream AUTOFACE: the lift follows the person, not only an ellipse).
+    #[serde(default, skip_serializing_if = "SubjectShape::is_ellipses")]
+    #[specta(optional)]
+    pub subject: SubjectShape,
+    /// The person matte placed in a render's output (`matte::resolve`): never saved.
+    #[serde(skip)]
+    #[specta(skip)]
+    #[schemars(skip)]
+    pub matte: Option<std::sync::Arc<super::matte::Placed>>,
+}
+
+/// What a subject mask lifts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SubjectShape {
+    /// Its ellipses.
+    #[default]
+    Ellipses,
+    /// Its ellipses and the people's outline (the person matte, `matte`), on a Mac; elsewhere its
+    /// ellipses.
+    People,
+}
+
+impl SubjectShape {
+    fn is_ellipses(&self) -> bool {
+        *self == SubjectShape::Ellipses
+    }
 }
 
 impl Mask {
@@ -69,18 +126,52 @@ impl Mask {
                     rx: f(e.rx, 0.01, 2.0, 0.3),
                     ry: f(e.ry, 0.01, 2.0, 0.3),
                     feather: f(e.feather, 0.0, 1.0, 0.6),
+                    angle: wrap_deg(e.angle),
                 })
                 .collect()
         };
-        let (ellipses, faces) = (clean(&self.ellipses), clean(&self.faces));
+        let (ellipses, faces, keepouts) = (clean(&self.ellipses), clean(&self.faces), clean(&self.keepouts));
         let ev = f(self.ev, -2.0, 4.0, 0.0);
-        (!ellipses.is_empty() && (ev != 0.0 || flat)).then_some(Mask { ellipses, ev, faces })
+        (!ellipses.is_empty() && (ev != 0.0 || flat)).then_some(Mask {
+            ellipses,
+            ev,
+            faces,
+            keepouts,
+            subject: self.subject,
+            matte: self.matte.clone(),
+        })
     }
 
     /// How much of the darkening applies at a point of a `w`×`h` output (pixels): 0 inside a
-    /// subject, 1 outside them all.
+    /// subject, 1 outside them all. A `people` mask with its matte placed: the people too.
     pub fn weight(&self, x: f32, y: f32, w: f32, h: f32) -> f32 {
-        outside(&self.ellipses, x, y, w, h)
+        let e = outside(&self.ellipses, x, y, w, h);
+        match &self.matte {
+            Some(m) if self.subject == SubjectShape::People && e > 0.0 => e.min(1.0 - m.person(x, y, w, h)),
+            _ => e,
+        }
+    }
+
+    /// The share of the falloff (`ev`) that applies at a point: 1, but in `people` mode with its
+    /// matte placed it eases where the surroundings are lit (`matte::ease`), so a lit background
+    /// doesn't read as a heavy vignette or a cut-out.
+    pub fn ease(&self, x: f32, y: f32, w: f32, h: f32) -> f32 {
+        match &self.matte {
+            Some(m) if self.subject == SubjectShape::People => super::matte::ease(m.both(x, y, w, h).1),
+            _ => 1.0,
+        }
+    }
+
+    /// How much Pop reaches a point for the outline's sake: held back on the outline's band where
+    /// the surroundings are lit (`matte::pop_hold`); 1 otherwise.
+    pub fn pop_hold(&self, x: f32, y: f32, w: f32, h: f32) -> f32 {
+        match &self.matte {
+            Some(m) if self.subject == SubjectShape::People => {
+                let (p, d) = m.both(x, y, w, h);
+                super::matte::pop_hold(p, d)
+            }
+            _ => 1.0,
+        }
     }
 
     /// How far a point is from every face (0 inside one, 1 clear of them all); 1 without faces.
@@ -94,8 +185,14 @@ fn outside(ells: &[Ellipse], x: f32, y: f32, w: f32, h: f32) -> f32 {
     let l = w.max(h);
     let mut m = 1f32;
     for e in ells {
-        let dx = (x - e.cx * w) / (e.rx * l);
-        let dy = (y - e.cy * h) / (e.ry * l);
+        let (mut px, mut py) = (x - e.cx * w, y - e.cy * h);
+        if e.angle != 0.0 {
+            // Into the ellipse's own axes: its x axis points along `angle` (clockwise, y down).
+            let (s, c) = e.angle.to_radians().sin_cos();
+            (px, py) = (px * c + py * s, -px * s + py * c);
+        }
+        let dx = px / (e.rx * l);
+        let dy = py / (e.ry * l);
         let r = (dx * dx + dy * dy).sqrt();
         let t = if e.feather > 0.0 {
             ((r - 1.0) / e.feather + 1.0).clamp(0.0, 1.0)
@@ -166,7 +263,7 @@ impl Grade {
     #[inline]
     pub fn linear(&self, mut c: [f32; 3], x: f32, y: f32) -> [f32; 3] {
         if let Some(m) = &self.mask {
-            let k = (-m.ev * m.weight(x, y, self.w, self.h)).exp2();
+            let k = (-m.ev * m.ease(x, y, self.w, self.h) * m.weight(x, y, self.w, self.h)).exp2();
             c = c.map(|v| v * k);
         }
         if self.blacks != 0.0 {
@@ -330,9 +427,11 @@ mod tests {
             purple_lum: p.purple_lum * 100.0,
             skin_lum: p.skin_lum * 100.0,
             mask: p.vignette.map(|(cx, cy, rx, ry, ev, feather)| Mask {
-                ellipses: vec![Ellipse { cx, cy, rx, ry, feather }],
+                ellipses: vec![Ellipse { cx, cy, rx, ry, feather, angle: 0.0 }],
                 ev,
                 faces: vec![],
+                keepouts: vec![],
+                ..Default::default()
             }),
             ..Default::default()
         }
@@ -404,8 +503,11 @@ mod tests {
     #[test]
     fn mask_darkens_outside_the_subjects() {
         let grey = RgbImage::from_pixel(300, 200, image::Rgb([128, 128, 128]));
-        let ell = |cx: f32| Ellipse { cx, cy: 0.5, rx: 0.1, ry: 0.1, feather: 0.3 };
-        let e = Edit { mask: Some(Mask { ellipses: vec![ell(0.25), ell(0.75)], ev: 1.0, faces: vec![] }), ..Default::default() };
+        let ell = |cx: f32| Ellipse { cx, cy: 0.5, rx: 0.1, ry: 0.1, feather: 0.3, angle: 0.0 };
+        let e = Edit {
+            mask: Some(Mask { ellipses: vec![ell(0.25), ell(0.75)], ev: 1.0, faces: vec![], keepouts: vec![], ..Default::default() }),
+            ..Default::default()
+        };
         let mut out = grey.clone();
         tone(&mut out, &e);
         assert_eq!(out.get_pixel(75, 100)[0], 128, "inside the first subject");
@@ -441,11 +543,23 @@ mod tests {
         let json = serde_json::to_string(&v1).unwrap();
         assert!(!json.contains("blacks") && !json.contains("mask"), "{json}");
         // A hostile mask is held in range; one without ellipses or darkening is none.
-        let wild = Mask { ellipses: vec![Ellipse { cx: f32::NAN, cy: 0.5, rx: 1.0, ry: 1.0, feather: 0.5 }], ev: 1.0, faces: vec![] };
+        let wild = Mask {
+            ellipses: vec![Ellipse { cx: f32::NAN, cy: 0.5, rx: 1.0, ry: 1.0, feather: 0.5, angle: 0.0 }],
+            ev: 1.0,
+            faces: vec![],
+            keepouts: vec![],
+            ..Default::default()
+        };
         assert_eq!(wild.sanitize(), None);
-        let big = Mask { ellipses: vec![Ellipse { cx: 9.0, cy: 0.5, rx: 50.0, ry: 0.0, feather: 7.0 }; 20], ev: 99.0, faces: vec![] }
-            .sanitize()
-            .unwrap();
+        let big = Mask {
+            ellipses: vec![Ellipse { cx: 9.0, cy: 0.5, rx: 50.0, ry: 0.0, feather: 7.0, angle: 0.0 }; 20],
+            ev: 99.0,
+            faces: vec![],
+            keepouts: vec![],
+            ..Default::default()
+        }
+        .sanitize()
+        .unwrap();
         assert_eq!(
             (big.ellipses.len(), big.ev, big.ellipses[0].cx, big.ellipses[0].rx, big.ellipses[0].ry),
             (MAX_ELLIPSES, 4.0, 1.5, 2.0, 0.01)
