@@ -6,6 +6,7 @@
   import TetherSetup from "./TetherSetup.svelte"; // stream C2
   import CullingProfile from "./CullingProfile.svelte"; // stream E (E-A5)
   import WatermarkSettings from "./WatermarkSettings.svelte"; // stream WATERMARK
+  import PhoneLibrary from "./PhoneLibrary.svelte"; // stream PHONE
   import { people } from "../lib/people.svelte";
   import type { Settings, TetherInfo } from "../lib/types";
   import { commands } from "../lib/bindings";
@@ -146,6 +147,7 @@
           The map: © OpenStreetMap contributors (ODbL); place names from GeoNames (CC BY 4.0); outlines from Natural Earth.</span>
       </section>
       <WatermarkSettings list={work.watermarks} />
+      {#if !first}<PhoneLibrary />{/if}
       <PeopleSetup value={work.people} />
     </div>
     <footer>

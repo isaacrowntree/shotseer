@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json"
+    "build": "vite build && vite build --config vite.phone.config.ts",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "build:phone": "vite build --config vite.phone.config.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

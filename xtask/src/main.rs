@@ -264,7 +264,9 @@ fn ui() -> Result<()> {
     }
     match which("node") {
         Some(node) if fe.join("node_modules").is_dir() => {
-            run(Command::new(node).current_dir(&fe).args(["node_modules/vite/bin/vite.js", "build"]))
+            run(Command::new(&node).current_dir(&fe).args(["node_modules/vite/bin/vite.js", "build"]))?;
+            // The phone library's web app (ADR 0024) → app/dist-phone.
+            run(Command::new(node).current_dir(&fe).args(["node_modules/vite/bin/vite.js", "build", "--config", "vite.phone.config.ts"]))
         }
         _ if root().join("app/dist/index.html").is_file() => {
             eprintln!("xtask: no node/pnpm here; using the existing app/dist (built elsewhere)");
@@ -314,6 +316,8 @@ fn shortcuts(check: bool) -> Result<()> {
         run(Command::new(&node).current_dir(&fe).arg("scripts/keys-test.mjs"))?;
         // Stream E2 (named hunk): the loupe filmstrip's window.
         run(Command::new(&node).current_dir(&fe).arg("scripts/cull-test.mjs"))?;
+        // Stream PHONE (named hunk): the phone library page's logic.
+        run(Command::new(&node).current_dir(&fe).arg("scripts/phone-test.mjs"))?;
     }
     Ok(())
 }
@@ -471,6 +475,12 @@ fn check() -> Result<()> {
         run(Command::new(&node).current_dir(&fe).args(["scripts/tokens.mjs", "--check"]))?;
         run(Command::new(&node).current_dir(&fe).arg("scripts/a11y-check.mjs"))?;
         shortcuts(true)?;
+    }
+    // Stream PHONE (named hunk): the DNS broker Worker's tests, where its packages are installed
+    // (`npm install` in services/dns-broker).
+    let broker = root().join("services/dns-broker");
+    if let Some(node) = which("node").filter(|_| broker.join("node_modules/vitest").is_dir()) {
+        run(Command::new(&node).current_dir(&broker).args(["node_modules/vitest/vitest.mjs", "run"]))?;
     }
     run(cargo().args(["test", "-q", "--workspace", "--exclude", "siftshot-app", "--exclude", "siftshot-e2e"]))?;
     oss::check()?; // licence policy (cargo-deny) and fresh third-party notices

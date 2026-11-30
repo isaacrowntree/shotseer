@@ -173,27 +173,31 @@ export function failures() {
   return out;
 }
 
-const css = fileURLToPath(new URL("../src/styles/global.css", import.meta.url));
+// The desktop's stylesheet and the phone library's (src/phone, ADR 0024) carry the same block.
+const files = ["../src/styles/global.css", "../src/phone/phone.css"].map((f) => fileURLToPath(new URL(f, import.meta.url)));
 const RE = /\/\* tokens:begin[\s\S]*?\/\* tokens:end \*\//;
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const check = process.argv.includes("--check");
-  const src = readFileSync(css, "utf8");
-  if (!RE.test(src)) throw new Error("global.css has no tokens:begin … tokens:end block");
-  const next = src.replace(RE, block());
   const bad = failures();
   if (bad.length) {
     console.error(`tokens: ${bad.length} colour pair(s) below WCAG 2.2 AA:\n  ${bad.join("\n  ")}`);
     process.exit(1);
   }
-  if (check) {
-    if (next !== src) {
-      console.error("tokens: src/styles/global.css's token block is stale: run `cargo xtask gen` (or node scripts/tokens.mjs)");
-      process.exit(1);
+  for (const css of files) {
+    const src = readFileSync(css, "utf8");
+    const name = css.slice(css.lastIndexOf("/src/") + 1);
+    if (!RE.test(src)) throw new Error(`${name} has no tokens:begin … tokens:end block`);
+    const next = src.replace(RE, block());
+    if (check) {
+      if (next !== src) {
+        console.error(`tokens: ${name}'s token block is stale: run \`cargo xtask gen\` (or node scripts/tokens.mjs)`);
+        process.exit(1);
+      }
+    } else if (next !== src) {
+      writeFileSync(css, next);
+      console.log(`tokens: wrote ${name}`);
     }
-    console.log(`tokens: ${PAIRS.length * 2} colour pairs meet WCAG 2.2 AA in both themes`);
-  } else if (next !== src) {
-    writeFileSync(css, next);
-    console.log("tokens: wrote src/styles/global.css");
   }
+  if (check) console.log(`tokens: ${PAIRS.length * 2} colour pairs meet WCAG 2.2 AA in both themes`);
 }

@@ -13,6 +13,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, loupe_space_and_enter);
     step!(c, lightroom_view_keys);
     step!(c, esc_order_and_single_key_switch);
+    step!(c, phone_library_off_until_switched_on);
 }
 
 /// R13 (with D1 in docs/plans/ui-decisions.md): a click selects a tile (visibly, as state, not DOM focus)
@@ -232,6 +233,18 @@ async fn esc_order_and_single_key_switch(c: &mut Ctx) {
     s.press_on("#main .tile", "p").await;
     s.wait_js("document.querySelector('#main .tile').classList.contains('flag-pick')", 5, TRUE).await;
     s.press("u").await;
+}
+
+/// Stream PHONE (ADR 0024): Settings › Phone is there, off, and offers no pairing while off (the
+/// server never starts under test unless switched on, and a test instance never reaches the broker).
+async fn phone_library_off_until_switched_on(c: &mut Ctx) {
+    let s = &c.s;
+    s.press_on("#main .tile", "Mod+,").await;
+    s.wait_js("!!document.querySelector('#set-phone-on')", 5, TRUE).await;
+    assert_eq!(s.js("return document.querySelector('#set-phone-on').checked").await, json!(false), "off by default");
+    assert_eq!(s.js("return !!document.querySelector('#phone-pair')").await, json!(false), "no pairing while off");
+    s.click("#settings button[value=cancel]").await;
+    s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
 }
 
 /// Settings → "Single-key shortcuts" on or off, saved.

@@ -1,0 +1,114 @@
+//! The phone library (ADR 0024, `siftshot::mobile`): the runner that serves it while it's on, the
+//! web app's files (embedded from app/dist-phone by build.rs), and Settings › Phone's commands.
+
+use crate::prelude::*;
+use siftshot::mobile::{self, PairingShown, Runner, Status, api::Shell};
+use std::borrow::Cow;
+use std::sync::OnceLock;
+
+/// This module's commands, joined with every other module's by `every_command!` in main.rs.
+macro_rules! mobile_commands {
+    ($next:ident $end:ident [$($done:tt)*] $($rest:tt)*) => {
+        $next!($end [$($done)*
+            mobile::mobile_status,
+            mobile::mobile_set_on,
+            mobile::mobile_pair,
+            mobile::mobile_stop_pairing,
+            mobile::mobile_revoke,
+        ] $($rest)*)
+    };
+}
+pub(crate) use mobile_commands;
+
+mod assets {
+    include!(concat!(env!("OUT_DIR"), "/phone_assets.rs"));
+}
+
+/// The web app's files, exactly as built: nothing is read from disk at run time.
+struct Embedded;
+impl Shell for Embedded {
+    fn get(&self, path: &str) -> Option<(Cow<'static, [u8]>, &'static str)> {
+        let want = if path == "/" { "/index.html" } else { path };
+        assets::PHONE_ASSETS.iter().find(|(p, _, _)| *p == want).map(|(_, b, ct)| (Cow::Borrowed(*b), *ct)).or_else(|| siftshot::mobile::api::NoShell.get(want))
+    }
+}
+
+static RUNNER: OnceLock<Runner> = OnceLock::new();
+
+/// Start the runner (it serves only while Settings › Phone is on).
+pub(crate) fn start(app: &AppHandle) {
+    let thumbs: Arc<siftshot::mobile::api::Thumbnails> = Arc::new(|p: &Path, w: u32, e: Option<&str>| match e {
+        Some(e) => crate::thumbs::cache().get_edited(p, w, e).map(|(b, _, _)| b),
+        None => crate::thumbs::cache().get(p, w).map(|(b, _)| b),
+    });
+    let secrets: Arc<dyn siftshot::publish::SecretStore> = Arc::from(crate::publish::store());
+    let name = siftshot::tether::phone::instance_name(&Settings::load().sync.device_name);
+    let handle = app.clone();
+    let r = Runner::start(Settings::path(), secrets, thumbs, Arc::new(Embedded), name, move |rt| {
+        let _ = MobileStatusEvent(mobile::status(&Settings::path(), Some(rt.clone()))).emit(&handle);
+        crate::tray::refresh_tray(&handle);
+    });
+    let _ = RUNNER.set(r);
+}
+
+/// Settings changed: look again now.
+pub(crate) fn apply() {
+    if let Some(r) = RUNNER.get() {
+        r.wake();
+    }
+}
+
+pub(crate) fn is_on() -> bool {
+    Settings::load().mobile.on
+}
+
+fn now(rt: bool) -> Status {
+    mobile::status(&Settings::path(), if rt { RUNNER.get().map(Runner::runtime) } else { None })
+}
+
+/// Settings › Phone: on or off, the address, the certificate, the paired phones, the code shown.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn mobile_status() -> Status {
+    now(true)
+}
+
+/// Switch the phone library on or off (the tray's item does the same).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn mobile_set_on(app: AppHandle, on: bool) -> Res<Status> {
+    set_on(&app, on)?;
+    Ok(now(true))
+}
+
+pub(crate) fn set_on(app: &AppHandle, on: bool) -> Res<()> {
+    mobile::install_id(&Settings::path()).map_err(err)?;
+    let mut s = Settings::load();
+    s.mobile.on = on;
+    s.save().map_err(err)?;
+    apply();
+    crate::tray::refresh_tray(app);
+    Ok(())
+}
+
+/// Show a pairing QR code (a new one-time code for 10 minutes).
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn mobile_pair() -> Res<PairingShown> {
+    mobile::open_pairing(&Settings::path()).map_err(err)
+}
+
+/// Stop showing the code.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn mobile_stop_pairing() -> Res<()> {
+    mobile::devices::Devices::beside_settings().close_pairing().map_err(err)
+}
+
+/// Revoke a paired phone: it can't open the library (or any picture it had) until paired again.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn mobile_revoke(id: String) -> Res<Status> {
+    mobile::devices::Devices::beside_settings().revoke(Some(&id)).map_err(err)?;
+    Ok(now(true))
+}

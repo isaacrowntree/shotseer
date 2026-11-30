@@ -128,6 +128,10 @@ person and lets you name, merge, split ("Move to a new person"), correct ("Not t
 
 Nominate one computer as the **main library** (Sync in the sidebar) and the others as **travel computers**. Away from home, a travel computer imports as usual. Back on the home network it finds the main library over Bonjour, and after a one-time pairing code sends it everything new: content-deduplicated, written into the main library's dated folders (reusing a day folder you renamed), every byte verified, flags and edits carried across. Then you choose: free the space (the default), keep the last 30 days, or keep everything. The protocol is plain HTTP + JSON (`src/sync.rs`), so other platforms can join later.
 
+## Your library on your phone
+
+Settings › Phone serves the library to phones on the same Wi-Fi as a web app you add to the home screen: browse days, collections and search, and share pictures and clips through the phone's share sheet (Instagram Stories, Feed and Reels, WhatsApp, AirDrop). Off until switched on, paired per phone with a QR code, read-only, and the pictures never leave your network. How to connect: [docs/phone.md](docs/phone.md); how it works: ADR 0024.
+
 ## CLI
 
 ```sh

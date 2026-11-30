@@ -1,0 +1,112 @@
+<script lang="ts">
+  // Settings › Phone (stream PHONE, ADR 0024): the library on a phone on the same network, to browse
+  // and share. One switch, a QR code to pair, the paired phones with Revoke. Applies at once (not on Save).
+  import { app } from "../lib/state.svelte";
+  import { commands, events } from "../lib/bindings";
+  import type { MobileStatus, MobilePairingShown } from "../lib/bindings";
+  import { announce } from "../lib/announce";
+
+  let st = $state<MobileStatus | null>(null);
+  let pairing = $state<MobilePairingShown | null>(null);
+  let busy = $state(false);
+  let now = $state(Date.now());
+
+  const load = () => commands.mobileStatus().then((s) => { st = s; pairing = s.pairing; }).catch(() => {});
+  $effect(() => {
+    load();
+    const off = events.mobileStatus.listen(({ payload }) => { st = payload; });
+    const t = setInterval(() => { now = Date.now(); if (pairing && pairing.until_ms < now) pairing = null; }, 1000);
+    return () => { off.then((f) => f()); clearInterval(t); };
+  });
+
+  async function setOn(on: boolean) {
+    busy = true;
+    try {
+      st = await commands.mobileSetOn(on);
+      announce(on ? "Phone library on" : "Phone library off");
+    } catch (e) {
+      app.showToast(String(e), true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function pair() {
+    try {
+      pairing = await commands.mobilePair();
+      announce(`Pairing code ${pairing.code}`);
+    } catch (e) {
+      app.showToast(String(e), true);
+    }
+  }
+
+  async function stopPairing() {
+    await commands.mobileStopPairing().catch(() => {});
+    pairing = null;
+  }
+
+  async function revoke(id: string, name: string) {
+    try {
+      st = await commands.mobileRevoke(id);
+      announce(`${name} revoked`);
+    } catch (e) {
+      app.showToast(String(e), true);
+    }
+  }
+
+  const rt = $derived(st?.runtime ?? null);
+  const left = $derived(pairing ? Math.max(0, Math.round((pairing.until_ms - now) / 1000)) : 0);
+  const when = (ms?: number | null) => (ms ? new Date(ms).toLocaleString() : "never");
+</script>
+
+<section class="phone" aria-labelledby="set-phone">
+  <h2 id="set-phone">Phone</h2>
+  <label class="check"><input type="checkbox" id="set-phone-on" checked={st?.on ?? false} disabled={busy || !st} onchange={(e) => setOn((e.target as HTMLInputElement).checked)} />Browse and share this library from a phone on the same Wi-Fi</label>
+  <span class="hint">Open it on the phone, then share pictures and clips straight to Instagram Stories, Posts and Reels, WhatsApp, AirDrop or Photos. Only phones you pair can see it, and only on this network. Applies at once.</span>
+  {#if st?.on}
+    <p class="state" class:bad={rt?.step === "problem" || rt?.step === "name-taken" || rt?.dns_ok === false} id="phone-state">
+      {rt?.message ?? "Starting…"}
+    </p>
+    {#if st.url}<span class="hint mono">{st.url}</span>{/if}
+    {#if st.staging}<span class="hint">Using Let's Encrypt's staging server: phones won't trust this certificate.</span>{/if}
+    {#if pairing}
+      <div class="pair">
+        <figure role="img" aria-label="QR code to pair a phone">{@html pairing.qr_svg}</figure>
+        <div>
+          <p>Scan with the phone's camera and open the link. Or open <span class="mono">{pairing.url.split("#")[0]}</span> and type:</p>
+          <p class="code mono" id="phone-code">{pairing.code}</p>
+          <p class="hint">Works once, for {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} more.</p>
+          <p class="hint">Then, in Safari, Share › Add to Home Screen. If the app on the home screen asks again, pair it with a new code.</p>
+          <button class="btn" type="button" onclick={stopPairing}>Done</button>
+        </div>
+      </div>
+    {:else}
+      <div class="row"><button class="btn" type="button" id="phone-pair" onclick={pair} disabled={rt?.step !== "ready"}>Pair a phone…</button>
+        {#if rt?.step !== "ready"}<span class="hint">Ready once the address and certificate are set up.</span>{/if}</div>
+    {/if}
+  {/if}
+  {#if st?.devices.length}
+    <ul class="devices" aria-label="Paired phones">
+      {#each st.devices as d (d.id)}
+        <li><span>{d.name} <span class="hint">paired {when(d.paired_ms)}, last seen {when(d.last_ms)}</span></span>
+          <button class="btn small" type="button" onclick={() => revoke(d.id, d.name)} aria-label={`Revoke ${d.name}`}>Revoke</button></li>
+      {/each}
+    </ul>
+  {/if}
+</section>
+
+<style>
+  .phone { display: grid; gap: 10px; }
+  h2 { margin: 0; font: 600 var(--step-1) var(--font-display); }
+  .state { margin: 0; color: var(--ok); }
+  .state.bad { color: var(--warn); }
+  .pair { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: start; padding: 12px; background: var(--raised); border-radius: var(--r2); }
+  figure { margin: 0; width: 180px; height: 180px; background: oklch(1 0 0); border-radius: var(--r2); padding: 6px; }
+  figure :global(svg) { width: 100%; height: 100%; display: block; }
+  .pair p { margin: 0 0 6px; }
+  .code { font-size: var(--step-3); letter-spacing: 0.06em; }
+  .row { display: grid; gap: 5px; }
+  .devices { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .devices li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+  @media (max-width: 560px) { .pair { grid-template-columns: 1fr; } }
+</style>
