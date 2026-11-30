@@ -4,7 +4,7 @@
 .SH NAME
 siftshot\-suggest\-edit \- Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll\-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library
 .SH SYNOPSIS
-\fBsiftshot suggest\-edit\fR [\fB\-\-params\fR] [\fB\-\-auto\fR] [\fB\-\-style\fR] [\fB\-\-reason\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
+\fBsiftshot suggest\-edit\fR [\fB\-\-params\fR] [\fB\-\-auto\fR] [\fB\-\-style\fR] [\fB\-\-reason\fR] [\fB\-\-no\-check\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll\-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library
 .SH OPTIONS
@@ -30,6 +30,9 @@ club
 .TP
 \fB\-\-reason\fR \fI<REASON>\fR
 Why, in a few words (shown to the owner). \-\-auto gives its own when left out
+.TP
+\fB\-\-no\-check\fR
+Skip the face keep\-out check (Pop and Sheen on and off over the faces and people found)
 .TP
 \fB\-n\fR, \fB\-\-dry\-run\fR
 Show the look that would be stored; store nothing

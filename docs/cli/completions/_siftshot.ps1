@@ -69,6 +69,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('look', 'look', [CompletionResultType]::ParameterValue, 'Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame''s crop, subjects (the owner''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only')
             [CompletionResult]::new('suggest-edit', 'suggest-edit', [CompletionResultType]::ParameterValue, 'Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library')
             [CompletionResult]::new('render', 'render', [CompletionResultType]::ParameterValue, 'Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it')
+            [CompletionResult]::new('migrate-keepouts', 'migrate-keepouts', [CompletionResultType]::ParameterValue, 'Move face keep-outs saved in the cropped output''s coordinates (edits before stream AUTOFACE) into the upright photo, through each edit''s own crop, straighten and turns: the picture is unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in memory already; this writes it')
             [CompletionResult]::new('suggestions', 'suggestions', [CompletionResultType]::ParameterValue, 'The suggested edits in a day folder (stale ones said: the crop changed since). Reads only')
             [CompletionResult]::new('apply-suggestion', 'apply-suggestion', [CompletionResultType]::ParameterValue, 'Apply suggested edits: each merged into its photo''s edit (the owner''s crop kept), as one change')
             [CompletionResult]::new('dismiss-suggestion', 'dismiss-suggestion', [CompletionResultType]::ParameterValue, 'Forget suggested edits')
@@ -1433,6 +1434,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--size', '--size', [CompletionResultType]::ParameterName, 'Long edge of each preview, px')
             [CompletionResult]::new('--out', '--out', [CompletionResultType]::ParameterName, 'Write the previews here instead of a new temporary folder')
             [CompletionResult]::new('--picks', '--picks', [CompletionResultType]::ParameterName, 'Only your picks')
+            [CompletionResult]::new('--check', '--check', [CompletionResultType]::ParameterName, 'Check each frame''s face keep-outs (what the owner would see: the suggestion, else the edit): Pop and Sheen on and off, the change on the faces found and the people. Lists only the frames that need a human look')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1443,6 +1445,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--style', '--style', [CompletionResultType]::ParameterName, 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist''s glow, colour as shot: premium club photos)')
             [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Why, in a few words (shown to the owner). --auto gives its own when left out')
             [CompletionResult]::new('--auto', '--auto', [CompletionResultType]::ParameterName, 'Compute it from the faces (or marked subjects) and the frame''s stats; --params then refines it')
+            [CompletionResult]::new('--no-check', '--no-check', [CompletionResultType]::ParameterName, 'Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
             [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
@@ -1457,6 +1460,17 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--size', '--size', [CompletionResultType]::ParameterName, 'Long edge, px')
             [CompletionResult]::new('--suggested', '--suggested', [CompletionResultType]::ParameterName, 'With the photo''s suggested edit applied')
             [CompletionResult]::new('--camera-picture', '--camera-picture', [CompletionResultType]::ParameterName, 'Start from the camera''s own JPEG instead of developing the raw''s sensor data (to compare; Settings `develop_from_raw` sets the default)')
+            [CompletionResult]::new('--check', '--check', [CompletionResultType]::ParameterName, 'Also check the face keep-outs (always with --suggested)')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;migrate-keepouts' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would move; write nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would move; write nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1556,6 +1570,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('look', 'look', [CompletionResultType]::ParameterValue, 'Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame''s crop, subjects (the owner''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only')
             [CompletionResult]::new('suggest-edit', 'suggest-edit', [CompletionResultType]::ParameterValue, 'Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library')
             [CompletionResult]::new('render', 'render', [CompletionResultType]::ParameterValue, 'Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it')
+            [CompletionResult]::new('migrate-keepouts', 'migrate-keepouts', [CompletionResultType]::ParameterValue, 'Move face keep-outs saved in the cropped output''s coordinates (edits before stream AUTOFACE) into the upright photo, through each edit''s own crop, straighten and turns: the picture is unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in memory already; this writes it')
             [CompletionResult]::new('suggestions', 'suggestions', [CompletionResultType]::ParameterValue, 'The suggested edits in a day folder (stale ones said: the crop changed since). Reads only')
             [CompletionResult]::new('apply-suggestion', 'apply-suggestion', [CompletionResultType]::ParameterValue, 'Apply suggested edits: each merged into its photo''s edit (the owner''s crop kept), as one change')
             [CompletionResult]::new('dismiss-suggestion', 'dismiss-suggestion', [CompletionResultType]::ParameterValue, 'Forget suggested edits')
@@ -1927,6 +1942,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;render' {
+            break
+        }
+        'siftshot;help;migrate-keepouts' {
             break
         }
         'siftshot;help;suggestions' {

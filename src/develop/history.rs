@@ -104,7 +104,15 @@ pub fn describe(old: &Edit, new: &Edit) -> String {
         parts.push(if new.crop.is_some() { "Crop".into() } else { "Crop removed".into() });
     }
     if old.mask != new.mask {
-        parts.push(if new.mask.is_some() { "Subject mask".into() } else { "Subject mask removed".into() });
+        // Only the face keep-outs (found, moved into the upright photo): said as such.
+        let bare = |m: &Option<super::grade::Mask>| m.clone().map(|m| super::grade::Mask { faces: vec![], keepouts: vec![], ..m });
+        parts.push(if new.mask.is_some() && bare(&old.mask) == bare(&new.mask) {
+            "Face keep-outs".into()
+        } else if new.mask.is_some() {
+            "Subject mask".into()
+        } else {
+            "Subject mask removed".into()
+        });
     }
     if old.lens != new.lens {
         parts.push(format!("Lens correction {}", if new.lens == crate::lens::LensMode::Off { "off" } else { "auto" }));

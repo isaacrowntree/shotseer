@@ -245,7 +245,8 @@ impl Presence {
         let mut l2 = l;
         if let Some(pl) = &self.pop_level {
             let d = l - pl.sample(x, y);
-            l2 += self.pop * self.pop_gain * inside * self.not_face(c, x, y) * 4.0 * l * (1.0 - l) * limit(d);
+            let hold = self.mask.as_ref().map_or(1.0, |m| m.pop_hold(x, y, self.w, self.h));
+            l2 += self.pop * self.pop_gain * inside * hold * self.not_face(c, x, y) * 4.0 * l * (1.0 - l) * limit(d);
         }
         if let Some(sl) = &self.sheen_level {
             let hair = self.hair(c, x, y);
@@ -290,7 +291,13 @@ mod tests {
     }
 
     fn subject() -> Mask {
-        Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.3, feather: 0.4 }], ev: 0.0, faces: vec![] }
+        Mask {
+            ellipses: vec![Ellipse { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.3, feather: 0.4, angle: 0.0 }],
+            ev: 0.0,
+            faces: vec![],
+            keepouts: vec![],
+            ..Default::default()
+        }
     }
 
     /// Local contrast: the standard deviation of luminance in a window.
@@ -335,7 +342,7 @@ mod tests {
         // A face kept out (Mask::faces) keeps its texture as shot: Pop never reaches faces.
         let (w, h) = (flat.width() as f32, flat.height() as f32);
         let l = w.max(h);
-        let face = Ellipse { cx: 180.0 / w, cy: 130.0 / h, rx: 70.0 / l, ry: 70.0 / l, feather: 0.25 };
+        let face = Ellipse { cx: 180.0 / w, cy: 130.0 / h, rx: 70.0 / l, ry: 70.0 / l, feather: 0.25, angle: 0.0 };
         let kept = Edit { pop: 35.0, mask: Some(Mask { faces: vec![face], ..subject() }), ..Default::default() };
         let (a, b) = (local_sd(&flat, 180, 130, 30), local_sd(&render(&kept), 180, 130, 30));
         assert!((b - a).abs() <= a * 0.01 + 0.01, "a kept-out face: {a} → {b}");
@@ -407,10 +414,12 @@ mod tests {
             }
         });
         let m = Mask {
-            ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.3, ry: 0.42, feather: 0.3 }],
+            ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.3, ry: 0.42, feather: 0.3, angle: 0.0 }],
             ev: 0.0,
             // The face box (80×100 px) grown and feathered as `suggest::club` does.
-            faces: vec![Ellipse { cx: 0.5, cy: 80.0 / 300.0, rx: 40.0 / 400.0 * 1.67, ry: 50.0 / 400.0 * 1.67, feather: 0.25 }],
+            faces: vec![Ellipse { cx: 0.5, cy: 80.0 / 300.0, rx: 40.0 / 400.0 * 1.67, ry: 50.0 / 400.0 * 1.67, feather: 0.25, angle: 0.0 }],
+            keepouts: vec![],
+            ..Default::default()
         };
         (img, m)
     }

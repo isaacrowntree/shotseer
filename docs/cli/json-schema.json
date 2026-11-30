@@ -2480,9 +2480,61 @@
   },
   "look": {
     "$defs": {
-      "Ellipse": {
-        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge).",
+      "Check": {
+        "description": "The automatic check of a frame's keep-outs.",
         "properties": {
+          "empty_keepouts": {
+            "description": "Keep-outs (output fractions, centres) with no head found near them: on empty background or a\nshoulder, perhaps stale. Said, not failed.",
+            "items": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found\nor a keep-out.",
+            "type": "boolean"
+          },
+          "regions": {
+            "description": "The places measured, worst first (at most 12).",
+            "items": {
+              "$ref": "#/$defs/Region"
+            },
+            "type": "array"
+          },
+          "why": {
+            "description": "Why not, in a sentence with the place (\"skin changed 6.1% inside a person at (0.62, 0.31): a\nface may be missed\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "worst": {
+            "description": "The most any measured place changed, percent.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "worst",
+          "regions",
+          "empty_keepouts"
+        ],
+        "type": "object"
+      },
+      "Ellipse": {
+        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge), `angle` its turn in degrees, clockwise (`rx` along the turned x axis;\n0: upright, the usual case: a face keep-out mapped through a straighten comes out turned).",
+        "properties": {
+          "angle": {
+            "format": "float",
+            "type": "number"
+          },
           "cx": {
             "format": "float",
             "type": "number"
@@ -2674,6 +2726,17 @@
       },
       "LookFrame": {
         "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Check"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With --check: the keep-out check of what the owner would see (the suggestion when there is\na fresh one, else the edit)."
+          },
           "edit": {
             "description": "The effective edit (Siftshot's, else Lightroom's read back)."
           },
@@ -2696,6 +2759,13 @@
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
+          },
+          "keepouts": {
+            "description": "The face keep-outs (Pop and Sheen leave them as shot) in the preview's coordinates, for\nconvenience: the edit keeps them in the upright photo (`edit.mask.keepouts`).",
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           },
           "preview": {
             "description": "The rendered preview (JPEG): the effective edit, cropped.",
@@ -2742,12 +2812,13 @@
           "subjects",
           "subjects_marked",
           "faces",
-          "stats"
+          "stats",
+          "keepouts"
         ],
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
         "properties": {
           "ellipses": {
             "items": {
@@ -2765,11 +2836,57 @@
               "$ref": "#/$defs/Ellipse"
             },
             "type": "array"
+          },
+          "keepouts": {
+            "description": "Face keep-outs in the upright photo (see above).",
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
+          },
+          "subject": {
+            "$ref": "#/$defs/SubjectShape",
+            "description": "What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;\nstream AUTOFACE: the lift follows the person, not only an ellipse)."
           }
         },
         "required": [
           "ellipses",
           "ev"
+        ],
+        "type": "object"
+      },
+      "Region": {
+        "description": "One place the check measured.",
+        "properties": {
+          "changed": {
+            "description": "How much its tones moved with Pop and Sheen, percent (mean |Δ luminance| / luminance).",
+            "format": "float",
+            "type": "number"
+          },
+          "kept_out": {
+            "description": "Inside a keep-out of the edit.",
+            "type": "boolean"
+          },
+          "what": {
+            "description": "What it is: \"face\" or \"pose\" (a head found, kept out or not, measured), \"person\" (a person\nwith no face found and no keep-out at all; \"skin\" off a Mac: a skin-hued area in the upper\nframe with none), or \"outside the lift\" (a person mostly in the mask's falloff: `changed` is\nthen the share of them outside, percent, and the centre theirs).",
+            "type": "string"
+          },
+          "x": {
+            "description": "Centre, as fractions of the cropped output.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "changed",
+          "what",
+          "kept_out"
         ],
         "type": "object"
       },
@@ -2856,6 +2973,21 @@
         ],
         "type": "object"
       },
+      "SubjectShape": {
+        "description": "What a subject mask lifts.",
+        "oneOf": [
+          {
+            "const": "ellipses",
+            "description": "Its ellipses.",
+            "type": "string"
+          },
+          {
+            "const": "people",
+            "description": "Its ellipses and the people's outline (the person matte, `matte`), on a Mac; elsewhere its\nellipses.",
+            "type": "string"
+          }
+        ]
+      },
       "Suggestion": {
         "description": "A suggestion for one photo.",
         "properties": {
@@ -2919,11 +3051,19 @@
           "$ref": "#/$defs/LookFrame"
         },
         "type": "array"
+      },
+      "needs_look": {
+        "description": "With --check: the frames whose check failed (a face may be missed, or a keep-out is off),\nthe only ones that need a human look.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
       }
     },
     "required": [
       "dir",
-      "frames"
+      "frames",
+      "needs_look"
     ],
     "title": "LookOut",
     "type": "object"
@@ -3203,6 +3343,45 @@
       "moves"
     ],
     "title": "MergeOut",
+    "type": "object"
+  },
+  "migrate-keepouts": {
+    "$defs": {
+      "DoneRow": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "what"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`migrate-keepouts --json`.",
+    "properties": {
+      "done": {
+        "description": "Edits whose output-frame keep-outs were moved into the upright photo (or would be).",
+        "items": {
+          "$ref": "#/$defs/DoneRow"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "done",
+      "dry_run"
+    ],
+    "title": "MigrateOut",
     "type": "object"
   },
   "open-in": {
@@ -5384,6 +5563,126 @@
   },
   "render": {
     "$defs": {
+      "Check": {
+        "description": "The automatic check of a frame's keep-outs.",
+        "properties": {
+          "empty_keepouts": {
+            "description": "Keep-outs (output fractions, centres) with no head found near them: on empty background or a\nshoulder, perhaps stale. Said, not failed.",
+            "items": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found\nor a keep-out.",
+            "type": "boolean"
+          },
+          "regions": {
+            "description": "The places measured, worst first (at most 12).",
+            "items": {
+              "$ref": "#/$defs/Region"
+            },
+            "type": "array"
+          },
+          "why": {
+            "description": "Why not, in a sentence with the place (\"skin changed 6.1% inside a person at (0.62, 0.31): a\nface may be missed\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "worst": {
+            "description": "The most any measured place changed, percent.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "worst",
+          "regions",
+          "empty_keepouts"
+        ],
+        "type": "object"
+      },
+      "Ellipse": {
+        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge), `angle` its turn in degrees, clockwise (`rx` along the turned x axis;\n0: upright, the usual case: a face keep-out mapped through a straighten comes out turned).",
+        "properties": {
+          "angle": {
+            "format": "float",
+            "type": "number"
+          },
+          "cx": {
+            "format": "float",
+            "type": "number"
+          },
+          "cy": {
+            "format": "float",
+            "type": "number"
+          },
+          "feather": {
+            "default": 0.6000000238418579,
+            "format": "float",
+            "type": "number"
+          },
+          "rx": {
+            "format": "float",
+            "type": "number"
+          },
+          "ry": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cx",
+          "cy",
+          "rx",
+          "ry"
+        ],
+        "type": "object"
+      },
+      "Region": {
+        "description": "One place the check measured.",
+        "properties": {
+          "changed": {
+            "description": "How much its tones moved with Pop and Sheen, percent (mean |Δ luminance| / luminance).",
+            "format": "float",
+            "type": "number"
+          },
+          "kept_out": {
+            "description": "Inside a keep-out of the edit.",
+            "type": "boolean"
+          },
+          "what": {
+            "description": "What it is: \"face\" or \"pose\" (a head found, kept out or not, measured), \"person\" (a person\nwith no face found and no keep-out at all; \"skin\" off a Mac: a skin-hued area in the upper\nframe with none), or \"outside the lift\" (a person mostly in the mask's falloff: `changed` is\nthen the share of them outside, percent, and the centre theirs).",
+            "type": "string"
+          },
+          "x": {
+            "description": "Centre, as fractions of the cropped output.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "changed",
+          "what",
+          "kept_out"
+        ],
+        "type": "object"
+      },
       "Stats": {
         "description": "Measurements of a rendered (cropped) frame, for an agent and for [`auto`].",
         "properties": {
@@ -5448,6 +5747,17 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "`render --json`.",
     "properties": {
+      "check": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Check"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The keep-out check (with --suggested, or --check)."
+      },
       "file": {
         "type": "string"
       },
@@ -5455,6 +5765,13 @@
         "format": "uint32",
         "minimum": 0,
         "type": "integer"
+      },
+      "keepouts": {
+        "description": "The face keep-outs in the rendered frame's coordinates.",
+        "items": {
+          "$ref": "#/$defs/Ellipse"
+        },
+        "type": "array"
       },
       "out": {
         "type": "string"
@@ -5478,7 +5795,8 @@
       "width",
       "height",
       "suggested",
-      "stats"
+      "stats",
+      "keepouts"
     ],
     "title": "RenderOut",
     "type": "object"
@@ -5931,9 +6249,61 @@
   },
   "suggest-edit": {
     "$defs": {
-      "Ellipse": {
-        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge).",
+      "Check": {
+        "description": "The automatic check of a frame's keep-outs.",
         "properties": {
+          "empty_keepouts": {
+            "description": "Keep-outs (output fractions, centres) with no head found near them: on empty background or a\nshoulder, perhaps stale. Said, not failed.",
+            "items": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found\nor a keep-out.",
+            "type": "boolean"
+          },
+          "regions": {
+            "description": "The places measured, worst first (at most 12).",
+            "items": {
+              "$ref": "#/$defs/Region"
+            },
+            "type": "array"
+          },
+          "why": {
+            "description": "Why not, in a sentence with the place (\"skin changed 6.1% inside a person at (0.62, 0.31): a\nface may be missed\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "worst": {
+            "description": "The most any measured place changed, percent.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "worst",
+          "regions",
+          "empty_keepouts"
+        ],
+        "type": "object"
+      },
+      "Ellipse": {
+        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge), `angle` its turn in degrees, clockwise (`rx` along the turned x axis;\n0: upright, the usual case: a face keep-out mapped through a straighten comes out turned).",
+        "properties": {
+          "angle": {
+            "format": "float",
+            "type": "number"
+          },
           "cx": {
             "format": "float",
             "type": "number"
@@ -6066,7 +6436,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
         "properties": {
           "ellipses": {
             "items": {
@@ -6084,6 +6454,17 @@
               "$ref": "#/$defs/Ellipse"
             },
             "type": "array"
+          },
+          "keepouts": {
+            "description": "Face keep-outs in the upright photo (see above).",
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
+          },
+          "subject": {
+            "$ref": "#/$defs/SubjectShape",
+            "description": "What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;\nstream AUTOFACE: the lift follows the person, not only an ellipse)."
           }
         },
         "required": [
@@ -6091,6 +6472,56 @@
           "ev"
         ],
         "type": "object"
+      },
+      "Region": {
+        "description": "One place the check measured.",
+        "properties": {
+          "changed": {
+            "description": "How much its tones moved with Pop and Sheen, percent (mean |Δ luminance| / luminance).",
+            "format": "float",
+            "type": "number"
+          },
+          "kept_out": {
+            "description": "Inside a keep-out of the edit.",
+            "type": "boolean"
+          },
+          "what": {
+            "description": "What it is: \"face\" or \"pose\" (a head found, kept out or not, measured), \"person\" (a person\nwith no face found and no keep-out at all; \"skin\" off a Mac: a skin-hued area in the upper\nframe with none), or \"outside the lift\" (a person mostly in the mask's falloff: `changed` is\nthen the share of them outside, percent, and the centre theirs).",
+            "type": "string"
+          },
+          "x": {
+            "description": "Centre, as fractions of the cropped output.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "changed",
+          "what",
+          "kept_out"
+        ],
+        "type": "object"
+      },
+      "SubjectShape": {
+        "description": "What a subject mask lifts.",
+        "oneOf": [
+          {
+            "const": "ellipses",
+            "description": "Its ellipses.",
+            "type": "string"
+          },
+          {
+            "const": "people",
+            "description": "Its ellipses and the people's outline (the person matte, `matte`), on a Mac; elsewhere its\nellipses.",
+            "type": "string"
+          }
+        ]
       }
     },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6100,11 +6531,29 @@
         "description": "\"agent\" (--params) or \"auto\" (--auto alone).",
         "type": "string"
       },
+      "check": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Check"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The keep-out check of the look on this photo (null with --no-check)."
+      },
       "dry_run": {
         "type": "boolean"
       },
       "file": {
         "type": "string"
+      },
+      "keepouts": {
+        "description": "The look's face keep-outs in the cropped output now, for convenience (stored in the upright\nphoto: `look.mask.keepouts`; `mask.faces` an agent sends are moved there).",
+        "items": {
+          "$ref": "#/$defs/Ellipse"
+        },
+        "type": "array"
       },
       "look": {
         "$ref": "#/$defs/Look",
@@ -6119,6 +6568,7 @@
       "look",
       "reason",
       "by",
+      "keepouts",
       "dry_run"
     ],
     "title": "SuggestOut",
@@ -6127,8 +6577,12 @@
   "suggestions": {
     "$defs": {
       "Ellipse": {
-        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge).",
+        "description": "One subject's ellipse, in the cropped output: centre as fractions of its width and height,\nradii as shares of its long edge, `feather` the share of the radius over which the darkening\nfades in (0: a hard edge), `angle` its turn in degrees, clockwise (`rx` along the turned x axis;\n0: upright, the usual case: a face keep-out mapped through a straighten comes out turned).",
         "properties": {
+          "angle": {
+            "format": "float",
+            "type": "number"
+          },
           "cx": {
             "format": "float",
             "type": "number"
@@ -6286,7 +6740,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). The face keep-outs (process 3) are the faces Pop and Sheen leave alone:\nSheen is for long hair, never faces or the wisps at their edge.\n\nKeep-outs live in `keepouts`, in the **upright photo** (before the edit's quarter turns,\nstraighten and crop: centre as fractions of its width and height, radii as shares of its long\nedge, `angle` clockwise), so a later turn or crop never moves them off the faces; every render\nmaps them into its output (`keepout::resolve`, mirrored in gldevelop.ts). `faces` are keep-outs in\nthe cropped output's coordinates, as edits before stream AUTOFACE stored them (and as an agent may\nstill send them: `suggest` moves them into `keepouts` for the geometry they were made in); they\nrender where they are, and become `keepouts` when the edit is read (`keepout::migrate`).",
         "properties": {
           "ellipses": {
             "items": {
@@ -6304,6 +6758,17 @@
               "$ref": "#/$defs/Ellipse"
             },
             "type": "array"
+          },
+          "keepouts": {
+            "description": "Face keep-outs in the upright photo (see above).",
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
+          },
+          "subject": {
+            "$ref": "#/$defs/SubjectShape",
+            "description": "What is lifted: the ellipses (the default), or the people Vision outlines as well (`matte`;\nstream AUTOFACE: the lift follows the person, not only an ellipse)."
           }
         },
         "required": [
@@ -6311,6 +6776,21 @@
           "ev"
         ],
         "type": "object"
+      },
+      "SubjectShape": {
+        "description": "What a subject mask lifts.",
+        "oneOf": [
+          {
+            "const": "ellipses",
+            "description": "Its ellipses.",
+            "type": "string"
+          },
+          {
+            "const": "people",
+            "description": "Its ellipses and the people's outline (the person matte, `matte`), on a Mac; elsewhere its\nellipses.",
+            "type": "string"
+          }
+        ]
       },
       "Suggestion": {
         "description": "A suggestion for one photo.",

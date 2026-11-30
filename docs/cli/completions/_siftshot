@@ -1839,6 +1839,7 @@ _arguments "${_arguments_options[@]}" : \
 '--size=[Long edge of each preview, px]:SIZE:_default' \
 '--out=[Write the previews here instead of a new temporary folder]:OUT:_files' \
 '--picks[Only your picks]' \
+'--check[Check each frame'\''s face keep-outs (what the owner would see\: the suggestion, else the edit)\: Pop and Sheen on and off, the change on the faces found and the people. Lists only the frames that need a human look]' \
 '--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -1851,6 +1852,7 @@ _arguments "${_arguments_options[@]}" : \
 '--style=[The look --auto makes\: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist'\''s glow, colour as shot\: premium club photos)]:STYLE:(natural club)' \
 '--reason=[Why, in a few words (shown to the owner). --auto gives its own when left out]:REASON:_default' \
 '--auto[Compute it from the faces (or marked subjects) and the frame'\''s stats; --params then refines it]' \
+'--no-check[Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)]' \
 '-n[Show the look that would be stored; store nothing]' \
 '--dry-run[Show the look that would be stored; store nothing]' \
 '-y[Don'\''t ask]' \
@@ -1867,10 +1869,23 @@ _arguments "${_arguments_options[@]}" : \
 '--size=[Long edge, px]:SIZE:_default' \
 '--suggested[With the photo'\''s suggested edit applied]' \
 '--camera-picture[Start from the camera'\''s own JPEG instead of developing the raw'\''s sensor data (to compare; Settings \`develop_from_raw\` sets the default)]' \
+'--check[Also check the face keep-outs (always with --suggested)]' \
 '--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':file -- The photo:_files' \
+&& ret=0
+;;
+(migrate-keepouts)
+_arguments "${_arguments_options[@]}" : \
+'-n[Say what would move; write nothing]' \
+'--dry-run[Say what would move; write nothing]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::targets -- A day folder, or photos:_files' \
 && ret=0
 ;;
 (suggestions)
@@ -2523,6 +2538,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(migrate-keepouts)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (suggestions)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2607,6 +2626,7 @@ _siftshot_commands() {
 'look:Editing as an agent\: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame'\''s crop, subjects (the owner'\''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only' \
 'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library' \
 'render:Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it' \
+'migrate-keepouts:Move face keep-outs saved in the cropped output'\''s coordinates (edits before stream AUTOFACE) into the upright photo, through each edit'\''s own crop, straighten and turns\: the picture is unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in memory already; this writes it' \
 'suggestions:The suggested edits in a day folder (stale ones said\: the crop changed since). Reads only' \
 'apply-suggestion:Apply suggested edits\: each merged into its photo'\''s edit (the owner'\''s crop kept), as one change' \
 'dismiss-suggestion:Forget suggested edits' \
@@ -2856,6 +2876,7 @@ _siftshot__subcmd__help_commands() {
 'look:Editing as an agent\: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame'\''s crop, subjects (the owner'\''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only' \
 'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library' \
 'render:Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it' \
+'migrate-keepouts:Move face keep-outs saved in the cropped output'\''s coordinates (edits before stream AUTOFACE) into the upright photo, through each edit'\''s own crop, straighten and turns\: the picture is unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in memory already; this writes it' \
 'suggestions:The suggested edits in a day folder (stale ones said\: the crop changed since). Reads only' \
 'apply-suggestion:Apply suggested edits\: each merged into its photo'\''s edit (the owner'\''s crop kept), as one change' \
 'dismiss-suggestion:Forget suggested edits' \
@@ -3065,6 +3086,11 @@ _siftshot__subcmd__help__subcmd__mark_commands() {
 _siftshot__subcmd__help__subcmd__merge_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__migrate-keepouts_commands] )) ||
+_siftshot__subcmd__help__subcmd__migrate-keepouts_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help migrate-keepouts commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__open-in_commands] )) ||
 _siftshot__subcmd__help__subcmd__open-in_commands() {
@@ -3603,6 +3629,11 @@ _siftshot__subcmd__mark_commands() {
 _siftshot__subcmd__merge_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot merge commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__migrate-keepouts_commands] )) ||
+_siftshot__subcmd__migrate-keepouts_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot migrate-keepouts commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__open-in_commands] )) ||
 _siftshot__subcmd__open-in_commands() {

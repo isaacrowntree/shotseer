@@ -135,6 +135,7 @@
       <a class="chip" href="#siftshot-look">siftshot look</a>
       <a class="chip" href="#siftshot-suggest-edit">siftshot suggest-edit</a>
       <a class="chip" href="#siftshot-render">siftshot render</a>
+      <a class="chip" href="#siftshot-migrate-keepouts">siftshot migrate-keepouts</a>
       <a class="chip" href="#siftshot-suggestions">siftshot suggestions</a>
       <a class="chip" href="#siftshot-apply-suggestion">siftshot apply-suggestion</a>
       <a class="chip" href="#siftshot-dismiss-suggestion">siftshot dismiss-suggestion</a>
@@ -199,6 +200,7 @@
       <li><a href="#siftshot-look"><code>look</code></a> Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame's crop, subjects (the owner's marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only</li>
       <li><a href="#siftshot-suggest-edit"><code>suggest-edit</code></a> Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library</li>
       <li><a href="#siftshot-render"><code>render</code></a> Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it</li>
+      <li><a href="#siftshot-migrate-keepouts"><code>migrate-keepouts</code></a> Move face keep-outs saved in the cropped output's coordinates (edits before stream AUTOFACE) into the upright photo, through each edit's own crop, straighten and turns: the picture is unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in memory already; this writes it</li>
       <li><a href="#siftshot-suggestions"><code>suggestions</code></a> The suggested edits in a day folder (stale ones said: the crop changed since). Reads only</li>
       <li><a href="#siftshot-apply-suggestion"><code>apply-suggestion</code></a> Apply suggested edits: each merged into its photo's edit (the owner's crop kept), as one change</li>
       <li><a href="#siftshot-dismiss-suggestion"><code>dismiss-suggestion</code></a> Forget suggested edits</li>
@@ -2018,6 +2020,8 @@
       <dd>Long edge of each preview, px <span class="muted">(default: <code>1024</code>)</span></dd>
       <dt><code>--out &lt;OUT&gt;</code></dt>
       <dd>Write the previews here instead of a new temporary folder</dd>
+      <dt><code>--check</code></dt>
+      <dd>Check each frame's face keep-outs (what the owner would see: the suggestion, else the edit): Pop and Sheen on and off, the change on the faces found and the people. Lists only the frames that need a human look</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>
@@ -2039,6 +2043,8 @@
       <dd>The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist's glow, colour as shot: premium club photos) <span class="muted">(default: <code>natural</code>; one of <code>natural</code>, <code>club</code>)</span></dd>
       <dt><code>--reason &lt;REASON&gt;</code></dt>
       <dd>Why, in a few words (shown to the owner). --auto gives its own when left out</dd>
+      <dt><code>--no-check</code></dt>
+      <dd>Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)</dd>
       <dt><code>-n, --dry-run</code></dt>
       <dd>Show the look that would be stored; store nothing</dd>
       <dt><code>-y, --yes</code></dt>
@@ -2064,6 +2070,25 @@
       <dd>Long edge, px <span class="muted">(default: <code>1600</code>)</span></dd>
       <dt><code>--camera-picture</code></dt>
       <dd>Start from the camera's own JPEG instead of developing the raw's sensor data (to compare; Settings `develop_from_raw` sets the default)</dd>
+      <dt><code>--check</code></dt>
+      <dd>Also check the face keep-outs (always with --suggested)</dd>
+      <dt><code>--json</code></dt>
+      <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
+      <dt><code>-h, --help</code></dt>
+      <dd>Print help</dd>
+    </dl>
+  </article>
+  <article class="cli-cmd" id="siftshot-migrate-keepouts">
+    <h2><a href="#siftshot-migrate-keepouts">siftshot migrate-keepouts</a></h2>
+    <p>Move face keep-outs saved in the cropped output's coordinates (edits before stream AUTOFACE) into the upright photo, through each edit's own crop, straighten and turns: the picture is unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in memory already; this writes it</p>
+    <pre class="usage">siftshot migrate-keepouts [OPTIONS] &lt;TARGETS&gt;...</pre>
+    <dl>
+      <dt><code>&lt;TARGETS&gt;</code></dt>
+      <dd>A day folder, or photos</dd>
+      <dt><code>-n, --dry-run</code></dt>
+      <dd>Say what would move; write nothing</dd>
+      <dt><code>-y, --yes</code></dt>
+      <dd>Don't ask</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>

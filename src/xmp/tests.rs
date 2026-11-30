@@ -657,9 +657,11 @@ fn every_field() -> Edit {
         purple_lum: 5.0,
         skin_lum: 12.0,
         mask: Some(crate::develop::grade::Mask {
-            ellipses: vec![crate::develop::grade::Ellipse { cx: 0.55, cy: 0.47, rx: 0.26, ry: 0.32, feather: 0.6 }],
+            ellipses: vec![crate::develop::grade::Ellipse { cx: 0.55, cy: 0.47, rx: 0.26, ry: 0.32, feather: 0.6, angle: 0.0 }],
             ev: 1.4,
-            faces: vec![crate::develop::grade::Ellipse { cx: 0.5, cy: 0.3, rx: 0.05, ry: 0.07, feather: 0.25 }],
+            faces: vec![crate::develop::grade::Ellipse { cx: 0.5, cy: 0.3, rx: 0.05, ry: 0.07, feather: 0.25, angle: 0.0 }],
+            keepouts: vec![],
+            ..Default::default()
         }),
         pop: 35.0,
         sheen: 40.0,

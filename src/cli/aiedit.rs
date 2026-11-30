@@ -7,6 +7,8 @@ use crate::cli::out::{self, Code, fail, fail_hint, say};
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
+use siftshot::develop::autoface::{self, Check};
+use siftshot::develop::grade::Ellipse;
 use siftshot::develop::subjects::{self, Subject};
 use siftshot::develop::suggest::{self, FaceBox, Look, Stats, SuggestionStatus};
 use siftshot::develop::{Edit, Geometry};
@@ -18,6 +20,9 @@ pub struct LookOut {
     /// The folder the previews were written to.
     pub dir: PathBuf,
     pub frames: Vec<LookFrame>,
+    /// With --check: the frames whose check failed (a face may be missed, or a keep-out is off),
+    /// the only ones that need a human look.
+    pub needs_look: Vec<PathBuf>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -41,8 +46,14 @@ pub struct LookFrame {
     /// Faces detected (Apple Vision on macOS, YuNet elsewhere), boxes in the preview's coordinates.
     pub faces: Vec<FaceBox>,
     pub stats: Stats,
+    /// The face keep-outs (Pop and Sheen leave them as shot) in the preview's coordinates, for
+    /// convenience: the edit keeps them in the upright photo (`edit.mask.keepouts`).
+    pub keepouts: Vec<Ellipse>,
     /// The photo's suggestion, if any (and whether a crop changed since made it stale).
     pub suggestion: Option<SuggestionStatus>,
+    /// With --check: the keep-out check of what the owner would see (the suggestion when there is
+    /// a fresh one, else the edit).
+    pub check: Option<Check>,
 }
 
 /// `suggest-edit --json`.
@@ -54,6 +65,11 @@ pub struct SuggestOut {
     pub reason: String,
     /// "agent" (--params) or "auto" (--auto alone).
     pub by: String,
+    /// The look's face keep-outs in the cropped output now, for convenience (stored in the upright
+    /// photo: `look.mask.keepouts`; `mask.faces` an agent sends are moved there).
+    pub keepouts: Vec<Ellipse>,
+    /// The keep-out check of the look on this photo (null with --no-check).
+    pub check: Option<Check>,
     pub dry_run: bool,
 }
 
@@ -67,6 +83,18 @@ pub struct RenderOut {
     /// Rendered with the photo's suggestion applied.
     pub suggested: bool,
     pub stats: Stats,
+    /// The face keep-outs in the rendered frame's coordinates.
+    pub keepouts: Vec<Ellipse>,
+    /// The keep-out check (with --suggested, or --check).
+    pub check: Option<Check>,
+}
+
+/// `migrate-keepouts --json`.
+#[derive(Serialize, JsonSchema)]
+pub struct MigrateOut {
+    /// Edits whose output-frame keep-outs were moved into the upright photo (or would be).
+    pub done: Vec<DoneRow>,
+    pub dry_run: bool,
 }
 
 /// `suggestions --json`.
@@ -157,28 +185,50 @@ fn photos(targets: &[PathBuf], picks: bool) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// Faces of each photo from the cull's cache (measured now where missing), none with face checks
-/// off (`SIFTSHOT_FACES=off`) or without an engine.
-fn faces(paths: &[PathBuf]) -> Vec<Vec<siftshot::faces::Face>> {
-    let Some(engine) = siftshot::faces::Engine::load() else { return vec![vec![]; paths.len()] };
+/// Each photo's faces from the cull's cache (measured now where missing): its main faces (the
+/// subjects' circles) and all of them (for keep-outs); none with face checks off
+/// (`SIFTSHOT_FACES=off`) or without an engine.
+fn faces(paths: &[PathBuf], engine: Option<&siftshot::faces::Engine>) -> Vec<(Vec<siftshot::faces::Face>, Vec<siftshot::faces::Face>)> {
+    let Some(engine) = engine else { return vec![(vec![], vec![]); paths.len()] };
     let mut cache = siftshot::cull::Cache::load();
-    let sig = siftshot::cull::measure_all_with(paths, &mut cache, Some(&engine));
+    let sig = siftshot::cull::measure_all_with(paths, &mut cache, Some(engine));
     cache.save();
     sig.into_iter()
         .map(|s| {
-            let Some(s) = s else { return vec![] };
-            let Some(set) = s.faces else { return vec![] };
+            let Some(s) = s else { return (vec![], vec![]) };
+            let Some(set) = s.faces else { return (vec![], vec![]) };
             let main = siftshot::faces::main_faces(&set.faces, s.aspect);
-            if main.is_empty() { set.faces } else { main.into_iter().map(|i| set.faces[i].clone()).collect() }
+            let m = if main.is_empty() { set.faces.clone() } else { main.into_iter().map(|i| set.faces[i].clone()).collect() };
+            (m, set.faces)
         })
         .collect()
+}
+
+/// An edit's keep-outs in its cropped output.
+fn keepouts_out(file: &Path, e: &Edit) -> Vec<Ellipse> {
+    let a = subjects::aspect_of(file).unwrap_or(1.5);
+    siftshot::develop::keepout::in_output(e, a)
+}
+
+/// The keep-out check of `edit` on `file` (heads found in it, the cull's faces among them).
+fn check_of(file: &Path, edit: &Edit, all: &[siftshot::faces::Face], engine: Option<&siftshot::faces::Engine>) -> Option<Check> {
+    let found = autoface::detect(file, edit, all, engine)?;
+    autoface::check(file, edit, &found)
+}
+
+/// A check in a line for people.
+fn said(c: &Check) -> String {
+    match &c.why {
+        Some(w) => format!("check: needs a look: {w}"),
+        None => format!("check: ok (faces changed {:.1}% at most)", c.worst),
+    }
 }
 
 fn stem(f: &Path) -> String {
     f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "photo".into())
 }
 
-pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathBuf>) -> Result<()> {
+pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathBuf>, check: bool) -> Result<()> {
     let files = photos(&targets, picks)?;
     if files.is_empty() {
         return Err(fail_hint(
@@ -190,16 +240,26 @@ pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathB
     let dir = out_dir.unwrap_or_else(|| std::env::temp_dir().join(format!("siftshot-look-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"))));
     std::fs::create_dir_all(&dir)?;
     let size = size.clamp(128, 4096);
-    let found = faces(&files);
+    let engine = siftshot::faces::Engine::load();
+    let found = faces(&files, engine.as_ref());
     let mut frames = vec![];
-    for (i, (f, fc)) in files.iter().zip(&found).enumerate() {
+    for (i, (f, (fc, all))) in files.iter().zip(&found).enumerate() {
         out::progress(&format!("looking {}/{}: {}", i + 1, files.len(), f.display()));
         let Some(s) = suggest::see(f, fc, size) else {
             tracing::warn!("couldn't render {}", f.display());
             continue;
         };
+        let suggestion = suggest::get(f);
+        let check = check.then(|| {
+            let shown = match &suggestion {
+                Some(st) if !st.stale => st.suggestion.look.onto(&s.edit),
+                _ => s.edit.clone(),
+            };
+            check_of(f, &shown, all, engine.as_ref())
+        });
         let preview = dir.join(format!("{}.jpg", stem(f)));
         std::fs::write(&preview, siftshot::preview::encode_jpeg(&s.image, 85).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?)?;
+        let keepouts = keepouts_out(f, &s.edit);
         frames.push(LookFrame {
             file: f.clone(),
             preview,
@@ -211,12 +271,24 @@ pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathB
             subjects_marked: s.marked,
             faces: s.faces,
             stats: s.stats,
-            suggestion: suggest::get(f),
+            keepouts,
+            suggestion,
+            check: check.flatten(),
         });
     }
     out::end_progress();
+    let needs_look: Vec<PathBuf> = frames.iter().filter(|f| f.check.as_ref().is_some_and(|c| !c.ok)).map(|f| f.file.clone()).collect();
     if out::json() {
-        return out::emit("look", &LookOut { dir, frames });
+        return out::emit("look", &LookOut { dir, frames, needs_look });
+    }
+    if check {
+        // The summary: only the frames that need a human look.
+        let checked = frames.iter().filter(|f| f.check.is_some()).count();
+        println!("checked {checked} frame(s): {} need a look", needs_look.len());
+        for f in frames.iter().filter(|f| f.check.as_ref().is_some_and(|c| !c.ok)) {
+            println!("  {}: {}", f.file.display(), f.check.as_ref().and_then(|c| c.why.clone()).unwrap_or_default());
+        }
+        return Ok(());
     }
     println!("previews in {}", dir.display());
     for fr in &frames {
@@ -231,12 +303,14 @@ pub fn look(targets: Vec<PathBuf>, picks: bool, size: u32, out_dir: Option<PathB
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments, reason = "one per flag of the command")]
 pub fn suggest_edit(
     file: PathBuf,
     params: Option<String>,
     auto: bool,
     style: suggest::Style,
     reason: Option<String>,
+    check: bool,
     dry_run: bool,
     yes: bool,
 ) -> Result<()> {
@@ -251,10 +325,12 @@ pub fn suggest_edit(
     }
     let now = siftshot::develop::effective_edit(&file);
     let (mut look, mut why) = (Look::of(&now), String::new());
+    let engine = siftshot::faces::Engine::load();
+    let (fc, all) =
+        if auto || check { faces(std::slice::from_ref(&file), engine.as_ref()).pop().unwrap_or_default() } else { (vec![], vec![]) };
     if auto {
-        let fc = faces(std::slice::from_ref(&file)).pop().unwrap_or_default();
-        (look, why) =
-            suggest::auto_styled(&file, &fc, style).ok_or_else(|| fail(Code::Failed, format!("couldn't render {}", file.display())))?;
+        (look, why) = suggest::auto_styled(&file, &fc, &all, style, engine.as_ref())
+            .ok_or_else(|| fail(Code::Failed, format!("couldn't render {}", file.display())))?;
     }
     if let Some(p) = &params {
         let v: serde_json::Value = serde_json::from_str(p).map_err(|e| fail(Code::Usage, format!("--params isn't JSON: {e}")))?;
@@ -266,18 +342,26 @@ pub fn suggest_edit(
         _ => return Err(fail_hint(Code::Usage, "a suggestion needs a reason", "Pass --reason 'what and why, in a few words'.")),
     };
     let by = if params.is_some() { "agent" } else { "auto" };
+    // Keep-outs sent in the cropped output move into the upright photo, as stored.
+    let look = suggest::normalize(&file, &look);
+    let edit = look.onto(&now);
+    let checked = if check { check_of(&file, &edit, &all, engine.as_ref()) } else { None };
     if !dry_run {
         out::confirm(&format!("Store a suggested edit for {}?", file.display()), yes)?;
         suggest::suggest(&file, &look, &reason, by)?;
     }
     say!("{}{}: {reason}", file.display(), if dry_run { " (dry run)" } else { "" });
+    if let Some(c) = &checked {
+        say!("{}", said(c));
+    }
     if out::json() {
-        out::emit("suggest-edit", &SuggestOut { file, look, reason, by: by.into(), dry_run })?;
+        let keepouts = keepouts_out(&file, &edit);
+        out::emit("suggest-edit", &SuggestOut { file, look, reason, by: by.into(), keepouts, check: checked, dry_run })?;
     }
     Ok(())
 }
 
-pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, camera_picture: bool) -> Result<()> {
+pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, camera_picture: bool, check: bool) -> Result<()> {
     there(&file)?;
     if camera_picture {
         // SAFETY: set once, before any other thread of this one-command process reads the environment.
@@ -298,10 +382,30 @@ pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, came
     }
     std::fs::write(&out_file, siftshot::preview::encode_jpeg(&s.image, 88).ok_or_else(|| anyhow::anyhow!("couldn't encode"))?)?;
     say!("{}", out_file.display());
+    let checked = if suggested || check {
+        let engine = siftshot::faces::Engine::load();
+        let (_, all) = faces(std::slice::from_ref(&file), engine.as_ref()).pop().unwrap_or_default();
+        check_of(&file, &edit, &all, engine.as_ref())
+    } else {
+        None
+    };
+    if let Some(c) = &checked {
+        say!("{}", said(c));
+    }
     if out::json() {
+        let keepouts = keepouts_out(&file, &edit);
         out::emit(
             "render",
-            &RenderOut { file, out: out_file, width: s.image.width(), height: s.image.height(), suggested, stats: s.stats },
+            &RenderOut {
+                file,
+                out: out_file,
+                width: s.image.width(),
+                height: s.image.height(),
+                suggested,
+                stats: s.stats,
+                keepouts,
+                check: checked,
+            },
         )?;
     }
     Ok(())
@@ -439,6 +543,43 @@ pub fn subjects(file: PathBuf, set: Option<String>, dry_run: bool, yes: bool) ->
     }
     for (i, s) in list.iter().enumerate() {
         println!("#{} at {:.3}, {:.3}  radius {:.3}", i + 1, s.x, s.y, s.r);
+    }
+    Ok(())
+}
+
+/// `migrate-keepouts`: the edits of the named photos (or a day folder's) whose face keep-outs are
+/// still in the cropped output's coordinates (made before stream AUTOFACE) get them moved into the
+/// upright photo through the edit's own geometry: the render is unchanged, and a later turn or crop
+/// keeps them on the faces. (Reading an edit does this in memory already; this writes it.)
+pub fn migrate_keepouts(targets: Vec<PathBuf>, dry_run: bool, yes: bool) -> Result<()> {
+    let files = photos(&targets, false)?;
+    let todo: Vec<(PathBuf, Edit)> = files
+        .into_iter()
+        .filter_map(|f| {
+            let root = siftshot::library::root_of(&f)?;
+            let saved = siftshot::develop::edit_in(&siftshot::develop::load_edits(&root), &root, &f)?;
+            siftshot::develop::keepout::needs_migration(&saved).then_some((f, saved))
+        })
+        .collect();
+    if !dry_run && !todo.is_empty() {
+        out::confirm(&format!("Move the face keep-outs of {} edit(s) into the upright photo?", todo.len()), yes)?;
+    }
+    let mut done = vec![];
+    for (f, saved) in todo {
+        let n = saved.mask.as_ref().map_or(0, |m| m.faces.len());
+        let what = format!("{n} keep-out(s) moved into the upright photo");
+        if !dry_run {
+            let moved = siftshot::develop::keepout::migrate_for(&f, saved);
+            siftshot::develop::save_edit(&f, &moved)?;
+        }
+        say!("{}{}: {what}", f.display(), if dry_run { " (dry run)" } else { "" });
+        done.push(DoneRow { file: f, what });
+    }
+    if done.is_empty() {
+        say!("nothing to move: every keep-out is already in the upright photo");
+    }
+    if out::json() {
+        out::emit("migrate-keepouts", &MigrateOut { done, dry_run })?;
     }
     Ok(())
 }

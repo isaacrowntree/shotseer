@@ -554,6 +554,11 @@ pub(crate) enum Cmd {
         /// Write the previews here instead of a new temporary folder.
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Check each frame's face keep-outs (what the owner would see: the suggestion, else the
+        /// edit): Pop and Sheen on and off, the change on the faces found and the people. Lists only
+        /// the frames that need a human look.
+        #[arg(long)]
+        check: bool,
     },
     /// Store a suggested edit for a photo: the colour and subject half (exposure, white balance,
     /// blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner
@@ -575,6 +580,9 @@ pub(crate) enum Cmd {
         /// Why, in a few words (shown to the owner). --auto gives its own when left out.
         #[arg(long)]
         reason: Option<String>,
+        /// Skip the face keep-out check (Pop and Sheen on and off over the faces and people found).
+        #[arg(long)]
+        no_check: bool,
         /// Show the look that would be stored; store nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
@@ -599,6 +607,24 @@ pub(crate) enum Cmd {
         /// Settings `develop_from_raw` sets the default).
         #[arg(long)]
         camera_picture: bool,
+        /// Also check the face keep-outs (always with --suggested).
+        #[arg(long)]
+        check: bool,
+    },
+    /// Move face keep-outs saved in the cropped output's coordinates (edits before stream AUTOFACE)
+    /// into the upright photo, through each edit's own crop, straighten and turns: the picture is
+    /// unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in
+    /// memory already; this writes it.
+    MigrateKeepouts {
+        /// A day folder, or photos.
+        #[arg(required = true)]
+        targets: Vec<PathBuf>,
+        /// Say what would move; write nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
     /// The suggested edits in a day folder (stale ones said: the crop changed since). Reads only.
     Suggestions {
@@ -1604,15 +1630,18 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Xmp { dir, ai_tags, dry_run, .. } => cli::xmp::run(&dir, ai_tags, dry_run),
         Cmd::Edit { files, .. } => cli::handoff::edit(&files),
         Cmd::Editors => cli::handoff::editors(),
-        Cmd::Look { targets, picks, size, out, .. } => cli::aiedit::look(targets, picks, size, out),
-        Cmd::SuggestEdit { file, params, auto, style, reason, dry_run, yes, .. } => {
+        Cmd::Look { targets, picks, size, out, check, .. } => cli::aiedit::look(targets, picks, size, out, check),
+        Cmd::SuggestEdit { file, params, auto, style, reason, no_check, dry_run, yes, .. } => {
             let style = match style {
                 StyleArg::Natural => siftshot::develop::suggest::Style::Natural,
                 StyleArg::Club => siftshot::develop::suggest::Style::Club,
             };
-            cli::aiedit::suggest_edit(file, params, auto, style, reason, dry_run, yes)
+            cli::aiedit::suggest_edit(file, params, auto, style, reason, !no_check, dry_run, yes)
         }
-        Cmd::Render { file, suggested, out, size, camera_picture } => cli::aiedit::render(file, suggested, out, size, camera_picture),
+        Cmd::Render { file, suggested, out, size, camera_picture, check } => {
+            cli::aiedit::render(file, suggested, out, size, camera_picture, check)
+        }
+        Cmd::MigrateKeepouts { targets, dry_run, yes } => cli::aiedit::migrate_keepouts(targets, dry_run, yes),
         Cmd::Suggestions { day, .. } => cli::aiedit::suggestions(day),
         Cmd::ApplySuggestion { files, day, dry_run, yes, .. } => cli::aiedit::apply_suggestion(files, day, dry_run, yes),
         Cmd::DismissSuggestion { files, day, dry_run, .. } => cli::aiedit::dismiss_suggestion(files, day, dry_run),

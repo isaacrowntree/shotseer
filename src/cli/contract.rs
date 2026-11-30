@@ -192,6 +192,7 @@ contract! {
     "look" => aiedit::LookOut, Document, Writes::Exempt("writes only small previews into a new temporary folder (or --out); the library isn't changed");
     "suggest-edit" => aiedit::SuggestOut, Document, Writes::DryRun;
     "render" => aiedit::RenderOut, Document, Writes::Exempt("writes only the JPEG named by --out; the library isn't changed");
+    "migrate-keepouts" => aiedit::MigrateOut, Document, Writes::DryRun;
     "suggestions" => aiedit::SuggestionsOut, Document, Writes::No;
     "apply-suggestion" => aiedit::ApplyOut, Document, Writes::DryRun;
     "dismiss-suggestion" => aiedit::ApplyOut, Document, Writes::DryRun;

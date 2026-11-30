@@ -161,6 +161,7 @@ The error object, `error`:
 | [`siftshot look`](#look) | one object | yes, no dry run: writes only small previews into a new temporary folder (or --out); the library isn't changed |
 | [`siftshot suggest-edit`](#suggest-edit) | one object | yes, `--dry-run` |
 | [`siftshot render`](#render) | one object | yes, no dry run: writes only the JPEG named by --out; the library isn't changed |
+| [`siftshot migrate-keepouts`](#migrate-keepouts) | one object | yes, `--dry-run` |
 | [`siftshot suggestions`](#suggestions) | one object | no |
 | [`siftshot apply-suggestion`](#apply-suggestion) | one object | yes, `--dry-run` |
 | [`siftshot dismiss-suggestion`](#dismiss-suggestion) | one object | yes, `--dry-run` |
@@ -1422,6 +1423,7 @@ Besides `schema` and `command`:
 |---|---|---|
 | `dir` | string | The folder the previews were written to. |
 | `frames` | array of LookFrame |  |
+| `needs_look` | array of string | With --check: the frames whose check failed (a face may be missed, or a keep-out is off), the only ones that need a human look. |
 
 
 ### suggest-edit
@@ -1433,8 +1435,10 @@ Besides `schema` and `command`:
 | field | type | |
 |---|---|---|
 | `by` | string | "agent" (--params) or "auto" (--auto alone). |
+| `check` | Check or null (may be absent) | The keep-out check of the look on this photo (null with --no-check). |
 | `dry_run` | boolean |  |
 | `file` | string |  |
+| `keepouts` | array of Ellipse | The look's face keep-outs in the cropped output now, for convenience (stored in the upright photo: `look.mask.keepouts`; `mask.faces` an agent sends are moved there). |
 | `look` | Look | The look stored (or that would be, with --dry-run): the colour/subject half of the edit. |
 | `reason` | string |  |
 
@@ -1447,12 +1451,26 @@ Besides `schema` and `command`:
 
 | field | type | |
 |---|---|---|
+| `check` | Check or null (may be absent) | The keep-out check (with --suggested, or --check). |
 | `file` | string |  |
 | `height` | integer |  |
+| `keepouts` | array of Ellipse | The face keep-outs in the rendered frame's coordinates. |
 | `out` | string |  |
 | `stats` | Stats |  |
 | `suggested` | boolean | Rendered with the photo's suggestion applied. |
 | `width` | integer |  |
+
+
+### migrate-keepouts
+
+`siftshot migrate-keepouts --json`: one object. `migrate-keepouts --json`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `done` | array of DoneRow | Edits whose output-frame keep-outs were moved into the upright photo (or would be). |
+| `dry_run` | boolean |  |
 
 
 ### suggestions

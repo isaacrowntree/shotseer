@@ -571,6 +571,107 @@ pub fn text_lines(img: &RgbImage) -> anyhow::Result<Vec<String>> {
     })
 }
 
+/// Vision's person segmentation of the picture behind `handler` at `quality`, at Vision's own size
+/// (0…255). None when it can't run.
+fn segmentation(handler: &VNImageRequestHandler, quality: VNGeneratePersonSegmentationRequestQualityLevel) -> Option<image::GrayImage> {
+    use objc2_core_video::{
+        CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth,
+        CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_OneComponent8,
+    };
+    // SAFETY: objc2 Vision / Core Video bindings on objects this function holds; the pixel buffer
+    // is read only while locked, within its rows.
+    unsafe {
+        let seg = VNGeneratePersonSegmentationRequest::new();
+        seg.setQualityLevel(quality);
+        seg.setOutputPixelFormat(kCVPixelFormatType_OneComponent8);
+        perform(handler, &[Retained::into_super(req!(seg))]).ok()?;
+        let o = seg.results().and_then(|r| r.firstObject())?;
+        let buf = o.pixelBuffer();
+        if CVPixelBufferLockBaseAddress(&buf, CVPixelBufferLockFlags::ReadOnly) != 0 {
+            return None;
+        }
+        let (mw, mh, row) = (CVPixelBufferGetWidth(&buf), CVPixelBufferGetHeight(&buf), CVPixelBufferGetBytesPerRow(&buf));
+        let base = CVPixelBufferGetBaseAddress(&buf) as *const u8;
+        let out = (!base.is_null() && mw > 0 && mh > 0).then(|| {
+            let bytes = std::slice::from_raw_parts(base, row * mh);
+            image::GrayImage::from_fn(mw as u32, mh as u32, |x, y| image::Luma([bytes[y as usize * row + x as usize]]))
+        });
+        CVPixelBufferUnlockBaseAddress(&buf, CVPixelBufferLockFlags::ReadOnly);
+        out
+    }
+}
+
+/// Stream AUTOFACE: the people in a picture as a matte (Vision's person segmentation at its accurate
+/// quality, 0…255, at Vision's own size), for the subject lift that follows the person outline.
+pub fn person_matte(img: &RgbImage) -> anyhow::Result<Option<image::GrayImage>> {
+    let _turn = VisionSlot::take();
+    autoreleasepool(|_| {
+        let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
+        Ok(segmentation(&handler(&cg), VNGeneratePersonSegmentationRequestQualityLevel::Accurate))
+    })
+}
+
+/// Stream AUTOFACE: what Vision sees of the people in a picture, for face keep-outs (`heads`): every
+/// face rectangle (the latest revision, which finds profiles; no confidence cut here), upper-body
+/// rectangles, the head joints of each body pose, and (with `segment`) the person segmentation mask
+/// at Vision's balanced quality. Boxes and points in px of `img`, top-left origin.
+pub fn people(img: &RgbImage, segment: bool) -> anyhow::Result<super::heads::Seen> {
+    let _turn = VisionSlot::take();
+    autoreleasepool(|_| {
+        let cg = cg_image(img).ok_or_else(|| anyhow::anyhow!("couldn't make a CGImage"))?;
+        let handler = handler(&cg);
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        let px = |b: CGRect| {
+            [b.origin.x as f32 * w, h - (b.origin.y + b.size.height) as f32 * h, b.size.width as f32 * w, b.size.height as f32 * h]
+        };
+        let mut seen = super::heads::Seen { w: img.width(), h: img.height(), ..Default::default() };
+        // SAFETY: objc2 Vision bindings on objects this function holds (unsafe only as generated); no
+        // pointer, lifetime or thread requirements.
+        unsafe {
+            let faces = VNDetectFaceRectanglesRequest::new();
+            let bodies = VNDetectHumanRectanglesRequest::new();
+            bodies.setUpperBodyOnly(true);
+            let pose = VNDetectHumanBodyPoseRequest::new();
+            perform(&handler, &[req!(faces), req!(bodies), req!(pose)])?;
+            for f in faces.results().map(|r| r.to_vec()).unwrap_or_default() {
+                seen.faces.push(super::heads::Cue { rect: px(f.boundingBox()), score: f.confidence() });
+            }
+            for b in bodies.results().map(|r| r.to_vec()).unwrap_or_default() {
+                seen.bodies.push(super::heads::Cue { rect: px(b.boundingBox()), score: b.confidence() });
+            }
+            let names: [(&VNHumanBodyPoseObservationJointName, &str); 8] = [
+                (VNHumanBodyPoseObservationJointNameNose, "nose"),
+                (VNHumanBodyPoseObservationJointNameLeftEye, "left_eye"),
+                (VNHumanBodyPoseObservationJointNameRightEye, "right_eye"),
+                (VNHumanBodyPoseObservationJointNameLeftEar, "left_ear"),
+                (VNHumanBodyPoseObservationJointNameRightEar, "right_ear"),
+                (VNHumanBodyPoseObservationJointNameNeck, "neck"),
+                (VNHumanBodyPoseObservationJointNameLeftShoulder, "left_shoulder"),
+                (VNHumanBodyPoseObservationJointNameRightShoulder, "right_shoulder"),
+            ];
+            for o in pose.results().map(|r| r.to_vec()).unwrap_or_default() {
+                let mut joints = vec![];
+                for (n, name) in names {
+                    if let Ok(p) = o.recognizedPointForJointName_error(n) {
+                        let c = p.confidence();
+                        if c > 0.0 {
+                            let l = p.location();
+                            joints.push(super::heads::Joint { name: name.into(), at: [l.x as f32 * w, h - l.y as f32 * h], score: c });
+                        }
+                    }
+                }
+                if !joints.is_empty() {
+                    seen.poses.push(super::heads::Pose { joints, score: o.confidence() });
+                }
+            }
+            if segment && let Some(full) = segmentation(&handler, VNGeneratePersonSegmentationRequestQualityLevel::Balanced) {
+                seen.mask = Some(super::heads::PersonMask::from_gray(&full, img.width(), img.height()));
+            }
+        }
+        Ok(seen)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
