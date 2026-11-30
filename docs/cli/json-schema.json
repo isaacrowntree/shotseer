@@ -3205,6 +3205,447 @@
     "title": "MergeOut",
     "type": "object"
   },
+  "mobile off": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "on": {
+        "type": "boolean"
+      },
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "on",
+      "url",
+      "dry_run"
+    ],
+    "title": "SwitchOut",
+    "type": "object"
+  },
+  "mobile on": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "on": {
+        "type": "boolean"
+      },
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "on",
+      "url",
+      "dry_run"
+    ],
+    "title": "SwitchOut",
+    "type": "object"
+  },
+  "mobile pair": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "code": {
+        "description": "The code to type if the camera can't scan (\"7KQ2M-X9D4R\").",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "until_ms": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "url": {
+        "description": "The address in the QR code (`https://<name>/pair#code=…`); null with --dry-run.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "dry_run"
+    ],
+    "title": "PairOut",
+    "type": "object"
+  },
+  "mobile qr": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "pairing": {
+        "type": "boolean"
+      },
+      "url": {
+        "description": "What the QR code holds: the pairing address while a code is shown, else the library's address.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "url",
+      "pairing"
+    ],
+    "title": "QrOut",
+    "type": "object"
+  },
+  "mobile revoke": {
+    "$defs": {
+      "MobileDevice": {
+        "description": "A paired phone as the app and the CLI show it (never its token).",
+        "properties": {
+          "address": {
+            "description": "The address it last came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Stable id (for Revoke).",
+            "type": "string"
+          },
+          "last_ms": {
+            "description": "When it last asked for anything.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name it gave (\"iPhone\", \"Anna's iPhone\").",
+            "type": "string"
+          },
+          "paired_ms": {
+            "description": "When it paired (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "scope": {
+            "$ref": "#/$defs/Scope"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "paired_ms"
+        ],
+        "type": "object"
+      },
+      "Scope": {
+        "description": "What a paired device may do.",
+        "oneOf": [
+          {
+            "const": "read",
+            "description": "Browse the library and share pictures from it.",
+            "type": "string"
+          },
+          {
+            "const": "write",
+            "description": "Also flag, star and label (not offered yet: the API refuses every write).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "revoked": {
+        "items": {
+          "$ref": "#/$defs/MobileDevice"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "revoked",
+      "dry_run"
+    ],
+    "title": "RevokeOut",
+    "type": "object"
+  },
+  "mobile status": {
+    "$defs": {
+      "MobileCert": {
+        "description": "What the certificate on disk is for and until when.",
+        "properties": {
+          "from_ms": {
+            "description": "Valid from / until (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "host": {
+            "description": "The one name it covers.",
+            "type": "string"
+          },
+          "issuer": {
+            "description": "Who issued it (\"R11\", \"(STAGING) …\").",
+            "type": "string"
+          },
+          "until_ms": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "host",
+          "from_ms",
+          "until_ms",
+          "issuer"
+        ],
+        "type": "object"
+      },
+      "MobileDevice": {
+        "description": "A paired phone as the app and the CLI show it (never its token).",
+        "properties": {
+          "address": {
+            "description": "The address it last came from.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Stable id (for Revoke).",
+            "type": "string"
+          },
+          "last_ms": {
+            "description": "When it last asked for anything.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name it gave (\"iPhone\", \"Anna's iPhone\").",
+            "type": "string"
+          },
+          "paired_ms": {
+            "description": "When it paired (milliseconds since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "scope": {
+            "$ref": "#/$defs/Scope"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "paired_ms"
+        ],
+        "type": "object"
+      },
+      "MobilePairingShown": {
+        "description": "The pairing code being shown, with its address and QR code.",
+        "properties": {
+          "code": {
+            "description": "\"7KQ2M-X9D4R\": to type on the phone if the camera can't scan.",
+            "type": "string"
+          },
+          "qr_svg": {
+            "description": "The QR code as SVG.",
+            "type": "string"
+          },
+          "until_ms": {
+            "format": "double",
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "url",
+          "until_ms",
+          "qr_svg"
+        ],
+        "type": "object"
+      },
+      "MobileRuntime": {
+        "description": "What the running app knows (written beside the settings for the CLI, `mobile-status.json`).",
+        "properties": {
+          "addresses": {
+            "description": "Served on these addresses.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "at_ms": {
+            "description": "When this was written (ms since 1970).",
+            "format": "double",
+            "type": "number"
+          },
+          "dns_ok": {
+            "description": "Does this computer's own DNS find the name at one of those addresses? None: not checked yet.\nFalse for a while after it's been set means the router hides it (DNS-rebinding protection).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "What to tell the owner.",
+            "type": "string"
+          },
+          "step": {
+            "$ref": "#/$defs/MobileStep"
+          }
+        },
+        "required": [
+          "step",
+          "message",
+          "addresses",
+          "at_ms"
+        ],
+        "type": "object"
+      },
+      "MobileStep": {
+        "description": "Where setting up stands.",
+        "oneOf": [
+          {
+            "const": "off",
+            "description": "Switched off.",
+            "type": "string"
+          },
+          {
+            "const": "no-network",
+            "description": "No LAN address (not on a network).",
+            "type": "string"
+          },
+          {
+            "const": "name-taken",
+            "description": "The DNS broker refused this install's name (bound to another key).",
+            "type": "string"
+          },
+          {
+            "const": "working",
+            "description": "Writing the DNS record or getting the certificate.",
+            "type": "string"
+          },
+          {
+            "const": "ready",
+            "description": "Serving.",
+            "type": "string"
+          },
+          {
+            "const": "problem",
+            "description": "Stopped by a problem (`message` says which).",
+            "type": "string"
+          }
+        ]
+      },
+      "Scope": {
+        "description": "What a paired device may do.",
+        "oneOf": [
+          {
+            "const": "read",
+            "description": "Browse the library and share pictures from it.",
+            "type": "string"
+          },
+          {
+            "const": "write",
+            "description": "Also flag, star and label (not offered yet: the API refuses every write).",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Settings › Phone and `siftshot mobile status`.",
+    "properties": {
+      "cert": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MobileCert"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The certificate on disk."
+      },
+      "devices": {
+        "items": {
+          "$ref": "#/$defs/MobileDevice"
+        },
+        "type": "array"
+      },
+      "host": {
+        "description": "`<install-id>.siftshot.<zone>` (None until the install id is made, when first switched on or paired).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "on": {
+        "type": "boolean"
+      },
+      "pairing": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MobilePairingShown"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "port": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "runtime": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MobileRuntime"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The app's own state (None: the app isn't running it, CLI only)."
+      },
+      "staging": {
+        "type": "boolean"
+      },
+      "url": {
+        "description": "What phones open.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "on",
+      "port",
+      "staging",
+      "devices"
+    ],
+    "title": "MobileStatus",
+    "type": "object"
+  },
   "open-in": {
     "$defs": {
       "Editor": {
@@ -5243,6 +5684,176 @@
     "title": "PublishLiveEvent",
     "type": "object"
   },
+  "publish nexxara match": {
+    "$defs": {
+      "Action": {
+        "description": "What happens to a local photo.",
+        "oneOf": [
+          {
+            "const": "new",
+            "description": "Uploaded as a new photo.",
+            "type": "string"
+          },
+          {
+            "const": "replace",
+            "description": "Its new file takes over the gallery photo it matched.",
+            "type": "string"
+          },
+          {
+            "const": "skip",
+            "description": "Nothing to send: this file is in the gallery already.",
+            "type": "string"
+          }
+        ]
+      },
+      "Counts": {
+        "description": "The counts of a plan.",
+        "properties": {
+          "new": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "replace": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skip": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "replace",
+          "skip"
+        ],
+        "type": "object"
+      },
+      "Item": {
+        "description": "One local photo's plan.",
+        "properties": {
+          "action": {
+            "$ref": "#/$defs/Action"
+          },
+          "content_hash": {
+            "description": "Its idempotency key now.",
+            "type": "string"
+          },
+          "file_name": {
+            "description": "The name it goes as.",
+            "type": "string"
+          },
+          "matched_by": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MatchedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "description": "Anything worth saying (\"3 gallery photos are named DSC01019: the oldest is replaced\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "type": "string"
+          },
+          "remote_id": {
+            "description": "The gallery photo it matched (replaced, or already there).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "photo",
+          "action",
+          "content_hash",
+          "file_name"
+        ],
+        "type": "object"
+      },
+      "MatchedBy": {
+        "description": "How a local photo was matched to a gallery photo.",
+        "oneOf": [
+          {
+            "const": "record",
+            "description": "Siftshot's record of what it sent.",
+            "type": "string"
+          },
+          {
+            "const": "name",
+            "description": "The file name.",
+            "type": "string"
+          },
+          {
+            "const": "hash",
+            "description": "Its idempotency key: the same file is in the gallery.",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "Your photos matched to a gallery's (contract v1.2): each one new, replace (its file changed\nsince it went: a new edit) or skip (that file is there already), how it was matched, and the\ncounts. `upload --replace|--dry-run`'s `plan` line, and `publish nexxara match`'s answer.",
+    "properties": {
+      "counts": {
+        "$ref": "#/$defs/Counts"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "edition": {
+        "type": "string"
+      },
+      "gallery_photos": {
+        "description": "Photos in the gallery now.",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "items": {
+        "items": {
+          "$ref": "#/$defs/Item"
+        },
+        "type": "array"
+      },
+      "recorded": {
+        "description": "Matches remembered for `upload --replace` (`match` without --dry-run, and `upload` for the\nphotos it skips).",
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "replace": {
+        "description": "Changed photos go as replacements (`--replace`; `match` plans as if).",
+        "type": "boolean"
+      },
+      "server": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "server",
+      "edition",
+      "replace",
+      "counts",
+      "gallery_photos",
+      "items",
+      "recorded",
+      "dry_run"
+    ],
+    "title": "PublishPlan",
+    "type": "object"
+  },
   "publish nexxara signin": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "description": "`publish nexxara signin` lines: `code` (`userCode`, `verificationUri`, `verificationUriComplete`,\n`expiresIn`), then `signed_in` (`account`).",
@@ -5306,11 +5917,189 @@
     "type": "object"
   },
   "publish nexxara upload": {
+    "$defs": {
+      "Action": {
+        "description": "What happens to a local photo.",
+        "oneOf": [
+          {
+            "const": "new",
+            "description": "Uploaded as a new photo.",
+            "type": "string"
+          },
+          {
+            "const": "replace",
+            "description": "Its new file takes over the gallery photo it matched.",
+            "type": "string"
+          },
+          {
+            "const": "skip",
+            "description": "Nothing to send: this file is in the gallery already.",
+            "type": "string"
+          }
+        ]
+      },
+      "Counts": {
+        "description": "The counts of a plan.",
+        "properties": {
+          "new": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "replace": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skip": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "replace",
+          "skip"
+        ],
+        "type": "object"
+      },
+      "Item": {
+        "description": "One local photo's plan.",
+        "properties": {
+          "action": {
+            "$ref": "#/$defs/Action"
+          },
+          "content_hash": {
+            "description": "Its idempotency key now.",
+            "type": "string"
+          },
+          "file_name": {
+            "description": "The name it goes as.",
+            "type": "string"
+          },
+          "matched_by": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MatchedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "description": "Anything worth saying (\"3 gallery photos are named DSC01019: the oldest is replaced\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo": {
+            "type": "string"
+          },
+          "remote_id": {
+            "description": "The gallery photo it matched (replaced, or already there).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "photo",
+          "action",
+          "content_hash",
+          "file_name"
+        ],
+        "type": "object"
+      },
+      "MatchedBy": {
+        "description": "How a local photo was matched to a gallery photo.",
+        "oneOf": [
+          {
+            "const": "record",
+            "description": "Siftshot's record of what it sent.",
+            "type": "string"
+          },
+          {
+            "const": "name",
+            "description": "The file name.",
+            "type": "string"
+          },
+          {
+            "const": "hash",
+            "description": "Its idempotency key: the same file is in the gallery.",
+            "type": "string"
+          }
+        ]
+      },
+      "PublishPlan": {
+        "description": "Your photos matched to a gallery's (contract v1.2): each one new, replace (its file changed\nsince it went: a new edit) or skip (that file is there already), how it was matched, and the\ncounts. `upload --replace|--dry-run`'s `plan` line, and `publish nexxara match`'s answer.",
+        "properties": {
+          "counts": {
+            "$ref": "#/$defs/Counts"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "edition": {
+            "type": "string"
+          },
+          "gallery_photos": {
+            "description": "Photos in the gallery now.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Item"
+            },
+            "type": "array"
+          },
+          "recorded": {
+            "description": "Matches remembered for `upload --replace` (`match` without --dry-run, and `upload` for the\nphotos it skips).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "replace": {
+            "description": "Changed photos go as replacements (`--replace`; `match` plans as if).",
+            "type": "boolean"
+          },
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "edition",
+          "replace",
+          "counts",
+          "gallery_photos",
+          "items",
+          "recorded",
+          "dry_run"
+        ],
+        "type": "object"
+      }
+    },
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "description": "`publish nexxara upload` lines: `progress` (`progress`: done, total, failed, stage…) then `end`\n(`report`: sent, duplicates, failed, results per photo, job id, url).",
+    "description": "`publish nexxara upload` lines: `plan` (with `--replace` or `--dry-run`: `plan`, the gallery's\nphotos matched to yours, each new, replace or skip, and their counts; with `--dry-run` the only\nline), `progress` (`progress`: done, total, failed, stage…) then `end` (`report`: sent,\nreplaced, duplicates, failed, results per photo, job id, url).",
     "properties": {
       "event": {
         "type": "string"
+      },
+      "plan": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/PublishPlan"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "progress": true,
       "report": true

@@ -118,7 +118,7 @@ fn routed_ip() -> Option<IpAddr> {
 }
 
 /// Tunnels and virtual adapters, by interface name (macOS/Linux) or adapter friendly name (Windows).
-fn virtual_adapter(name: &str) -> bool {
+pub(crate) fn virtual_adapter(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     const PREFIXES: [&str; 20] = [
         "utun",

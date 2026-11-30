@@ -51,6 +51,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
             [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
+            [CompletionResult]::new('mobile', 'mobile', [CompletionResultType]::ParameterValue, 'The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
             [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits')
             [CompletionResult]::new('watermark', 'watermark', [CompletionResultType]::ParameterValue, 'Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on')
@@ -612,6 +613,96 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;phone;help;help' {
             break
         }
+        'siftshot;mobile' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'On or off, its address, the certificate, what the app reports and the paired phones')
+            [CompletionResult]::new('on', 'on', [CompletionResultType]::ParameterValue, 'Serve the library to paired phones (the app does, while it''s open)')
+            [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
+            [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;mobile;status' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;on' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;off' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would change; change nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;pair' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would happen; show no code')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would happen; show no code')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;qr' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;revoke' {
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Every paired phone')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say which phones would be revoked; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say which phones would be revoked; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask "are you sure?"')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;mobile;help' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'On or off, its address, the certificate, what the app reports and the paired phones')
+            [CompletionResult]::new('on', 'on', [CompletionResultType]::ParameterValue, 'Serve the library to paired phones (the app does, while it''s open)')
+            [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
+            [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;mobile;help;status' {
+            break
+        }
+        'siftshot;mobile;help;on' {
+            break
+        }
+        'siftshot;mobile;help;off' {
+            break
+        }
+        'siftshot;mobile;help;pair' {
+            break
+        }
+        'siftshot;mobile;help;qr' {
+            break
+        }
+        'siftshot;mobile;help;revoke' {
+            break
+        }
+        'siftshot;mobile;help;help' {
+            break
+        }
         'siftshot;segment' {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1009,7 +1100,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
             [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
             [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
-            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'Match local photos to the photos already in a gallery (Siftshot''s record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -1090,6 +1182,22 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--no-captions', '--no-captions', [CompletionResultType]::ParameterName, 'Don''t send titles and captions')
             [CompletionResult]::new('--no-ai', '--no-ai', [CompletionResultType]::ParameterName, 'Don''t let Nexxara''s AI describe what Siftshot didn''t send')
             [CompletionResult]::new('--watermark', '--watermark', [CompletionResultType]::ParameterName, 'Lay your watermarks that are on (`siftshot watermark list`) on the JPEGs Siftshot renders (full, web; an original goes as it is)')
+            [CompletionResult]::new('--replace', '--replace', [CompletionResultType]::ParameterName, 'Send a changed photo already in the gallery as a replacement: it keeps its place, id, brackets (unless --bracket/--brackets name one: it moves there) and downloads')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Read the gallery and say what would go (new, replace, skip); send nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Read the gallery and say what would go (new, replace, skip); send nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;publish;nexxara;match' {
+            [CompletionResult]::new('--edition', '--edition', [CompletionResultType]::ParameterName, 'The gallery''s id (from `destinations`)')
+            [CompletionResult]::new('--picks', '--picks', [CompletionResultType]::ParameterName, 'The photos picked under this folder (a day, a segment or a library)')
+            [CompletionResult]::new('--send', '--send', [CompletionResultType]::ParameterName, 'How they''re sent (as for `upload`: it decides whether a photo changed)')
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Nexxara''s address (default: Settings, else production)')
+            [CompletionResult]::new('--watermark', '--watermark', [CompletionResultType]::ParameterName, 'They''re sent with your watermarks (as `upload --watermark`)')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what matches; remember nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what matches; remember nothing')
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
@@ -1132,7 +1240,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
             [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
             [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
-            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'Match local photos to the photos already in a gallery (Siftshot''s record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
@@ -1159,6 +1268,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;publish;nexxara;help;upload' {
             break
         }
+        'siftshot;publish;nexxara;help;match' {
+            break
+        }
         'siftshot;publish;nexxara;help;jobs' {
             break
         }
@@ -1180,7 +1292,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
             [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
             [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
-            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'Match local photos to the photos already in a gallery (Siftshot''s record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             break
@@ -1204,6 +1317,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;publish;help;nexxara;upload' {
+            break
+        }
+        'siftshot;publish;help;nexxara;match' {
             break
         }
         'siftshot;publish;help;nexxara;jobs' {
@@ -1538,6 +1654,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('watch', 'watch', [CompletionResultType]::ParameterValue, 'Wait for a camera card in the terminal and offer to import it (what the tray does)')
             [CompletionResult]::new('tether', 'tether', [CompletionResultType]::ParameterValue, 'Receive shots as you take them and file them like a card import, from the source chosen in Settings (or --source): the camera''s FTP transfer (Wi-Fi, LAN, USB-LAN), a camera plugged in over USB (Windows, macOS), or a phone running Shutterdrop (pair it with `siftshot phone pair`)')
             [CompletionResult]::new('phone', 'phone', [CompletionResultType]::ParameterValue, 'Phones as a tether source (Shutterdrop on iOS or Android): pairing and the paired phones')
+            [CompletionResult]::new('mobile', 'mobile', [CompletionResultType]::ParameterValue, 'The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)')
             [CompletionResult]::new('segment', 'segment', [CompletionResultType]::ParameterValue, 'A day''s segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later')
             [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export photos (or the picks under a folder) to JPEGs in a folder, as the Export sheet does: each with its edit, at a size, with your watermarks that are on (unless --no-watermark). Never changes the photos or their edits')
             [CompletionResult]::new('watermark', 'watermark', [CompletionResultType]::ParameterValue, 'Your watermarks: set once (PNG, JPEG or SVG logos, or a line of text, each in its corner), laid by Export and Publish while on')
@@ -1703,6 +1820,33 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
         'siftshot;help;phone;forget' {
             break
         }
+        'siftshot;help;mobile' {
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'On or off, its address, the certificate, what the app reports and the paired phones')
+            [CompletionResult]::new('on', 'on', [CompletionResultType]::ParameterValue, 'Serve the library to paired phones (the app does, while it''s open)')
+            [CompletionResult]::new('off', 'off', [CompletionResultType]::ParameterValue, 'Stop serving it (paired phones stay paired)')
+            [CompletionResult]::new('pair', 'pair', [CompletionResultType]::ParameterValue, 'Show a pairing QR code and code (once, for 10 minutes)')
+            [CompletionResult]::new('qr', 'qr', [CompletionResultType]::ParameterValue, 'The QR code: the pairing address while a code is shown, else the library''s address')
+            [CompletionResult]::new('revoke', 'revoke', [CompletionResultType]::ParameterValue, 'Revoke a paired phone (by name or id), or every one with --all. Asks first')
+            break
+        }
+        'siftshot;help;mobile;status' {
+            break
+        }
+        'siftshot;help;mobile;on' {
+            break
+        }
+        'siftshot;help;mobile;off' {
+            break
+        }
+        'siftshot;help;mobile;pair' {
+            break
+        }
+        'siftshot;help;mobile;qr' {
+            break
+        }
+        'siftshot;help;mobile;revoke' {
+            break
+        }
         'siftshot;help;segment' {
             [CompletionResult]::new('list', 'list', [CompletionResultType]::ParameterValue, 'List a day''s segments')
             [CompletionResult]::new('rename', 'rename', [CompletionResultType]::ParameterValue, 'Name (or rename) segment NUMBER of a day: "02" → "02 Portraits - Botanic Garden". Lightroom is kept in sync')
@@ -1825,7 +1969,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('destinations', 'destinations', [CompletionResultType]::ParameterValue, 'The galleries (company › event › edition) you can upload to, and the companies you can create galleries in')
             [CompletionResult]::new('create-edition', 'create-edition', [CompletionResultType]::ParameterValue, 'Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery')
             [CompletionResult]::new('edition-watermark', 'edition-watermark', [CompletionResultType]::ParameterValue, 'Set a gallery''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)')
-            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped')
+            [CompletionResult]::new('match', 'match', [CompletionResultType]::ParameterValue, 'Match local photos to the photos already in a gallery (Siftshot''s record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload --replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)')
             [CompletionResult]::new('jobs', 'jobs', [CompletionResultType]::ParameterValue, 'Uploads that didn''t finish (to --resume)')
             [CompletionResult]::new('live', 'live', [CompletionResultType]::ParameterValue, 'Publish while tethering: receive shots as `tether` does and send each frame you pick (in Siftshot or with `mark --flag pick`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of `upload`: what''s left when you stop resumes with `upload --resume`')
             break
@@ -1849,6 +1994,9 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;publish;nexxara;upload' {
+            break
+        }
+        'siftshot;help;publish;nexxara;match' {
             break
         }
         'siftshot;help;publish;nexxara;jobs' {

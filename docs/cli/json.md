@@ -22,8 +22,8 @@ output is in [json-schema.json](json-schema.json); the tables below list each on
   keeps them); `SIFTSHOT_CONFIG=<file>` gives a script its own settings file.
 - **Progress** is redrawn only on a terminal, on stderr; logs and pipes get none.
 - **Secrets are never printed**: `config` hides passwords and keys, `tether` shows the camera's FTP password
-  only on a terminal (or with `--show-password`) and never in JSON (nor a phone pairing code: `phone pair` is the
-  command for that); sync keys and sign-in tokens never appear.
+  only on a terminal (or with `--show-password`) and never in JSON (nor a phone pairing code: `phone pair` and `mobile pair` are the
+  commands for that); sync keys and sign-in tokens never appear.
 
 ## Exit status
 
@@ -110,6 +110,12 @@ The error object, `error`:
 | [`siftshot phone status`](#phone-status) | one object | no |
 | [`siftshot phone pair`](#phone-pair) | one object | yes, `--dry-run` |
 | [`siftshot phone forget`](#phone-forget) | one object | yes, `--dry-run` |
+| [`siftshot mobile status`](#mobile-status) | one object | no |
+| [`siftshot mobile on`](#mobile-on) | one object | yes, `--dry-run` |
+| [`siftshot mobile off`](#mobile-off) | one object | yes, `--dry-run` |
+| [`siftshot mobile pair`](#mobile-pair) | one object | yes, `--dry-run` |
+| [`siftshot mobile qr`](#mobile-qr) | one object | no |
+| [`siftshot mobile revoke`](#mobile-revoke) | one object | yes, `--dry-run` |
 | [`siftshot watermark list`](#watermark-list) | one object | no |
 | [`siftshot export`](#export) | one object | yes, `--dry-run` |
 | [`siftshot watermark add`](#watermark-add) | one object | yes, `--dry-run` |
@@ -736,6 +742,89 @@ Besides `schema` and `command`:
 |---|---|---|
 | `dry_run` | boolean |  |
 | `forgotten` | array of PairedPhone |  |
+
+
+### mobile-status
+
+`siftshot mobile status --json`: one object. Settings › Phone and `siftshot mobile status`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `cert` | MobileCert or null (may be absent) | The certificate on disk. |
+| `devices` | array of MobileDevice |  |
+| `host` | string or null (may be absent) | `<install-id>.siftshot.<zone>` (None until the install id is made, when first switched on or paired). |
+| `on` | boolean |  |
+| `pairing` | MobilePairingShown or null (may be absent) |  |
+| `port` | integer |  |
+| `runtime` | MobileRuntime or null (may be absent) | The app's own state (None: the app isn't running it, CLI only). |
+| `staging` | boolean |  |
+| `url` | string or null (may be absent) | What phones open. |
+
+
+### mobile-on
+
+`siftshot mobile on --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `on` | boolean |  |
+| `url` | string |  |
+
+
+### mobile-off
+
+`siftshot mobile off --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `on` | boolean |  |
+| `url` | string |  |
+
+
+### mobile-pair
+
+`siftshot mobile pair --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `code` | string or null (may be absent) | The code to type if the camera can't scan ("7KQ2M-X9D4R"). |
+| `dry_run` | boolean |  |
+| `until_ms` | number or null (may be absent) |  |
+| `url` | string or null (may be absent) | The address in the QR code (`https://<name>/pair#code=…`); null with --dry-run. |
+
+
+### mobile-qr
+
+`siftshot mobile qr --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `pairing` | boolean |  |
+| `url` | string | What the QR code holds: the pairing address while a code is shown, else the library's address. |
+
+
+### mobile-revoke
+
+`siftshot mobile revoke --json`: one object. 
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `revoked` | array of MobileDevice |  |
 
 
 ### watermark-list

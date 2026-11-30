@@ -5,7 +5,7 @@
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
 use crate::cli::{
-    ai, aiedit, components, cull, dust, export, find, handoff, import, lens, lightroom, out, people, places, sync, tether, tidy, tools,
+    ai, aiedit, components, cull, dust, export, find, handoff, import, lens, lightroom, mobile, out, people, places, sync, tether, tidy, tools,
     watermark, xmp,
 };
 use schemars::{JsonSchema, Schema, schema_for};
@@ -144,6 +144,12 @@ contract! {
     "phone status" => tether::PhoneStatusOut, Document, Writes::No;
     "phone pair" => tether::PhonePairOut, Document, Writes::DryRun;
     "phone forget" => tether::PhoneForgetOut, Document, Writes::DryRun;
+    "mobile status" => siftshot::mobile::Status, Document, Writes::No;
+    "mobile on" => mobile::SwitchOut, Document, Writes::DryRun;
+    "mobile off" => mobile::SwitchOut, Document, Writes::DryRun;
+    "mobile pair" => mobile::PairOut, Document, Writes::DryRun;
+    "mobile qr" => mobile::QrOut, Document, Writes::No;
+    "mobile revoke" => mobile::RevokeOut, Document, Writes::DryRun;
     "watermark list" => watermark::WatermarkListOut, Document, Writes::No;
     "export" => export::ExportOut, Document, Writes::DryRun;
     "watermark add" => watermark::WatermarkChangeOut, Document, Writes::DryRun;
@@ -239,8 +245,8 @@ output is in [json-schema.json](json-schema.json); the tables below list each on
   keeps them); `SIFTSHOT_CONFIG=<file>` gives a script its own settings file.
 - **Progress** is redrawn only on a terminal, on stderr; logs and pipes get none.
 - **Secrets are never printed**: `config` hides passwords and keys, `tether` shows the camera's FTP password
-  only on a terminal (or with `--show-password`) and never in JSON (nor a phone pairing code: `phone pair` is the
-  command for that); sync keys and sign-in tokens never appear.
+  only on a terminal (or with `--show-password`) and never in JSON (nor a phone pairing code: `phone pair` and `mobile pair` are the
+  commands for that); sync keys and sign-in tokens never appear.
 
 ## Exit status
 

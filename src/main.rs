@@ -417,6 +417,11 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         cmd: PhoneCmd,
     },
+    /// The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone).
+    Mobile {
+        #[command(subcommand)]
+        cmd: MobileCmd,
+    },
     /// A day's segments: numbered sub-folders ("01 Ceremony", "02") started while tethered, named now or later.
     Segment {
         #[command(subcommand)]
@@ -1080,6 +1085,46 @@ pub enum PhoneCmd {
     },
 }
 
+#[derive(Subcommand)]
+pub enum MobileCmd {
+    /// On or off, its address, the certificate, what the app reports and the paired phones.
+    Status,
+    /// Serve the library to paired phones (the app does, while it's open).
+    On {
+        /// Say what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Stop serving it (paired phones stay paired).
+    Off {
+        /// Say what would change; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Show a pairing QR code and code (once, for 10 minutes).
+    Pair {
+        /// Say what would happen; show no code.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// The QR code: the pairing address while a code is shown, else the library's address.
+    Qr,
+    /// Revoke a paired phone (by name or id), or every one with --all. Asks first.
+    Revoke {
+        /// The phone's name or id (from `mobile status`).
+        device: Option<String>,
+        /// Every paired phone.
+        #[arg(long)]
+        all: bool,
+        /// Say which phones would be revoked; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask "are you sure?".
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+}
+
 /// How a watermark looks (`watermark add`, `watermark set`).
 #[derive(clap::Args)]
 pub(crate) struct MarkLook {
@@ -1542,6 +1587,7 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Watch { yes, .. } => cli::import::watch(yes),
         Cmd::Tether { port, source, show_password, .. } => cli::tether::run(port, source, show_password),
         Cmd::Phone { cmd } => cli::tether::phone(cmd),
+        Cmd::Mobile { cmd } => cli::mobile::run(cmd),
         Cmd::Segment { cmd } => cli::tether::segment(cmd),
         Cmd::Components { install, only, .. } => cli::components::components(install, only),
         Cmd::Sync { cmd } => cli::sync::sync_cmd(cmd),

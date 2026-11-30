@@ -1,0 +1,32 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-mobile 1  "mobile " 
+.SH NAME
+siftshot\-mobile \- The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)
+.SH SYNOPSIS
+\fBsiftshot mobile\fR [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+The phone library: the library on a phone on the same network, to browse and share (Settings ▸ Phone)
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH SUBCOMMANDS
+.TP
+siftshot\-mobile\-status(1)
+On or off, its address, the certificate, what the app reports and the paired phones
+.TP
+siftshot\-mobile\-on(1)
+Serve the library to paired phones (the app does, while it\*(Aqs open)
+.TP
+siftshot\-mobile\-off(1)
+Stop serving it (paired phones stay paired)
+.TP
+siftshot\-mobile\-pair(1)
+Show a pairing QR code and code (once, for 10 minutes)
+.TP
+siftshot\-mobile\-qr(1)
+The QR code: the pairing address while a code is shown, else the library\*(Aqs address
+.TP
+siftshot\-mobile\-revoke(1)
+Revoke a paired phone (by name or id), or every one with \-\-all. Asks first

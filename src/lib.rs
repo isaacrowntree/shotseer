@@ -46,6 +46,7 @@ pub mod matchset;
 pub mod media;
 pub mod merge;
 pub mod ml;
+pub mod mobile;
 #[cfg(target_os = "macos")]
 pub mod mlx_siglip;
 pub mod ocr;
