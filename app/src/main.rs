@@ -47,10 +47,7 @@ fn cli_by_mistake() {
         return;
     }
     let exe = std::env::current_exe().unwrap_or(p);
-    let aside = exe
-        .parent()
-        .and_then(|d| d.parent())
-        .map(|t| t.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" }));
+    let aside = exe.parent().and_then(|d| d.parent()).map(|t| t.join(if cfg!(windows) { "siftshot-cli.exe" } else { "siftshot-cli" }));
     if let Some(cli) = aside.filter(|c| c.is_file()) {
         let status = std::process::Command::new(&cli).args(std::env::args_os().skip(1)).status();
         match status {

@@ -11,6 +11,18 @@ const PACK_GLSL = `
 vec4 packL(float v) { v = clamp(v, 0.0, 1.0); float h = floor(v * 255.0) / 255.0; return vec4(h, (v - h) * 255.0, 0.0, 1.0); }
 float unpackL(vec4 c) { return c.r + c.g / 255.0; }`;
 
+// presence::Level::sample (and mist's grids): bilinear on a grid at output pixel centre px, edges clamped.
+const GRID_GLSL = `
+float gridAt(sampler2D t, ivec2 g, vec2 px) {
+  ivec2 mx = g - 1;
+  vec2 u = px * vec2(g) / outSize - 0.5, fl = floor(u), fr = u - fl;
+  ivec2 i = ivec2(fl);
+  float a = unpackL(texelFetch(t, clamp(i, ivec2(0), mx), 0)), b = unpackL(texelFetch(t, clamp(i + ivec2(1, 0), ivec2(0), mx), 0));
+  float c = unpackL(texelFetch(t, clamp(i + ivec2(0, 1), ivec2(0), mx), 0)), d = unpackL(texelFetch(t, clamp(i + ivec2(1, 1), ivec2(0), mx), 0));
+  float top = a + (b - a) * fr.x, bot = c + (d - c) * fr.x;
+  return top + (bot - top) * fr.y;
+}`;
+
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
 
@@ -37,6 +49,8 @@ uniform int mode;
 uniform sampler2D popTex, sheenTex;
 uniform ivec2 popSz, sheenSz;
 uniform float popA, sheenA, popGain, sheenGain, sheenLift, halo;
+// 1: the picture goes to a texture for Mist (texel row j = output row j from the top), not the canvas.
+uniform int picOut;
 // The faces Sheen keeps out of (develop::grade::Mask::faces).
 uniform int nFace;
 uniform vec4 face[8];
@@ -108,16 +122,7 @@ vec3 baseAt(vec2 px, out vec2 s) {
   return (c - 0.5) * (1.0 + con) + 0.5;
 }
 float lumaOf(vec3 c) { return clamp(dot(c, LUM), 0.0, 1.0); }
-// presence::Level::sample: bilinear on the grid at output pixel centre px, edges clamped.
-float gridAt(sampler2D t, ivec2 g, vec2 px) {
-  ivec2 mx = g - 1;
-  vec2 u = px * vec2(g) / outSize - 0.5, fl = floor(u), fr = u - fl;
-  ivec2 i = ivec2(fl);
-  float a = unpackL(texelFetch(t, clamp(i, ivec2(0), mx), 0)), b = unpackL(texelFetch(t, clamp(i + ivec2(1, 0), ivec2(0), mx), 0));
-  float c = unpackL(texelFetch(t, clamp(i + ivec2(0, 1), ivec2(0), mx), 0)), d = unpackL(texelFetch(t, clamp(i + ivec2(1, 1), ivec2(0), mx), 0));
-  float top = a + (b - a) * fr.x, bot = c + (d - c) * fr.x;
-  return top + (bot - top) * fr.y;
-}
+${GRID_GLSL}
 // grade::Mask::face_weight: 0 inside a face (feathered), 1 clear of them all.
 float faceW(vec2 px) {
   float l = max(outSize.x, outSize.y), m = 1.0;
@@ -185,7 +190,7 @@ void main() {
     o = packL(lumaOf(baseAt(gl_FragCoord.xy, s)));
     return;
   }
-  vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
+  vec2 px = picOut == 1 ? gl_FragCoord.xy : vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
   vec3 c = baseAt(px, s);
   if (popA != 0.0 || sheenA != 0.0) c = presence(c, px);
   if (grade == 1 && (psat != 0.0 || plum != 0.0 || slum != 0.0)) c = hsvAdjust(clamp(c, 0.0, 1.0));
@@ -246,6 +251,75 @@ void main() {
   o = packL(sum / ws);
 }`;
 
+// mist's grids (develop::mist::Grid::new): the mean over each cell of the developed picture's linear
+// luminance (what 0) or one channel of what blooms (mist::hot; what 1-3: red, green, blue).
+const MDOWN_FS = `#version 300 es
+precision highp float;
+precision highp int; // the grids' index maths passes 2^15 (mediump ints are 16-bit on some GPUs)
+uniform sampler2D t;
+uniform ivec2 gsz, W; // the grid's size and the picture's
+uniform int n, what;
+uniform float knee;
+out vec4 o;
+const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+${PACK_GLSL}
+float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+float q(vec3 c) {
+  vec3 l = vec3(lin(c.r), lin(c.g), lin(c.b));
+  if (what == 0) return dot(l, LUM);
+  // mist::hot: the whole pixel, by how far its brightest channel is above the knee (colour kept).
+  float w = pow(clamp((max(l.r, max(l.g, l.b)) - knee) / (1.0 - knee), 0.0, 1.0), 1.5);
+  return w * (what == 1 ? l.r : what == 2 ? l.g : l.b);
+}
+void main() {
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  ivec2 a = (cell * W + gsz - 1) / gsz, b = ((cell + 1) * W + gsz - 1) / gsz;
+  float sum = 0.0;
+  for (int yy = 0; yy < 96; yy++) {
+    if (yy >= n) break;
+    for (int xx = 0; xx < 96; xx++) {
+      if (xx >= n) break;
+      ivec2 p = a + ivec2(xx, yy);
+      if (p.x < b.x && p.y < b.y) sum += q(texelFetch(t, p, 0).rgb);
+    }
+  }
+  o = packL(sum / float(max((b.x - a.x) * (b.y - a.y), 1)));
+}`;
+
+// mist::apply: micro-diffusion on luminance, halation in the source's colour, highlight compression,
+// in linear light on the developed picture (8-bit, as the Rust renderer's).
+const MIST_FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D pic, micro, nr, ng, nb, fr, fg, fb;
+uniform ivec2 microSz, glowSz;
+uniform vec2 outSize;
+uniform float soft, add, squash, veil, share;
+out vec4 o;
+const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+${PACK_GLSL}
+${GRID_GLSL}
+float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+float srgb(float v) { v = max(v, 0.0); return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
+  vec3 s = texelFetch(pic, ivec2(px), 0).rgb, c = vec3(lin(s.r), lin(s.g), lin(s.b));
+  float l = dot(c, LUM);
+  if (l > 1e-6) {
+    float mid = clamp(l * 6.0, 0.0, 1.0) * clamp((1.0 - l) * 3.0, 0.0, 1.0);
+    c *= (l + (gridAt(micro, microSz, px) - l) * soft * mid) / l;
+  }
+  vec3 near = vec3(gridAt(nr, glowSz, px), gridAt(ng, glowSz, px), gridAt(nb, glowSz, px));
+  vec3 far = vec3(gridAt(fr, glowSz, px), gridAt(fg, glowSz, px), gridAt(fb, glowSz, px));
+  c += max(share * near + (1.0 - share) * far - veil, 0.0) * add;
+  c /= 1.0 + squash * c;
+  o = vec4(clamp(vec3(srgb(c.r), srgb(c.g), srgb(c.b)), 0.0, 1.0), 1.0);
+}`;
+
+/** The mist grids: micro-diffusion's luminance, then each channel's glow at the near and far radius. */
+const MIST_LEVELS = ["micro", "nr", "ng", "nb", "fr", "fg", "fb"] as const;
+type MistLevel = (typeof MIST_LEVELS)[number];
+
 /** develop::presence::grid_dims: the grid for a w×h output and a long edge of `grid` cells. */
 export function gridDims(w: number, h: number, grid: number): [number, number] {
   const l = Math.max(w, h, 1), g = Math.max(1, Math.min(grid, l));
@@ -255,6 +329,15 @@ export function gridDims(w: number, h: number, grid: number): [number, number] {
 
 /** One presence level's textures: the grid and the blur's intermediate (the result lands in `a`). */
 type Level = { a: WebGLTexture; b: WebGLTexture; fa: WebGLFramebuffer; fb: WebGLFramebuffer; w: number; h: number };
+
+/** Mist's strength (0..1) and the process whose constants it renders with: an edit using it renders
+ *  with process 4 at least (develop::Edit::sanitize). Null when it does nothing. */
+export function mistOf(e: Edit, pv: (typeof PROCESSES)[number]) {
+  const k = Math.min(Math.max((e.mist ?? 0) / 100, 0), 1);
+  if (!k) return null;
+  const p = pv.mist_glow > 0 ? pv : PROCESSES.find((x) => x.mist_glow > 0);
+  return p ? { k, p } : null;
+}
 
 /** The process version's constants (develop::process: unknown → the newest known, 0 → the first). */
 export function processOf(v: number | undefined) {
@@ -292,6 +375,13 @@ export class GlDevelop {
   private ub: Record<string, WebGLUniformLocation | null> = {};
   private ud: Record<string, WebGLUniformLocation | null> = {};
   private levels: { pop?: Level; sheen?: Level } = {};
+  /** Process 4's Mist: its programs, the developed picture it starts from, its grids. */
+  private mdownProg: WebGLProgram;
+  private mistProg: WebGLProgram;
+  private um: Record<string, WebGLUniformLocation | null> = {};
+  private umd: Record<string, WebGLUniformLocation | null> = {};
+  private pic?: Level;
+  private mistLevels: Partial<Record<MistLevel, Level>> = {};
   /** Each output pixel's luminance (mode 1), the grids' source. */
   private luma?: Level;
   private blank: WebGLTexture;
@@ -324,9 +414,13 @@ export class GlDevelop {
     for (const n of ["t", "dir", "sigma", "r", "g"]) this.ub[n] = gl.getUniformLocation(this.blurProg, n);
     this.downProg = link(DOWN_FS);
     for (const n of ["t", "gsz", "W", "n"]) this.ud[n] = gl.getUniformLocation(this.downProg, n);
+    this.mdownProg = link(MDOWN_FS);
+    for (const n of ["t", "gsz", "W", "n", "what", "knee"]) this.umd[n] = gl.getUniformLocation(this.mdownProg, n);
+    this.mistProg = link(MIST_FS);
+    for (const n of ["pic", ...MIST_LEVELS, "microSz", "glowSz", "outSize", "soft", "add", "squash", "veil", "share"]) this.um[n] = gl.getUniformLocation(this.mistProg, n);
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "grade", "nEll", "ell", "feath", "maskEv", "blacks", "rolloff", "knee", "floorL", "psat", "plum", "slum", "spotTex", "nSpots", "viz", "nMarks", "marks", "mode", "popTex", "sheenTex", "popA", "sheenA", "popGain", "sheenGain", "sheenLift", "halo", "nFace", "face", "ffeath", "popSz", "sheenSz"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "grade", "nEll", "ell", "feath", "maskEv", "blacks", "rolloff", "knee", "floorL", "psat", "plum", "slum", "spotTex", "nSpots", "viz", "nMarks", "marks", "mode", "popTex", "sheenTex", "popA", "sheenA", "popGain", "sheenGain", "sheenLift", "halo", "nFace", "face", "ffeath", "popSz", "sheenSz", "picOut"]) this.u[n] = gl.getUniformLocation(p, n);
     this.lens = new LensGl(gl, p);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -416,8 +510,85 @@ export class GlDevelop {
     this.lens.bind(e.lens !== "off");
     this.uploadSpots(e);
     this.presence(e, pv, ow, oh);
+    const mist = this.viz ? null : mistOf(e, pv);
+    gl.viewport(0, 0, ow, oh);
+    if (!mist) {
+      gl.uniform1i(u.picOut, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return;
+    }
+    // Mist acts on the developed picture: drawn into a texture first, then filtered onto the canvas.
+    const pic = (this.pic = this.level(this.pic, ow, oh));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, pic.fa);
+    gl.uniform1i(u.picOut, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.uniform1i(u.picOut, 0);
+    this.mist(mist.k, mist.p, pic, ow, oh);
+  }
+
+  /** Process 4's Mist (develop::mist): each grid from the picture, blurred, then the filter pass. */
+  private mist(k: number, p: (typeof PROCESSES)[number], pic: Level, ow: number, oh: number) {
+    const gl = this.gl, um = this.um, umd = this.umd;
+    const [mw, mh] = gridDims(ow, oh, p.mist_micro_grid), [gw, gh] = gridDims(ow, oh, p.mist_glow_grid);
+    const plan: [MistLevel, number, number, number, number][] = [
+      ["micro", 0, mw, mh, p.mist_micro_radius * Math.max(mw, mh)],
+      ...([1, 2, 3] as const).map((w, i) => [(["nr", "ng", "nb"] as const)[i], w, gw, gh, p.mist_near_radius * Math.max(gw, gh)] as [MistLevel, number, number, number, number]),
+      ...([1, 2, 3] as const).map((w, i) => [(["fr", "fg", "fb"] as const)[i], w, gw, gh, p.mist_far_radius * Math.max(gw, gh)] as [MistLevel, number, number, number, number]),
+    ];
+    const made = plan.map(([name, what, w, h, sigma]) => [(this.mistLevels[name] = this.level(this.mistLevels[name], w, h)), what, sigma] as [Level, number, number]);
+    gl.useProgram(this.mdownProg);
+    gl.uniform1i(umd.t, 2);
+    gl.uniform2i(umd.W, ow, oh);
+    gl.uniform1f(umd.knee, p.mist_knee);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, pic.a);
+    for (const [lv, what] of made) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, lv.fa);
+      gl.viewport(0, 0, lv.w, lv.h);
+      gl.uniform2i(umd.gsz, lv.w, lv.h);
+      gl.uniform1i(umd.what, what);
+      gl.uniform1i(umd.n, Math.min(96, Math.ceil(Math.max(ow / lv.w, oh / lv.h)) + 1));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.useProgram(this.blurProg);
+    gl.uniform1i(this.ub.t, 2);
+    for (const [lv, , sigma] of made) {
+      gl.uniform1f(this.ub.sigma, sigma);
+      gl.uniform1i(this.ub.r, Math.min(32, Math.max(1, Math.ceil(3 * sigma))));
+      gl.uniform2i(this.ub.g, lv.w, lv.h);
+      gl.viewport(0, 0, lv.w, lv.h);
+      for (const [from, to, dir] of [[lv.a, lv.fb, [1, 0]], [lv.b, lv.fa, [0, 1]]] as const) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, to);
+        gl.bindTexture(gl.TEXTURE_2D, from);
+        gl.uniform2i(this.ub.dir, dir[0], dir[1]);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(this.mistProg);
+    // Units 5-12: the main program never samples them, so they can stay bound while it draws into them.
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, pic.a);
+    gl.uniform1i(um.pic, 5);
+    made.forEach(([lv], i) => {
+      gl.activeTexture(gl.TEXTURE6 + i);
+      gl.bindTexture(gl.TEXTURE_2D, lv.a);
+      gl.uniform1i(um[MIST_LEVELS[i]], 6 + i);
+    });
+    gl.uniform2i(um.microSz, mw, mh);
+    gl.uniform2i(um.glowSz, gw, gh);
+    gl.uniform2f(um.outSize, ow, oh);
+    gl.uniform1f(um.soft, p.mist_micro * k);
+    gl.uniform1f(um.add, p.mist_glow * k);
+    gl.uniform1f(um.squash, p.mist_compress * k);
+    gl.uniform1f(um.veil, p.mist_veil);
+    gl.uniform1f(um.share, p.mist_near_share);
     gl.viewport(0, 0, ow, oh);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.useProgram(this.prog);
   }
 
   /** A level's textures at the grid's size (made or resized when needed). */

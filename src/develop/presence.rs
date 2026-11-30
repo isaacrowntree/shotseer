@@ -67,8 +67,8 @@ impl Level {
 }
 
 /// Gaussian blur of a `gw`×`gh` grid, sigma in cells, horizontal then vertical, edges clamped.
-/// Mirrored by gldevelop.ts's blur pass.
-fn blur(data: &[f32], gw: usize, gh: usize, sigma: f32) -> Vec<f32> {
+/// Mirrored by gldevelop.ts's blur pass; `mist` blurs its grids with it too.
+pub(super) fn blur(data: &[f32], gw: usize, gh: usize, sigma: f32) -> Vec<f32> {
     if sigma <= 0.0 {
         return data.to_vec();
     }
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn pop_raises_local_contrast_inside_the_mask_only() {
         let flat = render(&Edit { mask: Some(subject()), ..Default::default() });
-        let pop = Edit { pop: 35.0, mask: Some(subject()), ..Default::default() }.sanitize();
+        let pop = Edit { pop: 35.0, mask: Some(subject()), process: 1, ..Default::default() }.sanitize();
         assert_eq!(pop.process, PRESENCE_PROCESS, "Pop moves the edit to process 3");
         assert!(pop.mask.is_some(), "a mask that darkens nothing is kept for Pop");
         let out = render(&pop);
@@ -493,7 +493,8 @@ mod tests {
         // History words; copying Light carries them.
         assert_eq!(crate::develop::history::describe(&Edit::default(), &Edit { pop: 35.0, ..Default::default() }), "Pop +35");
         let pasted = crate::develop::history::paste(&Edit::default(), &p, &[crate::develop::history::Tool::Light]);
-        assert_eq!((pasted.pop, pasted.sheen, pasted.process), (50.0, 30.0, PRESENCE_PROCESS));
+        assert_eq!((pasted.pop, pasted.sheen, pasted.process), (50.0, 30.0, p.process));
+        assert!(p.process >= PRESENCE_PROCESS);
         // Unset, they don't serialize.
         assert!(!serde_json::to_string(&e).unwrap().contains("pop"));
     }

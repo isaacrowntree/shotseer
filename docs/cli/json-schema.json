@@ -2606,6 +2606,12 @@
             ],
             "default": null
           },
+          "mist": {
+            "default": 0.0,
+            "description": "Process 4: a Black Pro-Mist filter on the whole frame (highlights bloom, fine texture softens,\nblacks stay deep), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "pop": {
             "default": 0.0,
             "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
@@ -5993,6 +5999,12 @@
             ],
             "default": null
           },
+          "mist": {
+            "default": 0.0,
+            "description": "Process 4: a Black Pro-Mist filter on the whole frame (highlights bloom, fine texture softens,\nblacks stay deep), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "pop": {
             "default": 0.0,
             "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
@@ -6206,6 +6218,12 @@
               }
             ],
             "default": null
+          },
+          "mist": {
+            "default": 0.0,
+            "description": "Process 4: a Black Pro-Mist filter on the whole frame (highlights bloom, fine texture softens,\nblacks stay deep), 0…100.",
+            "format": "float",
+            "type": "number"
           },
           "pop": {
             "default": 0.0,

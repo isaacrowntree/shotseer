@@ -133,13 +133,13 @@ fn suggest_render_apply_keeps_the_crop_and_stale_is_skipped() {
     let o = sc.run(&["suggest-edit", s(&a), "--params", r#"{"exposure":1}"#, "--yes", "--json"]);
     assert_eq!(error(&o)["code"], "usage", "a reason is needed");
     // Dry run stores nothing.
-    let params = r#"{"exposure":1.6,"blacks":-40,"rolloff":50,"purple_sat":-30,"skin_lum":10,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.3},"pop":35,"sheen":40}"#;
+    let params = r#"{"exposure":1.6,"blacks":-40,"rolloff":50,"purple_sat":-30,"skin_lum":10,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.3},"pop":35,"sheen":40,"mist":40}"#;
     let o = sc.run(&["suggest-edit", s(&a), "--params", params, "--reason", "faces +1.6 EV, purple tamed", "--dry-run", "--json"]);
     assert!((json(&o)["look"]["exposure"].as_f64().unwrap() - 1.6).abs() < 1e-5);
     assert_eq!(
-        (json(&o)["look"]["pop"].as_f64(), json(&o)["look"]["sheen"].as_f64()),
-        (Some(35.0), Some(40.0)),
-        "--params takes pop and sheen"
+        (json(&o)["look"]["pop"].as_f64(), json(&o)["look"]["sheen"].as_f64(), json(&o)["look"]["mist"].as_f64()),
+        (Some(35.0), Some(40.0), Some(40.0)),
+        "--params takes pop, sheen and mist"
     );
     let o = sc.run(&["suggest-edit", s(&a), "--params", r#"{"pop":500}"#, "--reason", "x", "--dry-run", "--json"]);
     assert_eq!(json(&o)["look"]["pop"].as_f64(), Some(100.0), "held in range");
@@ -174,8 +174,8 @@ fn suggest_render_apply_keeps_the_crop_and_stale_is_skipped() {
     let o = json(&sc.run(&["apply-suggestion", "--day", s(&day), "--yes", "--json"]));
     assert!(o["skipped"][0]["why"].as_str().unwrap().contains("stale"), "{o}");
     let e = siftshot::develop::edit_for(&a);
-    assert_eq!((e.exposure, e.blacks, e.angle, e.pop, e.sheen), (1.6, -40.0, 1.5, 35.0, 40.0));
-    assert_eq!(e.process, siftshot::develop::PRESENCE_PROCESS, "Pop renders with process 3");
+    assert_eq!((e.exposure, e.blacks, e.angle, e.pop, e.sheen, e.mist), (1.6, -40.0, 1.5, 35.0, 40.0, 40.0));
+    assert_eq!(e.process, siftshot::develop::MIST_PROCESS, "Mist renders with process 4");
     assert_eq!(e.crop, crop.crop, "the owner's crop kept");
     assert!(siftshot::develop::suggest::get(&a).is_none());
     // Dismiss the stale one.

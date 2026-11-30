@@ -155,3 +155,28 @@ colour-grading panels, and general local adjustments stay with Lightroom/LightCr
   `LuminanceAdjustmentPurple/Magenta`, `LuminanceAdjustmentOrange` (skin). Highlight roll-off and the subject mask
   have no clean equivalent (a Lightroom radial gradient is in uncropped coordinates with its own falloff): they
   travel in `siftshot:Edit` only, and the sidecar write says so.
+
+## Addendum (2026-11-30, stream MIST): Mist, a Black Pro-Mist filter (process 4)
+
+**Why.** The owner's club frames (dark rooms, +1 EV lifts, a −65 floor) looked "too sharp, too digital"; they asked
+for "a bit of a Tiffen Black Mist vibe on the subjects" and approved a numpy prototype. A Black Pro-Mist scatters a
+fixed share of the light, so a source glows in proportion to its brightness (halation), the highlights roll in more
+softly, and fine texture softens, while the blacks stay deep (a *white* Pro-Mist lifts them).
+
+**Decision.** One slider, Mist (0…100, Presence section), process 4 (`develop::mist`, mirrored in `gldevelop.ts`):
+process 4 renders every earlier tool exactly as process 3, so an edit taking Mist up moves to 4 without changing
+what it showed. It acts on the whole developed picture (8-bit, after every other tool, in linear light), not
+through the subject mask: a filter on the lens has no mask, and the faces want the softening.
+
+- **Micro-diffusion**: luminance pulled toward its blur (σ 0.0018 × long edge) by up to 0.75 × a mid-tone weight;
+  every channel scaled by one factor, so skin keeps its hue.
+- **Halation**: a pixel blooms by how far its brightest channel is above 0.5 linear (^1.5), all three channels, so
+  the glow keeps the source's colour (the prototype's per-channel knee at 0.35 turned a magenta light's glow red
+  and made flash-lit skin glow); blurred at 0.012 and 0.035 × long edge (60 : 40), less a 0.002 veil (a big bright
+  area doesn't grey the room), added × 1.1.
+- **Highlight compression**: `v / (1 + 0.25 k v)`.
+- Every blur is a grid sized as a share of the long edge (as Pop's), so previews and exports match.
+- Measured on three of the owner's frames at Mist 40 over their saved edits with Pop 20: the darkest 5% unchanged
+  (0.73, 0.16, 1.00 of 255 before and after), face fine-texture s.d. down 14–30%, face brightness within 1%.
+- Lightroom has no equivalent: Mist travels in `siftshot:Edit` only, and the sidecar write says so.
+- The club style (`suggest::club`) adds Mist 40 and lowers Pop from 35 to 20.

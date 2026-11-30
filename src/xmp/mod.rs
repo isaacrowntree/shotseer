@@ -1116,6 +1116,10 @@ fn develop(d: &mut Doc, want: &Want, force: Force, m: &mut Merged) -> Result<()>
     if !whole && e.uses_presence() {
         m.kept.push("Pop and Sheen through the subject mask: in siftshot:Edit only (Lightroom doesn't see them)".into());
     }
+    // Process 4's Mist (a Black Pro-Mist filter) has no Lightroom equivalent.
+    if e.mist != 0.0 {
+        m.kept.push("Mist: in siftshot:Edit only (Lightroom has no equivalent)".into());
+    }
 
     // White balance: Lightroom's is absolute (Kelvin) for raws, so it needs the as-shot values.
     let as_shot = get(d, NS_SIFT, "AsShot").and_then(|s| s.split_once(';').and_then(|(k, t)| Some((num(k)?, num(t)?)))).or_else(|| {

@@ -523,11 +523,11 @@ export const COPY_TOOLS = [{"label":"Light","on":true,"tool":"light"},{"label":"
 
 export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
 
-export const PROCESS = 3 as const;
+export const PROCESS = 4 as const;
 
-export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"halo":0.0,"knee":0.550000011920929,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halo":0.0,"knee":0.550000011920929,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halo":0.11999999731779099,"knee":0.550000011920929,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":3,"wb":0.004000000189989805}] as const;
+export const PROCESSES = [{"floor":0.019999999552965164,"grade":false,"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":1,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halo":0.0,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":0.0,"pop_grid":0,"pop_radius":0.0,"sheen_gain":0.0,"sheen_grid":0,"sheen_lift":0.0,"sheen_radius":0.0,"tone":0.3499999940395355,"version":2,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.0,"mist_far_radius":0.0,"mist_glow":0.0,"mist_glow_grid":0,"mist_knee":0.0,"mist_micro":0.0,"mist_micro_grid":0,"mist_micro_radius":0.0,"mist_near_radius":0.0,"mist_near_share":0.0,"mist_veil":0.0,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":3,"wb":0.004000000189989805},{"floor":0.019999999552965164,"grade":true,"halo":0.11999999731779099,"knee":0.550000011920929,"mist_compress":0.25,"mist_far_radius":0.03500000014901161,"mist_glow":1.100000023841858,"mist_glow_grid":256,"mist_knee":0.5,"mist_micro":0.75,"mist_micro_grid":2048,"mist_micro_radius":0.0017999999690800905,"mist_near_radius":0.012000000104308128,"mist_near_share":0.6000000238418579,"mist_veil":0.0020000000949949026,"pop_gain":1.600000023841858,"pop_grid":256,"pop_radius":0.014999999664723873,"sheen_gain":3.5,"sheen_grid":1024,"sheen_lift":0.6000000238418579,"sheen_radius":0.0035000001080334187,"tone":0.3499999940395355,"version":4,"wb":0.004000000189989805}] as const;
 
-export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
+export const SLIDERS = [{"decimals":1,"group":"Straighten","id":"angle","label":"Angle","max":45.0,"min":-45.0,"step":0.1,"unit":"°"},{"decimals":2,"group":"Light","id":"exposure","label":"Exposure","max":4.0,"min":-4.0,"step":0.05,"unit":" EV"},{"decimals":0,"group":"Light","id":"contrast","label":"Contrast","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"highlights","label":"Highlights","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"shadows","label":"Shadows","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"blacks","label":"Blacks","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Light","id":"rolloff","label":"Highlight roll-off","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"pop","label":"Pop","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"sheen","label":"Sheen","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Presence","id":"mist","label":"Mist","max":100.0,"min":0.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"temp","label":"Temperature","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"tint","label":"Tint","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"vibrance","label":"Vibrance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"saturation","label":"Saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_sat","label":"Purple saturation","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"purple_lum","label":"Purple luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""},{"decimals":0,"group":"Colour","id":"skin_lum","label":"Skin luminance","max":100.0,"min":-100.0,"step":1.0,"unit":""}] as const;
 
 /* Types */
 /**  Who Siftshot is signed in as at a destination. */
@@ -1408,6 +1408,11 @@ export type Edit_Deserialize = {
 	 *  mask and never on faces (`Mask::faces`) or skin, 0…100.
 	 */
 	sheen?: number,
+	/**
+	 *  Process 4: a Black Pro-Mist filter on the whole frame (`mist`): highlights bloom in their own
+	 *  colour, fine texture softens, blacks stay deep, 0…100.
+	 */
+	mist?: number,
 };
 
 export type Edit_Serialize = {
@@ -1464,6 +1469,11 @@ export type Edit_Serialize = {
 	 *  mask and never on faces (`Mask::faces`) or skin, 0…100.
 	 */
 	sheen?: number,
+	/**
+	 *  Process 4: a Black Pro-Mist filter on the whole frame (`mist`): highlights bloom in their own
+	 *  colour, fine texture softens, blacks stay deep, 0…100.
+	 */
+	mist?: number,
 };
 
 export type Editor = "lightroom" | "lightcraft";
@@ -2416,6 +2426,11 @@ export type Look_Deserialize = {
 	pop?: number,
 	/**  Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100. */
 	sheen?: number,
+	/**
+	 *  Process 4: a Black Pro-Mist filter on the whole frame (highlights bloom, fine texture softens,
+	 *  blacks stay deep), 0…100.
+	 */
+	mist?: number,
 };
 
 /**
@@ -2442,6 +2457,11 @@ export type Look_Serialize = {
 	pop: number,
 	/**  Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100. */
 	sheen: number,
+	/**
+	 *  Process 4: a Black Pro-Mist filter on the whole frame (highlights bloom, fine texture softens,
+	 *  blacks stay deep), 0…100.
+	 */
+	mist: number,
 };
 
 /**  Travel machine: its main library appeared on the network (its name). */
