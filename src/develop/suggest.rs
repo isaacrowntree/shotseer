@@ -42,6 +42,9 @@ pub struct Look {
     /// Process 4: a Black Pro-Mist filter on the whole frame (highlights bloom, fine texture softens,
     /// blacks stay deep), 0…100.
     pub mist: f32,
+    /// Process 5: CineStill-style halation, a warm red-orange fringe around the brightest lights (skin,
+    /// mid-tones and blacks untouched), 0…100.
+    pub halation: f32,
 }
 
 impl Look {
@@ -66,6 +69,7 @@ impl Look {
             pop: e.pop,
             sheen: e.sheen,
             mist: e.mist,
+            halation: e.halation,
         }
     }
 
@@ -90,6 +94,7 @@ impl Look {
             pop: self.pop,
             sheen: self.sheen,
             mist: self.mist,
+            halation: self.halation,
             process: PROCESS,
             ..onto.clone()
         }
@@ -570,6 +575,9 @@ pub fn face_keepouts(faces: &[FaceBox], w: u32, h: u32) -> Vec<Ellipse> {
 pub const CLUB_POP: f32 = 20.0;
 pub const CLUB_SHEEN: f32 = 50.0;
 pub const CLUB_MIST: f32 = 40.0;
+/// Halation in the club look: CineStill 800T's warm red fringe around the light trails, LEDs and
+/// flash-lit whites (k 3.0, the owner's approved prototype, 2026-11-30).
+pub const CLUB_HALATION: f32 = 50.0;
 
 /// The club look over a natural one, the same steps on every frame, exposure and local contrast only
 /// (the owner: skin stays as shot, so no colour moves): the people +0.35 EV, a deep floor, the lights
@@ -593,6 +601,7 @@ pub fn club(mut look: Look, why: &str, faces: &[Ellipse]) -> (Look, String) {
     look.pop = CLUB_POP;
     look.sheen = CLUB_SHEEN;
     look.mist = CLUB_MIST;
+    look.halation = CLUB_HALATION;
     if let Some(m) = look.mask.as_mut() {
         m.ev = 2.3;
         m.faces = faces.to_vec();
@@ -607,7 +616,7 @@ pub fn club(mut look: Look, why: &str, faces: &[Ellipse]) -> (Look, String) {
     (
         look,
         format!(
-            "club: the people {ev:+.2} EV and popped, hair lifted, a black mist's glow, deep blacks, the dark around them leaned into, colour as shot ({why})"
+            "club: the people {ev:+.2} EV and popped, hair lifted, a black mist's glow, a warm halation round the lights, deep blacks, the dark around them leaned into, colour as shot ({why})"
         ),
     )
 }
@@ -798,6 +807,7 @@ mod tests {
         let colour = [c.temp, c.tint, c.saturation, c.vibrance, c.skin_lum, c.purple_sat, c.purple_lum, c.contrast];
         assert_eq!(colour, [0.0; 8], "no colour moves: {c:?}");
         assert_eq!((c.pop, c.sheen, c.mist), (CLUB_POP, CLUB_SHEEN, CLUB_MIST));
+        assert_eq!(c.halation, CLUB_HALATION, "the club look halates");
         let (m, n) = (c.mask.clone().unwrap(), natural.mask.clone().unwrap());
         let (e, ne) = (m.ellipses[0], n.ellipses[0]);
         assert!(m.ev == 2.3 && e.feather == 0.4 && e.cx == ne.cx && m.faces == faces, "{m:?}");
@@ -807,8 +817,8 @@ mod tests {
         );
         assert!(cwhy.starts_with("club:"), "{cwhy}");
         assert_eq!(club(natural.clone(), &why, &faces).0, c, "deterministic");
-        // The edit it makes renders with process 4 (Pop, Sheen and Mist).
-        assert_eq!(c.onto(&Edit::default()).process, crate::develop::MIST_PROCESS);
+        // The edit it makes renders with process 5 (Pop, Sheen, Mist and Halation).
+        assert_eq!(c.onto(&Edit::default()).process, crate::develop::HALATION_PROCESS);
     }
 
     /// The owner's grading of a real night (2026-11-30): in a dark room the exposure follows the median

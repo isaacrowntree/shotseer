@@ -39,8 +39,8 @@ fn hot(c: [f32; 3], knee: f32) -> [f32; 3] {
     c.map(|v| v * w)
 }
 
-/// `N` quantities averaged on a grid, blurred, ready to sample at an output pixel.
-struct Grid<const N: usize> {
+/// `N` quantities averaged on a grid, blurred, ready to sample at an output pixel (`halation`'s too).
+pub(super) struct Grid<const N: usize> {
     gw: usize,
     gh: usize,
     sx: f32,
@@ -52,7 +52,7 @@ impl<const N: usize> Grid<N> {
     /// The means of `f` over each cell of a `grid`-cell (long edge) grid of `img` (cell `i` holds the
     /// pixels `x` with `x·gw / w = i`, as `presence`), each quantity blurred by its own sigma (a
     /// share of the grid's long edge), then mixed by `mix` (quantity `i` = Σ `mix[i]`[j] × blurred j).
-    fn new<const M: usize>(
+    pub(super) fn new<const M: usize>(
         img: &RgbImage,
         lin: &[f32; 256],
         grid: u32,
@@ -101,7 +101,7 @@ impl<const N: usize> Grid<N> {
 
     /// Bilinear at output pixel centre (`x`, `y`), edges clamped (as `presence::Level::sample`).
     #[inline]
-    fn sample(&self, x: f32, y: f32) -> [f32; N] {
+    pub(super) fn sample(&self, x: f32, y: f32) -> [f32; N] {
         let u = x * self.sx - 0.5;
         let v = y * self.sy - 0.5;
         let (i0, j0) = (u.floor(), v.floor());

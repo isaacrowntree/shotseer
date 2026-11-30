@@ -38,13 +38,14 @@
     ? `Lightroom's basic tone, white balance and crop, read from its sidecar: close to Lightroom's look, not the same. Exports and thumbnails use it until you change something here.${origin?.not_carried.length ? ` Not carried: ${origin.not_carried.join("; ")}.` : ""}`
     : "");
   const MOD = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl";
-  // Presence: Pop and Sheen (process 3), local contrast inside the subject mask; Mist (process 4).
+  // Presence: Pop and Sheen (process 3), local contrast inside the subject mask; Mist (process 4), Halation (process 5).
   const GROUPS = ["Light", "Presence", "Colour"] as const;
   /** What a slider does, where its name doesn't say. */
   const TIPS: Partial<Record<Key, string>> = {
     pop: "Local contrast on the people (inside the subject mask), never on faces or skin",
     sheen: "Highlights on long hair, never on faces or skin",
     mist: "Black Pro-Mist: highlights bloom, fine texture softens, blacks stay deep",
+    halation: "CineStill-style warm glow around the brightest lights",
   };
   const angle = SLIDERS.find((s) => s.id === "angle")!;
   const val = (k: Key) => (edit[k] as number) ?? 0;
