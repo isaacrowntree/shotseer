@@ -58,6 +58,7 @@ pub mod places;
 pub mod plan;
 pub mod preview;
 pub mod publish;
+pub mod rawdev;
 pub mod records;
 pub mod relpath;
 pub mod segments;

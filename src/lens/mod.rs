@@ -75,7 +75,8 @@ enum Picture {
     Camera,
     /// A DNG's preview rendered by its converter, which applies the DNG's opcodes.
     DngPreview,
-    /// A DNG's raw data developed by siftshot (`dng.rs`): nothing corrected yet.
+    /// Raw data developed by siftshot (a DNG's by `dng.rs`, any other raw's by `rawdev`): nothing
+    /// corrected yet.
     RawDevelop,
     /// An export or edited file: corrections belong to whoever made it.
     Edited,
@@ -88,6 +89,7 @@ fn picture(path: &Path, f: &exif::FileLens, long: u32) -> Picture {
     match crate::media::classify(path) {
         Some(Kind::Rendered) => Picture::Edited,
         _ if crate::media::read_meta(path).is_some_and(|m| m.is_export()) => Picture::Edited,
+        Some(Kind::Raw) if f.developed && !f.is_dng => Picture::RawDevelop,
         Some(Kind::Raw) if f.is_dng => {
             // preview::decode develops the raw only when the largest preview is under 90 % of what
             // was asked for, capped at 2048 px (its rule); a picture decoded from the preview is
@@ -190,11 +192,11 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
     // (a) The file's own data.
     let mut have = Parts::NONE;
     let mut file: Option<Radial> = None;
-    if pic == Picture::Camera
+    if matches!(pic, Picture::Camera | Picture::RawDevelop)
         && let Some(s) = &f.sony
     {
-        // Sony's parameters describe the raw; the picture the camera rendered has them applied
-        // where Lens Comp. was on, so only the parts it had off are applied here.
+        // Sony's parameters describe the raw: all of them for siftshot's raw develop; the picture
+        // the camera rendered has them applied where Lens Comp. was on, so only the parts it had off.
         have = Parts {
             distortion: need.distortion,
             vignetting: need.vignetting && !s.vignetting.is_empty(),
@@ -271,28 +273,43 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
 
 /// What siftshot knows and does about this photo's lens.
 pub fn report(path: &Path) -> Option<Report> {
-    let f = exif::read(path)?;
+    let mut f = exif::read(path)?;
+    f.developed = crate::rawdev::develops(path);
     let db = lensfun::installed();
     // As an export would decode it (develop::render, up to the 2048 px rule of preview::decode).
     Some(decide(path, &f, db.as_deref(), 2048).0)
 }
 
 /// The correction for this photo (in Auto), laid out on its upright frame of `aspect` (w / h),
-/// decoded at `long` px on its long edge.
-pub fn correction(path: &Path, aspect: f64, long: u32) -> Option<Correction> {
-    let f = exif::read(path)?;
+/// decoded at `long` px on its long edge; `developed`: the picture is siftshot's raw develop
+/// (`rawdev`), not the camera's.
+pub fn correction(path: &Path, aspect: f64, long: u32, developed: bool) -> Option<Correction> {
+    let mut f = exif::read(path)?;
+    f.developed = developed;
     let db = lensfun::installed();
     let (_, radial) = decide(path, &f, db.as_deref(), long);
     Some(Correction::new(&radial?, aspect, f.orientation))
 }
 
+/// The correction siftshot's raw develop of `path` gets (as [`correction`] with `developed`), laid
+/// out on the frame as stored (`aspect` = its width / height): `rawdev` fits its camera match on the
+/// raw with this vignetting taken out, as the camera's picture had it.
+pub fn raw_correction(path: &Path, aspect: f64) -> Option<Correction> {
+    let mut f = exif::read(path)?;
+    f.developed = true;
+    let db = lensfun::installed();
+    let (_, radial) = decide(path, &f, db.as_deref(), 0);
+    Some(Correction::new(&radial?, aspect, 1))
+}
+
 /// The develop step: `img` (the upright picture siftshot edits) with the lens corrected, unless
-/// the edit turns it off or there is nothing to correct. Called before straighten and crop.
-pub fn apply(path: &Path, lens: LensMode, img: RgbImage) -> RgbImage {
+/// the edit turns it off or there is nothing to correct (`developed`: as [`correction`]). Called
+/// before straighten and crop.
+pub fn apply(path: &Path, lens: LensMode, img: RgbImage, developed: bool) -> RgbImage {
     if lens == LensMode::Off || img.width() < 2 || img.height() < 2 {
         return img;
     }
-    match correction(path, img.width() as f64 / img.height() as f64, img.width().max(img.height())) {
+    match correction(path, img.width() as f64 / img.height() as f64, img.width().max(img.height()), developed) {
         Some(c) => correct(&img, &c),
         None => img,
     }

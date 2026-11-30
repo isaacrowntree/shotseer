@@ -70,6 +70,9 @@ pub struct Settings {
     /// Your watermarks (Settings › Watermarks, `siftshot watermark`): set once; those that are on go on
     /// every export and publish (several to a photo: a logo bottom left, an event's bottom right).
     pub watermarks: Vec<crate::develop::export::watermark::SavedWatermark>,
+    /// Exports, Publish and the Edit view develop raw photos from their sensor data (`rawdev`, ADR
+    /// 0023), matched to the camera's colour; off, they start from the JPEG the camera put in the raw.
+    pub develop_from_raw: bool,
 }
 
 /// The map's background (ADR 0022). OpenStreetMap's tiles are on by default (the owner's choice);
@@ -375,6 +378,7 @@ impl Default for Settings {
             publish: PublishSettings::default(),
             map: MapSettings::default(),
             watermarks: vec![],
+            develop_from_raw: true,
         }
     }
 }

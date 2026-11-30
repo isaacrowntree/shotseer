@@ -36,6 +36,9 @@ pub struct FileLens {
     pub dng: Option<DngOpcodes>,
     /// A DNG (its raw data may be developed by `dng.rs`, which applies no opcodes).
     pub is_dng: bool,
+    /// The picture being corrected was developed from this raw by siftshot (`crate::rawdev`), not
+    /// rendered by the camera: set by the caller, never read from the file.
+    pub developed: bool,
 }
 
 fn bytes<R: Read + Seek>(t: &Tiff, r: &mut R, e: &Entry, size: usize, max: usize) -> Option<Vec<u8>> {

@@ -8,5 +8,9 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 export const thumbUrl = (path: string, w = 480, p?: "view" | "pre" | "edit", r = 0, e?: string | null) =>
   `${convertFileSrc(path, "thumb")}?w=${w}${p ? `&p=${p}` : ""}${r ? `&r=${r}` : ""}${e ? `&e=${e}` : ""}`;
 
+/** ADR 0023: the Edit view's source picture: a raw developed from its sensor data (the export's
+ *  starting point), else the plain picture. */
+export const developedUrl = (path: string, w = 2560) => `${thumbUrl(path, w)}&d=1`;
+
 /** ADR 0022: a map tile through the app's `tile://` cache (404 while Settings › Map tiles is off). */
 export const tileUrl = (z: number, x: number, y: number) => convertFileSrc(`${z}/${x}/${y}`, "tile");

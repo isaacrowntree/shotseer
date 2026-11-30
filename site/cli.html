@@ -192,7 +192,7 @@
       <li><a href="#siftshot-lightroom"><code>lightroom</code></a> Lightroom Classic: bring a catalog's folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)</li>
       <li><a href="#siftshot-edit"><code>edit</code></a> The develop settings a photo starts from: Siftshot's edit, else Lightroom's basic tone, white balance and crop read back from its sidecar (saved as Siftshot's only once you edit). Reads only</li>
       <li><a href="#siftshot-look"><code>look</code></a> Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame's crop, subjects (the owner's marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only</li>
-      <li><a href="#siftshot-suggest-edit"><code>suggest-edit</code></a> Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library</li>
+      <li><a href="#siftshot-suggest-edit"><code>suggest-edit</code></a> Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop and sheen), never its crop. The owner applies or dismisses it in the library</li>
       <li><a href="#siftshot-render"><code>render</code></a> Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it</li>
       <li><a href="#siftshot-suggestions"><code>suggestions</code></a> The suggested edits in a day folder (stale ones said: the crop changed since). Reads only</li>
       <li><a href="#siftshot-apply-suggestion"><code>apply-suggestion</code></a> Apply suggested edits: each merged into its photo's edit (the owner's crop kept), as one change</li>
@@ -1964,17 +1964,17 @@
   </article>
   <article class="cli-cmd" id="siftshot-suggest-edit">
     <h2><a href="#siftshot-suggest-edit">siftshot suggest-edit</a></h2>
-    <p>Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library</p>
+    <p>Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop and sheen), never its crop. The owner applies or dismisses it in the library</p>
     <pre class="usage">siftshot suggest-edit [OPTIONS] &lt;FILE&gt;</pre>
     <dl>
       <dt><code>&lt;FILE&gt;</code></dt>
       <dd>The photo</dd>
       <dt><code>--params &lt;PARAMS&gt;</code></dt>
-      <dd>The look as JSON: only the fields you change, in the develop sliders' units, e.g. '{&quot;exposure&quot;:1.1,&quot;blacks&quot;:-40,&quot;rolloff&quot;:60,&quot;purple_sat&quot;:-25,&quot;skin_lum&quot;:12,&quot;mask&quot;:{&quot;ellipses&quot;:[{&quot;cx&quot;:0.55,&quot;cy&quot;:0.47,&quot;rx&quot;:0.26,&quot;ry&quot;:0.32}],&quot;ev&quot;:1.4}}'</dd>
+      <dd>The look as JSON: only the fields you change, in the develop sliders' units, e.g. '{&quot;exposure&quot;:1.1,&quot;blacks&quot;:-40,&quot;rolloff&quot;:60,&quot;purple_sat&quot;:-25,&quot;skin_lum&quot;:12,&quot;mask&quot;:{&quot;ellipses&quot;:[{&quot;cx&quot;:0.55,&quot;cy&quot;:0.47,&quot;rx&quot;:0.26,&quot;ry&quot;:0.32}],&quot;ev&quot;:1.4},&quot;pop&quot;:35}'</dd>
       <dt><code>--auto</code></dt>
       <dd>Compute it from the faces (or marked subjects) and the frame's stats; --params then refines it</dd>
       <dt><code>--style &lt;STYLE&gt;</code></dt>
-      <dd>The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the colour and the people lifted: premium club photos) <span class="muted">(default: <code>natural</code>; one of <code>natural</code>, <code>club</code>)</span></dd>
+      <dd>The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, colour as shot: premium club photos) <span class="muted">(default: <code>natural</code>; one of <code>natural</code>, <code>club</code>)</span></dd>
       <dt><code>--reason &lt;REASON&gt;</code></dt>
       <dd>Why, in a few words (shown to the owner). --auto gives its own when left out</dd>
       <dt><code>-n, --dry-run</code></dt>
@@ -2000,6 +2000,8 @@
       <dd>The JPEG to write</dd>
       <dt><code>--size &lt;SIZE&gt;</code></dt>
       <dd>Long edge, px <span class="muted">(default: <code>1600</code>)</span></dd>
+      <dt><code>--camera-picture</code></dt>
+      <dd>Start from the camera's own JPEG instead of developing the raw's sensor data (to compare; Settings `develop_from_raw` sets the default)</dd>
       <dt><code>--json</code></dt>
       <dd>Print the result as JSON (docs/cli/json.md); messages go to stderr</dd>
       <dt><code>-h, --help</code></dt>

@@ -4817,7 +4817,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__render)
-            opts="-h --suggested --out --size --json --help"
+            opts="-h --suggested --out --size --camera-picture --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

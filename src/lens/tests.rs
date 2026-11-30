@@ -629,8 +629,8 @@ fn identity_and_off_leave_the_picture_alone() {
     // A file with no lens data at all: untouched, and Off never even reads the file.
     let d = tempfile::tempdir().unwrap();
     let p = write(d.path(), "x.jpg", b"not a jpeg");
-    assert_eq!(apply(&p, LensMode::Auto, img.clone()), img);
-    assert_eq!(apply(Path::new("/nonexistent"), LensMode::Off, img.clone()), img);
+    assert_eq!(apply(&p, LensMode::Auto, img.clone(), false), img);
+    assert_eq!(apply(Path::new("/nonexistent"), LensMode::Off, img.clone(), false), img);
 }
 
 #[test]
@@ -719,4 +719,21 @@ fn real_lensfun_database() {
         let l = db.find(Some("Sony"), name, crop);
         eprintln!("{name}: {}", l.map(|l| format!("{} ({} crop)", l.models[0], l.crop)).unwrap_or("not in lensfun".into()));
     }
+}
+
+/// ADR 0023: an ARW developed from its sensor data by siftshot takes every correction Sony's
+/// parameters hold, while the camera's own picture of it takes only what Lens Comp. had off.
+#[test]
+fn a_raw_develop_of_an_arw_takes_every_sony_correction() {
+    let d = tempfile::tempdir().unwrap();
+    let p = write(d.path(), "DSC00002.ARW", &sony("FE 85mm F1.4 GM", [false, true, false], true));
+    let camera = decide(&p, &exif::read(&p).unwrap(), None, 2048).0;
+    assert_eq!(camera.corrects, ["distortion", "vignetting"], "Lens Comp. had CA on: the camera's picture has it");
+    let mut f = exif::read(&p).unwrap();
+    f.developed = true;
+    let (rep, r) = decide(&p, &f, None, 2048);
+    assert_eq!(rep.source, Source::File);
+    assert_eq!(rep.corrects, ["distortion", "vignetting", "chromatic aberration"]);
+    let r = r.unwrap();
+    assert!(r.dist.is_some() && r.vig.is_some());
 }

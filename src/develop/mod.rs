@@ -644,15 +644,34 @@ pub fn spots(img: &mut RgbImage, e: &Edit, orientation: u16) {
     crate::dust::remove::apply(img, &e.spots, orientation);
 }
 
-/// The file whose pixels develop renders for a photo: a RAW's camera JPEG beside it (a RAW+JPEG
-/// shot) when it's the same frame, else the photo itself. The JPEG built into a RAW is the camera's
-/// picture too, but compressed far harder (an A7 V: 1.1 MB inside the RAW against a 4.8 MB Fine
-/// JPEG, both 7008×4672), so exports, Copy picture and edited tiles take the Fine one. Same frame =
-/// the same upright aspect as the RAW's built-in picture (within 0.5%), so crops, spots and masks,
-/// which are fractions of the frame, land in the same place; a JPEG the camera cut to another
-/// aspect (16:9, 1:1) is passed over.
+/// Which pixels a render starts from (ADR 0023).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Base {
+    /// The best there is: the raw's sensor data developed (`rawdev`, when switched on and readable),
+    /// else the camera's picture. Exports, Publish, Copy picture, the Edit view, `siftshot render`.
+    Best,
+    /// The camera's picture (a RAW's JPEG twin or embedded JPEG): fast, for edited thumbnails.
+    Camera,
+}
+
+/// The file whose pixels develop renders for a photo: a raw developed from its sensor data is
+/// itself; otherwise a RAW's camera JPEG beside it (a RAW+JPEG shot) when it's the same frame, else
+/// the photo itself. The JPEG built into a RAW is the camera's picture too, but compressed far
+/// harder (an A7 V: 1.1 MB inside the RAW against a 4.8 MB Fine JPEG, both 7008×4672), so without
+/// raw develop, exports, Copy picture and edited tiles take the Fine one. Same frame = the same
+/// upright aspect as the RAW's built-in picture (within 0.5%), so crops, spots and masks, which are
+/// fractions of the frame, land in the same place; a JPEG the camera cut to another aspect (16:9,
+/// 1:1) is passed over.
 pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
+    pixels_for(path, Base::Best)
+}
+
+/// [`pixels_of`] for a chosen [`Base`].
+pub fn pixels_for(path: &Path, base: Base) -> std::borrow::Cow<'_, Path> {
     use std::borrow::Cow;
+    if base == Base::Best && crate::rawdev::develops(path) {
+        return Cow::Borrowed(path);
+    }
     let Some(twin) = crate::publish::gather::jpeg_twin(path) else { return Cow::Borrowed(path) };
     let aspect = |p: &Path| export::source_size(p).map(|(w, h)| w as f32 / h.max(1) as f32);
     match (aspect(path), aspect(&twin)) {
@@ -661,28 +680,54 @@ pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
     }
 }
 
+/// Decoded pixels a render starts from: as stored, with their EXIF orientation, and whether they
+/// are siftshot's raw develop (the lens correction differs: `lens::correction`).
+#[derive(Debug, Clone)]
+pub struct Decoded {
+    pub image: RgbImage,
+    pub orientation: u16,
+    pub developed: bool,
+}
+
 /// Render an edit on a photo at most `max` px on the long edge.
 pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
-    let (src, o) = decode_for_render(path, max)?;
-    Some(render_decoded(path, src, o, e))
+    render_from(path, e, max, Base::Best)
 }
 
-/// The pixels [`render`] starts from: the photo's (or its JPEG twin's, [`pixels_of`]) as stored, at most
-/// `max` px, with their EXIF orientation. Callers that render one photo many times (the Edit preview)
-/// keep this and call [`render_decoded`].
-pub fn decode_for_render(path: &Path, max: u32) -> Option<(RgbImage, u16)> {
-    crate::preview::decode_unoriented(&pixels_of(path), max, max)
+/// [`render`] from a chosen [`Base`].
+pub fn render_from(path: &Path, e: &Edit, max: u32, base: Base) -> Option<RgbImage> {
+    let d = decode_base(path, max, base)?;
+    Some(render_decoded(path, d, e))
 }
 
-/// [`render`] from already decoded pixels (as stored, with orientation `o`): the one render path, so
-/// the Edit preview and exports can't drift apart.
-pub fn render_decoded(path: &Path, src: RgbImage, o: u16, e: &Edit) -> RgbImage {
-    let o = crate::preview::turn(o, e.quarter % 4);
-    let mut src = crate::preview::orient(src, o);
+/// The pixels [`render`] starts from (see [`pixels_of`]), at most `max` px. Callers that render one
+/// photo many times (the Edit preview) keep this and call [`render_decoded`].
+pub fn decode_for_render(path: &Path, max: u32) -> Option<Decoded> {
+    decode_base(path, max, Base::Best)
+}
+
+/// [`decode_for_render`] from a chosen [`Base`]: a raw's sensor data developed (falling back to the
+/// camera's picture when it can't be), or the camera's picture.
+pub fn decode_base(path: &Path, max: u32, base: Base) -> Option<Decoded> {
+    if base == Base::Best
+        && let Some(image) = crate::rawdev::develop(path, max)
+    {
+        let orientation = crate::media::read_meta(path).map(|m| m.orientation).unwrap_or(1);
+        return Some(Decoded { image, orientation, developed: true });
+    }
+    let (image, orientation) = crate::preview::decode_unoriented(&pixels_for(path, Base::Camera), max, max)?;
+    Some(Decoded { image, orientation, developed: false })
+}
+
+/// [`render`] from already decoded pixels: the one render path, so the Edit preview and exports
+/// can't drift apart.
+pub fn render_decoded(path: &Path, d: Decoded, e: &Edit) -> RgbImage {
+    let o = crate::preview::turn(d.orientation, e.quarter % 4);
+    let mut src = crate::preview::orient(d.image, o);
     // Dust first, on the sensor's own pixels (spots are in sensor coordinates), then the lens, then
     // straighten and crop act on the corrected frame.
     spots(&mut src, e, o);
-    let src = crate::lens::apply(path, e.lens, src);
+    let src = crate::lens::apply(path, e.lens, src, d.developed);
     // No straighten or crop: the corrected image is the output (no full-size copy).
     let g = e.sanitize();
     let mut out = if g.angle == 0.0 && g.crop.is_none() { src } else { geometry(&src, e) };
@@ -698,6 +743,11 @@ pub const FULL: u32 = 16384;
 /// is resized to the size (Lanczos3; never enlarged). Sizes act on the cropped output, never the
 /// source (J5-01). Exports and Publish's rendered JPEGs both come through here.
 pub fn render_sized(path: &Path, e: &Edit, size: &export::Size) -> Option<RgbImage> {
+    render_sized_from(path, e, size, Base::Best)
+}
+
+/// [`render_sized`] from a chosen [`Base`] (edited thumbnails: the camera's picture).
+pub fn render_sized_from(path: &Path, e: &Edit, size: &export::Size, base: Base) -> Option<RgbImage> {
     let g = e.sanitize();
     let [_, _, cw, ch] = g.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let decode = match size.long_edge() {
@@ -706,7 +756,7 @@ pub fn render_sized(path: &Path, e: &Edit, size: &export::Size) -> Option<RgbIma
         // a little more, so the final resize sets the exact size rather than the decoder's rounding.
         Some(n) => ((n as f32 / cw.min(ch) * 1.02).ceil() as u32 + 4).clamp(1, FULL),
     };
-    let img = render(path, &g, decode)?;
+    let img = render_from(path, &g, decode, base)?;
     let (w, h) = size.fit(img.width(), img.height());
     Some(if (w, h) == img.dimensions() { img } else { crate::preview::resize(&img, w, h, fast_image_resize::FilterType::Lanczos3) })
 }

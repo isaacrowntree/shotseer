@@ -589,6 +589,10 @@ pub(crate) enum Cmd {
         /// Long edge, px.
         #[arg(long, default_value_t = 1600)]
         size: u32,
+        /// Start from the camera's own JPEG instead of developing the raw's sensor data (to compare;
+        /// Settings `develop_from_raw` sets the default).
+        #[arg(long)]
+        camera_picture: bool,
     },
     /// The suggested edits in a day folder (stale ones said: the crop changed since). Reads only.
     Suggestions {
@@ -1570,7 +1574,7 @@ fn run(cmd: Cmd) -> Result<()> {
             };
             cli::aiedit::suggest_edit(file, params, auto, style, reason, dry_run, yes)
         }
-        Cmd::Render { file, suggested, out, size, .. } => cli::aiedit::render(file, suggested, out, size),
+        Cmd::Render { file, suggested, out, size, camera_picture } => cli::aiedit::render(file, suggested, out, size, camera_picture),
         Cmd::Suggestions { day, .. } => cli::aiedit::suggestions(day),
         Cmd::ApplySuggestion { files, day, dry_run, yes, .. } => cli::aiedit::apply_suggestion(files, day, dry_run, yes),
         Cmd::DismissSuggestion { files, day, dry_run, .. } => cli::aiedit::dismiss_suggestion(files, day, dry_run),

@@ -69,3 +69,10 @@ database (CC BY-SA 3.0 data, LGPL code), and in Adobe's proprietary profiles. Th
 | Table for a photo (64 entries + auto-fill search) | < 45 ms, once per photo |
 | WebGL preview, 2400 × 1600, full develop shader | 0.60 ms/frame with lens on, 0.61 off: no measurable cost |
 | Real lensfun database (56 files, 1,580 lenses, 1,059 cameras) | parsed in ~1 s (debug build), cached per installed version |
+
+## Addendum (2026-11-30, ADR 0023)
+
+The ARW raw develop exists (`rawdev`). A photo rendered from it is `Picture::RawDevelop` (the caller says so:
+`lens::correction(…, developed)`, `develop::Decoded::developed`), and Sony's in-file parameters then apply in full
+(distortion, vignetting, CA). Its vignetting is balanced so the result equals the camera's correction on the sensor
+data (ADR 0023 §1). Thumbnails and the camera's picture keep the rule above.

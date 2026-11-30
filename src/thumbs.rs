@@ -676,7 +676,9 @@ impl Thumbs {
             Rung::Full => w.min(8192),
         };
         let edit = crate::develop::effective_edit(path);
-        let img = crate::develop::render_sized(path, &edit, &crate::develop::export::Size::LongEdge { px })?;
+        // Thumbnails start from the camera's picture (fast), never a raw develop (ADR 0023).
+        let img =
+            crate::develop::render_sized_from(path, &edit, &crate::develop::export::Size::LongEdge { px }, crate::develop::Base::Camera)?;
         let mut bytes = preview::encode_jpeg(&img, 82)?;
         bytes.shrink_to_fit();
         let b = Arc::new(bytes);
@@ -689,6 +691,47 @@ impl Thumbs {
         }
         self.stats.rendered.fetch_add(1, Relaxed);
         Some((b, Source::Rendered, fresh))
+    }
+}
+
+impl Thumbs {
+    /// The Edit view's source picture for a request of `w` px: a raw developed from its sensor data
+    /// (`rawdev`, ADR 0023), upright, cached by content and rung (and the develop's version) like
+    /// every rung; a photo that isn't developed from raw gets its plain picture ([`Thumbs::get`]).
+    /// The develop view's WebGL renders the edit on it, so it matches the export.
+    pub fn get_developed(&self, path: &Path, w: u32) -> Option<(Arc<Vec<u8>>, Source)> {
+        if !crate::rawdev::develops(path) {
+            return self.get(path, w);
+        }
+        let rung = rung_for(w);
+        let px = match rung {
+            Rung::Px(r) => r,
+            Rung::Full => w.min(8192),
+        };
+        let fp = self.fps.key(path)?;
+        let name = blake3::hash(format!("t5|d{}|{fp}|{px}", crate::rawdev::VERSION).as_bytes()).to_hex()[..32].to_string();
+        if let Some(b) = self.mem.get(&name) {
+            self.stats.memory.fetch_add(1, Relaxed);
+            return Some((b, Source::Memory));
+        }
+        if let Some(b) = self.disk.get(&name) {
+            self.stats.disk.fetch_add(1, Relaxed);
+            let b = Arc::new(b);
+            self.mem.insert(&name, b.clone());
+            return Some((b, Source::Disk));
+        }
+        let d = crate::develop::decode_for_render(path, px)?;
+        if !d.developed {
+            // It failed just now (remembered by `rawdev`): the plain picture, not cached as developed.
+            return self.get(path, w);
+        }
+        let mut bytes = preview::encode_jpeg(&preview::orient(d.image, d.orientation), 92)?;
+        bytes.shrink_to_fit();
+        let b = Arc::new(bytes);
+        self.disk.put(&name, &b);
+        self.mem.insert(&name, b.clone());
+        self.stats.rendered.fetch_add(1, Relaxed);
+        Some((b, Source::Rendered))
     }
 }
 

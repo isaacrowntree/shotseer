@@ -277,8 +277,12 @@ pub fn suggest_edit(
     Ok(())
 }
 
-pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32) -> Result<()> {
+pub fn render(file: PathBuf, suggested: bool, out_file: PathBuf, size: u32, camera_picture: bool) -> Result<()> {
     there(&file)?;
+    if camera_picture {
+        // SAFETY: set once, before any other thread of this one-command process reads the environment.
+        unsafe { std::env::set_var("SIFTSHOT_RAW_DEVELOP", "0") };
+    }
     let file = siftshot::develop::edit_key(&file);
     let edit = if suggested {
         suggest::preview(&file).ok_or_else(|| {

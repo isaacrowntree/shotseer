@@ -25,7 +25,7 @@ fn type_size(ty: u16) -> usize {
 }
 
 /// Any numeric tag as f64s (BYTE/SHORT/LONG/RATIONAL/SRATIONAL/FLOAT/DOUBLE).
-fn reals<R: Read + Seek>(t: &Tiff, r: &mut R, e: &Entry) -> Vec<f64> {
+pub(crate) fn reals<R: Read + Seek>(t: &Tiff, r: &mut R, e: &Entry) -> Vec<f64> {
     let sz = type_size(e.ty);
     let n = (e.count as usize).min(1 << 20);
     if sz == 0 || n == 0 {

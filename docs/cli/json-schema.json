@@ -2212,6 +2212,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -2234,6 +2240,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
@@ -2335,7 +2347,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -2347,6 +2359,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -5581,6 +5599,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -5603,6 +5627,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
@@ -5630,7 +5660,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -5642,6 +5672,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -5777,6 +5813,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -5799,6 +5841,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
@@ -5826,7 +5874,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -5838,6 +5886,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [

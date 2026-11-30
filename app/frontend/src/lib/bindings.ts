@@ -4053,6 +4053,11 @@ export type Settings_Deserialize = {
 	 *  every export and publish (several to a photo: a logo bottom left, an event's bottom right).
 	 */
 	watermarks?: SavedWatermark_Deserialize[],
+	/**
+	 *  Exports, Publish and the Edit view develop raw photos from their sensor data (`rawdev`, ADR
+	 *  0023), matched to the camera's colour; off, they start from the JPEG the camera put in the raw.
+	 */
+	develop_from_raw?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -4104,6 +4109,11 @@ export type Settings_Serialize = {
 	 *  every export and publish (several to a photo: a logo bottom left, an event's bottom right).
 	 */
 	watermarks: SavedWatermark_Serialize[],
+	/**
+	 *  Exports, Publish and the Edit view develop raw photos from their sensor data (`rawdev`, ADR
+	 *  0023), matched to the camera's colour; off, they start from the JPEG the camera put in the raw.
+	 */
+	develop_from_raw: boolean,
 };
 
 /**  The metadata the user agreed to send. Names are off unless ticked. */
