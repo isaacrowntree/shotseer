@@ -9,6 +9,16 @@
 //! * time per photo at full size.
 //!
 //! `cargo run --release --example rawdev -- <out-dir> <raw>…` (writes a 1600 px copy of each render).
+//!
+//! Two more modes:
+//! * `-- --profile <raw>…`: where a develop's time goes (decode, demosaic, noise reduction, the
+//!   camera match, the lens step, JPEG), at full and half size, each step timed on its own;
+//! * `-- --identity <dir> <raw>…`: the full-size develop and its render (no edit, lens on), as 8-bit
+//!   RGB, written to `<dir>` the first time and compared with what's there afterwards (max and mean
+//!   difference, pixels off by more than 1/255): run it on main, then on a change that must keep
+//!   full-size pictures as they were;
+//! * `-- --preview <raw>…`: the Edit view's developed source (`thumbs::get_developed` at the 2560
+//!   rung: develop, orient, JPEG q92) the first time (no caches), with the fit cached, and again.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a benchmark or check run by hand: a panic is its error report")]
 
@@ -114,8 +124,169 @@ fn mean(s: (f64, f64, f64)) -> String {
     if s.2 == 0.0 { "n/a".into() } else { format!("ΔE00 {:.2} / ΔE76 {:.2} ({} px)", s.0 / s.2, s.1 / s.2, s.2) }
 }
 
+/// CPU time of the whole process so far (all threads), in seconds: unlike wall time, it hardly
+/// moves when other work shares the machine.
+fn cpu() -> f64 {
+    #[cfg(unix)]
+    {
+        // SAFETY: rusage is plain integers, for which all zeroes is a valid value.
+        let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+        // SAFETY: getrusage fills the struct it's given.
+        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
+        let t = |v: libc::timeval| v.tv_sec as f64 + v.tv_usec as f64 * 1e-6;
+        t(u.ru_utime) + t(u.ru_stime)
+    }
+    #[cfg(not(unix))]
+    0.0
+}
+
+/// Time `f` (wall and CPU), print it as one line of the profile, return its value.
+fn span<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    let (t, c) = (Instant::now(), cpu());
+    let v = f();
+    println!("    {what:<44} {:>7.0} ms wall {:>7.0} ms CPU", t.elapsed().as_secs_f64() * 1e3, (cpu() - c) * 1e3);
+    v
+}
+
+fn profile(files: &[String]) {
+    use siftshot::rawdev::{arw, demosaic};
+    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::DEBUG).with_target(false).without_time().try_init();
+    let cache = tempfile::tempdir().unwrap();
+    // SAFETY: set before any thread starts.
+    unsafe { std::env::set_var("SIFTSHOT_RAWDEV_CACHE", cache.path()) };
+    for f in files {
+        let p = Path::new(f);
+        println!("== {}", p.file_name().unwrap().to_string_lossy());
+        let m = span("arw::read (file → mosaic)", || arw::read(p).unwrap());
+        let half = demosaic::Developer::new(&m, demosaic::Mode::Quads, 0);
+        let _ = span("quad rows (the fit's copy)", || half.rows(0, half.height));
+        let sp = demosaic::Developer::new(&m, demosaic::Mode::Half, 2);
+        let _ = span("half size rows (superpixel, chroma NR)", || sp.rows(0, sp.height));
+        let full = demosaic::Developer::new(&m, demosaic::Mode::Full, 0);
+        let _ = span("full size rows, no chroma NR", || full.rows(0, full.height));
+        let full2 = demosaic::Developer::new(&m, demosaic::Mode::Full, 2);
+        let lin = span("full size rows, chroma NR r=2", || full2.rows(0, full2.height));
+        let d = span("develop_with FULL (fit included)", || rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::Arw)).unwrap());
+        let _ = span("develop_with FULL (fit cached)", || rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::Arw)).unwrap());
+        let _ = span("  model.apply over the full frame (1 thread)", || {
+            lin.as_chunks::<3>().0.iter().map(|p| d.model.apply(*p)[1]).sum::<f32>()
+        });
+        let half_px = (m.w.max(m.h) / 2) as u32;
+        let hd = span("develop_with half size (fit cached)", || rawdev::develop_with(p, half_px, Some(Route::Arw)).unwrap());
+        let o = siftshot::media::read_meta(p).map(|m| m.orientation).unwrap_or(1);
+        let edit = Edit::default();
+        let img = span("render_decoded full (lens, no edit)", || {
+            render_decoded(p, Decoded { image: d.image, orientation: o, developed: true }, &edit)
+        });
+        let _ = span("encode_jpeg q88 full", || siftshot::preview::encode_jpeg(&img, 88).unwrap());
+        let himg = span("render_decoded half (lens, no edit)", || {
+            render_decoded(p, Decoded { image: hd.image, orientation: o, developed: true }, &edit)
+        });
+        let _ = span("encode_jpeg q88 half", || siftshot::preview::encode_jpeg(&himg, 88).unwrap());
+        let _ = span("render_sized 8192 (fit cached, all of it)", || {
+            siftshot::develop::render_sized(p, &edit, &siftshot::develop::export::Size::LongEdge { px: 8192 }).unwrap()
+        });
+        let _ = span("render_sized 2560 (fit cached, all of it)", || {
+            siftshot::develop::render_sized(p, &edit, &siftshot::develop::export::Size::LongEdge { px: 2560 }).unwrap()
+        });
+    }
+}
+
+fn preview(files: &[String]) {
+    let cache = tempfile::tempdir().unwrap();
+    // SAFETY: set before any thread starts.
+    unsafe { std::env::set_var("SIFTSHOT_RAWDEV_CACHE", cache.path()) };
+    let open = |p: &Path| {
+        let d = siftshot::develop::decode_for_render(p, 2560).unwrap();
+        assert!(d.developed);
+        siftshot::preview::encode_jpeg(&siftshot::preview::orient(d.image, d.orientation), 92).unwrap()
+    };
+    let mut sums = [0f64; 3];
+    for f in files {
+        let p = Path::new(f);
+        let mut t = [0f64; 3];
+        for (i, slot) in t.iter_mut().enumerate() {
+            if i == 1 {
+                // The fit stays, the developed pictures go (as after an export at full size).
+                for e in std::fs::read_dir(cache.path()).unwrap().flatten() {
+                    let half = e.path().join("half");
+                    let _ = std::fs::remove_dir_all(half);
+                }
+            }
+            let s = Instant::now();
+            let _ = open(p);
+            *slot = s.elapsed().as_secs_f64();
+        }
+        println!(
+            "{}: first {:.0} ms, fit cached {:.0} ms, again {:.0} ms",
+            p.file_name().unwrap().to_string_lossy(),
+            t[0] * 1e3,
+            t[1] * 1e3,
+            t[2] * 1e3
+        );
+        for i in 0..3 {
+            sums[i] += t[i];
+        }
+    }
+    let n = files.len() as f64;
+    println!("mean: first {:.0} ms, fit cached {:.0} ms, again {:.0} ms", sums[0] / n * 1e3, sums[1] / n * 1e3, sums[2] / n * 1e3);
+}
+
+fn identity(dir: &Path, files: &[String]) {
+    let cache = tempfile::tempdir().unwrap();
+    // SAFETY: set before any thread starts.
+    unsafe { std::env::set_var("SIFTSHOT_RAWDEV_CACHE", cache.path()) };
+    std::fs::create_dir_all(dir).unwrap();
+    let mut worst = 0u8;
+    for f in files {
+        let p = Path::new(f);
+        let name = p.file_stem().unwrap().to_string_lossy().to_string();
+        let d = rawdev::develop_with(p, siftshot::develop::FULL, Some(Route::Arw)).unwrap();
+        let o = siftshot::media::read_meta(p).map(|m| m.orientation).unwrap_or(1);
+        let r = render_decoded(p, Decoded { image: d.image.clone(), orientation: o, developed: true }, &Edit::default());
+        for (tag, img) in [("develop", &d.image), ("render", &r)] {
+            let file = dir.join(format!("{name}_{tag}.rgb"));
+            let head = format!("{}x{}\n", img.width(), img.height());
+            let size = head.trim();
+            match std::fs::read(&file) {
+                Err(_) => {
+                    std::fs::write(&file, [head.as_bytes(), img.as_raw()].concat()).unwrap();
+                    println!("{name} {tag}: reference written ({size})");
+                }
+                Ok(b) => {
+                    let Some(body) = b.strip_prefix(head.as_bytes()) else {
+                        println!("{name} {tag}: SIZE DIFFERS (now {size})");
+                        worst = 255;
+                        continue;
+                    };
+                    let (mut max, mut sum, mut off) = (0u8, 0u64, 0usize);
+                    for (a, b) in body.iter().zip(img.as_raw()) {
+                        let d = a.abs_diff(*b);
+                        max = max.max(d);
+                        sum += d as u64;
+                        off += (d > 1) as usize;
+                    }
+                    worst = worst.max(max);
+                    println!(
+                        "{name} {tag}: max diff {max}/255, mean {:.5}, values off by more than 1: {off}",
+                        sum as f64 / body.len() as f64
+                    );
+                }
+            }
+        }
+    }
+    println!("worst difference: {worst}/255{}", if worst <= 1 { " (within 1/255)" } else { " (OVER 1/255)" });
+    assert!(worst <= 1, "full-size pictures changed");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("--profile") => return profile(&args[1..]),
+        Some("--identity") => return identity(Path::new(&args[1]), &args[2..]),
+        Some("--preview") => return preview(&args[1..]),
+        _ => {}
+    }
     let out = PathBuf::from(&args[0]);
     // A fresh fit cache per run, so the times include fitting (a second develop is timed from the cache).
     let cache = tempfile::tempdir().unwrap();
