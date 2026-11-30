@@ -5,7 +5,7 @@
 //! command can't ship without its JSON shape, its dry run (or a reason) and its documentation.
 
 use crate::cli::{
-    ai, aiedit, components, cull, dust, export, find, handoff, import, lightroom, out, people, places, sync, tether, tidy, tools,
+    ai, aiedit, components, cull, dust, export, find, handoff, import, lens, lightroom, out, people, places, sync, tether, tidy, tools,
     watermark, xmp,
 };
 use schemars::{JsonSchema, Schema, schema_for};
@@ -157,6 +157,9 @@ contract! {
     "sync push" => sync::PushOut, Document, Writes::Exempt("only sends copies; this machine's files go only with --then (or a yes on a terminal)");
     "components" => components::ComponentsOut, Document, Writes::Exempt("without --install it changes nothing: that's the preview");
     "info" => crate::cli::info::InfoOut, Document, Writes::No;
+    "lens add-profile" => lens::AddProfileOut, Document, Writes::DryRun;
+    "lens profiles" => lens::ProfilesOut, Document, Writes::No;
+    "lens remove-profile" => lens::RemoveProfileOut, Document, Writes::DryRun;
     "tools list" => tools::ToolsOut, Document, Writes::No;
     "tools describe" => tools::DescribeOut, Document, Writes::No;
     "tools install" => tools::InstallEvent, Lines, Writes::Exempt("installs into Siftshot's own components folder only");

@@ -7,13 +7,15 @@
 //! * **Correction**: distortion, vignetting and lateral CA, from (a) the file's own data (Sony's
 //!   raw correction parameters, DNG WarpRectilinear / FixVignetteRadial opcodes), else (b) the
 //!   lensfun database when its component is installed ([`lensfun`]), else (c) nothing, with the
-//!   reason in [`Report::note`]. Only what the picture still needs: a camera-rendered picture
+//!   reason in [`Report::note`]. A lens profile the owner added (an Adobe `.lcp`, [`lcp`]) that
+//!   matches the lens comes before all of them. Only what the picture still needs: a camera-rendered picture
 //!   (JPEG, a raw's embedded preview) is corrected only where the camera says it had that
 //!   correction off, so nothing is corrected twice.
 //! * Applied first, in linear light, before straighten, crop and tone ([`apply`]); the WebGL
 //!   preview applies the same [`model::Correction`] table (`app/frontend/src/lib/glens.ts`).
 
 pub mod exif;
+pub mod lcp;
 pub mod lensfun;
 pub mod model;
 #[cfg(test)]
@@ -42,6 +44,8 @@ pub enum Source {
     File,
     /// The lensfun database.
     Lensfun,
+    /// A lens profile the owner added (`siftshot lens add-profile`).
+    Profile,
     None,
 }
 
@@ -64,6 +68,8 @@ pub struct Report {
     pub source: Source,
     /// What is corrected: "distortion", "vignetting", "chromatic aberration".
     pub corrects: Vec<String>,
+    /// The owner's lens profile used ("Viltrox 26mm F2.8 FE (JPEG profile)"), if one was.
+    pub profile: Option<String>,
     /// For people: why this correction, or why none.
     pub note: String,
 }
@@ -123,8 +129,9 @@ fn spec_text(s: [f64; 4]) -> String {
     focal + &ap
 }
 
-/// The decision for one file, with the lens database to fall back on (`None`: not installed).
-fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) -> (Report, Option<Radial>) {
+/// The decision for one file, with the owner's lens profiles and the lens database to fall back on
+/// (`None`: not installed).
+fn decide(path: &Path, f: &exif::FileLens, user: &[lcp::Profile], db: Option<&lensfun::Db>, long: u32) -> (Report, Option<Radial>) {
     let identified = f.lens_model.is_some() && f.focal.is_some();
     let mut rep = Report {
         camera: match (&f.make, &f.model) {
@@ -142,6 +149,7 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
         identified,
         source: Source::None,
         corrects: vec![],
+        profile: None,
         note: String::new(),
     };
     if !identified {
@@ -187,6 +195,22 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
         }
         out
     };
+    // (0) The owner's own profile for this lens: raw profiles for a raw develop, the others for
+    // what the camera rendered; only the parts the picture still needs.
+    let mut prof: Option<Radial> = None;
+    let mut prof_have = Parts::NONE;
+    if let Some(p) = lcp::find(user, f, pic == Picture::RawDevelop)
+        && let Some((r, covered)) = p.radial(f.focal.unwrap_or(0.0), f.aperture, f.focus_distance, lcp::photo_crop(f), need)
+    {
+        rep.profile = Some(format!("{} ({} profile)", p.name, if p.raw { "raw" } else { "JPEG" }));
+        prof_have = covered;
+        prof = Some(r);
+    }
+    // One distortion curve carries distortion and CA together: the profile's, when it has one,
+    // takes both; vignetting is separate.
+    let prof_dist = prof.as_ref().is_some_and(|r| r.dist.is_some());
+    let prof_vig = prof.as_ref().is_some_and(|r| r.vig.is_some());
+    let need = need.without(Parts { distortion: prof_dist, ca: prof_dist, vignetting: prof_vig });
     // (a) The file's own data.
     let mut have = Parts::NONE;
     let mut file: Option<Radial> = None;
@@ -204,8 +228,12 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
     } else if pic == Picture::RawDevelop
         && let Some(d) = &f.dng
     {
-        have = Parts { distortion: d.has_warp(), vignetting: d.vignette.is_some(), ca: d.warp.len() >= 3 };
-        file = Some(d.radial(Parts::ALL));
+        have = Parts {
+            distortion: need.distortion && d.has_warp(),
+            vignetting: need.vignetting && d.vignette.is_some(),
+            ca: need.ca && d.warp.len() >= 3,
+        };
+        file = Some(d.radial(need));
     }
     let file = file.filter(|r| !r.is_identity());
     if file.is_none() {
@@ -238,30 +266,44 @@ fn decide(path: &Path, f: &exif::FileLens, db: Option<&lensfun::Db>, long: u32) 
             }
         }
     }
-    // Combine: file data first, lensfun filling in the parts the file lacks.
+    // Combine: the owner's profile first, then file data, lensfun filling in what's left.
     let (fdist, fvig) = file.as_ref().map(|r| (r.dist.is_some(), r.vig.is_some())).unwrap_or_default();
     let (ldist, lvig) = lf.as_ref().map(|r| (r.dist.is_some(), r.vig.is_some())).unwrap_or_default();
-    let d = (fdist && have.distortion) || (!fdist && ldist && rest.distortion);
-    let ca = (fdist && have.ca) || (!fdist && ldist && rest.ca);
-    let v = fvig || lvig;
+    let d = (prof_dist && prof_have.distortion) || (fdist && have.distortion) || (!fdist && ldist && rest.distortion);
+    let ca = (prof_dist && prof_have.ca) || (fdist && have.ca) || (!fdist && ldist && rest.ca);
+    let v = prof_vig || fvig || lvig;
+    let from_prof = prof_dist || prof_vig;
     let from_file = fdist || fvig;
     let from_lf = (!fdist && ldist) || (!fvig && lvig);
     rep.corrects = label(d, v, ca);
-    rep.source = if from_file {
+    rep.source = if from_prof {
+        Source::Profile
+    } else if from_file {
         Source::File
     } else if from_lf {
         Source::Lensfun
     } else {
         Source::None
     };
-    let radial = match (file, lf) {
+    if !from_prof {
+        rep.profile = None;
+    }
+    let merge = |a: Option<Radial>, b: Option<Radial>| match (a, b) {
         (Some(a), Some(b)) => Some(Radial { center: a.center, dist: a.dist.or(b.dist), vig: a.vig.or(b.vig) }),
         (a, b) => a.or(b),
     };
+    let radial = merge(prof, merge(file, lf));
     let what = rep.corrects.join(", ");
+    let others = match (from_file, from_lf) {
+        (true, true) => " and the file's own lens data and the lensfun profile",
+        (true, false) => " and the file's own lens data",
+        (false, true) => " and the lensfun profile",
+        (false, false) => "",
+    };
     rep.note = match (rep.source, &lf_note) {
         (Source::None, Some(n)) => format!("Not corrected: {n}"),
         (Source::None, None) => "Not corrected: no correction data for this lens".into(),
+        (Source::Profile, _) => format!("Corrected with your profile {}{others}: {what}", rep.profile.as_deref().unwrap_or("")),
         (Source::File, _) if from_lf => format!("Corrected from the file's own lens data and the lensfun profile: {what}"),
         (Source::File, _) => format!("Corrected from the file's own lens data: {what}"),
         (Source::Lensfun, _) => format!("Corrected with the lensfun profile: {what}"),
@@ -274,7 +316,7 @@ pub fn report(path: &Path) -> Option<Report> {
     let f = exif::read(path)?;
     let db = lensfun::installed();
     // As an export would decode it (develop::render, up to the 2048 px rule of preview::decode).
-    Some(decide(path, &f, db.as_deref(), 2048).0)
+    Some(decide(path, &f, &lcp::installed(), db.as_deref(), 2048).0)
 }
 
 /// The correction for this photo (in Auto), laid out on its upright frame of `aspect` (w / h),
@@ -282,7 +324,7 @@ pub fn report(path: &Path) -> Option<Report> {
 pub fn correction(path: &Path, aspect: f64, long: u32) -> Option<Correction> {
     let f = exif::read(path)?;
     let db = lensfun::installed();
-    let (_, radial) = decide(path, &f, db.as_deref(), long);
+    let (_, radial) = decide(path, &f, &lcp::installed(), db.as_deref(), long);
     Some(Correction::new(&radial?, aspect, f.orientation))
 }
 

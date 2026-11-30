@@ -185,7 +185,7 @@ fn reads_lens_identity_and_sony_settings() {
     assert_eq!(s.distortion.len(), 16);
     assert_eq!(s.distortion[15], -(15 * 15 * 8));
     assert_eq!(s.ca_b[3], -120);
-    let rep = decide(&p, &exif::read(&p).unwrap(), None, 2048).0;
+    let rep = decide(&p, &exif::read(&p).unwrap(), &[], None, 2048).0;
     assert_eq!(rep.spec.as_deref(), Some("85 mm f/1.4"));
     assert_eq!(rep.camera.as_deref(), Some("SONY ILCE-7M4"));
 }
@@ -211,7 +211,7 @@ fn unknown_lens_is_never_corrected() {
     let d = tempfile::tempdir().unwrap();
     for name in ["----", "", "  "] {
         let p = write(d.path(), "DSC00002.ARW", &sony(if name.is_empty() { " " } else { name }, [false, false, false], false));
-        let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db()), 2048);
+        let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db()), 2048);
         assert!(!rep.identified && r.is_none(), "{name:?}: {rep:?}");
         assert!(rep.note.contains("not identified"));
     }
@@ -225,12 +225,12 @@ fn fallbacks_file_then_lensfun_then_none() {
     let db = db();
     // Everything corrected in camera: nothing to do, whatever data there is.
     let p = write(d.path(), "A.ARW", &sony("FE 85mm F1.4 GM", [true, true, true], true));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
     assert!(r.is_none() && rep.note.contains("Already corrected in camera"), "{rep:?}");
 
     // Lens Comp. off, the raw carries Sony's data: the file's own data wins over lensfun.
     let p = write(d.path(), "B.ARW", &sony("FE 85mm F1.4 GM", [false, false, false], true));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
     assert_eq!(rep.source, Source::File, "{rep:?}");
     assert_eq!(rep.corrects, ["distortion", "vignetting", "chromatic aberration"]);
     let r = r.unwrap();
@@ -238,7 +238,7 @@ fn fallbacks_file_then_lensfun_then_none() {
 
     // Only distortion was off in camera: only distortion is corrected.
     let p = write(d.path(), "C.ARW", &sony("FE 85mm F1.4 GM", [true, true, false], true));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
     assert_eq!(rep.corrects, ["distortion"], "{rep:?}");
     let r = r.unwrap();
     assert!(r.vig.is_none());
@@ -248,17 +248,17 @@ fn fallbacks_file_then_lensfun_then_none() {
     // A camera JPEG (no raw data in it), Lens Comp. off: lensfun when installed…
     let jpg = as_jpeg(&sony("FE 85mm F1.4 GM", [false, false, false], false));
     let p = write(d.path(), "D.JPG", &jpg);
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
     assert_eq!(rep.source, Source::Lensfun, "{rep:?}");
     assert_eq!(rep.corrects, ["distortion", "vignetting", "chromatic aberration"]);
     assert!(r.is_some());
     // …nothing when it isn't, saying why…
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), None, 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], None, 2048);
     assert!(r.is_none() && rep.source == Source::None);
     assert!(rep.note.contains("lens profiles not installed"), "{rep:?}");
     // …and nothing for a lens the database doesn't have.
     let p = write(d.path(), "E.JPG", &as_jpeg(&sony("FE 50mm F1.2 GM", [false, false, false], false)));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
     assert!(r.is_none() && rep.note.contains("no profile for this lens"), "{rep:?}");
 
     // A camera whose JPEG doesn't record its settings: left as the camera rendered it.
@@ -268,7 +268,7 @@ fn fallbacks_file_then_lensfun_then_none() {
         (0x8769, V::Ifd(vec![(0x920A, V::Rational(vec![(50, 1)])), (0xA434, V::Ascii("NIKKOR Z 50mm f/1.8 S"))])),
     ]);
     let p = write(d.path(), "F.JPG", &as_jpeg(&t));
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db), 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db), 2048);
     assert!(r.is_none() && rep.note.contains("doesn't say"), "{rep:?}");
 }
 
@@ -322,7 +322,7 @@ fn dng_opcodes_are_read_and_used_only_for_raw_develops() {
     ]);
     // No usable preview: siftshot develops the raw, so the opcodes apply (they beat lensfun).
     let p = write(d.path(), "G.DNG", &t);
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db()), 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db()), 2048);
     assert_eq!(rep.source, Source::File, "{rep:?}");
     assert_eq!(rep.corrects, ["distortion", "vignetting"]);
     assert!(r.is_some());
@@ -343,7 +343,7 @@ fn dng_opcodes_are_read_and_used_only_for_raw_develops() {
     let mark = t.windows(4).position(|w| w == 0xDEAD_BEEFu32.to_le_bytes()).unwrap();
     t[mark..mark + 4].copy_from_slice(&at.to_le_bytes());
     let p = write(d.path(), "H.DNG", &t);
-    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), Some(&db()), 2048);
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &[], Some(&db()), 2048);
     assert!(r.is_none() && rep.note.contains("DNG's preview"), "{rep:?}");
 }
 
@@ -718,5 +718,317 @@ fn real_lensfun_database() {
     for name in ["FE 85mm F1.4 GM", "FE 24-70mm F2.8 GM", "E 18-135mm F3.5-5.6 OSS"] {
         let l = db.find(Some("Sony"), name, crop);
         eprintln!("{name}: {}", l.map(|l| format!("{} ({} crop)", l.models[0], l.crop)).unwrap_or("not in lensfun".into()));
+    }
+}
+
+// ---------- the owner's lens profiles (Adobe .lcp) ----------
+
+/// One calibration of a synthetic LCP: focal length, APEX aperture, distance, the main model
+/// (fx, k1, k2), CA scales (red, blue) and the vignetting model (α1, α2).
+struct Cal {
+    focal: f64,
+    av: f64,
+    dist: f64,
+    fx: f64,
+    k: [f64; 2],
+    ca: [f64; 2],
+    vig: [f64; 2],
+}
+
+/// A synthetic LCP in the element form lens makers' tools write (Viltrox's files look like this).
+fn lcp_xml(lens: &str, make: &str, model: &str, raw: bool, cals: &[Cal]) -> String {
+    let mut s = String::from(
+        r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:stCamera="http://ns.adobe.com/photoshop/1.0/camera-profile">
+<photoshop:CameraProfiles><rdf:Seq>"#,
+    );
+    for c in cals {
+        let sub = |name: &str, scale: f64| {
+            format!(
+                "<stCamera:{name} rdf:parseType=\"Resource\"><stCamera:ScaleFactor>{scale}</stCamera:ScaleFactor><stCamera:FocalLengthX>{fx}</stCamera:FocalLengthX><stCamera:FocalLengthY>{fx}</stCamera:FocalLengthY><stCamera:RadialDistortParam1>0</stCamera:RadialDistortParam1></stCamera:{name}>",
+                fx = c.fx
+            )
+        };
+        s += &format!(
+            r#"<rdf:li rdf:parseType="Resource">
+<stCamera:ProfileName>{lens}</stCamera:ProfileName><stCamera:Make>{make}</stCamera:Make><stCamera:Model>{model}</stCamera:Model>
+<stCamera:Lens>{lens}</stCamera:Lens><stCamera:LensPrettyName>{lens}</stCamera:LensPrettyName>
+<stCamera:ImageWidth>6000</stCamera:ImageWidth><stCamera:ImageLength>4000</stCamera:ImageLength>
+<stCamera:FocalLength>{f}</stCamera:FocalLength><stCamera:ApertureValue>{av}</stCamera:ApertureValue><stCamera:FocusDistance>{d}</stCamera:FocusDistance>
+<stCamera:CameraRawProfile>{raw}</stCamera:CameraRawProfile><stCamera:SensorFormatFactor>1.000000</stCamera:SensorFormatFactor>
+<stCamera:PerspectiveModel rdf:parseType="Resource"><stCamera:Version>2</stCamera:Version>
+<stCamera:FocalLengthX>{fx}</stCamera:FocalLengthX><stCamera:FocalLengthY>{fx}</stCamera:FocalLengthY>
+<stCamera:ImageXCenter>0.5</stCamera:ImageXCenter><stCamera:ImageYCenter>0.5</stCamera:ImageYCenter>
+<stCamera:RadialDistortParam1>{k1}</stCamera:RadialDistortParam1><stCamera:RadialDistortParam2>{k2}</stCamera:RadialDistortParam2>
+<stCamera:ChromaticGreenModel rdf:parseType="Resource"><stCamera:RadialDistortParam1>{k1}</stCamera:RadialDistortParam1><stCamera:RadialDistortParam2>{k2}</stCamera:RadialDistortParam2></stCamera:ChromaticGreenModel>
+{red}{blue}
+<stCamera:VignetteModel rdf:parseType="Resource"><stCamera:FocalLengthX>{fx}</stCamera:FocalLengthX><stCamera:FocalLengthY>{fx}</stCamera:FocalLengthY>
+<stCamera:VignetteModelParam1>{a1}</stCamera:VignetteModelParam1><stCamera:VignetteModelParam2>{a2}</stCamera:VignetteModelParam2></stCamera:VignetteModel>
+</stCamera:PerspectiveModel></rdf:li>"#,
+            f = c.focal,
+            av = c.av,
+            d = c.dist,
+            raw = if raw { "True" } else { "False" },
+            fx = c.fx,
+            k1 = c.k[0],
+            k2 = c.k[1],
+            red = sub("ChromaticRedGreenModel", c.ca[0]),
+            blue = sub("ChromaticBlueGreenModel", c.ca[1]),
+            a1 = c.vig[0],
+            a2 = c.vig[1],
+        );
+    }
+    s + "</rdf:Seq></photoshop:CameraProfiles></rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end=\"w\"?>"
+}
+
+fn prime(av: f64, vig: [f64; 2]) -> Cal {
+    Cal { focal: 85.0, av, dist: 3.0, fx: 2.6, k: [-0.06, 0.01], ca: [1.0004, 0.9997], vig }
+}
+
+#[test]
+fn lcp_parses_both_xmp_forms() {
+    let p = lcp::parse(&lcp_xml("FE 85mm F1.4 GM", "SONY", "ILCE-7M4", true, &[prime(1.0, [-0.8, 0.3]), prime(6.0, [-0.2, 0.0])])).unwrap();
+    assert_eq!(p.len(), 1);
+    let p = &p[0];
+    assert_eq!((p.lens.as_str(), p.make.as_deref(), p.model.as_deref(), p.raw), ("FE 85mm F1.4 GM", Some("SONY"), Some("ILCE-7M4"), true));
+    assert!((p.aspect - 1.5).abs() < 1e-9 && p.crop == 1.0);
+    assert_eq!(p.entries.len(), 2);
+    let e = &p.entries[0];
+    // ApertureValue is APEX: 1 → f/1.41, 6 → f/8.
+    assert!((e.aperture.unwrap() - 2f64.sqrt()).abs() < 1e-9);
+    assert!((p.entries[1].aperture.unwrap() - 8.0).abs() < 1e-9);
+    assert_eq!(e.distance, Some(3.0));
+    let d = e.dist.unwrap();
+    assert_eq!((d.fx, d.cx, d.k), (2.6, 0.5, [-0.06, 0.01, 0.0]));
+    // Sub-models inherit the focal length and centre they don't give.
+    assert_eq!(e.green.unwrap().fx, 2.6);
+    assert_eq!((e.red.unwrap().scale, e.blue.unwrap().scale), (1.0004, 0.9997));
+    assert_eq!(e.vignette.unwrap().k, [-0.8, 0.3, 0.0]);
+
+    // Adobe's own files: rdf:Description with attributes, entities in names, a fisheye entry
+    // (not supported: noted, the rest used).
+    let attr = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+ <rdf:Description rdf:about="" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:stCamera="http://ns.adobe.com/photoshop/1.0/camera-profile">
+  <photoshop:CameraProfiles><rdf:Seq>
+   <rdf:li><rdf:Description stCamera:Make="Canon" stCamera:Model="Canon EOS R5" stCamera:Lens="RF24-70mm F2.8 L IS USM"
+      stCamera:LensPrettyName="Canon RF 24-70mm f/2.8 L &amp; co" stCamera:CameraRawProfile="True" stCamera:FocalLength="24" stCamera:ApertureValue="2.970854" stCamera:SensorFormatFactor="1">
+    <stCamera:PerspectiveModel><rdf:Description stCamera:Version="2" stCamera:FocalLengthX="0.68" stCamera:FocalLengthY="0.68"
+       stCamera:RadialDistortParam1="-0.1" stCamera:RadialDistortParam2="0.02" stCamera:TangentialDistortParam1="0.001">
+      <stCamera:VignetteModel stCamera:VignetteModelParam1="-0.5" stCamera:VignetteModelParam2="0.1"/>
+    </rdf:Description></stCamera:PerspectiveModel>
+   </rdf:Description></rdf:li>
+   <rdf:li><rdf:Description stCamera:Make="Canon" stCamera:Model="Canon EOS R5" stCamera:Lens="RF24-70mm F2.8 L IS USM" stCamera:CameraRawProfile="True" stCamera:FocalLength="70">
+    <stCamera:FisheyeModel stCamera:FisheyeModelParam1="0.1"/>
+   </rdf:Description></rdf:li>
+  </rdf:Seq></photoshop:CameraProfiles></rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    let p = lcp::parse(attr).unwrap();
+    assert_eq!(p.len(), 1, "{p:?}");
+    let p = &p[0];
+    assert_eq!(p.name, "Canon RF 24-70mm f/2.8 L & co");
+    assert_eq!(p.entries.len(), 1);
+    let e = &p.entries[0];
+    assert_eq!(e.dist.unwrap().k, [-0.1, 0.02, 0.0]);
+    let v = e.vignette.unwrap();
+    assert_eq!((v.k, v.fx), ([-0.5, 0.1, 0.0], 0.68), "the vignette model inherits the focal length");
+    assert!(e.red.is_none());
+    assert_eq!(p.skipped, ["tangential distortion", "fisheye model"]);
+
+    // Not a lens profile at all.
+    assert!(lcp::parse("<x/>").is_err());
+    assert!(lcp::parse("not xml <<<").is_err());
+    let fisheye_only = attr
+        .replace("<stCamera:PerspectiveModel>", "<stCamera:FisheyeModel>")
+        .replace("</stCamera:PerspectiveModel>", "</stCamera:FisheyeModel>");
+    assert!(lcp::parse(&fisheye_only).is_err());
+}
+
+/// The conversion into Siftshot's radial model puts a point where Adobe's formula, applied in
+/// pixels on a 6000 × 4000 frame, says the recorded point is; red and blue and the vignetting gain too.
+#[test]
+fn lcp_model_matches_adobes_formula() {
+    let cal = Cal { focal: 85.0, av: 6.0, dist: 3.0, fx: 0.8, k: [-0.055, 0.0074], ca: [1.0003, 0.9998], vig: [-1.1, 1.3] };
+    let p = lcp::parse(&lcp_xml("Test 85", "SONY", "ILCE-7M4", false, &[cal])).unwrap().remove(0);
+    let (r, parts) = p.radial(85.0, Some(8.0), None, Some(1.0), Parts::ALL).unwrap();
+    assert_eq!(parts, Parts::ALL);
+    let (w, h) = (6000.0f64, 4000.0f64);
+    let (u0, v0, fpx) = (0.5 * w, 0.5 * h, 0.8 * w);
+    let half_diag = (w / 2.0).hypot(h / 2.0);
+    let poly = |r2: f64, k: [f64; 2]| 1.0 + k[0] * r2 + k[1] * r2 * r2;
+    for (u, v) in [(4500.0, 1000.0), (5900.0, 3900.0), (3100.0, 2500.0), (100.0, 2000.0)] {
+        // Adobe, in pixels: green's recorded point, then red's from green's.
+        let (x, y) = ((u - u0) / fpx, (v - v0) / fpx);
+        let g = poly(x * x + y * y, [-0.055, 0.0074]);
+        let (xg, yg) = (x * g, y * g);
+        let red = 1.0003; // its RadialDistortParams are 0: only the scale
+        let (ug, vg) = (u0 + xg * fpx, v0 + yg * fpx);
+        let (ur, vr) = (u0 + xg * red * fpx, v0 + yg * red * fpx);
+        // Siftshot's model.
+        let rr = (u - u0).hypot(v - v0) / half_diag;
+        let m = r.dist.as_ref().unwrap().at(rr);
+        let (sg, tg) = (u0 + (u - u0) * m[1], v0 + (v - v0) * m[1]);
+        let (sr, tr) = (u0 + (u - u0) * m[0], v0 + (v - v0) * m[0]);
+        assert!((sg - ug).abs() < 0.02 && (tg - vg).abs() < 0.02, "green at ({u}, {v}): {sg},{tg} vs {ug},{vg}");
+        assert!((sr - ur).abs() < 0.02 && (tr - vr).abs() < 0.02, "red at ({u}, {v}): {sr},{tr} vs {ur},{vr}");
+        // Vignetting: the recorded light is the true light × (1 + α1 r² + α2 r⁴) at the recorded point.
+        let (xs, ys) = ((ug - u0) / fpx, (vg - v0) / fpx);
+        let gain = 1.0 / poly(xs * xs + ys * ys, [-1.1, 1.3]);
+        let rs = (ug - u0).hypot(vg - v0) / half_diag;
+        assert!((r.vig.as_ref().unwrap().at(rs)[0] - gain).abs() < 1e-3, "gain at ({u}, {v})");
+    }
+    // Barrel (k1 < 0): the corner is read from nearer the centre, as Sony's and lensfun's data.
+    assert!(r.dist.as_ref().unwrap().at(1.0)[1] < 0.99);
+    // Only what's asked for.
+    let (r, parts) = p.radial(85.0, Some(8.0), None, Some(1.0), Parts { distortion: true, ..Parts::NONE }).unwrap();
+    assert_eq!(parts, Parts { distortion: true, ..Parts::NONE });
+    let m = r.dist.unwrap().at(0.9);
+    assert!(r.vig.is_none() && m[0] == m[1] && m[1] == m[2]);
+    // A photo of a smaller sensor (APS-C crop mode) sees the middle of the calibration frame.
+    let ff = p.radial(85.0, None, None, Some(1.0), Parts::ALL).unwrap().0.dist.unwrap().at(1.0)[1];
+    let apsc = p.radial(85.0, None, None, Some(1.5), Parts::ALL).unwrap().0.dist.unwrap().at(1.0)[1];
+    let mid = p.radial(85.0, None, None, Some(1.0), Parts::ALL).unwrap().0.dist.unwrap().at(1.0 / 1.5)[1];
+    assert!((apsc - mid).abs() < 1e-4 && apsc > ff);
+}
+
+#[test]
+fn lcp_interpolates_focal_length_aperture_and_distance() {
+    // A zoom calibrated at 24 and 70 mm (two focus distances at 24), vignetting at f/2.8 and f/8.
+    let cal = |focal, av, dist, k1, a1| Cal { focal, av, dist, fx: 0.8, k: [k1, 0.0], ca: [1.0, 1.0], vig: [a1, 0.0] };
+    let p = lcp::parse(&lcp_xml(
+        "Zoom 24-70",
+        "SONY",
+        "ILCE-7M4",
+        true,
+        &[cal(24.0, 3.0, 1000.0, -0.10, -0.6), cal(24.0, 6.0, 0.5, -0.20, -0.2), cal(70.0, 3.0, 1000.0, 0.04, -0.4)],
+    ))
+    .unwrap()
+    .remove(0);
+    let m = |focal: f64, dist: Option<f64>| {
+        p.radial(focal, None, dist, Some(1.0), Parts { distortion: true, ..Parts::NONE }).unwrap().0.dist.unwrap().at(1.0)[1]
+    };
+    let alone = |k1: f64| {
+        let one = lcp::parse(&lcp_xml("x", "SONY", "ILCE-7M4", true, &[cal(50.0, 3.0, 1000.0, k1, 0.0)])).unwrap().remove(0);
+        one.radial(50.0, None, None, Some(1.0), Parts { distortion: true, ..Parts::NONE }).unwrap().0.dist.unwrap().at(1.0)[1]
+    };
+    // Far focus at 24 mm: the far calibration; close: the close one; outside the range: the end.
+    assert!((m(24.0, None) - alone(-0.10)).abs() < 1e-9);
+    assert!((m(24.0, Some(0.6)) - alone(-0.20)).abs() < 1e-9);
+    assert!((m(16.0, None) - alone(-0.10)).abs() < 1e-9 && (m(200.0, None) - alone(0.04)).abs() < 1e-9);
+    // 47 mm: halfway between 24 and 70 (the models blend linearly).
+    assert!((m(47.0, None) - (alone(-0.10) + alone(0.04)) / 2.0).abs() < 1e-9);
+    // Vignetting: an exact calibration wins; nearer apertures weigh more.
+    let g = |focal: f64, ap: f64| {
+        p.radial(focal, Some(ap), None, Some(1.0), Parts { vignetting: true, ..Parts::NONE }).unwrap().0.vig.unwrap().at(1.0)[0]
+    };
+    let g28 = g(24.0, 2.0f64.powf(1.5));
+    let g8 = g(24.0, 8.0);
+    assert!(g28 > g8 && g8 > 1.0, "{g28} {g8}");
+    let g4 = g(24.0, 4.0);
+    assert!(g4 < g28 && g4 > g8, "{g4}");
+}
+
+/// Decides with the owner's profiles: they come first, still never on top of the camera's own
+/// correction, raw profiles only for raw develops, and only for the lens (and a compatible camera).
+#[test]
+fn lcp_profile_comes_first_and_respects_the_camera() {
+    let d = tempfile::tempdir().unwrap();
+    let jpeg_prof = lcp::parse(&lcp_xml("FE 85mm F1.4 GM", "SONY", "ILCE-7RM5", false, &[prime(1.0, [-0.8, 0.3])])).unwrap();
+    let raw_prof = lcp::parse(&lcp_xml("FE 85mm F1.4 GM", "SONY", "ILCE-7M4", true, &[prime(1.0, [-0.8, 0.3])])).unwrap();
+    let both: Vec<lcp::Profile> = jpeg_prof.iter().chain(&raw_prof).cloned().collect();
+
+    // Distortion off in camera, shading and CA on (the owner's A7 V): only distortion, from the
+    // JPEG profile (made on another full-frame body), before the file's Sony data and lensfun.
+    let p = write(d.path(), "A.ARW", &sony("FE 85mm F1.4 GM", [true, true, false], true));
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &both, Some(&db()), 2048);
+    assert_eq!(rep.source, Source::Profile, "{rep:?}");
+    assert_eq!(rep.corrects, ["distortion"]);
+    assert_eq!(rep.note, "Corrected with your profile FE 85mm F1.4 GM (JPEG profile): distortion");
+    let r = r.unwrap();
+    assert!(r.vig.is_none());
+    let expect = jpeg_prof[0].radial(85.0, Some(1.4), Some(3.5), Some(1.0), Parts { distortion: true, ..Parts::NONE }).unwrap().0;
+    assert_eq!(r.dist, expect.dist, "the profile's curve, not Sony's");
+
+    // Everything off in camera: all three from the profile.
+    let p = write(d.path(), "B.ARW", &sony("FE 85mm F1.4 GM", [false, false, false], true));
+    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &both, Some(&db()), 2048);
+    assert_eq!(
+        (rep.source, rep.corrects.clone()),
+        (Source::Profile, vec!["distortion".into(), "vignetting".into(), "chromatic aberration".into()])
+    );
+    assert_eq!(rep.profile.as_deref(), Some("FE 85mm F1.4 GM (JPEG profile)"));
+
+    // Everything on in camera: nothing, profile or not.
+    let p = write(d.path(), "C.ARW", &sony("FE 85mm F1.4 GM", [true, true, true], true));
+    let (rep, r) = decide(&p, &exif::read(&p).unwrap(), &both, Some(&db()), 2048);
+    assert!(r.is_none() && rep.note.contains("Already corrected in camera"), "{rep:?}");
+
+    // Only a raw profile: not for what the camera rendered (the file's own data, as before).
+    let p = write(d.path(), "D.ARW", &sony("FE 85mm F1.4 GM", [true, true, false], true));
+    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &raw_prof, Some(&db()), 2048);
+    assert_eq!(rep.source, Source::File, "{rep:?}");
+
+    // Another lens, or a profile made for a different sensor format: not used.
+    let other = lcp::parse(&lcp_xml("FE 50mm F1.2 GM", "SONY", "ILCE-7M4", false, &[prime(1.0, [0.0, 0.0])])).unwrap();
+    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &other, Some(&db()), 2048);
+    assert_eq!(rep.source, Source::File);
+    let mut apsc = jpeg_prof.clone();
+    apsc[0].crop = 1.5;
+    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &apsc, Some(&db()), 2048);
+    assert_eq!(rep.source, Source::Profile, "a photo that doesn't say its crop takes the lens's profile");
+    let f = exif::FileLens { focal_35: Some(85.0), ..exif::read(&p).unwrap() };
+    let (rep, _) = decide(&p, &f, &apsc, Some(&db()), 2048);
+    assert_eq!(rep.source, Source::File, "full frame photo, APS-C profile from another body: {rep:?}");
+    // The same body wins over another body's profile.
+    let mut own = jpeg_prof.clone();
+    own[0].model = Some("ILCE-7M4".into());
+    own[0].name = "own body".into();
+    let mixed: Vec<lcp::Profile> = jpeg_prof.iter().chain(&own).cloned().collect();
+    assert_eq!(lcp::find(&mixed, &exif::read(&p).unwrap(), false).unwrap().name, "own body");
+
+    // A DNG developed from raw: the raw profile, before the DNG's own opcodes.
+    let raw = vec![(0x00FE, V::Long(vec![0])), (0x0106, V::Short(vec![32803])), (0xC74E, V::Undef(dng_ops()))];
+    let t = tiff(vec![
+        (0x010F, V::Ascii("SONY")),
+        (0x0110, V::Ascii("ILCE-7M4")),
+        (0x8769, V::Ifd(vec![(0x920A, V::Rational(vec![(85, 1)])), (0xA434, V::Ascii("FE 85mm F1.4 GM"))])),
+        (0x014A, V::Ifd(raw)),
+    ]);
+    let p = write(d.path(), "G.DNG", &t);
+    let (rep, _) = decide(&p, &exif::read(&p).unwrap(), &both, Some(&db()), 2048);
+    assert_eq!(rep.source, Source::Profile, "{rep:?}");
+    assert_eq!(rep.profile.as_deref(), Some("FE 85mm F1.4 GM (raw profile)"));
+    assert_eq!(rep.corrects, ["distortion", "vignetting", "chromatic aberration"]);
+}
+
+/// The real Viltrox profiles against the camera's own data, when given:
+/// `SIFTSHOT_LCP_DIR=<folder of .lcp> SIFTSHOT_LCP_PHOTO=<ARW> cargo test --lib real_lcp -- --ignored --nocapture`.
+/// Reads both, writes nothing.
+#[test]
+#[ignore]
+fn real_lcp_against_sony_data() {
+    let (Some(dir), Some(photo)) = (std::env::var_os("SIFTSHOT_LCP_DIR"), std::env::var_os("SIFTSHOT_LCP_PHOTO")) else { return };
+    let profiles: Vec<lcp::Profile> = lcp::load_dir(Path::new(&dir)).into_iter().flat_map(|s| s.profiles).collect();
+    assert!(!profiles.is_empty());
+    let f = exif::read(Path::new(&photo)).unwrap();
+    let sony = f.sony.as_ref().expect("Sony correction data").radial(Parts::ALL);
+    let sd = sony.dist.unwrap();
+    for raw in [true, false] {
+        let p = lcp::find(&profiles, &f, raw).expect("a matching profile");
+        let (r, _) = p.radial(f.focal.unwrap(), f.aperture, f.focus_distance, lcp::photo_crop(&f), Parts::ALL).unwrap();
+        let d = r.dist.unwrap();
+        eprintln!("{} ({}):", p.name, if raw { "raw" } else { "JPEG" });
+        for rr in [0.25, 0.5, 0.75, 0.9, 1.0] {
+            let (a, b) = (d.at(rr), sd.at(rr));
+            eprintln!(
+                "  R {rr:.2}: LCP m_g {:.5} ({:+.2} %), Sony m_g {:.5} ({:+.2} %); LCP red/green {:+.4} %, blue/green {:+.4} %; vignetting gain {:.3}",
+                a[1],
+                (a[1] - 1.0) * 100.0,
+                b[1],
+                (b[1] - 1.0) * 100.0,
+                (a[0] / a[1] - 1.0) * 100.0,
+                (a[2] / a[1] - 1.0) * 100.0,
+                r.vig.as_ref().map(|v| v.at(rr)[0]).unwrap_or(1.0)
+            );
+        }
     }
 }

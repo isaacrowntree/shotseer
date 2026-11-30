@@ -291,7 +291,7 @@ impl Db {
 }
 
 /// Linear interpolation between the two calibrations bracketing `focal` (nearest if outside).
-fn bracket<T: Clone>(list: &[(f64, T)], focal: f64) -> Option<(T, T, f64)> {
+pub(super) fn bracket<T: Clone>(list: &[(f64, T)], focal: f64) -> Option<(T, T, f64)> {
     let mut v: Vec<&(f64, T)> = list.iter().collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
     let first = v.first()?;

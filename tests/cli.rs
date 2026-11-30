@@ -548,6 +548,92 @@ fn watermark_add_list_set_remove_clear() {
     assert_eq!(stdout_json(&w.run(&["watermark", "list", "--json"]))["watermarks"].as_array().unwrap().len(), 0);
 }
 
+/// `siftshot lens add-profile|profiles|remove-profile`: an Adobe .lcp from a lens maker is checked
+/// and kept as Siftshot's own copy beside the test settings (the data folder for real users); a dry
+/// run copies nothing; adding the same file again changes nothing, a different file of the same
+/// name and a file that isn't a lens profile are usage errors; removing asks (refused without a
+/// terminal unless --yes).
+#[test]
+fn lens_profiles_add_list_remove() {
+    let w = Scratch::new();
+    let downloads = w.path("Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let lcp = |raw: &str, k1: &str| {
+        format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:stCamera="http://ns.adobe.com/photoshop/1.0/camera-profile">
+<photoshop:CameraProfiles><rdf:Seq><rdf:li rdf:parseType="Resource">
+<stCamera:Make>SONY</stCamera:Make><stCamera:Model>ILCE-7M5</stCamera:Model><stCamera:Lens>Test 26mm F2.8 FE</stCamera:Lens>
+<stCamera:LensPrettyName>Test 26mm F2.8 FE</stCamera:LensPrettyName><stCamera:CameraRawProfile>{raw}</stCamera:CameraRawProfile>
+<stCamera:FocalLength>26</stCamera:FocalLength><stCamera:ApertureValue>6</stCamera:ApertureValue>
+<stCamera:PerspectiveModel rdf:parseType="Resource"><stCamera:FocalLengthX>0.81</stCamera:FocalLengthX><stCamera:FocalLengthY>0.81</stCamera:FocalLengthY>
+<stCamera:RadialDistortParam1>{k1}</stCamera:RadialDistortParam1>
+<stCamera:VignetteModel rdf:parseType="Resource"><stCamera:VignetteModelParam1>-1.1</stCamera:VignetteModelParam1></stCamera:VignetteModel>
+</stCamera:PerspectiveModel></rdf:li></rdf:Seq></photoshop:CameraProfiles></rdf:Description></rdf:RDF></x:xmpmeta>"#
+        )
+    };
+    let raw = downloads.join("Test 26mm - RAW.lcp");
+    fs::write(&raw, lcp("True", "-0.05")).unwrap();
+    let jpeg = downloads.join("Test 26mm.lcp");
+    fs::write(&jpeg, lcp("False", "-0.04")).unwrap();
+    let store = w.path("lens-profiles");
+    let ok = |o: &Output| assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    let v = stdout_json(&w.run(&["lens", "profiles", "--json"]));
+    assert_eq!((v["files"].as_array().map(Vec::len), v["folder"].as_str()), (Some(0), Some(s(&store))), "{v}");
+
+    let o = w.run(&["lens", "add-profile", s(&raw), "--dry-run", "--json"]);
+    ok(&o);
+    let v = stdout_json(&o);
+    let p = &v["added"]["profiles"][0];
+    assert_eq!(
+        (v["dry_run"].as_bool(), p["lens"].as_str(), p["raw"].as_bool(), p["camera"].as_str()),
+        (Some(true), Some("Test 26mm F2.8 FE"), Some(true), Some("SONY ILCE-7M5")),
+        "{v}"
+    );
+    assert_eq!(p["corrects"], serde_json::json!(["distortion", "vignetting"]));
+    assert_eq!(p["apertures"], serde_json::json!([8.0]), "ApertureValue 6 (APEX) is f/8");
+    assert!(!store.exists(), "a dry run copies nothing");
+
+    let o = w.run(&["lens", "add-profile", s(&raw), "--json"]);
+    ok(&o);
+    let copy = PathBuf::from(stdout_json(&o)["added"]["file"].as_str().unwrap());
+    assert_eq!(copy.parent(), Some(store.as_path()));
+    assert_eq!(fs::read(&copy).unwrap(), fs::read(&raw).unwrap());
+    let v = stdout_json(&w.run(&["lens", "add-profile", s(&raw), "--json"]));
+    assert_eq!(v["already"], true);
+    ok(&w.run(&["lens", "add-profile", s(&jpeg), "--json"]));
+
+    fs::remove_dir_all(&downloads).unwrap();
+    let v = stdout_json(&w.run(&["lens", "profiles", "--json"]));
+    let raws: Vec<bool> = v["files"].as_array().unwrap().iter().map(|f| f["profiles"][0]["raw"].as_bool().unwrap()).collect();
+    assert_eq!(raws, [true, false], "the copies outlive the originals, by file name");
+
+    // A different file of a name already there; not a lens profile; not there at all.
+    fs::create_dir_all(&downloads).unwrap();
+    let clash = downloads.join("Test 26mm.lcp");
+    fs::write(&clash, lcp("False", "-0.03")).unwrap();
+    let o = w.run(&["lens", "add-profile", s(&clash), "--json"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr_error(&o)["message"].as_str().unwrap().contains("remove it first"), "{}", String::from_utf8_lossy(&o.stderr));
+    let junk = downloads.join("junk.lcp");
+    fs::write(&junk, "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>").unwrap();
+    let o = w.run(&["lens", "add-profile", s(&junk), "--json"]);
+    assert_eq!((o.status.code(), stderr_error(&o)["code"].as_str()), (Some(2), Some("usage")));
+    let o = w.run(&["lens", "add-profile", s(&downloads.join("nope.lcp")), "--json"]);
+    assert_eq!(stderr_error(&o)["code"].as_str(), Some("not_found"));
+
+    let o = w.run(&["lens", "remove-profile", "1", "--json"]);
+    assert_eq!((o.status.code(), stderr_error(&o)["code"].as_str()), (Some(4), Some("needs_confirmation")));
+    let v = stdout_json(&w.run(&["lens", "remove-profile", "Test 26mm", "--dry-run", "--json"]));
+    assert_eq!((v["removed"]["profiles"][0]["raw"].as_bool(), v["files"].as_array().map(Vec::len)), (Some(false), Some(2)));
+    let v = stdout_json(&w.run(&["lens", "remove-profile", "Test 26mm - RAW.lcp", "--yes", "--json"]));
+    assert_eq!(v["files"].as_array().map(Vec::len), Some(1));
+    assert_eq!(w.run(&["lens", "remove-profile", "9", "--json"]).status.code(), Some(2));
+    ok(&w.run(&["lens", "remove-profile", "1", "--yes", "--json"]));
+    assert_eq!(stdout_json(&w.run(&["lens", "profiles", "--json"]))["files"].as_array().map(Vec::len), Some(0));
+}
+
 /// Nexxara contract v1.1 from the CLI, as an agent drives it: `destinations` lists the companies a
 /// gallery can be created in; `create-edition` dry-runs, needs `--yes` without a terminal, then
 /// creates once (the same names give back the same gallery); `edition-watermark` sends an SVG as a

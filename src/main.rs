@@ -482,6 +482,12 @@ pub(crate) enum Cmd {
         #[arg(long, value_name = "ID")]
         only: Option<String>,
     },
+    /// Your lens profiles: Adobe .lcp files from a lens maker, for lenses the lens database doesn't
+    /// know. A matching one corrects before the file's own data and the lens database.
+    Lens {
+        #[command(subcommand)]
+        cmd: LensCmd,
+    },
     /// Show what siftshot reads from files: kind, shot time and where it came from, the lens and its
     /// correction; for a folder, the lenses its photos were shot with.
     Info {
@@ -1075,6 +1081,33 @@ impl MarkLook {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum LensCmd {
+    /// Add a lens profile (an Adobe .lcp, as lens makers ship them), copied into Siftshot's data
+    /// folder. It's used for photos taken with that lens: a raw profile when developing from raw, a
+    /// JPEG one for what the camera rendered.
+    AddProfile {
+        /// The .lcp file.
+        file: PathBuf,
+        /// Check it and say what would be added; copy nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
+    /// Your lens profiles (numbered), what each covers, and where Siftshot keeps them.
+    Profiles,
+    /// Remove a lens profile file (by number or file name). Asks first.
+    RemoveProfile {
+        /// Its number or file name (from `lens profiles`).
+        which: String,
+        /// Say what would be removed; change nothing.
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Don't ask.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum WatermarkCmd {
     /// Your watermarks (numbered), whether each is on, and where Siftshot keeps its copies.
     List,
@@ -1556,6 +1589,11 @@ fn run(cmd: Cmd) -> Result<()> {
             ),
             WatermarkCmd::Remove { which, dry_run, yes } => cli::watermark::remove(&which, dry_run, yes),
             WatermarkCmd::Clear { dry_run, yes } => cli::watermark::clear(dry_run, yes),
+        },
+        Cmd::Lens { cmd } => match cmd {
+            LensCmd::AddProfile { file, dry_run } => cli::lens::add_profile(&file, dry_run),
+            LensCmd::Profiles => cli::lens::profiles(),
+            LensCmd::RemoveProfile { which, dry_run, yes } => cli::lens::remove_profile(&which, dry_run, yes),
         },
         Cmd::Config => cli::import::config(),
         Cmd::Info { files, .. } => cli::info::info(files),
