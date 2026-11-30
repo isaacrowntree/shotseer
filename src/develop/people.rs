@@ -18,8 +18,10 @@
 //! - **roles**: the best is the subject, and so is anyone at [`KEEP`] of its score or mostly inside
 //!   the edit's subject ellipses ([`INSIDE`]: the owner put them on who the frame is about); a
 //!   **partner** is someone at [`PARTNER`] of it whose outline runs along a subject's for
-//!   [`JOINED`] head sizes at a similar scale ([`SCALE`]): an embrace or a dance hold, at most two;
-//!   everyone else is **crowd**;
+//!   [`JOINED`] head sizes, or whose hand is in a subject's (or a subject's hand on them), at a
+//!   similar scale ([`SCALE`]): an embrace, a dance hold, hands joined (stream CROWDBLUR: DSC01001);
+//!   joined so to a partner counts too (one person found as two bodies); at most two; everyone else
+//!   is **crowd**;
 //! - the lift ([`selected`], stream MATTEEDGE, ADR 0027) keeps the matte over the subjects and
 //!   partners, whole: where claims meet, the photo's edges decide (the crowd starts only past one),
 //!   limbs and holes are taken in, and each body's brightness is kept for the lift that adapts
@@ -68,8 +70,8 @@ const MIN_PIECE: f32 = 0.003;
 /// under a slow shutter and flash is what Vision's segmentation drops and its pose is least sure
 /// of, DSC01033).
 pub const LIMB_GROW: f32 = 0.15;
-/// The bump when how people are found or scored changes (cache key). 2: limbs kept.
-const VERSION: u32 = 2;
+/// The bump when how people are found or scored changes (cache key). 2: limbs kept. 3: hands kept.
+const VERSION: u32 = 3;
 
 /// What someone is to the photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
@@ -120,6 +122,10 @@ pub struct Found {
     /// radius as a share of its long edge (the lift grows along them where the photo shows a limb).
     #[serde(default)]
     pub limbs: Vec<([f32; 2], [f32; 2], f32)>,
+    /// Their hands as the pose found them (the wrist carried on past it a little), fractions of the
+    /// upright photo: hand in hand with a subject is a partner (DSC01001).
+    #[serde(default)]
+    pub hands: Vec<[f32; 2]>,
 }
 
 /// The people in a photo: a label per pixel of the matte's size (0 nobody), and each person.
@@ -252,6 +258,8 @@ struct Claim {
     reach: f32,
     /// Arms (to the hand) and thighs, px, with a radius, from joints at [`LIMB_GROW`].
     limbs: Vec<([f32; 2], [f32; 2], f32)>,
+    /// Hands, px, from joints at [`LIMB_GROW`].
+    hands: Vec<[f32; 2]>,
 }
 
 impl Claim {
@@ -359,6 +367,7 @@ fn claim(b: &Body, w: f32, h: f32) -> Option<Claim> {
     // to the hand.
     let grow = |n: &str| b.joints.iter().find(|(k, _, c)| k == n && *c >= LIMB_GROW).map(|(_, p, _)| [p[0] * w, p[1] * h]);
     let mut limbs = vec![];
+    let mut hands = vec![];
     for side in ["left", "right"] {
         let (s, e, wr) = (grow(&format!("{side}_shoulder")), grow(&format!("{side}_elbow")), grow(&format!("{side}_wrist")));
         if let (Some(s), Some(e)) = (s, e) {
@@ -367,12 +376,15 @@ fn claim(b: &Body, w: f32, h: f32) -> Option<Claim> {
         if let (Some(e), Some(wr)) = (e, wr) {
             let hand = [wr[0] + (wr[0] - e[0]) * 0.25, wr[1] + (wr[1] - e[1]) * 0.25];
             limbs.push((e, hand, width * 0.25));
+            hands.push(hand);
+        } else if let Some(wr) = wr {
+            hands.push(wr);
         }
         if let (Some(hp), Some(k)) = (grow(&format!("{side}_hip")), grow(&format!("{side}_knee"))) {
             limbs.push((hp, k, width * 0.35));
         }
     }
-    Some(Claim { segs, quad, head_box, legs_from, legs_x, head: size / w.max(h), reach: width * 0.5, limbs })
+    Some(Claim { segs, quad, head_box, legs_from, legs_x, head: size / w.max(h), reach: width * 0.5, limbs, hands })
 }
 
 /// The people from Vision's layers, all at the matte's size `w`×`h`: `segment` the person
@@ -488,13 +500,13 @@ pub fn layout(segment: &GrayImage, saliency: Option<&GrayImage>, bodies: &[Body]
         // picture cuts off; nothing says it is near.
         let near = head;
         let l = w.max(h) as f32;
-        let limbs = claims
-            .get(lab as usize - 1)
-            .filter(|_| (lab as usize) <= claims.len())
+        let claimed = claims.get(lab as usize - 1).filter(|_| (lab as usize) <= claims.len());
+        let limbs = claimed
             .map(|c| {
                 c.limbs.iter().map(|(a, b, r)| ([a[0] / w as f32, a[1] / h as f32], [b[0] / w as f32, b[1] / h as f32], r / l)).collect()
             })
             .unwrap_or_default();
+        let hands = claimed.map(|c| c.hands.iter().map(|p| [p[0] / w as f32, p[1] / h as f32]).collect()).unwrap_or_default();
         people.push(Found {
             label: lab,
             at: [((at.0 % w) as f32 + 0.5) / w as f32, ((at.0 / w) as f32 + 0.5) / h as f32],
@@ -505,6 +517,7 @@ pub fn layout(segment: &GrayImage, saliency: Option<&GrayImage>, bodies: &[Body]
             near,
             score: 0.0,
             limbs,
+            hands,
         });
     }
     let max_near = people.iter().map(|p| p.near).fold(0f32, f32::max).max(1e-6);
@@ -597,7 +610,23 @@ impl Layout {
         close as f32 / w.max(h) as f32
     }
 
-    /// Each person's role (see the module), best first.
+    /// Whether one of `a`'s hands lands on `b`: within [`TOUCH`] and half the smaller head of a pixel
+    /// of theirs (hands joined, a hand on an arm or a back).
+    fn hand_on(&self, a: &Found, b: &Found) -> bool {
+        if a.hands.is_empty() {
+            return false;
+        }
+        let (w, h) = (self.w as usize, self.h as usize);
+        let l = w.max(h) as f32;
+        let reach = ((TOUCH + 0.5 * a.head.min(b.head)) * l).round().max(1.0) as usize;
+        let only_b: Vec<u8> = self.labels.iter().map(|&v| if v == b.label { 1 } else { 0 }).collect();
+        let near_b = nearest(&only_b, w, h, reach);
+        a.hands.iter().any(|p| {
+            let (x, y) = ((p[0] * w as f32) as i64, (p[1] * h as f32) as i64);
+            x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && near_b[y as usize * w + x as usize] != 0
+        })
+    }
+
     /// Each person's role in an edit's frame (see the module), best first.
     pub fn roles(&self, frame: &Frame) -> Vec<Decided> {
         let (w, h) = (self.w as usize, self.h as usize);
@@ -668,31 +697,55 @@ impl Layout {
                 out.push(Decided { at: p.at, role: LiftRole::Subject, why, score: s });
             }
         }
-        let mut partners = 0;
+        // Joined: outlines together for a while (an embrace, a dance hold), or hand in hand (a hand
+        // of one on the other: DSC01001's man holding her outstretched hand), at a similar scale.
+        let joined = |p: &Found, q: &Found| {
+            let scale = p.near.min(q.near) / p.near.max(q.near).max(1e-6);
+            let j = self.joined(p.label, q.label).max(self.joined(q.label, p.label));
+            let along = j >= JOINED * p.head.min(q.head);
+            let hand = !along && (self.hand_on(q, p) || self.hand_on(p, q));
+            ((along || hand) && scale >= SCALE).then_some((j, hand))
+        };
+        // Partners: joined to a subject, or to a partner (one person found as two bodies, the
+        // second a head alone: DSC01001's man), at most two, the best first.
+        let mut partners: Vec<(u8, String)> = vec![];
+        loop {
+            let found = seen.iter().find_map(|(p, _)| {
+                let s = p.score / best;
+                if s < PARTNER
+                    || partners.len() >= 2
+                    || subjects.iter().any(|q| q.label == p.label)
+                    || partners.iter().any(|q| q.0 == p.label)
+                {
+                    return None;
+                }
+                let to_subject = subjects.iter().find_map(|q| joined(p, q)).map(|x| (x, "a subject"));
+                let to_partner = || {
+                    seen.iter()
+                        .filter(|q| partners.iter().any(|r| r.0 == q.0.label))
+                        .find_map(|q| joined(p, &q.0))
+                        .map(|x| (x, "a partner"))
+                };
+                let ((j, hand), whom) = to_subject.or_else(to_partner)?;
+                let how =
+                    if hand { "hand in hand".to_string() } else { format!("outlines together over {:.0}% of the long edge", j * 100.0) };
+                Some((p.label, format!("joined to {whom} ({how}) at {s:.2} of the best score")))
+            });
+            match found {
+                Some(x) => partners.push(x),
+                None => break,
+            }
+        }
         for (p, _) in &seen {
             let s = p.score / best;
             if subjects.iter().any(|q| q.label == p.label) {
                 continue;
             }
-            let joined = subjects.iter().find_map(|q| {
-                let scale = p.near.min(q.near) / p.near.max(q.near).max(1e-6);
-                let j = self.joined(p.label, q.label).max(self.joined(q.label, p.label));
-                (j >= JOINED * p.head.min(q.head) && scale >= SCALE).then_some((j, scale))
-            });
-            let (role, why) = match joined {
-                Some((j, _)) if s >= PARTNER && partners < 2 => {
-                    partners += 1;
-                    (
-                        LiftRole::Partner,
-                        format!(
-                            "joined to a subject (outlines together over {:.0}% of the long edge) at {s:.2} of the best score",
-                            j * 100.0
-                        ),
-                    )
-                }
-                Some(_) if s >= PARTNER => (LiftRole::Crowd, "joined to a subject, but two partners already".to_string()),
-                Some(_) => (LiftRole::Crowd, format!("joined to a subject but only {s:.2} of the best score")),
-                None if s >= PARTNER => {
+            let (role, why) = match (partners.iter().find(|q| q.0 == p.label), subjects.iter().find_map(|q| joined(p, q))) {
+                (Some((_, why)), _) => (LiftRole::Partner, why.clone()),
+                (None, Some(_)) if s >= PARTNER => (LiftRole::Crowd, "joined to a subject, but two partners already".to_string()),
+                (None, Some(_)) => (LiftRole::Crowd, format!("joined to a subject but only {s:.2} of the best score")),
+                (None, None) if s >= PARTNER => {
                     // The closest subject: how long their outlines run together, and the scale.
                     let (j, sc) = subjects
                         .iter()
@@ -712,7 +765,7 @@ impl Layout {
                         ),
                     )
                 }
-                None => (LiftRole::Crowd, format!("{s:.2} of the best score")),
+                (None, None) => (LiftRole::Crowd, format!("{s:.2} of the best score")),
             };
             let within = seen.iter().find(|q| q.0.label == p.label).map_or(0.0, |q| q.1);
             let why = if within > 0.05 { format!("{why}; {:.0}% inside the subject ellipse", within * 100.0) } else { why };
@@ -748,6 +801,19 @@ pub const EDGE_NOISE: f32 = 0.02;
 /// lifted where dark, softened by a pixel) is theirs: the same garment or skin continuing, folds
 /// and shading and all (DSC01123's skirt).
 pub const EDGE_FREE: f32 = 0.08;
+/// The crowd also starts past a change of hue, however gradual (stream CROWDBLUR): a crowd pixel
+/// the lifted reach only across this much change of chromaticity in all ([`hue_travel`]: a
+/// motion-blurred arm smeared over the next person's white shirt, DSC01001) seeds the crowd, in
+/// pieces of at least [`HUE_PIECE`] of the frame (someone, not a fleck of light at an outline).
+/// Shading changes brightness, not hue, so the same garment in its own shadow stays with the
+/// lifted (DSC01123's white skirt). Where no edge stands between, what the lifted reach with less
+/// than half this change is theirs whoever is nearer, fading out by this much (her own arm,
+/// blurred over the haze, drifts 0.03–0.05; the shirt 0.08–0.17).
+pub const HUE_FAR: f32 = 0.08;
+/// Crowd seeds past a change of hue come in pieces at least this share of the frame.
+pub const HUE_PIECE: f32 = 0.002;
+/// Steps of chromaticity below this between neighbours are noise.
+pub const HUE_NOISE: f32 = 0.002;
 /// Generous to the lifted: a pixel is theirs unless the crowd is this many times nearer (in the
 /// edge-aware distance).
 pub const GENEROUS: f32 = 1.5;
@@ -854,6 +920,53 @@ fn bottleneck(dom: &[bool], guide: &[[f32; 3]], w: usize, h: usize, seeds: &[(us
     b
 }
 
+/// Chromaticity (each channel's share) and how sure it is (dark pixels' hue is noise).
+fn chroma(c: &[f32; 3]) -> ([f32; 3], f32) {
+    let s = (c[0] + c[1] + c[2]).max(1e-3);
+    ([c[0] / s, c[1] / s, c[2] / s], smoothstep(0.03, 0.12, luma(c)))
+}
+
+/// The change of chromaticity between two neighbours, as sure as the darker.
+fn hue_step(a: &([f32; 3], f32), b: &([f32; 3], f32)) -> f32 {
+    ((a.0[0] - b.0[0]).powi(2) + (a.0[1] - b.0[1]).powi(2) + (a.0[2] - b.0[2]).powi(2)).sqrt() * a.1.min(b.1)
+}
+
+/// How much the hue changes along the gentlest path from `seeds` over `dom` (8-neighbours): the sum
+/// of each step's change in chromaticity above `HUE_NOISE` (as sure as the darker end), so a ramp
+/// counts in full however gradual (a motion blur from skin into a white shirt), while shading,
+/// which changes only brightness, counts nothing (a white skirt into its shadow).
+fn hue_travel(dom: &[bool], guide: &[[f32; 3]], w: usize, h: usize, seeds: &[(usize, u8)]) -> Vec<f32> {
+    let c: Vec<([f32; 3], f32)> = guide.iter().map(chroma).collect();
+    let mut d = vec![f32::INFINITY; w * h];
+    let mut heap = std::collections::BinaryHeap::new();
+    for &(i, _) in seeds {
+        d[i] = 0.0;
+        heap.push(Node(0.0, i));
+    }
+    while let Some(Node(di, i)) = heap.pop() {
+        if di > d[i] {
+            continue;
+        }
+        let (x, y) = ((i % w) as i64, (i / w) as i64);
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+            let (nx, ny) = (x + dx, y + dy);
+            if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                continue;
+            }
+            let j = ny as usize * w + nx as usize;
+            if !dom[j] {
+                continue;
+            }
+            let nd = di + (hue_step(&c[i], &c[j]) - HUE_NOISE).max(0.0) + 1e-5;
+            if nd < d[j] {
+                d[j] = nd;
+                heap.push(Node(nd, j));
+            }
+        }
+    }
+    d
+}
+
 /// Normalised Gaussian blur: `v` weighted by `wt`, so what's outside the weights doesn't pull it.
 fn blur_norm(v: &[f32], wt: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     let vw: Vec<f32> = v.iter().zip(wt).map(|(a, b)| a * b).collect();
@@ -877,10 +990,12 @@ fn linear(v: f32) -> f32 {
 ///    where two meet inside one piece of the segmentation (within [`CONTESTED`]) their line is not
 ///    the people's. Each pixel goes to whoever is nearest in an edge-aware distance ([`geodesic`]:
 ///    crossing an edge of the photo costs [`EDGE_COST`]), the lifted [`GENEROUS`]ly; and a crowd
-///    pixel the lifted reach crossing no edge stronger than [`EDGE_FREE`] ([`bottleneck`]) is theirs
-///    (the same skirt or skin continuing: DSC01123, whose lower body was a headless piece left to the
-///    crowd and cut along her hip line). Where the photo shows the bodies' separation the change
-///    follows it; it is then softened by `matte::SOFT`, like the matte.
+///    pixel the lifted reach crossing no edge stronger than [`EDGE_FREE`] ([`bottleneck`]) and with
+///    less than [`HUE_FAR`] change of hue on the way ([`hue_travel`]: a gradual ramp counts in full)
+///    is theirs (the same skirt or skin continuing: DSC01123, whose lower body was a headless piece
+///    left to the crowd and cut along her hip line; not the man in white her motion-blurred arm
+///    smears into, DSC01001). Where the photo shows the bodies' separation the change follows it;
+///    it is then softened by `matte::SOFT`, like the matte.
 /// 2. **Limbs**: each lifted person's arms (to the hand) and thighs as their pose found them
 ///    ([`LIMB_GROW`]) join where the photo is brighter there than the surroundings and continues
 ///    from the person without an edge ([`bottleneck`] under twice [`EDGE_FREE`]): a blurred arm
@@ -967,10 +1082,30 @@ pub fn selected(matte: &Matte, layout: &Layout, people: &[PersonRole]) -> Matte 
             .iter()
             .all(|&(ok, j)| !ok || d(j) < EDGE_FREE / 2.0)
     };
-    let down: Vec<(usize, u8)> =
-        (0..n).filter(|&i| core(i) && !lifted.contains(&labels[i]) && es[i] >= EDGE_FREE && flat(i)).map(|i| (i, labels[i])).collect();
+    // Past a change of hue, however gradual (a motion blur from her skin over his shirt), in
+    // pieces big enough to be someone.
+    let hue = hue_travel(&dom, &edges, w, h, &up);
+    let crowd = |i: usize| core(i) && !lifted.contains(&labels[i]) && flat(i);
+    let past: Vec<bool> = (0..n).map(|i| crowd(i) && hue[i] >= HUE_FAR).collect();
+    let (piece, sizes) = pieces(&past, w, h);
+    let big = |i: usize| piece[i] != 0 && sizes[piece[i] as usize] as f32 >= HUE_PIECE * n as f32;
+    let down: Vec<(usize, u8)> = (0..n).filter(|&i| crowd(i) && (es[i] >= EDGE_FREE || big(i))).map(|i| (i, labels[i])).collect();
     let (dc, _, _) = geodesic(&dom, &edges, w, h, &down);
-    let keep: Vec<f32> = (0..n).map(|i| if dom[i] && ds[i].is_finite() && ds[i] <= GENEROUS * dc[i] { 1.0 } else { 0.0 }).collect();
+    let keep: Vec<f32> = (0..n)
+        .map(|i| {
+            if !dom[i] || !ds[i].is_finite() {
+                0.0
+            } else if ds[i] <= GENEROUS * dc[i] {
+                1.0
+            } else if es[i] < EDGE_FREE {
+                // No edge on the way and little change of hue: theirs, whoever is nearer (her own
+                // arm blurred over the haze the crowd's seeds lie in).
+                1.0 - smoothstep(HUE_FAR / 2.0, HUE_FAR, hue[i])
+            } else {
+                0.0
+            }
+        })
+        .collect();
     let domf: Vec<f32> = dom.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect();
     let keep = blur_norm(&keep, &domf, w, h, super::matte::SOFT * l);
     let mut p: Vec<f32> = (0..n).map(|i| m[i] * keep[i]).collect();
@@ -1545,6 +1680,71 @@ mod tests {
         // long edge, invisible.
         assert!(worst.0 <= 0.02, "the lift steps {:.3} EV per px across the garment at ({}, {})", worst.0, worst.1, worst.2);
         assert!(lift[200 * 400 + 120] > -0.05 && lift[200 * 400 + 260] > -0.05, "the whole garment is lifted");
+    }
+
+    /// Stream CROWDBLUR: one blob of segmentation, her body on the right and on the left a headless
+    /// piece of it (no body found: the crowd), joined across `ramp(t)` from x 0.4 to 0.44 (4% of
+    /// the long edge, as a motion blur draws it) with no step a pixel could see. Returns the lift
+    /// at a point.
+    fn across_a_ramp(ramp: impl Fn(f32) -> [u8; 3]) -> impl Fn(f32, f32) -> f32 {
+        let seg = segment(&[(0.08, 0.08, 0.84, 0.92)]);
+        let colour = move |u: f32, v: f32| {
+            if !((0.08..0.92).contains(&u) && v >= 0.08) { [6, 4, 10] } else { ramp(((u - 0.4) / 0.04).clamp(0.0, 1.0)) }
+        };
+        let matte = matte_of(&seg, colour);
+        let l = layout(&seg, None, &[body(0.72, 0.1, 0.07)]);
+        let her = l.at(0.72, 0.6).unwrap().label;
+        let rest = l.at(0.15, 0.6).expect("a piece on the left").clone();
+        assert_ne!(rest.label, her, "{:?}", l.people);
+        assert_eq!(rest.head, 0.0);
+        let people = [PersonRole { at: [0.72, 0.6], role: LiftRole::Subject }, PersonRole { at: rest.at, role: LiftRole::Crowd }];
+        let lift = lift_map(&selected(&matte, &l, &people));
+        move |u: f32, v: f32| lift[(v * 300.0) as usize * 400 + (u * 400.0) as usize]
+    }
+
+    /// DSC01001: her motion-blurred arm smears her skin over the shirt of the man beside her, a
+    /// gradual ramp to another colour; he is the crowd, so he falls off with the room.
+    #[test]
+    fn a_motion_blur_into_someone_else_is_an_edge() {
+        let (shirt, skin) = ([150.0, 142.0, 178.0], [196.0, 122.0, 88.0]);
+        let lift = across_a_ramp(|t| std::array::from_fn(|c| (shirt[c] + (skin[c] - shirt[c]) * t) as u8));
+        assert!(lift(0.75, 0.6) > -0.05, "her skin is lifted: {}", lift(0.75, 0.6));
+        assert!(lift(0.15, 0.6) < -2.2 && lift(0.2, 0.8) < -2.2, "the man keeps the falloff: {} {}", lift(0.15, 0.6), lift(0.2, 0.8));
+    }
+
+    /// DSC01123: the same ramp in brightness alone (her white skirt into its shadow) is one surface:
+    /// lifted whole, with no step.
+    #[test]
+    fn a_garment_into_its_shadow_stays_lifted() {
+        // A white under the roll-off's knee (a brighter one is brought down evenly: `matte::tame`).
+        let (shade, white) = ([56.0, 54.0, 53.0], [180.0, 175.0, 170.0]);
+        let lift = across_a_ramp(|t| std::array::from_fn(|c| (shade[c] + (white[c] - shade[c]) * t) as u8));
+        for u in [0.12, 0.2, 0.3, 0.45, 0.6, 0.75] {
+            assert!(lift(u, 0.6) > -0.05, "the skirt at x {u}: {}", lift(u, 0.6));
+        }
+    }
+
+    /// DSC01001: the man holding her outstretched hand is her partner, though their outlines barely
+    /// meet; the same man with her hand short of him is crowd, and so is a far smaller figure her
+    /// hand lands on (someone behind, not someone with her).
+    #[test]
+    fn hand_in_hand_is_a_partner() {
+        let role = |wrist: [f32; 2], other_size: f32| {
+            let seg = segment(&[(0.2, 0.1, 0.2, 0.9), (0.6, 0.1, 0.2, 0.9)]);
+            let sal = GrayImage::from_fn(400, 300, |x, _| image::Luma([if x < 200 { 220 } else { 40 }]));
+            let mut her = body(0.3, 0.1, 0.07);
+            her.joints.push(("right_elbow".into(), [0.45, 0.3], 0.5));
+            her.joints.push(("right_wrist".into(), wrist, 0.5));
+            let l = layout(&seg, Some(&sal), &[her, body(0.7, 0.1, other_size)]);
+            let roles = l.roles(&Frame::default());
+            let lab = l.at(0.7, 0.6).map(|p| p.label);
+            roles.iter().find(|d| l.at(d.at[0], d.at[1]).map(|p| p.label) == lab).map(|d| (d.role, d.why.clone())).unwrap()
+        };
+        let (r, why) = role([0.56, 0.35], 0.07);
+        assert_eq!(r, LiftRole::Partner, "{why}");
+        assert!(why.contains("hand in hand"), "{why}");
+        assert_eq!(role([0.5, 0.32], 0.07).0, LiftRole::Crowd, "her hand short of him");
+        assert_eq!(role([0.56, 0.35], 0.03).0, LiftRole::Crowd, "a far smaller figure");
     }
 
     /// The same blob, but the second person wears dark blue with a clear edge at x 0.5: the crowd

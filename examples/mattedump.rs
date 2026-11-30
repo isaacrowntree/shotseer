@@ -58,7 +58,7 @@ fn main() {
                 let fall = ev * matte::ease(sel.dark(p.at[0], p.at[1]));
                 let dim = matte::tame(code, ev, edit.exposure, siftshot::develop::process(edit.process).knee);
                 println!(
-                    "{name}: label {} at ({:.2},{:.2}) head {:.3} area {:.3} lifted {} p95 {:.3} lift {:.2} EV over the falloff ({:.2} EV there), darkened {:.2} EV for brightness limbs {:?}",
+                    "{name}: label {} at ({:.2},{:.2}) head {:.3} area {:.3} lifted {} p95 {:.3} lift {:.2} EV over the falloff ({:.2} EV there), darkened {:.2} EV for brightness limbs {:?} hands {:?}",
                     p.label,
                     p.at[0],
                     p.at[1],
@@ -72,7 +72,8 @@ fn main() {
                     p.limbs
                         .iter()
                         .map(|(a, b, r)| format!("({:.2},{:.2})-({:.2},{:.2}) r{:.3}", a[0], a[1], b[0], b[1], r))
-                        .collect::<Vec<_>>()
+                        .collect::<Vec<_>>(),
+                    p.hands.iter().map(|h| format!("({:.2},{:.2})", h[0], h[1])).collect::<Vec<_>>()
                 );
             }
         }

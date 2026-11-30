@@ -76,3 +76,39 @@ matte kept the whole exposure while their part outside it fell 2.3 EV (DSC01112)
 - DSC01033's motion-blurred arm is not lifted: Vision finds neither segmentation nor a pose for it, and it lies
   over the bright light behind her, where growing by the photo alone would lift the light too. An agent can
   still cover it with a subject ellipse; a pose on the edit's render or depth is the next step.
+
+## Addendum: the crowd past a gradual change of hue, partners hand in hand (stream CROWDBLUR, 2026-11-30)
+
+Owner's report (DSC01001): the man in white at the far left, crowd, was lifted with the woman. Her
+motion-blurred arm smears her skin over his shirt, so every step between them, pixel to pixel, is
+under `EDGE_FREE`: he got no crowd seed and was hers, and the bright light streak in the same piece
+counted in her brightness (p95 0.74: everyone tamed by 0.72 EV). And the man in glasses holding her
+hand was crowd: their outlines touch for only 68% of `JOINED`.
+
+- **Crowd past a change of hue** (`people::hue_travel`): a crowd pixel also seeds the crowd when the
+  lifted reach it only across `HUE_FAR` (0.08) of change in chromaticity summed along the gentlest
+  path (each step above `HUE_NOISE`, as sure as the darker end), in pieces of at least `HUE_PIECE`
+  (0.2% of the frame). A ramp counts in full however gradual; shading changes brightness, not hue, so
+  DSC01123's white skirt into its shadow stays hers (travel 0.00–0.03 there; the man's shirt
+  0.08–0.17).
+- **What continues in hue stays lifted**: where no edge stands between (`EDGE_FREE`), a pixel the
+  lifted reach with under half `HUE_FAR` is theirs whoever is nearer in the edge-aware distance,
+  fading out by `HUE_FAR` (her own raised arm, blurred over the purple haze the crowd's seeds lie in,
+  drifts 0.03–0.05). A hue cost in the edge-aware distance instead drew a cut across that forearm.
+- **Hand in hand is a partner** (`Layout::roles`, `Found::hands`: each wrist carried on a little, as
+  for the limbs, from joints at `LIMB_GROW`): a hand of one within `TOUCH` + half the smaller head of
+  the other, at `SCALE` and `PARTNER` as for an embrace. Joined so to a partner counts too, so one
+  person found as two bodies (DSC01001's man: a pose and a head alone) is lifted whole; still at
+  most two.
+- `RENDER_VERSION` 6, matte cache v5, people cache v3 (hands). The GPU path is unchanged (the matte
+  is chosen on the CPU).
+
+On the 69 picks: roles change only in DSC01001 (both labels of the man in glasses: crowd → partner;
+DSC01158 and DSC01205 now say "joined to a subject but only 0.01 / 0.15 of the best score", still
+crowd); renders of DSC01123, 01104, 01053, 00962 and 01159 are identical and 01112 within 4 of 255
+levels; `liftscan` 0 flagged with the roles found now and with the owner's saved steps. DSC01001
+(lift in EV over the falloff's room): the man in white −2.0 / −1.5 (before −0.67 / −0.56), her back
+and raised arm 0 (−0.7), the man in glasses 0 (−0.44). Before, the light streak in the man in white's
+piece counted as hers (p95 0.74, everyone darkened 0.72 EV); her own p95 is 0.28, under the knee, so
+she now keeps the whole lift. The tip of her raised hand (hue travel 0.18, smeared into the haze)
+falls off with the room.

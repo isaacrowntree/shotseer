@@ -317,6 +317,10 @@ fn edit_of(f: &Path, from_history: bool, engine: Option<&siftshot::faces::Engine
         && let Some(m) = e.mask.as_mut()
     {
         m.people = roles.iter().map(|d| PersonRole { at: d.at, role: d.role }).collect();
+        let name = f.file_stem().unwrap_or_default().to_string_lossy();
+        for d in &roles {
+            println!("{name}: role ({:.2},{:.2}) {:?}: {}", d.at[0], d.at[1], d.role, d.why);
+        }
     }
     Some(e)
 }
