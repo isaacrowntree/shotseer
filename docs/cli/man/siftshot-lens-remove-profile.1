@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-lens-remove-profile 1  "remove-profile " 
+.SH NAME
+siftshot\-lens\-remove\-profile \- Remove a lens profile file (by number or file name). Asks first
+.SH SYNOPSIS
+\fBsiftshot lens remove\-profile\fR [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIWHICH\fR> 
+.SH DESCRIPTION
+Remove a lens profile file (by number or file name). Asks first
+.SH OPTIONS
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say what would be removed; change nothing
+.TP
+\fB\-y\fR, \fB\-\-yes\fR
+Don\*(Aqt ask
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIWHICH\fR>
+Its number or file name (from `lens profiles`)

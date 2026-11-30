@@ -14,6 +14,7 @@ pub mod find;
 pub mod handoff;
 pub mod import;
 pub mod info;
+pub mod lens;
 pub mod lightroom;
 pub mod out;
 pub mod people;

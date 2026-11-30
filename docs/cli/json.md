@@ -126,6 +126,9 @@ The error object, `error`:
 | [`siftshot sync push`](#sync-push) | one object | yes, no dry run: only sends copies; this machine's files go only with --then (or a yes on a terminal) |
 | [`siftshot components`](#components) | one object | yes, no dry run: without --install it changes nothing: that's the preview |
 | [`siftshot info`](#info) | one object | no |
+| [`siftshot lens add-profile`](#lens-add-profile) | one object | yes, `--dry-run` |
+| [`siftshot lens profiles`](#lens-profiles) | one object | no |
+| [`siftshot lens remove-profile`](#lens-remove-profile) | one object | yes, `--dry-run` |
 | [`siftshot tools list`](#tools-list) | one object | no |
 | [`siftshot tools describe`](#tools-describe) | one object | no |
 | [`siftshot tools install`](#tools-install) | JSON lines | yes, no dry run: installs into Siftshot's own components folder only |
@@ -953,6 +956,44 @@ Besides `schema` and `command`:
 |---|---|---|
 | `files` | array of FileInfo |  |
 | `folders` | array of FolderInfo | For each folder given: the lenses its photos were shot with. |
+
+
+### lens-add-profile
+
+`siftshot lens add-profile --json`: one object. `lens add-profile`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `added` | ProfileFileOut | The file added (in a dry run: where it would go). |
+| `already` | boolean | The same file was already there: nothing copied. |
+| `dry_run` | boolean |  |
+
+
+### lens-profiles
+
+`siftshot lens profiles --json`: one object. `lens profiles`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `files` | array of ProfileFileOut | In order (numbered from 1 by `profiles` and `remove-profile`). |
+| `folder` | string | Where Siftshot keeps them. |
+
+
+### lens-remove-profile
+
+`siftshot lens remove-profile --json`: one object. `lens remove-profile`.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `dry_run` | boolean |  |
+| `files` | array of ProfileFileOut | Every file left. |
+| `removed` | ProfileFileOut |  |
 
 
 ### tools-list

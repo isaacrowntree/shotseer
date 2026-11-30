@@ -57,6 +57,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes')
+            [CompletionResult]::new('lens', 'lens', [CompletionResultType]::ParameterValue, 'Your lens profiles: Adobe .lcp files from a lens maker, for lenses the lens database doesn''t know. A matching one corrects before the file''s own data and the lens database')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
             [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
             [CompletionResult]::new('publish', 'publish', [CompletionResultType]::ParameterValue, 'Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)')
@@ -66,7 +67,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('lightroom', 'lightroom', [CompletionResultType]::ParameterValue, 'Lightroom Classic: bring a catalog''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)')
             [CompletionResult]::new('edit', 'edit', [CompletionResultType]::ParameterValue, 'The develop settings a photo starts from: Siftshot''s edit, else Lightroom''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot''s only once you edit). Reads only')
             [CompletionResult]::new('look', 'look', [CompletionResultType]::ParameterValue, 'Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame''s crop, subjects (the owner''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only')
-            [CompletionResult]::new('suggest-edit', 'suggest-edit', [CompletionResultType]::ParameterValue, 'Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library')
+            [CompletionResult]::new('suggest-edit', 'suggest-edit', [CompletionResultType]::ParameterValue, 'Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop and sheen), never its crop. The owner applies or dismisses it in the library')
             [CompletionResult]::new('render', 'render', [CompletionResultType]::ParameterValue, 'Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it')
             [CompletionResult]::new('suggestions', 'suggestions', [CompletionResultType]::ParameterValue, 'The suggested edits in a day folder (stale ones said: the crop changed since). Reads only')
             [CompletionResult]::new('apply-suggestion', 'apply-suggestion', [CompletionResultType]::ParameterValue, 'Apply suggested edits: each merged into its photo''s edit (the owner''s crop kept), as one change')
@@ -848,6 +849,58 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'siftshot;lens' {
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('add-profile', 'add-profile', [CompletionResultType]::ParameterValue, 'Add a lens profile (an Adobe .lcp, as lens makers ship them), copied into Siftshot''s data folder. It''s used for photos taken with that lens: a raw profile when developing from raw, a JPEG one for what the camera rendered')
+            [CompletionResult]::new('profiles', 'profiles', [CompletionResultType]::ParameterValue, 'Your lens profiles (numbered), what each covers, and where Siftshot keeps them')
+            [CompletionResult]::new('remove-profile', 'remove-profile', [CompletionResultType]::ParameterValue, 'Remove a lens profile file (by number or file name). Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;lens;add-profile' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Check it and say what would be added; copy nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Check it and say what would be added; copy nothing')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;lens;profiles' {
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;lens;remove-profile' {
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Say what would be removed; change nothing')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Say what would be removed; change nothing')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Don''t ask')
+            [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'siftshot;lens;help' {
+            [CompletionResult]::new('add-profile', 'add-profile', [CompletionResultType]::ParameterValue, 'Add a lens profile (an Adobe .lcp, as lens makers ship them), copied into Siftshot''s data folder. It''s used for photos taken with that lens: a raw profile when developing from raw, a JPEG one for what the camera rendered')
+            [CompletionResult]::new('profiles', 'profiles', [CompletionResultType]::ParameterValue, 'Your lens profiles (numbered), what each covers, and where Siftshot keeps them')
+            [CompletionResult]::new('remove-profile', 'remove-profile', [CompletionResultType]::ParameterValue, 'Remove a lens profile file (by number or file name). Asks first')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'siftshot;lens;help;add-profile' {
+            break
+        }
+        'siftshot;lens;help;profiles' {
+            break
+        }
+        'siftshot;lens;help;remove-profile' {
+            break
+        }
+        'siftshot;lens;help;help' {
+            break
+        }
         'siftshot;info' {
             [CompletionResult]::new('--json', '--json', [CompletionResultType]::ParameterName, 'Print the result as JSON (docs/cli/json.md); messages go to stderr')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -1386,8 +1439,8 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;suggest-edit' {
-            [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'The look as JSON: only the fields you change, in the develop sliders'' units, e.g. ''{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4}}''')
-            [CompletionResult]::new('--style', '--style', [CompletionResultType]::ParameterName, 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the colour and the people lifted: premium club photos)')
+            [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'The look as JSON: only the fields you change, in the develop sliders'' units, e.g. ''{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":35}''')
+            [CompletionResult]::new('--style', '--style', [CompletionResultType]::ParameterName, 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, colour as shot: premium club photos)')
             [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Why, in a few words (shown to the owner). --auto gives its own when left out')
             [CompletionResult]::new('--auto', '--auto', [CompletionResultType]::ParameterName, 'Compute it from the faces (or marked subjects) and the frame''s stats; --params then refines it')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
@@ -1490,6 +1543,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Show the saved settings and where they live (passwords and keys left out)')
             [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Main library ⇄ travel machine over the home network (see `siftshot sync --help`)')
             [CompletionResult]::new('components', 'components', [CompletionResultType]::ParameterValue, 'Check for (and with --install, fetch) the latest ffmpeg, AI runtime (CUDA on NVIDIA), AI model, lens profiles, face and People models and uv. Without --install nothing changes')
+            [CompletionResult]::new('lens', 'lens', [CompletionResultType]::ParameterValue, 'Your lens profiles: Adobe .lcp files from a lens maker, for lenses the lens database doesn''t know. A matching one corrects before the file''s own data and the lens database')
             [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Show what siftshot reads from files: kind, shot time and where it came from, the lens and its correction; for a folder, the lenses its photos were shot with')
             [CompletionResult]::new('tools', 'tools', [CompletionResultType]::ParameterValue, 'External tools that follow Siftshot''s tool contract (clean-backdrop, …): list, describe, install, run, check')
             [CompletionResult]::new('publish', 'publish', [CompletionResultType]::ParameterValue, 'Publish photos to a website: Nexxara galleries (sign in, list galleries, upload picks with their metadata)')
@@ -1499,7 +1553,7 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             [CompletionResult]::new('lightroom', 'lightroom', [CompletionResultType]::ParameterValue, 'Lightroom Classic: bring a catalog''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)')
             [CompletionResult]::new('edit', 'edit', [CompletionResultType]::ParameterValue, 'The develop settings a photo starts from: Siftshot''s edit, else Lightroom''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot''s only once you edit). Reads only')
             [CompletionResult]::new('look', 'look', [CompletionResultType]::ParameterValue, 'Editing as an agent: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame''s crop, subjects (the owner''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only')
-            [CompletionResult]::new('suggest-edit', 'suggest-edit', [CompletionResultType]::ParameterValue, 'Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner applies or dismisses it in the library')
+            [CompletionResult]::new('suggest-edit', 'suggest-edit', [CompletionResultType]::ParameterValue, 'Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop and sheen), never its crop. The owner applies or dismisses it in the library')
             [CompletionResult]::new('render', 'render', [CompletionResultType]::ParameterValue, 'Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it')
             [CompletionResult]::new('suggestions', 'suggestions', [CompletionResultType]::ParameterValue, 'The suggested edits in a day folder (stale ones said: the crop changed since). Reads only')
             [CompletionResult]::new('apply-suggestion', 'apply-suggestion', [CompletionResultType]::ParameterValue, 'Apply suggested edits: each merged into its photo''s edit (the owner''s crop kept), as one change')
@@ -1712,6 +1766,21 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;help;components' {
+            break
+        }
+        'siftshot;help;lens' {
+            [CompletionResult]::new('add-profile', 'add-profile', [CompletionResultType]::ParameterValue, 'Add a lens profile (an Adobe .lcp, as lens makers ship them), copied into Siftshot''s data folder. It''s used for photos taken with that lens: a raw profile when developing from raw, a JPEG one for what the camera rendered')
+            [CompletionResult]::new('profiles', 'profiles', [CompletionResultType]::ParameterValue, 'Your lens profiles (numbered), what each covers, and where Siftshot keeps them')
+            [CompletionResult]::new('remove-profile', 'remove-profile', [CompletionResultType]::ParameterValue, 'Remove a lens profile file (by number or file name). Asks first')
+            break
+        }
+        'siftshot;help;lens;add-profile' {
+            break
+        }
+        'siftshot;help;lens;profiles' {
+            break
+        }
+        'siftshot;help;lens;remove-profile' {
             break
         }
         'siftshot;help;info' {

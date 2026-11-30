@@ -2024,6 +2024,8 @@ export type LensReport_Deserialize = {
 	source: LensSource,
 	/**  What is corrected: "distortion", "vignetting", "chromatic aberration". */
 	corrects: string[],
+	/**  The owner's lens profile used ("Viltrox 26mm F2.8 FE (JPEG profile)"), if one was. */
+	profile?: string | null,
 	/**  For people: why this correction, or why none. */
 	note: string,
 };
@@ -2047,6 +2049,8 @@ export type LensReport_Serialize = {
 	source: LensSource,
 	/**  What is corrected: "distortion", "vignetting", "chromatic aberration". */
 	corrects: string[],
+	/**  The owner's lens profile used ("Viltrox 26mm F2.8 FE (JPEG profile)"), if one was. */
+	profile: string | null,
 	/**  For people: why this correction, or why none. */
 	note: string,
 };
@@ -2056,7 +2060,9 @@ export type LensSource =
 /**  The file's own data (Sony's raw parameters, DNG opcodes). */
 "file" | 
 /**  The lensfun database. */
-"lensfun" | "none";
+"lensfun" | 
+/**  A lens profile the owner added (`siftshot lens add-profile`). */
+"profile" | "none";
 
 /**  One lens a library was shot with (for filters: "shot with the 85 mm f/1.4"). */
 export type LensUse = LensUse_Serialize | LensUse_Deserialize;

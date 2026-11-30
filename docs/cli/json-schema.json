@@ -1901,6 +1901,400 @@
     "title": "KeywordsOut",
     "type": "object"
   },
+  "lens add-profile": {
+    "$defs": {
+      "ProfileFileOut": {
+        "description": "One profile file in Siftshot's folder.",
+        "properties": {
+          "file": {
+            "description": "Siftshot's copy.",
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/$defs/ProfileOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "profiles"
+        ],
+        "type": "object"
+      },
+      "ProfileOut": {
+        "description": "One lens profile in a file.",
+        "properties": {
+          "apertures": {
+            "description": "f-numbers calibrated (vignetting).",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "calibrations": {
+            "description": "Calibrations in it.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "camera": {
+            "description": "The camera it was calibrated on, if it says (\"SONY ILCE-7M5\"). Photos from another body of\nthe same sensor format use it too, after any profile made on their own body.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "corrects": {
+            "description": "What it can correct: \"distortion\", \"chromatic aberration\", \"vignetting\".",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "crop": {
+            "description": "Sensor format factor (1 = full frame).",
+            "format": "double",
+            "type": "number"
+          },
+          "focal": {
+            "description": "Focal lengths calibrated, mm (min, max).",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "double",
+                "type": "number"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "lens": {
+            "description": "The lens name photos are matched on (EXIF LensModel).",
+            "type": "string"
+          },
+          "name": {
+            "description": "For people (\"Viltrox 26mm F2.8 FE\").",
+            "type": "string"
+          },
+          "raw": {
+            "description": "For raw files (true), or for the camera's own JPEGs and previews (false).",
+            "type": "boolean"
+          },
+          "skipped": {
+            "description": "What in it Siftshot doesn't use (\"fisheye model\", \"tangential distortion\").",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "lens",
+          "raw",
+          "crop",
+          "calibrations",
+          "focal",
+          "apertures",
+          "corrects",
+          "skipped"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`lens add-profile`.",
+    "properties": {
+      "added": {
+        "$ref": "#/$defs/ProfileFileOut",
+        "description": "The file added (in a dry run: where it would go)."
+      },
+      "already": {
+        "description": "The same file was already there: nothing copied.",
+        "type": "boolean"
+      },
+      "dry_run": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "added",
+      "already",
+      "dry_run"
+    ],
+    "title": "AddProfileOut",
+    "type": "object"
+  },
+  "lens profiles": {
+    "$defs": {
+      "ProfileFileOut": {
+        "description": "One profile file in Siftshot's folder.",
+        "properties": {
+          "file": {
+            "description": "Siftshot's copy.",
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/$defs/ProfileOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "profiles"
+        ],
+        "type": "object"
+      },
+      "ProfileOut": {
+        "description": "One lens profile in a file.",
+        "properties": {
+          "apertures": {
+            "description": "f-numbers calibrated (vignetting).",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "calibrations": {
+            "description": "Calibrations in it.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "camera": {
+            "description": "The camera it was calibrated on, if it says (\"SONY ILCE-7M5\"). Photos from another body of\nthe same sensor format use it too, after any profile made on their own body.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "corrects": {
+            "description": "What it can correct: \"distortion\", \"chromatic aberration\", \"vignetting\".",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "crop": {
+            "description": "Sensor format factor (1 = full frame).",
+            "format": "double",
+            "type": "number"
+          },
+          "focal": {
+            "description": "Focal lengths calibrated, mm (min, max).",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "double",
+                "type": "number"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "lens": {
+            "description": "The lens name photos are matched on (EXIF LensModel).",
+            "type": "string"
+          },
+          "name": {
+            "description": "For people (\"Viltrox 26mm F2.8 FE\").",
+            "type": "string"
+          },
+          "raw": {
+            "description": "For raw files (true), or for the camera's own JPEGs and previews (false).",
+            "type": "boolean"
+          },
+          "skipped": {
+            "description": "What in it Siftshot doesn't use (\"fisheye model\", \"tangential distortion\").",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "lens",
+          "raw",
+          "crop",
+          "calibrations",
+          "focal",
+          "apertures",
+          "corrects",
+          "skipped"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`lens profiles`.",
+    "properties": {
+      "files": {
+        "description": "In order (numbered from 1 by `profiles` and `remove-profile`).",
+        "items": {
+          "$ref": "#/$defs/ProfileFileOut"
+        },
+        "type": "array"
+      },
+      "folder": {
+        "description": "Where Siftshot keeps them.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "files",
+      "folder"
+    ],
+    "title": "ProfilesOut",
+    "type": "object"
+  },
+  "lens remove-profile": {
+    "$defs": {
+      "ProfileFileOut": {
+        "description": "One profile file in Siftshot's folder.",
+        "properties": {
+          "file": {
+            "description": "Siftshot's copy.",
+            "type": "string"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/$defs/ProfileOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "profiles"
+        ],
+        "type": "object"
+      },
+      "ProfileOut": {
+        "description": "One lens profile in a file.",
+        "properties": {
+          "apertures": {
+            "description": "f-numbers calibrated (vignetting).",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "calibrations": {
+            "description": "Calibrations in it.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "camera": {
+            "description": "The camera it was calibrated on, if it says (\"SONY ILCE-7M5\"). Photos from another body of\nthe same sensor format use it too, after any profile made on their own body.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "corrects": {
+            "description": "What it can correct: \"distortion\", \"chromatic aberration\", \"vignetting\".",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "crop": {
+            "description": "Sensor format factor (1 = full frame).",
+            "format": "double",
+            "type": "number"
+          },
+          "focal": {
+            "description": "Focal lengths calibrated, mm (min, max).",
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "double",
+                "type": "number"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "lens": {
+            "description": "The lens name photos are matched on (EXIF LensModel).",
+            "type": "string"
+          },
+          "name": {
+            "description": "For people (\"Viltrox 26mm F2.8 FE\").",
+            "type": "string"
+          },
+          "raw": {
+            "description": "For raw files (true), or for the camera's own JPEGs and previews (false).",
+            "type": "boolean"
+          },
+          "skipped": {
+            "description": "What in it Siftshot doesn't use (\"fisheye model\", \"tangential distortion\").",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "lens",
+          "raw",
+          "crop",
+          "calibrations",
+          "focal",
+          "apertures",
+          "corrects",
+          "skipped"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`lens remove-profile`.",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "files": {
+        "description": "Every file left.",
+        "items": {
+          "$ref": "#/$defs/ProfileFileOut"
+        },
+        "type": "array"
+      },
+      "removed": {
+        "$ref": "#/$defs/ProfileFileOut"
+      }
+    },
+    "required": [
+      "removed",
+      "files",
+      "dry_run"
+    ],
+    "title": "RemoveProfileOut",
+    "type": "object"
+  },
   "lightroom import": {
     "$defs": {
       "ChangeOut": {
@@ -2212,6 +2606,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -2234,6 +2634,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
@@ -2335,7 +2741,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -2347,6 +2753,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -5581,6 +5993,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -5603,6 +6021,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
@@ -5630,7 +6054,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -5642,6 +6066,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -5777,6 +6207,12 @@
             ],
             "default": null
           },
+          "pop": {
+            "default": 0.0,
+            "description": "Process 3: local contrast through the subject mask (Clarity), 0…100.",
+            "format": "float",
+            "type": "number"
+          },
           "purple_lum": {
             "default": 0.0,
             "format": "float",
@@ -5799,6 +6235,12 @@
           },
           "shadows": {
             "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "sheen": {
+            "default": 0.0,
+            "description": "Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.",
             "format": "float",
             "type": "number"
           },
@@ -5826,7 +6268,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -5838,6 +6280,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [

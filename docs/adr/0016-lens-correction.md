@@ -31,7 +31,7 @@ database (CC BY-SA 3.0 data, LGPL code), and in Adobe's proprietary profiles. Th
    at the repository's newest commit (ADR 0003: latest, never bundled or pinned), each file checked
    against the git blob id GitHub lists, swapped in like every component, and credited (name,
    CC BY-SA 3.0, link) in the component's description. Siftshot doesn't modify or republish it, so
-   ShareAlike has nothing to attach to. Adobe's LCP profiles are not used. Licence rules (agreed with the OSS audit): never link lensfun's LGPL-3
+   ShareAlike has nothing to attach to. Adobe's LCP profiles are never bundled or downloaded (see the addendum for the ones the owner supplies). Licence rules (agreed with the OSS audit): never link lensfun's LGPL-3
    library; parse the XML in Rust; prefer the checksum-verified download at latest; if the database
    is ever shipped, it stays separate data files with attribution and its licence, and any adapted
    version of it stays CC BY-SA 3.0.
@@ -69,3 +69,50 @@ database (CC BY-SA 3.0 data, LGPL code), and in Adobe's proprietary profiles. Th
 | Table for a photo (64 entries + auto-fill search) | < 45 ms, once per photo |
 | WebGL preview, 2400 × 1600, full develop shader | 0.60 ms/frame with lens on, 0.61 off: no measurable cost |
 | Real lensfun database (56 files, 1,580 lenses, 1,059 cameras) | parsed in ~1 s (debug build), cached per installed version |
+
+## Addendum (2026-11-30, stream LCP): lens profiles the owner supplies
+
+**Context.** Lenses lensfun doesn't know still need correcting. The owner's Viltrox 26mm F2.8 FE on
+the A7 V is one: lensfun has no profile for it, and Viltrox ships its own Adobe Lens Correction
+Profiles (`.lcp`, one for raw files and one for the camera's JPEGs) for Lightroom users.
+
+**Decision.**
+
+1. **Profiles the owner supplies are data the owner provides.** `siftshot lens add-profile FILE.lcp`
+   checks the file parses and copies it into `<data>/siftshot/lens-profiles/` (beside the settings
+   under `SIFTSHOT_TEST_INSTANCE`, `SIFTSHOT_LENS_PROFILES` overrides); `lens profiles` lists and
+   `lens remove-profile` removes them. Siftshot **never bundles, downloads or republishes** an LCP,
+   Adobe's own profiles included: no LCP is in the repository (the tests use synthetic ones), and
+   none ships with the app or a component.
+2. **The model is implemented from Adobe's published description** ("Adobe Camera Model", Lens
+   Profile Creator documentation), in `lens::lcp`: the `PerspectiveModel` (r² polynomial on
+   coordinates normalised by FocalLengthX/Y × the long side, centre ImageX/YCenter as fractions of
+   each side) maps the corrected radius to the recorded one, which is the radial model of point 5
+   as it stands; lateral CA is `ChromaticRedGreenModel`/`ChromaticBlueGreenModel` on green's
+   recorded radius (`ChromaticGreenModel` as green's distortion); vignetting the inverse of
+   `VignetteModel`'s falloff on the recorded radius. Element and attribute (`rdf:Description`)
+   forms are both read. Not supported, and said by `lens profiles`: `FisheyeModel` and the
+   tangential terms. Calibrations are interpolated as the lensfun path does: per focal length the
+   one nearest the focus distance, linear between focal lengths; vignetting by inverse-distance
+   weighting over focal length, aperture (APEX ApertureValue → f-number) and distance.
+3. **Matching**: the lens name (EXIF LensModel against the profile's `Lens` or `LensPrettyName`,
+   as lensfun names are compared, a leading maker name ignored); a profile made on the photo's
+   camera beats one made on another body, which is used only when its SensorFormatFactor matches
+   the photo's crop (Lightroom's behaviour: lens makers calibrate on one body; Viltrox's JPEG
+   profile names an ILCE-7RM5). Raw profiles (`CameraRawProfile` True) serve siftshot's raw
+   develops; the others what the camera rendered.
+4. **Order**: a matching profile of the owner's comes **before** the file's own data and lensfun,
+   for the parts the picture still needs (point 2 is unchanged: a camera-rendered picture gets only
+   what the camera had off). Parts the profile lacks still come from the file or lensfun.
+   `Report.source` is `profile`, `Report.profile` names it, and the note reads "Corrected with your
+   profile Viltrox 26mm F2.8 FE (JPEG profile): distortion".
+
+**Consequences.** The owner's A7 V + Viltrox frames (distortion Off, shading and CA Auto in camera)
+now take distortion from Viltrox's JPEG profile instead of Sony's embedded parameters. On
+DSC01248 (26 mm f/2.8, distance unknown) both are barrel and agree to within about a percent of
+radius: green's source-radius multiplier at R = 0.5 / 0.75 / 0.9 / 1.0 is 0.9922 / 0.9832 /
+0.9765 / 0.9717 from the JPEG profile, 0.9926 / 0.9837 / 0.9770 / 0.9720 from the raw profile, and
+1.0042 / 0.9881 / 0.9802 / 0.9816 from Sony's data (whose curve has a small mid-field bump).
+The profiles normalise radius on the calibration frame's aspect (3:2), as the lensfun path does;
+a photo cropped in camera to another aspect is corrected with that assumption.
+
