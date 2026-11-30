@@ -404,9 +404,13 @@ pub fn auto(now: &Edit, st: &Stats, subjects: &[Subject], marked: bool) -> (Look
         Some((cx, cy, hw, hh)) => {
             why.push(format!("vignette on the {}", if marked { "marked subjects" } else { "people" }));
             let (cy, min_rx, min_ry) = if marked { (cy, 0.2, 0.26) } else { ((cy + FACE_TO_BODY).min(0.7), 0.3, 0.38) };
-            Mask { ellipses: vec![Ellipse { cx, cy, rx: (hw * 1.6).max(min_rx), ry: (hh * 1.8).max(min_ry), feather: 0.6 }], ev: 1.3 }
+            Mask {
+                ellipses: vec![Ellipse { cx, cy, rx: (hw * 1.6).max(min_rx), ry: (hh * 1.8).max(min_ry), feather: 0.6 }],
+                ev: 1.3,
+                faces: vec![],
+            }
         }
-        None => Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.38, ry: 0.45, feather: 0.6 }], ev: 0.8 },
+        None => Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.38, ry: 0.45, feather: 0.6 }], ev: 0.8, faces: vec![] },
     });
     let reason = if why.is_empty() { "a firmer floor and a gentle vignette".to_string() } else { why.join(", ") };
     (look, reason)
@@ -514,22 +518,39 @@ pub fn auto_styled(file: &Path, faces: &[crate::faces::Face], style: Style) -> O
     let (look, why) = auto(&s.edit, &s.stats, &s.subjects, s.marked);
     Some(match style {
         Style::Natural => (look, why),
-        Style::Club => club(look, &why),
+        Style::Club => club(look, &why, &face_keepouts(&s.faces, s.image.width(), s.image.height())),
     })
 }
 
-/// Pop and Sheen in the club look: the people crisp, not crunchy (tuned on synthetic dark frames,
-/// `presence::tests`), glints on dark hair lifted.
+/// The detected faces as the ellipses Sheen keeps out of (`Mask::faces`): each box grown 25% with
+/// nothing changed inside, fading in over a further third (the wisps at the face's edge stay as shot).
+pub fn face_keepouts(faces: &[FaceBox], w: u32, h: u32) -> Vec<Ellipse> {
+    let l = w.max(h).max(1) as f32;
+    faces
+        .iter()
+        .take(super::grade::MAX_ELLIPSES)
+        .map(|f| Ellipse {
+            cx: f.x + f.w / 2.0,
+            cy: f.y + f.h / 2.0,
+            rx: f.w * w as f32 / l / 2.0 * 1.25 / 0.75,
+            ry: f.h * h as f32 / l / 2.0 * 1.25 / 0.75,
+            feather: 0.25,
+        })
+        .collect()
+}
+
+/// Pop and Sheen in the club look: the people crisp, not crunchy, and highlights on long hair (never
+/// faces or skin), tuned on synthetic dark frames (`presence::tests`).
 pub const CLUB_POP: f32 = 35.0;
-pub const CLUB_SHEEN: f32 = 40.0;
+pub const CLUB_SHEEN: f32 = 50.0;
 
 /// The club look over a natural one, the same steps on every frame, exposure and local contrast only
 /// (the owner: skin stays as shot, so no colour moves): the people +0.35 EV, a deep floor, the lights
 /// held (roll-off), the dark around the people leaned into (the mask's falloff to −2.3 EV over a
-/// tighter feather, the ellipse a little larger and lower so bodies stay lit), and the people popped
-/// as a whole (Pop, Sheen) inside it. White balance, saturation, vibrance, contrast and the purple and
-/// skin tools are left at zero.
-pub fn club(mut look: Look, why: &str) -> (Look, String) {
+/// tighter feather, the ellipse a little larger and lower so bodies stay lit), the people popped as a
+/// whole (Pop) inside it and highlights on their long hair (Sheen, the `faces` kept out). White
+/// balance, saturation, vibrance, contrast and the purple and skin tools are left at zero.
+pub fn club(mut look: Look, why: &str, faces: &[Ellipse]) -> (Look, String) {
     look.exposure = (look.exposure + 0.35).clamp(-4.0, 4.0);
     look.blacks = look.blacks.min(-65.0);
     look.rolloff = look.rolloff.max(65.0);
@@ -545,6 +566,7 @@ pub fn club(mut look: Look, why: &str) -> (Look, String) {
     look.sheen = CLUB_SHEEN;
     if let Some(m) = look.mask.as_mut() {
         m.ev = 2.3;
+        m.faces = faces.to_vec();
         for e in &mut m.ellipses {
             e.feather = 0.4;
             e.rx = (e.rx + 0.04).min(2.0);
@@ -553,7 +575,12 @@ pub fn club(mut look: Look, why: &str) -> (Look, String) {
         }
     }
     let ev = look.exposure;
-    (look, format!("club: the people {ev:+.2} EV and popped, deep blacks, the dark around them leaned into, colour as shot ({why})"))
+    (
+        look,
+        format!(
+            "club: the people {ev:+.2} EV and popped, hair lifted, deep blacks, the dark around them leaned into, colour as shot ({why})"
+        ),
+    )
 }
 
 // ---------- the store ----------
@@ -734,7 +761,9 @@ mod tests {
         };
         let face = [Subject { x: 0.5, y: 0.3, r: 0.04 }];
         let (natural, why) = auto(&Edit::default(), &st, &face, false);
-        let (c, cwhy) = club(natural.clone(), &why);
+        let faces = face_keepouts(&[FaceBox { x: 0.45, y: 0.2, w: 0.1, h: 0.15, score: 0.9 }], 600, 400);
+        assert!((faces[0].cx - 0.5).abs() < 1e-6 && (faces[0].rx - 0.1 / 2.0 * 1.25 / 0.75).abs() < 1e-5, "{faces:?}");
+        let (c, cwhy) = club(natural.clone(), &why, &faces);
         assert!((c.exposure - natural.exposure - 0.35).abs() < 1e-4);
         assert!(c.blacks <= -65.0 && c.rolloff >= 65.0);
         let colour = [c.temp, c.tint, c.saturation, c.vibrance, c.skin_lum, c.purple_sat, c.purple_lum, c.contrast];
@@ -742,13 +771,13 @@ mod tests {
         assert_eq!((c.pop, c.sheen), (CLUB_POP, CLUB_SHEEN));
         let (m, n) = (c.mask.clone().unwrap(), natural.mask.clone().unwrap());
         let (e, ne) = (m.ellipses[0], n.ellipses[0]);
-        assert!(m.ev == 2.3 && e.feather == 0.4 && e.cx == ne.cx, "{m:?}");
+        assert!(m.ev == 2.3 && e.feather == 0.4 && e.cx == ne.cx && m.faces == faces, "{m:?}");
         assert!(
             (e.rx - ne.rx - 0.04).abs() < 1e-5 && (e.ry - ne.ry - 0.06).abs() < 1e-5 && (e.cy - ne.cy - 0.03).abs() < 1e-5,
             "{e:?} {ne:?}"
         );
         assert!(cwhy.starts_with("club:"), "{cwhy}");
-        assert_eq!(club(natural.clone(), &why).0, c, "deterministic");
+        assert_eq!(club(natural.clone(), &why, &faces).0, c, "deterministic");
         // The edit it makes renders with process 3 (Pop and Sheen).
         assert_eq!(c.onto(&Edit::default()).process, crate::develop::PRESENCE_PROCESS);
     }

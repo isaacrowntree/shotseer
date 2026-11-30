@@ -5,11 +5,18 @@ import { PROCESSES, type LensCorrection } from "./bindings";
 import { LENS_GLSL, LensGl } from "./glens";
 import { SPOTS_FS, spotTexels, markVecs, fillScale, type Mark } from "./gldust";
 
+// Luminance values between passes are kept in RGBA8 as two bytes (1/65025 steps): float colour
+// buffers are optional in WebGL2 and sampling them misbehaved on the Linux route's llvmpipe.
+const PACK_GLSL = `
+vec4 packL(float v) { v = clamp(v, 0.0, 1.0); float h = floor(v * 255.0) / 255.0; return vec4(h, (v - h) * 255.0, 0.0, 1.0); }
+float unpackL(vec4 c) { return c.r + c.g / 255.0; }`;
+
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
 
 const FS = `#version 300 es
 precision highp float;
+precision highp int; // the grids' index maths passes 2^15 (mediump ints are 16-bit on some GPUs)
 uniform sampler2D src;
 uniform vec2 size;      // source w, h (upright)
 uniform vec2 fsize;     // the frame: the source turned by the edit's quarter turns
@@ -24,14 +31,19 @@ uniform int grade, nEll;
 uniform vec4 ell[8];
 uniform float feath[8];
 uniform float maskEv, blacks, rolloff, knee, floorL, psat, plum, slum;
-// Process 3's presence (develop::presence): mode 1 renders the luminance grid (gsz cells), mode 0 the
+// Process 3's presence (develop::presence): mode 1 renders each output pixel's luminance, mode 0 the
 // picture; popTex / sheenTex are the blurred grids.
 uniform int mode;
-uniform ivec2 gsz;
 uniform sampler2D popTex, sheenTex;
-uniform float popA, sheenA, popGain, sheenGain, halo;
+uniform ivec2 popSz, sheenSz;
+uniform float popA, sheenA, popGain, sheenGain, sheenLift, halo;
+// The faces Sheen keeps out of (develop::grade::Mask::faces).
+uniform int nFace;
+uniform vec4 face[8];
+uniform float ffeath[8];
 out vec4 o;
 const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+${PACK_GLSL}
 float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
 float srgb(float v) { v = max(v, 0.0); return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
 vec3 lin3(vec3 c) { return vec3(lin(c.r), lin(c.g), lin(c.b)); }
@@ -97,14 +109,41 @@ vec3 baseAt(vec2 px, out vec2 s) {
 }
 float lumaOf(vec3 c) { return clamp(dot(c, LUM), 0.0, 1.0); }
 // presence::Level::sample: bilinear on the grid at output pixel centre px, edges clamped.
-float gridAt(sampler2D t, vec2 px) {
-  ivec2 g = textureSize(t, 0), mx = g - 1;
+float gridAt(sampler2D t, ivec2 g, vec2 px) {
+  ivec2 mx = g - 1;
   vec2 u = px * vec2(g) / outSize - 0.5, fl = floor(u), fr = u - fl;
   ivec2 i = ivec2(fl);
-  float a = texelFetch(t, clamp(i, ivec2(0), mx), 0).r, b = texelFetch(t, clamp(i + ivec2(1, 0), ivec2(0), mx), 0).r;
-  float c = texelFetch(t, clamp(i + ivec2(0, 1), ivec2(0), mx), 0).r, d = texelFetch(t, clamp(i + ivec2(1, 1), ivec2(0), mx), 0).r;
+  float a = unpackL(texelFetch(t, clamp(i, ivec2(0), mx), 0)), b = unpackL(texelFetch(t, clamp(i + ivec2(1, 0), ivec2(0), mx), 0));
+  float c = unpackL(texelFetch(t, clamp(i + ivec2(0, 1), ivec2(0), mx), 0)), d = unpackL(texelFetch(t, clamp(i + ivec2(1, 1), ivec2(0), mx), 0));
   float top = a + (b - a) * fr.x, bot = c + (d - c) * fr.x;
   return top + (bot - top) * fr.y;
+}
+// grade::Mask::face_weight: 0 inside a face (feathered), 1 clear of them all.
+float faceW(vec2 px) {
+  float l = max(outSize.x, outSize.y), m = 1.0;
+  for (int i = 0; i < 8; i++) {
+    if (i >= nFace) break;
+    vec4 e = face[i];
+    vec2 d = vec2((px.x - e.x * outSize.x) / (e.z * l), (px.y - e.y * outSize.y) / (e.w * l));
+    float r = length(d), f = ffeath[i];
+    float t = f > 0.0 ? clamp((r - 1.0) / f + 1.0, 0.0, 1.0) : (r > 1.0 ? 1.0 : 0.0);
+    m = min(m, t * t * (3.0 - 2.0 * t));
+  }
+  return m;
+}
+// grade::skin_weight: (skin, HSV saturation).
+vec2 skinW(vec3 c) {
+  float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn + 1e-9;
+  float h = (mx == c.r ? mod((c.g - c.b) / d, 6.0) : mx == c.g ? (c.b - c.r) / d + 2.0 : (c.r - c.g) / d + 4.0) * 60.0;
+  float s = mx > 0.0 ? (mx - mn) / (mx + 1e-9) : 0.0;
+  return vec2(band(h, 25.0, 25.0) * clamp((s - 0.12) / 0.2, 0.0, 1.0), s);
+}
+// presence::Presence::hair: long hair for Sheen, never faces, skin or saturated colour.
+float hairW(vec3 c, vec2 px) {
+  float f = nFace > 0 ? faceW(px) : 1.0;
+  if (f <= 0.0) return 0.0;
+  vec2 k = skinW(clamp(c, 0.0, 1.0));
+  return f * (1.0 - smoothstep(0.05, 0.3, k.x)) * (1.0 - smoothstep(0.5, 0.8, k.y));
 }
 // presence::Presence::apply: Pop and Sheen on luminance, every channel scaled by one factor.
 vec3 presence(vec3 c, vec2 px) {
@@ -114,13 +153,19 @@ vec3 presence(vec3 c, vec2 px) {
   if (l <= 1e-4) return c;
   float l2 = l;
   if (popA != 0.0) {
-    float d = l - gridAt(popTex, px);
+    float d = l - gridAt(popTex, popSz, px);
     l2 += popA * popGain * inside * 4.0 * l * (1.0 - l) * (d / (1.0 + abs(d) / halo));
   }
   if (sheenA != 0.0) {
-    float b = gridAt(sheenTex, px), d = l - b;
-    float dark = 1.0 - smoothstep(0.1, 0.5, b), up = smoothstep(0.0, 0.04, d);
-    l2 += sheenA * sheenGain * inside * dark * up * (d / (1.0 + abs(d) / halo));
+    float hair = hairW(c, px);
+    if (hair > 0.0) {
+      float b = gridAt(sheenTex, sheenSz, px), d = l - b;
+      float up = smoothstep(0.0, 0.02, d);
+      float bnd = smoothstep(0.01, 0.04, l) * (1.0 - smoothstep(0.18, 0.3, l));
+      float w = sheenA * inside * hair * up;
+      float dark = 1.0 - smoothstep(0.1, 0.5, b);
+      l2 = l2 * exp2(sheenLift * w * bnd) + sheenGain * w * dark * (d / (1.0 + abs(d) / halo));
+    }
   }
   float kf = clamp(l2, 0.0, 1.0) / l, mx = max(c.r, max(c.g, c.b));
   if (kf > 1.0 && mx > 0.0) kf = min(kf, max(1.0 / mx, 1.0));
@@ -129,18 +174,8 @@ vec3 presence(vec3 c, vec2 px) {
 void main() {
   vec2 s;
   if (mode == 1) {
-    // One grid cell: the mean luminance of the output pixels x with x * gsz / outSize == cell (integers).
-    ivec2 cell = ivec2(gl_FragCoord.xy), W = ivec2(outSize);
-    ivec2 a = (cell * W + gsz - 1) / gsz, b = ((cell + 1) * W + gsz - 1) / gsz;
-    float sum = 0.0;
-    for (int yy = 0; yy < 96; yy++) {
-      if (a.y + yy >= b.y) break;
-      for (int xx = 0; xx < 96; xx++) {
-        if (a.x + xx >= b.x) break;
-        sum += lumaOf(baseAt(vec2(a.x + xx, a.y + yy) + 0.5, s));
-      }
-    }
-    o = vec4(sum / float(max((b.x - a.x) * (b.y - a.y), 1)), 0.0, 0.0, 1.0);
+    // The luminance presence works on, one output pixel per texel (texel row j = output row j from the top).
+    o = packL(lumaOf(baseAt(gl_FragCoord.xy, s)));
     return;
   }
   vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
@@ -155,24 +190,53 @@ void main() {
   if (viz == 1) o = vec4(vizView(s), 1.0);
 }`;
 
+// presence's grid (develop::presence::Presence::new): the mean luminance of the output pixels x with
+// x * gsz / size == cell (integers), from the per-pixel luminance texture.
+const DOWN_FS = `#version 300 es
+precision highp float;
+precision highp int; // the grids' index maths passes 2^15 (mediump ints are 16-bit on some GPUs)
+uniform sampler2D t;
+uniform ivec2 gsz, W; // the grid's size and the luminance texture's
+uniform int n; // the largest cell's side in pixels: the loops' bound is the same for every cell
+out vec4 o;
+${PACK_GLSL}
+void main() {
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  ivec2 a = (cell * W + gsz - 1) / gsz, b = ((cell + 1) * W + gsz - 1) / gsz;
+  float sum = 0.0;
+  // The loops run to a bound every cell shares (n); the cell's own edge is a condition inside.
+  for (int yy = 0; yy < 96; yy++) {
+    if (yy >= n) break;
+    for (int xx = 0; xx < 96; xx++) {
+      if (xx >= n) break;
+      ivec2 q = a + ivec2(xx, yy);
+      if (q.x < b.x && q.y < b.y) sum += unpackL(texelFetch(t, q, 0));
+    }
+  }
+  o = packL(sum / float(max((b.x - a.x) * (b.y - a.y), 1)));
+}`;
+
 // presence's blur (develop::presence::blur): separable Gaussian on the grid, edges clamped.
 const BLUR_FS = `#version 300 es
 precision highp float;
+precision highp int; // the grids' index maths passes 2^15 (mediump ints are 16-bit on some GPUs)
 uniform sampler2D t;
 uniform ivec2 dir;
 uniform float sigma;
 uniform int r;
+uniform ivec2 g; // the grid's size
 out vec4 o;
+${PACK_GLSL}
 void main() {
-  ivec2 g = textureSize(t, 0), p = ivec2(gl_FragCoord.xy);
+  ivec2 p = ivec2(gl_FragCoord.xy);
   float sum = 0.0, ws = 0.0;
   for (int k = -32; k <= 32; k++) {
     if (k < -r || k > r) continue;
     float w = exp(-float(k * k) / (2.0 * sigma * sigma));
-    sum += w * texelFetch(t, clamp(p + dir * k, ivec2(0), g - 1), 0).r;
+    sum += w * unpackL(texelFetch(t, clamp(p + dir * k, ivec2(0), g - 1), 0));
     ws += w;
   }
-  o = vec4(sum / ws, 0.0, 0.0, 1.0);
+  o = packL(sum / ws);
 }`;
 
 /** develop::presence::grid_dims: the grid for a w×h output and a long edge of `grid` cells. */
@@ -217,10 +281,13 @@ export class GlDevelop {
   private lens: LensGl;
   /** Process 3's presence: the blur program, its uniforms, a level per tool, a 1×1 stand-in texture. */
   private blurProg: WebGLProgram;
+  private downProg: WebGLProgram;
   private ub: Record<string, WebGLUniformLocation | null> = {};
+  private ud: Record<string, WebGLUniformLocation | null> = {};
   private levels: { pop?: Level; sheen?: Level } = {};
+  /** Each output pixel's luminance (mode 1), the grids' source. */
+  private luma?: Level;
   private blank: WebGLTexture;
-  private floatGrid: boolean;
   w = 0;
   h = 0;
 
@@ -247,18 +314,18 @@ export class GlDevelop {
     };
     const p = link(FS);
     this.blurProg = link(BLUR_FS);
-    for (const n of ["t", "dir", "sigma", "r"]) this.ub[n] = gl.getUniformLocation(this.blurProg, n);
+    for (const n of ["t", "dir", "sigma", "r", "g"]) this.ub[n] = gl.getUniformLocation(this.blurProg, n);
+    this.downProg = link(DOWN_FS);
+    for (const n of ["t", "gsz", "W", "n"]) this.ud[n] = gl.getUniformLocation(this.downProg, n);
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "grade", "nEll", "ell", "feath", "maskEv", "blacks", "rolloff", "knee", "floorL", "psat", "plum", "slum", "spotTex", "nSpots", "viz", "nMarks", "marks", "mode", "gsz", "popTex", "sheenTex", "popA", "sheenA", "popGain", "sheenGain", "halo"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "grade", "nEll", "ell", "feath", "maskEv", "blacks", "rolloff", "knee", "floorL", "psat", "plum", "slum", "spotTex", "nSpots", "viz", "nMarks", "marks", "mode", "popTex", "sheenTex", "popA", "sheenA", "popGain", "sheenGain", "sheenLift", "halo", "nFace", "face", "ffeath", "popSz", "sheenSz"]) this.u[n] = gl.getUniformLocation(p, n);
     this.lens = new LensGl(gl, p);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    // The luminance grids in 32-bit float where the GPU can render to it (nearly all), else 8 bits.
-    this.floatGrid = !!gl.getExtension("EXT_color_buffer_float");
     this.blank = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.blank);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
@@ -351,19 +418,22 @@ export class GlDevelop {
     const gl = this.gl;
     if (old && old.w === w && old.h === h) return old;
     if (old) { gl.deleteTexture(old.a); gl.deleteTexture(old.b); gl.deleteFramebuffer(old.fa); gl.deleteFramebuffer(old.fb); }
+    // Made on unit 2 (the blur's input): unit 0 keeps the photo, which the grid pass samples.
+    gl.activeTexture(gl.TEXTURE2);
     const tex = () => {
       const t = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, t);
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
         gl.texParameteri(gl.TEXTURE_2D, k, v);
-      if (this.floatGrid) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, w, h, 0, gl.RED, gl.FLOAT, null);
-      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       const f = gl.createFramebuffer()!;
       gl.bindFramebuffer(gl.FRAMEBUFFER, f);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
       return [t, f] as const;
     };
     const [a, fa] = tex(), [b, fb] = tex();
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return { a, b, fa, fb, w, h };
   }
@@ -382,6 +452,7 @@ export class GlDevelop {
     gl.uniform1f(u.sheenA, on ? sheen / 100 : 0);
     gl.uniform1f(u.popGain, p.pop_gain);
     gl.uniform1f(u.sheenGain, p.sheen_gain);
+    gl.uniform1f(u.sheenLift, p.sheen_lift);
     gl.uniform1f(u.halo, p.halo || 1);
     gl.uniform1i(u.popTex, 3);
     gl.uniform1i(u.sheenTex, 4);
@@ -389,15 +460,29 @@ export class GlDevelop {
     for (const unit of [gl.TEXTURE3, gl.TEXTURE4]) { gl.activeTexture(unit); gl.bindTexture(gl.TEXTURE_2D, this.blank); }
     gl.activeTexture(gl.TEXTURE0);
     if (!want.length) return;
-    const made: [Level, number][] = [];
-    for (const [name, , grid, radius] of want) {
+    // Every target made (or resized) first, then each output pixel's luminance, then each level's grid.
+    const lu = (this.luma = this.level(this.luma, ow, oh));
+    const sized = want.map(([name, , grid, radius]) => {
       const [gw, gh] = gridDims(ow, oh, grid);
       const lv = (this.levels[name] = this.level(this.levels[name], gw, gh));
-      made.push([lv, radius * Math.max(gw, gh)]);
+      return [lv, radius * Math.max(gw, gh)] as [Level, number];
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, lu.fa);
+    gl.viewport(0, 0, ow, oh);
+    gl.uniform1i(u.mode, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const made: [Level, number][] = [];
+    gl.useProgram(this.downProg);
+    gl.uniform1i(this.ud.t, 2);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, lu.a);
+    for (const [i, [lv, sigma]] of sized.entries()) {
+      made.push([lv, sigma]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, lv.fa);
-      gl.viewport(0, 0, gw, gh);
-      gl.uniform1i(u.mode, 1);
-      gl.uniform2i(u.gsz, gw, gh);
+      gl.viewport(0, 0, lv.w, lv.h);
+      gl.uniform2i(this.ud.gsz, lv.w, lv.h);
+      gl.uniform2i(this.ud.W, ow, oh);
+      gl.uniform1i(this.ud.n, Math.min(96, Math.ceil(Math.max(ow / lv.w, oh / lv.h)) + 1));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.useProgram(this.blurProg);
@@ -406,6 +491,7 @@ export class GlDevelop {
     for (const [lv, sigma] of made) {
       gl.uniform1f(this.ub.sigma, sigma);
       gl.uniform1i(this.ub.r, Math.min(32, Math.max(1, Math.ceil(3 * sigma))));
+      gl.uniform2i(this.ub.g, lv.w, lv.h);
       gl.viewport(0, 0, lv.w, lv.h);
       for (const [from, to, dir] of [[lv.a, lv.fb, [1, 0]], [lv.b, lv.fa, [0, 1]]] as const) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, to);
@@ -418,7 +504,12 @@ export class GlDevelop {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.useProgram(this.prog);
     gl.uniform1i(u.mode, 0);
-    want.forEach(([name], i) => { gl.activeTexture(name === "pop" ? gl.TEXTURE3 : gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, made[i][0].a); });
+    want.forEach(([name], i) => {
+      const lv = made[i][0];
+      gl.activeTexture(name === "pop" ? gl.TEXTURE3 : gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, lv.a);
+      gl.uniform2i(name === "pop" ? u.popSz : u.sheenSz, lv.w, lv.h);
+    });
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
   }
@@ -435,6 +526,12 @@ export class GlDevelop {
     const ev = new Float32Array(32), fe = new Float32Array(8);
     ells.forEach((m, i) => { ev.set([m.cx, m.cy, Math.max(m.rx, 0.01), Math.max(m.ry, 0.01)], i * 4); fe[i] = m.feather ?? 0.6; });
     gl.uniform1i(u.nEll, ells.length);
+    const faces = (p.grade && e.mask?.faces ? e.mask.faces : []).slice(0, 8);
+    const fv = new Float32Array(32), ff = new Float32Array(8);
+    faces.forEach((m, i) => { fv.set([m.cx, m.cy, Math.max(m.rx, 0.01), Math.max(m.ry, 0.01)], i * 4); ff[i] = m.feather ?? 0.6; });
+    gl.uniform1i(u.nFace, faces.length);
+    gl.uniform4fv(u.face, fv);
+    gl.uniform1fv(u.ffeath, ff);
     gl.uniform4fv(u.ell, ev);
     gl.uniform1fv(u.feath, fe);
     gl.uniform1f(u.maskEv, e.mask?.ev ?? 0);

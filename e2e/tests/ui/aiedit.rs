@@ -223,7 +223,6 @@ async fn suggested_edit_badge_apply_dismiss_undo(c: &mut Ctx) {
     s.press("y").await;
     s.wait_js("!!document.querySelector('#viewer-suggestion') && document.querySelector('#develop-suggestion-show')?.getAttribute('aria-pressed') === 'true'", 5, TRUE).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
-    // GPU vs Rust on the suggested (graded) edit.
     // GPU vs Rust on the suggested (graded, popped: process 3) edit, at 96 px for the overall match, and
     // at 256 px for Pop and Sheen: the GPU must be nearer the Rust render with them than without them.
     s.js(r#"window.__sugParity = null; (async () => {

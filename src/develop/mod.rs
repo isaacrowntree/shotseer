@@ -100,10 +100,12 @@ pub struct Process {
     pub pop_radius: f32,
     pub pop_grid: u32,
     pub pop_gain: f32,
-    /// Sheen (process 3): the same, at a fine radius, toward bright detail in dark surroundings.
+    /// Sheen (process 3): long hair only (never faces or skin): strands in the dark-detail band lifted
+    /// by up to `sheen_lift` EV at 100, then local contrast at a fine radius (as Pop's fields).
     pub sheen_radius: f32,
     pub sheen_grid: u32,
     pub sheen_gain: f32,
+    pub sheen_lift: f32,
     /// Halo limit: a luminance difference from the local mean of `halo` counts half (d / (1 + |d| / halo)).
     pub halo: f32,
 }
@@ -122,6 +124,7 @@ const NO_PRESENCE: Process = Process {
     sheen_radius: 0.0,
     sheen_grid: 0,
     sheen_gain: 0.0,
+    sheen_lift: 0.0,
     halo: 0.0,
 };
 
@@ -144,7 +147,8 @@ pub const PROCESSES: &[Process] = &[
         pop_gain: 1.6,
         sheen_radius: 0.0035,
         sheen_grid: 1024,
-        sheen_gain: 2.5,
+        sheen_gain: 3.5,
+        sheen_lift: 0.6,
         halo: 0.12,
     },
 ];
@@ -233,8 +237,8 @@ pub struct Edit {
     #[serde(skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub pop: f32,
-    /// Process 3: fine local contrast toward bright detail in dark surroundings (hair sheen;
-    /// Lightroom's Texture), inside the subject mask, 0…100.
+    /// Process 3: highlights on long hair (strands lifted, fine local contrast), inside the subject
+    /// mask and never on faces (`Mask::faces`) or skin, 0…100.
     #[serde(skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub sheen: f32,

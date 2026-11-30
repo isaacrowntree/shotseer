@@ -12,8 +12,14 @@
 //!   clamped, then sampled bilinearly at each pixel centre;
 //! - the difference `d = y − b` is halo-limited, `d / (1 + |d| / halo)`;
 //! - Pop adds `pop × gain × 4y(1 − y) × limited d` (mid-tones most, so neither the black background's
-//!   noise nor the highlights are crunched); Sheen adds `sheen × gain × dark × up × limited d`, `dark`
-//!   high where the local mean is dark, `up` where the pixel is above it (glints on dark hair);
+//!   noise nor the highlights are crunched);
+//! - Sheen is for long hair only (the owner: no face, skin or wisp changes): its weight `hair` is 0 on
+//!   the faces (`Mask::faces`, feathered), on skin (the orange band Skin luminance uses, at any
+//!   luminance: so warm brown hair, which shares skin's hue, gets less of it than black hair) and on
+//!   saturated colour. Strands (luminance
+//!   0.02…0.25, above their fine local mean) are lifted by up to `sheen_lift` EV, then
+//!   `sheen × gain × dark × up × limited d` adds fine local contrast, `dark` high where the local mean
+//!   is dark, `up` where the pixel is above it;
 //! - inside the subject mask in full (`1 − Mask::weight`), the whole frame without a mask;
 //! - the pixel's RGB is scaled by one factor, new `y` / old `y` (held so no channel passes 1): hue and
 //!   the ratios between channels never change, so skin stays as shot.
@@ -109,6 +115,7 @@ pub struct Presence {
     sheen: f32,
     pop_gain: f32,
     sheen_gain: f32,
+    sheen_lift: f32,
     halo: f32,
     mask: Option<Mask>,
     w: f32,
@@ -189,6 +196,7 @@ impl Presence {
             sheen,
             pop_gain: p.pop_gain,
             sheen_gain: p.sheen_gain,
+            sheen_lift: p.sheen_lift,
             halo: p.halo,
             mask: e.mask.as_ref().and_then(|m| m.sanitize_keep(true)),
             w: w as f32,
@@ -196,6 +204,17 @@ impl Presence {
             pop_level,
             sheen_level,
         })
+    }
+
+    /// How much a pixel is long hair for Sheen: 0 on faces, skin and saturated colour.
+    #[inline]
+    fn hair(&self, c: [f32; 3], x: f32, y: f32) -> f32 {
+        let face = self.mask.as_ref().map_or(1.0, |m| m.face_weight(x, y, self.w, self.h));
+        if face <= 0.0 {
+            return 0.0;
+        }
+        let (skin, s) = super::grade::skin_weight(c.map(|v| v.clamp(0.0, 1.0)));
+        face * (1.0 - smoothstep(0.05, 0.3, skin)) * (1.0 - smoothstep(0.5, 0.8, s))
     }
 
     /// Display space (after contrast), at output pixel centre (`x`, `y`): every channel scaled by one
@@ -217,11 +236,16 @@ impl Presence {
             l2 += self.pop * self.pop_gain * inside * 4.0 * l * (1.0 - l) * limit(d);
         }
         if let Some(sl) = &self.sheen_level {
-            let b = sl.sample(x, y);
-            let d = l - b;
-            let dark = 1.0 - smoothstep(0.1, 0.5, b);
-            let up = smoothstep(0.0, 0.04, d);
-            l2 += self.sheen * self.sheen_gain * inside * dark * up * limit(d);
+            let hair = self.hair(c, x, y);
+            if hair > 0.0 {
+                let b = sl.sample(x, y);
+                let d = l - b;
+                let up = smoothstep(0.0, 0.02, d);
+                let band = smoothstep(0.01, 0.04, l) * (1.0 - smoothstep(0.18, 0.3, l));
+                let w = self.sheen * inside * hair * up;
+                let dark = 1.0 - smoothstep(0.1, 0.5, b);
+                l2 = l2 * (self.sheen_lift * w * band).exp2() + self.sheen_gain * w * dark * limit(d);
+            }
         }
         let mut k = l2.clamp(0.0, 1.0) / l;
         let mx = c[0].max(c[1]).max(c[2]);
@@ -253,7 +277,7 @@ mod tests {
     }
 
     fn subject() -> Mask {
-        Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.3, feather: 0.4 }], ev: 0.0 }
+        Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.3, feather: 0.4 }], ev: 0.0, faces: vec![] }
     }
 
     /// Local contrast: the standard deviation of luminance in a window.
@@ -305,7 +329,11 @@ mod tests {
             let k = if (x / 5 + y / 7) % 2 == 0 { 1.0 } else { 0.8 } * if x < 100 { 1.0 } else { 0.5 };
             Rgb([(200.0 * k) as u8, (150.0 * k) as u8, (120.0 * k) as u8])
         });
-        for e in [Edit { pop: 100.0, ..Default::default() }, Edit { sheen: 100.0, ..Default::default() }] {
+        // Sheen leaves skin alone altogether (long hair only).
+        let mut sheened = skin.clone();
+        tone(&mut sheened, &Edit { sheen: 100.0, ..Default::default() });
+        assert_eq!(sheened, skin, "Sheen never touches skin");
+        for e in [Edit { pop: 100.0, ..Default::default() }] {
             let mut out = skin.clone();
             tone(&mut out, &e);
             assert_ne!(out, skin, "{e:?} changes something");
@@ -327,31 +355,78 @@ mod tests {
         }
     }
 
-    /// Sheen: thin bright strands on dark hair gain contrast against it; the black background and flat
-    /// mid-tones barely move.
-    #[test]
-    fn sheen_brightens_glints_on_dark_hair() {
-        let hair = RgbImage::from_fn(300, 200, |x, y| {
-            let strand = (x + y / 3) % 11 == 0;
-            if x < 150 { if strand { Rgb([90, 80, 70]) } else { Rgb([28, 24, 20]) } } else { Rgb([8, 8, 8]) }
+    /// The 97th percentile of the green channel over the pixels `pick` chooses.
+    fn p97(img: &RgbImage, pick: impl Fn(u32, u32) -> bool) -> f32 {
+        let mut v: Vec<u8> = img.enumerate_pixels().filter(|(x, y, _)| pick(*x, *y)).map(|(_, _, p)| p[1]).collect();
+        v.sort_unstable();
+        v[(v.len() - 1) * 97 / 100] as f32
+    }
+
+    /// A portrait: a skin-coloured face (with its face box) above a long mass of dark hair (base about
+    /// 0.05, thin strands about 0.12, display), in a black room, all inside the subject mask.
+    fn portrait() -> (RgbImage, Mask) {
+        let strand = |x: u32, y: u32| (x + y / 3).is_multiple_of(9);
+        let face = |x: u32, y: u32| ((x as f32 - 200.0) / 40.0).powi(2) + ((y as f32 - 80.0) / 50.0).powi(2) < 1.0;
+        let hair = |x: u32, y: u32| (120..280).contains(&x) && (60..290).contains(&y);
+        let img = RgbImage::from_fn(400, 300, |x, y| {
+            if face(x, y) {
+                if (x + y) % 7 == 0 { Rgb([210, 160, 130]) } else { Rgb([196, 150, 124]) }
+            } else if hair(x, y) {
+                if strand(x, y) { Rgb([33, 32, 31]) } else { Rgb([14, 13, 13]) }
+            } else {
+                Rgb([3, 3, 3])
+            }
         });
-        let mut out = hair.clone();
-        tone(&mut out, &Edit { sheen: 40.0, ..Default::default() });
-        let (mut s0, mut s1, mut b0, mut b1, mut n, mut m) = (0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
-        for y in 20..180 {
-            for x in 20..130 {
-                let (p, q) = (hair.get_pixel(x, y)[1] as f32, out.get_pixel(x, y)[1] as f32);
-                if (x + y / 3) % 11 == 0 {
-                    (s0, s1, n) = (s0 + p, s1 + q, n + 1.0);
-                } else if (x + y / 3) % 11 > 2 && (x + y / 3) % 11 < 9 {
-                    (b0, b1, m) = (b0 + p, b1 + q, m + 1.0);
+        let m = Mask {
+            ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.3, ry: 0.42, feather: 0.3 }],
+            ev: 0.0,
+            // The face box (80×100 px) grown and feathered as `suggest::club` does.
+            faces: vec![Ellipse { cx: 0.5, cy: 80.0 / 300.0, rx: 40.0 / 400.0 * 1.67, ry: 50.0 / 400.0 * 1.67, feather: 0.25 }],
+        };
+        (img, m)
+    }
+
+    /// Sheen lifts the highlights on long hair (strands), leaves the hair between them, the face, the
+    /// skin and the black room alone, and keeps the hue.
+    #[test]
+    fn sheen_lifts_long_hair_only() {
+        let (src, mask) = portrait();
+        let mut out = src.clone();
+        tone(&mut out, &Edit { sheen: 60.0, mask: Some(mask.clone()), ..Default::default() });
+        let strands = |x: u32, y: u32| (130..270).contains(&x) && (150..280).contains(&y) && (x + y / 3).is_multiple_of(9);
+        let between = |x: u32, y: u32| (130..270).contains(&x) && (150..280).contains(&y) && (x + y / 3) % 9 >= 3 && (x + y / 3) % 9 <= 6;
+        let (s0, s1) = (p97(&src, strands), p97(&out, strands));
+        let (b0, b1) = (p97(&src, between), p97(&out, between));
+        assert!(s1 >= s0 * 1.8, "strand p97 {s0} → {s1} (×{:.2})", s1 / s0);
+        assert!(b1 < b0 * 1.2, "between the strands {b0} → {b1}");
+        // The face and its skin: unchanged within 0.5%.
+        for y in 40..120 {
+            for x in 170..230 {
+                let (p, q) = (src.get_pixel(x, y), out.get_pixel(x, y));
+                if p[0] > 150 {
+                    for k in 0..3 {
+                        assert!((p[k] as f32 - q[k] as f32).abs() <= (p[k] as f32 * 0.005).max(0.5), "face at {x},{y}: {p:?} → {q:?}");
+                    }
                 }
             }
         }
-        let (before, after) = (s0 / n - b0 / m, s1 / n - b1 / m);
-        assert!(after > before * 1.15, "strand contrast {before} → {after}");
-        assert!((b1 / m - b0 / m).abs() <= 1.0, "the hair between the strands stays: {} → {}", b0 / m, b1 / m);
-        assert_eq!(out.get_pixel(250, 100), hair.get_pixel(250, 100), "flat black background untouched");
+        assert_eq!(out.get_pixel(20, 20), src.get_pixel(20, 20), "the black room stays black");
+        // Hue kept on every lifted strand pixel.
+        for (p, q) in src.pixels().zip(out.pixels()) {
+            if q != p {
+                let (p, q) = (p.0.map(|v| v as f32), q.0.map(|v| v as f32));
+                assert!(((p[0] - p[2]) / p[1] - (q[0] - q[2]) / q[1]).abs() < 0.08 + 2.0 / q[1], "{p:?} → {q:?}");
+            }
+        }
+        // The club look on it (Pop 35 and Sheen through the mask with the face kept out): skin hue kept.
+        let mut club = src.clone();
+        tone(&mut club, &Edit { pop: 35.0, sheen: 50.0, mask: Some(mask), ..Default::default() });
+        for y in 50..110 {
+            for x in 180..220 {
+                let (p, q) = (src.get_pixel(x, y).0.map(|v| v as f32), club.get_pixel(x, y).0.map(|v| v as f32));
+                assert!((p[1] / p[0] - q[1] / q[0]).abs() < 0.01 && (p[2] / p[0] - q[2] / q[0]).abs() < 0.01, "skin {p:?} → {q:?}");
+            }
+        }
     }
 
     /// Processes 1 and 2 render exactly as before (Pop and Sheen don't exist there), presence is

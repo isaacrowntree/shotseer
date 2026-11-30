@@ -2257,7 +2257,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -2269,6 +2269,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -5288,7 +5294,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -5300,6 +5306,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -5496,7 +5508,7 @@
         "type": "object"
       },
       "Mask": {
-        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people).",
+        "description": "The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette\ncentred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same\ncoordinates: Sheen is for long hair, never faces or the wisps at their edge.",
         "properties": {
           "ellipses": {
             "items": {
@@ -5508,6 +5520,12 @@
             "description": "Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).",
             "format": "float",
             "type": "number"
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/$defs/Ellipse"
+            },
+            "type": "array"
           }
         },
         "required": [

@@ -659,6 +659,7 @@ fn every_field() -> Edit {
         mask: Some(crate::develop::grade::Mask {
             ellipses: vec![crate::develop::grade::Ellipse { cx: 0.55, cy: 0.47, rx: 0.26, ry: 0.32, feather: 0.6 }],
             ev: 1.4,
+            faces: vec![crate::develop::grade::Ellipse { cx: 0.5, cy: 0.3, rx: 0.05, ry: 0.07, feather: 0.25 }],
         }),
         pop: 35.0,
         sheen: 40.0,
