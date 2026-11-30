@@ -25,7 +25,27 @@ pub struct Model {
     /// fit samples (unclipped, not black).
     pub fit_de: f32,
     pub fit_de00: f32,
+    /// Where the fitted curve ends and its shoulder starts (scene-linear, after the matrix): the
+    /// camera starts clipping above it. Coloured lights above it keep their colour ([`Model::apply`]).
+    /// 0: no shoulder handling.
+    pub knee: f32,
+    /// The camera's white point in the same units (where half its values clip; the knee when the
+    /// frame has none): coloured lights whiten above it.
+    pub white: f32,
 }
+
+/// The raw's own clipping: a pixel whose smallest white-balanced channel reaches this (of the
+/// sensor's white, 1) starts going back to the per-channel rendering's white, fully at
+/// [`RAW_CLIPPED`] (clipped in every channel: no colour left to keep).
+const RAW_CLIPPING: f32 = 0.5;
+const RAW_CLIPPED: f32 = 1.0;
+/// A coloured light whitens as its middle raw channel goes from this (of the sensor's white) to
+/// clipping.
+const CORE_FROM: f32 = 0.25;
+/// A coloured light the raw holds whitens only this many stops past the camera's white point, over
+/// [`WHITEN_STOPS`] (where the raw itself clips, it whitens with that: `trail_weight`).
+const WHITEN_FROM: f32 = 2.0;
+const WHITEN_STOPS: f32 = 3.0;
 
 const LUT: usize = 16384;
 /// Nodes per side of [`Model::cube`].
@@ -52,10 +72,39 @@ impl Model {
         self.lut[i] + (self.lut[i + 1] - self.lut[i]) * (f - i as f32)
     }
 
-    /// Display sRGB (0…1) of one scene-linear pixel.
+    /// Display sRGB (0…1) of one scene-linear pixel (as the sensor gave it: [`Model::apply_raw`]).
     #[inline]
     pub fn apply(&self, p: [f32; 3]) -> [f32; 3] {
-        let d = self.base(p);
+        self.apply_raw(p, raw_range(p))
+    }
+
+    /// [`Model::apply`] with the raw's smallest and middle channels given (`raw`, of the
+    /// white-balanced sensor's white, before any vignetting gain: where the sensor clipped): below
+    /// the knee the fitted per-channel mapping (curve + cube); above it [`Model::trail`], which keeps
+    /// the raw's colour where the camera clipped a coloured light
+    /// to white; back to the per-channel white where the raw itself clipped in every channel.
+    #[inline]
+    pub fn apply_raw(&self, p: [f32; 3], raw: [f32; 2]) -> [f32; 3] {
+        let x = mul(&self.m, p);
+        let d = x.map(|v| self.curve(v));
+        self.finish(x, d, raw)
+    }
+
+    /// The cube's residual on the curve's values `d`, then the shoulder's colour (see `apply_raw`).
+    #[inline]
+    fn finish(&self, x: [f32; 3], d: [f32; 3], raw: [f32; 2]) -> [f32; 3] {
+        let d = self.cubed(d);
+        let w = self.trail_weight(x, raw[0]);
+        if w <= 0.0 {
+            return d;
+        }
+        let t = self.trail(x, raw[1]);
+        [0, 1, 2].map(|c| d[c] + (t[c] - d[c]) * w)
+    }
+
+    /// The cube's residual added to the curve's values.
+    #[inline]
+    fn cubed(&self, d: [f32; 3]) -> [f32; 3] {
         if self.cube.is_empty() {
             return d;
         }
@@ -63,16 +112,56 @@ impl Model {
         [0, 1, 2].map(|c| (d[c] + r[c]).clamp(0.0, 1.0))
     }
 
-    /// [`Model::apply`] over many pixels, in place: the same arithmetic in the same order (so the
+    /// How much of [`Model::trail`] a pixel takes: all of it above the knee (where the two meet
+    /// exactly), none below; going back to the per-channel white where the raw clipped in every
+    /// channel (`floor`: its smallest channel, of the white-balanced sensor's white).
+    #[inline]
+    fn trail_weight(&self, x: [f32; 3], floor: f32) -> f32 {
+        let mx = x[0].max(x[1]).max(x[2]);
+        if self.knee <= 0.0 || mx.is_nan() || mx <= self.knee {
+            return 0.0;
+        }
+        let t = ((floor - RAW_CLIPPING) / (RAW_CLIPPED - RAW_CLIPPING)).clamp(0.0, 1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
+    }
+
+    /// The shoulder keeping colour: the pixel is rendered as the fitted mapping renders it exposed
+    /// down to the knee (its brightest channel at the knee: the camera's own rendering of that colour,
+    /// unclipped), then brightened in linear light so its brightest channel follows the curve. So
+    /// above the knee hue and saturation stay those at the knee (equal there to the per-channel
+    /// mapping: no seam), a light grows brighter towards its core, and nothing leaves sRGB. It whitens,
+    /// by mixing towards the grey of its brightest channel (which keeps the hue), as the raw's middle
+    /// channel (`mid`) nears the sensor's clipping (from [`CORE_FROM`] to clipping: one channel
+    /// clipped still leaves a colour, two leave none, so the core of a light reads as its brightest
+    /// part, white), and well past the camera's white point ([`WHITEN_FROM`], over [`WHITEN_STOPS`]).
+    fn trail(&self, x: [f32; 3], mid: f32) -> [f32; 3] {
+        let mx = x[0].max(x[1]).max(x[2]);
+        let s = self.knee / mx;
+        let at_knee = self.cubed(x.map(|v| self.curve(v * s))).map(srgb_to_linear);
+        let gain = srgb_to_linear(self.curve(mx)) / srgb_to_linear(self.curve(self.knee)).max(1e-6);
+        let lin = at_knee.map(|v| v * gain);
+        let top = lin[0].max(lin[1]).max(lin[2]);
+        let smooth = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let mut w = smooth((mid.max(1e-6) / CORE_FROM).log2() / -CORE_FROM.log2());
+        if self.white > 0.0 && mx > self.white {
+            w = w.max(smooth(((mx / self.white).log2() - WHITEN_FROM) / WHITEN_STOPS));
+        }
+        lin.map(|v| linear_to_srgb((v + (top - v) * w).clamp(0.0, 1.0)))
+    }
+
+    /// [`Model::apply_raw`] over many pixels (`raw`: each one's [`raw_range`]), in place: the same arithmetic in the same order (so the
     /// same results to the bit), staged so the matrix, the division and the square root run as
     /// vector loops and only the table reads are per pixel.
-    pub fn apply_many(&self, px: &mut [[f32; 3]]) {
+    pub fn apply_many(&self, px: &mut [[f32; 3]], raw: &[[f32; 2]]) {
         const CHUNK: usize = 256;
         let m = &self.m;
         let k = (LUT - 1) as f32;
         let mut x = [[0f32; CHUNK]; 3];
         let mut f = [[0f32; CHUNK]; 3];
-        for ps in px.chunks_mut(CHUNK) {
+        for (ps, pk) in px.chunks_mut(CHUNK).zip(raw.chunks(CHUNK)) {
             let n = ps.len();
             for c in 0..3 {
                 let (xc, fc) = (&mut x[c][..n], &mut f[c][..n]);
@@ -95,12 +184,7 @@ impl Model {
                         self.lut[i] + (self.lut[i + 1] - self.lut[i]) * (fv - i as f32)
                     }
                 });
-                *p = if self.cube.is_empty() {
-                    d
-                } else {
-                    let r = self.residual(d);
-                    [0, 1, 2].map(|c| (d[c] + r[c]).clamp(0.0, 1.0))
-                };
+                *p = self.finish([x[0][j], x[1][j], x[2][j]], d, pk[j]);
             }
         }
     }
@@ -149,12 +233,14 @@ const CORNERS: [[usize; 3]; 8] = [[0, 0, 0], [0, 0, 1], [0, 1, 0], [0, 1, 1], [1
 impl Model {
     /// The model as bytes for the per-photo cache (`rawdev`): little-endian floats behind a tag.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut b = b"SRDM1\0".to_vec();
+        let mut b = b"SRDM2\0".to_vec();
         let mut put = |v: f32| b.extend_from_slice(&v.to_le_bytes());
         self.m.iter().flatten().for_each(|&v| put(v));
         put(self.xmax);
         put(self.fit_de);
         put(self.fit_de00);
+        put(self.knee);
+        put(self.white);
         put(self.lut.len() as f32);
         self.lut.iter().for_each(|&v| put(v));
         put(self.cube.len() as f32);
@@ -164,7 +250,7 @@ impl Model {
 
     /// [`Model::to_bytes`] read back; None for anything else (another version, a damaged file).
     pub fn from_bytes(b: &[u8]) -> Option<Model> {
-        let body = b.strip_prefix(b"SRDM1\0")?;
+        let body = b.strip_prefix(b"SRDM2\0")?;
         let f: Vec<f32> = body.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
         let mut it = f.into_iter();
         let mut next = || it.next();
@@ -172,7 +258,7 @@ impl Model {
         for v in m.iter_mut().flatten() {
             *v = next()?;
         }
-        let (xmax, fit_de, fit_de00) = (next()?, next()?, next()?);
+        let (xmax, fit_de, fit_de00, knee, white) = (next()?, next()?, next()?, next()?, next()?);
         let n = next()? as usize;
         if n != LUT {
             return None;
@@ -184,7 +270,16 @@ impl Model {
         }
         let cube: Vec<[f32; 3]> = (0..k).map(|_| Some([next()?, next()?, next()?])).collect::<Option<_>>()?;
         let all = m.iter().flatten().chain(&lut).chain(cube.iter().flatten()).all(|v| v.is_finite());
-        (all && xmax > 0.0 && next().is_none()).then_some(Model { m, xmax, lut, cube, fit_de, fit_de00 })
+        (all && xmax > 0.0 && knee.is_finite() && knee >= 0.0 && white.is_finite() && white >= 0.0 && next().is_none()).then_some(Model {
+            m,
+            xmax,
+            lut,
+            cube,
+            fit_de,
+            fit_de00,
+            knee,
+            white,
+        })
     }
 }
 
@@ -192,6 +287,20 @@ struct Sample {
     rgb: [f32; 3],
     jpg: [f32; 3],
     w: f32,
+}
+
+fn srgb_to_linear(v: f32) -> f32 {
+    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+}
+
+fn linear_to_srgb(v: f32) -> f32 {
+    if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+}
+
+/// The smallest and the middle channel of a raw pixel (what's left of its colour as channels clip).
+pub fn raw_range(p: [f32; 3]) -> [f32; 2] {
+    let (lo, hi) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+    [lo, p[0] + p[1] + p[2] - lo - hi]
 }
 
 fn mul(m: &[[f32; 3]; 3], p: [f32; 3]) -> [f32; 3] {
@@ -253,11 +362,12 @@ pub fn fit(lin: &[f32], jpg: &[f32], w: usize, h: usize, prior: [[f32; 3]; 3]) -
     }
     model.cube = fit_cube(&samples, &model);
     // How close the fit came, in CIE 1976 ΔE on the unclipped samples.
-    // Per sample in parallel, summed in order (the same sums as one pass).
+    // Per sample in parallel, summed in order (the same sums as one pass). The camera match itself
+    // (curve and cube): the shoulder's kept colour departs from the camera's clip on purpose.
     let des: Vec<(f32, f32)> = samples
         .par_iter()
         .map(|s| {
-            let (a, b) = (lab(model.apply(s.rgb)), lab(s.jpg));
+            let (a, b) = (lab(model.cubed(model.base(s.rgb))), lab(s.jpg));
             (delta_e76(a, b), delta_e2000(a, b))
         })
         .collect();
@@ -403,7 +513,16 @@ fn fit_curve(samples: &[Sample], clipped: &[Sample], m: &[[f32; 3]; 3]) -> Optio
             curve(xmax * t * t).clamp(0.0, 1.0)
         })
         .collect();
-    Some(Model { m: *m, xmax, lut, cube: vec![], fit_de: 0.0, fit_de00: 0.0 })
+    Some(Model {
+        m: *m,
+        xmax,
+        lut,
+        cube: vec![],
+        fit_de: 0.0,
+        fit_de00: 0.0,
+        knee: 2f32.powf(ul),
+        white: 2f32.powf(join.map_or(ul, |j| j.0)),
+    })
 }
 
 /// The cube of what the matrix and curve leave over (see [`Model::cube`]).
@@ -602,15 +721,123 @@ mod tests {
         let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let m = fit(&lin, &jpg, w, h, identity).unwrap();
         assert!(m.fit_de < 1.0, "fit ΔE {}", m.fit_de);
-        // Every pixel, not only the fitted centre.
+        // Every pixel, not only the fitted centre: the camera match itself (above its knee `apply`
+        // keeps colour the camera clipped, on purpose).
         let mut worst = 0f32;
         for i in (0..lin.len()).step_by(3) {
-            let got = m.apply([lin[i], lin[i + 1], lin[i + 2]]);
+            let got = m.cubed(m.base([lin[i], lin[i + 1], lin[i + 2]]));
             if jpg[i..i + 3].iter().all(|&v| v < 0.98 && v > 0.05) {
                 worst = worst.max(delta_e76(lab(got), lab([jpg[i], jpg[i + 1], jpg[i + 2]])));
             }
         }
         assert!(worst < 4.0, "worst ΔE {worst}");
+    }
+
+    /// A camera that clips at a scene value of 1 (its curve reaches white there), fitted.
+    fn clipping_camera() -> Model {
+        let (w, h) = (160, 120);
+        let tone = |x: f32| srgb((x * 1.6 / (1.0 + x * 0.6)).min(1.0));
+        let mut lin = vec![0f32; w * h * 3];
+        let mut jpg = vec![0f32; w * h * 3];
+        for y in 0..h {
+            for x in 0..w {
+                let e = 2f32.powf(x as f32 / w as f32 * 7.0 - 5.0);
+                let hue = y as f32 / h as f32 * std::f32::consts::TAU;
+                let p = [1.0 + 0.6 * hue.cos(), 1.0 + 0.6 * (hue + 2.1).cos(), 1.0 + 0.6 * (hue + 4.2).cos()].map(|v| v * e * 0.4);
+                let i = (y * w + x) * 3;
+                lin[i..i + 3].copy_from_slice(&p);
+                for c in 0..3 {
+                    jpg[i + c] = tone(p[c]);
+                }
+            }
+        }
+        let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let m = fit(&lin, &jpg, w, h, identity).unwrap();
+        assert!(m.knee > 0.0 && m.knee < 1.5, "knee {}", m.knee);
+        m
+    }
+
+    /// Hue (degrees) and value of a display colour (HSV).
+    fn hue_value(p: [f32; 3]) -> (f32, f32) {
+        let (mx, mn) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+        let d = mx - mn;
+        let h = if d <= 0.0 {
+            0.0
+        } else if mx == p[0] {
+            60.0 * ((p[1] - p[2]) / d).rem_euclid(6.0)
+        } else if mx == p[1] {
+            60.0 * ((p[2] - p[0]) / d + 2.0)
+        } else {
+            60.0 * ((p[0] - p[1]) / d + 4.0)
+        };
+        (h, mx)
+    }
+
+    /// A saturated purple light the camera clipped to white, unclipped in the raw, keeps its hue (as
+    /// the fitted mapping renders it at the knee) all the way up, grows brighter towards its core, and
+    /// stays clearly purple stops above the knee, where the per-channel shoulder bleached it.
+    #[test]
+    fn a_clipped_coloured_light_keeps_its_colour() {
+        let m = clipping_camera();
+        let purple = [0.55f32, 0.08, 0.8];
+        let at = |stops: f32| {
+            let p = purple.map(|v| v * m.knee * 2f32.powf(stops) / 0.8);
+            m.apply_raw(p, [0.02, 0.1]).map(srgb_to_linear)
+        };
+        let want = hue_value(at(0.0)).0;
+        let (mut last, mut old_sat) = (0f32, 1f32);
+        for k in 0..=48 {
+            // From two stops under the knee to six over it; the raw's green far from clipping.
+            let stops = k as f32 / 48.0 * 8.0 - 2.0;
+            let lin = at(stops);
+            let y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+            assert!(y + 1e-5 >= last, "brighter towards the core: {y} after {last} at {stops:+.2} stops");
+            last = y;
+            let (h, v) = hue_value(lin);
+            let sat = 1.0 - lin[0].min(lin[1]).min(lin[2]) / v;
+            if (0.0..=3.0).contains(&stops) {
+                let dh = (h - want + 180.0).rem_euclid(360.0) - 180.0;
+                assert!(dh.abs() < 5.0, "hue {h} vs {want} at {stops:+.2} stops ({lin:?})");
+                assert!(sat > 0.6, "stays purple, not white, at {stops:+.2} stops: {lin:?}");
+            }
+            if stops == 3.0 {
+                // The per-channel shoulder had all but bleached it there.
+                let p = purple.map(|v| v * m.knee * 8.0 / 0.8);
+                let old = m.cubed(m.base(p)).map(srgb_to_linear);
+                old_sat = 1.0 - old[0].min(old[1]).min(old[2]) / old[0].max(old[1]).max(old[2]);
+                assert!(sat > old_sat + 0.3, "{sat} vs the old {old_sat}");
+            }
+        }
+        assert!(old_sat < 0.5);
+    }
+
+    /// Where the raw itself clipped (every channel at the sensor's white), white stays neutral.
+    #[test]
+    fn a_light_the_raw_clipped_stays_white() {
+        let m = clipping_camera();
+        for p in [[1.0f32, 1.0, 1.0], [1.0, 0.99, 1.0]] {
+            let got = m.apply_raw(p.map(|v| v * 3.0), [1.0, 1.0]);
+            assert!(got.iter().all(|&v| v > 0.95) && got[0].max(got[1]).max(got[2]) - got[0].min(got[1]).min(got[2]) < 0.02, "{got:?}");
+        }
+    }
+
+    /// Below the knee (skin, mid-tones, shadows) nothing changes: the per-channel mapping exactly.
+    #[test]
+    fn below_the_knee_nothing_changes() {
+        let m = clipping_camera();
+        for i in 0..2000 {
+            let a = (i as f32 * 0.618_034).fract();
+            let b = (i as f32 * 0.414_213).fract();
+            let p = [0.2 + 0.6 * a, 0.2 + 0.5 * b, 0.15 + 0.4 * a * b].map(|v| v * m.knee * 0.9);
+            let x = mul(&m.m, p);
+            if x.iter().any(|&v| v > m.knee) {
+                continue;
+            }
+            let old = m.cubed(m.base(p));
+            let de = delta_e76(lab(m.apply(p)), lab(old));
+            assert!(de < 0.5, "{p:?}: ΔE {de}");
+            assert_eq!(m.apply(p), old);
+        }
     }
 
     #[test]
@@ -621,7 +848,10 @@ mod tests {
         let jpg: Vec<f32> = lin.iter().map(|&v| srgb(v * 0.8)).collect();
         let m = fit(&lin, &jpg, w, h, identity).unwrap();
         let back = Model::from_bytes(&m.to_bytes()).unwrap();
-        assert_eq!((back.m, back.xmax, &back.lut, &back.cube, back.fit_de), (m.m, m.xmax, &m.lut, &m.cube, m.fit_de));
+        assert_eq!(
+            (back.m, back.xmax, &back.lut, &back.cube, back.fit_de, back.knee, back.white),
+            (m.m, m.xmax, &m.lut, &m.cube, m.fit_de, m.knee, m.white)
+        );
         assert!(Model::from_bytes(&m.to_bytes()[..100]).is_none());
     }
 

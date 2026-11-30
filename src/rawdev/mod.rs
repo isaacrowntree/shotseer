@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Bumped when what a raw develop looks like changes (caches of developed pictures key on it).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The long edge of the copies the camera match is fitted on.
 const FIT_LONG: u32 = 1024;
@@ -390,13 +390,15 @@ fn write_rows(out: &mut RgbImage, y0: u32, rows: &[f32], model: &fit::Model, vig
     dst.par_chunks_mut(w * 3).zip(rows.par_chunks(w * 3)).enumerate().for_each(|(j, (d, s))| {
         let v = (y0 as usize + j) as f32 + 0.5;
         let mut px: Vec<[f32; 3]> = s.as_chunks::<3>().0.to_vec();
+        // The raw's smallest and largest channels, before the vignetting gain: where the sensor clipped.
+        let raw: Vec<[f32; 2]> = px.iter().map(|p| fit::raw_range(*p)).collect();
         let gains: Option<Vec<f32>> = vig.map(|vg| (0..w).map(|x| vg.gain((x as f32 + 0.5) / w as f32, v / h)).collect());
         if let Some(g) = &gains {
             for (p, &g) in px.iter_mut().zip(g) {
                 *p = p.map(|c| c * g);
             }
         }
-        model.apply_many(&mut px);
+        model.apply_many(&mut px, &raw);
         let o = d.as_chunks_mut::<3>().0;
         match (vig, &gains) {
             (Some(vg), Some(g)) => {

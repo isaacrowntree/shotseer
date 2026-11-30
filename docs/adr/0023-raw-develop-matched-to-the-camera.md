@@ -102,8 +102,8 @@ straighten, upright and in orientation 6. Time, `siftshot render --size 8192` on
 - Older Sony bodies whose levels and WB are only in the encrypted SR2 block, and other makes, develop through Core
   Image on a Mac and fall back to the camera's picture elsewhere (as before). LightCraft's MIT/Apache decoders are the
   path to more makes off the Mac if they're ever published as a crate.
-- Saturated light sources the camera clipped (purple and cyan club lights) render whiter and with more gradation
-  than the camera's JPEG; that's the roll-off, not a mismatch in skin or mid-tones.
+- Saturated light sources the camera clipped (purple and cyan club lights) keep their colour since the trail-colour
+  addendum below (before it they rendered whiter, with more gradation, than the camera's JPEG).
 - With `Edit.lens` off, the base keeps the vignetting divide (corners a little brighter than an uncorrected raw).
 - Amends ADR 0016: "the gain arrives with the ARW raw develop" has arrived; ARWs now get Sony's full correction.
 
@@ -160,3 +160,28 @@ The Edit view's source (`--preview`, 2560 rung, 5 picks): first open 694 → 425
 566 ms, full develop with the fit cached 574 → 394 ms, `render_sized` 8192 705 → 458 ms and 2560 156 → 46 ms. What
 remains at full size is applying the camera match (~25 ns a pixel, ~0.3 s of 33 M pixels on a loaded machine), and
 outside rawdev the edit's own tone, Pop and Mist (≈1.2 s of a loaded full-size render) and the JPEG encode.
+
+## Addendum: coloured lights keep their colour (stream RAWFAST, 2026-11-30)
+
+Owner's request: light trails and LEDs the camera's JPEG clipped to white (purple, pink, blue) should stay coloured
+where the raw still holds their colour, brightest at the core, instead of bleaching like the camera.
+
+- `fit::Model` keeps the curve's **knee** (where the fitted knots end and the shoulder starts: the camera begins to
+  clip) and the camera's **white point** (cached models are `SRDM2`; `rawdev::VERSION` 3, `develop::RENDER_VERSION` 4).
+- Below the knee nothing changes (skin, mid-tones, shadows: the same values to the bit, `below_the_knee_nothing_changes`).
+- Above it (any channel past the knee after the matrix), `Model::trail`: the pixel is rendered as the fitted mapping
+  (curve and cube) renders it exposed down to the knee, i.e. the camera's own unclipped rendering of that colour,
+  then brightened in linear light so its brightest channel follows the curve. Hue and saturation stay those at the
+  knee, where it equals the per-channel mapping (no seam, no blend region); brightness rises towards the core;
+  nothing leaves sRGB (the curve keeps every channel in 0…1).
+- **Whitening**, by mixing towards the grey of the brightest channel (which keeps the hue): as the raw's middle
+  channel goes from 0.25 of the sensor's white to clipping (one clipped channel still leaves a colour, two don't),
+  and, for a light the raw holds, only from 2 stops past the camera's white point over 3 more. Where the raw clipped
+  in every channel (its smallest channel from 0.5 to 1 of white) it goes back to the per-channel white, as before.
+- The fit's ΔE (the fallback threshold) is measured on the per-channel camera match, so which photos develop
+  doesn't change.
+- Tests (`rawdev::fit::tests`): a saturated purple source unclipped in the raw and clipped in the camera's picture
+  keeps its hue within 5° from the knee to 3 stops over it, stays saturated (> 0.6, where the per-channel shoulder
+  had fallen under 0.5) and never gets darker as it brightens; a source the raw clipped stays neutral white.
+- Seen at 100% (before / after, no lens step): DSC01123's red arc a little deeper red; DSC00962's and DSC00954's
+  purple washes stay purple instead of pink-white, with white cores fading into them where the raw clipped.
