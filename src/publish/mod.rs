@@ -17,6 +17,8 @@ pub mod fake;
 pub mod gather;
 pub mod live;
 pub mod nexxara;
+pub mod records;
+pub mod replace;
 pub mod secrets;
 
 use anyhow::{Result, anyhow};
@@ -157,6 +159,20 @@ pub struct WatermarkSet {
     pub content_type: String,
     pub position: String,
     pub opacity: f32,
+}
+
+/// A photo already in a gallery (contract v1.2: `GET /api/device/editions/{id}/photos`), as
+/// replacing needs it: its id, the file name it was sent as and its idempotency key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RemotePhoto {
+    pub id: String,
+    /// "DSC01019.jpg" (a RAW goes as a JPEG of the same name).
+    pub file_name: String,
+    /// `blake3:<hex>` when the uploader gave one (Siftshot always does).
+    pub content_hash: Option<String>,
+    pub file_size: Option<u64>,
+    /// When it was added (ISO), to tell an original from a later copy with the same name.
+    pub created_at: Option<String>,
 }
 
 /// What file goes for each photo.
@@ -325,6 +341,9 @@ pub struct Prepared {
     pub metadata: Metadata,
     /// The file is a render in a temporary folder (removed once sent).
     pub temporary: bool,
+    /// Contract v1.2: the destination's photo this file replaces (it keeps that photo's id,
+    /// brackets and place; None: a new photo).
+    pub replaces: Option<String>,
 }
 
 /// How one photo ended up.
@@ -351,6 +370,12 @@ pub struct ItemState {
     /// The bracket it goes in at the destination (kept for resume).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bracket: Option<Bracket>,
+    /// The destination's photo it replaces (contract v1.2; kept for resume).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+    /// It took over that photo (its file was different).
+    #[serde(default)]
+    pub replaced: bool,
 }
 
 /// A publish: where, how, and each photo's state. Saved after every batch for resume.
@@ -396,6 +421,8 @@ impl Job {
                     error: None,
                     note: None,
                     bracket: None,
+                    replaces: None,
+                    replaced: false,
                 })
                 .collect(),
             created: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
@@ -415,6 +442,14 @@ impl Job {
         }
         self
     }
+    /// The same job with the photos in `replaces` sent as replacements of those destination photos
+    /// (contract v1.2); the others go as new photos.
+    pub fn with_replacements(mut self, replaces: &std::collections::HashMap<PathBuf, String>) -> Job {
+        for it in &mut self.items {
+            it.replaces = replaces.get(Path::new(&it.photo)).cloned();
+        }
+        self
+    }
     /// Queue one more photo (live publishing); false if it's already in the job.
     pub fn add(&mut self, photo: &Path) -> bool {
         let p = photo.display().to_string();
@@ -429,6 +464,8 @@ impl Job {
             error: None,
             note: None,
             bracket: None,
+            replaces: None,
+            replaced: false,
         });
         true
     }
@@ -503,6 +540,8 @@ pub struct FileResult {
     pub photo: String,
     pub ok: bool,
     pub duplicate: bool,
+    /// It took over a photo already in the gallery (contract v1.2).
+    pub replaced: bool,
     pub remote_id: Option<String>,
     pub error: Option<String>,
     pub note: Option<String>,
@@ -513,7 +552,10 @@ pub struct FileResult {
 #[serde(rename = "PublishReport")]
 pub struct Report {
     pub job: String,
+    /// New photos added.
     pub sent: u32,
+    /// Photos in the gallery given their new file (contract v1.2).
+    pub replaced: u32,
     pub duplicates: u32,
     pub failed: u32,
     /// Photos not tried yet (cancelled, or stopped by an error that ends the job).
@@ -529,7 +571,13 @@ pub struct Report {
 /// One photo's outcome from a destination.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    Done { remote_id: Option<String>, duplicate: bool },
+    /// `replaced`: it took over the photo it replaces (a replacement whose file was the same is a
+    /// `duplicate`).
+    Done {
+        remote_id: Option<String>,
+        duplicate: bool,
+        replaced: bool,
+    },
     Failed(String),
 }
 
@@ -593,6 +641,10 @@ pub trait Publisher: Send + Sync {
     /// Set a gallery's own watermark (contract v1.1).
     fn set_edition_watermark(&self, _edition: &str, _mark: &EditionWatermark) -> Result<WatermarkSet> {
         Err(anyhow!("{} can't take a gallery watermark from Siftshot", self.name()))
+    }
+    /// The photos already in a gallery (contract v1.2), to match local photos to for replacing.
+    fn edition_photos(&self, _edition: &str) -> Result<Vec<RemotePhoto>> {
+        Err(anyhow!("{} can't list a gallery's photos for Siftshot", self.name()))
     }
     /// How many photos go in one `send`.
     fn batch_size(&self) -> usize {
@@ -702,6 +754,7 @@ pub fn run_with(
             match ctx.prepare(&photo, job.send, &job.share, &job.watermarks, &scratch) {
                 Ok(mut pr) => {
                     pr.metadata.bracket = job.items[i].bracket.clone();
+                    pr.replaces = job.items[i].replaces.clone();
                     if pr.temporary {
                         job.items[i].note = Some("rendered as a JPEG".into());
                     }
@@ -747,10 +800,11 @@ pub fn run_with(
                 for ((i, _), o) in batch.iter().zip(outs.into_iter().map(Some).chain(std::iter::repeat(None))) {
                     let it = &mut job.items[*i];
                     match o {
-                        Some(Outcome::Done { remote_id, duplicate }) => {
+                        Some(Outcome::Done { remote_id, duplicate, replaced }) => {
                             it.state = State::Done;
                             it.remote_id = remote_id;
                             it.duplicate = duplicate;
+                            it.replaced = replaced;
                             it.error = None;
                         }
                         Some(Outcome::Failed(e)) => {
@@ -763,6 +817,18 @@ pub fn run_with(
                         }
                     }
                     results.push(result_of(it));
+                }
+                // Remember which destination photo each local photo became (for replacing later).
+                let done: Vec<records::Record> = batch
+                    .iter()
+                    .filter_map(|(i, pr)| {
+                        let it = &job.items[*i];
+                        let remote = it.remote_id.clone().filter(|_| it.state == State::Done)?;
+                        Some(records::Record::new(&job.server, &job.destination.id, &it.photo, &remote, &pr.content_hash, &pr.file_name))
+                    })
+                    .collect();
+                if let Err(e) = records::remember(&records::path_beside(jobs), done) {
+                    tracing::warn!("publish records: {e:#}");
                 }
             }
             Err(e) if e.is::<Cancelled>() => {
@@ -802,11 +868,13 @@ pub fn run_with(
     if job.finished() && job.count(State::Failed) == 0 && job.held.is_empty() {
         forget_job(jobs, &job.id);
     }
-    let sent = results.iter().filter(|r| r.ok && !r.duplicate).count() as u32;
+    let sent = results.iter().filter(|r| r.ok && !r.duplicate && !r.replaced).count() as u32;
+    let replaced = results.iter().filter(|r| r.ok && r.replaced).count() as u32;
     let duplicates = results.iter().filter(|r| r.ok && r.duplicate).count() as u32;
     Report {
         job: job.id.clone(),
         sent,
+        replaced,
         duplicates,
         failed: results.iter().filter(|r| !r.ok).count() as u32,
         pending: job.count(State::Pending) as u32,
@@ -822,6 +890,7 @@ fn result_of(it: &ItemState) -> FileResult {
         photo: it.photo.clone(),
         ok: it.state == State::Done,
         duplicate: it.duplicate,
+        replaced: it.replaced,
         remote_id: it.remote_id.clone(),
         error: it.error.clone(),
         note: it.note.clone(),

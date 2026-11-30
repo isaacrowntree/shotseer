@@ -1,0 +1,49 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH siftshot-publish-nexxara-match 1  "match " 
+.SH NAME
+siftshot\-publish\-nexxara\-match \- Match local photos to the photos already in a gallery (Siftshot\*(Aqs record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload \-\-replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)
+.SH SYNOPSIS
+\fBsiftshot publish nexxara match\fR [\fB\-\-server\fR] [\fB\-\-picks\fR] [\fB\-\-send\fR] [\fB\-\-watermark\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fB\-\-edition\fR> [\fIFILES\fR] 
+.SH DESCRIPTION
+Match local photos to the photos already in a gallery (Siftshot\*(Aqs record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload \-\-replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)
+.SH OPTIONS
+.TP
+\fB\-\-edition\fR \fI<ID>\fR
+The gallery\*(Aqs id (from `destinations`)
+.TP
+\fB\-\-server\fR \fI<URL>\fR
+Nexxara\*(Aqs address (default: Settings, else production)
+.TP
+\fB\-\-picks\fR \fI<DIR>\fR
+The photos picked under this folder (a day, a segment or a library)
+.TP
+\fB\-\-send\fR \fI<SEND>\fR [default: original]
+How they\*(Aqre sent (as for `upload`: it decides whether a photo changed)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+original
+.IP \(bu 2
+full
+.IP \(bu 2
+web
+.RE
+.TP
+\fB\-\-watermark\fR
+They\*(Aqre sent with your watermarks (as `upload \-\-watermark`)
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+Say what matches; remember nothing
+.TP
+\fB\-\-json\fR
+Print the result as JSON (docs/cli/json.md); messages go to stderr
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fIFILES\fR]
+Photos to match

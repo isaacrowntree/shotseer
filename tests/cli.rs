@@ -753,3 +753,88 @@ fn publish_create_edition_watermark_and_brackets_from_the_cli() {
     assert!(by("D.JPG").get("bracket").is_none(), "no bracket given, none sent");
     assert_eq!(run(&["upload", "--edition", &id, "--bracket", "!!!", s(&shots.join("D.JPG"))]).status.code(), Some(2));
 }
+
+/// Nexxara contract v1.2 from the CLI: `upload --replace --dry-run` reads the gallery and says
+/// what would be replaced (a changed photo, by Siftshot's record or by its name), skipped (as it
+/// is in the gallery) or new, sending nothing; `match` remembers the name matches; `upload
+/// --replace` then replaces in place and adds only the new photo.
+#[test]
+fn publish_upload_replace_from_the_cli() {
+    let sc = Scratch::new();
+    let fake = siftshot::publish::fake::FakeNexxara::start();
+    let keychain = sc.path("secrets.json");
+    let n = siftshot::publish::nexxara::Nexxara::new(&fake.url, Box::new(siftshot::publish::secrets::FileStore::new(keychain.clone())))
+        .with_poll(std::time::Duration::from_millis(20));
+    let code = siftshot::publish::Publisher::begin_sign_in(&n, "Siftshot on test").unwrap();
+    assert!(fake.approve(&code.user_code, true));
+    siftshot::publish::Publisher::finish_sign_in(&n, &code, &siftshot::publish::Cancel::new()).unwrap();
+    let run = |args: &[&str]| {
+        let mut c = sc.cmd();
+        c.env("SIFTSHOT_TEST_KEYCHAIN", &keychain).env("SIFTSHOT_NEXXARA_URL", &fake.url);
+        c.args(["publish", "nexxara"]).args(args).output().unwrap()
+    };
+    let ok = |o: &Output| assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let line = |o: &Output, event: &str| -> serde_json::Value {
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v["event"] == event)
+            .unwrap_or_else(|| panic!("no {event} line in {}", String::from_utf8_lossy(&o.stdout)))
+    };
+    let edition = siftshot::publish::fake::EDITION;
+    let shots = sc.path("shots");
+    let shoot = |name: &str, seed: u64| {
+        siftshot::testkit::photo_in(
+            &shots,
+            name,
+            &siftshot::testkit::picture(seed, 64, 48),
+            &siftshot::testkit::Exif::at("2026:12:05 19:00:00"),
+        )
+    };
+    for (i, name) in ["E", "F", "H", "I"].iter().enumerate() {
+        shoot(name, i as u64 * 40);
+    }
+    let file = |n: &str| shots.join(format!("{n}.JPG")).canonicalize().unwrap();
+    // E and F went through Siftshot; H is in the gallery from before records (matched by name).
+    ok(&run(&["upload", "--edition", edition, "--no-ai", "--json", s(&file("E")), s(&file("F"))]));
+    let h = fake.seed_photo(edition, "h.jpg", "blake3:old-h", serde_json::json!({}));
+    shoot("E", 200); // a new look for E
+    let all = [file("E"), file("F"), file("H"), file("I")];
+    let all: Vec<&str> = all.iter().map(|p| s(p)).collect();
+
+    let o = run(&[&["upload", "--edition", edition, "--replace", "--dry-run", "--json"][..], &all].concat());
+    ok(&o);
+    let plan = &line(&o, "plan")["plan"];
+    assert_eq!(plan["counts"], serde_json::json!({ "new": 1, "replace": 2, "skip": 1 }), "{plan}");
+    assert_eq!((plan["dry_run"].as_bool(), plan["gallery_photos"].as_u64()), (Some(true), Some(3)));
+    let item = |p: &serde_json::Value, name: &str| {
+        p["items"].as_array().unwrap().iter().find(|i| i["photo"].as_str().unwrap().ends_with(name)).unwrap().clone()
+    };
+    assert_eq!((item(plan, "E.JPG")["action"].as_str(), item(plan, "E.JPG")["matched_by"].as_str()), (Some("replace"), Some("record")));
+    assert_eq!((item(plan, "H.JPG")["action"].as_str(), item(plan, "H.JPG")["remote_id"].as_str()), (Some("replace"), Some(h.as_str())));
+    assert_eq!(item(plan, "F.JPG")["action"], "skip");
+    assert_eq!(item(plan, "I.JPG")["action"], "new");
+    assert_eq!(fake.photos().len(), 3, "a dry run sends nothing");
+    // Without --replace a dry run plans the changed photos as new.
+    let o = run(&[&["upload", "--edition", edition, "--dry-run", "--json"][..], &all].concat());
+    assert_eq!(line(&o, "plan")["plan"]["counts"], serde_json::json!({ "new": 3, "replace": 0, "skip": 1 }));
+
+    // match remembers what each photo is (dry run: nothing).
+    let o = run(&[&["match", "--edition", edition, "--dry-run", "--json"][..], &all].concat());
+    ok(&o);
+    assert_eq!(stdout_json(&o)["recorded"], 0);
+    let o = run(&[&["match", "--edition", edition, "--json"][..], &all].concat());
+    ok(&o);
+    assert_eq!(stdout_json(&o)["recorded"], 3, "{}", String::from_utf8_lossy(&o.stdout));
+
+    let o = run(&[&["upload", "--edition", edition, "--replace", "--no-ai", "--json"][..], &all].concat());
+    ok(&o);
+    let report = &line(&o, "end")["report"];
+    assert_eq!((report["sent"].as_u64(), report["replaced"].as_u64()), (Some(1), Some(2)), "{report}");
+    let photos = fake.photos();
+    assert_eq!(photos.len(), 4, "E and H replaced in place, I added");
+    assert_eq!(photos.iter().find(|p| p.id == h).unwrap().replaced, 1);
+    // Everything is as it is now: nothing left to send.
+    let o = run(&[&["upload", "--edition", edition, "--replace", "--dry-run", "--json"][..], &all].concat());
+    assert_eq!(line(&o, "plan")["plan"]["counts"], serde_json::json!({ "new": 0, "replace": 0, "skip": 4 }));
+}

@@ -54,6 +54,59 @@ pub fn hash_file(p: &Path) -> Result<blake3::Hash> {
     Ok(h.finalize())
 }
 
+/// The file that goes as it is (None: a render), the idempotency key [`Context::prepare`] gives
+/// `photo` sent as `send` with `watermarks`, and the edit a render uses, without rendering:
+/// `blake3:` of the file sent as it is, or of the photo + how it's rendered + its effective edit
+/// (+ the watermarks). A new edit is a new key, which is how a re-edited photo is told apart
+/// from the one already in a gallery (replacing, contract v1.2).
+pub fn content_key(
+    photo: &Path,
+    send: SendAs,
+    watermarks: &[crate::develop::export::Watermark],
+) -> Result<(Option<PathBuf>, String, Option<crate::develop::Edit>)> {
+    let as_is = match send {
+        SendAs::Original => {
+            if mime_of(photo).is_some() {
+                Some(photo.to_path_buf())
+            } else {
+                jpeg_twin(photo)
+            }
+        }
+        _ => None,
+    };
+    if let Some(f) = as_is {
+        let h = hash_file(&f)?;
+        return Ok((Some(f), format!("blake3:{}", h.to_hex()), None));
+    }
+    // A render: keyed by the photo, how it's rendered and its edit, so the same render is
+    // recognised without rendering it again… but rendered anyway to send it.
+    // The effective edit (Siftshot's, else Lightroom's read-back), as every render.
+    let (edit, source, not_carried) = crate::develop::initial_edit(photo);
+    if let Some(n) = crate::develop::approximate_note(source, &not_carried) {
+        tracing::info!("{}: {n}", photo.display());
+    }
+    let mut h = blake3::Hasher::new();
+    h.update(b"siftshot publish render v1\0");
+    h.update(hash_file(photo)?.as_bytes());
+    h.update(send.id().as_bytes());
+    h.update(&serde_json::to_vec(&edit)?);
+    if !watermarks.is_empty() {
+        // A picture's copy is named by its content, so its path stands for it.
+        h.update(b"\0watermarks\0");
+        h.update(&serde_json::to_vec(watermarks)?);
+    }
+    Ok((None, format!("blake3:{}", h.finalize().to_hex()), Some(edit)))
+}
+
+/// The name a photo goes as: its own for a file sent as it is, else the render's (the photo's
+/// stem as `.jpg`, as the export names it).
+pub fn sent_name(photo: &Path, as_is: Option<&Path>) -> String {
+    match as_is {
+        Some(f) => f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        None => format!("{}.jpg", photo.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+    }
+}
+
 /// Per library: its per-photo records and People's store, read once per job.
 struct Lib {
     keywords: HashMap<String, Vec<String>>,
@@ -115,40 +168,12 @@ impl Context {
         if !photo.is_file() {
             return Err(anyhow!("{} isn't there any more", photo.display()));
         }
-        let as_is = match send {
-            SendAs::Original => {
-                if mime_of(photo).is_some() {
-                    Some(photo.to_path_buf())
-                } else {
-                    jpeg_twin(photo)
-                }
-            }
-            _ => None,
-        };
+        let (as_is, content_hash, edit) = content_key(photo, send, watermarks)?;
         let (file, temporary, content_hash) = match as_is {
-            Some(f) => {
-                let h = hash_file(&f)?;
-                (f, false, format!("blake3:{}", h.to_hex()))
-            }
+            Some(f) => (f, false, content_hash),
             None => {
-                // A render: keyed by the photo, how it's rendered and its edit, so the same render
-                // is recognised without rendering it again… but rendered anyway to send it.
-                // The effective edit (Siftshot's, else Lightroom's read-back), as every render.
-                let (edit, source, not_carried) = crate::develop::initial_edit(photo);
-                if let Some(n) = crate::develop::approximate_note(source, &not_carried) {
-                    tracing::info!("{}: {n}", photo.display());
-                }
-                let mut h = blake3::Hasher::new();
-                h.update(b"siftshot publish render v1\0");
-                h.update(hash_file(photo)?.as_bytes());
-                h.update(send.id().as_bytes());
-                h.update(&serde_json::to_vec(&edit)?);
-                if !watermarks.is_empty() {
-                    // A picture's copy is named by its content, so its path stands for it.
-                    h.update(b"\0watermarks\0");
-                    h.update(&serde_json::to_vec(watermarks)?);
-                }
-                let key = format!("blake3:{}", h.finalize().to_hex());
+                let edit = edit.ok_or_else(|| anyhow!("no edit to render {} with", photo.display()))?;
+                let key = content_hash;
                 let (q, max) = if send == SendAs::Original { SendAs::Full.render() } else { send.render() };
                 std::fs::create_dir_all(scratch)?;
                 let size = max.map_or(crate::develop::export::Size::Full, |px| crate::develop::export::Size::LongEdge { px });
@@ -174,6 +199,7 @@ impl Context {
             description: None,
             metadata: Metadata::default(),
             temporary,
+            replaces: None,
         };
         self.fill(&mut pr, share);
         Ok(pr)

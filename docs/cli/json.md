@@ -140,7 +140,8 @@ The error object, `error`:
 | [`siftshot publish nexxara destinations`](#publish-nexxara-destinations) | one object | no |
 | [`siftshot publish nexxara create-edition`](#publish-nexxara-create-edition) | one object | yes, `--dry-run` |
 | [`siftshot publish nexxara edition-watermark`](#publish-nexxara-edition-watermark) | one object | yes, `--dry-run` |
-| [`siftshot publish nexxara upload`](#publish-nexxara-upload) | JSON lines | yes, no dry run: uploads to the site and never changes the library; resumable with --resume |
+| [`siftshot publish nexxara upload`](#publish-nexxara-upload) | JSON lines | yes, `--dry-run` |
+| [`siftshot publish nexxara match`](#publish-nexxara-match) | one object | yes, `--dry-run` |
 | [`siftshot publish nexxara jobs`](#publish-nexxara-jobs) | one object | no |
 | [`siftshot publish nexxara live`](#publish-nexxara-live) | JSON lines | yes, `--dry-run` |
 | [`siftshot places status`](#places-status) | one object | no |
@@ -1151,16 +1152,39 @@ Besides `schema` and `command`:
 
 ### publish-nexxara-upload
 
-`siftshot publish nexxara upload --json`: one object per line. `publish nexxara upload` lines: `progress` (`progress`: done, total, failed, stage…) then `end`
-(`report`: sent, duplicates, failed, results per photo, job id, url).
+`siftshot publish nexxara upload --json`: one object per line. `publish nexxara upload` lines: `plan` (with `--replace` or `--dry-run`: `plan`, the gallery's
+photos matched to yours, each new, replace or skip, and their counts; with `--dry-run` the only
+line), `progress` (`progress`: done, total, failed, stage…) then `end` (`report`: sent,
+replaced, duplicates, failed, results per photo, job id, url).
 
 Besides `schema` and `event`:
 
 | field | type | |
 |---|---|---|
 | `event` | string |  |
+| `plan` | PublishPlan or null (may be absent) |  |
 | `progress` | any (may be absent) |  |
 | `report` | any (may be absent) |  |
+
+
+### publish-nexxara-match
+
+`siftshot publish nexxara match --json`: one object. Your photos matched to a gallery's (contract v1.2): each one new, replace (its file changed
+since it went: a new edit) or skip (that file is there already), how it was matched, and the
+counts. `upload --replace|--dry-run`'s `plan` line, and `publish nexxara match`'s answer.
+
+Besides `schema` and `command`:
+
+| field | type | |
+|---|---|---|
+| `counts` | Counts |  |
+| `dry_run` | boolean |  |
+| `edition` | string |  |
+| `gallery_photos` | integer | Photos in the gallery now. |
+| `items` | array of Item |  |
+| `recorded` | integer | Matches remembered for `upload --replace` (`match` without --dry-run, and `upload` for the photos it skips). |
+| `replace` | boolean | Changed photos go as replacements (`--replace`; `match` plans as if). |
+| `server` | string |  |
 
 
 ### publish-nexxara-jobs
