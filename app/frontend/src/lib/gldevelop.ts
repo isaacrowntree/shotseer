@@ -174,7 +174,9 @@ vec3 presence(vec3 c, vec2 px) {
       float b = gridAt(sheenTex, sheenSz, px), d = l - b;
       float up = smoothstep(0.0, 0.02, d);
       float bnd = smoothstep(0.01, 0.04, l) * (1.0 - smoothstep(0.18, 0.3, l));
-      float w = sheenA * inside * hair * up;
+      // presence::BACKDROP: only hair against a dark backdrop (the Pop grid, built whenever Sheen is on).
+      float backdrop = 1.0 - smoothstep(0.05, 0.12, gridAt(popTex, popSz, px));
+      float w = sheenA * inside * hair * up * backdrop;
       float dark = 1.0 - smoothstep(0.1, 0.5, b);
       l2 = l2 * exp2(sheenLift * w * bnd) + sheenGain * w * dark * (d / (1.0 + abs(d) / halo));
     }
@@ -624,7 +626,8 @@ export class GlDevelop {
     const p = (pop || sheen) && !pv.pop_radius ? (PROCESSES.find((x) => x.pop_radius > 0) ?? pv) : pv;
     const on = p.pop_radius > 0;
     const want: ["pop" | "sheen", number, number, number][] = [];
-    if (on && pop) want.push(["pop", pop, p.pop_grid, p.pop_radius]);
+    // The Pop grid is also Sheen's backdrop, so it's built for either (popA stays 0 without Pop).
+    if (on && (pop || sheen)) want.push(["pop", pop || sheen, p.pop_grid, p.pop_radius]);
     if (on && sheen) want.push(["sheen", sheen, p.sheen_grid, p.sheen_radius]);
     gl.uniform1f(u.popA, on ? pop / 100 : 0);
     gl.uniform1f(u.sheenA, on ? sheen / 100 : 0);

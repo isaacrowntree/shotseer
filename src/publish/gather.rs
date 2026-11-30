@@ -87,6 +87,8 @@ pub fn content_key(
     }
     let mut h = blake3::Hasher::new();
     h.update(b"siftshot publish render v1\0");
+    // What renders it: a change to the develop maths makes a new file to send (and replace).
+    h.update(crate::develop::RENDER_VERSION.to_le_bytes().as_slice());
     h.update(hash_file(photo)?.as_bytes());
     h.update(send.id().as_bytes());
     h.update(&serde_json::to_vec(&edit)?);
