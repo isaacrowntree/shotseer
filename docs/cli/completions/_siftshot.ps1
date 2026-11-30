@@ -1466,11 +1466,12 @@ Register-ArgumentCompleter -Native -CommandName 'siftshot' -ScriptBlock {
             break
         }
         'siftshot;suggest-edit' {
-            [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'The look as JSON: only the fields you change, in the develop sliders'' units, e.g. ''{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}''')
+            [CompletionResult]::new('--params', '--params', [CompletionResultType]::ParameterName, 'The look as JSON: only the fields you change, in the develop sliders'' units, e.g. ''{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}''. Face keep-outs as "keepouts" (the whole list, in the cropped frame, like the JSON''s "keepouts"); who a people mask lifts as "people" ([{"at":[x,y],"role":"subject|partner|crowd"}])')
             [CompletionResult]::new('--style', '--style', [CompletionResultType]::ParameterName, 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist''s glow, a warm halation round the lights, colour as shot: premium club photos)')
             [CompletionResult]::new('--reason', '--reason', [CompletionResultType]::ParameterName, 'Why, in a few words (shown to the owner). --auto gives its own when left out')
             [CompletionResult]::new('--auto', '--auto', [CompletionResultType]::ParameterName, 'Compute it from the faces (or marked subjects) and the frame''s stats; --params then refines it')
-            [CompletionResult]::new('--no-check', '--no-check', [CompletionResultType]::ParameterName, 'Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)')
+            [CompletionResult]::new('--no-check', '--no-check', [CompletionResultType]::ParameterName, 'Skip the face keep-out check (Pop and Sheen on and off over the faces and people found) and its fix')
+            [CompletionResult]::new('--no-fix', '--no-fix', [CompletionResultType]::ParameterName, 'Check only: don''t add keep-outs round the heads the check finds changing (or grow those too small). The fix is on by default and reported as "fixed"')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Show the look that would be stored; store nothing')
             [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Don''t ask')

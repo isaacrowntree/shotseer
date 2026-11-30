@@ -568,6 +568,8 @@ pub(crate) enum Cmd {
         file: PathBuf,
         /// The look as JSON: only the fields you change, in the develop sliders' units, e.g.
         /// '{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}'.
+        /// Face keep-outs as "keepouts" (the whole list, in the cropped frame, like the JSON's
+        /// "keepouts"); who a people mask lifts as "people" ([{"at":[x,y],"role":"subject|partner|crowd"}]).
         #[arg(long)]
         params: Option<String>,
         /// Compute it from the faces (or marked subjects) and the frame's stats; --params then refines it.
@@ -580,9 +582,14 @@ pub(crate) enum Cmd {
         /// Why, in a few words (shown to the owner). --auto gives its own when left out.
         #[arg(long)]
         reason: Option<String>,
-        /// Skip the face keep-out check (Pop and Sheen on and off over the faces and people found).
+        /// Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)
+        /// and its fix.
         #[arg(long)]
         no_check: bool,
+        /// Check only: don't add keep-outs round the heads the check finds changing (or grow those
+        /// too small). The fix is on by default and reported as "fixed".
+        #[arg(long)]
+        no_fix: bool,
         /// Show the look that would be stored; store nothing.
         #[arg(long, short = 'n')]
         dry_run: bool,
@@ -1671,12 +1678,12 @@ fn run(cmd: Cmd) -> Result<()> {
         Cmd::Edit { files, .. } => cli::handoff::edit(&files),
         Cmd::Editors => cli::handoff::editors(),
         Cmd::Look { targets, picks, size, out, check, .. } => cli::aiedit::look(targets, picks, size, out, check),
-        Cmd::SuggestEdit { file, params, auto, style, reason, no_check, dry_run, yes, .. } => {
+        Cmd::SuggestEdit { file, params, auto, style, reason, no_check, no_fix, dry_run, yes, .. } => {
             let style = match style {
                 StyleArg::Natural => siftshot::develop::suggest::Style::Natural,
                 StyleArg::Club => siftshot::develop::suggest::Style::Club,
             };
-            cli::aiedit::suggest_edit(file, params, auto, style, reason, !no_check, dry_run, yes)
+            cli::aiedit::suggest_edit(file, params, auto, style, reason, !no_check, !no_fix, dry_run, yes)
         }
         Cmd::Render { file, suggested, out, size, camera_picture, check } => {
             cli::aiedit::render(file, suggested, out, size, camera_picture, check)

@@ -5390,7 +5390,7 @@ _siftshot() {
             return 0
             ;;
         siftshot__subcmd__suggest__subcmd__edit)
-            opts="-n -y -h --params --auto --style --reason --no-check --dry-run --yes --json --help"
+            opts="-n -y -h --params --auto --style --reason --no-check --no-fix --dry-run --yes --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

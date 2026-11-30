@@ -633,12 +633,13 @@ complete -c siftshot -n "__fish_siftshot_using_subcommand look" -l picks -d 'Onl
 complete -c siftshot -n "__fish_siftshot_using_subcommand look" -l check -d 'Check each frame\'s face keep-outs (what the owner would see: the suggestion, else the edit): Pop and Sheen on and off, the change on the faces found and the people. Lists only the frames that need a human look'
 complete -c siftshot -n "__fish_siftshot_using_subcommand look" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'
 complete -c siftshot -n "__fish_siftshot_using_subcommand look" -s h -l help -d 'Print help'
-complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l params -d 'The look as JSON: only the fields you change, in the develop sliders\' units, e.g. \'{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}\'' -r
+complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l params -d 'The look as JSON: only the fields you change, in the develop sliders\' units, e.g. \'{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}\'. Face keep-outs as "keepouts" (the whole list, in the cropped frame, like the JSON\'s "keepouts"); who a people mask lifts as "people" ([{"at":[x,y],"role":"subject|partner|crowd"}])' -r
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l style -d 'The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist\'s glow, a warm halation round the lights, colour as shot: premium club photos)' -r -f -a "natural\t''
 club\t''"
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l reason -d 'Why, in a few words (shown to the owner). --auto gives its own when left out' -r
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l auto -d 'Compute it from the faces (or marked subjects) and the frame\'s stats; --params then refines it'
-complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l no-check -d 'Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)'
+complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l no-check -d 'Skip the face keep-out check (Pop and Sheen on and off over the faces and people found) and its fix'
+complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l no-fix -d 'Check only: don\'t add keep-outs round the heads the check finds changing (or grow those too small). The fix is on by default and reported as "fixed"'
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -s n -l dry-run -d 'Show the look that would be stored; store nothing'
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -s y -l yes -d 'Don\'t ask'
 complete -c siftshot -n "__fish_siftshot_using_subcommand suggest-edit" -l json -d 'Print the result as JSON (docs/cli/json.md); messages go to stderr'

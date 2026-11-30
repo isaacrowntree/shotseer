@@ -48,9 +48,16 @@ pub(crate) async fn library_lenses(root: String) -> Vec<siftshot::lens::LensUse>
 }
 
 /// The photo's person matte for the WebGL preview of a mask that follows the people
-/// (`develop::matte`, stream AUTOFACE); null where Vision doesn't run or finds no one.
+/// (`develop::matte`, stream AUTOFACE), over the people the edit's mask lifts (`people`: its
+/// `Mask::people`, stream AUTOFIX; empty: everyone); null where Vision doesn't run or finds no one.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn person_matte(path: String) -> Option<siftshot::develop::matte::Wire> {
-    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::develop::matte::wire(&p))).await.ok().flatten()
+pub(crate) async fn person_matte(
+    path: String,
+    people: Vec<siftshot::develop::people::PersonRole>,
+) -> Option<siftshot::develop::matte::Wire> {
+    tauri::async_runtime::spawn_blocking(move || local_path(&path).and_then(|p| siftshot::develop::matte::wire(&p, &people)))
+        .await
+        .ok()
+        .flatten()
 }

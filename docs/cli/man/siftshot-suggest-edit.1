@@ -4,13 +4,13 @@
 .SH NAME
 siftshot\-suggest\-edit \- Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll\-off, purple/skin, vibrance, the subject mask, pop, sheen, mist and halation), never its crop. The owner applies or dismisses it in the library
 .SH SYNOPSIS
-\fBsiftshot suggest\-edit\fR [\fB\-\-params\fR] [\fB\-\-auto\fR] [\fB\-\-style\fR] [\fB\-\-reason\fR] [\fB\-\-no\-check\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
+\fBsiftshot suggest\-edit\fR [\fB\-\-params\fR] [\fB\-\-auto\fR] [\fB\-\-style\fR] [\fB\-\-reason\fR] [\fB\-\-no\-check\fR] [\fB\-\-no\-fix\fR] [\fB\-n\fR|\fB\-\-dry\-run\fR] [\fB\-y\fR|\fB\-\-yes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Store a suggested edit for a photo: the colour and subject half (exposure, white balance, blacks, highlight roll\-off, purple/skin, vibrance, the subject mask, pop, sheen, mist and halation), never its crop. The owner applies or dismisses it in the library
 .SH OPTIONS
 .TP
 \fB\-\-params\fR \fI<PARAMS>\fR
-The look as JSON: only the fields you change, in the develop sliders\*(Aq units, e.g. \*(Aq{"exposure":1.1,"blacks":\-40,"rolloff":60,"purple_sat":\-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}\*(Aq
+The look as JSON: only the fields you change, in the develop sliders\*(Aq units, e.g. \*(Aq{"exposure":1.1,"blacks":\-40,"rolloff":60,"purple_sat":\-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":20,"mist":40}\*(Aq. Face keep\-outs as "keepouts" (the whole list, in the cropped frame, like the JSON\*(Aqs "keepouts"); who a people mask lifts as "people" ([{"at":[x,y],"role":"subject|partner|crowd"}])
 .TP
 \fB\-\-auto\fR
 Compute it from the faces (or marked subjects) and the frame\*(Aqs stats; \-\-params then refines it
@@ -32,7 +32,10 @@ club
 Why, in a few words (shown to the owner). \-\-auto gives its own when left out
 .TP
 \fB\-\-no\-check\fR
-Skip the face keep\-out check (Pop and Sheen on and off over the faces and people found)
+Skip the face keep\-out check (Pop and Sheen on and off over the faces and people found) and its fix
+.TP
+\fB\-\-no\-fix\fR
+Check only: don\*(Aqt add keep\-outs round the heads the check finds changing (or grow those too small). The fix is on by default and reported as "fixed"
 .TP
 \fB\-n\fR, \fB\-\-dry\-run\fR
 Show the look that would be stored; store nothing
