@@ -372,9 +372,10 @@ export const commands = {
 	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
 	/**
 	 *  The photo's person matte for the WebGL preview of a mask that follows the people
-	 *  (`develop::matte`, stream AUTOFACE); null where Vision doesn't run or finds no one.
+	 *  (`develop::matte`, stream AUTOFACE), over the people the edit's mask lifts (`people`: its
+	 *  `Mask::people`, stream AUTOFIX; empty: everyone); null where Vision doesn't run or finds no one.
 	 */
-	personMatte: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Wire | null>("person_matte", { path }, options),
+	personMatte: (path: string, people: PersonRole[], options?: InvokeOptions) => __TAURI_INVOKE<Wire | null>("person_matte", { path, people }, options),
 	/**  Frontend marks, batched (`lib/perf.ts`). Ignored unless `SIFTSHOT_PERF` is set. */
 	perfMarks: (marks: PerfMark_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("perf_marks", { marks }, options),
 	/**  The view left `dir` (a day): its grid tiles and loupe prefetches still waiting are cancelled. */
@@ -486,6 +487,8 @@ export const commands = {
 	mobileStopPairing: (options?: InvokeOptions) => __TAURI_INVOKE<null>("mobile_stop_pairing", undefined, options),
 	/**  Revoke a paired phone: it can't open the library (or any picture it had) until paired again. */
 	mobileRevoke: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<MobileStatus_Serialize>("mobile_revoke", { id }, options),
+	/**  The window's badge: whether phones can reach the library, and from where. */
+	mobileReach: (options?: InvokeOptions) => __TAURI_INVOKE<PhoneReach_Serialize>("mobile_reach", undefined, options),
 };
 
 /** Events */
@@ -517,6 +520,7 @@ export const events = {
 	openPath: makeEvent<OpenPathEvent, OpenPathEvent>("open-path"),
 	peopleChanged: makeEvent<PeopleChangedEvent, PeopleChangedEvent>("people-changed"),
 	peopleProgress: makeEvent<PeopleProgressEvent, PeopleProgressEvent>("people-progress"),
+	phoneReach: makeEvent<PhoneReachEvent_Serialize, PhoneReachEvent_Deserialize>("phone-reach"),
 	publishDone: makeEvent<PublishDoneEvent_Serialize, PublishDoneEvent_Deserialize>("publish-done"),
 	publishLive: makeEvent<PublishLiveEvent_Serialize, PublishLiveEvent_Deserialize>("publish-live"),
 	publishProgress: makeEvent<PublishProgressEvent_Serialize, PublishProgressEvent_Deserialize>("publish-progress"),
@@ -2265,6 +2269,15 @@ export type LibraryUse_Serialize = {
 	missing: boolean,
 };
 
+/**  What someone is to the photo. */
+export type LiftRole = 
+/**  Who the photo is about: lifted. */
+"subject" | 
+/**  With a subject (an embrace, a dance hold): lifted. */
+"partner" | 
+/**  Everyone else: left in the falloff. */
+"crowd";
+
 /**  A Lightroom sidecar that followed a mark or edit couldn't be written (J6-03): (photo, why). */
 export type LightroomFailedEvent = [string, string];
 
@@ -2647,6 +2660,12 @@ export type Mask_Deserialize = {
 	 *  stream AUTOFACE: the lift follows the person, not only an ellipse).
 	 */
 	subject?: SubjectShape,
+	/**
+	 *  In `people` mode, who the lift follows (stream AUTOFIX, `develop::people`): a point on each
+	 *  person in the upright photo with their role; the subjects and partners are lifted, the crowd
+	 *  stays in the falloff. Empty: everyone the matte finds (edits made before this).
+	 */
+	people?: PersonRole[],
 };
 
 /**
@@ -2674,6 +2693,12 @@ export type Mask_Serialize = {
 	 *  stream AUTOFACE: the lift follows the person, not only an ellipse).
 	 */
 	subject?: SubjectShape,
+	/**
+	 *  In `people` mode, who the lift follows (stream AUTOFIX, `develop::people`): a point on each
+	 *  person in the upright photo with their role; the subjects and partners are lifted, the crowd
+	 *  stays in the falloff. Empty: everyone the matte finds (edits made before this).
+	 */
+	people?: PersonRole[],
 };
 
 /**  What matching changed on one photo. */
@@ -3563,6 +3588,15 @@ export type PersonFace_Serialize = {
 	open: boolean | null,
 };
 
+/**
+ *  One person's role in an edit: a point on them in the upright photo (fractions of its width and
+ *  height, like `Mask::keepouts`) and the role. The person under the point gets the role.
+ */
+export type PersonRole = {
+	at: [number, number],
+	role: LiftRole,
+};
+
 /**  One person as the UI and the CLI show them. */
 export type Person_Deserialize = {
 	id: number,
@@ -3616,6 +3650,50 @@ export type PhoneInfo_Serialize = {
 	phones: PairedPhone_Serialize[],
 	/**  Phones there now (pinged or sent within [`ONLINE`]), by name. */
 	online: string[],
+};
+
+/**  The phone library as the badge in the window and the tray menu show it. */
+export type PhoneReach = PhoneReach_Serialize | PhoneReach_Deserialize;
+
+/**  Stream DESKUI: whether phones can reach the library now, and from where (the window's badge). */
+export type PhoneReachEvent = PhoneReachEvent_Serialize | PhoneReachEvent_Deserialize;
+
+/**  Stream DESKUI: whether phones can reach the library now, and from where (the window's badge). */
+export type PhoneReachEvent_Deserialize = PhoneReach_Deserialize;
+
+/**  Stream DESKUI: whether phones can reach the library now, and from where (the window's badge). */
+export type PhoneReachEvent_Serialize = PhoneReach_Serialize;
+
+/**  The phone library as the badge in the window and the tray menu show it. */
+export type PhoneReach_Deserialize = {
+	state: Reachable,
+	/**  The switch (Settings › Phone, the tray, the badge's popover). */
+	on: boolean,
+	reach: Reach,
+	/**  A few words for the badge and the tray ("Online", "On this network"). */
+	label: string,
+	/**  What the runner says ("Serving at …", why it stopped). */
+	message: string,
+	/**  The address phones are given. */
+	url?: string | null,
+	/**  Phones paired (they stay paired while it's off). */
+	phones: number,
+};
+
+/**  The phone library as the badge in the window and the tray menu show it. */
+export type PhoneReach_Serialize = {
+	state: Reachable,
+	/**  The switch (Settings › Phone, the tray, the badge's popover). */
+	on: boolean,
+	reach: Reach,
+	/**  A few words for the badge and the tray ("Online", "On this network"). */
+	label: string,
+	/**  What the runner says ("Serving at …", why it stopped). */
+	message: string,
+	/**  The address phones are given. */
+	url: string | null,
+	/**  Phones paired (they stay paired while it's off). */
+	phones: number,
 };
 
 export type PhotoDust = {
@@ -4186,6 +4264,25 @@ export type Reach =
  *  network's while the tunnel isn't up.
  */
 "auto";
+
+/**
+ *  Whether phones can reach the library now, and from where: from what the runner reports (serving,
+ *  the tunnel's connections), never from the switch alone.
+ */
+export type Reachable = 
+/**  Switched off: nothing is served. */
+"off" | 
+/**  Switched on, not serving yet (the runner hasn't looked, a certificate, the tunnel connecting). */
+"starting" | 
+/**  Served on this network only. */
+"lan" | 
+/**  Through the Cloudflare Tunnel: a phone anywhere on the internet can open it. */
+"online" | 
+/**
+ *  On, but something's wrong: the tunnel down or its connector restarting, the DNS broker
+ *  unreachable, no network, the router hiding the name.
+ */
+"problem";
 
 /**  Photos moved or renamed outside Siftshot got their edits back (the quiet note to show). */
 export type ReattachedEvent = string;

@@ -14,6 +14,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, lightroom_view_keys);
     step!(c, esc_order_and_single_key_switch);
     step!(c, phone_library_off_until_switched_on);
+    step!(c, phone_badge_follows_and_toggles); // stream DESKUI
 }
 
 /// R13 (with D1 in docs/plans/ui-decisions.md): a click selects a tile (visibly, as state, not DOM focus)
@@ -247,6 +248,46 @@ async fn phone_library_off_until_switched_on(c: &mut Ctx) {
     assert_eq!(s.js("return document.querySelector('#set-phone-reach-auto')?.checked").await, json!(true), "Automatic by default");
     s.click("#settings button[value=cancel]").await;
     s.wait_js("!document.querySelector('#settings')", 5, TRUE).await;
+}
+
+/// Stream DESKUI: the window's phone badge says whether the library can be reached and from where, from
+/// what the app reports (never the switch alone), and its popover's switch turns it on and off at once.
+/// A test instance never reaches the DNS broker, so switched on it's a problem, never "Online"; off, it
+/// stops serving and the settings say so.
+async fn phone_badge_follows_and_toggles(c: &mut Ctx) {
+    let s = &c.s;
+    let state = "document.querySelector('.reach')?.dataset.state";
+    let file = s.run().join("settings.json");
+    let on = || -> Option<bool> {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+        v["mobile"]["on"].as_bool()
+    };
+    s.wait_js(state, 5, |v| v == &json!("off")).await;
+    assert_eq!(s.js("return document.querySelector('#reach-badge').textContent.trim()").await, json!(""), "off: a quiet icon, no words");
+    // Its shortcut opens the popover, focus on the switch.
+    s.press_on("#main .tile", "Mod+Shift+l").await;
+    s.wait_js("document.activeElement?.id", 5, |v| v == &json!("reach-switch")).await;
+    assert_eq!(s.js("return document.querySelector('#reach-switch').dataset.on").await, json!("false"));
+    assert_eq!(s.js("return document.querySelector('#reach-phones').textContent").await, json!("0"), "no phone paired");
+    s.click("#reach-switch").await;
+    wait_for(5, || on() == Some(true)).await;
+    let st = s.wait_js(state, 20, |v| v == &json!("problem")).await;
+    println!("  switched on, the badge says: {st}");
+    let msg = s.wait_js("document.querySelector('#reach-message')?.textContent", 5, Value::is_string).await;
+    assert!(msg.as_str().unwrap().contains("DNS broker"), "says why: {msg}");
+    assert!(
+        s.js("return document.querySelector('#reach-badge').textContent").await.as_str().unwrap().contains("problem"),
+        "and says it in words"
+    );
+    assert_eq!(s.js("return [...document.querySelectorAll('#reach-active li')].length >= 1").await, json!(true), "the internet list");
+    s.shot("18b-phone-badge-problem").await;
+    // Off from the popover: off at once, the setting too.
+    s.click("#reach-switch").await;
+    s.wait_js(state, 10, |v| v == &json!("off")).await;
+    wait_for(5, || on() == Some(false)).await;
+    assert_eq!(s.js("return document.querySelector('#reach-switch').dataset.on").await, json!("false"));
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#reach-pop')", 5, TRUE).await;
 }
 
 /// Settings → "Single-key shortcuts" on or off, saved.

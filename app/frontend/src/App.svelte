@@ -277,7 +277,7 @@
       {:else if v.kind === "collections"}<CollectionsView open={v.id ?? null} />
       {:else if v.kind === "people"}<PeopleView person={v.person ?? null} />
       {:else if v.kind === "library" && v.day}{#key v.day.path}<DayView stream={v.stream} day={v.day} />{/key}
-      {:else if v.kind === "library" && v.month}<MonthView stream={v.stream} month={v.month} />
+      {:else if v.kind === "library" && v.month}{#key `${v.stream}:${v.month.key}`}<MonthView stream={v.stream} month={v.month} />{/key}
       {:else if v.kind === "library"}<LibraryView stream={v.stream} />{/if}
     </main>
     {#if app.viewer}<Loupe bind:this={loupe} />{/if}

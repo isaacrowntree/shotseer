@@ -6,6 +6,7 @@
   import { app } from "../lib/state.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { commands } from "../lib/bindings";
+  import ReachBadge from "./ReachBadge.svelte"; // stream DESKUI: the phone library, reachable from where
 
   let open = $state<string | null>(null);
   type Item = { label: string; keys?: string; run: () => void; disabled?: boolean } | "sep";
@@ -75,6 +76,7 @@
       {/each}
     </nav>
     <div class="drag" data-tauri-drag-region></div>
+    <ReachBadge />
     <div class="controls" data-tauri-decorum-tb></div>
   </header>
 {/if}
@@ -106,4 +108,5 @@
   .drop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
   .drag { flex: 1; align-self: stretch; }
   .controls { display: flex; align-self: stretch; }
+  .titlebar.mac :global(.reach) { margin-right: 12px; }
 </style>

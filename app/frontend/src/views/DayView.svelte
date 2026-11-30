@@ -24,6 +24,8 @@
   import CullToggles from "../components/CullToggles.svelte"; // stream E2: Auto-advance (J3-10)
   import PickedClips from "../components/PickedClips.svelte"; // stream E2: J11-02
   import { cull as cullPrefs } from "../lib/cull.svelte"; // stream E2: Show latest
+  import FlagFilter from "../components/FlagFilter.svelte"; // the Show toolbar, shared with the month view
+  import { FILTERS, passes, type Filter } from "../lib/flagfilter";
   // App mounts one DayView per day ({#key} on the path): a new day starts with its filter, bursts and
   // selection reset (R15); a tethered batch into this day reloads it in place (R7).
   let { stream, day }: { stream: Stream; day: LibDay } = $props();
@@ -57,9 +59,7 @@
   const reps = new Representatives();
   /** stream E: coverage list (E-A2) is re-checked after each analysis. */
   let coverageTick = $state(0);
-  type Filter = "all" | "picks" | "rejects" | "unflagged" | "rated" | "edited" | "suggested";
   let filter = $state<Filter>("all");
-  const FILTERS: [Filter, string][] = [["all", "All"], ["picks", "Picks"], ["rejects", "Rejects"], ["unflagged", "Unflagged"], ["rated", "Rated"], ["edited", "Edited"], ["suggested", "Suggested rejects"]];
   // ---- Dust filter (stream DUST, named hunk): photos showing sensor dust; found on demand (the
   // day's analysis is cached after the first time).
   let dustOnly = $state(false), dustBusy = $state(false);
@@ -161,15 +161,7 @@
   const unfiltered = $derived.by(() => {
     if (!shots) return [];
     if (filter === "all") return shots;
-    return shots.filter((s) => {
-      const m = marks.of(s);
-      if (filter === "picks") return m.flag === "pick";
-      if (filter === "rejects") return m.flag === "reject";
-      if (filter === "unflagged") return !m.flag;
-      if (filter === "rated") return m.rating > 0;
-      if (filter === "edited") return s.edited; // stream D (J5-09)
-      return !m.flag && suggestedReject(cull[s.id]);
-    });
+    return shots.filter((s) => passes(filter, s, marks.of(s), suggestedReject(cull[s.id])));
   });
   $effect(() => { app.dayCull = cull; });
   // Dust chip (stream DUST) narrows whatever filter is on to the photos showing dust.
@@ -457,9 +449,7 @@
   {:else if progress.ready}<span class="meta" id="cull-progress" data-stage="ready">Hints ready</span>{/if}
   <span class="spacer"></span>
   {#if shots?.length}
-    <div class="seg" role="group" aria-label="Show">
-      {#each FILTERS.filter(([v]) => v !== "suggested" || counts.suggested || filter === v) as [v, t] (v)}<button type="button" data-filter={v} aria-pressed={filter === v} onclick={() => (filter = v)}>{t}{#if v === "suggested"}{" "}<span class="num">{fmtN(counts.suggested)}</span>{#if facesPending}<span class="pending" title="Closed eyes and missed focus on faces are still being checked: this list may grow"> (faces still being checked)</span>{/if}{/if}</button>{/each}
-    </div>
+    <FlagFilter bind:value={filter} suggested={{ count: counts.suggested, pending: facesPending }} />
     {#if filter === "rejects" && counts.rejects && !day.outside}<button class="btn ghost" id="trash-rejects" type="button" onclick={trashRejects}>Move {plural(counts.rejects, "reject")} to {platform === "mac" ? "Trash" : "Recycle Bin"}…</button>{/if}
     <button class="btn ghost" id="dust-filter" type="button" aria-pressed={dustOnly} disabled={dustBusy} onclick={toggleDust}>{dustBusy ? "Finding dust…" : dust && dustOnly ? `Dust · ${dust.photos.size}` : "Dust"}</button>
     {#if dustOnly && dust?.photos.size}<button class="btn ghost" id="dust-remove-day" type="button" disabled={dustBusy} onclick={removeDustDay}>Remove dust</button>{/if}

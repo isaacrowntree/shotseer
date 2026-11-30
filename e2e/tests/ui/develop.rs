@@ -19,6 +19,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, saved_watermarks_from_settings);
     step!(c, edited_thumbnail_in_the_grid);
     step!(c, zoom_and_back);
+    step!(c, zoom_shows_the_edit_as_rendered); // stream DESKUI
     step!(c, paste_to_selection);
     step!(c, spot_tool_places_a_spot);
     step!(c, spot_tool_moves_resizes_and_removes);
@@ -562,21 +563,25 @@ async fn edited_thumbnail_in_the_grid(c: &mut Ctx) {
     s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
 }
 
-/// A click zooms to 100% on the in-camera preview; Esc back to fit, Esc again to the grid (focus returns).
+/// A click zooms to 1:1 on the photo as edited (stream DESKUI: this one's straightened square crop at
+/// full size, never the uncropped camera picture); Esc back to fit, Esc again to the grid (focus returns).
 async fn zoom_and_back(c: &mut Ctx) {
     let s = &c.s;
+    let full = "(() => { const i = document.querySelector('.viewer-stage.zoomed:not(.loading) img'); return i && i.complete && i.naturalWidth && i.src.includes('w=8192') ? {w: i.naturalWidth, h: i.naturalHeight, edited: i.src.includes('&e=')} : null; })()";
     s.click("#viewer-img").await;
-    // Full resolution: larger than the 2560 px picture the viewer fits to the screen.
-    s.wait_js("document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 2560)
-        .await;
+    let z = s.wait_js(full, 30, Value::is_object).await;
+    println!("  zoomed: {z}");
+    assert!(
+        z["edited"].as_bool().unwrap() && (z["w"].as_f64().unwrap() / z["h"].as_f64().unwrap() - 1.0).abs() < 0.02,
+        "the edit's square crop, zoomed: {z}"
+    );
     s.shot("07b-viewer-100").await;
     // A second click zooms back out (the pan once captured the pointer on every press, so the click
     // landed on the stage, not the picture, and was lost), and a third zooms in again.
     s.click("#viewer-img").await;
     s.wait_js("!document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, TRUE).await;
     s.click("#viewer-img").await;
-    s.wait_js("document.querySelector('.viewer-stage.zoomed:not(.loading) img')?.naturalWidth", 30, |v| v.as_u64().unwrap_or(0) > 2560)
-        .await;
+    s.wait_js(full, 30, Value::is_object).await;
     s.press("Escape").await;
     s.wait_js("!!document.querySelector('#viewer') && !document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, TRUE)
         .await;
@@ -934,4 +939,137 @@ async fn save_frame_beside_the_clip(c: &mut Ctx) {
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
     // The library's day as the next areas expect it: without the frame.
     std::fs::remove_file(&frames[0]).unwrap();
+}
+
+/// Collect every picture the loupe's `#viewer-img` shows from now on (its first `src` and each change),
+/// in `window.__e2eSrcs`.
+const WATCH_SRCS: &str = "window.__e2eSrcs = []; window.__e2eObs?.disconnect(); const seen = (i) => { if (i && i.id === 'viewer-img' && i.getAttribute('src')) window.__e2eSrcs.push(i.getAttribute('src')); }; \
+    window.__e2eObs = new MutationObserver((ms) => { for (const m of ms) { if (m.type === 'attributes') seen(m.target); else for (const n of m.addedNodes) if (n.nodeType === 1) { seen(n); n.querySelectorAll?.('#viewer-img').forEach(seen); } } }); \
+    window.__e2eObs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] }); return 1";
+
+/// A thumbnail address without the edit (`thumb://…?w=…` with no `&e=`): the camera's picture.
+const PLAIN: &str = "(u) => /[?&]w=\\d+/.test(u) && !/[?&]e=/.test(u) && !/[?&]d=1/.test(u)";
+
+/// Stream DESKUI: a turned and cropped photo zoomed at a known point (the middle, Z) shows the same part
+/// of the photo as the edit's render there: the full-size picture is the edit (its turned, cropped
+/// shape at every pixel the crop has), its middle is under the middle of the view, and its pixels there
+/// match the fit view's rendered picture. Opening an edited photo never shows the camera's picture
+/// first, in the loupe or in Edit; Ctrl/⌘ + = and − step through the zoom levels.
+async fn zoom_shows_the_edit_as_rendered(c: &mut Ctx) {
+    let s = &c.s;
+    // Turn photo 6 right and crop it with the frame swapped (a landscape 3:2 inside the turned portrait).
+    let t = tag(s, "document.querySelectorAll('#main .tile')[5]", "zoom-tile").await;
+    s.double_click(&t).await;
+    s.wait_js("!!document.querySelector('#viewer')", 5, TRUE).await;
+    s.press("d").await;
+    s.wait_js(
+        "(() => { const v = document.querySelector('#viewer-canvas'); return !!v && !v.classList.contains('under') && v.width > 0; })()",
+        20,
+        TRUE,
+    )
+    .await;
+    let path = dev_path(s).await;
+    s.press("Mod+Alt+]").await;
+    s.wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).quarter ?? 0)()"), 10, |v| {
+        v == &json!(1)
+    })
+    .await;
+    s.press("r").await;
+    s.wait_js("!!document.querySelector('.overlay')", 5, TRUE).await;
+    s.press("x").await;
+    s.press("Enter").await;
+    let crop = s
+        .wait_js(&format!("(async () => (await window.__TAURI__.core.invoke('get_edit', {{path: {path}}})).crop)()"), 10, |v| !v.is_null())
+        .await;
+    println!("  turned and cropped: {crop}");
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+
+    // Opened again: every picture shown is the edit (the tile's, then the 2560 px render).
+    s.js(WATCH_SRCS).await;
+    let t = tag(s, "document.querySelectorAll('#main .tile')[5]", "zoom-tile").await;
+    s.double_click(&t).await;
+    let fit = s
+        .wait_js(
+            "(() => { const i = document.querySelector('#viewer-img'); return i && i.complete && i.naturalWidth && i.src.includes('w=2560') && i.src.includes('&e=') ? {w: i.naturalWidth, h: i.naturalHeight, src: i.src} : null; })()",
+            30,
+            Value::is_object,
+        )
+        .await;
+    let srcs = s.js("return window.__e2eSrcs").await;
+    println!("  opened: {srcs}");
+    let plain = s.js(&format!("return window.__e2eSrcs.filter({PLAIN})")).await;
+    assert_eq!(plain, json!([]), "the loupe showed the camera's picture of an edited photo: {srcs}");
+    let (fw, fh) = (fit["w"].as_f64().unwrap(), fit["h"].as_f64().unwrap());
+    assert!((fw / fh - 1.5).abs() < 0.03 && fw <= 2002.0, "the turned 3:2 crop of a 3000×2000 photo is at most 2000 wide: {fit}");
+
+    // Z: the chosen level (1:1) about the middle.
+    s.press("z").await;
+    let z = s
+        .wait_js(
+            "(() => { const st = document.querySelector('.viewer-stage'), i = document.querySelector('#viewer-img'); \
+             if (!st.classList.contains('zoomed') || st.classList.contains('loading') || !i.src.includes('w=8192') || !i.complete || !i.naturalWidth) return null; \
+             const r = i.getBoundingClientRect(), sr = st.getBoundingClientRect(); \
+             return {w: i.naturalWidth, h: i.naturalHeight, src: i.src, fx: (sr.left + st.clientWidth / 2 - r.left) / r.width, fy: (sr.top + st.clientHeight / 2 - r.top) / r.height, \
+               x0: Math.max(0, (sr.left - r.left) / r.width), y0: Math.max(0, (sr.top - r.top) / r.height), x1: Math.min(1, (sr.left + st.clientWidth - r.left) / r.width), y1: Math.min(1, (sr.top + st.clientHeight - r.top) / r.height), level: document.querySelector('#viewer-zoom').value}; })()",
+            30,
+            Value::is_object,
+        )
+        .await;
+    println!("  zoomed: {z}");
+    let (zw, zh) = (z["w"].as_f64().unwrap(), z["h"].as_f64().unwrap());
+    assert!(z["src"].as_str().unwrap().contains("&e="), "zoomed on the edit: {z}");
+    assert!(
+        (zw / zh - fw / fh).abs() < 0.02 && zw >= fw - 2.0 && zw <= 2002.0,
+        "the full-size picture has the edit's turned, cropped shape: {z} (fit {fit})"
+    );
+    assert!(
+        (z["fx"].as_f64().unwrap() - 0.5).abs() < 0.02 && (z["fy"].as_f64().unwrap() - 0.5).abs() < 0.02,
+        "its middle is under the view's middle: {z}"
+    );
+    assert_eq!(z["level"], json!("1"), "the picker says 1:1");
+    // The part on screen against the same part of the render in the fit view.
+    s.js(&format!(
+        "window.__e2eZoomCmp = null; (async () => {{ const load = async (u) => {{ const im = new Image(); im.crossOrigin = 'anonymous'; im.src = u; await im.decode(); return im; }}; \
+         const z = {z}; const a = await load(z.src), b = await load({fs}); const N = 24; \
+         const part = (im) => {{ const k = document.createElement('canvas'); k.width = N; k.height = N; const g = k.getContext('2d'); g.imageSmoothingQuality = 'high'; \
+           g.drawImage(im, z.x0 * im.naturalWidth, z.y0 * im.naturalHeight, (z.x1 - z.x0) * im.naturalWidth, (z.y1 - z.y0) * im.naturalHeight, 0, 0, N, N); return g.getImageData(0, 0, N, N).data; }}; \
+         const p = part(a), q = part(b); let d = 0; for (let i = 0; i < p.length; i += 4) for (let k = 0; k < 3; k++) d += Math.abs(p[i + k] - q[i + k]); \
+         window.__e2eZoomCmp = {{diff: d / (N * N * 3)}}; }})().catch((e) => window.__e2eZoomCmp = {{error: String(e)}}); return 1",
+        fs = json!(fit["src"])
+    ))
+    .await;
+    let cmp = s.wait_js("window.__e2eZoomCmp", 30, |v| !v.is_null()).await;
+    println!("  zoomed part vs the render there: {cmp}");
+    assert!(cmp["diff"].as_f64().is_some_and(|d| d < 8.0), "the zoomed view shows the render's part of the photo: {cmp}");
+    s.shot("07i-zoom-edit-1to1").await;
+    // Ctrl/⌘ + = and −: a level up (2:1) and back.
+    s.press("Mod+=").await;
+    s.wait_js("document.querySelector('#viewer-zoom').value", 5, |v| v == &json!("2")).await;
+    s.press("Mod+-").await;
+    s.wait_js("document.querySelector('#viewer-zoom').value", 5, |v| v == &json!("1")).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('.viewer-stage').classList.contains('zoomed')", 5, TRUE).await;
+
+    // Edit: no frame of the photo unedited before the GPU's own.
+    s.js(WATCH_SRCS).await;
+    s.press("d").await;
+    s.wait_js(
+        "(() => { const v = document.querySelector('#viewer-canvas'); return !!v && !v.classList.contains('under') && v.width > 0; })()",
+        20,
+        TRUE,
+    )
+    .await;
+    let plain = s.js(&format!("return window.__e2eSrcs.filter({PLAIN})")).await;
+    assert_eq!(plain, json!([]), "Edit showed the camera's picture before its own: {}", s.js("return window.__e2eSrcs").await);
+    // Put the photo back as it was for the steps after (Reset: crop, straighten and the turn).
+    s.press("Mod+Shift+r").await;
+    s.wait_js(&format!("(async () => {{ const e = await window.__TAURI__.core.invoke('get_edit', {{path: {path}}}); return !e.crop && !(e.quarter ?? 0); }})()"), 10, TRUE).await;
+    s.js("window.__e2eObs?.disconnect(); return 1").await;
+    s.press("e").await;
+    s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
 }

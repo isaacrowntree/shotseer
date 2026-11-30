@@ -6,7 +6,7 @@ import { TidyFeature } from "./tidy.svelte";
 import { UpdatesFeature } from "./updates.svelte";
 import { marks } from "./marks.svelte";
 import { announce, announceProgress } from "./announce"; // stream F
-import { MAC, keyOf } from "./keys"; // stream F: a toast action's key chip
+import { MAC, keyOf, perform } from "./keys"; // stream F: a toast action's key chip; stream DESKUI: the menu zooms the loupe
 import type {
   AppInfo, AppUpdate, Batch, CardInfo, Cull, TetherInfo, Keep, Role, ServerEvent, SyncDone, SyncProgress, SyncStatus, ComponentProgress, ComponentsDone, ComponentStatus, UpdatesAvailable, ImportDone, ImportPreview, LibDay, MergeDone, MergeSummary, OldImports, Progress, Settings, Shot, Stream,
 } from "./types";
@@ -85,7 +85,7 @@ export class AppState {
   panels = $state(true);
   /** Ctrl/⌘+/: the shortcuts overlay. */
   helpOpen = $state(false);
-  settingsOpen = $state<false | "first" | "normal" | "tether">(false);
+  settingsOpen = $state<false | "first" | "normal" | "tether" | "phone" | "phone-pair">(false); // stream DESKUI: phone, phone-pair
   sync = new SyncFeature(this);
   comp = new UpdatesFeature(this);
   confirm = $state<null | { title: string; body: string; items: { k: string; v: string[] }[]; go: string; onGo: () => void; note?: string; focusGo?: boolean; cancel?: string; onCancel?: () => void }>(null);
@@ -423,8 +423,9 @@ export class AppState {
     else if (id === "report-problem") this.reportOpen = true;
     else if (id === "show-logs") commands.showLogs().catch((e) => this.showToast(String(e), true));
     else if (id === "sync") this.sync.show();
-    else if (id === "bigger") this.setTile(this.tile + 24);
-    else if (id === "smaller") this.setTile(this.tile - 24);
+    // Stream DESKUI: the Mac's ⌘= and ⌘− (View menu) zoom the photo while the loupe is open, as Lightroom's.
+    else if (id === "bigger") { if (!(this.viewer && perform("zoom-in"))) this.setTile(this.tile + 24); }
+    else if (id === "smaller") { if (!(this.viewer && perform("zoom-out"))) this.setTile(this.tile - 24); }
     else if (id === "view-photos") this.showLibrary("photos");
     else if (id === "view-videos") this.showLibrary("videos");
     else if (id === "back") this.back();

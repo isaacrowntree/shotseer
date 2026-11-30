@@ -74,6 +74,12 @@
   }
 
   const rt = $derived(st?.runtime ?? null);
+  // Stream DESKUI: "Pair a phone…" in the window's phone badge opens Settings here and shows a code
+  // as soon as the address is ready.
+  let pairAsked = false;
+  $effect(() => {
+    if (app.settingsOpen === "phone-pair" && !pairAsked && st?.on && rt?.step === "ready" && !pairing) { pairAsked = true; pair(); }
+  });
   const left = $derived(pairing ? Math.max(0, Math.round((pairing.until_ms - now) / 1000)) : 0);
   const when = (ms?: number | null) => (ms ? new Date(ms).toLocaleString() : "never");
 </script>

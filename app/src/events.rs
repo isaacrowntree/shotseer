@@ -33,6 +33,8 @@ events! {
     "menu" => MenuEvent(String);
     /// The phone library's state changed (serving, a problem, the certificate…).
     "mobile-status" => MobileStatusEvent(siftshot::mobile::Status);
+    /// Stream DESKUI: whether phones can reach the library now, and from where (the window's badge).
+    "phone-reach" => PhoneReachEvent(crate::mobile::PhoneReach);
     /// A message to show briefly (Mac menu actions).
     "toast" => ToastEvent(String);
     /// A file or folder to open (Explorer menu, siftshot:// link, Finder): answer with `ack_open`.

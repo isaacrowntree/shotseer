@@ -13,6 +13,7 @@ pub(super) async fn steps(mut c: &mut Ctx) {
     step!(c, tether_batch_keeps_scroll_and_marks);
     step!(c, mark_from_month_view);
     step!(c, export_right_after_a_drag);
+    step!(c, month_filter_shows_picks_and_steps_through_them); // stream DESKUI
 }
 
 /// The photo library's year folder, here.
@@ -291,4 +292,57 @@ async fn export_right_after_a_drag(c: &mut Ctx) {
     s.wait_js("!document.querySelector('.develop')", 5, TRUE).await;
     s.press("Escape").await;
     s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+}
+
+/// Stream DESKUI: the month view has the day view's Show toolbar. Picks shows only picks, and the loupe
+/// opened from it steps through those alone (next and previous); All again shows the month.
+async fn month_filter_shows_picks_and_steps_through_them(c: &mut Ctx) {
+    let s = &c.s;
+    s.wait_js("document.querySelector('#main .toolbar h1')?.textContent", 10, |v| v.as_str().is_some_and(|t| t.contains("November"))).await;
+    s.wait_js("!!document.querySelector('#main .toolbar [data-filter=picks]')", 5, TRUE).await;
+    let count = "document.querySelectorAll('#main .tile').length";
+    let all = s.wait_js(count, 20, |v| v.as_u64().unwrap_or(0) > 4).await.as_u64().unwrap();
+    // Two picks, in the grid.
+    let a = tag(s, "document.querySelectorAll('#main .tile')[1]", "month-a").await;
+    let b = tag(s, "document.querySelectorAll('#main .tile')[3]", "month-b").await;
+    for t in [&a, &b] {
+        s.click(t).await;
+        s.press("p").await;
+        s.wait_js(&format!("document.querySelector('{t}').classList.contains('flag-pick')"), 5, TRUE).await;
+    }
+    let keys = s.js(&format!("return [document.querySelector('{a}').dataset.key, document.querySelector('{b}').dataset.key]")).await;
+    s.click("#main [data-filter=picks]").await;
+    let n = s.wait_js(count, 5, |v| v.as_u64().is_some_and(|n| n >= 2 && n < all)).await.as_u64().unwrap();
+    let only = s.js("return [...document.querySelectorAll('#main .tile')].every(t => t.classList.contains('flag-pick'))").await;
+    assert_eq!(only, json!(true), "Picks shows picks only");
+    let shown = s.js("return [...document.querySelectorAll('#main .tile')].map(t => t.dataset.key)").await;
+    for k in keys.as_array().unwrap() {
+        assert!(shown.as_array().unwrap().contains(k), "{k} is among the picks shown: {shown}");
+    }
+    s.shot("19b-month-picks").await;
+    // The loupe steps through the picks alone.
+    s.press_on("#main .tile", "Enter").await;
+    let title = "document.querySelector('#viewer-title')?.textContent";
+    s.wait_js(title, 10, |v| v.as_str().is_some_and(|t| t.contains(&format!("1 of {n}")))).await;
+    for i in 2..=n {
+        s.press("ArrowRight").await;
+        s.wait_js(title, 5, |v| v.as_str().is_some_and(|t| t.contains(&format!("{i} of {n}")))).await;
+        s.wait_js("!!document.querySelector('#viewer-marks .flag.pick')", 5, TRUE).await;
+    }
+    s.press("ArrowLeft").await;
+    s.wait_js(title, 5, |v| v.as_str().is_some_and(|t| t.contains(&format!("{} of {n}", n - 1)))).await;
+    s.press("Escape").await;
+    s.wait_js("!document.querySelector('#viewer')", 5, TRUE).await;
+    // All again, the two picks cleared.
+    s.click("#main [data-filter=all]").await;
+    s.wait_js(count, 5, |v| v.as_u64() == Some(all)).await;
+    for (i, k) in keys.as_array().unwrap().iter().enumerate() {
+        // The tiles were drawn again when All came back: found by their photo.
+        let t = tag(s, &format!("[...document.querySelectorAll('#main .tile')].find(t => t.dataset.key === {k})"), &format!("month-u{i}"))
+            .await;
+        let t = &t;
+        s.click(t).await;
+        s.press("u").await;
+        s.wait_js(&format!("!document.querySelector('{t}').classList.contains('flag-pick')"), 5, TRUE).await;
+    }
 }
