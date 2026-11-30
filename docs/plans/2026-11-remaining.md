@@ -112,7 +112,8 @@ From the "Rust quality" table and maturity list in 2026-11-ui-fixes.md, minus wh
 ### MIST: done (branch stream-MIST, 2026-11-30)
 Mist, a Black Pro-Mist filter (process 4, ADR 0019 addendum "stream MIST"): CPU `develop::mist`, GPU in
 `gldevelop.ts` (picture to a texture, seven grids, one filter pass), the Edit panel's Presence section,
-`suggest-edit --params '{"mist":N}'`, the club style at Mist 40 with Pop 20. Left:
+`suggest-edit --params '{"mist":N}'`, the club style at Mist 40 with Pop 20. `cargo xtask check` and
+`cargo xtask e2e --linux` pass (GPU vs Rust at Mist 60: 0.94 per channel with Mist against 2.47 without). Left:
 - The owner's verdict on Mist 40 over a whole night (tuned on three frames: DSC01019, DSC01082, DSC01112).
 - The macOS and Windows UI routes for the GPU parity step (Linux route run).
 - Perhaps Mist through the subject mask (today the whole frame, as a real filter).
@@ -202,6 +203,8 @@ frames land in Suggested rejects.
 - Stream LIVEPUB saw one Linux UI run fail at the very first step: WebKit drew no frames at all, before any app code
   ran, and the rerun passed. It was put down to the container stalling but not proven. If it happens again, find the
   cause (Xvfb/WebKitGTK start-up and the software GL sink) rather than retrying.
+- Stream MIST (2026-11-30) saw a second one: `find_a_clip_by_whats_in_it` timed out with the clip player's
+  `currentTime` stuck at 0 (ALSA found no sound card just before); the next full run passed. Unproven, as above.
 
 ## 4. Running a stream
 
