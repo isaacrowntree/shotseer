@@ -38,7 +38,8 @@
     ? `Lightroom's basic tone, white balance and crop, read from its sidecar: close to Lightroom's look, not the same. Exports and thumbnails use it until you change something here.${origin?.not_carried.length ? ` Not carried: ${origin.not_carried.join("; ")}.` : ""}`
     : "");
   const MOD = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl";
-  const GROUPS = ["Light", "Colour"] as const;
+  // Presence: Pop and Sheen (process 3), local contrast inside the subject mask.
+  const GROUPS = ["Light", "Presence", "Colour"] as const;
   const angle = SLIDERS.find((s) => s.id === "angle")!;
   const val = (k: Key) => (edit[k] as number) ?? 0;
   const clamp = (s: SliderDef, v: number) => Math.min(s.max, Math.max(s.min, v));

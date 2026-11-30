@@ -37,55 +37,93 @@ fn feather() -> f32 {
 }
 
 /// The subject mask: everything outside every ellipse is darkened by `ev` stops (a vignette
-/// centred on the people).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+/// centred on the people). `faces` (process 3) are the faces Sheen leaves alone, in the same
+/// coordinates: Sheen is for long hair, never faces or the wisps at their edge.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
 pub struct Mask {
     pub ellipses: Vec<Ellipse>,
     /// Darkening outside, in EV (0…4; negative brightens the surround, −2 at most).
     pub ev: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub faces: Vec<Ellipse>,
 }
 
 impl Mask {
     /// Values in range, NaN out; None when nothing is left (no ellipse, or no darkening).
     pub fn sanitize(&self) -> Option<Mask> {
+        self.sanitize_keep(false)
+    }
+
+    /// [`Mask::sanitize`]; with `flat`, a mask that darkens nothing is kept (it still says where
+    /// Pop and Sheen act, process 3).
+    pub fn sanitize_keep(&self, flat: bool) -> Option<Mask> {
         let f = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
-        let ellipses: Vec<Ellipse> = self
-            .ellipses
-            .iter()
-            .filter(|e| [e.cx, e.cy, e.rx, e.ry].iter().all(|v| v.is_finite()))
-            .take(MAX_ELLIPSES)
-            .map(|e| Ellipse {
-                cx: f(e.cx, -0.5, 1.5, 0.5),
-                cy: f(e.cy, -0.5, 1.5, 0.5),
-                rx: f(e.rx, 0.01, 2.0, 0.3),
-                ry: f(e.ry, 0.01, 2.0, 0.3),
-                feather: f(e.feather, 0.0, 1.0, 0.6),
-            })
-            .collect();
+        let clean = |list: &[Ellipse]| -> Vec<Ellipse> {
+            list.iter()
+                .filter(|e| [e.cx, e.cy, e.rx, e.ry].iter().all(|v| v.is_finite()))
+                .take(MAX_ELLIPSES)
+                .map(|e| Ellipse {
+                    cx: f(e.cx, -0.5, 1.5, 0.5),
+                    cy: f(e.cy, -0.5, 1.5, 0.5),
+                    rx: f(e.rx, 0.01, 2.0, 0.3),
+                    ry: f(e.ry, 0.01, 2.0, 0.3),
+                    feather: f(e.feather, 0.0, 1.0, 0.6),
+                })
+                .collect()
+        };
+        let (ellipses, faces) = (clean(&self.ellipses), clean(&self.faces));
         let ev = f(self.ev, -2.0, 4.0, 0.0);
-        (!ellipses.is_empty() && ev != 0.0).then_some(Mask { ellipses, ev })
+        (!ellipses.is_empty() && (ev != 0.0 || flat)).then_some(Mask { ellipses, ev, faces })
     }
 
     /// How much of the darkening applies at a point of a `w`×`h` output (pixels): 0 inside a
     /// subject, 1 outside them all.
     pub fn weight(&self, x: f32, y: f32, w: f32, h: f32) -> f32 {
-        let l = w.max(h);
-        let mut m = 1f32;
-        for e in &self.ellipses {
-            let dx = (x - e.cx * w) / (e.rx * l);
-            let dy = (y - e.cy * h) / (e.ry * l);
-            let r = (dx * dx + dy * dy).sqrt();
-            let t = if e.feather > 0.0 {
-                ((r - 1.0) / e.feather + 1.0).clamp(0.0, 1.0)
-            } else if r > 1.0 {
-                1.0
-            } else {
-                0.0
-            };
-            m = m.min(t * t * (3.0 - 2.0 * t));
-        }
-        m
+        outside(&self.ellipses, x, y, w, h)
     }
+
+    /// How far a point is from every face (0 inside one, 1 clear of them all); 1 without faces.
+    pub fn face_weight(&self, x: f32, y: f32, w: f32, h: f32) -> f32 {
+        outside(&self.faces, x, y, w, h)
+    }
+}
+
+/// 0 inside any of `ells` (feathered), 1 outside them all, at a point of a `w`×`h` output.
+fn outside(ells: &[Ellipse], x: f32, y: f32, w: f32, h: f32) -> f32 {
+    let l = w.max(h);
+    let mut m = 1f32;
+    for e in ells {
+        let dx = (x - e.cx * w) / (e.rx * l);
+        let dy = (y - e.cy * h) / (e.ry * l);
+        let r = (dx * dx + dy * dy).sqrt();
+        let t = if e.feather > 0.0 {
+            ((r - 1.0) / e.feather + 1.0).clamp(0.0, 1.0)
+        } else if r > 1.0 {
+            1.0
+        } else {
+            0.0
+        };
+        m = m.min(t * t * (3.0 - 2.0 * t));
+    }
+    m
+}
+
+/// How much a display-space colour (0…1) reads as skin: the orange hue band with some saturation, as
+/// Skin luminance uses it (mirrored in gldevelop.ts, `skinW`). With the colour's HSV saturation.
+pub fn skin_weight(c: [f32; 3]) -> (f32, f32) {
+    let mx = c[0].max(c[1]).max(c[2]);
+    let mn = c[0].min(c[1]).min(c[2]);
+    let d = mx - mn + 1e-9;
+    let h = if mx == c[0] {
+        ((c[1] - c[2]) / d).rem_euclid(6.0)
+    } else if mx == c[1] {
+        (c[2] - c[0]) / d + 2.0
+    } else {
+        (c[0] - c[1]) / d + 4.0
+    } * 60.0;
+    let s = if mx > 0.0 { (mx - mn) / (mx + 1e-9) } else { 0.0 };
+    (band(h, 25.0, 25.0) * ((s - 0.12) / 0.2).clamp(0.0, 1.0), s)
 }
 
 /// Hue band weight: 1 at `centre`, 0 from `width` degrees away (wrapping).
@@ -291,7 +329,11 @@ mod tests {
             purple_sat: p.purple_sat * 100.0,
             purple_lum: p.purple_lum * 100.0,
             skin_lum: p.skin_lum * 100.0,
-            mask: p.vignette.map(|(cx, cy, rx, ry, ev, feather)| Mask { ellipses: vec![Ellipse { cx, cy, rx, ry, feather }], ev }),
+            mask: p.vignette.map(|(cx, cy, rx, ry, ev, feather)| Mask {
+                ellipses: vec![Ellipse { cx, cy, rx, ry, feather }],
+                ev,
+                faces: vec![],
+            }),
             ..Default::default()
         }
     }
@@ -363,7 +405,7 @@ mod tests {
     fn mask_darkens_outside_the_subjects() {
         let grey = RgbImage::from_pixel(300, 200, image::Rgb([128, 128, 128]));
         let ell = |cx: f32| Ellipse { cx, cy: 0.5, rx: 0.1, ry: 0.1, feather: 0.3 };
-        let e = Edit { mask: Some(Mask { ellipses: vec![ell(0.25), ell(0.75)], ev: 1.0 }), ..Default::default() };
+        let e = Edit { mask: Some(Mask { ellipses: vec![ell(0.25), ell(0.75)], ev: 1.0, faces: vec![] }), ..Default::default() };
         let mut out = grey.clone();
         tone(&mut out, &e);
         assert_eq!(out.get_pixel(75, 100)[0], 128, "inside the first subject");
@@ -399,9 +441,11 @@ mod tests {
         let json = serde_json::to_string(&v1).unwrap();
         assert!(!json.contains("blacks") && !json.contains("mask"), "{json}");
         // A hostile mask is held in range; one without ellipses or darkening is none.
-        let wild = Mask { ellipses: vec![Ellipse { cx: f32::NAN, cy: 0.5, rx: 1.0, ry: 1.0, feather: 0.5 }], ev: 1.0 };
+        let wild = Mask { ellipses: vec![Ellipse { cx: f32::NAN, cy: 0.5, rx: 1.0, ry: 1.0, feather: 0.5 }], ev: 1.0, faces: vec![] };
         assert_eq!(wild.sanitize(), None);
-        let big = Mask { ellipses: vec![Ellipse { cx: 9.0, cy: 0.5, rx: 50.0, ry: 0.0, feather: 7.0 }; 20], ev: 99.0 }.sanitize().unwrap();
+        let big = Mask { ellipses: vec![Ellipse { cx: 9.0, cy: 0.5, rx: 50.0, ry: 0.0, feather: 7.0 }; 20], ev: 99.0, faces: vec![] }
+            .sanitize()
+            .unwrap();
         assert_eq!(
             (big.ellipses.len(), big.ev, big.ellipses[0].cx, big.ellipses[0].rx, big.ellipses[0].ry),
             (MAX_ELLIPSES, 4.0, 1.5, 2.0, 0.01)

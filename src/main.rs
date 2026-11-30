@@ -550,20 +550,20 @@ pub(crate) enum Cmd {
         out: Option<PathBuf>,
     },
     /// Store a suggested edit for a photo: the colour and subject half (exposure, white balance,
-    /// blacks, highlight roll-off, purple/skin, vibrance, the subject mask), never its crop. The owner
+    /// blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop and sheen), never its crop. The owner
     /// applies or dismisses it in the library.
     SuggestEdit {
         /// The photo.
         file: PathBuf,
         /// The look as JSON: only the fields you change, in the develop sliders' units, e.g.
-        /// '{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4}}'.
+        /// '{"exposure":1.1,"blacks":-40,"rolloff":60,"purple_sat":-25,"skin_lum":12,"mask":{"ellipses":[{"cx":0.55,"cy":0.47,"rx":0.26,"ry":0.32}],"ev":1.4},"pop":35}'.
         #[arg(long)]
         params: Option<String>,
         /// Compute it from the faces (or marked subjects) and the frame's stats; --params then refines it.
         #[arg(long)]
         auto: bool,
         /// The look --auto makes: natural (corrects, the colour tamed) or club (lean into the darkness,
-        /// the colour and the people lifted: premium club photos).
+        /// the people lifted and popped, colour as shot: premium club photos).
         #[arg(long, value_enum, default_value_t = StyleArg::Natural, requires = "auto")]
         style: StyleArg,
         /// Why, in a few words (shown to the owner). --auto gives its own when left out.
@@ -990,6 +990,13 @@ pub enum SegmentCmd {
         #[arg(long, short = 'n')]
         dry_run: bool,
     },
+}
+
+/// `suggest-edit --style`.
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum StyleArg {
+    Natural,
+    Club,
 }
 
 /// `tether --source`.

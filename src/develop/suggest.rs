@@ -35,6 +35,10 @@ pub struct Look {
     pub purple_lum: f32,
     pub skin_lum: f32,
     pub mask: Option<Mask>,
+    /// Process 3: local contrast through the subject mask (Clarity), 0…100.
+    pub pop: f32,
+    /// Process 3: fine local contrast toward glints in dark surroundings (hair sheen; Texture), 0…100.
+    pub sheen: f32,
 }
 
 impl Look {
@@ -56,6 +60,8 @@ impl Look {
             purple_lum: e.purple_lum,
             skin_lum: e.skin_lum,
             mask: e.mask,
+            pop: e.pop,
+            sheen: e.sheen,
         }
     }
 
@@ -77,6 +83,8 @@ impl Look {
             purple_lum: self.purple_lum,
             skin_lum: self.skin_lum,
             mask: self.mask.clone(),
+            pop: self.pop,
+            sheen: self.sheen,
             process: PROCESS,
             ..onto.clone()
         }
@@ -396,9 +404,13 @@ pub fn auto(now: &Edit, st: &Stats, subjects: &[Subject], marked: bool) -> (Look
         Some((cx, cy, hw, hh)) => {
             why.push(format!("vignette on the {}", if marked { "marked subjects" } else { "people" }));
             let (cy, min_rx, min_ry) = if marked { (cy, 0.2, 0.26) } else { ((cy + FACE_TO_BODY).min(0.7), 0.3, 0.38) };
-            Mask { ellipses: vec![Ellipse { cx, cy, rx: (hw * 1.6).max(min_rx), ry: (hh * 1.8).max(min_ry), feather: 0.6 }], ev: 1.3 }
+            Mask {
+                ellipses: vec![Ellipse { cx, cy, rx: (hw * 1.6).max(min_rx), ry: (hh * 1.8).max(min_ry), feather: 0.6 }],
+                ev: 1.3,
+                faces: vec![],
+            }
         }
-        None => Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.38, ry: 0.45, feather: 0.6 }], ev: 0.8 },
+        None => Mask { ellipses: vec![Ellipse { cx: 0.5, cy: 0.55, rx: 0.38, ry: 0.45, feather: 0.6 }], ev: 0.8, faces: vec![] },
     });
     let reason = if why.is_empty() { "a firmer floor and a gentle vignette".to_string() } else { why.join(", ") };
     (look, reason)
@@ -506,34 +518,69 @@ pub fn auto_styled(file: &Path, faces: &[crate::faces::Face], style: Style) -> O
     let (look, why) = auto(&s.edit, &s.stats, &s.subjects, s.marked);
     Some(match style {
         Style::Natural => (look, why),
-        Style::Club => club(look, &why),
+        Style::Club => club(look, &why, &face_keepouts(&s.faces, s.image.width(), s.image.height())),
     })
 }
 
-/// The club look over a natural one, the same steps on every frame: the people +0.35 EV, contrast and
-/// a deep floor, the lights held (roll-off), the club's colour kept rich rather than tamed, vibrance
-/// and a little saturation, skin glowing, white balance only nudged, and the dark around the people
-/// leaned into (the mask's falloff to -2 EV over a tighter feather).
-pub fn club(mut look: Look, why: &str) -> (Look, String) {
+/// The detected faces as the ellipses Sheen keeps out of (`Mask::faces`): each box grown 25% with
+/// nothing changed inside, fading in over a further third (the wisps at the face's edge stay as shot).
+pub fn face_keepouts(faces: &[FaceBox], w: u32, h: u32) -> Vec<Ellipse> {
+    let l = w.max(h).max(1) as f32;
+    faces
+        .iter()
+        .take(super::grade::MAX_ELLIPSES)
+        .map(|f| Ellipse {
+            cx: f.x + f.w / 2.0,
+            cy: f.y + f.h / 2.0,
+            rx: f.w * w as f32 / l / 2.0 * 1.25 / 0.75,
+            ry: f.h * h as f32 / l / 2.0 * 1.25 / 0.75,
+            feather: 0.25,
+        })
+        .collect()
+}
+
+/// Pop and Sheen in the club look: the people crisp, not crunchy, and highlights on long hair (never
+/// faces or skin), tuned on synthetic dark frames (`presence::tests`).
+pub const CLUB_POP: f32 = 35.0;
+pub const CLUB_SHEEN: f32 = 50.0;
+
+/// The club look over a natural one, the same steps on every frame, exposure and local contrast only
+/// (the owner: skin stays as shot, so no colour moves): the people +0.35 EV, a deep floor, the lights
+/// held (roll-off), the dark around the people leaned into (the mask's falloff to −2.3 EV over a
+/// tighter feather, the ellipse a little larger and lower so bodies stay lit), the people popped as a
+/// whole (Pop) inside it and highlights on their long hair (Sheen, the `faces` kept out). White
+/// balance, saturation, vibrance, contrast and the purple and skin tools are left at zero.
+pub fn club(mut look: Look, why: &str, faces: &[Ellipse]) -> (Look, String) {
     look.exposure = (look.exposure + 0.35).clamp(-4.0, 4.0);
-    look.contrast = look.contrast.max(20.0);
     look.blacks = look.blacks.min(-65.0);
     look.rolloff = look.rolloff.max(65.0);
-    look.purple_sat = 10.0;
-    look.purple_lum = -10.0;
-    look.saturation = look.saturation.max(10.0);
-    look.vibrance = look.vibrance.max(30.0);
-    look.skin_lum = look.skin_lum.max(15.0);
-    look.temp = (look.temp * 0.5).round();
-    look.tint = (look.tint * 0.5).round();
+    look.contrast = 0.0;
+    look.temp = 0.0;
+    look.tint = 0.0;
+    look.saturation = 0.0;
+    look.vibrance = 0.0;
+    look.skin_lum = 0.0;
+    look.purple_sat = 0.0;
+    look.purple_lum = 0.0;
+    look.pop = CLUB_POP;
+    look.sheen = CLUB_SHEEN;
     if let Some(m) = look.mask.as_mut() {
-        m.ev = m.ev.max(2.0);
+        m.ev = 2.3;
+        m.faces = faces.to_vec();
         for e in &mut m.ellipses {
-            e.feather = 0.5;
+            e.feather = 0.4;
+            e.rx = (e.rx + 0.04).min(2.0);
+            e.ry = (e.ry + 0.06).min(2.0);
+            e.cy = (e.cy + 0.03).min(1.5);
         }
     }
     let ev = look.exposure;
-    (look, format!("club: the people {ev:+.2} EV, deep blacks, the colour lifted, the dark around them leaned into ({why})"))
+    (
+        look,
+        format!(
+            "club: the people {ev:+.2} EV and popped, hair lifted, deep blacks, the dark around them leaned into, colour as shot ({why})"
+        ),
+    )
 }
 
 // ---------- the store ----------
@@ -697,9 +744,10 @@ mod tests {
         assert!(why.contains("marked subjects") && why.contains("purple"), "{why}");
     }
 
-    /// The club style: the same steps on every frame, over the natural look.
+    /// The club style: the same steps on every frame, over the natural look, exposure and local
+    /// contrast only (no colour moves: skin stays as shot).
     #[test]
-    fn club_leans_into_the_dark_and_lifts_colour_and_people() {
+    fn club_is_exposure_mask_and_pop_only() {
         let st = Stats {
             mean: 0.05,
             median: 0.05,
@@ -707,19 +755,31 @@ mod tests {
             clipped_bright: 0.0,
             clipped_dark: 0.1,
             purple: 0.1,
-            rb: 1.0,
-            g: 1.0,
+            rb: 0.8,
+            g: 1.1,
             subject: Some(0.05),
         };
         let face = [Subject { x: 0.5, y: 0.3, r: 0.04 }];
         let (natural, why) = auto(&Edit::default(), &st, &face, false);
-        let (c, cwhy) = club(natural.clone(), &why);
+        let faces = face_keepouts(&[FaceBox { x: 0.45, y: 0.2, w: 0.1, h: 0.15, score: 0.9 }], 600, 400);
+        assert!((faces[0].cx - 0.5).abs() < 1e-6 && (faces[0].rx - 0.1 / 2.0 * 1.25 / 0.75).abs() < 1e-5, "{faces:?}");
+        let (c, cwhy) = club(natural.clone(), &why, &faces);
         assert!((c.exposure - natural.exposure - 0.35).abs() < 1e-4);
-        assert!(c.blacks <= -65.0 && c.contrast >= 20.0 && c.purple_sat > 0.0 && c.vibrance >= 30.0);
-        let m = c.mask.clone().unwrap();
-        assert!(m.ev >= 2.0 && m.ellipses[0].feather == 0.5 && m.ellipses[0].cx == natural.mask.as_ref().unwrap().ellipses[0].cx);
+        assert!(c.blacks <= -65.0 && c.rolloff >= 65.0);
+        let colour = [c.temp, c.tint, c.saturation, c.vibrance, c.skin_lum, c.purple_sat, c.purple_lum, c.contrast];
+        assert_eq!(colour, [0.0; 8], "no colour moves: {c:?}");
+        assert_eq!((c.pop, c.sheen), (CLUB_POP, CLUB_SHEEN));
+        let (m, n) = (c.mask.clone().unwrap(), natural.mask.clone().unwrap());
+        let (e, ne) = (m.ellipses[0], n.ellipses[0]);
+        assert!(m.ev == 2.3 && e.feather == 0.4 && e.cx == ne.cx && m.faces == faces, "{m:?}");
+        assert!(
+            (e.rx - ne.rx - 0.04).abs() < 1e-5 && (e.ry - ne.ry - 0.06).abs() < 1e-5 && (e.cy - ne.cy - 0.03).abs() < 1e-5,
+            "{e:?} {ne:?}"
+        );
         assert!(cwhy.starts_with("club:"), "{cwhy}");
-        assert_eq!(club(natural.clone(), &why).0, c, "deterministic");
+        assert_eq!(club(natural.clone(), &why, &faces).0, c, "deterministic");
+        // The edit it makes renders with process 3 (Pop and Sheen).
+        assert_eq!(c.onto(&Edit::default()).process, crate::develop::PRESENCE_PROCESS);
     }
 
     /// The owner's grading of a real night (2026-11-30): in a dark room the exposure follows the median

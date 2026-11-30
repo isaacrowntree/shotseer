@@ -659,7 +659,10 @@ fn every_field() -> Edit {
         mask: Some(crate::develop::grade::Mask {
             ellipses: vec![crate::develop::grade::Ellipse { cx: 0.55, cy: 0.47, rx: 0.26, ry: 0.32, feather: 0.6 }],
             ev: 1.4,
+            faces: vec![crate::develop::grade::Ellipse { cx: 0.5, cy: 0.3, rx: 0.05, ry: 0.07, feather: 0.25 }],
         }),
+        pop: 35.0,
+        sheen: 40.0,
     }
 }
 
@@ -890,8 +893,15 @@ fn grading_tools_map_to_lightroom_fields() {
         assert!(xml.contains(f), "{f} in {xml}");
     }
     assert!(m.kept.iter().any(|k| k.contains("subject mask")), "{:?}", m.kept);
+    // Pop and Sheen through the mask: Lightroom doesn't get them (it would apply them everywhere).
+    assert!(!xml.contains("Clarity2012") && !xml.contains("crs:Texture"), "{xml}");
+    assert!(m.kept.iter().any(|k| k.contains("Pop and Sheen")), "{:?}", m.kept);
+    // Without a mask they are Clarity and Texture.
+    let whole = Edit { pop: 35.0, sheen: 40.0, ..Default::default() };
+    let xml = run(None, &Want { edit: whole, ..Default::default() }, Force::default()).xml.unwrap();
+    assert!(xml.contains("crs:Clarity2012=\"+35\"") && xml.contains("crs:Texture=\"+40\""), "{xml}");
     // An edit without them writes none of them.
     let plain =
         run(None, &Want { edit: Edit { exposure: 0.5, ..Default::default() }, ..Default::default() }, Force::default()).xml.unwrap();
-    assert!(!plain.contains("Blacks2012") && !plain.contains("AdjustmentPurple"), "{plain}");
+    assert!(!plain.contains("Blacks2012") && !plain.contains("AdjustmentPurple") && !plain.contains("Clarity2012"), "{plain}");
 }

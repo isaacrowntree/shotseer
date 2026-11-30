@@ -258,7 +258,7 @@ pub fn suggest_edit(
     }
     if let Some(p) = &params {
         let v: serde_json::Value = serde_json::from_str(p).map_err(|e| fail(Code::Usage, format!("--params isn't JSON: {e}")))?;
-        look = Look::overlay(&look, &v).map_err(|e| fail_hint(Code::Usage, format!("{e:#}"), "Fields: exposure, contrast, highlights, shadows, blacks, rolloff, temp, tint, vibrance, saturation, purple_sat, purple_lum, skin_lum, mask {ellipses: [{cx, cy, rx, ry, feather}], ev}. Never crop or angle."))?;
+        look = Look::overlay(&look, &v).map_err(|e| fail_hint(Code::Usage, format!("{e:#}"), "Fields: exposure, contrast, highlights, shadows, blacks, rolloff, temp, tint, vibrance, saturation, purple_sat, purple_lum, skin_lum, mask {ellipses: [{cx, cy, rx, ry, feather}], ev, faces: [ellipses Sheen keeps out of]}, pop, sheen (0…100: local contrast inside the mask; sheen on long hair only). Never crop or angle."))?;
     }
     let reason = match (reason, auto) {
         (Some(r), _) if !r.trim().is_empty() => r,
