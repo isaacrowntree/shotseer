@@ -55,6 +55,14 @@ The phone can look but not change anything: flags, stars and labels are shown, n
 
 ## Privacy and safety
 
+- **Always in sight.** While it's on, a badge in the window's title bar (at the top of the sidebar on Linux) says
+  where it can be reached from: **This network**, or **Online** in green when a phone anywhere on the internet can
+  open it; **Phone: problem** in orange when the tunnel is down, its connector keeps restarting or the DNS broker
+  can't be reached. It follows what Siftshot is actually serving, not just the switch. Click it (or
+  Ctrl+Shift+L, ⇧⌘L on a Mac) for the mode, the address, how many phones are paired, a big **Turn off / Turn on**
+  switch, **Pair a phone…**, and what else is using the internet right now (live publishing, a download). Turning
+  it off stops serving at once, the tunnel too; paired phones stay paired. The tray and menu bar icon's
+  **Phone Library** item says the same (a dot on the icon while it's online, a ring for a problem).
 - **Off until you turn it on**, and only the phones you pair can see anything. Each phone has its own key, and
   Settings › Phone lists them with **Revoke**. A revoked phone can't open the library, or any picture it saw, until
   it's paired again.

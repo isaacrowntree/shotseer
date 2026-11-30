@@ -81,12 +81,14 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "loupe", scope: "global", label: "Loupe: the selected photo large (from Edit: back to the plain loupe)", hint: "loupe", combos: [{ key: "e" }] },
   { id: "develop", scope: "global", label: "Edit (develop) the selected photo (again: back to the loupe)", hint: "edit", combos: [{ key: "d" }] },
   { id: "crop", scope: "global", label: "Crop and straighten (opens Edit; again: done)", hint: "crop", combos: [{ key: "r" }] },
-  { id: "zoom", scope: "global", label: "Zoom to 100% and back (or click the photo)", hint: "zoom", combos: [{ key: "z" }] },
+  { id: "zoom", scope: "global", label: "Zoom: Fit and the chosen level (1:1 unless the zoom menu says otherwise) about the middle; or click the photo to zoom about that point", hint: "zoom", combos: [{ key: "z" }] },
   { id: "escape", scope: "global", label: "Step back: out of zoom, then crop or Edit, then the loupe, then full screen (an open dialog first)", hint: "back",
     combos: [{ key: "escape" }] },
   { id: "export", scope: "global", label: "Export the selected photos: size, name, metadata, where to (the Export sheet)", hint: "export", combos: [{ key: "e", mod: true, shift: true }] },
   { id: "reveal", scope: "global", label: "Show the selected photo's file (the RAW) in File Explorer / Finder", combos: [{ key: "r", mod: true }] },
   { id: "settings", scope: "global", label: "Settings", combos: [{ key: ",", mod: true }] },
+  // Stream DESKUI: the phone library's badge (reachable from this network or from anywhere) and its on/off switch.
+  { id: "phone-reach", scope: "global", label: "Phone library: show where it can be reached from, with its on/off switch", hint: "phone", combos: [{ key: "l", mod: true, shift: true }] },
   // Stream F (J13-06): the card toast's "Import it" and File ▸ Import from Card… (Lightroom's key).
   { id: "import", scope: "global", label: "Import from the camera card", hint: "import", combos: [{ key: "i", mod: true, shift: true }] },
   { id: "find", scope: "global", label: "Search the library (shows the sidebar if it's hidden)", hint: "search", combos: [{ key: "f", mod: true }] },
@@ -163,7 +165,11 @@ export const SHORTCUTS: Shortcut[] = [
   // ---- loupe ----
   { id: "prev", scope: "loupe", label: "Previous photo", combos: [{ key: "arrowleft" }] },
   { id: "next", scope: "loupe", label: "Next photo", combos: [{ key: "arrowright" }] },
-  { id: "zoom-space", scope: "loupe", label: "Zoom to 100% and back (as Z; while tethered Space starts a segment)", combos: [{ key: " " }] },
+  { id: "zoom-space", scope: "loupe", label: "Zoom between Fit and the chosen level (as Z); in Edit, hold Space and drag to move around the photo (while tethered Space starts a segment)", combos: [{ key: " " }] },
+  // Stream DESKUI: Lightroom's Ctrl/⌘ + = and −, through Fit, Fill, 50%, 1:1, 2:1, 3:1 (in the grid they size the thumbnails).
+  { id: "zoom-in", scope: "loupe", label: "Zoom in a level (Fit, Fill, 50%, 1:1, 2:1, 3:1); pinch or Ctrl/⌘-scroll zooms smoothly about the pointer", hint: "zoom in",
+    combos: [{ key: "=", mod: true, shift: "any" }, { key: "+", mod: true, shift: "any" }], show: ["mod+="] },
+  { id: "zoom-out", scope: "loupe", label: "Zoom out a level", hint: "zoom out", combos: [{ key: "-", mod: true }], show: ["mod+-"] },
   { id: "filmstrip", scope: "loupe", label: "Show or hide the filmstrip", hint: "filmstrip", combos: [{ key: "f6" }] },
 
   // ---- develop ----

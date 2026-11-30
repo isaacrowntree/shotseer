@@ -1,7 +1,6 @@
 // Culling helpers shared by the grid, the loupe and Compare (stream E, E2): the visible auto-advance
 // toggle (J3-10), "Show latest" while tethering, the loupe filmstrip's window (long days don't render
-// every thumbnail), drag-to-pan for zoomed pictures (J3-13) and keeping the zoomed point when stepping
-// through a burst.
+// every thumbnail), drag-to-pan for zoomed pictures (J3-13) and pinch zoom (the zoom's maths: zoom.ts).
 import { store } from "./format";
 export { FILM_HALF, filmWindow } from "./filmstrip";
 
@@ -15,19 +14,6 @@ class CullPrefs {
 }
 
 export const cull = new CullPrefs();
-
-/** Where a zoomed view is looking: its scroll centre as fractions of what it scrolls. */
-export function viewFractions(el: HTMLElement): [number, number] {
-  const fx = el.scrollWidth > 0 ? (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth : 0.5;
-  const fy = el.scrollHeight > 0 ? (el.scrollTop + el.clientHeight / 2) / el.scrollHeight : 0.5;
-  return [fx, fy];
-}
-
-/** Look at the same fractions again (after the picture under it changed). */
-export function lookAt(el: HTMLElement, [fx, fy]: [number, number]) {
-  el.scrollLeft = fx * el.scrollWidth - el.clientWidth / 2;
-  el.scrollTop = fy * el.scrollHeight - el.clientHeight / 2;
-}
 
 /**
  * Drag to pan a scrolled (zoomed) element, as in Lightroom: press and move scrolls it; a press that
@@ -89,40 +75,8 @@ export function pannable(node: HTMLElement, active: () => boolean) {
   return { destroy() { end(); for (const [k, f, cap] of on) node.removeEventListener(k, f, cap); } };
 }
 
-/** A trackpad pinch on `node`, once per gesture: `dir` +1 spreading the fingers (zoom in), -1 pinching
- *  (zoom out), at the point between them. WebKit on macOS sends `gesture*` events with a scale; other
- *  engines (and WebKit for some trackpads) send `wheel` with `ctrlKey` set. The page itself never zooms. */
-export function pinchable(node: HTMLElement, on: (dir: 1 | -1, x: number, y: number) => void) {
-  let fired = false, acc = 0, idle: ReturnType<typeof setTimeout> | undefined;
-  type Gesture = Event & { scale: number; clientX: number; clientY: number };
-  const gstart = (e: Event) => { e.preventDefault(); fired = false; };
-  const gchange = (e: Event) => {
-    e.preventDefault();
-    const g = e as Gesture;
-    if (fired || Math.abs(g.scale - 1) < 0.12) return;
-    fired = true;
-    on(g.scale > 1 ? 1 : -1, g.clientX, g.clientY);
-  };
-  const gend = (e: Event) => { e.preventDefault(); fired = false; };
-  const wheel = (e: WheelEvent) => {
-    if (!e.ctrlKey) return; // a plain scroll pans the zoomed picture
-    e.preventDefault();
-    // One gesture is a run of wheel events; it ends when they stop.
-    clearTimeout(idle);
-    idle = setTimeout(() => { fired = false; acc = 0; }, 250);
-    if (fired) return;
-    acc += e.deltaY;
-    if (Math.abs(acc) < 12) return;
-    fired = true;
-    on(acc < 0 ? 1 : -1, e.clientX, e.clientY);
-  };
-  const on_: [string, EventListener][] = [["gesturestart", gstart], ["gesturechange", gchange], ["gestureend", gend], ["wheel", wheel as EventListener]];
-  for (const [k, f] of on_) node.addEventListener(k, f, { passive: false });
-  return { destroy() { clearTimeout(idle); for (const [k, f] of on_) node.removeEventListener(k, f); } };
-}
-
-/** Pinch and two-finger scroll in Edit (cropping, spots), continuous: `zoom(factor, x, y)` about the point
- *  between the fingers, `pan(dx, dy)` for a plain scroll while zoomed. WebKit on macOS sends `gesture*`
+/** Pinch and two-finger scroll in the loupe and Edit, continuous (stream DESKUI: Lightroom's smooth zoom):
+ *  `zoom(factor, x, y)` about the point between the fingers, `pan(dx, dy)` for a plain scroll while zoomed. WebKit on macOS sends `gesture*`
  *  with a running scale; other engines send `wheel` with `ctrlKey` for a pinch. Only while `active()`;
  *  the page itself never zooms. */
 export function editZoomable(node: HTMLElement, o: { active: () => boolean; zoom: (f: number, x: number, y: number) => void; pan: (dx: number, dy: number) => void }) {

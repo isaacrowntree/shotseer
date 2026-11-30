@@ -17,6 +17,8 @@
   let dlg: HTMLDialogElement;
   $effect(() => { dlg.showModal(); });
   // Opened from the tether bar: straight to the camera's values (J7-05).
+  // Stream DESKUI: from the phone badge's popover, straight to Settings › Phone.
+  $effect(() => { if (app.settingsOpen === "phone" || app.settingsOpen === "phone-pair") queueMicrotask(() => { const p = document.querySelector<HTMLElement>("#set-phone"); p?.scrollIntoView({ block: "start" }); if (app.settingsOpen === "phone") document.querySelector<HTMLElement>("#set-phone-on")?.focus(); }); });
   $effect(() => { if (app.settingsOpen === "tether") queueMicrotask(() => { const q = (a: string, b: string) => document.querySelector<HTMLElement>(a) ?? document.querySelector<HTMLElement>(b); q("#set-tether-section", "#set-tether")?.scrollIntoView({ block: "start" }); q("#set-tether-password", "#set-tether")?.focus(); }); });
   let tether = $state<TetherInfo | null>(null);
   const usb = $derived(app.tether?.usb ?? tether?.usb ?? null);

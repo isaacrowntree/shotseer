@@ -17,8 +17,10 @@ pub(crate) fn show_main(app: &AppHandle) {
 pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Menu<tauri::Wry>> {
     use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
     let mut m = MenuBuilder::new(app).item(&MenuItemBuilder::with_id("open", "Open Siftshot").build(app)?);
-    // Stream PHONE: the phone library's switch (ADR 0024).
-    let phone = CheckMenuItemBuilder::with_id("tray-phone", "Phone Library").checked(crate::mobile::is_on()).build(app)?;
+    // Stream PHONE: the phone library's switch (ADR 0024), with where it can be reached from now
+    // (stream DESKUI: "Phone Library: Online (anywhere)").
+    let reach = crate::mobile::reach_now();
+    let phone = CheckMenuItemBuilder::with_id("tray-phone", phone_label(&reach)).checked(reach.on).build(app)?;
     if !cards.is_empty() {
         m = m.separator();
         for c in cards {
@@ -45,6 +47,24 @@ pub(crate) fn tray_menu(app: &AppHandle, cards: &[PathBuf]) -> tauri::Result<Men
         .separator()
         .item(&MenuItemBuilder::with_id("quit", "Quit Siftshot").build(app)?)
         .build()
+}
+
+/// The tray's phone item: its switch's name and, while on, where phones can reach it from.
+pub(crate) fn phone_label(r: &crate::mobile::PhoneReach) -> String {
+    use crate::mobile::Reachable::*;
+    use siftshot::mobile::Reach;
+    let mode = match r.reach {
+        Reach::Auto => "Automatic",
+        Reach::Tunnel => "Anywhere",
+        Reach::Lan => "This Network",
+    };
+    match r.state {
+        Off => format!("Phone Library ({mode})"),
+        Starting => format!("Phone Library: Starting… ({mode})"),
+        Lan => format!("Phone Library: On This Network ({mode})"),
+        Online => format!("Phone Library: Online, Reachable from Anywhere ({mode})"),
+        Problem => format!("Phone Library: Problem ({mode})"),
+    }
 }
 
 pub(crate) fn on_tray_menu(app: &AppHandle, id: &str) {
@@ -147,28 +167,73 @@ pub(crate) fn tray_icon_now(app: &AppHandle) -> Option<tauri::image::Image<'stat
     let base = app.default_window_icon().cloned()?.to_owned();
     let _ = app;
     let w = update::pending();
-    if w.app.is_none() && w.components.is_empty() {
+    let update_waiting = w.app.is_some() || !w.components.is_empty();
+    // Stream DESKUI: reachable from anywhere is a solid dot at the bottom right; a problem a ring.
+    let phone = crate::mobile::reach_now().state;
+    let mark = match phone {
+        crate::mobile::Reachable::Online => Some(Mark::Dot),
+        crate::mobile::Reachable::Problem => Some(Mark::Ring),
+        _ => None,
+    };
+    if !update_waiting && mark.is_none() {
         return Some(base);
     }
     let (wd, ht) = (base.width(), base.height());
-    // A template icon is drawn by its alpha alone (the menu bar tints it); elsewhere a coloured dot.
-    let colour = if cfg!(target_os = "macos") { [0, 0, 0, 255] } else { [232, 89, 12, 255] };
-    Some(tauri::image::Image::new_owned(badged(base.rgba(), wd, ht, colour), wd, ht))
+    let mac = cfg!(target_os = "macos");
+    // A template icon is drawn by its alpha alone (the menu bar tints it); elsewhere coloured.
+    let mut px = base.rgba().to_vec();
+    if update_waiting {
+        px = badged(&px, wd, ht, if mac { [0, 0, 0, 255] } else { [232, 89, 12, 255] });
+    }
+    if let Some(m) = mark {
+        let colour = match (mac, m) {
+            (true, _) => [0, 0, 0, 255],
+            (false, Mark::Dot) => [46, 160, 67, 255],
+            (false, Mark::Ring) => [210, 153, 34, 255],
+        };
+        px = marked(&px, wd, ht, Corner::BottomRight, m, colour);
+    }
+    Some(tauri::image::Image::new_owned(px, wd, ht))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Mark {
+    Dot,
+    Ring,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Corner {
+    TopRight,
+    BottomRight,
 }
 
 /// `rgba` (w × h) with a filled dot in the top-right corner, a clear ring around it.
 pub(crate) fn badged(rgba: &[u8], w: u32, h: u32, colour: [u8; 4]) -> Vec<u8> {
+    marked(rgba, w, h, Corner::TopRight, Mark::Dot, colour)
+}
+
+/// `rgba` (w × h) with a dot or a ring in a corner, a clear gap around it.
+pub(crate) fn marked(rgba: &[u8], w: u32, h: u32, corner: Corner, mark: Mark, colour: [u8; 4]) -> Vec<u8> {
     let mut out = rgba.to_vec();
     let r = (w.min(h) as f32) * 0.22;
-    let (cx, cy) = (w as f32 - r - 1.0, r + 1.0);
+    let cx = w as f32 - r - 1.0;
+    let cy = match corner {
+        Corner::TopRight => r + 1.0,
+        Corner::BottomRight => h as f32 - r - 1.0,
+    };
     for y in 0..h {
         for x in 0..w {
             let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
             let i = ((y * w + x) * 4) as usize;
-            if d <= r {
+            let filled = match mark {
+                Mark::Dot => d <= r,
+                Mark::Ring => d <= r && d >= r * 0.55,
+            };
+            if filled {
                 out[i..i + 4].copy_from_slice(&colour);
             } else if d <= r + r * 0.35 {
-                out[i + 3] = 0; // the gap that sets the dot off from the icon
+                out[i + 3] = 0; // the gap that sets the mark off from the icon (and a ring's hole)
             }
         }
     }
@@ -187,6 +252,9 @@ pub(crate) fn refresh_tray(app: &AppHandle) {
     let w = update::pending();
     let tip =
         if w.app.is_some() || !w.components.is_empty() { "Siftshot: updates available" } else { "Siftshot: waiting for a camera card" };
+    // Stream DESKUI: while the phone library is on, the tooltip says where it can be reached from.
+    let r = crate::mobile::reach_now();
+    let tip = if r.on { format!("{tip}\n{}", phone_label(&r)) } else { tip.to_string() };
     let _ = tray.set_tooltip(Some(tip));
 }
 
@@ -202,5 +270,22 @@ mod tests {
         assert_eq!(px(w - 8, 7), &[1, 2, 3, 255], "dot in the top right");
         assert_eq!(px(2, h - 3), &[10, 10, 10, 10], "bottom left unchanged");
         assert_ne!(b, icon);
+    }
+
+    /// Stream DESKUI: reachable from anywhere is a dot at the bottom right, a problem a ring (its
+    /// middle clear), apart from the update dot at the top right.
+    #[test]
+    fn phone_marks_sit_bottom_right() {
+        use super::{Corner, Mark, marked};
+        let (w, h) = (32u32, 32u32);
+        let icon = vec![10u8; (w * h * 4) as usize];
+        let px = |b: &[u8], x: u32, y: u32| b[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize].to_vec();
+        let (cx, cy) = (w - 8, h - 8);
+        let dot = marked(&icon, w, h, Corner::BottomRight, Mark::Dot, [1, 2, 3, 255]);
+        assert_eq!(px(&dot, cx, cy), vec![1, 2, 3, 255]);
+        assert_eq!(px(&dot, w - 8, 7), vec![10, 10, 10, 10], "top right left for the update dot");
+        let ring = marked(&icon, w, h, Corner::BottomRight, Mark::Ring, [1, 2, 3, 255]);
+        assert_eq!(px(&ring, cx, cy)[3], 0, "a ring is hollow");
+        assert_eq!(px(&ring, cx + 6, cy), vec![1, 2, 3, 255], "and drawn round its edge");
     }
 }

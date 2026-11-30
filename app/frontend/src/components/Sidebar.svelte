@@ -1,10 +1,11 @@
 <script lang="ts">
   import { app, sameCard, shotsWords } from "../lib/state.svelte";
-  import { fmtBytes, fmtN } from "../lib/format";
+  import { fmtBytes, fmtN, platform } from "../lib/format";
   import Panel from "./Panel.svelte";
   import NavItem from "./NavItem.svelte";
   import DateTree from "./DateTree.svelte";
   import Icon from "./Icon.svelte";
+  import ReachBadge from "./ReachBadge.svelte"; // stream DESKUI: Linux has no title bar of ours; the badge sits here
   import HealthBar from "./HealthBar.svelte"; // stream ONBOARD
   import { people } from "../lib/people.svelte"; // stream PEOPLE
   import type { Stream } from "../lib/types";
@@ -23,7 +24,7 @@
 </script>
 
 <aside class="sidebar chrome" aria-label="Sources">
-  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22" /><span>Siftshot</span></div>
+  <div class="brand"><img src="/logo.svg" alt="" width="22" height="22" /><span>Siftshot</span>{#if platform === "linux"}<span class="grow"></span><ReachBadge />{/if}</div>
   <nav>
     <Panel id="devices" title="Devices">
       <ul id="cards" class="nav-list">
@@ -136,6 +137,7 @@
 <style>
   .sidebar { display: flex; flex-direction: column; gap: 4px; background: var(--panel); border-right: 1px solid var(--line); padding: 12px 10px 10px; min-height: 0; }
   .brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 8px; font: 600 var(--step-1) var(--font-display); }
+  .brand .grow { flex: 1; }
   :global(:root.windows) .brand, :global(:root.mac) .brand { display: none; } /* the title bar carries the name */
   nav { flex: 1; overflow: hidden auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
   .nav-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }

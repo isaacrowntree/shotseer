@@ -3,6 +3,9 @@
   import type { EditOrigin, Tool } from "../lib/bindings";
   /** Copy settings (Ctrl/⌘+Shift+C): the edit and the tools to paste from it (stream D, J5-10). */
   let copied: { edit: EditT; tools: Tool[]; from: string } | null = $state(null);
+  /** Stream DESKUI: how much larger the last full-size picture was than its 2560 px render (the zoom's
+   *  estimate of the next one's size until it loads; one camera's photos keep it). */
+  let fullRatio = 1.2;
 </script>
 
 <script lang="ts">
@@ -16,7 +19,7 @@
   import { developedUrl, thumbUrl } from "../lib/api";
   import { preload, stampOf } from "../lib/editstamps.svelte"; // stream D2: previews show the edit
   import { LABEL_COLORS, fmtBytes, fmtN, kbd, plural, stars, store } from "../lib/format";
-  import { onMount, untrack } from "svelte";
+  import { flushSync, onMount, untrack } from "svelte";
   import { bind } from "../lib/keys";
   import { undo } from "../lib/undo";
   import KeyHints from "./KeyHints.svelte";
@@ -44,7 +47,8 @@
   });
   import { GlDevelop, clampCrop, turn } from "../lib/gldevelop";
   import { compareSet, kindName, openCompare, stackId, verdictChips } from "../lib/stacks"; // stream E
-  import { editZoomable, filmWindow, lookAt, pannable, pinchable, viewFractions } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
+  import { editZoomable, filmWindow, pannable } from "../lib/cull.svelte"; // stream E2: J3-13, filmstrip window
+  import { LEVELS, MAX_K, contained, estimateFull, fillK, fitK, fractionAt, kOf, levelAt, levelLabel, percent, scrollFor, stepLevel, type Level, type Size } from "../lib/zoom"; // stream DESKUI
   import CullToggles from "./CullToggles.svelte"; // stream E2: Auto-advance, Show latest
 
   const v = $derived(app.viewer!);
@@ -142,7 +146,10 @@
     matteKey = k;
     commands.personMatte(s.view, people).then((m) => { if (glShot === s && gl) { gl.setMatte(m); queueRender(); } }).catch(() => {});
   });
-  const gpu = $derived(developing && editable && !glFailed && glShot === shot && !before);
+  /** The GPU has drawn this photo (until then the edited picture stays up: no frame of another photo,
+   *  nor of this one unedited, stream DESKUI). */
+  let glDrawn = $state<unknown>(null);
+  const gpu = $derived(developing && editable && !glFailed && glShot === shot && glDrawn === shot && !before);
   /** Library shots carry your marks (a card's shots in the import view don't). */
   const markable = $derived(!shot.status);
   const marks = $derived(markable ? markStore.of(shot) : null);
@@ -563,7 +570,18 @@
   function queueRender() {
     if (gl && glShot === shot) {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { gl?.render(drawnEdit(), !cropping); measure(); });
+      frame = requestAnimationFrame(() => {
+        gl?.render(drawnEdit(), !cropping);
+        glDrawn = glShot;
+        flushSync();
+        measure();
+        // Stepped here zoomed in: the same zoom and point (Lightroom), now the picture has its size.
+        if (keep && developing && fit && glShot === shot) {
+          const k = keep, c = levelKs();
+          keep = null;
+          if (c) devZoomTo((k.level === "fill" ? c.fill : k.k) / c.fit, k.f);
+        }
+      });
       return;
     }
     clearTimeout(renderTimer);
@@ -589,6 +607,7 @@
     if (!editable) return;
     if (developing) commitCrop();
     developing = !developing; store.set("developing", developing);
+    ez = { k: 1, ox: 0, oy: 0 }; zoomed = false; keep = null; // each view starts at Fit
     if (!developing) { flushSave(); devSrc = null; before = false; spotTool = false; spotSel = -1; subjectTool = false; subjSel = -1; showSuggestion = false; }
     else if (toolsOpen) { toolsOpen = false; store.set("toolsOpen", false); toolSrc = null; }
   }
@@ -706,10 +725,13 @@
   function editZoom(f: number, x: number, y: number) {
     if (!fit || !stage) return;
     const sr = stage.getBoundingClientRect(), px = x - sr.left, py = y - sr.top;
-    const k = Math.min(8, Math.max(1, ez.k * f));
-    if (k === 1) { ez = { k: 1, ox: 0, oy: 0 }; return; }
+    const c = levelKs(), max = c ? Math.max(1, Math.max(MAX_K, 3) / c.fit) : 8;
+    const k = Math.min(max, Math.max(1, ez.k * f));
+    if (k === 1) { ez = { k: 1, ox: 0, oy: 0 }; sayZoom(); return; }
     const g = k / ez.k;
     ez = clampPan({ k, ox: px - g * (px - ez.ox), oy: py - g * (py - ez.oy) });
+    loadFullDevelop();
+    sayZoom();
   }
   /** Two-finger scroll in Edit while zoomed: move around the photo. */
   function editPan(dx: number, dy: number) {
@@ -810,44 +832,175 @@
     changed({ ...NO_EDIT, ...h.edit }, true);
   }
 
-  // stream E2 (J3-13): zoomed in, stepping within a burst keeps the zoom and the point looked at.
-  let zoomFrom: Shot | null = null;
+  // ---- The picture shown, and zoom (stream DESKUI; lib/zoom.ts has the maths) ----
+  // The first frame of a photo is already its edit: an edited photo opens on its grid tile's edited
+  // thumbnail (same crop and turn, so the frame never jumps), then its 2560 px edited render, never the
+  // camera's picture; an unedited one on its 400 px thumbnail, then 2560 px. Zoomed, the picture is the
+  // edit at full size (the same geometry as the fit view, so fractions carry over), on the fit
+  // picture until it has loaded.
+  /** The grid's rung for an edited tile (Tile.svelte), so the loupe opens on the picture already loaded. */
+  const tileRung = () => app.tile * (typeof devicePixelRatio === "number" ? devicePixelRatio : 1) > 520 ? 1280 : 400;
+  /** The 2560 px picture as it looks: edited when it has an edit. */
+  const lookUrl = (s: Shot, st: string | null) => s.kind === "video" ? thumbUrl(s.thumb, 2560) : thumbUrl(s.view, 2560, undefined, 0, st);
+  const fullUrl = (s: Shot, st: string | null) => thumbUrl(s.view, 8192, undefined, 0, st);
+  /** The camera's picture (Before in Edit). */
+  const plainUrl = $derived(thumbUrl(shot.view, 2560));
+  /** The full-size picture while zoomed (its URL), once it has loaded. */
+  let zoomSrc = $state<string | null>(null);
+  /** Image pixels to screen pixels while zoomed (1 = 1:1). */
+  let zk = $state(1);
+  /** The zoomed picture's full size: known once loaded, estimated from the shown one until then. */
+  let full = $state<Size | null>(null);
+  /** The shown picture's own size, and whether it's the 2560 px render (or the full one). */
+  let shownSize = $state<(Size & { big: boolean }) | null>(null);
+  /** The level a click zooms to (the picker sets it; Lightroom's Navigator). */
+  let zoomPref = $state<Level>(store.get("loupeZoom", 1));
+  /** The zoom said briefly when it changes ("100%"). */
+  let pctShown = $state<string | null>(null);
+  let pctTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Zoomed in, stepping keeps the zoom and the point looked at (Lightroom; J3-13): applied once the next
+   *  photo's picture has a size. */
+  let keep: { k: number; level: Level | null; f: [number, number] } | null = null;
+  const dpr = () => (typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1);
+  const viewSize = (): Size => ({ w: stage?.clientWidth ?? 1, h: stage?.clientHeight ?? 1 });
+  /** The fit view's box: the stage less the picture's insets (16 64 8, as the CSS). */
+  const fitView = (): Size => ({ w: Math.max(1, viewSize().w - 128), h: Math.max(1, viewSize().h - 24) });
+  const fullNow = (): Size | null => {
+    if (full) return full;
+    if (shownSize?.big) return estimateFull(shownSize, fullRatio);
+    // A thumbnail (or nothing yet): its shape (else the shot's), at the size the last photo had.
+    const a = shownSize ? shownSize.w / shownSize.h : shot.aspect || 1.5, long = 2560 * fullRatio;
+    return a >= 1 ? { w: long, h: long / a } : { w: long * a, h: long };
+  };
+  const zoomSize = $derived.by((): Size | null => {
+    void shownSize; void full;
+    const f = fullNow();
+    return zoomed && f ? { w: (f.w * zk) / dpr(), h: (f.h * zk) / dpr() } : null;
+  });
+  const imgZoomStyle = $derived(!developing && zoomSize ? `width:${zoomSize.w}px;height:${zoomSize.h}px` : undefined);
+  /** Fit and Fill for the picture shown, as zooms. */
+  function levelKs(): { fit: number; fill: number } | null {
+    const f = developing ? devFull() : fullNow();
+    if (!f || !stage) return null;
+    return developing && fit ? { fit: (fit.width * dpr()) / f.w, fill: fillK(f, viewSize(), dpr()) } : { fit: fitK(f, fitView(), dpr()), fill: fillK(f, viewSize(), dpr()) };
+  }
+  /** The zoom now: Fit's when not zoomed. */
+  function kNow(): number {
+    const c = levelKs();
+    if (!c) return 1;
+    if (developing) return ez.k * c.fit;
+    return zoomed ? zk : c.fit;
+  }
+  function sayZoom() {
+    const c = levelKs();
+    const k = kNow(), l = c ? levelAt(k, c.fit, c.fill) : null;
+    pctShown = l === "fit" || (!zoomed && !developing) || (developing && ez.k <= 1) ? "Fit" : l === "fill" ? `Fill · ${percent(k)}` : percent(k);
+    clearTimeout(pctTimer);
+    // Said once the zoom settles (a pinch is many steps): the overlay is for the eyes only.
+    pctTimer = setTimeout(() => { if (pctShown) announce(`Zoom ${pctShown}`); pctShown = null; }, 1100);
+  }
+  /** The picture's fractions at the middle of the view (or `at`), zoomed. */
+  function fractionsNow(at?: [number, number]): [number, number] {
+    const v = viewSize(), a = at ?? [v.w / 2, v.h / 2];
+    return zoomSize ? fractionAt(a, [stage.scrollLeft, stage.scrollTop], zoomSize, v) : [0.5, 0.5];
+  }
+  /** Scroll the zoomed picture so its point `f` is under `at` (the middle without one). */
+  function place(f: [number, number], at?: [number, number]) {
+    if (!zoomSize || !stage) return;
+    const v = viewSize();
+    const [x, y] = scrollFor(f, at ?? [v.w / 2, v.h / 2], zoomSize, v);
+    stage.scrollLeft = x; stage.scrollTop = y;
+  }
+  /** The fractions of the fit picture under a point on screen, and that point in the stage. */
+  function fitPoint(x: number, y: number): { f: [number, number]; at: [number, number] } {
+    const sr = stage.getBoundingClientRect();
+    const el = (developing && gpu ? canvas : img) as HTMLElement | undefined;
+    const r = el?.getBoundingClientRect();
+    const a = shownSize ? shownSize.w / shownSize.h : 1.5;
+    const b = r ? contained({ left: r.left, top: r.top, width: r.width, height: r.height }, developing && gpu && canvas ? canvas.width / canvas.height : a) : null;
+    const f: [number, number] = b ? [Math.min(1, Math.max(0, (x - b.left) / b.width)), Math.min(1, Math.max(0, (y - b.top) / b.height))] : [0.5, 0.5];
+    return { f, at: [x - sr.left, y - sr.top] };
+  }
   $effect(() => {
     const s = shot;
-    const keep = untrack(() => zoomed && !!zoomFrom && zoomFrom !== s && s.kind !== "video" && !!stackId(s) && stackId(zoomFrom) === stackId(s) ? viewFractions(stage) : null);
-    zoomFrom = s;
-    zoomed = false; loadingFull = false; meta = null; lensRep = null; ez = { k: 1, ox: 0, oy: 0 };
-    if (keep) untrack(() => zoomTo(keep));
-    src = thumbUrl(s.thumb, 400); // instant from cache, then sharpen
-    const big = new Image();
-    big.src = thumbUrl(s.kind === "video" ? s.thumb : s.view, 2560);
-    big.onload = () => { if (shot === s && !zoomed) src = big.src; };
+    const keepNow = untrack(() => {
+      if (s.kind === "video") return null;
+      if (developing && ez.k > 1 && fit) { const c = levelKs(); return c ? { k: ez.k * c.fit, level: levelAt(ez.k * c.fit, c.fit, c.fill), f: devFractions() } : null; }
+      if (!zoomed) return null;
+      const c = levelKs();
+      return { k: zk, level: c ? levelAt(zk, c.fit, c.fill) : null, f: fractionsNow() };
+    });
+    keep = keepNow;
+    if (!keepNow) zoomed = false;
+    loadingFull = false; meta = null; lensRep = null; ez = { k: 1, ox: 0, oy: 0 };
+    // Zoomed, the next photo is drawn at the last one's size until its own is known (a burst's are the same).
+    const prevFull = untrack(() => full);
+    zoomSrc = null; full = keepNow && !untrack(() => developing) ? prevFull : null; shownSize = null;
+    const st = untrack(() => stampOf(s));
+    // The first frame: what the grid already has (edited when edited), so nothing flashes.
+    src = s.kind === "video" ? thumbUrl(s.thumb, 400) : st ? thumbUrl(s.thumb, tileRung(), "edit", 0, st) : thumbUrl(s.thumb, 400);
+    if (keepNow && !untrack(() => developing)) untrack(() => loadFull(s));
     // stream H: no prefetch while a key is held (the frames go by faster than they decode); the server keeps only
-    // the loupe's newest requests, so the frame you stop on comes first. Same URL as the frame, so the
-    // WebView reuses the bytes.
+    // the loupe's newest requests, so the frame you stop on comes first. Same URLs as the frames (edited
+    // when edited: the loupe's list is the view's, its filter applied), so the WebView reuses the bytes.
     if (!held) for (const n of [1, -1]) {
       const o = v.list[v.index + n];
-      if (o) new Image().src = thumbUrl(o.kind === "video" ? o.thumb : o.view, 2560);
+      if (o) new Image().src = lookUrl(o, o.kind === "video" ? null : stampOf(o));
     }
     tags = [];
     if (s.kind !== "video") commands.exif(s.thumb).then((m) => { if (shot === s) meta = m; }).catch(() => {});
     if (s.kind !== "video") commands.lensReport(s.view).then((l) => { if (shot === s) lensRep = l; }).catch(() => {});
     if (s.kind !== "video" && app.ai.available) commands.shotTags(s.thumb).then((t) => { if (shot === s) tags = t; }).catch(() => {});
   });
-  // Stream D2 (PIPE): outside Develop the photo is shown with its edit (Siftshot's, else Lightroom's read
-  // back): the camera's picture first, the edited one swapped in when it has loaded. Develop draws the
-  // edit itself on the plain picture (and Before shows the plain one).
-  let editedSrc = $state<string | null>(null);
+  // The 2560 px picture as it looks (its edit, again whenever it's saved), swapped in once decoded.
   $effect(() => {
     const s = shot, st = s.kind === "video" ? null : stampOf(s);
-    editedSrc = null;
-    if (!st) return;
-    const url = thumbUrl(s.view, 2560, undefined, 0, st);
+    const url = lookUrl(s, st);
     let live = true;
-    preload(url).then((ok) => { if (live && ok && shot === s) editedSrc = url; });
+    preload(url).then((ok) => { if (live && ok && shot === s) { src = url; if (zoomSrc && s.kind !== "video" && zoomSrc !== fullUrl(s, st)) zoomSrc = null; } });
     return () => { live = false; };
   });
-  const shown = $derived(!developing && !zoomed && editedSrc ? editedSrc : src);
+  /** The picture shown has loaded: its size (the zoom's estimate until the full one is in). */
+  function shownLoaded() {
+    if (!img?.naturalWidth) return;
+    const big = /[?&]w=(2560|8192)\b/.test(img.currentSrc || img.src);
+    shownSize = { w: img.naturalWidth, h: img.naturalHeight, big };
+    measure();
+    if (keep && !developing) {
+      const k = keep; keep = null;
+      if (!zoomSrc) full = null; // its own size from now (the estimate, until the full picture is in)
+      full = fullNow();
+      const c = levelKs();
+      if (!c) return;
+      zk = k.level === "fill" ? c.fill : k.k;
+      zoomed = true;
+      flushSync();
+      place(k.f);
+    }
+  }
+  /** The full-size picture for zooming (its edit at every pixel the crop has), swapped in when decoded. */
+  let fullAsked = "";
+  function loadFull(s: Shot) {
+    const st = stampOf(s), url = fullUrl(s, st);
+    if (zoomSrc === url || (loadingFull && fullAsked === url)) return;
+    fullAsked = url;
+    loadingFull = true;
+    const im = new Image();
+    im.src = url;
+    im.decode().then(() => {
+      if (shot !== s) return;
+      const was = zoomed && zoomSize ? fractionsNow() : null;
+      full = { w: im.naturalWidth, h: im.naturalHeight };
+      fullRatio = Math.max(1, Math.max(full.w, full.h) / 2560);
+      zoomSrc = url; loadingFull = false;
+      if (was) { flushSync(); place(was); }
+    }, () => { if (shot === s) loadingFull = false; });
+  }
+  const shown = $derived(zoomed && !developing ? zoomSrc ?? src : src);
+  /** What the picture element shows: in Edit until the GPU has drawn (or without it), the edited picture
+   *  (the CPU render once in, uncropped while cropping); Before, the camera's; a tool's preview; else `shown`. */
+  const imgSrc = $derived(developing && editable ? (before ? plainUrl : devSrc ?? (cropping ? plainUrl : src))
+    : toolsOpen && toolSrc && !toolBefore ? toolSrc : shown);
   const win = $derived(filmWindow(v.list.length, v.index)); // stream E2: long days don't draw every frame
   $effect(() => {
     const i = v.index;
@@ -885,34 +1038,148 @@
   /** Back to the grid, keeping a crop being drawn. */
   export function close() { commitCrop(); flushSave(); app.viewer = null; }
   export function toggleFilm() { film = !film; store.set("filmstrip", film); }
-  export function unzoom() { if (!zoomed) return false; zoomed = false; src = thumbUrl(shot.view, 2560); return true; }
-  /** 100% around the clicked point (the centre from the keyboard), or back to fit. */
+  /** Back to Fit (Esc's first step). */
+  export function unzoom() {
+    if (developing && ez.k > 1) { ez = { k: 1, ox: 0, oy: 0 }; sayZoom(); return true; }
+    if (!zoomed) return false;
+    zoomed = false; keep = null; sayZoom(); return true;
+  }
+  /** A click (Z, Space): Fit ↔ the chosen level, about the point clicked (the middle from the keyboard). */
   function zoom(e?: MouseEvent) {
     if (shot.kind === "video") return;
-    if (zoomed) { unzoom(); return; }
-    zoomAt(e?.clientX, e?.clientY);
+    if (developing ? ez.k > 1 : zoomed) { unzoom(); return; }
+    const c = levelKs();
+    if (!c) return;
+    const p = e ? fitPoint(e.clientX, e.clientY) : null;
+    zoomTo(kOf(zoomPref, c.fit, c.fill), p?.f ?? [0.5, 0.5], p?.at);
   }
-  /** 100% around a point on screen (the centre without one). */
-  function zoomAt(x?: number, y?: number) {
-    const r = img.getBoundingClientRect();
-    zoomTo(x !== undefined && y !== undefined ? [Math.min(1, Math.max(0, (x - r.left) / r.width)), Math.min(1, Math.max(0, (y - r.top) / r.height))] : [0.5, 0.5]);
+  /** Zoom to `k` with the picture's point `f` under `at` (the middle without one); Fit or less is Fit. */
+  function zoomTo(k: number, f: [number, number], at?: [number, number]) {
+    const s = shot, c = levelKs();
+    if (s.kind === "video" || !stage || !c) return;
+    if (k <= c.fit * 1.001) { unzoom(); return; }
+    k = Math.min(k, Math.max(MAX_K, 3));
+    if (developing) { devZoomTo(k / c.fit, f, at); sayZoom(); return; }
+    full = fullNow();
+    zk = k; zoomed = true;
+    flushSync();
+    place(f, at);
+    loadFull(s);
+    sayZoom();
   }
-  /** A trackpad pinch: spread to 100% where the fingers are, pinch back to the whole photo. */
-  function pinch(dir: 1 | -1, x: number, y: number) {
-    if (developing || shot.kind === "video" || !img) return;
-    if (dir > 0 && !zoomed) zoomAt(x, y);
-    else if (dir < 0) unzoom();
+  /** Pinch or Ctrl/⌘-scroll: zoom by `by` about a point on screen, smoothly. */
+  function zoomBy(by: number, x: number, y: number) {
+    if (shot.kind === "video" || !stage) return;
+    if (developing) { editZoom(by, x, y); return; }
+    const c = levelKs();
+    if (!c) return;
+    const sr = stage.getBoundingClientRect(), at: [number, number] = [x - sr.left, y - sr.top];
+    if (!zoomed) { if (by > 1) zoomTo(c.fit * by, fitPoint(x, y).f, at); return; }
+    const f = fractionsNow(at), k = Math.min(Math.max(MAX_K, 3), zk * by);
+    if (k <= c.fit * 1.001) { unzoom(); return; }
+    zk = k;
+    flushSync();
+    place(f, at);
+    sayZoom();
   }
-  /** 100% with the point at these fractions of the picture in the middle. */
-  function zoomTo(f: [number, number]) {
-    const s = shot, full = new Image();
-    full.src = thumbUrl(s.view, 8192); // 100% is the file's own pixels, as shot (for checking focus), edited or not
-    zoomed = true; loadingFull = true;
-    full.onload = () => {
-      if (shot !== s) return;
-      src = full.src; loadingFull = false;
-      requestAnimationFrame(() => lookAt(stage, f));
+  /** Ctrl/⌘ + = and −: the next level up or down. */
+  function zoomStep(dir: 1 | -1) {
+    if (shot.kind === "video") return false;
+    const c = levelKs();
+    if (!c) return false;
+    const l = stepLevel(kNow(), dir, c.fit, c.fill);
+    if (l === "fit") { unzoom(); sayZoom(); return; }
+    zoomTo(kOf(l, c.fit, c.fill), developing ? devFractions() : zoomed ? fractionsNow() : [0.5, 0.5]);
+  }
+  /** The zoom picker: a level for clicks from now on, and zoomed to it now. */
+  function pickLevel(value: string) {
+    const l: Level = value === "fit" || value === "fill" ? value : +value;
+    if (l === "fit") { unzoom(); sayZoom(); return; }
+    zoomPref = l; store.set("loupeZoom", l);
+    const c = levelKs();
+    if (c) zoomTo(kOf(l, c.fit, c.fill), developing ? devFractions() : zoomed ? fractionsNow() : [0.5, 0.5]);
+  }
+  /** What the picker shows: the level the view is at ("" between levels, after a pinch). */
+  const pickerValue = $derived.by(() => {
+    void zk; void zoomed; void ez; void shownSize; void full; void fit;
+    if (!(developing ? ez.k > 1 : zoomed)) return "fit";
+    const c = levelKs();
+    const l = c ? levelAt(kNow(), c.fit, c.fill) : null;
+    return l === null ? "" : String(l);
+  });
+
+  // Edit (develop) zooms the GPU picture with `ez` (screen = o + k · fitted point; k = 1 is Fit).
+  // Past the 2560 px source's own pixels it switches to the full-size develop, so 1:1 is the photo's.
+  /** The cropped output's full size in Edit: the GPU's output scaled by how much the source was reduced. */
+  function devFull(): Size | null {
+    if (!(gpu && gl?.w && canvas?.width)) return fullNow();
+    const r = glFullFor === shot || Math.max(gl.w, gl.h) < 2559 ? 1 : fullRatio;
+    return { w: canvas.width * r, h: canvas.height * r };
+  }
+  function devFractions(): [number, number] {
+    if (!fit || ez.k <= 1) return [0.5, 0.5];
+    const v = viewSize();
+    return [Math.min(1, Math.max(0, ((v.w / 2 - ez.ox) / ez.k - fit.left) / fit.width)), Math.min(1, Math.max(0, ((v.h / 2 - ez.oy) / ez.k - fit.top) / fit.height))];
+  }
+  function devZoomTo(kk: number, f: [number, number], at?: [number, number]) {
+    if (!fit || !stage) return;
+    const v = viewSize(), a = at ?? [v.w / 2, v.h / 2];
+    if (kk <= 1.001) { ez = { k: 1, ox: 0, oy: 0 }; return; }
+    ez = clampPan({ k: kk, ox: a[0] - kk * (fit.left + f[0] * fit.width), oy: a[1] - kk * (fit.top + f[1] * fit.height) });
+    loadFullDevelop();
+  }
+  /** The full-size develop for Edit's GPU picture once zoomed past the 2560 px source. */
+  let glFullFor: Shot | null = null, glFullAsked: Shot | null = null;
+  function loadFullDevelop() {
+    const s = shot;
+    if (!gl || glShot !== s || glFullAsked === s || !fit || !canvas?.width) return;
+    if (ez.k * fit.width * dpr() <= canvas.width * 1.02 || Math.max(gl.w, gl.h) < 2559) return;
+    glFullAsked = s;
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.src = developedUrl(s.view, 8192);
+    im.onload = () => {
+      if (shot !== s || !gl || glShot !== s) { glFullAsked = null; return; }
+      try { gl.setImage(im); glFullFor = s; } catch { return; }
+      fullRatio = Math.max(1, Math.max(im.naturalWidth, im.naturalHeight) / 2560);
+      commands.lensCorrection(s.view, im.naturalWidth, im.naturalHeight).then((c) => { if (shot === s && gl) { gl.setLens(c); lensCorr = c; queueRender(); } }).catch(() => {});
+      queueRender();
     };
+  }
+  // Space in Edit: held and dragged, the hand (even with a tool on); tapped, Fit ↔ the zoom level.
+  let spaceHeld = false, spaceDragged = false;
+  function spaceUp(e: KeyboardEvent) {
+    if (e.key !== " " || !spaceHeld) return;
+    spaceHeld = false;
+    if (!spaceDragged) zoom();
+  }
+  /** Drag to pan in Edit while zoomed: with no tool on, or with Space held. */
+  let devDrag: { x: number; y: number; ox: number; oy: number; id: number } | null = null;
+  let devDragged = false;
+  function devDown(e: PointerEvent) {
+    devDragged = false; // a drag that ended off the picture sent no click to clear it
+    if (!developing || ez.k <= 1 || e.button !== 0) return;
+    const tool = cropping || spotTool || subjectTool;
+    if (tool && !spaceHeld) return;
+    devDrag = { x: e.clientX, y: e.clientY, ox: ez.ox, oy: ez.oy, id: e.pointerId };
+    if (spaceHeld) { spaceDragged = true; e.stopPropagation(); }
+    e.preventDefault();
+  }
+  function devMove(e: PointerEvent) {
+    if (!devDrag) return;
+    if (!(e.buttons & 1)) { devDrag = null; return; }
+    const dx = e.clientX - devDrag.x, dy = e.clientY - devDrag.y;
+    if (!devDragged && Math.hypot(dx, dy) < 4) return;
+    if (!devDragged) { devDragged = true; try { stage.setPointerCapture(devDrag.id); } catch { /* finished */ } }
+    ez = clampPan({ k: ez.k, ox: devDrag.ox + dx, oy: devDrag.oy + dy });
+    if (spaceHeld) e.stopPropagation();
+  }
+  function devUp() { devDrag = null; }
+  /** A click on Edit's picture with no tool on zooms (the drag that panned isn't a click). */
+  function devClick(e: MouseEvent) {
+    if (devDragged) { devDragged = false; return; }
+    if (cropping || spotTool || subjectTool) return;
+    zoom(e);
   }
   // ---- keys (the table is lib/keys.ts) ----
   let copyTools = $state<CopyTool[]>(store.get("copyTools", COPY_TOOLS.filter((t) => t.on).map((t) => t.tool)));
@@ -949,8 +1216,15 @@
     app.showToast(`Pasted ${toolNames(c.tools)} onto ${targets.length === 1 ? targets[0].name : `${targets.length} photos`}`, false, ["Undo", () => { undo.pop().catch(() => {}); }, "undo"]);
   }
   onMount(() => bind({
-    zoom: () => { if (developing || shot.kind === "video") return false; zoom(); },
-    "zoom-space": () => { if (developing || shot.kind === "video") return false; zoom(); },
+    zoom: () => { if (shot.kind === "video") return false; zoom(); },
+    // In Edit, Space is the hand while held (a drag pans, a tool or not), Fit ↔ zoom when tapped (on keyup).
+    "zoom-space": (e) => {
+      if (shot.kind === "video") return false;
+      if (developing) { if (!spaceHeld) { spaceHeld = true; spaceDragged = false; } return; }
+      if (!e.repeat) zoom();
+    },
+    "zoom-in": () => { if (shot.kind === "video") return false; zoomStep(1); },
+    "zoom-out": () => { if (shot.kind === "video") return false; zoomStep(-1); },
     before: () => { if (!editable) { clipNote(); return; } if (toolsOpen && toolSrc) { toolBefore = !toolBefore; return; } if (!developing) return false; before = !before; if (!before) queueRender(); },
     reset: () => { if (!developing || !editable || !editLoaded) return false; resetEdit(); },
     "crop-done": () => { if (!cropping) return false; toggleCrop(); },
@@ -988,7 +1262,7 @@
   const dimmed = (i: number) => { const s = v.list[i]; return !!s.status && (s.status !== "new" || (app.imp?.sel ? !app.imp.sel.has(s.id) : false)); };
 </script>
 
-<svelte:window onresize={() => { ez = { k: 1, ox: 0, oy: 0 }; measure(); }} onfocus={reloadIfChanged} />
+<svelte:window onresize={() => { ez = { k: 1, ox: 0, oy: 0 }; measure(); }} onfocus={reloadIfChanged} onkeyup={spaceUp} onblur={() => { spaceHeld = false; }} />
 
 <section id="viewer" class="viewer on-stage" class:dev={((developing && editable) || (toolsOpen && !developing)) && app.panels} aria-label={shot.kind === "video" ? "Clip" : "Photo"} tabindex="-1">
   <header class="bar">
@@ -1010,21 +1284,31 @@
         {#if editable}<button class="btn ghost" id="develop-toggle" type="button" aria-pressed={developing} onclick={toggleDevelop}>Edit <kbd>{kbd("develop")}</kbd></button>{/if}
         <button class="btn ghost" id="tools-toggle" type="button" aria-pressed={toolsOpen && !(developing && editable)} onclick={toggleTools}>Tools</button>
     {#if markable}<CullToggles latest />{/if}
+    {#if editable}<label class="zoom-pick"><span class="sr">Zoom</span><select id="viewer-zoom" value={pickerValue} onchange={(e) => pickLevel((e.currentTarget as HTMLSelectElement).value)} title={`Zoom: a click, ${kbd("zoom")} or Space goes between Fit and the level chosen here (${kbd("zoom-in")} / ${kbd("zoom-out")} step)`}>
+      {#if pickerValue === ""}<option value="">{percent(kNow())}</option>{/if}
+      {#each LEVELS as l (l)}<option value={String(l)}>{levelLabel(l)}</option>{/each}
+    </select></label>{/if}
     <button class="btn ghost" id="filmstrip-toggle" type="button" aria-pressed={film} onclick={toggleFilm}><Icon name="film" /> Filmstrip <kbd>{kbd("filmstrip")}</kbd></button>
   </header>
-  <div class="viewer-stage" class:zoomed class:loading={loadingFull} bind:this={stage} use:pannable={() => zoomed} use:pinchable={pinch} use:editZoomable={{ active: () => developing && shot.kind !== "video", zoom: editZoom, pan: editPan }}>
+  <!-- svelte-ignore a11y_no_static_element_interactions (drag to move around a zoomed photo in Edit; the arrow keys and Z work by keyboard) -->
+  <div class="viewer-stage" class:zoomed={zoomed && !developing} class:dev-zoomed={developing && ez.k > 1} class:loading={loadingFull && !developing} bind:this={stage} use:pannable={() => zoomed && !developing}
+    use:editZoomable={{ active: () => shot.kind !== "video", zoom: zoomBy, pan: (dx, dy) => { if (developing) editPan(dx, dy); else if (zoomed) stage.scrollBy(dx, dy); } }}
+    onpointerdowncapture={devDown} onpointermovecapture={devMove} onpointerup={devUp} onpointercancel={devUp}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom; Z and Space zoom by keyboard) -->
     {#if shot.kind === "video"}
       {#key shot.view}<VideoPlayer path={shot.view} poster={thumbUrl(shot.thumb, 1280)} start={moments.get(shot.view) ?? 0} />{/key}
     {:else}
-    <img id="viewer-img" alt={shot.name} class:under={gpu} style={zoomStyle} src={developing && devSrc && !before ? devSrc : toolsOpen && toolSrc && !toolBefore ? toolSrc : shown} data-edited={shown === editedSrc && editedSrc ? "" : undefined} draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (!developing) zoom(e); }} onload={measure} />
+    <img id="viewer-img" alt={shot.name} class:under={gpu} style={developing ? zoomStyle : imgZoomStyle} src={imgSrc} data-edited={/[?&]e=/.test(imgSrc) ? "" : undefined} data-zoom={zoomed && !developing ? zk : undefined}
+      draggable={!developing && !zoomed} ondragstart={(e) => dragOut(e, shot, [shot])} bind:this={img} onclick={(e) => { if (developing) devClick(e); else zoom(e); }} onload={shownLoaded} />
     {/if}
-    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} style={zoomStyle} data-path={shot.view} bind:this={canvas} aria-label={shot.name}></canvas>{/if}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (click to zoom, as the picture outside Edit; Z and Space zoom by keyboard) -->
+    {#if developing && editable && !glFailed}<canvas id="viewer-canvas" class:under={!gpu} style={zoomStyle} data-path={shot.view} bind:this={canvas} aria-label={shot.name} onclick={devClick}></canvas>{/if}
     {#if cropping && box}<CropOverlay rect={box} bind:crop aspect={aspectRatio()} {ruler} onlevel={level} onorient={cropTurned} />{/if}
     {#if spotTool && box && spotView && !before && editLoaded}<SpotOverlay rect={box} view={spotView} spots={(edit.spots ?? []) as SpotT[]} {brush} bind:selected={spotSel}
       shown={spotsShown} done={spotsDone} aspect={sensorAspect} onadd={addSpot} onmove={moveSpot} onsource={sourceSpot} onwheel={resizeBy} />{/if}
     {#if subjectTool && box && !before && !cropping && subjectsFor === shot}<SubjectOverlay rect={box} {subjects} bind:selected={subjSel} done={subjectsDone} onchange={subjectsChanged} />{/if}
   </div>
+  {#if pctShown}<div class="zoom-pct" id="viewer-zoom-pct" aria-hidden="true">{pctShown}</div>{/if}
   <button class="nav prev" id="viewer-prev" type="button" aria-label="Previous" onclick={() => step(-1)}>‹</button>
   <button class="nav next" id="viewer-next" type="button" aria-label="Next" onclick={() => step(1)}>›</button>
   <footer class="info" id="viewer-info">
@@ -1095,9 +1379,15 @@
   .viewer-stage canvas { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; }
   .viewer-stage .under { visibility: hidden; }
   .viewer-stage img { position: absolute; inset: 16px 64px 8px; width: calc(100% - 128px); height: calc(100% - 24px); object-fit: contain; cursor: zoom-in; }
-  .viewer-stage.zoomed { overflow: auto; }
-  .viewer-stage.zoomed img { position: static; width: auto; height: auto; max-width: none; max-height: none; cursor: zoom-out; }
+  .viewer-stage.zoomed { overflow: auto; display: grid; }
+  /* Stream DESKUI: sized by the zoom (image px per screen px), centred while smaller than the stage (Fill,
+     50%), scrolled when larger; the hand to drag, as Lightroom. */
+  .viewer-stage.zoomed img { position: static; margin: auto; max-width: none; max-height: none; cursor: grab; }
   .viewer-stage.zoomed:global(.panning) img { cursor: grabbing; } /* stream E2: drag pans */
+  .viewer-stage.dev-zoomed canvas { cursor: grab; }
+  .zoom-pct { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; padding: 6px 12px; border-radius: var(--r2); background: var(--scrim); color: var(--scrim-fg); font: 600 var(--step-1) var(--font-ui); pointer-events: none; }
+  .zoom-pick select { min-height: var(--target); padding: 2px 6px; border-radius: var(--r2); border: 1px solid var(--stage-line); background: var(--stage-well); color: var(--stage-fg); font: inherit; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .viewer-stage.loading::after { content: "Loading full size…"; position: absolute; left: 50%; top: 50%; translate: -50% -50%; padding: 6px 12px; border-radius: var(--r2); background: oklch(0 0 0 / 0.6); color: oklch(0.9 0 0); font-size: var(--step--1); }
   .nav { position: absolute; top: 45%; translate: 0 -50%; width: 40px; height: 60px; border: 0; border-radius: var(--r2); font-size: 1.875rem; line-height: 1; background: oklch(1 0 0 / 0.05); color: oklch(0.94 0 0); cursor: default; }
   .nav:hover { background: oklch(1 0 0 / 0.12); }

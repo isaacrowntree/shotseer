@@ -32,13 +32,17 @@
   import lDrive from "lucide-static/icons/hard-drive.svg?raw";
   import fMap from "@fluentui/svg-icons/icons/map_20_regular.svg?raw"; // stream MAP
   import lMap from "lucide-static/icons/map.svg?raw";
+  import fPhone from "@fluentui/svg-icons/icons/phone_20_regular.svg?raw"; // stream DESKUI: the phone library's badge
+  import lPhone from "lucide-static/icons/smartphone.svg?raw";
+  import fGlobe from "@fluentui/svg-icons/icons/globe_20_regular.svg?raw";
+  import lGlobe from "lucide-static/icons/globe.svg?raw";
 
   const SETS = {
     photos: [fPhotos, lPhotos], videos: [fVideos, lVideos], card: [fCard, lCard], tidy: [fTidy, lTidy],
     settings: [fSettings, lSettings], back: [fBack, lBack], close: [fClose, lClose], film: [fFilm, lFilm],
     folder: [fFolder, lFolder], calendar: [fCalendar, lCalendar], sync: [fSync, lSync],
     people: [fPeople, lPeople], collections: [fCollections, lCollections], drive: [fDrive, lDrive],
-    map: [fMap, lMap],
+    map: [fMap, lMap], phone: [fPhone, lPhone], globe: [fGlobe, lGlobe],
   } as const;
   export type IconName = keyof typeof SETS;
   const pick = platform === "windows" ? 0 : 1;
