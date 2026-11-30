@@ -109,6 +109,14 @@ From the "Rust quality" table and maturity list in 2026-11-ui-fixes.md, minus wh
 - A CLI for the clip hand-off (`handoff::copy_to`), with a contract row.
 - A real-burst ear-focus set for `faceeval` to measure the 0.35 threshold (needs your bursts; never your real media in tests).
 
+### MIST: done (branch stream-MIST, 2026-11-30)
+Mist, a Black Pro-Mist filter (process 4, ADR 0019 addendum "stream MIST"): CPU `develop::mist`, GPU in
+`gldevelop.ts` (picture to a texture, seven grids, one filter pass), the Edit panel's Presence section,
+`suggest-edit --params '{"mist":N}'`, the club style at Mist 40 with Pop 20. Left:
+- The owner's verdict on Mist 40 over a whole night (tuned on three frames: DSC01019, DSC01082, DSC01112).
+- The macOS and Windows UI routes for the GPU parity step (Linux route run).
+- Perhaps Mist through the subject mask (today the whole frame, as a real filter).
+
 ### CULLSLOW: slow shutter plus flash means the blur is intended (owner, 2026-11-30)
 The first real night (Sony A7 V, 0.4 s, f/8, ISO 100, rear-curtain flash, light trails) showed the sharpness
 check has no idea of intended motion blur: it reads only pixels, not shutter or flash, so a dance-floor night's best

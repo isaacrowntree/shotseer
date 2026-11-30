@@ -38,8 +38,14 @@
     ? `Lightroom's basic tone, white balance and crop, read from its sidecar: close to Lightroom's look, not the same. Exports and thumbnails use it until you change something here.${origin?.not_carried.length ? ` Not carried: ${origin.not_carried.join("; ")}.` : ""}`
     : "");
   const MOD = navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl";
-  // Presence: Pop and Sheen (process 3), local contrast inside the subject mask.
+  // Presence: Pop and Sheen (process 3), local contrast inside the subject mask; Mist (process 4).
   const GROUPS = ["Light", "Presence", "Colour"] as const;
+  /** What a slider does, where its name doesn't say. */
+  const TIPS: Partial<Record<Key, string>> = {
+    pop: "Local contrast on the people (inside the subject mask), never on faces or skin",
+    sheen: "Highlights on long hair, never on faces or skin",
+    mist: "Black Pro-Mist: highlights bloom, fine texture softens, blacks stay deep",
+  };
   const angle = SLIDERS.find((s) => s.id === "angle")!;
   const val = (k: Key) => (edit[k] as number) ?? 0;
   const clamp = (s: SliderDef, v: number) => Math.min(s.max, Math.max(s.min, v));
@@ -72,7 +78,7 @@
 {#snippet slider(s: SliderDef)}
   {@const v = val(s.id)}
   <div class="slider" class:zero={v === 0} data-slider={s.id}>
-    <label for={`slider-${s.id}`}>{s.label}</label>
+    <label for={`slider-${s.id}`} title={TIPS[s.id]}>{s.label}</label>
     <input class="value num" type="text" inputmode="decimal" aria-label={`${s.label} value`} value={fmt(s, v)}
       onchange={(e) => typed(s, e.currentTarget)} onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); typed(s, e.currentTarget); e.currentTarget.blur(); } e.stopPropagation(); }} />
     <input id={`slider-${s.id}`} class="track" type="range" min={s.min} max={s.max} step={s.step / 10} value={v}

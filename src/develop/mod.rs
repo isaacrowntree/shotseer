@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 pub mod export;
 pub mod grade;
 pub mod history;
+pub mod mist;
 pub mod presence;
 pub mod subjects;
 pub mod suggest;
@@ -55,10 +56,11 @@ const fn slider(
     Slider { id, label, group, min: -lim, max: lim, step, decimals, unit }
 }
 
-/// Every develop slider, in panel order. Zero is always untouched; all but Highlight roll-off, Pop and
-/// Sheen (0…100) are centred on it. Blacks, Highlight roll-off and the purple/skin sliders are process
-/// 2's (ADR 0019 addendum, stream AIEDIT): an edit using them renders with process 2 or later. Pop and
-/// Sheen (local contrast through the subject mask, `presence`) are process 3's (stream POP).
+/// Every develop slider, in panel order. Zero is always untouched; all but Highlight roll-off, Pop,
+/// Sheen and Mist (0…100) are centred on it. Blacks, Highlight roll-off and the purple/skin sliders are
+/// process 2's (ADR 0019 addendum, stream AIEDIT): an edit using them renders with process 2 or later.
+/// Pop and Sheen (local contrast through the subject mask, `presence`) are process 3's (stream POP),
+/// Mist (a Black Pro-Mist filter on the whole frame, `mist`) process 4's (stream MIST).
 pub const SLIDERS: &[Slider] = &[
     slider("angle", "Angle", "Straighten", 45.0, 0.1, 1, "°"),
     slider("exposure", "Exposure", "Light", 4.0, 0.05, 2, " EV"),
@@ -69,6 +71,7 @@ pub const SLIDERS: &[Slider] = &[
     range("rolloff", "Highlight roll-off", "Light", 0.0, 100.0, 1.0, ""),
     range("pop", "Pop", "Presence", 0.0, 100.0, 1.0, ""),
     range("sheen", "Sheen", "Presence", 0.0, 100.0, 1.0, ""),
+    range("mist", "Mist", "Presence", 0.0, 100.0, 1.0, ""),
     slider("temp", "Temperature", "Colour", 100.0, 1.0, 0, ""),
     slider("tint", "Tint", "Colour", 100.0, 1.0, 0, ""),
     slider("vibrance", "Vibrance", "Colour", 100.0, 1.0, 0, ""),
@@ -108,9 +111,27 @@ pub struct Process {
     pub sheen_lift: f32,
     /// Halo limit: a luminance difference from the local mean of `halo` counts half (d / (1 + |d| / halo)).
     pub halo: f32,
+    /// Mist (process 4, `mist`): a Black Pro-Mist filter, in linear light on the developed picture.
+    /// Micro-diffusion: luminance pulled toward its blur (sigma `mist_micro_radius` × the long edge, on
+    /// a grid of `mist_micro_grid` cells) by up to `mist_micro` at 100, mid-tones most.
+    pub mist_micro_radius: f32,
+    pub mist_micro_grid: u32,
+    pub mist_micro: f32,
+    /// Halation: the light of pixels whose brightest channel is above `mist_knee` (linear), blurred at two radii (shares of the
+    /// long edge, on a grid of `mist_glow_grid` cells) mixed `mist_near_share` : 1 − it, less a faint
+    /// veil `mist_veil` (so the black room stays black), added × `mist_glow` at 100 (0: no Mist).
+    pub mist_near_radius: f32,
+    pub mist_far_radius: f32,
+    pub mist_near_share: f32,
+    pub mist_glow_grid: u32,
+    pub mist_glow: f32,
+    pub mist_knee: f32,
+    pub mist_veil: f32,
+    /// Highlight compression at 100: `v / (1 + mist_compress · v)` (linear).
+    pub mist_compress: f32,
 }
 
-/// Process 1 and 2: no presence tools.
+/// Process 1 and 2: no presence tools (nor Mist).
 const NO_PRESENCE: Process = Process {
     version: 0,
     wb: 0.004,
@@ -126,12 +147,23 @@ const NO_PRESENCE: Process = Process {
     sheen_gain: 0.0,
     sheen_lift: 0.0,
     halo: 0.0,
+    mist_micro_radius: 0.0,
+    mist_micro_grid: 0,
+    mist_micro: 0.0,
+    mist_near_radius: 0.0,
+    mist_far_radius: 0.0,
+    mist_near_share: 0.0,
+    mist_glow_grid: 0,
+    mist_glow: 0.0,
+    mist_knee: 0.0,
+    mist_veil: 0.0,
+    mist_compress: 0.0,
 };
 
 /// Every process version, oldest first (`version` = index + 1). Version 2 renders version 1's tools
 /// exactly as version 1 did and adds the grading tools (`grade`), so an old edit taking up a new tool
 /// can move to version 2 without changing what it already showed; version 3 adds Pop and Sheen the
-/// same way.
+/// same way, version 4 Mist.
 pub const PROCESSES: &[Process] = &[
     Process { version: 1, wb: 0.004, tone: 0.35, grade: false, knee: 0.55, floor: 0.02, ..NO_PRESENCE },
     Process { version: 2, wb: 0.004, tone: 0.35, grade: true, knee: 0.55, floor: 0.02, ..NO_PRESENCE },
@@ -150,6 +182,34 @@ pub const PROCESSES: &[Process] = &[
         sheen_gain: 3.5,
         sheen_lift: 0.6,
         halo: 0.12,
+        ..NO_PRESENCE
+    },
+    Process {
+        version: 4,
+        wb: 0.004,
+        tone: 0.35,
+        grade: true,
+        knee: 0.55,
+        floor: 0.02,
+        pop_radius: 0.015,
+        pop_grid: 256,
+        pop_gain: 1.6,
+        sheen_radius: 0.0035,
+        sheen_grid: 1024,
+        sheen_gain: 3.5,
+        sheen_lift: 0.6,
+        halo: 0.12,
+        mist_micro_radius: 0.0018,
+        mist_micro_grid: 2048,
+        mist_micro: 0.75,
+        mist_near_radius: 0.012,
+        mist_far_radius: 0.035,
+        mist_near_share: 0.6,
+        mist_glow_grid: 256,
+        mist_glow: 1.1,
+        mist_knee: 0.5,
+        mist_veil: 0.002,
+        mist_compress: 0.25,
     },
 ];
 
@@ -158,6 +218,9 @@ pub const GRADE_PROCESS: u32 = 2;
 
 /// The first process version with Pop and Sheen.
 pub const PRESENCE_PROCESS: u32 = 3;
+
+/// The first process version with Mist.
+pub const MIST_PROCESS: u32 = 4;
 
 /// The process version new edits are made with.
 pub const PROCESS: u32 = PROCESSES.len() as u32;
@@ -242,6 +305,11 @@ pub struct Edit {
     #[serde(skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub sheen: f32,
+    /// Process 4: a Black Pro-Mist filter on the whole frame (`mist`): highlights bloom in their own
+    /// colour, fine texture softens, blacks stay deep, 0…100.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub mist: f32,
 }
 
 fn is_zero(v: &f32) -> bool {
@@ -273,6 +341,7 @@ impl Default for Edit {
             mask: None,
             pop: 0.0,
             sheen: 0.0,
+            mist: 0.0,
         }
     }
 }
@@ -312,6 +381,7 @@ impl Edit {
             "skin_lum" => self.skin_lum,
             "pop" => self.pop,
             "sheen" => self.sheen,
+            "mist" => self.mist,
             _ => return None,
         })
     }
@@ -334,6 +404,7 @@ impl Edit {
             "skin_lum" => &mut self.skin_lum,
             "pop" => &mut self.pop,
             "sheen" => &mut self.sheen,
+            "mist" => &mut self.mist,
             _ => return None,
         })
     }
@@ -354,13 +425,16 @@ impl Edit {
         e.process = self.process.clamp(1, PROCESS);
         // A mask that darkens nothing still says where Pop and Sheen act.
         e.mask = self.mask.as_ref().and_then(|m| m.sanitize_keep(e.uses_presence()));
-        // A grading tool needs process 2, Pop or Sheen process 3; each version renders the earlier
-        // ones' tools the same, so moving up changes nothing the edit already showed.
+        // A grading tool needs process 2, Pop or Sheen process 3, Mist process 4; each version renders
+        // the earlier ones' tools the same, so moving up changes nothing the edit already showed.
         if e.uses_grade() && e.process < GRADE_PROCESS {
             e.process = GRADE_PROCESS;
         }
         if e.uses_presence() && e.process < PRESENCE_PROCESS {
             e.process = PRESENCE_PROCESS;
+        }
+        if e.mist != 0.0 && e.process < MIST_PROCESS {
+            e.process = MIST_PROCESS;
         }
         e
     }
@@ -525,6 +599,7 @@ pub fn tone(img: &mut RgbImage, e: &Edit) {
 pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
     let graded = p.grade && e.uses_grade();
     let presence = p.pop_radius > 0.0 && e.uses_presence();
+    let misted = p.mist_glow > 0.0 && e.mist > 0.0;
     if e.exposure == 0.0
         && e.contrast == 0.0
         && e.highlights == 0.0
@@ -536,6 +611,10 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
         && !graded
         && !presence
     {
+        // Mist alone: the developed picture is the photo as it is.
+        if misted {
+            mist::apply(img, e.mist, p);
+        }
         return;
     }
     let gp = graded.then(|| grade::Grade::new(e, p, img.width(), img.height()));
@@ -628,6 +707,10 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
             }
         }
     });
+    // Process 4: Mist, a filter over the developed picture (blooms reach past their own pixel).
+    if misted {
+        mist::apply(img, e.mist, p);
+    }
 }
 
 fn srgb_to_lin(v: f32) -> f32 {
@@ -1089,7 +1172,7 @@ mod tests {
             *e.value_mut(s.id).unwrap() = f32::NAN;
             assert_eq!(e.sanitize().value(s.id), Some(0.0));
             assert!(s.min <= 0.0 && s.max > 0.0 && s.step > 0.0, "{}: zero is in range", s.id);
-            assert!(s.min == -s.max || ["rolloff", "pop", "sheen"].contains(&s.id), "{}: centred on zero", s.id);
+            assert!(s.min == -s.max || ["rolloff", "pop", "sheen", "mist"].contains(&s.id), "{}: centred on zero", s.id);
         }
         assert_eq!(SLIDERS.iter().find(|s| s.id == "angle").map(|s| s.max), Some(45.0), "±45° everywhere");
     }

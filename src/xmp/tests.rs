@@ -663,6 +663,7 @@ fn every_field() -> Edit {
         }),
         pop: 35.0,
         sheen: 40.0,
+        mist: 40.0,
     }
 }
 
@@ -900,6 +901,10 @@ fn grading_tools_map_to_lightroom_fields() {
     let whole = Edit { pop: 35.0, sheen: 40.0, ..Default::default() };
     let xml = run(None, &Want { edit: whole, ..Default::default() }, Force::default()).xml.unwrap();
     assert!(xml.contains("crs:Clarity2012=\"+35\"") && xml.contains("crs:Texture=\"+40\""), "{xml}");
+    // Mist has no Lightroom field: siftshot:Edit only, and the write says so.
+    let misted = run(None, &Want { edit: Edit { mist: 40.0, ..Default::default() }, ..Default::default() }, Force::default());
+    assert!(misted.kept.iter().any(|k| k.contains("Mist")), "{:?}", misted.kept);
+    assert!(misted.xml.unwrap().contains("siftshot"), "the whole edit travels in siftshot:Edit");
     // An edit without them writes none of them.
     let plain =
         run(None, &Want { edit: Edit { exposure: 0.5, ..Default::default() }, ..Default::default() }, Force::default()).xml.unwrap();
