@@ -1557,11 +1557,13 @@ Besides `schema` and `command`:
 | field | type | |
 |---|---|---|
 | `by` | string | "agent" (--params) or "auto" (--auto alone). |
-| `check` | Check or null (may be absent) | The keep-out check of the look on this photo (null with --no-check). |
+| `check` | Check or null (may be absent) | The keep-out check of the look on this photo, after the fix (null with --no-check). |
 | `dry_run` | boolean |  |
 | `file` | string |  |
+| `fixed` | array of Fixed | What the fix did (on by default; --no-fix): keep-outs added round heads the check found changing, or grown where one was too small; centres and radii in the cropped output. |
 | `keepouts` | array of Ellipse | The look's face keep-outs in the cropped output now, for convenience (stored in the upright photo: `look.mask.keepouts`; `mask.faces` an agent sends are moved there). |
 | `look` | Look | The look stored (or that would be, with --dry-run): the colour/subject half of the edit. |
+| `people` | array of PersonOut | In a mask that follows the people: who the lift follows, and why (the subjects and their partners lifted, the crowd left in the falloff), at a point on each in the cropped output. Override with `--params '{"people":[{"at":[x,y],"role":"subject|partner|crowd"}]}'`. |
 | `reason` | string |  |
 
 

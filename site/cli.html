@@ -2174,7 +2174,7 @@
       <dt><code>&lt;FILE&gt;</code></dt>
       <dd>The photo</dd>
       <dt><code>--params &lt;PARAMS&gt;</code></dt>
-      <dd>The look as JSON: only the fields you change, in the develop sliders' units, e.g. '{&quot;exposure&quot;:1.1,&quot;blacks&quot;:-40,&quot;rolloff&quot;:60,&quot;purple_sat&quot;:-25,&quot;skin_lum&quot;:12,&quot;mask&quot;:{&quot;ellipses&quot;:[{&quot;cx&quot;:0.55,&quot;cy&quot;:0.47,&quot;rx&quot;:0.26,&quot;ry&quot;:0.32}],&quot;ev&quot;:1.4},&quot;pop&quot;:20,&quot;mist&quot;:40}'</dd>
+      <dd>The look as JSON: only the fields you change, in the develop sliders' units, e.g. '{&quot;exposure&quot;:1.1,&quot;blacks&quot;:-40,&quot;rolloff&quot;:60,&quot;purple_sat&quot;:-25,&quot;skin_lum&quot;:12,&quot;mask&quot;:{&quot;ellipses&quot;:[{&quot;cx&quot;:0.55,&quot;cy&quot;:0.47,&quot;rx&quot;:0.26,&quot;ry&quot;:0.32}],&quot;ev&quot;:1.4},&quot;pop&quot;:20,&quot;mist&quot;:40}'. Face keep-outs as &quot;keepouts&quot; (the whole list, in the cropped frame, like the JSON's &quot;keepouts&quot;); who a people mask lifts as &quot;people&quot; ([{&quot;at&quot;:[x,y],&quot;role&quot;:&quot;subject|partner|crowd&quot;}])</dd>
       <dt><code>--auto</code></dt>
       <dd>Compute it from the faces (or marked subjects) and the frame's stats; --params then refines it</dd>
       <dt><code>--style &lt;STYLE&gt;</code></dt>
@@ -2182,7 +2182,9 @@
       <dt><code>--reason &lt;REASON&gt;</code></dt>
       <dd>Why, in a few words (shown to the owner). --auto gives its own when left out</dd>
       <dt><code>--no-check</code></dt>
-      <dd>Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)</dd>
+      <dd>Skip the face keep-out check (Pop and Sheen on and off over the faces and people found) and its fix</dd>
+      <dt><code>--no-fix</code></dt>
+      <dd>Check only: don't add keep-outs round the heads the check finds changing (or grow those too small). The fix is on by default and reported as &quot;fixed&quot;</dd>
       <dt><code>-n, --dry-run</code></dt>
       <dd>Show the look that would be stored; store nothing</dd>
       <dt><code>-y, --yes</code></dt>
