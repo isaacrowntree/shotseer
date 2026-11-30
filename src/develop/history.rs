@@ -114,6 +114,9 @@ pub fn describe(old: &Edit, new: &Edit) -> String {
             "Subject mask removed".into()
         });
     }
+    if old.profile != new.profile {
+        parts.push(format!("Profile: {}", new.profile.label()));
+    }
     if old.lens != new.lens {
         parts.push(format!("Lens correction {}", if new.lens == crate::lens::LensMode::Off { "off" } else { "auto" }));
     }
@@ -171,6 +174,8 @@ pub enum Tool {
     Dust,
     /// The spots placed by hand with the Spot tool (J5-11).
     Spots,
+    /// The base rendering (stream UICLUB, `develop::Profile`).
+    Profile,
     /// The subject mask (stream AIEDIT): placed for one frame's people.
     Mask,
 }
@@ -185,6 +190,7 @@ pub struct CopyTool {
 }
 
 pub const COPY_TOOLS: &[CopyTool] = &[
+    CopyTool { tool: Tool::Profile, label: "Profile", on: true },
     CopyTool { tool: Tool::Light, label: "Light", on: true },
     CopyTool { tool: Tool::Colour, label: "Colour", on: true },
     CopyTool { tool: Tool::Lens, label: "Lens correction", on: true },
@@ -221,6 +227,7 @@ pub fn paste(onto: &Edit, from: &Edit, tools: &[Tool]) -> Edit {
                 e.quarter = from.quarter;
             }
             Tool::Lens => e.lens = from.lens,
+            Tool::Profile => e.profile = from.profile,
             // "Remove dust"'s spots and the hand ones are copied apart; the other kind stays the photo's own.
             Tool::Dust => e.spots = from.auto_spots().chain(e.hand_spots()).copied().collect(),
             Tool::Spots => e.spots = e.auto_spots().chain(from.hand_spots()).copied().collect(),

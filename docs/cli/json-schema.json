@@ -2496,6 +2496,17 @@
             },
             "type": "array"
           },
+          "lift": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LiftCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lift check of a `people` lift (`liftcheck`, ADR 0028): hard edges, holes and split skin\nthe lift draws that the photo doesn't have. Not ok fails the check too."
+          },
           "ok": {
             "description": "Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found\nor a keep-out.",
             "type": "boolean"
@@ -2620,6 +2631,69 @@
         },
         "required": [
           "angle"
+        ],
+        "type": "object"
+      },
+      "LiftCheck": {
+        "description": "The lift check of a `people` lift.",
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/$defs/LiftFlag"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "Nothing flagged.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "Why not, in a sentence with the place.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "LiftFlag": {
+        "description": "One place the lift check flagged.",
+        "properties": {
+          "size": {
+            "description": "Its extent (an edge's length; a hole's or skin's side), a share of the long edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "slope": {
+            "default": 0.0,
+            "description": "An edge's steepness, EV per 1% of the long edge (0 for the rest).",
+            "format": "float",
+            "type": "number"
+          },
+          "what": {
+            "description": "\"edge\", \"hole\" or \"split skin\".",
+            "type": "string"
+          },
+          "x": {
+            "description": "Centre, fractions of the cropped output.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "what",
+          "x",
+          "y",
+          "size"
         ],
         "type": "object"
       },
@@ -3139,6 +3213,726 @@
       "needs_look"
     ],
     "title": "LookOut",
+    "type": "object"
+  },
+  "looks apply": {
+    "$defs": {
+      "Check": {
+        "description": "The automatic check of a frame's keep-outs.",
+        "properties": {
+          "empty_keepouts": {
+            "description": "Keep-outs (output fractions, centres) with no head found near them: on empty background or a\nshoulder, perhaps stale. Said, not failed.",
+            "items": {
+              "items": {
+                "format": "float",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "lift": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LiftCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lift check of a `people` lift (`liftcheck`, ADR 0028): hard edges, holes and split skin\nthe lift draws that the photo doesn't have. Not ok fails the check too."
+          },
+          "ok": {
+            "description": "Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found\nor a keep-out.",
+            "type": "boolean"
+          },
+          "regions": {
+            "description": "The places measured, worst first (at most 12).",
+            "items": {
+              "$ref": "#/$defs/Region"
+            },
+            "type": "array"
+          },
+          "why": {
+            "description": "Why not, in a sentence with the place (\"skin changed 6.1% inside a person at (0.62, 0.31): a\nface may be missed\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "worst": {
+            "description": "The most any measured place changed, percent.",
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ok",
+          "worst",
+          "regions",
+          "empty_keepouts"
+        ],
+        "type": "object"
+      },
+      "Fixed": {
+        "description": "A keep-out the fix added or grew.",
+        "properties": {
+          "at": {
+            "description": "Centre in the cropped output (fractions).",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "size": {
+            "description": "Radii in the cropped output (shares of its long edge).",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "why": {
+            "description": "Why, in a few words (\"a face changed 2.1% with no keep-out: kept out\", \"grown ×1.3: still 1.2%\").",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "size",
+          "why"
+        ],
+        "type": "object"
+      },
+      "LiftCheck": {
+        "description": "The lift check of a `people` lift.",
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/$defs/LiftFlag"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "Nothing flagged.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "Why not, in a sentence with the place.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "LiftFlag": {
+        "description": "One place the lift check flagged.",
+        "properties": {
+          "size": {
+            "description": "Its extent (an edge's length; a hole's or skin's side), a share of the long edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "slope": {
+            "default": 0.0,
+            "description": "An edge's steepness, EV per 1% of the long edge (0 for the rest).",
+            "format": "float",
+            "type": "number"
+          },
+          "what": {
+            "description": "\"edge\", \"hole\" or \"split skin\".",
+            "type": "string"
+          },
+          "x": {
+            "description": "Centre, fractions of the cropped output.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "what",
+          "x",
+          "y",
+          "size"
+        ],
+        "type": "object"
+      },
+      "LookFailed": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "why"
+        ],
+        "type": "object"
+      },
+      "LookRow": {
+        "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Check"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The keep-out check with the lift check (adaptive looks; null for a plain one)."
+          },
+          "file": {
+            "type": "string"
+          },
+          "fixed": {
+            "description": "Keep-outs the fix added or grew.",
+            "items": {
+              "$ref": "#/$defs/Fixed"
+            },
+            "type": "array"
+          },
+          "what": {
+            "description": "What changed, in words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "what",
+          "fixed"
+        ],
+        "type": "object"
+      },
+      "Region": {
+        "description": "One place the check measured.",
+        "properties": {
+          "changed": {
+            "description": "How much its tones moved with Pop and Sheen, percent (mean |Δ luminance| / luminance).",
+            "format": "float",
+            "type": "number"
+          },
+          "h": {
+            "default": 0.0,
+            "format": "float",
+            "type": "number"
+          },
+          "ignored": {
+            "description": "Why it doesn't count against the frame, when it doesn't: \"the back of a head\" (hair, which\nSheen is for), \"cut off by the frame's top edge\", \"in the falloff\" (crowd, not lifted).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kept_out": {
+            "description": "Inside a keep-out of the edit.",
+            "type": "boolean"
+          },
+          "w": {
+            "default": 0.0,
+            "description": "A head's box size (fractions of the output's width and height); 0 for a person or area.",
+            "format": "float",
+            "type": "number"
+          },
+          "what": {
+            "description": "What it is: \"face\" or \"pose\" (a head found, kept out or not, measured), \"person\" (a person\nwith no face found and no keep-out at all; \"skin\" off a Mac: a skin-hued area in the upper\nframe with none), or \"outside the lift\" (a person mostly in the mask's falloff: `changed` is\nthen the share of them outside, percent, and the centre theirs).",
+            "type": "string"
+          },
+          "x": {
+            "description": "Centre, as fractions of the cropped output.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "changed",
+          "what",
+          "kept_out"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`looks apply --json`.",
+    "properties": {
+      "amount": {
+        "description": "Percent of the look's change (100: as made).",
+        "format": "float",
+        "type": "number"
+      },
+      "done": {
+        "items": {
+          "$ref": "#/$defs/LookRow"
+        },
+        "type": "array"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "failed": {
+        "description": "Photos it couldn't be made on, with why.",
+        "items": {
+          "$ref": "#/$defs/LookFailed"
+        },
+        "type": "array"
+      },
+      "look": {
+        "type": "string"
+      },
+      "needs_look": {
+        "description": "The photos whose check isn't ok (a face may be missed, the lift misses part of someone): the\nones to look at.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "look",
+      "amount",
+      "done",
+      "failed",
+      "needs_look",
+      "dry_run"
+    ],
+    "title": "LooksApplyOut",
+    "type": "object"
+  },
+  "looks delete": {
+    "$defs": {
+      "LookGroup": {
+        "description": "Which group a look is listed in.",
+        "enum": [
+          "built_in",
+          "yours"
+        ],
+        "type": "string"
+      },
+      "LookInfo": {
+        "description": "A look as listed.",
+        "properties": {
+          "about": {
+            "description": "What it does, in a line.",
+            "type": "string"
+          },
+          "adaptive": {
+            "description": "Made per photo when applied (people, keep-outs, checks), not just sliders set.",
+            "type": "boolean"
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/$defs/LookGroup"
+          },
+          "id": {
+            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "group",
+          "about",
+          "adaptive",
+          "favourite",
+          "tools"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`looks save|rename|delete|favourite --json`.",
+    "properties": {
+      "deleted": {
+        "description": "The name deleted, if any.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "look": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/LookInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The look as it is now (null once deleted)."
+      }
+    },
+    "required": [
+      "dry_run"
+    ],
+    "title": "LooksChangeOut",
+    "type": "object"
+  },
+  "looks favourite": {
+    "$defs": {
+      "LookGroup": {
+        "description": "Which group a look is listed in.",
+        "enum": [
+          "built_in",
+          "yours"
+        ],
+        "type": "string"
+      },
+      "LookInfo": {
+        "description": "A look as listed.",
+        "properties": {
+          "about": {
+            "description": "What it does, in a line.",
+            "type": "string"
+          },
+          "adaptive": {
+            "description": "Made per photo when applied (people, keep-outs, checks), not just sliders set.",
+            "type": "boolean"
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/$defs/LookGroup"
+          },
+          "id": {
+            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "group",
+          "about",
+          "adaptive",
+          "favourite",
+          "tools"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`looks save|rename|delete|favourite --json`.",
+    "properties": {
+      "deleted": {
+        "description": "The name deleted, if any.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "look": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/LookInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The look as it is now (null once deleted)."
+      }
+    },
+    "required": [
+      "dry_run"
+    ],
+    "title": "LooksChangeOut",
+    "type": "object"
+  },
+  "looks list": {
+    "$defs": {
+      "LookGroup": {
+        "description": "Which group a look is listed in.",
+        "enum": [
+          "built_in",
+          "yours"
+        ],
+        "type": "string"
+      },
+      "LookInfo": {
+        "description": "A look as listed.",
+        "properties": {
+          "about": {
+            "description": "What it does, in a line.",
+            "type": "string"
+          },
+          "adaptive": {
+            "description": "Made per photo when applied (people, keep-outs, checks), not just sliders set.",
+            "type": "boolean"
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/$defs/LookGroup"
+          },
+          "id": {
+            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "group",
+          "about",
+          "adaptive",
+          "favourite",
+          "tools"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`looks list --json`.",
+    "properties": {
+      "file": {
+        "description": "Where yours are kept.",
+        "type": "string"
+      },
+      "looks": {
+        "description": "Built-in first, then yours (favourites first).",
+        "items": {
+          "$ref": "#/$defs/LookInfo"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "looks",
+      "file"
+    ],
+    "title": "LooksListOut",
+    "type": "object"
+  },
+  "looks rename": {
+    "$defs": {
+      "LookGroup": {
+        "description": "Which group a look is listed in.",
+        "enum": [
+          "built_in",
+          "yours"
+        ],
+        "type": "string"
+      },
+      "LookInfo": {
+        "description": "A look as listed.",
+        "properties": {
+          "about": {
+            "description": "What it does, in a line.",
+            "type": "string"
+          },
+          "adaptive": {
+            "description": "Made per photo when applied (people, keep-outs, checks), not just sliders set.",
+            "type": "boolean"
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/$defs/LookGroup"
+          },
+          "id": {
+            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "group",
+          "about",
+          "adaptive",
+          "favourite",
+          "tools"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`looks save|rename|delete|favourite --json`.",
+    "properties": {
+      "deleted": {
+        "description": "The name deleted, if any.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "look": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/LookInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The look as it is now (null once deleted)."
+      }
+    },
+    "required": [
+      "dry_run"
+    ],
+    "title": "LooksChangeOut",
+    "type": "object"
+  },
+  "looks save": {
+    "$defs": {
+      "LookGroup": {
+        "description": "Which group a look is listed in.",
+        "enum": [
+          "built_in",
+          "yours"
+        ],
+        "type": "string"
+      },
+      "LookInfo": {
+        "description": "A look as listed.",
+        "properties": {
+          "about": {
+            "description": "What it does, in a line.",
+            "type": "string"
+          },
+          "adaptive": {
+            "description": "Made per photo when applied (people, keep-outs, checks), not just sliders set.",
+            "type": "boolean"
+          },
+          "favourite": {
+            "type": "boolean"
+          },
+          "group": {
+            "$ref": "#/$defs/LookGroup"
+          },
+          "id": {
+            "description": "\"club\", \"club-soft\", \"natural\", or \"yours:<name>\".",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "group",
+          "about",
+          "adaptive",
+          "favourite",
+          "tools"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "`looks save|rename|delete|favourite --json`.",
+    "properties": {
+      "deleted": {
+        "description": "The name deleted, if any.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "look": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/LookInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The look as it is now (null once deleted)."
+      }
+    },
+    "required": [
+      "dry_run"
+    ],
+    "title": "LooksChangeOut",
     "type": "object"
   },
   "mark": {
@@ -6868,6 +7662,17 @@
             },
             "type": "array"
           },
+          "lift": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LiftCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lift check of a `people` lift (`liftcheck`, ADR 0028): hard edges, holes and split skin\nthe lift draws that the photo doesn't have. Not ok fails the check too."
+          },
           "ok": {
             "description": "Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found\nor a keep-out.",
             "type": "boolean"
@@ -6934,6 +7739,69 @@
           "cy",
           "rx",
           "ry"
+        ],
+        "type": "object"
+      },
+      "LiftCheck": {
+        "description": "The lift check of a `people` lift.",
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/$defs/LiftFlag"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "Nothing flagged.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "Why not, in a sentence with the place.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "LiftFlag": {
+        "description": "One place the lift check flagged.",
+        "properties": {
+          "size": {
+            "description": "Its extent (an edge's length; a hole's or skin's side), a share of the long edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "slope": {
+            "default": 0.0,
+            "description": "An edge's steepness, EV per 1% of the long edge (0 for the rest).",
+            "format": "float",
+            "type": "number"
+          },
+          "what": {
+            "description": "\"edge\", \"hole\" or \"split skin\".",
+            "type": "string"
+          },
+          "x": {
+            "description": "Centre, fractions of the cropped output.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "what",
+          "x",
+          "y",
+          "size"
         ],
         "type": "object"
       },
@@ -7572,6 +8440,17 @@
             },
             "type": "array"
           },
+          "lift": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LiftCheck"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lift check of a `people` lift (`liftcheck`, ADR 0028): hard edges, holes and split skin\nthe lift draws that the photo doesn't have. Not ok fails the check too."
+          },
           "ok": {
             "description": "Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found\nor a keep-out.",
             "type": "boolean"
@@ -7673,6 +8552,69 @@
           "at",
           "size",
           "why"
+        ],
+        "type": "object"
+      },
+      "LiftCheck": {
+        "description": "The lift check of a `people` lift.",
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/$defs/LiftFlag"
+            },
+            "type": "array"
+          },
+          "ok": {
+            "description": "Nothing flagged.",
+            "type": "boolean"
+          },
+          "why": {
+            "description": "Why not, in a sentence with the place.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "LiftFlag": {
+        "description": "One place the lift check flagged.",
+        "properties": {
+          "size": {
+            "description": "Its extent (an edge's length; a hole's or skin's side), a share of the long edge.",
+            "format": "float",
+            "type": "number"
+          },
+          "slope": {
+            "default": 0.0,
+            "description": "An edge's steepness, EV per 1% of the long edge (0 for the rest).",
+            "format": "float",
+            "type": "number"
+          },
+          "what": {
+            "description": "\"edge\", \"hole\" or \"split skin\".",
+            "type": "string"
+          },
+          "x": {
+            "description": "Centre, fractions of the cropped output.",
+            "format": "float",
+            "type": "number"
+          },
+          "y": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "what",
+          "x",
+          "y",
+          "size"
         ],
         "type": "object"
       },

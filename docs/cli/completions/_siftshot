@@ -1992,6 +1992,135 @@ _arguments "${_arguments_options[@]}" : \
 '*::files -- The photos:_files' \
 && ret=0
 ;;
+(looks)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_siftshot__subcmd__looks_commands" \
+"*::: :->looks" \
+&& ret=0
+
+    case $state in
+    (looks)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-looks-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(apply)
+_arguments "${_arguments_options[@]}" : \
+'--amount=[How much of the look'\''s change from each photo'\''s edit, percent\: 0 to 200 (100\: as made)]:AMOUNT:_default' \
+'-n[Say what each photo would get, with its check; save nothing]' \
+'--dry-run[Say what each photo would get, with its check; save nothing]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':look -- The look'\''s name or id (from `looks list`):_default' \
+'*::files -- The photos:_files' \
+&& ret=0
+;;
+(save)
+_arguments "${_arguments_options[@]}" : \
+'--from=[The photo whose edit it takes]:FROM:_files' \
+'--tools=[What it carries, comma-separated\: profile, light (with Presence\: Pop, Sheen, Mist, Halation), colour, lens, mask (a subject mask following the people makes it per-photo)]:TOOLS:_default' \
+'-n[Say what would be saved; save nothing]' \
+'--dry-run[Say what would be saved; save nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name -- What to call it:_default' \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+'-n[]' \
+'--dry-run[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name:_default' \
+':to:_default' \
+&& ret=0
+;;
+(delete)
+_arguments "${_arguments_options[@]}" : \
+'-n[]' \
+'--dry-run[]' \
+'-y[Don'\''t ask]' \
+'--yes[Don'\''t ask]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name:_default' \
+&& ret=0
+;;
+(favourite)
+_arguments "${_arguments_options[@]}" : \
+'--off[]' \
+'-n[]' \
+'--dry-run[]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':name:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__looks__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-looks-help-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(apply)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(save)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(delete)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(favourite)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (look)
 _arguments "${_arguments_options[@]}" : \
 '--size=[Long edge of each preview, px]:SIZE:_default' \
@@ -2007,10 +2136,10 @@ _arguments "${_arguments_options[@]}" : \
 (suggest-edit)
 _arguments "${_arguments_options[@]}" : \
 '--params=[The look as JSON\: only the fields you change, in the develop sliders'\'' units, e.g. '\''{"exposure"\:1.1,"blacks"\:-40,"rolloff"\:60,"purple_sat"\:-25,"skin_lum"\:12,"mask"\:{"ellipses"\:\[{"cx"\:0.55,"cy"\:0.47,"rx"\:0.26,"ry"\:0.32}\],"ev"\:1.4},"pop"\:20,"mist"\:40}'\''. Face keep-outs as "keepouts" (the whole list, in the cropped frame, like the JSON'\''s "keepouts"); who a people mask lifts as "people" (\[{"at"\:\[x,y\],"role"\:"subject|partner|crowd"}\])]:PARAMS:_default' \
-'--style=[The look --auto makes\: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist'\''s glow, a warm halation round the lights, colour as shot\: premium club photos)]:STYLE:(natural club)' \
+'--style=[The look --auto makes\: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist'\''s glow, a warm halation round the lights, colour as shot\: premium club photos) or club-soft (the club look held back). With a people lift the check also runs the lift check (hard edges, holes, split skin\: "check.lift")]:STYLE:(natural club club-soft)' \
 '--reason=[Why, in a few words (shown to the owner). --auto gives its own when left out]:REASON:_default' \
 '--auto[Compute it from the faces (or marked subjects) and the frame'\''s stats; --params then refines it]' \
-'--no-check[Skip the face keep-out check (Pop and Sheen on and off over the faces and people found) and its fix]' \
+'--no-check[Skip the face keep-out check (Pop and Sheen on and off over the faces and people found), the lift check and its fix]' \
 '--no-fix[Check only\: don'\''t add keep-outs round the heads the check finds changing (or grow those too small). The fix is on by default and reported as "fixed"]' \
 '-n[Show the look that would be stored; store nothing]' \
 '--dry-run[Show the look that would be stored; store nothing]' \
@@ -2733,6 +2862,46 @@ esac
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(looks)
+_arguments "${_arguments_options[@]}" : \
+":: :_siftshot__subcmd__help__subcmd__looks_commands" \
+"*::: :->looks" \
+&& ret=0
+
+    case $state in
+    (looks)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:siftshot-help-looks-command-$line[1]:"
+        case $line[1] in
+            (list)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(apply)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(save)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rename)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(delete)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(favourite)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (look)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2831,6 +3000,7 @@ _siftshot_commands() {
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'lightroom:Lightroom Classic\: bring a catalog'\''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)' \
 'edit:The develop settings a photo starts from\: Siftshot'\''s edit, else Lightroom'\''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot'\''s only once you edit). Reads only' \
+'looks:Edit'\''s looks (the Looks panel)\: list them, apply one to photos at an amount, save an edit as a look of yours, rename, delete or favour yours' \
 'look:Editing as an agent\: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame'\''s crop, subjects (the owner'\''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only' \
 'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen, mist and halation), never its crop. The owner applies or dismisses it in the library' \
 'render:Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it' \
@@ -3082,6 +3252,7 @@ _siftshot__subcmd__help_commands() {
 'xmp:Write your flags and edits into the XMP sidecars Lightroom Classic reads (a library or a folder in one)' \
 'lightroom:Lightroom Classic\: bring a catalog'\''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)' \
 'edit:The develop settings a photo starts from\: Siftshot'\''s edit, else Lightroom'\''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot'\''s only once you edit). Reads only' \
+'looks:Edit'\''s looks (the Looks panel)\: list them, apply one to photos at an amount, save an edit as a look of yours, rename, delete or favour yours' \
 'look:Editing as an agent\: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame'\''s crop, subjects (the owner'\''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only' \
 'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen, mist and halation), never its crop. The owner applies or dismisses it in the library' \
 'render:Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it' \
@@ -3285,6 +3456,48 @@ _siftshot__subcmd__help__subcmd__lightroom__subcmd__import_commands() {
 _siftshot__subcmd__help__subcmd__look_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help look commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__looks_commands] )) ||
+_siftshot__subcmd__help__subcmd__looks_commands() {
+    local commands; commands=(
+'list:Every look\: built-in (Club, Club soft, Natural) and yours, with what each does' \
+'apply:Apply a look to photos, one at a time\: made per photo when it follows the people (who is lifted, faces kept out and fixed, the keep-out and lift checks), else its sliders set. The crop and angle stay. One saved change per photo (Edit'\''s history has it)' \
+'save:Save a photo'\''s edit as a look of yours (a look of that name is replaced)' \
+'rename:Rename a look of yours' \
+'delete:Delete a look of yours. Asks first' \
+'favourite:Mark a look of yours a favourite (listed first), or --off' \
+    )
+    _describe -t commands 'siftshot help looks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__looks__subcmd__apply_commands] )) ||
+_siftshot__subcmd__help__subcmd__looks__subcmd__apply_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help looks apply commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__looks__subcmd__delete_commands] )) ||
+_siftshot__subcmd__help__subcmd__looks__subcmd__delete_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help looks delete commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__looks__subcmd__favourite_commands] )) ||
+_siftshot__subcmd__help__subcmd__looks__subcmd__favourite_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help looks favourite commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__looks__subcmd__list_commands] )) ||
+_siftshot__subcmd__help__subcmd__looks__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help looks list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__looks__subcmd__rename_commands] )) ||
+_siftshot__subcmd__help__subcmd__looks__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help looks rename commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__looks__subcmd__save_commands] )) ||
+_siftshot__subcmd__help__subcmd__looks__subcmd__save_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help looks save commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__mark_commands] )) ||
 _siftshot__subcmd__help__subcmd__mark_commands() {
@@ -3882,6 +4095,97 @@ _siftshot__subcmd__lightroom__subcmd__import_commands() {
 _siftshot__subcmd__look_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot look commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks_commands] )) ||
+_siftshot__subcmd__looks_commands() {
+    local commands; commands=(
+'list:Every look\: built-in (Club, Club soft, Natural) and yours, with what each does' \
+'apply:Apply a look to photos, one at a time\: made per photo when it follows the people (who is lifted, faces kept out and fixed, the keep-out and lift checks), else its sliders set. The crop and angle stay. One saved change per photo (Edit'\''s history has it)' \
+'save:Save a photo'\''s edit as a look of yours (a look of that name is replaced)' \
+'rename:Rename a look of yours' \
+'delete:Delete a look of yours. Asks first' \
+'favourite:Mark a look of yours a favourite (listed first), or --off' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot looks commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__apply_commands] )) ||
+_siftshot__subcmd__looks__subcmd__apply_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks apply commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__delete_commands] )) ||
+_siftshot__subcmd__looks__subcmd__delete_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks delete commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__favourite_commands] )) ||
+_siftshot__subcmd__looks__subcmd__favourite_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks favourite commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__help_commands] )) ||
+_siftshot__subcmd__looks__subcmd__help_commands() {
+    local commands; commands=(
+'list:Every look\: built-in (Club, Club soft, Natural) and yours, with what each does' \
+'apply:Apply a look to photos, one at a time\: made per photo when it follows the people (who is lifted, faces kept out and fixed, the keep-out and lift checks), else its sliders set. The crop and angle stay. One saved change per photo (Edit'\''s history has it)' \
+'save:Save a photo'\''s edit as a look of yours (a look of that name is replaced)' \
+'rename:Rename a look of yours' \
+'delete:Delete a look of yours. Asks first' \
+'favourite:Mark a look of yours a favourite (listed first), or --off' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'siftshot looks help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__help__subcmd__apply_commands] )) ||
+_siftshot__subcmd__looks__subcmd__help__subcmd__apply_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks help apply commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__help__subcmd__delete_commands] )) ||
+_siftshot__subcmd__looks__subcmd__help__subcmd__delete_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks help delete commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__help__subcmd__favourite_commands] )) ||
+_siftshot__subcmd__looks__subcmd__help__subcmd__favourite_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks help favourite commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__help__subcmd__help_commands] )) ||
+_siftshot__subcmd__looks__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks help help commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__help__subcmd__list_commands] )) ||
+_siftshot__subcmd__looks__subcmd__help__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks help list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__help__subcmd__rename_commands] )) ||
+_siftshot__subcmd__looks__subcmd__help__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks help rename commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__help__subcmd__save_commands] )) ||
+_siftshot__subcmd__looks__subcmd__help__subcmd__save_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks help save commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__list_commands] )) ||
+_siftshot__subcmd__looks__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks list commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__rename_commands] )) ||
+_siftshot__subcmd__looks__subcmd__rename_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks rename commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__looks__subcmd__save_commands] )) ||
+_siftshot__subcmd__looks__subcmd__save_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot looks save commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__mark_commands] )) ||
 _siftshot__subcmd__mark_commands() {

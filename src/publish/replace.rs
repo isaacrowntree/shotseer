@@ -178,6 +178,54 @@ pub fn counts(items: &[Item]) -> Counts {
     c
 }
 
+/// Read gallery `edition`'s photos and plan `photos` against them (keys computed without
+/// rendering), with Siftshot's records of it: what `upload --replace|--dry-run` and the app's
+/// Publish sheet show before sending.
+pub fn plan_against(
+    p: &dyn super::Publisher,
+    server_url: &str,
+    edition: &str,
+    photos: &[PathBuf],
+    send: super::SendAs,
+    marks: &[crate::develop::export::Watermark],
+    replace: bool,
+) -> anyhow::Result<(Vec<Item>, Vec<RemotePhoto>)> {
+    use anyhow::Context as _;
+    let remote = p.edition_photos(edition).context("reading the gallery's photos")?;
+    let mut locals = vec![];
+    for photo in photos {
+        let (as_is, content_hash, _) = super::gather::content_key(photo, send, marks).with_context(|| photo.display().to_string())?;
+        let file_name = super::gather::sent_name(photo, as_is.as_deref());
+        locals.push(Local { photo: photo.clone(), content_hash, file_name });
+    }
+    let records = super::records::for_edition(&super::records::default_path(), server_url, edition);
+    Ok((plan(&locals, &remote, &records, replace), remote))
+}
+
+/// Does gallery `edition` already have photos from Siftshot (a record of one sent, or a photo with
+/// Siftshot's `blake3:` key)? Then replacing changed photos is the Publish sheet's default.
+pub fn has_siftshot_photos(server_url: &str, edition: &str, remote: &[RemotePhoto]) -> bool {
+    remote.iter().any(|r| r.content_hash.as_deref().is_some_and(|h| h.starts_with("blake3:")))
+        || !super::records::for_edition(&super::records::default_path(), server_url, edition).is_empty()
+}
+
+/// Remember the matches of `items` whose gallery photo is known (its key as the gallery has it);
+/// `only_skips`: just the photos that are there as they are. Returns how many.
+pub fn remember_matches(server_url: &str, edition: &str, items: &[Item], remote: &[RemotePhoto], only_skips: bool) -> anyhow::Result<u32> {
+    let recs: Vec<Record> = items
+        .iter()
+        .filter(|i| !only_skips || i.action == Action::Skip)
+        .filter_map(|i| {
+            let r = remote.iter().find(|r| Some(&r.id) == i.remote_id.as_ref())?;
+            let hash = r.content_hash.clone().unwrap_or_else(|| i.content_hash.clone());
+            Some(Record::new(server_url, edition, &i.photo, &r.id, &hash, &r.file_name))
+        })
+        .collect();
+    let n = recs.len() as u32;
+    super::records::remember(&super::records::default_path(), recs)?;
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

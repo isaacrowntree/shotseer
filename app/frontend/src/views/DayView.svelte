@@ -16,6 +16,8 @@
   import PersonChip from "../components/PersonChip.svelte"; // stream PEOPLE
   import { people } from "../lib/people.svelte";
   import { shotMenu } from "../lib/menu.svelte"; // stream G (named hunk): the photo menu
+  import { looks } from "../lib/looks.svelte"; // stream UICLUB
+  import { stampOf } from "../lib/editstamps.svelte";
   import type { Cull, LibDay, Segment, Shot, Stream } from "../lib/types";
   import { Representatives, compareSet, membersOf, openCompare, stackId, summary } from "../lib/stacks"; // stream E
   import { undo } from "../lib/undo";
@@ -387,6 +389,8 @@
       title: dn.event || dn.date,
       picks: (shots ?? []).filter((s) => photo(s) && s.flag === "pick").map((s) => s.thumb),
       selected: sel.targets().filter(photo).map((s) => s.thumb),
+      // stream UICLUB: "What to send" defaults to the JPEG with your edits when any chosen photo has one.
+      edited: (shots ?? []).filter((s) => photo(s) && (s.edited || !!stampOf(s))).map((s) => s.thumb),
     };
   }
   // stream D (named hunk): the Export sheet for the day's picks or the selection (J5-03).
@@ -466,6 +470,7 @@
   <Zoom />
   {#if !day.outside && stream === "photos"}<button class="btn ghost" type="button" id="write-sidecars" onclick={writeSidecars} title="Save picks, stars, labels, keywords and edits beside each RAW for Lightroom">Lightroom sidecars…</button>{/if}
   {#if stream === "photos" && shots?.length}<button class="btn ghost" type="button" id="export-btn" onclick={openExport} title={`Export picks or the selection as JPEGs (${kbd("export")})`}>Export…</button>{/if}
+  {#if !day.outside && stream === "photos" && sel.targets().some((s) => s.kind !== "video")}<button class="btn ghost" type="button" id="looks-btn" onclick={() => looks.show(sel.targets())} title={`Apply a look (Club, Natural, yours) to the selected photos (${kbd("apply-look")})`}>Look…</button>{/if}<!-- stream UICLUB -->
   {#if !day.outside && stream === "photos" && shots?.length}<button class="btn ghost" type="button" id="publish-btn" onclick={openPublish} title="Send picks or the selection to a Nexxara gallery">Publish…</button>{/if}
   <button class="btn ghost" type="button" onclick={() => commands.openPath(path)}>Open folder</button>
 </div>

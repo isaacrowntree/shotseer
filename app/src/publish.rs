@@ -24,6 +24,7 @@ macro_rules! publish_commands {
             publish::publish_sign_in_cancel,
             publish::publish_sign_out,
             publish::publish_destinations,
+            publish::publish_plan,
             publish::publish_start,
             publish::publish_resume,
             publish::publish_cancel,
@@ -57,6 +58,8 @@ pub(crate) struct PublishStatus {
     pub send: SendAs,
     pub share: Share,
     pub last_destination: Option<String>,
+    /// Brackets sent to each gallery (edition id → names, the last used first).
+    pub brackets: std::collections::BTreeMap<String, Vec<String>>,
     /// Your watermarks (Settings › Watermarks): the sheet's "watermarks" tick lays those that are on.
     pub watermarks: Vec<siftshot::develop::export::watermark::SavedWatermark>,
 }
@@ -133,6 +136,7 @@ pub(crate) async fn publish_status() -> Res<PublishStatus> {
             send: p.send,
             share: p.share,
             last_destination: p.last_destination,
+            brackets: p.brackets,
             watermarks: all.watermarks,
         })
     })
@@ -227,33 +231,157 @@ fn launch(app: AppHandle, mut job: Job) -> Res<()> {
 /// Publish photos (the shots' main files) to `destination` in the background:
 /// `publish-progress` as it goes, `publish-done` with each photo's result. The choices are kept
 /// for next time. Returns the job's id (to resume it).
+/// The photos to send, read from the sheet's list.
+fn files_of(photos: &[String]) -> Res<Vec<PathBuf>> {
+    let files: Vec<PathBuf> = photos.iter().filter_map(|p| local_path(p)).collect();
+    if files.is_empty() {
+        return Err("No photos to publish.".into());
+    }
+    Ok(files)
+}
+
+fn marks_for(watermark: bool) -> Res<Vec<siftshot::develop::export::Watermark>> {
+    let s = Settings::load();
+    let mark = if watermark { siftshot::develop::export::watermark::active(&s.watermarks).map_err(err)? } else { vec![] };
+    if watermark && mark.is_empty() {
+        return Err("No watermark is on: add yours in Settings › Watermarks.".into());
+    }
+    Ok(mark)
+}
+
+/// The Publish sheet's summary before sending (stream UICLUB, `upload --dry-run`'s plan): how many
+/// photos go as new, how many replace the gallery's photo they were sent as (changed since), how
+/// many are there as they are (not sent), and whether the gallery already has photos from Siftshot
+/// (then "Replace changed photos" starts on).
+#[derive(Clone, Serialize, specta::Type)]
+pub(crate) struct PublishPlanView {
+    pub new: u32,
+    pub replace: u32,
+    pub unchanged: u32,
+    /// Matched but changed photos that go as new ones because replacing is off.
+    pub changed: u32,
+    pub gallery_photos: u32,
+    pub from_siftshot: bool,
+}
+
+fn plan_view(items: &[publish::replace::Item], remote: &[publish::RemotePhoto], from_siftshot: bool) -> PublishPlanView {
+    let c = publish::replace::counts(items);
+    let changed = items.iter().filter(|i| i.action == publish::replace::Action::New && i.remote_id.is_some()).count() as u32;
+    PublishPlanView { new: c.new, replace: c.replace, unchanged: c.skip, changed, gallery_photos: remote.len() as u32, from_siftshot }
+}
+
+/// Plan sending `photos` to gallery `edition` (reads the gallery's photos; keys without rendering).
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn publish_start(
+pub(crate) async fn publish_plan(
+    edition: String,
+    photos: Vec<String>,
+    send: SendAs,
+    watermark: bool,
+    replace: bool,
+) -> Res<PublishPlanView> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let files = files_of(&photos)?;
+        let marks = marks_for(watermark)?;
+        let s = server();
+        let p = nexxara(&s)?;
+        let (items, remote) = publish::replace::plan_against(p.as_ref(), &s, &edition, &files, send, &marks, replace).map_err(err)?;
+        let from = publish::replace::has_siftshot_photos(&s, &edition, &remote);
+        Ok(plan_view(&items, &remote, from))
+    })
+    .await
+    .map_err(err)?
+}
+
+/// What [`publish_start`] began.
+#[derive(Clone, Serialize, specta::Type)]
+pub(crate) struct PublishStarted {
+    /// The job's id (to resume it); None when nothing needed sending.
+    pub job: Option<String>,
+    pub plan: PublishPlanView,
+}
+
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::too_many_arguments, reason = "one per choice of the sheet")]
+pub(crate) async fn publish_start(
     app: AppHandle,
     destination: Destination,
     photos: Vec<String>,
     send: SendAs,
     share: Share,
     watermark: bool,
-) -> Res<String> {
-    let files: Vec<PathBuf> = photos.iter().filter_map(|p| local_path(p)).collect();
-    if files.is_empty() {
-        return Err("No photos to publish.".into());
-    }
-    let mut s = Settings::load();
-    let mark = if watermark { siftshot::develop::export::watermark::active(&s.watermarks).map_err(err)? } else { vec![] };
-    if watermark && mark.is_empty() {
-        return Err("No watermark is on: add yours in Settings › Watermarks.".into());
-    }
-    s.publish.send = send;
-    s.publish.share = share;
-    s.publish.last_destination = Some(destination.id.clone());
-    let _ = s.save();
-    let job = Job::new("nexxara", &server(), destination, send, share, &files).with_watermarks(mark);
-    let id = job.id.clone();
-    launch(app, job)?;
-    Ok(id)
+    bracket: Option<String>,
+    replace: bool,
+) -> Res<PublishStarted> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut files = files_of(&photos)?;
+        let mark = marks_for(watermark)?;
+        let bracket = bracket.map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
+        let named = match &bracket {
+            Some(b) => Some(publish::Bracket::named(b).ok_or("That bracket name has no letters or digits.")?),
+            None => None,
+        };
+        // The gallery's photos first (contract v1.2): unchanged ones don't go; changed ones replace
+        // the photo they were sent as when replacing is on.
+        let s = server();
+        let p = nexxara(&s)?;
+        // The gallery unreadable now (offline, a hiccup): everything goes as planned new; the job
+        // retries and resumes as before, and what's already there comes back as a duplicate.
+        let (items, remote) = match publish::replace::plan_against(p.as_ref(), &s, &destination.id, &files, send, &mark, replace) {
+            Ok(x) => x,
+            Err(e) => {
+                tracing::warn!("publish: couldn't read the gallery first, sending every photo: {e:#}");
+                let all = files
+                    .iter()
+                    .map(|f| publish::replace::Item {
+                        photo: f.display().to_string(),
+                        action: publish::replace::Action::New,
+                        remote_id: None,
+                        matched_by: None,
+                        content_hash: String::new(),
+                        file_name: String::new(),
+                        note: None,
+                    })
+                    .collect();
+                (all, vec![])
+            }
+        };
+        let _ = publish::replace::remember_matches(&s, &destination.id, &items, &remote, true);
+        let plan = plan_view(&items, &remote, publish::replace::has_siftshot_photos(&s, &destination.id, &remote));
+        let going: std::collections::HashSet<&str> =
+            items.iter().filter(|i| i.action != publish::replace::Action::Skip).map(|i| i.photo.as_str()).collect();
+        files.retain(|f| going.contains(f.display().to_string().as_str()));
+        let replaces: HashMap<PathBuf, String> = items
+            .iter()
+            .filter(|i| i.action == publish::replace::Action::Replace)
+            .filter_map(|i| Some((PathBuf::from(&i.photo), i.remote_id.clone()?)))
+            .collect();
+        let mut st = Settings::load();
+        st.publish.send = send;
+        st.publish.share = share;
+        st.publish.last_destination = Some(destination.id.clone());
+        if let Some(b) = &bracket {
+            st.publish.remember_bracket(&destination.id, b);
+        }
+        let _ = st.save();
+        if files.is_empty() {
+            return Ok(PublishStarted { job: None, plan });
+        }
+        let brackets: HashMap<PathBuf, publish::Bracket> = match named {
+            Some(b) => files.iter().map(|f| (f.clone(), b.clone())).collect(),
+            None => HashMap::new(),
+        };
+        let job = Job::new("nexxara", &s, destination, send, share, &files)
+            .with_watermarks(mark)
+            .with_brackets(&brackets)
+            .with_replacements(&replaces);
+        let id = job.id.clone();
+        launch(app, job)?;
+        Ok(PublishStarted { job: Some(id), plan })
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]

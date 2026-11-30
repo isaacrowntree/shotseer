@@ -12,6 +12,7 @@ mod import;
 mod lens;
 mod library;
 mod logging;
+mod looks;
 mod media;
 mod mobile;
 mod open;
@@ -107,7 +108,7 @@ pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
 /// that every `#[tauri::command]` in app/src is in one of them.
 macro_rules! every_command {
     ($end:ident) => {
-        join_commands!($end [] settings::settings_commands updates::updates_commands media::media_commands sync::sync_commands tether::tether_commands tidy::tidy_commands logging::logging_commands platform::platform_commands import::import_commands library::library_commands open::open_commands cull::cull_commands ai::ai_commands find::find_commands develop::develop_commands lens::lens_commands perf::perf_commands thumbs::thumbs_commands people::people_commands places::places_commands tools::tools_commands publish::publish_commands share::share_commands mobile::mobile_commands)
+        join_commands!($end [] settings::settings_commands updates::updates_commands media::media_commands sync::sync_commands tether::tether_commands tidy::tidy_commands logging::logging_commands platform::platform_commands import::import_commands library::library_commands open::open_commands cull::cull_commands ai::ai_commands find::find_commands develop::develop_commands lens::lens_commands perf::perf_commands thumbs::thumbs_commands people::people_commands places::places_commands tools::tools_commands publish::publish_commands looks::looks_commands share::share_commands mobile::mobile_commands)
     };
 }
 

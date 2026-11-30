@@ -16,6 +16,8 @@ pub mod grade;
 pub mod halation;
 pub mod history;
 pub mod keepout;
+pub mod liftcheck;
+pub mod looks;
 pub mod matte;
 pub mod mist;
 pub mod people;
@@ -382,6 +384,43 @@ pub struct Edit {
     #[serde(skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub halation: f32,
+    /// The base rendering the tools start from (stream UICLUB, ADR 0028): a raw developed from its
+    /// sensor data and matched to the camera (the default), or the camera's own JPEG.
+    #[serde(skip_serializing_if = "Profile::is_matched")]
+    #[specta(optional)]
+    pub profile: Profile,
+}
+
+/// The base rendering of a photo, before an edit's tools (ADR 0028). Only what the raw path gives
+/// cleanly: a neutral (unmatched, scene-referred) rendering would need its own tone curve and cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Profile {
+    /// "Camera matched": a raw developed from its sensor data with the camera's colour and tone fitted
+    /// per photo (`rawdev`, ADR 0023); a photo that isn't developed from raw is the camera's picture.
+    #[default]
+    Matched,
+    /// "Camera JPEG": the camera's own picture (a RAW+JPEG twin, else the JPEG inside the RAW).
+    CameraJpeg,
+}
+
+impl Profile {
+    fn is_matched(&self) -> bool {
+        *self == Profile::Matched
+    }
+
+    /// The pixels a render with this profile starts from, when `base` is asked for.
+    pub fn base(self, base: Base) -> Base {
+        if self == Profile::CameraJpeg { Base::Camera } else { base }
+    }
+
+    /// Its name in the panel.
+    pub fn label(self) -> &'static str {
+        match self {
+            Profile::Matched => "Camera matched",
+            Profile::CameraJpeg => "Camera JPEG",
+        }
+    }
 }
 
 fn is_zero(v: &f32) -> bool {
@@ -415,6 +454,7 @@ impl Default for Edit {
             sheen: 0.0,
             mist: 0.0,
             halation: 0.0,
+            profile: Profile::Matched,
         }
     }
 }
@@ -923,7 +963,7 @@ pub fn render(path: &Path, e: &Edit, max: u32) -> Option<RgbImage> {
 
 /// [`render`] from a chosen [`Base`].
 pub fn render_from(path: &Path, e: &Edit, max: u32, base: Base) -> Option<RgbImage> {
-    let d = decode_base(path, max, base)?;
+    let d = decode_base(path, max, e.profile.base(base))?;
     Some(render_decoded(path, d, e))
 }
 
@@ -1002,7 +1042,7 @@ pub fn render_sized_from(path: &Path, e: &Edit, size: &export::Size, base: Base)
 
 fn render_sized_as(path: &Path, e: &Edit, size: &export::Size, base: Base, q: Quantise) -> Option<RgbImage> {
     let g = e.sanitize();
-    let d = decode_base(path, decode_size(&g, size), base)?;
+    let d = decode_base(path, decode_size(&g, size), g.profile.base(base))?;
     Some(render_decoded_to(path, d, &g, Some((size, q))))
 }
 

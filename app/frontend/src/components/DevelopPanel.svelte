@@ -8,6 +8,7 @@
   import type { EditOrigin } from "../lib/bindings";
   import { COPY_TOOLS, SLIDERS, type Step_Serialize as Step, type SuggestionView_Serialize as SuggestionView, type Tool } from "../lib/bindings";
   import { kbd } from "../lib/format";
+  import LooksPanel, { type LooksHooks } from "./LooksPanel.svelte"; // stream UICLUB
   type SliderDef = (typeof SLIDERS)[number];
   type Key = SliderDef["id"];
   let {
@@ -16,6 +17,7 @@
     origin = null,
     spotTool = false, spotsShown = true, brush = 0.012, handCount = 0, spotSelected = false, onspottool, onspotsshown, ondeletespot,
     suggestion = null, showSuggestion = false, onsuggestion, onapplysuggestion, ondismisssuggestion, subjectTool = false, subjectCount = 0, onsubjecttool,
+    looks = null,
   }: {
     edit: Edit; disabled?: boolean; cropping: boolean; aspect: string; portrait: boolean; custom: [number, number]; ruler: boolean;
     onchange: (e: Edit, commit: boolean) => void; oncrop: () => void; onaspect: (a: string) => void; onswap: () => void; onrotate: (dir: 1 | -1) => void;
@@ -32,6 +34,8 @@
     suggestion?: SuggestionView | null; showSuggestion?: boolean; onsuggestion: () => void; onapplysuggestion: () => void; ondismisssuggestion: () => void;
     /** Stream AIEDIT: subjects marked by hand (they win over detected faces for suggestions). */
     subjectTool?: boolean; subjectCount?: number; onsubjecttool: () => void;
+    /** Stream UICLUB: the Looks panel (profiles, looks, Amount, yours). */
+    looks?: LooksHooks | null;
   } = $props();
   const lightroom = $derived(origin?.source === "lightroom");
   const lrTitle = $derived(lightroom
@@ -119,6 +123,7 @@
       </div>
     </section>
   {/if}
+  {#if looks}<LooksPanel hooks={looks} />{/if}
   <section class="lens">
     <div class="head"><h3>Lens correction</h3>
       <div class="seg aspects" role="group" aria-label="Lens correction">

@@ -56,20 +56,23 @@ pub(crate) async fn develop_preview(path: String, edit: siftshot::develop::Edit,
         // The decoded pixels are kept for the photo (as stored, with their orientation), so each change
         // only renders; the render itself is the library's one path (develop::render_decoded).
         // A raw is developed from its sensor data once per photo (ADR 0023), then only rendered.
+        // Keyed by the profile too (ADR 0028): "Camera JPEG" starts from the camera's picture.
+        let key = format!("{path}|{:?}", edit.profile);
         let src = {
             let mut c = DEV_CACHE.lock().unwrap_or_else(|p| p.into_inner());
-            match c.iter().position(|(p, _)| *p == path) {
+            match c.iter().position(|(p, _)| *p == key) {
                 Some(i) => {
                     let hit = c.remove(i);
                     c.push(hit);
                     c[c.len() - 1].1.clone()
                 }
                 None => {
-                    let d = siftshot::develop::decode_for_render(&local, max.clamp(400, 2400)).ok_or("Couldn't read this photo")?;
+                    let base = edit.profile.base(siftshot::develop::Base::Best);
+                    let d = siftshot::develop::decode_base(&local, max.clamp(400, 2400), base).ok_or("Couldn't read this photo")?;
                     if c.len() >= DEV_CACHE_PHOTOS {
                         c.remove(0);
                     }
-                    c.push((path.clone(), d.clone()));
+                    c.push((key.clone(), d.clone()));
                     d
                 }
             }

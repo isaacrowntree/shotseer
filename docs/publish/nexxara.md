@@ -1,4 +1,4 @@
-# Siftshot → Nexxara publishing API (contract v1.2)
+# Siftshot → Nexxara publishing API (contract v1.3)
 
 Both sides build to this. Base URL configurable (production default `https://nexxara.media`;
 tests use a local fake or `http://localhost:3000`). All bodies JSON. Errors: `{ "error": "<code or sentence>" }`.
@@ -280,3 +280,26 @@ presigned-url and confirm-upload take `"replacesPhotoId": "<photo uuid>"` per fi
   [--dry-run]`: the same matching, and remembers the matches (backfill for a gallery uploaded before records).
 - The fake (`publish::fake`) lists photos and replaces in place (`seed_photo` puts one in a gallery as if from
   the web).
+- The app's Publish sheet (stream UICLUB): a **Bracket** field (free text; the brackets Siftshot sent to that
+  gallery before are offered, the last one filled in: Settings `publish.brackets`, per edition id, last used
+  first, at most 12; the device API doesn't list a gallery's brackets, so ones made on the web aren't offered),
+  a **Replace photos already in the gallery that changed** switch (`--replace`; on by default when the gallery
+  already has photos from Siftshot: a record, or a photo with a `blake3:` key), and a summary before sending
+  (new / to replace / already there and not sent, as `--dry-run`; the `publish_plan` command, the library's
+  `replace::plan_against`, shared with the CLI). Unchanged photos aren't sent; a gallery that can't be read
+  first (offline) sends everything, as before. "What to send" starts at "Full-size JPEG with your edits" when
+  any chosen photo has an edit.
+
+## Contract v1.3 (additive; Nexxara has it, Siftshot doesn't use it yet)
+
+- confirm-upload's `files[]` take `"featured": true | false`: the confirmed photo is featured in the company
+  portfolio (or not). The gallery's team only: anyone else sending it gets 403 `Only the gallery's team can
+  feature photos` for the whole request.
+- `POST /api/device/editions/{id}/photos/featured` (Bearer; a cookie session works too) body
+  `{ "photoIds": ["<uuid>", …], "featured": true | false }` (1–500 ids) → 200 `{ "featured", "photoIds" }`:
+  photos already in the gallery, all or nothing (404 naming the first that isn't in it); 404 for a gallery the
+  caller can't upload to, 403 for a contributor not on its team. Idempotent.
+- The gallery's photos (`GET /api/device/editions/{id}/photos`) carry `"featured": true | false`.
+- `POST /api/device/editions` takes `"accessMode": "signed_in" | "public"` (default `signed_in`; password
+  galleries are set up on the web; ignored for a gallery that exists: its mode is the owner's) and answers with
+  the gallery's `accessMode` (`public` | `password` | `signed_in`).

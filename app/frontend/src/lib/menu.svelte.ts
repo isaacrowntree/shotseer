@@ -4,6 +4,7 @@
 import { app } from "./state.svelte";
 import { grid } from "./selection.svelte";
 import { marks } from "./marks.svelte";
+import { looks } from "./looks.svelte"; // stream UICLUB
 import { commands } from "./bindings";
 import { kbd, platform } from "./format";
 import type { Installed, Shot } from "./types";
@@ -83,6 +84,7 @@ export function shotMenu(e: MouseEvent, s: Shot, list: Shot[], opts: { inDay?: b
     ...(opts.inDay ? [] : [{ id: "show-day", label: "Show in its day", run: () => app.showDayOf(s) }]),
     { id: "similar", label: "Find similar photos", run: () => app.findSimilar(s), disabled: s.kind === "video" },
     { id: "keywords", label: `Keywords${n}…`, keys: kbd("keywords"), disabled: !photos.length, run: () => { app.keywordsFor = photos; } },
+    { id: "apply-look", label: `Apply a look${n}…`, keys: kbd("apply-look"), disabled: !photos.length, run: () => { looks.show(photos); } },
     "sep",
     { id: "copy-image", label: "Copy picture", keys: kbd("copy-image"), run: () => copyImage(s), disabled: s.kind === "video" },
     { id: "copy-path", label: many.length > 1 ? `Copy paths${n}` : "Copy path", run: () => copyPaths(many) },

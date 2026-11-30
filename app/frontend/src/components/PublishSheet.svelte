@@ -3,16 +3,27 @@
   // token stays in the OS keychain), choose company › event › gallery, what goes (picks or the
   // selection; the original or a rendered JPEG) and which metadata is shared, then progress, each
   // photo's result, Resume for what didn't make it, and Open in Nexxara.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { app } from "../lib/state.svelte";
   import { commands, events } from "../lib/bindings";
-  import type { Account, Destination, PublishProgress as Progress, PublishReport as Report, SendAs, Share, PublishJobInfo } from "../lib/bindings";
+  import type { Account, Destination, PublishProgress as Progress, PublishReport as Report, SendAs, Share, PublishJobInfo, PublishPlanView } from "../lib/bindings";
   import { plural } from "../lib/format";
 
   const src = app.publishOpen!;
   let dlg: HTMLDialogElement;
   let loading = $state(true);
   let problem = $state<string | null>(null);
+  // stream UICLUB: the bracket (free text; the ones sent to this gallery before offered, the last one
+  // chosen), replacing changed photos (on when the gallery already has photos from Siftshot), and the
+  // summary before sending (new / replace / unchanged, as `upload --dry-run`).
+  let brackets = $state<Record<string, string[]>>({});
+  let bracket = $state("");
+  let replace = $state(true);
+  let replaceTouched = false;
+  let plan = $state<PublishPlanView | null>(null);
+  let planning = $state(false);
+  let planFor = "";
+  let nothingToSend = $state<string | null>(null);
   let server = $state("");
   let account = $state<Account | null>(null);
   let code = $state<{ user_code: string; verification_uri_complete: string } | null>(null);
@@ -37,13 +48,35 @@
     return [...m.entries()];
   });
 
+  /** Brackets sent to the chosen gallery before, the last one first. */
+  const known = $derived(chosen ? brackets[chosen.id] ?? [] : []);
+  // A gallery chosen: its last bracket; replacing as the plan says, until switched by hand.
+  $effect(() => { const d = chosen?.id; if (d) { bracket = untrack(() => brackets[d]?.[0] ?? ""); replaceTouched = false; } });
+  // The summary: planned against the gallery (read, nothing sent), again when the choices change.
+  $effect(() => {
+    const d = chosen?.id, list = photos, s = send, m = useMarks && marksOn.length > 0, r = replace;
+    if (!d || !list.length || !account) { plan = null; return; }
+    const key = JSON.stringify([d, list, s, m, r]);
+    const t = setTimeout(() => {
+      planFor = key; planning = true;
+      commands.publishPlan(d, list, s, m, r).then((p) => {
+        if (planFor !== key) return;
+        plan = p;
+        if (!replaceTouched && p.from_siftshot !== r) replace = p.from_siftshot;
+      }).catch((e) => { if (planFor === key) { plan = null; problem = `Couldn't read the gallery: ${e}`; } }).finally(() => { if (planFor === key) planning = false; });
+    }, 350);
+    return () => clearTimeout(t);
+  });
+
   async function refresh() {
     loading = true;
     problem = null;
     try {
       const s = await commands.publishStatus();
       server = s.server; account = s.account; jobs = s.jobs; running = s.running;
-      send = s.send; share = s.share;
+      send = s.send; share = s.share; brackets = s.brackets;
+      // stream UICLUB: a photo with an edit goes as a JPEG with it unless chosen otherwise here.
+      if (photos.some((p) => src.edited.includes(p))) send = "full";
       marksOn = s.watermarks.filter((m) => m.on).map((m) => m.name); useMarks = marksOn.length > 0;
       if (account) {
         dests = await commands.publishDestinations();
@@ -83,8 +116,15 @@
   }
   async function go() {
     if (!chosen || !photos.length) return;
-    problem = null; report = null;
-    try { await commands.publishStart(chosen, photos, send, share, useMarks && marksOn.length > 0); running = true; } catch (e) { problem = String(e); }
+    problem = null; report = null; nothingToSend = null;
+    try {
+      const b = bracket.trim();
+      const st = await commands.publishStart(chosen, photos, send, share, useMarks && marksOn.length > 0, b || null, replace);
+      plan = st.plan;
+      if (b && chosen) brackets = { ...brackets, [chosen.id]: [b, ...(brackets[chosen.id] ?? []).filter((x) => x.toLowerCase() !== b.toLowerCase())].slice(0, 12) };
+      if (st.job) running = true;
+      else nothingToSend = `Nothing to send: ${plural(st.plan.unchanged, "photo")} ${st.plan.unchanged === 1 ? "is" : "are"} in the gallery as ${st.plan.unchanged === 1 ? "it is" : "they are"} now.`;
+    } catch (e) { problem = String(e); }
   }
   async function resume(id: string) {
     problem = null; report = null;
@@ -157,6 +197,21 @@
         {/if}
       </fieldset>
 
+      <fieldset disabled={running || !chosen}>
+        <legend>In the gallery</legend>
+        <label for="publish-bracket">Bracket <span class="muted small">(a group in the gallery, such as "First dance"; empty: Nexxara groups them)</span></label>
+        <input id="publish-bracket" type="text" list="publish-brackets" maxlength="200" bind:value={bracket} placeholder="None" onkeydown={(e) => e.stopPropagation()} />
+        <datalist id="publish-brackets">{#each known as b (b)}<option value={b}></option>{/each}</datalist>
+        {#if known.length}<p class="muted small" id="publish-bracket-known">Sent to this gallery before: {known.join(", ")}. (Nexxara doesn't list a gallery's brackets to apps, so only Siftshot's own are offered.)</p>{/if}
+        <label class="switch"><input type="checkbox" id="publish-replace" bind:checked={replace} onchange={() => (replaceTouched = true)} /> Replace photos already in the gallery that changed <span class="muted small">(re-edited since they were sent: the gallery keeps their place, brackets and favourites)</span></label>
+        <p class="summary" id="publish-plan" aria-live="polite">
+          {#if planning && !plan}Reading the gallery…{:else if plan}
+            <b>{plan.new} new</b>{plan.replace ? `, ${plan.replace} to replace` : ""}{plan.unchanged ? `, ${plan.unchanged} already there as they are (not sent)` : ""}{plan.changed && !replace ? `; ${plan.changed} changed since sent would go as new copies` : ""}.
+            <span class="muted small">The gallery has {plural(plan.gallery_photos, "photo")}{plan.from_siftshot ? ", some from Siftshot" : ""}.</span>
+          {/if}
+        </p>
+      </fieldset>
+
       <fieldset disabled={running}>
         <legend>What Siftshot tells Nexxara</legend>
         <label><input type="checkbox" id="publish-share-time" bind:checked={share.capture_time} /> When each photo was taken</label>
@@ -175,9 +230,10 @@
           <button class="btn small" type="button" id="publish-cancel" onclick={() => commands.publishCancel()}>Cancel</button>
         </div>
       {/if}
+      {#if nothingToSend}<p class="muted" id="publish-nothing">{nothingToSend}</p>{/if}
       {#if report}
         <div class="result" id="publish-result">
-          <p><b>{report.cancelled ? "Cancelled: " : ""}{report.sent} sent{report.duplicates ? `, ${report.duplicates} already there` : ""}{report.failed ? `, ${report.failed} failed` : ""}{report.pending ? `, ${report.pending} not sent yet` : ""}.</b></p>
+          <p><b>{report.cancelled ? "Cancelled: " : ""}{report.sent} sent{report.replaced ? `, ${report.replaced} replaced` : ""}{plan?.unchanged ? `, ${plan.unchanged} unchanged (not sent)` : ""}{report.duplicates ? `, ${report.duplicates} already there` : ""}{report.failed ? `, ${report.failed} failed` : ""}{report.pending ? `, ${report.pending} not sent yet` : ""}.</b></p>
           {#if report.problem}<p class="problem">{report.problem}</p>{/if}
           {#if report.failed}<ul class="failures">{#each report.results.filter((r) => !r.ok) as r (r.photo)}<li>{name(r.photo)}: {r.error}</li>{/each}</ul>{/if}
           <p class="row">
@@ -206,6 +262,8 @@
   label.inline { margin-top: 6px; }
   fieldset { border: 1px solid var(--line); border-radius: var(--r2); padding: 8px 12px 10px; margin: 4px 0 0; display: grid; gap: 4px; }
   legend { color: var(--muted); font-size: var(--step--1); padding: 0 4px; }
+  #publish-bracket { padding: 6px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; }
+  .summary { margin: 2px 0 0; }
   select { padding: 6px 8px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--well); color: var(--fg); font: inherit; max-width: 100%; }
   .muted { color: var(--muted); margin: 0; }
   .small { font-size: var(--step--1); }

@@ -17,6 +17,8 @@
   import ReportSheet from "./components/ReportSheet.svelte"; // stream ONBOARD
   import StillRunning from "./components/StillRunning.svelte"; // stream ONBOARD
   import PublishSheet from "./components/PublishSheet.svelte"; // stream PUBLISH
+  import LooksSheet from "./components/LooksSheet.svelte"; // stream UICLUB
+  import { looks } from "./lib/looks.svelte";
   import ExportSheet from "./components/ExportSheet.svelte"; // stream D
   import LibraryView from "./views/LibraryView.svelte";
   import TetherBar from "./components/TetherBar.svelte";
@@ -173,6 +175,12 @@
       if (!photos.length || app.view.kind === "import") return false;
       app.keywordsFor = photos;
     },
+    // Stream UICLUB: apply a look to the selection, or the loupe's photo (the Looks sheet).
+    "apply-look": () => {
+      if (app.view.kind === "import") return false;
+      const list = app.viewer ? [app.viewer.list[app.viewer.index]] : grid.sel?.targets() ?? [];
+      return looks.show(list.filter((s) => !!s));
+    },
     panels: () => { app.panels = !app.panels; },
     fullscreen: () => { toggleFullscreen(); },
     settings: () => { app.settingsOpen = "normal"; },
@@ -295,6 +303,7 @@
 {#if app.reportOpen}<ReportSheet />{/if}
 {#if app.stillRunning}<StillRunning />{/if}
 {#if app.publishOpen}<PublishSheet />{/if}
+{#if looks.open}<LooksSheet />{/if}
 {#if app.exportOpen}<ExportSheet />{/if}
 {#if app.keywordsFor}<KeywordsSheet />{/if}
 <Toast />

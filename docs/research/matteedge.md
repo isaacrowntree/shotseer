@@ -108,3 +108,33 @@ within 4 of 255 levels); `liftscan` 0 of 69 flagged with `--edit saved` and with
 
 Before, the light streak in his piece was hers and set her brightness (p95 0.74 → everyone darkened
 0.72 EV); now her own p95 is 0.28, under the knee, so she keeps the whole lift.
+
+## Stream UICLUB: the scan becomes the lift check (`develop::liftcheck`, ADR 0028)
+
+`examples/liftscan.rs`'s scan moved into the library and runs in every `people` suggestion's check (and
+every adaptive look). Two things changed on the way.
+
+**Split skin needed a skin test.** On the night of 2026-12-01 it flagged "split skin" on orange laser lines
+(DSC01288 at (0.78, 0.08), DSC01294 at (0.85, 0.71)) and on the dark brown above a man's head (DSC01315 at
+(0.62, 0.14)): skin was `skin_weight > 0.3` on any visible pixel, a hue band with no upper saturation and
+no brightness. Now skin is hue 0–45°, HSV saturation 0.15–0.75 (lasers are past it), display luminance at
+least 0.18 (lit skin, not hair or a room) and inside a person (Vision's matte of the photo, mapped into the
+render; off a Mac there's no matte and the rest decides).
+
+**The render is sized on the crop.** The example decoded at 1024 px and then cropped, so a tight crop was
+scanned at a few hundred pixels. The check decodes so the cropped output is at least its size and brings it
+there (`SCAN_PX` = 768).
+
+Measured with `liftscan --edit history` (the step the owner saw), today's code and a checkout of 05ba64e's
+people code (the lift the scan was written against; its renders scanned by today's scan):
+
+| | 512 px | 768 px | 1024 px |
+|---|---|---|---|
+| 69 club picks, today's lift | 0 | 0 | 0 |
+| 11 picks of 2026-12-01, today's lift | 0 (was 3 split skin) | 0 | 0 |
+| 69 picks, 05ba64e's lift | 11, DSC01218's small hole lost | 13: all 11 of the reference + DSC01006, DSC01161 | 13: all 11 + DSC01154, DSC01161 |
+| median time per photo (renders, matte, scan) | ~0.19 s | ~0.22 s | ~0.32 s |
+
+The reference is the old scan on the old lift: DSC00959, 00960, 00972, 01053, 01082, 01104, 01115, 01123,
+01168, 01190, 01218. DSC01190's split skin is still found (with its edge); DSC01161's split skin on the old
+lift is new (at (0.27, 0.96), the frame's foot; not reviewed).

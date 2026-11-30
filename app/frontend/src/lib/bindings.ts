@@ -367,7 +367,7 @@ export const commands = {
 	 *  The correction table for the WebGL preview (`lib/glens.ts`), laid out on the picture the
 	 *  preview shows (`width` × `height`); null when there is nothing to correct.
 	 */
-	lensCorrection: (path: string, width: number, height: number, options?: InvokeOptions) => __TAURI_INVOKE<LensCorrection | null>("lens_correction", { path, width, height }, options),
+	lensCorrection: (path: string, width: number, height: number, profile: Profile | null, options?: InvokeOptions) => __TAURI_INVOKE<LensCorrection | null>("lens_correction", { path, width, height, profile }, options),
 	/**  Every lens a library (or folder) was shot with, most used first. */
 	libraryLenses: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<LensUse_Serialize[]>("library_lenses", { root }, options),
 	/**
@@ -444,12 +444,9 @@ export const commands = {
 	publishSignInCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_sign_in_cancel", undefined, options),
 	publishSignOut: (options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_sign_out", undefined, options),
 	publishDestinations: (options?: InvokeOptions) => __TAURI_INVOKE<Destination_Serialize[]>("publish_destinations", undefined, options),
-	/**
-	 *  Publish photos (the shots' main files) to `destination` in the background:
-	 *  `publish-progress` as it goes, `publish-done` with each photo's result. The choices are kept
-	 *  for next time. Returns the job's id (to resume it).
-	 */
-	publishStart: (destination: Destination_Deserialize, photos: string[], send: SendAs, share: Share_Deserialize, watermark: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("publish_start", { destination, photos, send, share, watermark }, options),
+	/**  Plan sending `photos` to gallery `edition` (reads the gallery's photos; keys without rendering). */
+	publishPlan: (edition: string, photos: string[], send: SendAs, watermark: boolean, replace: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PublishPlanView>("publish_plan", { edition, photos, send, watermark, replace }, options),
+	publishStart: (destination: Destination_Deserialize, photos: string[], send: SendAs, share: Share_Deserialize, watermark: boolean, bracket: string | null, replace: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PublishStarted_Serialize>("publish_start", { destination, photos, send, share, watermark, bracket, replace }, options),
 	publishResume: (job: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("publish_resume", { job }, options),
 	publishCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_cancel", undefined, options),
 	/**  Drop an unfinished publish (what was sent stays on Nexxara). */
@@ -464,6 +461,32 @@ export const commands = {
 	publishLiveSet: (choice: LivePublishChoice_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<LiveInfo_Serialize>("publish_live_set", { choice }, options),
 	/**  Try failed frames now (back online). */
 	publishLiveRetry: (options?: InvokeOptions) => __TAURI_INVOKE<void>("publish_live_retry", undefined, options),
+	/**  Every look: built-in, then yours (favourites first). */
+	looksList: (options?: InvokeOptions) => __TAURI_INVOKE<LookInfo[]>("looks_list", undefined, options),
+	/**  Each look's preview on a photo (cached per photo, its edit and the look). */
+	lookPreviews: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<LookPreview_Serialize[]>("look_previews", { path }, options),
+	/**
+	 *  A look made in full on one photo (who the lift follows, keep-outs found and fixed, the keep-out
+	 *  and lift checks): the panel applies `edit` (or its Amount) as one edit of the photo.
+	 */
+	lookMake: (path: string, look: string, options?: InvokeOptions) => __TAURI_INVOKE<LookMade_Serialize>("look_make", { path, look }, options),
+	/**  `made` at `amount` percent of its change from `before` (the Amount slider; no disk). */
+	lookAmount: (before: Edit_Deserialize, made: Edit_Deserialize, amount: number, options?: InvokeOptions) => __TAURI_INVOKE<Edit_Serialize>("look_amount", { before, made, amount }, options),
+	/**  Save `edit` (the photo's, as the panel holds it) as a look of yours carrying `tools`. */
+	looksSave: (name: string, edit: Edit_Deserialize, tools: Tool[], options?: InvokeOptions) => __TAURI_INVOKE<LookInfo>("looks_save", { name, edit, tools }, options),
+	looksRename: (name: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<LookInfo>("looks_rename", { name, to }, options),
+	/**  Delete a look of yours; returns it for Undo. */
+	looksDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<SavedLook_Serialize>("looks_delete", { name }, options),
+	looksRestore: (look: SavedLook_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("looks_restore", { look }, options),
+	looksFavourite: (name: string, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<LookInfo>("looks_favourite", { name, on }, options),
+	/**
+	 *  Apply look `look` at `amount` percent to `paths`, one photo at a time in the background (the
+	 *  edits and caches are written per photo; never in parallel): `looks-progress` after each, the
+	 *  last with `finished`. Errors when a run is going.
+	 */
+	looksApply: (paths: string[], look: string, amount: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("looks_apply", { paths, look, amount }, options),
+	/**  Stop "Apply a look" after the photo it is on (what's done stays, and Undo takes it back). */
+	looksCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("looks_cancel", undefined, options),
 	/**  The photo as it looks with its edit (crop, straighten, light and colour), for the clipboard. */
 	copyImage: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Copied>("copy_image", { path }, options),
 	/**  Share files with the system's share sheet (macOS); elsewhere the menu doesn't offer it. */
@@ -518,6 +541,7 @@ export const events = {
 	importProgress: makeEvent<ImportProgressEvent, ImportProgressEvent>("import-progress"),
 	lightroomFailed: makeEvent<LightroomFailedEvent, LightroomFailedEvent>("lightroom-failed"),
 	lightroomHeld: makeEvent<LightroomHeldEvent, LightroomHeldEvent>("lightroom-held"),
+	looksProgress: makeEvent<LooksProgressEvent_Serialize, LooksProgressEvent_Deserialize>("looks-progress"),
 	mainFound: makeEvent<MainFoundEvent, MainFoundEvent>("main-found"),
 	menu: makeEvent<MenuEvent, MenuEvent>("menu"),
 	mergeDone: makeEvent<MergeDoneEvent_Serialize, MergeDoneEvent_Deserialize>("merge-done"),
@@ -547,7 +571,7 @@ export const events = {
 };
 
 /* Constants */
-export const COPY_TOOLS = [{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"},{"label":"Spots by hand","on":false,"tool":"spots"},{"label":"Subject mask","on":false,"tool":"mask"}] as const;
+export const COPY_TOOLS = [{"label":"Profile","on":true,"tool":"profile"},{"label":"Light","on":true,"tool":"light"},{"label":"Colour","on":true,"tool":"colour"},{"label":"Lens correction","on":true,"tool":"lens"},{"label":"Straighten","on":true,"tool":"straighten"},{"label":"Crop","on":false,"tool":"crop"},{"label":"Dust spots","on":false,"tool":"dust"},{"label":"Spots by hand","on":false,"tool":"spots"},{"label":"Subject mask","on":false,"tool":"mask"}] as const;
 
 export const EXPORT_PRESETS = [{"id":"sharing","label":"Sharing","location":false,"note":"Email and messages: small files, place left out","quality":80,"sharpen":true,"size":{"kind":"long_edge","px":2048}},{"id":"instagram","label":"Instagram","location":false,"note":"Fits 1080 × 1350 (4:5 portrait)","quality":85,"sharpen":true,"size":{"h":1350,"kind":"fit","w":1080}},{"id":"web","label":"Web","location":true,"note":"Websites and galleries","quality":85,"sharpen":true,"size":{"kind":"long_edge","px":2560}},{"id":"full","label":"Full size","location":true,"note":"Every pixel, for keeping","quality":92,"sharpen":false,"size":{"kind":"full"}},{"id":"print","label":"Print","location":true,"note":"Every pixel, best quality","quality":95,"sharpen":false,"size":{"kind":"full"}}] as const;
 
@@ -963,6 +987,65 @@ export type Change = {
 	kind: string,
 	x: number,
 	y: number,
+};
+
+/**  The automatic check of a frame's keep-outs. */
+export type Check = Check_Serialize | Check_Deserialize;
+
+/**  The automatic check of a frame's keep-outs. */
+export type Check_Deserialize = {
+	/**
+	 *  Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found
+	 *  or a keep-out.
+	 */
+	ok: boolean,
+	/**
+	 *  Why not, in a sentence with the place ("skin changed 6.1% inside a person at (0.62, 0.31): a
+	 *  face may be missed").
+	 */
+	why?: string | null,
+	/**  The most any measured place changed, percent. */
+	worst: number,
+	/**  The places measured, worst first (at most 12). */
+	regions: Region_Deserialize[],
+	/**
+	 *  Keep-outs (output fractions, centres) with no head found near them: on empty background or a
+	 *  shoulder, perhaps stale. Said, not failed.
+	 */
+	empty_keepouts: ([number, number])[],
+	/**
+	 *  The lift check of a `people` lift (`liftcheck`, ADR 0028): hard edges, holes and split skin
+	 *  the lift draws that the photo doesn't have. Not ok fails the check too.
+	 */
+	lift?: LiftCheck_Deserialize | null,
+};
+
+/**  The automatic check of a frame's keep-outs. */
+export type Check_Serialize = {
+	/**
+	 *  Faces and skin stay as shot: nothing over [`CHANGED_MAX`], and every person has a face found
+	 *  or a keep-out.
+	 */
+	ok: boolean,
+	/**
+	 *  Why not, in a sentence with the place ("skin changed 6.1% inside a person at (0.62, 0.31): a
+	 *  face may be missed").
+	 */
+	why: string | null,
+	/**  The most any measured place changed, percent. */
+	worst: number,
+	/**  The places measured, worst first (at most 12). */
+	regions: Region_Serialize[],
+	/**
+	 *  Keep-outs (output fractions, centres) with no head found near them: on empty background or a
+	 *  shoulder, perhaps stale. Said, not failed.
+	 */
+	empty_keepouts: ([number, number])[],
+	/**
+	 *  The lift check of a `people` lift (`liftcheck`, ADR 0028): hard edges, holes and split skin
+	 *  the lift draws that the photo doesn't have. Not ok fails the check too.
+	 */
+	lift?: LiftCheck_Serialize,
 };
 
 /**  What happens when a file of that name is already in the folder. */
@@ -1453,6 +1536,11 @@ export type Edit_Deserialize = {
 	 *  lights, never over skin, mid-tones or the blacks, 0…100.
 	 */
 	halation?: number,
+	/**
+	 *  The base rendering the tools start from (stream UICLUB, ADR 0028): a raw developed from its
+	 *  sensor data and matched to the camera (the default), or the camera's own JPEG.
+	 */
+	profile?: Profile,
 };
 
 export type Edit_Serialize = {
@@ -1519,6 +1607,11 @@ export type Edit_Serialize = {
 	 *  lights, never over skin, mid-tones or the blacks, 0…100.
 	 */
 	halation?: number,
+	/**
+	 *  The base rendering the tools start from (stream UICLUB, ADR 0028): a raw developed from its
+	 *  sensor data and matched to the camera (the default), or the camera's own JPEG.
+	 */
+	profile?: Profile,
 };
 
 export type Editor = "lightroom" | "lightcraft";
@@ -1690,6 +1783,16 @@ export type Filing = {
  *  says where its icon is) and ask whether to hide or quit.
  */
 export type FirstCloseEvent = string;
+
+/**  A keep-out the fix added or grew. */
+export type Fixed = {
+	/**  Centre in the cropped output (fractions). */
+	at: [number, number],
+	/**  Radii in the cropped output (shares of its long edge). */
+	size: [number, number],
+	/**  Why, in a few words ("a face changed 2.1% with no keep-out: kept out", "grown ×1.3: still 1.2%"). */
+	why: string,
+};
 
 /**  A main library seen on the network. */
 export type Found = {
@@ -2275,6 +2378,56 @@ export type LibraryUse_Serialize = {
 	missing: boolean,
 };
 
+/**  The lift check of a `people` lift. */
+export type LiftCheck = LiftCheck_Serialize | LiftCheck_Deserialize;
+
+/**  The lift check of a `people` lift. */
+export type LiftCheck_Deserialize = {
+	/**  Nothing flagged. */
+	ok: boolean,
+	/**  Why not, in a sentence with the place. */
+	why?: string | null,
+	flags: LiftFlag_Deserialize[],
+};
+
+/**  The lift check of a `people` lift. */
+export type LiftCheck_Serialize = {
+	/**  Nothing flagged. */
+	ok: boolean,
+	/**  Why not, in a sentence with the place. */
+	why: string | null,
+	flags: LiftFlag_Serialize[],
+};
+
+/**  One place the lift check flagged. */
+export type LiftFlag = LiftFlag_Serialize | LiftFlag_Deserialize;
+
+/**  One place the lift check flagged. */
+export type LiftFlag_Deserialize = {
+	/**  "edge", "hole" or "split skin". */
+	what: string,
+	/**  Centre, fractions of the cropped output. */
+	x: number,
+	y: number,
+	/**  Its extent (an edge's length; a hole's or skin's side), a share of the long edge. */
+	size: number,
+	/**  An edge's steepness, EV per 1% of the long edge (0 for the rest). */
+	slope?: number,
+};
+
+/**  One place the lift check flagged. */
+export type LiftFlag_Serialize = {
+	/**  "edge", "hole" or "split skin". */
+	what: string,
+	/**  Centre, fractions of the cropped output. */
+	x: number,
+	y: number,
+	/**  Its extent (an edge's length; a hole's or skin's side), a share of the long edge. */
+	size: number,
+	/**  An edge's steepness, EV per 1% of the long edge (0 for the rest). */
+	slope: number,
+};
+
 /**  What someone is to the photo. */
 export type LiftRole = 
 /**  Who the photo is about: lifted. */
@@ -2461,6 +2614,121 @@ export type LivePublishStatus_Serialize = {
  */
 export type Look = Look_Serialize | Look_Deserialize;
 
+/**  Which group a look is listed in. */
+export type LookGroup = "built_in" | "yours";
+
+/**  A look as listed. */
+export type LookInfo = {
+	/**  "club", "club-soft", "natural", or "yours:<name>". */
+	id: string,
+	name: string,
+	group: LookGroup,
+	/**  What it does, in a line. */
+	about: string,
+	/**  Made per photo when applied (people, keep-outs, checks), not just sliders set. */
+	adaptive: boolean,
+	favourite: boolean,
+	tools: Tool[],
+};
+
+/**  A look made on a photo. */
+export type LookMade = LookMade_Serialize | LookMade_Deserialize;
+
+/**  A look made on a photo. */
+export type LookMade_Deserialize = {
+	id: string,
+	name: string,
+	file: string,
+	/**  The photo's edit before (the Amount's 0%, and Undo). */
+	before: Edit_Deserialize,
+	/**  The edit with the look at 100%. */
+	edit: Edit_Deserialize,
+	/**  What the look did here, in words. */
+	reason: string,
+	/**
+	 *  The keep-out check with the lift check (adaptive looks in `Full`; None otherwise or when no
+	 *  engine could look).
+	 */
+	check?: Check_Deserialize | null,
+	/**  Keep-outs the fix added or grew. */
+	fixed: Fixed[],
+};
+
+/**  A look made on a photo. */
+export type LookMade_Serialize = {
+	id: string,
+	name: string,
+	file: string,
+	/**  The photo's edit before (the Amount's 0%, and Undo). */
+	before: Edit_Serialize,
+	/**  The edit with the look at 100%. */
+	edit: Edit_Serialize,
+	/**  What the look did here, in words. */
+	reason: string,
+	/**
+	 *  The keep-out check with the lift check (adaptive looks in `Full`; None otherwise or when no
+	 *  engine could look).
+	 */
+	check: Check_Serialize | null,
+	/**  Keep-outs the fix added or grew. */
+	fixed: Fixed[],
+};
+
+/**
+ *  A look on a photo for the panel: its edit at 100% made quickly (no people roles, fix or checks:
+ *  for the hover preview, drawn by the GPU) and a small thumbnail of it.
+ */
+export type LookPreview = LookPreview_Serialize | LookPreview_Deserialize;
+
+/**
+ *  A look on a photo for the panel: its edit at 100% made quickly (no people roles, fix or checks:
+ *  for the hover preview, drawn by the GPU) and a small thumbnail of it.
+ */
+export type LookPreview_Deserialize = {
+	id: string,
+	edit: Edit_Deserialize,
+	/**  A JPEG data URL, ~160 px. */
+	thumb: string,
+};
+
+/**
+ *  A look on a photo for the panel: its edit at 100% made quickly (no people roles, fix or checks:
+ *  for the hover preview, drawn by the GPU) and a small thumbnail of it.
+ */
+export type LookPreview_Serialize = {
+	id: string,
+	edit: Edit_Serialize,
+	/**  A JPEG data URL, ~160 px. */
+	thumb: string,
+};
+
+/**  One photo of a selection done. */
+export type LookResult = LookResult_Serialize | LookResult_Deserialize;
+
+/**  One photo of a selection done. */
+export type LookResult_Deserialize = {
+	file: string,
+	/**  Applied (else `why` says what went wrong). */
+	ok: boolean,
+	/**  The check isn't ok (why says what to look at), or the look couldn't be made. */
+	why?: string | null,
+	/**  For Undo: the edit before and after (null when not applied). */
+	before?: Edit_Deserialize | null,
+	after?: Edit_Deserialize | null,
+};
+
+/**  One photo of a selection done. */
+export type LookResult_Serialize = {
+	file: string,
+	/**  Applied (else `why` says what went wrong). */
+	ok: boolean,
+	/**  The check isn't ok (why says what to look at), or the look couldn't be made. */
+	why: string | null,
+	/**  For Undo: the edit before and after (null when not applied). */
+	before: Edit_Serialize | null,
+	after: Edit_Serialize | null,
+};
+
 /**
  *  The colour and subject half of an edit: everything but crop, straighten, spots and lens. What an
  *  agent may set; anything else in its JSON is refused (`deny_unknown_fields`), so it can never move
@@ -2531,6 +2799,55 @@ export type Look_Serialize = {
 	 *  mid-tones and blacks untouched), 0…100.
 	 */
 	halation: number,
+};
+
+/**  How far "Apply a look" to a selection is. */
+export type LooksProgress = LooksProgress_Serialize | LooksProgress_Deserialize;
+
+/**
+ *  A tool run (or install) moved on: photos done of how many, the stage, download bytes.
+ *  Stream UICLUB: "Apply a look" to a selection moved on (a photo done, or the run ended).
+ */
+export type LooksProgressEvent = LooksProgressEvent_Serialize | LooksProgressEvent_Deserialize;
+
+/**
+ *  A tool run (or install) moved on: photos done of how many, the stage, download bytes.
+ *  Stream UICLUB: "Apply a look" to a selection moved on (a photo done, or the run ended).
+ */
+export type LooksProgressEvent_Deserialize = LooksProgress_Deserialize;
+
+/**
+ *  A tool run (or install) moved on: photos done of how many, the stage, download bytes.
+ *  Stream UICLUB: "Apply a look" to a selection moved on (a photo done, or the run ended).
+ */
+export type LooksProgressEvent_Serialize = LooksProgress_Serialize;
+
+/**  How far "Apply a look" to a selection is. */
+export type LooksProgress_Deserialize = {
+	look: string,
+	done: number,
+	total: number,
+	/**  The photo being made now. */
+	current?: string | null,
+	/**  The photo just finished. */
+	result?: LookResult_Deserialize | null,
+	/**  The run ended (finished or cancelled). */
+	finished: boolean,
+	cancelled: boolean,
+};
+
+/**  How far "Apply a look" to a selection is. */
+export type LooksProgress_Serialize = {
+	look: string,
+	done: number,
+	total: number,
+	/**  The photo being made now. */
+	current: string | null,
+	/**  The photo just finished. */
+	result: LookResult_Serialize | null,
+	/**  The run ended (finished or cancelled). */
+	finished: boolean,
+	cancelled: boolean,
 };
 
 /**  Travel machine: its main library appeared on the network (its name). */
@@ -3975,6 +4292,19 @@ export type ProblemReport_Serialize = {
 	log_path: string | null,
 };
 
+/**
+ *  The base rendering of a photo, before an edit's tools (ADR 0028). Only what the raw path gives
+ *  cleanly: a neutral (unmatched, scene-referred) rendering would need its own tone curve and cache.
+ */
+export type Profile = 
+/**
+ *  "Camera matched": a raw developed from its sensor data with the camera's colour and tone fitted
+ *  per photo (`rawdev`, ADR 0023); a photo that isn't developed from raw is the camera's picture.
+ */
+"matched" | 
+/**  "Camera JPEG": the camera's own picture (a RAW+JPEG twin, else the JPEG inside the RAW). */
+"camera_jpeg";
+
 /**  What the profile is, as Settings and the CLI show it. */
 export type ProfileInfo = ProfileInfo_Serialize | ProfileInfo_Deserialize;
 
@@ -4086,6 +4416,22 @@ export type PublishLiveEvent_Deserialize = LivePublishStatus_Deserialize;
 /**  Live publishing while tethering (stream LIVEPUB): each frame's state, the counts, a problem. */
 export type PublishLiveEvent_Serialize = LivePublishStatus_Serialize;
 
+/**
+ *  The Publish sheet's summary before sending (stream UICLUB, `upload --dry-run`'s plan): how many
+ *  photos go as new, how many replace the gallery's photo they were sent as (changed since), how
+ *  many are there as they are (not sent), and whether the gallery already has photos from Siftshot
+ *  (then "Replace changed photos" starts on).
+ */
+export type PublishPlanView = {
+	new: number,
+	replace: number,
+	unchanged: number,
+	/**  Matched but changed photos that go as new ones because replacing is off. */
+	changed: number,
+	gallery_photos: number,
+	from_siftshot: boolean,
+};
+
 /**  What a job is doing, for a progress bar. */
 export type PublishProgress = PublishProgress_Serialize | PublishProgress_Deserialize;
 
@@ -4182,6 +4528,11 @@ export type PublishSettings_Deserialize = {
 	share?: Share_Deserialize,
 	/**  The edition chosen last time. */
 	last_destination?: string | null,
+	/**
+	 *  Brackets sent to each gallery (by edition id), the last used first (at most 12; stream UICLUB):
+	 *  offered and preselected by the Publish sheet. The device API doesn't list a gallery's brackets.
+	 */
+	brackets?: { [key in string]: string[] },
 };
 
 /**  Publishing (ADR 0021 §3). The sign-in itself is in the OS keychain, never here. */
@@ -4194,6 +4545,11 @@ export type PublishSettings_Serialize = {
 	share: Share_Serialize,
 	/**  The edition chosen last time. */
 	last_destination: string | null,
+	/**
+	 *  Brackets sent to each gallery (by edition id), the last used first (at most 12; stream UICLUB):
+	 *  offered and preselected by the Publish sheet. The device API doesn't list a gallery's brackets.
+	 */
+	brackets: { [key in string]: string[] },
 };
 
 /**  A Nexxara sign-in ended (approved, refused, expired or cancelled). */
@@ -4204,6 +4560,23 @@ export type PublishSignInEvent_Deserialize = SignInDone_Deserialize;
 
 /**  A Nexxara sign-in ended (approved, refused, expired or cancelled). */
 export type PublishSignInEvent_Serialize = SignInDone_Serialize;
+
+/**  What [`publish_start`] began. */
+export type PublishStarted = PublishStarted_Serialize | PublishStarted_Deserialize;
+
+/**  What [`publish_start`] began. */
+export type PublishStarted_Deserialize = {
+	/**  The job's id (to resume it); None when nothing needed sending. */
+	job?: string | null,
+	plan: PublishPlanView,
+};
+
+/**  What [`publish_start`] began. */
+export type PublishStarted_Serialize = {
+	/**  The job's id (to resume it); None when nothing needed sending. */
+	job: string | null,
+	plan: PublishPlanView,
+};
 
 /**  What the Publish sheet opens with. */
 export type PublishStatus = PublishStatus_Serialize | PublishStatus_Deserialize;
@@ -4218,6 +4591,8 @@ export type PublishStatus_Deserialize = {
 	send: SendAs,
 	share: Share_Deserialize,
 	last_destination?: string | null,
+	/**  Brackets sent to each gallery (edition id → names, the last used first). */
+	brackets: { [key in string]: string[] },
 	/**  Your watermarks (Settings › Watermarks): the sheet's "watermarks" tick lays those that are on. */
 	watermarks: SavedWatermark_Deserialize[],
 };
@@ -4232,6 +4607,8 @@ export type PublishStatus_Serialize = {
 	send: SendAs,
 	share: Share_Serialize,
 	last_destination: string | null,
+	/**  Brackets sent to each gallery (edition id → names, the last used first). */
+	brackets: { [key in string]: string[] },
 	/**  Your watermarks (Settings › Watermarks): the sheet's "watermarks" tick lays those that are on. */
 	watermarks: SavedWatermark_Serialize[],
 };
@@ -4370,6 +4747,61 @@ export type Reachable =
 /**  Photos moved or renamed outside Siftshot got their edits back (the quiet note to show). */
 export type ReattachedEvent = string;
 
+/**  One place the check measured. */
+export type Region = Region_Serialize | Region_Deserialize;
+
+/**  One place the check measured. */
+export type Region_Deserialize = {
+	/**  Centre, as fractions of the cropped output. */
+	x: number,
+	y: number,
+	/**  A head's box size (fractions of the output's width and height); 0 for a person or area. */
+	w?: number,
+	h?: number,
+	/**  How much its tones moved with Pop and Sheen, percent (mean |Δ luminance| / luminance). */
+	changed: number,
+	/**
+	 *  What it is: "face" or "pose" (a head found, kept out or not, measured), "person" (a person
+	 *  with no face found and no keep-out at all; "skin" off a Mac: a skin-hued area in the upper
+	 *  frame with none), or "outside the lift" (a person mostly in the mask's falloff: `changed` is
+	 *  then the share of them outside, percent, and the centre theirs).
+	 */
+	what: string,
+	/**  Inside a keep-out of the edit. */
+	kept_out: boolean,
+	/**
+	 *  Why it doesn't count against the frame, when it doesn't: "the back of a head" (hair, which
+	 *  Sheen is for), "cut off by the frame's top edge", "in the falloff" (crowd, not lifted).
+	 */
+	ignored?: string | null,
+};
+
+/**  One place the check measured. */
+export type Region_Serialize = {
+	/**  Centre, as fractions of the cropped output. */
+	x: number,
+	y: number,
+	/**  A head's box size (fractions of the output's width and height); 0 for a person or area. */
+	w: number,
+	h: number,
+	/**  How much its tones moved with Pop and Sheen, percent (mean |Δ luminance| / luminance). */
+	changed: number,
+	/**
+	 *  What it is: "face" or "pose" (a head found, kept out or not, measured), "person" (a person
+	 *  with no face found and no keep-out at all; "skin" off a Mac: a skin-hued area in the upper
+	 *  frame with none), or "outside the lift" (a person mostly in the mask's falloff: `changed` is
+	 *  then the share of them outside, percent, and the centre theirs).
+	 */
+	what: string,
+	/**  Inside a keep-out of the edit. */
+	kept_out: boolean,
+	/**
+	 *  Why it doesn't count against the frame, when it doesn't: "the back of a head" (hair, which
+	 *  Sheen is for), "cut off by the frame's top edge", "in the falloff" (crowd, not lifted).
+	 */
+	ignored?: string,
+};
+
 /**  One photo done. */
 export type Removed = {
 	photo: string,
@@ -4385,6 +4817,33 @@ export type Role =
 "main" | 
 /**  Imports while away; sends everything to the main library when back home. */
 "travel";
+
+/**  A look of yours, as kept. */
+export type SavedLook = SavedLook_Serialize | SavedLook_Deserialize;
+
+/**  A look of yours, as kept. */
+export type SavedLook_Deserialize = {
+	name: string,
+	/**  What it carries (of [`LOOK_TOOLS`]). */
+	tools: Tool[],
+	/**  The edit it was saved from (only `tools` are taken from it). */
+	edit: Edit_Deserialize,
+	favourite?: boolean,
+	/**  When it was saved (seconds since 1970, UTC). */
+	made?: number,
+};
+
+/**  A look of yours, as kept. */
+export type SavedLook_Serialize = {
+	name: string,
+	/**  What it carries (of [`LOOK_TOOLS`]). */
+	tools: Tool[],
+	/**  The edit it was saved from (only `tools` are taken from it). */
+	edit: Edit_Serialize,
+	favourite: boolean,
+	/**  When it was saved (seconds since 1970, UTC). */
+	made: number,
+};
 
 /**
  *  One of your watermarks (Settings › Watermarks, `siftshot watermark`): set once, laid by Export
@@ -5667,6 +6126,8 @@ export type Tool = "light" | "colour" | "lens" | "straighten" | "crop" |
 "dust" | 
 /**  The spots placed by hand with the Spot tool (J5-11). */
 "spots" | 
+/**  The base rendering (stream UICLUB, `develop::Profile`). */
+"profile" | 
 /**  The subject mask (stream AIEDIT): placed for one frame's people. */
 "mask";
 
@@ -5847,13 +6308,10 @@ export type ToolPresetInfo = {
 /**  Progress of a run (or an install) for the panel. */
 export type ToolProgress = ToolProgress_Serialize | ToolProgress_Deserialize;
 
-/**  A tool run (or install) moved on: photos done of how many, the stage, download bytes. */
 export type ToolProgressEvent = ToolProgressEvent_Serialize | ToolProgressEvent_Deserialize;
 
-/**  A tool run (or install) moved on: photos done of how many, the stage, download bytes. */
 export type ToolProgressEvent_Deserialize = ToolProgress_Deserialize;
 
-/**  A tool run (or install) moved on: photos done of how many, the stage, download bytes. */
 export type ToolProgressEvent_Serialize = ToolProgress_Serialize;
 
 /**  Progress of a run (or an install) for the panel. */
