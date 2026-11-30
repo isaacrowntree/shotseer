@@ -883,8 +883,10 @@ pub enum Base {
 /// change the edit): publishing keys renders by it, so `upload --replace` re-sends what now looks
 /// different. 2: Sheen only against a dark backdrop. 3: renders that leave Siftshot are sized before
 /// they're developed and dithered ([`Quantise::Dither`]). 4: a raw's coloured lights the camera
-/// clipped keep their colour (`rawdev::fit::Model::apply`, ADR 0023).
-pub const RENDER_VERSION: u32 = 4;
+/// clipped keep their colour (`rawdev::fit::Model::apply`, ADR 0023). 5: a `people` lift is whole, with
+/// no edge the photo doesn't have, and adapts to how bright each person already is (`people::selected`,
+/// `matte::tame`, ADR 0027).
+pub const RENDER_VERSION: u32 = 5;
 
 pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
     pixels_for(path, Base::Best)

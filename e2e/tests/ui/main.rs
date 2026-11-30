@@ -87,13 +87,16 @@ async fn ui() {
     tools::tools_file(&route);
     // Stream AUTOFACE: every photo's person matte (develop::matte) is this one, so the Edit view's
     // GPU path is checked against the Rust renderer on every route (Vision makes real ones on a Mac):
-    // a person down the left 28/64 of the frame, the surroundings dark in the top half, lit below.
+    // a person down the left 28/64 of the frame, the surroundings dark in the top half, lit below;
+    // the person bright in the bottom third (the lift adapts there: matte::tame, stream MATTEEDGE).
     let (mw, mh) = (64u32, 48u32);
     let matte = siftshot::develop::matte::Matte {
         w: mw,
         h: mh,
         data: (0..mw * mh).map(|i| if i % mw < 28 { 255 } else { 0 }).collect(),
         dark: (0..mw * mh).map(|i| if i / mw < mh / 2 { 255 } else { 0 }).collect(),
+        bright: (0..mw * mh).map(|i| if i / mw >= mh * 2 / 3 { 230 } else { 0 }).collect(),
+        guide: None,
     };
     std::fs::write(route.run.join("person-matte.png"), matte.png().expect("a matte PNG")).expect("person-matte.png");
     // Fresh, isolated state: no settings file → first-run sheet; only the test card is seen.

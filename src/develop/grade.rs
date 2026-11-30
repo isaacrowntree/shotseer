@@ -149,13 +149,30 @@ impl Mask {
         })
     }
 
-    /// How much of the darkening applies at a point of a `w`×`h` output (pixels): 0 inside a
-    /// subject, 1 outside them all. A `people` mask with its matte placed: the people too.
+    /// How much of the falloff applies at a point of a `w`×`h` output (pixels): 0 inside a
+    /// subject, 1 outside them all. A `people` mask with its matte placed: `e·(1 − P)`, the
+    /// ellipses' `e` away from the lifted people (`P`), smoothly.
     pub fn weight(&self, x: f32, y: f32, w: f32, h: f32) -> f32 {
         let e = outside(&self.ellipses, x, y, w, h);
         match &self.matte {
-            Some(m) if self.subject == SubjectShape::People && e > 0.0 => e.min(1.0 - m.person(x, y, w, h)),
+            Some(m) if self.subject == SubjectShape::People => e * (1.0 - m.person(x, y, w, h)),
             _ => e,
+        }
+    }
+
+    /// How far (EV) the mask darkens a point: its falloff (`ev` × [`Mask::ease`] × [`Mask::weight`])
+    /// and, where the lift is (`1 − weight`: the lifted people and the ellipses' inside), what is
+    /// taken back for the people there being bright already (`matte::tame`, the same over each
+    /// one's whole body and carried smoothly round them).
+    pub fn darkening(&self, x: f32, y: f32, w: f32, h: f32) -> f32 {
+        let wt = self.weight(x, y, w, h);
+        let fall = self.ev * self.ease(x, y, w, h) * wt;
+        match &self.matte {
+            Some(m) if self.subject == SubjectShape::People => {
+                let (_, _, code) = m.all(x, y, w, h);
+                fall + (1.0 - wt) * super::matte::tame(code, self.ev, m.exposure, m.knee)
+            }
+            _ => fall,
         }
     }
 
@@ -270,7 +287,7 @@ impl Grade {
     #[inline]
     pub fn linear(&self, mut c: [f32; 3], x: f32, y: f32) -> [f32; 3] {
         if let Some(m) = &self.mask {
-            let k = (-m.ev * m.ease(x, y, self.w, self.h) * m.weight(x, y, self.w, self.h)).exp2();
+            let k = (-m.darkening(x, y, self.w, self.h)).exp2();
             c = c.map(|v| v * k);
         }
         if self.blacks != 0.0 {
