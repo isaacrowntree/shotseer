@@ -63,6 +63,48 @@ impl Model {
         [0, 1, 2].map(|c| (d[c] + r[c]).clamp(0.0, 1.0))
     }
 
+    /// [`Model::apply`] over many pixels, in place: the same arithmetic in the same order (so the
+    /// same results to the bit), staged so the matrix, the division and the square root run as
+    /// vector loops and only the table reads are per pixel.
+    pub fn apply_many(&self, px: &mut [[f32; 3]]) {
+        const CHUNK: usize = 256;
+        let m = &self.m;
+        let k = (LUT - 1) as f32;
+        let mut x = [[0f32; CHUNK]; 3];
+        let mut f = [[0f32; CHUNK]; 3];
+        for ps in px.chunks_mut(CHUNK) {
+            let n = ps.len();
+            for c in 0..3 {
+                let (xc, fc) = (&mut x[c][..n], &mut f[c][..n]);
+                for (xv, p) in xc.iter_mut().zip(ps.iter()) {
+                    *xv = m[c][0] * p[0] + m[c][1] * p[1] + m[c][2] * p[2];
+                }
+                for (fv, xv) in fc.iter_mut().zip(xc.iter()) {
+                    *fv = (*xv / self.xmax).sqrt() * k;
+                }
+            }
+            for (j, p) in ps.iter_mut().enumerate() {
+                let d = [0, 1, 2].map(|c| {
+                    let (xv, fv) = (x[c][j], f[c][j]);
+                    if xv <= 0.0 {
+                        self.lut[0]
+                    } else if fv >= k {
+                        self.lut[LUT - 1]
+                    } else {
+                        let i = fv as usize;
+                        self.lut[i] + (self.lut[i + 1] - self.lut[i]) * (fv - i as f32)
+                    }
+                });
+                *p = if self.cube.is_empty() {
+                    d
+                } else {
+                    let r = self.residual(d);
+                    [0, 1, 2].map(|c| (d[c] + r[c]).clamp(0.0, 1.0))
+                };
+            }
+        }
+    }
+
     /// The matrix and the curve alone.
     #[inline]
     fn base(&self, p: [f32; 3]) -> [f32; 3] {
@@ -99,6 +141,8 @@ impl Model {
         self.xmax * t * t
     }
 }
+
+use rayon::prelude::*;
 
 const CORNERS: [[usize; 3]; 8] = [[0, 0, 0], [0, 0, 1], [0, 1, 0], [0, 1, 1], [1, 0, 0], [1, 0, 1], [1, 1, 0], [1, 1, 1]];
 
@@ -209,11 +253,18 @@ pub fn fit(lin: &[f32], jpg: &[f32], w: usize, h: usize, prior: [[f32; 3]; 3]) -
     }
     model.cube = fit_cube(&samples, &model);
     // How close the fit came, in CIE 1976 ΔE on the unclipped samples.
+    // Per sample in parallel, summed in order (the same sums as one pass).
+    let des: Vec<(f32, f32)> = samples
+        .par_iter()
+        .map(|s| {
+            let (a, b) = (lab(model.apply(s.rgb)), lab(s.jpg));
+            (delta_e76(a, b), delta_e2000(a, b))
+        })
+        .collect();
     let (mut sum, mut sum00, mut wsum) = (0f64, 0f64, 0f64);
-    for s in &samples {
-        let (a, b) = (lab(model.apply(s.rgb)), lab(s.jpg));
-        sum += (delta_e76(a, b) * s.w) as f64;
-        sum00 += (delta_e2000(a, b) * s.w) as f64;
+    for (s, (d76, d00)) in samples.iter().zip(des) {
+        sum += (d76 * s.w) as f64;
+        sum00 += (d00 * s.w) as f64;
         wsum += s.w as f64;
     }
     model.fit_de = if wsum > 0.0 { (sum / wsum) as f32 } else { f32::MAX };
@@ -233,8 +284,8 @@ fn fit_curve(samples: &[Sample], clipped: &[Sample], m: &[[f32; 3]; 3]) -> Optio
     // (x, y, w, clipped channel, from an unclipped pixel)
     let mut xs: Vec<(f32, f32, f32, bool, bool)> = Vec::with_capacity((samples.len() + clipped.len()) * 3);
     for (set, fit) in [(samples, true), (clipped, false)] {
-        for s in set {
-            let v = mul(m, s.rgb);
+        let vs: Vec<[f32; 3]> = set.par_iter().map(|s| mul(m, s.rgb)).collect();
+        for (s, v) in set.iter().zip(vs) {
             for c in 0..3 {
                 let x = v[c];
                 if x > 0.0 && x.is_finite() {
@@ -248,18 +299,21 @@ fn fit_curve(samples: &[Sample], clipped: &[Sample], m: &[[f32; 3]; 3]) -> Optio
         return None;
     }
     let (u_hi, u_lo) = (top.log2() + 0.01, top.log2() - STOPS);
-    let bin = |x: f32| (((x.log2() - u_lo) / (u_hi - u_lo)) * BINS as f32).clamp(0.0, (BINS - 1) as f32) as usize;
+    let bin = |lx: f32| (((lx - u_lo) / (u_hi - u_lo)) * BINS as f32).clamp(0.0, (BINS - 1) as f32) as usize;
     let mut acc = vec![(0f64, 0f64, 0f64); BINS]; // Σw·log2x, Σw·y, Σw (fitted pixels)
     let mut clip = vec![(0f64, 0f64); BINS]; // Σw clipped channels, Σw all channels
-    for &(x, y, w, is_clipped, fit) in &xs {
-        let k = bin(x);
+    // The logarithms in parallel; the sums in order.
+    let logs: Vec<f32> = xs.par_iter().map(|e| e.0.log2()).collect();
+    for (&(x, y, w, is_clipped, fit), &lx) in xs.iter().zip(&logs) {
+        debug_assert_eq!(lx.to_bits(), x.log2().to_bits());
+        let k = bin(lx);
         clip[k].1 += w as f64;
         if is_clipped {
             clip[k].0 += w as f64;
         }
         if fit {
             let b = &mut acc[k];
-            b.0 += (w * x.log2()) as f64;
+            b.0 += (w * lx) as f64;
             b.1 += (w * y) as f64;
             b.2 += w as f64;
         }
@@ -343,6 +397,7 @@ fn fit_curve(samples: &[Sample], clipped: &[Sample], m: &[[f32; 3]; 3]) -> Optio
         }
     };
     let lut: Vec<f32> = (0..LUT)
+        .into_par_iter()
         .map(|i| {
             let t = i as f32 / (LUT - 1) as f32;
             curve(xmax * t * t).clamp(0.0, 1.0)
@@ -355,8 +410,8 @@ fn fit_curve(samples: &[Sample], clipped: &[Sample], m: &[[f32; 3]; 3]) -> Optio
 fn fit_cube(samples: &[Sample], model: &Model) -> Vec<[f32; 3]> {
     let s = (CUBE - 1) as f32;
     let mut acc = vec![([0f32; 3], 0f32); CUBE * CUBE * CUBE];
-    for smp in samples {
-        let d = model.base(smp.rgb);
+    let bases: Vec<[f32; 3]> = samples.par_iter().map(|smp| model.base(smp.rgb)).collect();
+    for (smp, d) in samples.iter().zip(bases) {
         let r = [0, 1, 2].map(|c| smp.jpg[c] - d[c]);
         let f = d.map(|v| (v.clamp(0.0, 1.0) * s).min(s - 1e-4));
         let i = f.map(|v| v as usize);
@@ -380,16 +435,19 @@ fn fit_cube(samples: &[Sample], model: &Model) -> Vec<[f32; 3]> {
 /// curve gives the JPEG (relative error, so shadows count), held towards `prior`.
 fn fit_matrix(samples: &[Sample], model: &Model, m: &[[f32; 3]; 3], prior: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
     let mut out = *m;
+    // The curve's inverse of every sample's JPEG values (a search of the table each), in parallel.
+    let inv: Vec<[f32; 3]> =
+        samples.par_iter().map(|s| s.jpg.map(|y| if (0.03..0.96).contains(&y) { model.inverse(y) } else { 0.0 })).collect();
     for c in 0..3 {
         let mut a = [[0f64; 3]; 3];
         let mut b = [0f64; 3];
         let mut wsum = 0f64;
-        for s in samples {
+        for (s, inv) in samples.iter().zip(&inv) {
             let y = s.jpg[c];
             if !(0.03..0.96).contains(&y) {
                 continue;
             }
-            let t = model.inverse(y) as f64;
+            let t = inv[c] as f64;
             let rel = 1.0 / (t + 1e-4 * model.xmax as f64).powi(2);
             let w = s.w as f64 * rel;
             let r = s.rgb.map(|v| v as f64);

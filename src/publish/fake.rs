@@ -8,7 +8,10 @@
 //! created (`POST /api/device/editions`, idempotent on company + event + gallery names; "Zack
 //! Events" and "No company" allowed, "Other Studio" refused), gallery watermarks
 //! (`PUT /api/device/editions/<id>/watermark`: PNG/JPEG/WebP, SVG refused with 415), and a
-//! photo's supplied bracket kept in its metadata.
+//! photo's supplied bracket kept in its metadata. Contract v1.2: an edition's photos listed
+//! (`GET /api/device/editions/<id>/photos`, paged by `after`/`limit`), and a file sent with
+//! `replacesPhotoId` taking over that photo (same id, its bracket kept unless a new one is sent,
+//! the old object removed; the same file again is `unchanged`, another photo's file a conflict).
 
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -59,6 +62,10 @@ pub struct Photo {
     pub metadata: Value,
     pub use_ai: bool,
     pub bytes: usize,
+    /// When it was added (a counter, as an ISO-sortable string).
+    pub created_at: String,
+    /// How many times its file was replaced (contract v1.2).
+    pub replaced: u32,
 }
 
 #[derive(Default)]
@@ -177,6 +184,29 @@ impl FakeNexxara {
     }
     pub fn mark(&self, edition: &str) -> Option<GalleryMark> {
         self.state().marks.get(edition).cloned()
+    }
+    /// A photo already in a gallery (as if uploaded earlier, e.g. from the web).
+    pub fn seed_photo(&self, edition: &str, file_name: &str, content_hash: &str, metadata: Value) -> String {
+        let mut s = self.state();
+        s.next_id += 1;
+        let id = format!("ph-{}", s.next_id);
+        let key = format!("photos/editions/{edition}/{}-{file_name}", s.next_id);
+        s.objects.insert(key.clone(), vec![0; 10]);
+        let created_at = format!("2026-11-{:06}", s.next_id);
+        s.photos.push(Photo {
+            id: id.clone(),
+            edition: edition.into(),
+            key,
+            file_name: file_name.into(),
+            content_hash: Some(content_hash.into()),
+            title: None,
+            metadata,
+            use_ai: false,
+            bytes: 10,
+            created_at,
+            replaced: 0,
+        });
+        id
     }
     pub fn hits(&self, path: &str) -> usize {
         self.state().requests.iter().filter(|(_, p)| p.starts_with(path)).count()
@@ -384,6 +414,82 @@ fn put_watermark(s: &mut State, path: &str, body: &[u8]) -> (u16, Value) {
     )
 }
 
+/// `GET /api/device/editions/<id>/photos?after=&limit=` (contract v1.2), ordered by id.
+fn list_photos(s: &State, path: &str) -> (u16, Value) {
+    let (route, query) = path.split_once('?').unwrap_or((path, ""));
+    let id = route.trim_start_matches("/api/device/editions/").trim_end_matches("/photos");
+    if !allowed(s, id) {
+        return (404, json!({ "error": "Edition not found" }));
+    }
+    let q: HashMap<String, String> =
+        query.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (unescape(k), unescape(v))).collect();
+    let limit: usize = q.get("limit").and_then(|l| l.parse().ok()).unwrap_or(500).clamp(1, 1000);
+    let mut v: Vec<&Photo> = s.photos.iter().filter(|p| p.edition == id).collect();
+    v.sort_by(|a, b| a.id.cmp(&b.id));
+    let v: Vec<&Photo> = v.into_iter().filter(|p| q.get("after").is_none_or(|a| p.id.as_str() > a.as_str())).collect();
+    let page: Vec<Value> = v
+        .iter()
+        .take(limit)
+        .map(|p| {
+            json!({ "id": p.id, "fileName": p.file_name, "contentHash": p.content_hash, "fileSize": p.bytes,
+                    "collectionId": "col-1", "createdAt": p.created_at })
+        })
+        .collect();
+    let next = (v.len() > limit).then(|| v[limit - 1].id.clone());
+    (200, json!({ "photos": page, "next": next }))
+}
+
+/// A presign replacement whose file is another photo of the edition: (file name, that photo).
+fn presign_conflict(s: &State, ed: &str, v: &Value) -> Option<(String, String)> {
+    v["files"].as_array()?.iter().find_map(|f| {
+        let id = f["replacesPhotoId"].as_str()?;
+        let hash = f["contentHash"].as_str()?;
+        let holder = s.photos.iter().find(|p| p.edition == ed && p.content_hash.as_deref() == Some(hash))?;
+        (holder.id != id).then(|| (f["fileName"].as_str().unwrap_or("").to_string(), holder.id.clone()))
+    })
+}
+
+/// confirm-upload for a file with `replacesPhotoId` (contract v1.2): the photo takes the new file.
+fn replace_photo(s: &mut State, ed: &str, id: &str, key: &str, name: &str, hash: Option<String>, f: &Value) -> Value {
+    if hash.is_none() {
+        return json!({ "fileName": name, "status": "error", "error": "a replacement needs a contentHash" });
+    }
+    if let Some(ph) = s.photos.iter().find(|p| p.id == id)
+        && ph.content_hash == hash
+    {
+        return json!({ "fileName": name, "status": "success", "photoId": id, "unchanged": true });
+    }
+    if let Some(other) = s.photos.iter().find(|p| p.edition == ed && p.content_hash == hash) {
+        return json!({ "fileName": name, "status": "error", "error": format!("This file is already photo {} in the edition", other.id) });
+    }
+    let Some(bytes) = s.objects.get(key).map(Vec::len) else {
+        return json!({ "fileName": name, "status": "error", "error": "Uploaded file not found in storage" });
+    };
+    let Some(i) = s.photos.iter().position(|p| p.id == id) else {
+        return json!({ "fileName": name, "status": "error", "error": "Photo not found" });
+    };
+    let old = std::mem::replace(&mut s.photos[i].key, key.to_string());
+    s.objects.remove(&old);
+    let ph = &mut s.photos[i];
+    let bracket = ph.metadata.get("bracket").cloned();
+    ph.file_name = name.to_string();
+    ph.content_hash = hash;
+    ph.bytes = bytes;
+    ph.title = f["title"].as_str().map(str::to_string);
+    ph.metadata = f["metadata"].clone();
+    // Its bracket stays unless the replacement names one (then it moves there).
+    if ph.metadata.get("bracket").is_none()
+        && let Some(b) = bracket
+    {
+        if !ph.metadata.is_object() {
+            ph.metadata = json!({});
+        }
+        ph.metadata["bracket"] = b;
+    }
+    ph.replaced += 1;
+    json!({ "fileName": name, "status": "success", "photoId": id, "replaced": true })
+}
+
 struct Req {
     method: String,
     path: String,
@@ -518,6 +624,8 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                 (401, json!({ "error": "invalid_token" }))
             } else if m == "POST" && p == "/api/device/editions" {
                 create_edition(&mut s, &v)
+            } else if m == "GET" && p.starts_with("/api/device/editions/") && p.split('?').next().is_some_and(|r| r.ends_with("/photos")) {
+                list_photos(&s, p)
             } else if m == "PUT" && p.starts_with("/api/device/editions/") {
                 put_watermark(&mut s, p, &body)
             } else if p.starts_with("/api/device/me") {
@@ -534,6 +642,21 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                     (403, json!({ "error": "You do not have access to upload to this edition" }))
                 } else if !allowed(&s, ed) {
                     (400, json!({ "error": "Edition not found" }))
+                } else if let Some(missing) = v["files"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f["replacesPhotoId"].as_str())
+                    .find(|id| !s.photos.iter().any(|ph| ph.edition == ed && ph.id == *id))
+                {
+                    (404, json!({ "error": format!("Photo {missing} not found") }))
+                } else if p == "/api/photos/presigned-url"
+                    && let Some((name, holder)) = presign_conflict(&s, ed, &v)
+                {
+                    (
+                        409,
+                        json!({ "error": format!("File \"{name}\": this file is already photo {holder} in the edition"), "photoId": holder }),
+                    )
                 } else if p == "/api/photos/presigned-url" {
                     let files = v["files"].as_array().cloned().unwrap_or_default();
                     let out: Vec<Value> = files
@@ -541,7 +664,12 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                         .map(|f| {
                             let hash = f["contentHash"].as_str();
                             let name = f["fileName"].as_str().unwrap_or("x.jpg");
-                            match hash.and_then(|h| s.photos.iter().find(|ph| ph.edition == ed && ph.content_hash.as_deref() == Some(h))) {
+                            let replaces = f["replacesPhotoId"].as_str();
+                            let existing = match replaces {
+                                Some(id) => s.photos.iter().find(|ph| ph.id == id && hash.is_some() && ph.content_hash.as_deref() == hash),
+                                None => hash.and_then(|h| s.photos.iter().find(|ph| ph.edition == ed && ph.content_hash.as_deref() == Some(h))),
+                            };
+                            match existing {
                                 Some(ph) => json!({ "fileName": name, "fileSize": f["fileSize"], "contentHash": hash, "existing": { "photoId": ph.id } }),
                                 None => {
                                     let key = match hash {
@@ -551,7 +679,11 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                                         }
                                         None => format!("photos/editions/{ed}/{}-{name}", uuid::Uuid::new_v4().simple()),
                                     };
-                                    json!({ "fileName": name, "fileSize": f["fileSize"], "contentHash": hash, "key": key, "uploadUrl": format!("{url}/r2/{key}") })
+                                    let mut out = json!({ "fileName": name, "fileSize": f["fileSize"], "contentHash": hash, "key": key, "uploadUrl": format!("{url}/r2/{key}") });
+                                    if let Some(id) = replaces {
+                                        out["replacesPhotoId"] = json!(id);
+                                    }
+                                    out
                                 }
                             }
                         })
@@ -565,6 +697,10 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                         let key = f["key"].as_str().unwrap_or("").to_string();
                         let name = f["fileName"].as_str().unwrap_or("").to_string();
                         let hash = f["contentHash"].as_str().map(str::to_string);
+                        if let Some(id) = f["replacesPhotoId"].as_str() {
+                            results.push(replace_photo(&mut s, ed, id, &key, &name, hash, &f));
+                            continue;
+                        }
                         if let Some(ph) =
                             s.photos.iter().find(|ph| ph.edition == ed && (ph.key == key || (hash.is_some() && ph.content_hash == hash)))
                         {
@@ -577,6 +713,7 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                         };
                         s.next_id += 1;
                         let id = format!("ph-{}", s.next_id);
+                        let created_at = format!("2026-11-{:06}", s.next_id);
                         s.photos.push(Photo {
                             id: id.clone(),
                             edition: ed.to_string(),
@@ -587,6 +724,8 @@ fn serve(c: TcpStream, st: &Mutex<State>, url: &str) -> std::io::Result<()> {
                             metadata: f["metadata"].clone(),
                             use_ai,
                             bytes,
+                            created_at,
+                            replaced: 0,
                         });
                         results.push(json!({ "fileName": name, "status": "success", "photoId": id }));
                     }

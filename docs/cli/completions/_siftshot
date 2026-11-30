@@ -1353,10 +1353,28 @@ _arguments "${_arguments_options[@]}" : \
 '--no-captions[Don'\''t send titles and captions]' \
 '--no-ai[Don'\''t let Nexxara'\''s AI describe what Siftshot didn'\''t send]' \
 '--watermark[Lay your watermarks that are on (\`siftshot watermark list\`) on the JPEGs Siftshot renders (full, web; an original goes as it is)]' \
+'(--resume)--replace[Send a changed photo already in the gallery as a replacement\: it keeps its place, id, brackets (unless --bracket/--brackets name one\: it moves there) and downloads]' \
+'(--resume)-n[Read the gallery and say what would go (new, replace, skip); send nothing]' \
+'(--resume)--dry-run[Read the gallery and say what would go (new, replace, skip); send nothing]' \
 '--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '*::files -- Photos to upload:_files' \
+&& ret=0
+;;
+(match)
+_arguments "${_arguments_options[@]}" : \
+'--edition=[The gallery'\''s id (from \`destinations\`)]:ID:_default' \
+'--picks=[The photos picked under this folder (a day, a segment or a library)]:DIR:_files' \
+'--send=[How they'\''re sent (as for \`upload\`\: it decides whether a photo changed)]:SEND:(original full web)' \
+'--server=[Nexxara'\''s address (default\: Settings, else production)]:URL:_default' \
+'--watermark[They'\''re sent with your watermarks (as \`upload --watermark\`)]' \
+'-n[Say what matches; remember nothing]' \
+'--dry-run[Say what matches; remember nothing]' \
+'--json[Print the result as JSON (docs/cli/json.md); messages go to stderr]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::files -- Photos to match:_files' \
 && ret=0
 ;;
 (jobs)
@@ -1433,6 +1451,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(match)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (jobs)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1502,6 +1524,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (upload)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(match)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1849,7 +1875,7 @@ _arguments "${_arguments_options[@]}" : \
 (suggest-edit)
 _arguments "${_arguments_options[@]}" : \
 '--params=[The look as JSON\: only the fields you change, in the develop sliders'\'' units, e.g. '\''{"exposure"\:1.1,"blacks"\:-40,"rolloff"\:60,"purple_sat"\:-25,"skin_lum"\:12,"mask"\:{"ellipses"\:\[{"cx"\:0.55,"cy"\:0.47,"rx"\:0.26,"ry"\:0.32}\],"ev"\:1.4},"pop"\:20,"mist"\:40}'\'']:PARAMS:_default' \
-'--style=[The look --auto makes\: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist'\''s glow, colour as shot\: premium club photos)]:STYLE:(natural club)' \
+'--style=[The look --auto makes\: natural (corrects, the colour tamed) or club (lean into the darkness, the people lifted and popped, a black mist'\''s glow, a warm halation round the lights, colour as shot\: premium club photos)]:STYLE:(natural club)' \
 '--reason=[Why, in a few words (shown to the owner). --auto gives its own when left out]:REASON:_default' \
 '--auto[Compute it from the faces (or marked subjects) and the frame'\''s stats; --params then refines it]' \
 '--no-check[Skip the face keep-out check (Pop and Sheen on and off over the faces and people found)]' \
@@ -2406,6 +2432,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(match)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (jobs)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -2624,7 +2654,7 @@ _siftshot_commands() {
 'lightroom:Lightroom Classic\: bring a catalog'\''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)' \
 'edit:The develop settings a photo starts from\: Siftshot'\''s edit, else Lightroom'\''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot'\''s only once you edit). Reads only' \
 'look:Editing as an agent\: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame'\''s crop, subjects (the owner'\''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only' \
-'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library' \
+'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen, mist and halation), never its crop. The owner applies or dismisses it in the library' \
 'render:Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it' \
 'migrate-keepouts:Move face keep-outs saved in the cropped output'\''s coordinates (edits before stream AUTOFACE) into the upright photo, through each edit'\''s own crop, straighten and turns\: the picture is unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in memory already; this writes it' \
 'suggestions:The suggested edits in a day folder (stale ones said\: the crop changed since). Reads only' \
@@ -2874,7 +2904,7 @@ _siftshot__subcmd__help_commands() {
 'lightroom:Lightroom Classic\: bring a catalog'\''s folders, collections, flags, stars, labels, keywords and captions into a Siftshot library (the catalog is only read, never changed)' \
 'edit:The develop settings a photo starts from\: Siftshot'\''s edit, else Lightroom'\''s basic tone, white balance and crop read back from its sidecar (saved as Siftshot'\''s only once you edit). Reads only' \
 'look:Editing as an agent\: small previews of photos as they look now (their edit, cropped) in a temporary folder, with each frame'\''s crop, subjects (the owner'\''s marks, else detected faces, mapped into the cropped frame), exposure stats and any suggestion. Reads only' \
-'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen and mist), never its crop. The owner applies or dismisses it in the library' \
+'suggest-edit:Store a suggested edit for a photo\: the colour and subject half (exposure, white balance, blacks, highlight roll-off, purple/skin, vibrance, the subject mask, pop, sheen, mist and halation), never its crop. The owner applies or dismisses it in the library' \
 'render:Render a photo with its edit (or, with --suggested, its suggestion applied) to a JPEG, to check it' \
 'migrate-keepouts:Move face keep-outs saved in the cropped output'\''s coordinates (edits before stream AUTOFACE) into the upright photo, through each edit'\''s own crop, straighten and turns\: the picture is unchanged, and a later turn or crop keeps them on the faces. Reading an edit does this in memory already; this writes it' \
 'suggestions:The suggested edits in a day folder (stale ones said\: the crop changed since). Reads only' \
@@ -3261,7 +3291,8 @@ _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara_commands() {
 'destinations:The galleries (company › event › edition) you can upload to, and the companies you can create galleries in' \
 'create-edition:Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery' \
 'edition-watermark:Set a gallery'\''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)' \
-'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
+'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot'\''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped' \
+'match:Match local photos to the photos already in a gallery (Siftshot'\''s record of what it sent, else the file name\: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so \`upload --replace\` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
 'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
     )
@@ -3291,6 +3322,11 @@ _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__jobs_commands
 _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__live_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot help publish nexxara live commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__match_commands] )) ||
+_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__match_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot help publish nexxara match commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__signin_commands] )) ||
 _siftshot__subcmd__help__subcmd__publish__subcmd__nexxara__subcmd__signin_commands() {
@@ -3984,7 +4020,8 @@ _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara_commands() {
 'destinations:The galleries (company › event › edition) you can upload to, and the companies you can create galleries in' \
 'create-edition:Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery' \
 'edition-watermark:Set a gallery'\''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)' \
-'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
+'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot'\''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped' \
+'match:Match local photos to the photos already in a gallery (Siftshot'\''s record of what it sent, else the file name\: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so \`upload --replace\` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
 'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
     )
@@ -4015,6 +4052,11 @@ _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__live_commands
     local commands; commands=()
     _describe -t commands 'siftshot publish help nexxara live commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__match_commands] )) ||
+_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__match_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish help nexxara match commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__signin_commands] )) ||
 _siftshot__subcmd__publish__subcmd__help__subcmd__nexxara__subcmd__signin_commands() {
     local commands; commands=()
@@ -4044,7 +4086,8 @@ _siftshot__subcmd__publish__subcmd__nexxara_commands() {
 'destinations:The galleries (company › event › edition) you can upload to, and the companies you can create galleries in' \
 'create-edition:Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery' \
 'edition-watermark:Set a gallery'\''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)' \
-'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
+'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot'\''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped' \
+'match:Match local photos to the photos already in a gallery (Siftshot'\''s record of what it sent, else the file name\: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so \`upload --replace\` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
 'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -4075,7 +4118,8 @@ _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help_commands() {
 'destinations:The galleries (company › event › edition) you can upload to, and the companies you can create galleries in' \
 'create-edition:Create a gallery (and its event, if the company has none by that name) to upload to. Asking again with the same company, event and gallery names gives back the same gallery' \
 'edition-watermark:Set a gallery'\''s own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)' \
-'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable' \
+'upload:Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With --replace, photos already in the gallery (by Siftshot'\''s record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped' \
+'match:Match local photos to the photos already in a gallery (Siftshot'\''s record of what it sent, else the file name\: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so \`upload --replace\` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)' \
 'jobs:Uploads that didn'\''t finish (to --resume)' \
 'live:Publish while tethering\: receive shots as \`tether\` does and send each frame you pick (in Siftshot or with \`mark --flag pick\`) to a gallery. A frame not picked never goes, and nothing sent is taken back. Uses the job, retries and resume of \`upload\`\: what'\''s left when you stop resumes with \`upload --resume\`' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -4112,6 +4156,11 @@ _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__live_commands
     local commands; commands=()
     _describe -t commands 'siftshot publish nexxara help live commands' commands "$@"
 }
+(( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__match_commands] )) ||
+_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__match_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish nexxara help match commands' commands "$@"
+}
 (( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__signin_commands] )) ||
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__help__subcmd__signin_commands() {
     local commands; commands=()
@@ -4141,6 +4190,11 @@ _siftshot__subcmd__publish__subcmd__nexxara__subcmd__jobs_commands() {
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__live_commands() {
     local commands; commands=()
     _describe -t commands 'siftshot publish nexxara live commands' commands "$@"
+}
+(( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__match_commands] )) ||
+_siftshot__subcmd__publish__subcmd__nexxara__subcmd__match_commands() {
+    local commands; commands=()
+    _describe -t commands 'siftshot publish nexxara match commands' commands "$@"
 }
 (( $+functions[_siftshot__subcmd__publish__subcmd__nexxara__subcmd__signin_commands] )) ||
 _siftshot__subcmd__publish__subcmd__nexxara__subcmd__signin_commands() {

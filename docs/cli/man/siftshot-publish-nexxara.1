@@ -35,7 +35,10 @@ siftshot\-publish\-nexxara\-edition\-watermark(1)
 Set a gallery\*(Aqs own watermark, drawn by Nexxara on what it serves (PNG, JPEG, WebP; an SVG is drawn as a PNG first)
 .TP
 siftshot\-publish\-nexxara\-upload(1)
-Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable
+Upload photos (or the picks under a folder) to a gallery, with the metadata you allow. Resumable. With \-\-replace, photos already in the gallery (by Siftshot\*(Aqs record of what it sent, else by file name) whose file changed (a new edit) take over their gallery photo instead of arriving as new ones; unchanged ones are skipped
+.TP
+siftshot\-publish\-nexxara\-match(1)
+Match local photos to the photos already in a gallery (Siftshot\*(Aqs record of what it sent, else the file name: DSC01019.ARW went as DSC01019.jpg) and remember the matches, so `upload \-\-replace` knows which gallery photo each one is. Says, per photo, whether it changed since (replace) or not (skip)
 .TP
 siftshot\-publish\-nexxara\-jobs(1)
 Uploads that didn\*(Aqt finish (to \-\-resume)

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 pub mod autoface;
 pub mod export;
 pub mod grade;
+pub mod halation;
 pub mod history;
 pub mod keepout;
 pub mod matte;
@@ -60,10 +61,11 @@ const fn slider(
 }
 
 /// Every develop slider, in panel order. Zero is always untouched; all but Highlight roll-off, Pop,
-/// Sheen and Mist (0…100) are centred on it. Blacks, Highlight roll-off and the purple/skin sliders are
+/// Sheen, Mist and Halation (0…100) are centred on it. Blacks, Highlight roll-off and the purple/skin sliders are
 /// process 2's (ADR 0019 addendum, stream AIEDIT): an edit using them renders with process 2 or later.
 /// Pop and Sheen (local contrast through the subject mask, `presence`) are process 3's (stream POP),
-/// Mist (a Black Pro-Mist filter on the whole frame, `mist`) process 4's (stream MIST).
+/// Mist (a Black Pro-Mist filter on the whole frame, `mist`) process 4's (stream MIST), Halation
+/// (CineStill's red fringe around the brightest lights, `halation`) process 5's (stream FILM).
 pub const SLIDERS: &[Slider] = &[
     slider("angle", "Angle", "Straighten", 45.0, 0.1, 1, "°"),
     slider("exposure", "Exposure", "Light", 4.0, 0.05, 2, " EV"),
@@ -75,6 +77,7 @@ pub const SLIDERS: &[Slider] = &[
     range("pop", "Pop", "Presence", 0.0, 100.0, 1.0, ""),
     range("sheen", "Sheen", "Presence", 0.0, 100.0, 1.0, ""),
     range("mist", "Mist", "Presence", 0.0, 100.0, 1.0, ""),
+    range("halation", "Halation", "Presence", 0.0, 100.0, 1.0, ""),
     slider("temp", "Temperature", "Colour", 100.0, 1.0, 0, ""),
     slider("tint", "Tint", "Colour", 100.0, 1.0, 0, ""),
     slider("vibrance", "Vibrance", "Colour", 100.0, 1.0, 0, ""),
@@ -132,6 +135,19 @@ pub struct Process {
     pub mist_veil: f32,
     /// Highlight compression at 100: `v / (1 + mist_compress · v)` (linear).
     pub mist_compress: f32,
+    /// Halation (process 5, `halation`): CineStill 800T's red-orange fringe, in linear light on the
+    /// picture after Mist. What glows: `hi = clamp((max(Y, 0.8·max RGB) − halation_knee) / (1 − knee))²`,
+    /// blurred at two radii (shares of the long edge, on a grid of `halation_grid` cells) mixed
+    /// `halation_near_share` : 1 − it, less `halation_core × hi` (a fringe around the source, not
+    /// over it), added × `halation_gain` at 100 in `halation_tint` (0 gain: no Halation).
+    pub halation_knee: f32,
+    pub halation_near_radius: f32,
+    pub halation_far_radius: f32,
+    pub halation_near_share: f32,
+    pub halation_grid: u32,
+    pub halation_core: f32,
+    pub halation_gain: f32,
+    pub halation_tint: [f32; 3],
 }
 
 /// Process 1 and 2: no presence tools (nor Mist).
@@ -161,12 +177,20 @@ const NO_PRESENCE: Process = Process {
     mist_knee: 0.0,
     mist_veil: 0.0,
     mist_compress: 0.0,
+    halation_knee: 0.0,
+    halation_near_radius: 0.0,
+    halation_far_radius: 0.0,
+    halation_near_share: 0.0,
+    halation_grid: 0,
+    halation_core: 0.0,
+    halation_gain: 0.0,
+    halation_tint: [0.0; 3],
 };
 
 /// Every process version, oldest first (`version` = index + 1). Version 2 renders version 1's tools
 /// exactly as version 1 did and adds the grading tools (`grade`), so an old edit taking up a new tool
 /// can move to version 2 without changing what it already showed; version 3 adds Pop and Sheen the
-/// same way, version 4 Mist.
+/// same way, version 4 Mist, version 5 Halation.
 pub const PROCESSES: &[Process] = &[
     Process { version: 1, wb: 0.004, tone: 0.35, grade: false, knee: 0.55, floor: 0.02, ..NO_PRESENCE },
     Process { version: 2, wb: 0.004, tone: 0.35, grade: true, knee: 0.55, floor: 0.02, ..NO_PRESENCE },
@@ -213,6 +237,42 @@ pub const PROCESSES: &[Process] = &[
         mist_knee: 0.5,
         mist_veil: 0.002,
         mist_compress: 0.25,
+        ..NO_PRESENCE
+    },
+    Process {
+        version: 5,
+        wb: 0.004,
+        tone: 0.35,
+        grade: true,
+        knee: 0.55,
+        floor: 0.02,
+        pop_radius: 0.015,
+        pop_grid: 256,
+        pop_gain: 1.6,
+        sheen_radius: 0.0035,
+        sheen_grid: 1024,
+        sheen_gain: 3.5,
+        sheen_lift: 0.6,
+        halo: 0.12,
+        mist_micro_radius: 0.0018,
+        mist_micro_grid: 2048,
+        mist_micro: 0.75,
+        mist_near_radius: 0.012,
+        mist_far_radius: 0.035,
+        mist_near_share: 0.6,
+        mist_glow_grid: 256,
+        mist_glow: 1.1,
+        mist_knee: 0.5,
+        mist_veil: 0.002,
+        mist_compress: 0.25,
+        halation_knee: 0.5,
+        halation_near_radius: 0.004,
+        halation_far_radius: 0.014,
+        halation_near_share: 0.55,
+        halation_grid: 640,
+        halation_core: 0.6,
+        halation_gain: 6.0,
+        halation_tint: [1.0, 0.30, 0.10],
     },
 ];
 
@@ -224,6 +284,9 @@ pub const PRESENCE_PROCESS: u32 = 3;
 
 /// The first process version with Mist.
 pub const MIST_PROCESS: u32 = 4;
+
+/// The first process version with Halation.
+pub const HALATION_PROCESS: u32 = 5;
 
 /// The process version new edits are made with.
 pub const PROCESS: u32 = PROCESSES.len() as u32;
@@ -313,6 +376,11 @@ pub struct Edit {
     #[serde(skip_serializing_if = "is_zero")]
     #[specta(optional)]
     pub mist: f32,
+    /// Process 5: CineStill-style halation (`halation`): a warm red-orange fringe around the brightest
+    /// lights, never over skin, mid-tones or the blacks, 0…100.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[specta(optional)]
+    pub halation: f32,
 }
 
 fn is_zero(v: &f32) -> bool {
@@ -345,6 +413,7 @@ impl Default for Edit {
             pop: 0.0,
             sheen: 0.0,
             mist: 0.0,
+            halation: 0.0,
         }
     }
 }
@@ -385,6 +454,7 @@ impl Edit {
             "pop" => self.pop,
             "sheen" => self.sheen,
             "mist" => self.mist,
+            "halation" => self.halation,
             _ => return None,
         })
     }
@@ -408,6 +478,7 @@ impl Edit {
             "pop" => &mut self.pop,
             "sheen" => &mut self.sheen,
             "mist" => &mut self.mist,
+            "halation" => &mut self.halation,
             _ => return None,
         })
     }
@@ -438,6 +509,9 @@ impl Edit {
         }
         if e.mist != 0.0 && e.process < MIST_PROCESS {
             e.process = MIST_PROCESS;
+        }
+        if e.halation != 0.0 && e.process < HALATION_PROCESS {
+            e.process = HALATION_PROCESS;
         }
         e
     }
@@ -600,9 +674,58 @@ pub fn tone(img: &mut RgbImage, e: &Edit) {
 
 /// [`tone`] with the given process constants (mirrored in `gldevelop.ts`).
 pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
+    tone_quantised(img, e, p, Quantise::Round);
+}
+
+/// How a render's floats become 8-bit codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quantise {
+    /// The nearest code: what Siftshot shows (thumbnails, the Edit view's CPU preview).
+    Round,
+    /// Triangular-PDF dither of ±1 code (±0.5/255 TPDF) before rounding, seeded by the pixel's position
+    /// so the same edit gives the same bytes: files that leave Siftshot (exports, Publish, Copy picture,
+    /// `siftshot render`), where smooth dark gradients (the club look's −2.3 EV falloff) would band in
+    /// 8-bit JPEG and again when a site recompresses them. Invisible: about 0.4 of a code per pixel.
+    Dither,
+}
+
+impl Quantise {
+    /// `v` (0…1, display space) as a code at pixel (`x`, `y`), channel `c`. Exact black and white stay
+    /// exact, so the blacks never lift.
+    #[inline]
+    fn code(self, v: f32, x: u32, y: u32, c: u32) -> u8 {
+        let v = v.clamp(0.0, 1.0) * 255.0;
+        match self {
+            Quantise::Round => v.round() as u8,
+            Quantise::Dither if v <= 0.0 || v >= 255.0 => v as u8,
+            Quantise::Dither => (v + tpdf(x, y, c)).round().clamp(0.0, 255.0) as u8,
+        }
+    }
+}
+
+/// Triangular-PDF noise in (−1, 1) for pixel (`x`, `y`), channel `c`: the sum of two uniform numbers
+/// from a hash of the position (deterministic, no state, the same on every machine).
+#[inline]
+fn tpdf(x: u32, y: u32, c: u32) -> f32 {
+    let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77) ^ c.wrapping_mul(0xC2B2_AE3D);
+    // lowbias32 (Chris Wellons): every input bit moves every output bit.
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7FEB_352D);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846C_A68B);
+    h ^= h >> 16;
+    let (a, b) = ((h & 0xFFFF) as f32, (h >> 16) as f32);
+    (a + b) / 65535.0 - 1.0
+}
+
+/// [`tone_with`] with a chosen [`Quantise`]: the dither goes on the develop's own float → 8-bit
+/// step, where the frame's gradients are made; Mist and Halation after it keep those codes wherever
+/// they leave a pixel as it was (the blacks, the mid-tones away from the lights).
+pub fn tone_quantised(img: &mut RgbImage, e: &Edit, p: &Process, q: Quantise) {
     let graded = p.grade && e.uses_grade();
     let presence = p.pop_radius > 0.0 && e.uses_presence();
     let misted = p.mist_glow > 0.0 && e.mist > 0.0;
+    let halated = p.halation_gain > 0.0 && e.halation > 0.0;
     if e.exposure == 0.0
         && e.contrast == 0.0
         && e.highlights == 0.0
@@ -614,9 +737,12 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
         && !graded
         && !presence
     {
-        // Mist alone: the developed picture is the photo as it is.
+        // Mist or Halation alone: the developed picture is the photo as it is.
         if misted {
             mist::apply(img, e.mist, p);
+        }
+        if halated {
+            halation::apply(img, e.halation, p);
         }
         return;
     }
@@ -687,9 +813,9 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
     } else {
         None
     };
-    img.par_chunks_mut(row_len.max(3)).enumerate().for_each(|(y, chunk)| {
+    img.par_chunks_mut(row_len.max(3)).enumerate().for_each(|(row, chunk)| {
         for (x, p) in chunk.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (fx, fy) = (x as f32 + 0.5, row as f32 + 0.5);
             let mut c = base(*p, fx, fy);
             // Process 3: local contrast on luminance through the subject mask, hue kept.
             if let Some(pr) = &pres {
@@ -706,13 +832,17 @@ pub fn tone_with(img: &mut RgbImage, e: &Edit, p: &Process) {
             let s_now = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
             let amt = 1.0 + sat + vib * (1.0 - s_now);
             for (i, v) in c.iter().enumerate() {
-                p[i] = ((y + (v - y) * amt).clamp(0.0, 1.0) * 255.0).round() as u8;
+                p[i] = q.code(y + (v - y) * amt, x as u32, row as u32, i as u32);
             }
         }
     });
     // Process 4: Mist, a filter over the developed picture (blooms reach past their own pixel).
     if misted {
         mist::apply(img, e.mist, p);
+    }
+    // Process 5: Halation, the film's red fringe around the brightest lights, after Mist.
+    if halated {
+        halation::apply(img, e.halation, p);
     }
 }
 
@@ -748,6 +878,12 @@ pub enum Base {
 /// upright aspect as the RAW's built-in picture (within 0.5%), so crops, spots and masks, which are
 /// fractions of the frame, land in the same place; a JPEG the camera cut to another aspect (16:9,
 /// 1:1) is passed over.
+/// Bumped whenever the develop maths change what a saved edit renders to (not for new tools, which
+/// change the edit): publishing keys renders by it, so `upload --replace` re-sends what now looks
+/// different. 2: Sheen only against a dark backdrop. 3: renders that leave Siftshot are sized before
+/// they're developed and dithered ([`Quantise::Dither`]).
+pub const RENDER_VERSION: u32 = 3;
+
 pub fn pixels_of(path: &Path) -> std::borrow::Cow<'_, Path> {
     pixels_for(path, Base::Best)
 }
@@ -808,7 +944,16 @@ pub fn decode_base(path: &Path, max: u32, base: Base) -> Option<Decoded> {
 /// [`render`] from already decoded pixels: the one render path, so the Edit preview and exports
 /// can't drift apart.
 pub fn render_decoded(path: &Path, d: Decoded, e: &Edit) -> RgbImage {
-    // Face keep-outs kept in the upright photo, mapped into this render's output (`keepout`).
+    render_decoded_to(path, d, e, None)
+}
+
+/// [`render_decoded`], brought to an output `(size, quantise)` before it is developed: the develop's
+/// float → 8-bit step is then the last one, so its dither ([`Quantise::Dither`]) reaches the file
+/// (resizing after it would average the dither away and round again). Mist, Halation, Pop and Sheen
+/// are sized as shares of the output's long edge, so where the resize happens doesn't change them.
+fn render_decoded_to(path: &Path, d: Decoded, e: &Edit, to: Option<(&export::Size, Quantise)>) -> RgbImage {
+    // Face keep-outs kept in the upright photo, and a people mask's matte, mapped into this render's
+    // output (`keepout`, `matte`).
     let (sw, sh) = d.image.dimensions();
     let upright = if (5..=8).contains(&d.orientation) { sh as f32 / sw.max(1) as f32 } else { sw as f32 / sh.max(1) as f32 };
     let e = &matte::resolve(path, &keepout::resolve(e, upright), upright);
@@ -821,7 +966,15 @@ pub fn render_decoded(path: &Path, d: Decoded, e: &Edit) -> RgbImage {
     // No straighten or crop: the corrected image is the output (no full-size copy).
     let g = e.sanitize();
     let mut out = if g.angle == 0.0 && g.crop.is_none() { src } else { geometry(&src, e) };
-    tone(&mut out, e);
+    let Some((size, q)) = to else {
+        tone(&mut out, e);
+        return out;
+    };
+    let (w, h) = size.fit(out.width(), out.height());
+    if (w, h) != out.dimensions() {
+        out = crate::preview::resize(&out, w, h, fast_image_resize::FilterType::Lanczos3);
+    }
+    tone_quantised(&mut out, &g, process(g.process), q);
     out
 }
 
@@ -829,26 +982,36 @@ pub fn render_decoded(path: &Path, d: Decoded, e: &Edit) -> RgbImage {
 pub const FULL: u32 = 16384;
 
 /// Render an edit at an export size: the source is decoded large enough that the **cropped** frame
-/// still has the size's pixels (a 2048 px export of a 50% crop decodes ~4096 px), then the output
-/// is resized to the size (Lanczos3; never enlarged). Sizes act on the cropped output, never the
-/// source (J5-01). Exports and Publish's rendered JPEGs both come through here.
+/// still has the size's pixels (a 2048 px export of a 50% crop decodes ~4096 px), then the cropped
+/// frame is resized to the size (Lanczos3; never enlarged) and developed. Sizes act on the cropped
+/// output, never the source (J5-01). Exports, Publish's rendered JPEGs, Copy picture and `siftshot
+/// render` come through here: dithered ([`Quantise::Dither`]), as files that leave Siftshot.
 pub fn render_sized(path: &Path, e: &Edit, size: &export::Size) -> Option<RgbImage> {
-    render_sized_from(path, e, size, Base::Best)
+    render_sized_as(path, e, size, Base::Best, Quantise::Dither)
 }
 
-/// [`render_sized`] from a chosen [`Base`] (edited thumbnails: the camera's picture).
+/// [`render_sized`] from a chosen [`Base`], rounded (edited thumbnails: the camera's picture).
 pub fn render_sized_from(path: &Path, e: &Edit, size: &export::Size, base: Base) -> Option<RgbImage> {
+    render_sized_as(path, e, size, base, Quantise::Round)
+}
+
+fn render_sized_as(path: &Path, e: &Edit, size: &export::Size, base: Base, q: Quantise) -> Option<RgbImage> {
     let g = e.sanitize();
-    let [_, _, cw, ch] = g.crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
-    let decode = match size.long_edge() {
+    let d = decode_base(path, decode_size(&g, size), base)?;
+    Some(render_decoded_to(path, d, &g, Some((size, q))))
+}
+
+/// How large [`render_sized`] decodes the source for an edit at an export size: enough that the
+/// **cropped** frame still has the size's pixels. A raw develops at half size when this fits it
+/// (`rawdev::half_serves` allows for the margin added here).
+pub fn decode_size(e: &Edit, size: &export::Size) -> u32 {
+    let [_, _, cw, ch] = e.sanitize().crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    match size.long_edge() {
         None => FULL,
         // The output's long side is at least decode × min(cw, ch) (whichever side of the frame is long);
         // a little more, so the final resize sets the exact size rather than the decoder's rounding.
         Some(n) => ((n as f32 / cw.min(ch) * 1.02).ceil() as u32 + 4).clamp(1, FULL),
-    };
-    let img = render_from(path, &g, decode, base)?;
-    let (w, h) = size.fit(img.width(), img.height());
-    Some(if (w, h) == img.dimensions() { img } else { crate::preview::resize(&img, w, h, fast_image_resize::FilterType::Lanczos3) })
+    }
 }
 
 /// The rotation that levels a photo, when one is found with confidence (`horizon::level_photo`).
@@ -1245,7 +1408,7 @@ mod tests {
             *e.value_mut(s.id).unwrap() = f32::NAN;
             assert_eq!(e.sanitize().value(s.id), Some(0.0));
             assert!(s.min <= 0.0 && s.max > 0.0 && s.step > 0.0, "{}: zero is in range", s.id);
-            assert!(s.min == -s.max || ["rolloff", "pop", "sheen", "mist"].contains(&s.id), "{}: centred on zero", s.id);
+            assert!(s.min == -s.max || ["rolloff", "pop", "sheen", "mist", "halation"].contains(&s.id), "{}: centred on zero", s.id);
         }
         assert_eq!(SLIDERS.iter().find(|s| s.id == "angle").map(|s| s.max), Some(45.0), "±45° everywhere");
     }

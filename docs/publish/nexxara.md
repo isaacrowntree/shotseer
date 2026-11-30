@@ -1,4 +1,4 @@
-# Siftshot → Nexxara publishing API (contract v1.1)
+# Siftshot → Nexxara publishing API (contract v1.2)
 
 Both sides build to this. Base URL configurable (production default `https://nexxara.media`;
 tests use a local fake or `http://localhost:3000`). All bodies JSON. Errors: `{ "error": "<code or sentence>" }`.
@@ -30,8 +30,8 @@ tests use a local fake or `http://localhost:3000`). All bodies JSON. Errors: `{ 
 
 Bearer token rules: `Authorization: Bearer nxd_...`. Unknown / revoked / expired → 401 `{ "error": "invalid_token" }`.
 Only these routes accept it: `/api/device/me`, `/api/device/destinations`, `/api/photos/presigned-url`,
-`/api/photos/confirm-upload`, and since v1.1 `/api/device/editions` (POST) and `/api/device/editions/{id}/watermark`
-(PUT). Every other route ignores it (scope = uploading and setting up the galleries uploaded to). `last_used_at`
+`/api/photos/confirm-upload`, since v1.1 `/api/device/editions` (POST) and `/api/device/editions/{id}/watermark`
+(PUT), and since v1.2 `/api/device/editions/{id}/photos` (GET). Every other route ignores it (scope = uploading and setting up the galleries uploaded to). `last_used_at`
 updated.
 
 ## Destinations
@@ -195,3 +195,88 @@ it). CLI: `publish nexxara destinations --json` (`companies`), `publish nexxara 
 `publish nexxara upload … [--bracket "Name"] [--brackets manifest.json]` (manifest: `{ "file.jpg": "Name" |
 { "name", "key"?, "order"? } }`, paths relative to the manifest, its files uploaded too; a bracket's key is its name
 lowercased with other characters as `-`). The fake (`publish::fake`) implements all of it.
+
+## Contract v1.2 (additive; every v1.1 request and answer is unchanged)
+
+Owner's decision: a photo re-edited after it was uploaded replaces the one in the gallery instead of arriving
+beside it. The re-edited render has a new `contentHash` (the edit is part of the key), so without this it was a new
+photo and the old one had to be deleted by hand.
+
+### A gallery's photos
+
+`GET /api/device/editions/{id}/photos?after=<photoId>&limit=500` (Bearer; a cookie session works too)
+→ 200 `{ "photos": [ { "id", "fileName": "DSC01019.jpg", "contentHash": "blake3:…" | null, "fileSize": 123 | null,
+                       "collectionId": "<uuid>" | null, "createdAt": "<ISO>" } ], "next": "<photoId>" | null }`
+
+- Ordered by id; `next` is the `after` of the following page, null on the last. `limit` 1–1000 (default 500;
+  400 otherwise), `after` a uuid (400 otherwise).
+- Only for an edition the token's user may upload to (as presigned-url: edition manager or approved edition
+  access); an unknown edition or one they can't upload to is 404 `{ "error": "Edition not found" }`.
+- What an uploader needs to match its local files to the gallery: `fileName` is the name the photo was sent as
+  (`DSC01019.jpg` for a render of `DSC01019.ARW`).
+
+### Replacing a photo's file
+
+presigned-url and confirm-upload take `"replacesPhotoId": "<photo uuid>"` per file. A replacement needs a
+`contentHash` (400 `File "<name>": a replacement needs a contentHash`); a photo may be replaced once per request
+(400 otherwise); the id must be a uuid (400).
+
+`POST /api/photos/presigned-url` per file `{ "fileName", "fileType", "fileSize", "contentHash", "replacesPhotoId" }`
+- → `{ …, "replacesPhotoId", "uploadUrl", "key" }`: the key is the usual deterministic one for the new hash, so it
+  never collides with the photo's current object.
+- → `{ …, "replacesPhotoId", "existing": { "photoId": "<that photo>" } }` when the photo already has this
+  `contentHash`: nothing to upload (idempotent: a retried replacement after a lost answer lands here).
+- 404 `{ "error": "Photo <id> not found" }` for the whole request when the photo isn't in `editionId` (another
+  gallery's photo, a deleted one, or one the user can't see: never 403).
+- 409 `{ "error": "File \"<name>\": this file is already photo <other> in the edition", "photoId": "<other>" }`
+  when the hash is another photo of the edition (a hash is unique per edition; replacing would make two
+  identical photos).
+- Quota: a replacement counts only what it grows by (`max(0, new size − current size)`).
+
+`POST /api/photos/confirm-upload` per file `{ …, "key", "contentHash", "replacesPhotoId", "metadata"? }`
+- → `{ "fileName", "status": "success", "photoId": "<the same id>", "replaced": true }`: the photo's row now holds
+  the new file. Kept: id, edition, `collection_id`, bracket membership (`photo_bracket_photos`), downloads,
+  favourites, `uploaded_by`, storage attribution, `created_at` and the capture time (until EXIF is read again,
+  unless `metadata.capturedAt` is sent), title/description unless sent. Changed: `r2_key`, `file_name`,
+  `file_size` and `mime_type` (from the stored object, as for a new upload), `content_hash`,
+  `metadata_source = 'siftshot'`. Cleared so they regenerate: `thumbnail_r2_key`, `width`/`height`,
+  `ai_analyzed_at`, `ai_description`; and the supplied set is the replacement's (`ai_tags` ← keywords,
+  `ai_quality_score`, `ai_faces_detected`/`face_boxes`, `people_names`, `capture_offset_minutes`: a value not
+  sent again is cleared).
+- → `{ …, "photoId", "unchanged": true }` when the photo already has this hash: nothing changes, nothing is queued
+  (a stray object uploaded under another key is deleted).
+- → `{ "status": "error", "error": "This file is already photo <other> in the edition" }` for a hash that is
+  another photo's (the uploaded object is deleted); `"Uploaded file not found in storage"` as for a new upload;
+  `"The photo changed while replacing it; try again"` when another replacement won the race (the update only
+  applies while the row still points at the file it read).
+- 404 for the whole request when a `replacesPhotoId` isn't in `editionId`, as presign.
+- The row is updated as the token's user (RLS: the photo's uploader or an edition manager); after it, the old
+  original and thumbnail are deleted from R2 best-effort (an R2 failure leaves an orphan, never a half-replaced
+  photo). Storage usage moves by the size difference (the photo count is unchanged).
+- The photo is queued again with the same message as confirm-upload (`supplied` carries the replacement's
+  metadata), so EXIF, dimensions, the thumbnail and (if allowed) AI labels come back from the new file.
+- Brackets: without `metadata.bracket` the photo stays in its brackets. With one, the consumer files it there and
+  takes it out of any other supplied (and AI) bracket, so it moves; brackets made by hand on the web keep it.
+  Re-filing the bracket it is already in links it once.
+- No schema change (no migration).
+
+### Siftshot's side
+
+- `Publisher::edition_photos` (`RemotePhoto`: id, file name, content hash, size, created); `Prepared.replaces` and
+  `ItemState.replaces` (kept for resume) send `replacesPhotoId`; `Outcome::Done.replaced`, `Report.replaced`.
+- `publish::records`: `publish-records.json` beside the settings (beside `publish-jobs/`), one record per
+  (server, gallery, local photo path) → remote photo id + the key it went with + its name, written after every
+  batch for each photo that's in the gallery (sent, already there, replaced). Not in the library's `.siftshot`:
+  a photo moved since is found by its name.
+- `publish::replace::plan`: a local photo matches its record (while that photo is still in the gallery), else a
+  gallery photo by file stem, ignoring case (several with one name: the oldest); each gallery photo matches one
+  local photo. Then: its key already in the gallery → skip; matched with a new key → replace; else new.
+  `publish::gather::content_key` gives the key without rendering.
+- CLI: `publish nexxara upload --edition ID --picks DIR --send full --replace [--dry-run] [--bracket "…"]`:
+  a `plan` line (each photo new / replace / skip, how it matched, counts); skipped photos don't go; `--bracket` /
+  `--brackets` still give new photos their bracket, and a replaced photo keeps its own unless one of them names a
+  bracket for it (it moves there). `--dry-run` reads the gallery and sends nothing (without `--replace` it plans
+  changed photos as new, as `upload` sends them). `publish nexxara match --edition ID --picks DIR [--send full]
+  [--dry-run]`: the same matching, and remembers the matches (backfill for a gallery uploaded before records).
+- The fake (`publish::fake`) lists photos and replaces in place (`seed_photo` puts one in a gallery as if from
+  the web).

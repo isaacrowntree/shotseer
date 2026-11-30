@@ -75,6 +75,38 @@ pub fn run_task(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// `cargo xtask cli`: the release CLI, set aside as `target/siftshot-cli` (on a case-insensitive disk
+/// `target/release/siftshot` is the app's `Siftshot` once the app is built) and signed with the same
+/// identity as the app (`~/.siftshot-signing`) under the bundle's identifier `siftshot-cli`. The keychain
+/// knows code by its signature: an ad-hoc build is a new program every rebuild, so each one asked for
+/// the Mac password again to read the Nexxara sign-in; signed this way, one "Always Allow" lasts.
+pub fn cli_task(args: &[String]) -> Result<()> {
+    let yes = args.iter().any(|a| a == "--yes" || a == "-y");
+    run(cargo().args(["build", "-q", "--release", "--bin", "siftshot"]))?;
+    let target = mac_target_dir();
+    let cli = target.join("siftshot-cli");
+    let tmp = target.join("siftshot-cli.new");
+    std::fs::copy(target.join("release/siftshot"), &tmp)?;
+    let id = if cfg!(target_os = "macos") { Identity::local(yes)? } else { Identity::adhoc() };
+    if cfg!(target_os = "macos") {
+        let mut c = Command::new("codesign");
+        c.args(["--force", "--options", "runtime", "--timestamp=none", "--identifier", "siftshot-cli"]);
+        if let Some(k) = &id.keychain {
+            c.arg("--keychain").arg(k);
+        }
+        c.args(["--sign", &id.hash]).arg(&tmp);
+        signing(&mut c, &id.hash)?;
+    }
+    // Renamed into place, never written over: a copy that's running keeps its pages.
+    std::fs::rename(&tmp, &cli)?;
+    let out = Command::new(&cli).arg("--version").output()?;
+    if !out.status.success() || !String::from_utf8_lossy(&out.stdout).to_lowercase().contains("siftshot") {
+        bail!("{} isn't the CLI", cli.display());
+    }
+    println!("→ {}", cli.display());
+    Ok(())
+}
+
 fn mins(d: std::time::Duration) -> String {
     format!("{}m{:02}s", d.as_secs() / 60, d.as_secs() % 60)
 }

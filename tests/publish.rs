@@ -591,3 +591,124 @@ fn bracket_keys_are_stable_ascii() {
     assert!(Bracket::named("   ").is_none());
     assert!(publish::bracket_key(&"a b ".repeat(80)).len() <= 100);
 }
+
+/// Contract v1.2: the photos a gallery has, listed with the names and keys they went with.
+#[test]
+fn a_gallerys_photos_are_listed_with_their_names_and_keys() {
+    let w = world(2);
+    let n = w.sign_in();
+    let seeded = w.fake.seed_photo(EDITION, "DSC09999.jpg", "blake3:seeded", serde_json::json!({}));
+    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &w.photos());
+    assert_eq!(w.run(&n, &mut job, &Cancel::new(), &mut |_| {}).sent, 2);
+    let listed = n.edition_photos(EDITION).unwrap();
+    assert_eq!(listed.len(), 3);
+    assert!(listed.iter().any(|p| p.id == seeded && p.content_hash.as_deref() == Some("blake3:seeded")));
+    let sent = w.fake.photos();
+    for p in &listed {
+        let f = sent.iter().find(|s| s.id == p.id).unwrap();
+        assert_eq!((&p.file_name, &p.content_hash), (&f.file_name, &f.content_hash));
+    }
+    assert!(n.edition_photos(OTHER_EDITION).is_err(), "not a gallery the user may upload to");
+}
+
+/// Contract v1.2: a re-edited photo takes over its gallery photo (same id, bracket kept, old
+/// object gone); unchanged ones are skipped; the record of what each photo became is kept, and a
+/// photo sent before Siftshot kept records is matched by its name.
+#[test]
+fn a_changed_photo_replaces_its_gallery_photo_and_an_unchanged_one_is_skipped() {
+    use siftshot::publish::records;
+    use siftshot::publish::replace::{self, Action, Local, MatchedBy};
+    let w = world(3);
+    let n = w.sign_in();
+    let photos = w.photos();
+    let dance = Bracket::named("First Dance").unwrap();
+    let map: std::collections::HashMap<PathBuf, Bracket> = [(photos[0].clone(), dance.clone())].into_iter().collect();
+    // Two photos went through Siftshot; the third was in the gallery already, from elsewhere.
+    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &photos[..2]).with_brackets(&map);
+    assert_eq!(w.run(&n, &mut job, &Cancel::new(), &mut |_| {}).sent, 2);
+    let third = w.fake.seed_photo(EDITION, "dsc00102.jpg", "blake3:from-the-web", serde_json::json!({}));
+    let recs = records::for_edition(&records::path_beside(&w.jobs), &w.fake.url, EDITION);
+    assert_eq!(recs.len(), 2, "each photo sent is remembered: {recs:?}");
+    let before = w.fake.photos();
+    let id0 = before.iter().find(|p| p.file_name == "DSC00100.JPG").unwrap().id.clone();
+    let key0 = before.iter().find(|p| p.id == id0).unwrap().key.clone();
+
+    // A new look for the first photo (its file changes); the second is as it was.
+    jpeg(&photos[0], 99, 320, 240, "2026:11:08 18:30:12", Some("+10:00"));
+    let locals: Vec<Local> = photos
+        .iter()
+        .map(|p| {
+            let (as_is, content_hash, _) = publish::gather::content_key(p, SendAs::Original, &[]).unwrap();
+            Local { photo: p.clone(), content_hash, file_name: publish::gather::sent_name(p, as_is.as_deref()) }
+        })
+        .collect();
+    let remote = n.edition_photos(EDITION).unwrap();
+    let plan = replace::plan(&locals, &remote, &recs, true);
+    assert_eq!(plan.iter().map(|i| i.action).collect::<Vec<_>>(), [Action::Replace, Action::Skip, Action::Replace]);
+    assert_eq!((plan[0].remote_id.as_deref(), plan[0].matched_by), (Some(id0.as_str()), Some(MatchedBy::Record)));
+    assert_eq!((plan[2].remote_id.as_deref(), plan[2].matched_by), (Some(third.as_str()), Some(MatchedBy::Name)));
+
+    let going: Vec<PathBuf> = plan.iter().filter(|i| i.action != Action::Skip).map(|i| PathBuf::from(&i.photo)).collect();
+    let replaces: std::collections::HashMap<PathBuf, String> =
+        plan.iter().filter(|i| i.action == Action::Replace).map(|i| (PathBuf::from(&i.photo), i.remote_id.clone().unwrap())).collect();
+    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &going).with_replacements(&replaces);
+    // Interrupted jobs keep what each photo replaces.
+    publish::save_job(&w.jobs, &job).unwrap();
+    assert_eq!(publish::load_job(&w.jobs, &job.id).unwrap().items[0].replaces.as_deref(), Some(id0.as_str()));
+    let rep = w.run(&n, &mut job, &Cancel::new(), &mut |_| {});
+    assert_eq!((rep.sent, rep.replaced, rep.duplicates, rep.failed), (0, 2, 0, 0), "{rep:?}");
+    assert!(rep.results.iter().all(|r| r.replaced));
+
+    let after = w.fake.photos();
+    assert_eq!(after.len(), 3, "replaced in place, nothing added");
+    let p0 = after.iter().find(|p| p.id == id0).unwrap();
+    assert_eq!(p0.replaced, 1);
+    assert_eq!(p0.content_hash.as_deref(), Some(locals[0].content_hash.as_str()));
+    assert_eq!(p0.metadata["bracket"]["key"], "first-dance", "its bracket stays");
+    assert!(!w.fake.state().objects.contains_key(&key0), "the old file is gone");
+    assert_eq!(after.iter().find(|p| p.id == third).unwrap().replaced, 1);
+    // What each photo is now is remembered (the third by its record from now on).
+    let recs = records::for_edition(&records::path_beside(&w.jobs), &w.fake.url, EDITION);
+    assert_eq!(recs.len(), 3);
+    assert_eq!(recs.iter().find(|r| r.remote_id == third).unwrap().content_hash, locals[2].content_hash);
+
+    // Sending the same replacement again changes nothing.
+    let mut again = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &going).with_replacements(&replaces);
+    let rep = w.run(&n, &mut again, &Cancel::new(), &mut |_| {});
+    assert_eq!((rep.replaced, rep.duplicates), (0, 2), "{rep:?}");
+    assert_eq!(w.fake.photos().iter().find(|p| p.id == id0).unwrap().replaced, 1);
+}
+
+/// A bracket given with a replacement moves the photo there; replacing a photo that isn't in the
+/// gallery, or with a file that is another of its photos, fails that batch and adds nothing.
+#[test]
+fn a_replacement_with_a_bracket_moves_and_bad_replacements_fail() {
+    let w = world(2);
+    let n = w.sign_in();
+    let photos = w.photos();
+    let a = w.fake.seed_photo(EDITION, "DSC00100.jpg", "blake3:old-a", serde_json::json!({ "bracket": { "key": "old", "name": "Old" } }));
+    let encore = Bracket::named("Encore").unwrap();
+    let map: std::collections::HashMap<PathBuf, Bracket> = [(photos[0].clone(), encore)].into_iter().collect();
+    let reps: std::collections::HashMap<PathBuf, String> = [(photos[0].clone(), a.clone())].into_iter().collect();
+    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &photos[..1])
+        .with_brackets(&map)
+        .with_replacements(&reps);
+    assert_eq!(w.run(&n, &mut job, &Cancel::new(), &mut |_| {}).replaced, 1);
+    assert_eq!(w.fake.photos().iter().find(|p| p.id == a).unwrap().metadata["bracket"]["key"], "encore");
+
+    // A photo the gallery doesn't have: 404 for the batch.
+    let gone: std::collections::HashMap<PathBuf, String> = [(photos[1].clone(), "ph-nowhere".to_string())].into_iter().collect();
+    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &photos[1..]).with_replacements(&gone);
+    let rep = w.run(&n, &mut job, &Cancel::new(), &mut |_| {});
+    assert_eq!(rep.failed, 1, "{rep:?}");
+    assert!(rep.results[0].error.as_deref().unwrap_or("").contains("not found"));
+
+    // The file of photo a, sent as a replacement of another photo: a conflict.
+    let b = w.fake.seed_photo(EDITION, "DSC00101.jpg", "blake3:old-b", serde_json::json!({}));
+    let clash: std::collections::HashMap<PathBuf, String> = [(photos[0].clone(), b)].into_iter().collect();
+    let mut job = Job::new("nexxara", &w.fake.url, w.day1(&n), SendAs::Original, Share::default(), &photos[..1]).with_replacements(&clash);
+    let rep = w.run(&n, &mut job, &Cancel::new(), &mut |_| {});
+    assert_eq!(rep.failed, 1, "{rep:?}");
+    assert!(rep.results[0].error.as_deref().unwrap_or("").contains("already photo"));
+    assert_eq!(w.fake.photos().len(), 2, "nothing added");
+}

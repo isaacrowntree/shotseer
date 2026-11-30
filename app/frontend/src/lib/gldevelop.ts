@@ -199,7 +199,9 @@ vec3 presence(vec3 c, vec2 px) {
       float b = gridAt(sheenTex, sheenSz, px), d = l - b;
       float up = smoothstep(0.0, 0.02, d);
       float bnd = smoothstep(0.01, 0.04, l) * (1.0 - smoothstep(0.18, 0.3, l));
-      float w = sheenA * inside * hair * up;
+      // presence::BACKDROP: only hair against a dark backdrop (the Pop grid, built whenever Sheen is on).
+      float backdrop = 1.0 - smoothstep(0.05, 0.12, gridAt(popTex, popSz, px));
+      float w = sheenA * inside * hair * up * backdrop;
       float dark = 1.0 - smoothstep(0.1, 0.5, b);
       l2 = l2 * exp2(sheenLift * w * bnd) + sheenGain * w * dark * (d / (1.0 + abs(d) / halo));
     }
@@ -320,6 +322,7 @@ uniform sampler2D pic, micro, nr, ng, nb, fr, fg, fb;
 uniform ivec2 microSz, glowSz;
 uniform vec2 outSize;
 uniform float soft, add, squash, veil, share;
+uniform int toTex; // 1: into a texture for Halation (texel row j = output row j from the top), not the canvas
 out vec4 o;
 const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
 ${PACK_GLSL}
@@ -327,7 +330,7 @@ ${GRID_GLSL}
 float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
 float srgb(float v) { v = max(v, 0.0); return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
 void main() {
-  vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
+  vec2 px = vec2(gl_FragCoord.x, toTex == 1 ? gl_FragCoord.y : outSize.y - gl_FragCoord.y);
   vec3 s = texelFetch(pic, ivec2(px), 0).rgb, c = vec3(lin(s.r), lin(s.g), lin(s.b));
   float l = dot(c, LUM);
   if (l > 1e-6) {
@@ -340,6 +343,70 @@ void main() {
   c /= 1.0 + squash * c;
   o = vec4(clamp(vec3(srgb(c.r), srgb(c.g), srgb(c.b)), 0.0, 1.0), 1.0);
 }`;
+
+// halation's grid (develop::halation::apply's Grid): the mean over each cell of what halates
+// (halation::hot) in the picture after Mist.
+const HDOWN_FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D t;
+uniform ivec2 gsz, W;
+uniform int n;
+uniform float knee;
+out vec4 o;
+const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+${PACK_GLSL}
+float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+float hot(vec3 l) { float t = clamp((max(dot(l, LUM), 0.8 * max(l.r, max(l.g, l.b))) - knee) / (1.0 - knee), 0.0, 1.0); return t * t; }
+void main() {
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  ivec2 a = (cell * W + gsz - 1) / gsz, b = ((cell + 1) * W + gsz - 1) / gsz;
+  float sum = 0.0;
+  for (int yy = 0; yy < 96; yy++) {
+    if (yy >= n) break;
+    for (int xx = 0; xx < 96; xx++) {
+      if (xx >= n) break;
+      ivec2 p = a + ivec2(xx, yy);
+      if (p.x < b.x && p.y < b.y) { vec3 c = texelFetch(t, p, 0).rgb; sum += hot(vec3(lin(c.r), lin(c.g), lin(c.b))); }
+    }
+  }
+  o = packL(sum / float(max((b.x - a.x) * (b.y - a.y), 1)));
+}`;
+
+// halation::apply: CineStill's red fringe around what halates, less the source's own core, in linear
+// light on the picture after Mist (8-bit, as the Rust renderer's).
+const HAL_FS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D pic, hnear, hfar;
+uniform ivec2 halSz;
+uniform vec2 outSize;
+uniform float knee, share, core;
+uniform vec3 tint; // the tint × k
+out vec4 o;
+const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+${PACK_GLSL}
+${GRID_GLSL}
+float lin(float v) { return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); }
+float srgb(float v) { v = max(v, 0.0); return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
+float hot(vec3 l) { float t = clamp((max(dot(l, LUM), 0.8 * max(l.r, max(l.g, l.b))) - knee) / (1.0 - knee), 0.0, 1.0); return t * t; }
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y);
+  vec3 s = texelFetch(pic, ivec2(px), 0).rgb, c = vec3(lin(s.r), lin(s.g), lin(s.b));
+  float fringe = max(share * gridAt(hnear, halSz, px) + (1.0 - share) * gridAt(hfar, halSz, px) - core * hot(c), 0.0);
+  c += fringe * tint;
+  o = vec4(clamp(vec3(srgb(c.r), srgb(c.g), srgb(c.b)), 0.0, 1.0), 1.0);
+}`;
+
+/** Halation's strength (k = halation / 100 × the process's gain) and the process whose constants it
+ *  renders with: an edit using it renders with process 5 at least (develop::Edit::sanitize). Null when
+ *  it does nothing. */
+export function halationOf(e: Edit, pv: (typeof PROCESSES)[number]) {
+  const a = Math.min(Math.max((e.halation ?? 0) / 100, 0), 1);
+  if (!a) return null;
+  const p = pv.halation_gain > 0 ? pv : PROCESSES.find((x) => x.halation_gain > 0);
+  return p ? { k: a * p.halation_gain, p } : null;
+}
 
 /** The mist grids: micro-diffusion's luminance, then each channel's glow at the near and far radius. */
 const MIST_LEVELS = ["micro", "nr", "ng", "nb", "fr", "fg", "fb"] as const;
@@ -407,6 +474,13 @@ export class GlDevelop {
   private umd: Record<string, WebGLUniformLocation | null> = {};
   private pic?: Level;
   private mistLevels: Partial<Record<MistLevel, Level>> = {};
+  /** Process 5's Halation: its programs, the picture after Mist it starts from, its two grids. */
+  private hdownProg: WebGLProgram;
+  private halProg: WebGLProgram;
+  private uh: Record<string, WebGLUniformLocation | null> = {};
+  private uhd: Record<string, WebGLUniformLocation | null> = {};
+  private misted?: Level;
+  private halLevels: { near?: Level; far?: Level } = {};
   /** Each output pixel's luminance (mode 1), the grids' source. */
   private luma?: Level;
   private blank: WebGLTexture;
@@ -442,7 +516,11 @@ export class GlDevelop {
     this.mdownProg = link(MDOWN_FS);
     for (const n of ["t", "gsz", "W", "n", "what", "knee"]) this.umd[n] = gl.getUniformLocation(this.mdownProg, n);
     this.mistProg = link(MIST_FS);
-    for (const n of ["pic", ...MIST_LEVELS, "microSz", "glowSz", "outSize", "soft", "add", "squash", "veil", "share"]) this.um[n] = gl.getUniformLocation(this.mistProg, n);
+    for (const n of ["pic", ...MIST_LEVELS, "microSz", "glowSz", "outSize", "soft", "add", "squash", "veil", "share", "toTex"]) this.um[n] = gl.getUniformLocation(this.mistProg, n);
+    this.hdownProg = link(HDOWN_FS);
+    for (const n of ["t", "gsz", "W", "n", "knee"]) this.uhd[n] = gl.getUniformLocation(this.hdownProg, n);
+    this.halProg = link(HAL_FS);
+    for (const n of ["pic", "hnear", "hfar", "halSz", "outSize", "knee", "share", "core", "tint"]) this.uh[n] = gl.getUniformLocation(this.halProg, n);
     this.prog = p;
     gl.useProgram(p);
     for (const n of ["src", "size", "fsize", "quarter", "outSize", "crop", "k", "sn", "cs", "gain", "con", "hi", "sh", "sat", "vib", "toneK", "wb", "grade", "nEll", "ell", "feath", "ellAng", "maskEv", "blacks", "rolloff", "knee", "floorL", "psat", "plum", "slum", "spotTex", "nSpots", "viz", "nMarks", "marks", "mode", "popTex", "sheenTex", "popA", "sheenA", "popGain", "sheenGain", "sheenLift", "halo", "nFace", "face", "ffeath", "fang", "popSz", "sheenSz", "picOut", "people", "matteTex"]) this.u[n] = gl.getUniformLocation(p, n);
@@ -557,8 +635,9 @@ export class GlDevelop {
     this.uploadSpots(e);
     this.presence(e, pv, ow, oh);
     const mist = this.viz ? null : mistOf(e, pv);
+    const hal = this.viz ? null : halationOf(e, pv);
     gl.viewport(0, 0, ow, oh);
-    if (!mist) {
+    if (!mist && !hal) {
       gl.uniform1i(u.picOut, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return;
@@ -569,11 +648,80 @@ export class GlDevelop {
     gl.uniform1i(u.picOut, 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.uniform1i(u.picOut, 0);
-    this.mist(mist.k, mist.p, pic, ow, oh);
+    if (!hal) {
+      this.mist(mist!.k, mist!.p, pic, ow, oh);
+      return;
+    }
+    // Halation acts on the picture after Mist: Mist drawn into a texture too, then Halation onto the canvas.
+    let from = pic;
+    if (mist) {
+      from = this.misted = this.level(this.misted, ow, oh);
+      this.mist(mist.k, mist.p, pic, ow, oh, from);
+    }
+    this.halation(hal.k, hal.p, from, ow, oh);
   }
 
-  /** Process 4's Mist (develop::mist): each grid from the picture, blurred, then the filter pass. */
-  private mist(k: number, p: (typeof PROCESSES)[number], pic: Level, ow: number, oh: number) {
+  /** Process 5's Halation (develop::halation): what halates on a grid, blurred at two radii, then the
+   *  fringe pass onto the canvas. */
+  private halation(k: number, p: (typeof PROCESSES)[number], pic: Level, ow: number, oh: number) {
+    const gl = this.gl, uh = this.uh, uhd = this.uhd;
+    const [gw, gh] = gridDims(ow, oh, p.halation_grid);
+    const near = (this.halLevels.near = this.level(this.halLevels.near, gw, gh));
+    const far = (this.halLevels.far = this.level(this.halLevels.far, gw, gh));
+    const long = Math.max(gw, gh);
+    const made: [Level, number][] = [[near, p.halation_near_radius * long], [far, p.halation_far_radius * long]];
+    gl.useProgram(this.hdownProg);
+    gl.uniform1i(uhd.t, 2);
+    gl.uniform2i(uhd.W, ow, oh);
+    gl.uniform1f(uhd.knee, p.halation_knee);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, pic.a);
+    for (const [lv] of made) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, lv.fa);
+      gl.viewport(0, 0, lv.w, lv.h);
+      gl.uniform2i(uhd.gsz, lv.w, lv.h);
+      gl.uniform1i(uhd.n, Math.min(96, Math.ceil(Math.max(ow / lv.w, oh / lv.h)) + 1));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.useProgram(this.blurProg);
+    gl.uniform1i(this.ub.t, 2);
+    for (const [lv, sigma] of made) {
+      gl.uniform1f(this.ub.sigma, sigma);
+      gl.uniform1i(this.ub.r, Math.min(32, Math.max(1, Math.ceil(3 * sigma))));
+      gl.uniform2i(this.ub.g, lv.w, lv.h);
+      gl.viewport(0, 0, lv.w, lv.h);
+      for (const [from, to, dir] of [[lv.a, lv.fb, [1, 0]], [lv.b, lv.fa, [0, 1]]] as const) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, to);
+        gl.bindTexture(gl.TEXTURE_2D, from);
+        gl.uniform2i(this.ub.dir, dir[0], dir[1]);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(this.halProg);
+    // Units 13-15: no other program samples them, so they can stay bound while others draw into them.
+    for (const [i, [name, t]] of ([["pic", pic.a], ["hnear", near.a], ["hfar", far.a]] as const).entries()) {
+      gl.activeTexture(gl.TEXTURE13 + i);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.uniform1i(uh[name], 13 + i);
+    }
+    gl.uniform2i(uh.halSz, gw, gh);
+    gl.uniform2f(uh.outSize, ow, oh);
+    gl.uniform1f(uh.knee, p.halation_knee);
+    gl.uniform1f(uh.share, p.halation_near_share);
+    gl.uniform1f(uh.core, p.halation_core);
+    gl.uniform3f(uh.tint, p.halation_tint[0] * k, p.halation_tint[1] * k, p.halation_tint[2] * k);
+    gl.viewport(0, 0, ow, oh);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.useProgram(this.prog);
+  }
+
+  /** Process 4's Mist (develop::mist): each grid from the picture, blurred, then the filter pass onto
+   *  the canvas, or into `to`'s texture when Halation follows. */
+  private mist(k: number, p: (typeof PROCESSES)[number], pic: Level, ow: number, oh: number, to?: Level) {
     const gl = this.gl, um = this.um, umd = this.umd;
     const [mw, mh] = gridDims(ow, oh, p.mist_micro_grid), [gw, gh] = gridDims(ow, oh, p.mist_glow_grid);
     const plan: [MistLevel, number, number, number, number][] = [
@@ -611,8 +759,9 @@ export class GlDevelop {
       }
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to ? to.fa : null);
     gl.useProgram(this.mistProg);
+    gl.uniform1i(um.toTex, to ? 1 : 0);
     // Units 5-12: the main program never samples them, so they can stay bound while it draws into them.
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, pic.a);
@@ -670,7 +819,8 @@ export class GlDevelop {
     const p = (pop || sheen) && !pv.pop_radius ? (PROCESSES.find((x) => x.pop_radius > 0) ?? pv) : pv;
     const on = p.pop_radius > 0;
     const want: ["pop" | "sheen", number, number, number][] = [];
-    if (on && pop) want.push(["pop", pop, p.pop_grid, p.pop_radius]);
+    // The Pop grid is also Sheen's backdrop, so it's built for either (popA stays 0 without Pop).
+    if (on && (pop || sheen)) want.push(["pop", pop || sheen, p.pop_grid, p.pop_radius]);
     if (on && sheen) want.push(["sheen", sheen, p.sheen_grid, p.sheen_radius]);
     gl.uniform1f(u.popA, on ? pop / 100 : 0);
     gl.uniform1f(u.sheenA, on ? sheen / 100 : 0);

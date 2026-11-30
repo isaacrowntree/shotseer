@@ -666,6 +666,7 @@ fn every_field() -> Edit {
         pop: 35.0,
         sheen: 40.0,
         mist: 40.0,
+        halation: 50.0,
     }
 }
 

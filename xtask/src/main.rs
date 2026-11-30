@@ -12,6 +12,7 @@
 //! notices          write THIRD_PARTY_NOTICES.md and site/licenses.html (licences of everything shipped)
 //! mac <task…>      run a task on the Mac build host over SSH (address: $SIFTSHOT_MAC or ~/mac)
 //! mac-install      build Siftshot from source on this Mac and install it (what ./build-mac.sh runs)
+//! cli              the release CLI as target/siftshot-cli, signed like the app (one keychain "Always Allow" lasts)
 //! clean [--dry-run] remove stale build outputs from target/ (also done after every build task)
 //! fuzz <target> [secs]  fuzz one parser (xmp, onnx, media, sync_request) for secs (60); needs cargo-fuzz
 //! perf [--check] [--size 2k|10k|50k]  performance harness: benches + the self-driving app vs docs/research/perf/budgets.toml
@@ -47,6 +48,7 @@ fn main() {
         Some("notices") => oss::notices(args.iter().any(|a| a == "--check")),
         Some("mac") => mac(&args[1..]),
         Some("mac-install") => macinstall::run_task(&args[1..]), // stream MACBUILD
+        Some("cli") => macinstall::cli_task(&args[1..]),
         Some("perf") => perf::perf(&args[1..]),
         Some("fuzz") => fuzz(args.get(1).map(String::as_str), args.get(2).map(String::as_str)),
         Some("clean") => sweep(args.iter().any(|a| a == "--dry-run" || a == "-n"), true),
@@ -72,7 +74,7 @@ fn main() {
     // GB within days): sweep after anything that builds. SIFTSHOT_KEEP_BUILDS=1 turns it off.
     let built = matches!(
         args.first().map(String::as_str),
-        Some("check" | "app" | "package" | "e2e" | "gen" | "bindings" | "cli-docs" | "mac-install")
+        Some("check" | "app" | "package" | "e2e" | "gen" | "bindings" | "cli-docs" | "mac-install" | "cli")
     );
     // A target folder outside this checkout (CARGO_TARGET_DIR) is shared with other checkouts: their
     // fresh units aren't ours to prune, so only an explicit `cargo xtask clean` sweeps it.

@@ -1,5 +1,5 @@
 //! Publishing (`publish nexxara signin|signout|status|destinations|create-edition|edition-watermark|
-//! upload|jobs|live`, ADR 0021 §3; Nexxara contract v1.1 in docs/publish/nexxara.md).
+//! upload|match|jobs|live`, ADR 0021 §3; Nexxara contract v1.2 in docs/publish/nexxara.md).
 
 use crate::*;
 use siftshot::publish::{
@@ -213,21 +213,121 @@ pub fn brackets_for(photos: &mut Vec<PathBuf>, all: Option<&str>, manifest: Opti
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn upload(
-    server_url: Option<String>,
-    edition: Option<String>,
-    picks: Option<PathBuf>,
-    files: Vec<PathBuf>,
-    send: String,
-    share: Share,
-    watermark: bool,
-    resume: Option<String>,
-    bracket: Option<String>,
-    brackets: Option<PathBuf>,
-) -> Result<()> {
+/// What `publish nexxara upload` was asked.
+pub struct UploadArgs {
+    pub edition: Option<String>,
+    pub picks: Option<PathBuf>,
+    pub files: Vec<PathBuf>,
+    pub send: String,
+    pub share: Share,
+    pub watermark: bool,
+    pub resume: Option<String>,
+    pub bracket: Option<String>,
+    pub brackets: Option<PathBuf>,
+    pub replace: bool,
+    pub dry_run: bool,
+}
+
+/// Your photos matched to a gallery's (contract v1.2): each one new, replace (its file changed
+/// since it went: a new edit) or skip (that file is there already), how it was matched, and the
+/// counts. `upload --replace|--dry-run`'s `plan` line, and `publish nexxara match`'s answer.
+#[derive(serde::Serialize, schemars::JsonSchema)]
+pub struct PublishPlan {
+    pub server: String,
+    pub edition: String,
+    /// Changed photos go as replacements (`--replace`; `match` plans as if).
+    pub replace: bool,
+    pub counts: publish::replace::Counts,
+    /// Photos in the gallery now.
+    pub gallery_photos: u32,
+    pub items: Vec<publish::replace::Item>,
+    /// Matches remembered for `upload --replace` (`match` without --dry-run, and `upload` for the
+    /// photos it skips).
+    pub recorded: u32,
+    pub dry_run: bool,
+}
+
+/// Read the gallery's photos and plan `photos` against them (keys computed without rendering).
+fn plan_for(
+    p: &dyn Publisher,
+    server_url: &str,
+    edition: &str,
+    photos: &[PathBuf],
+    send: SendAs,
+    marks: &[siftshot::develop::export::Watermark],
+    replace: bool,
+) -> Result<(Vec<publish::replace::Item>, Vec<publish::RemotePhoto>)> {
+    let remote = p.edition_photos(edition).map_err(|e| fail(Code::Failed, format!("reading the gallery's photos: {e:#}")))?;
+    if !out::json() {
+        eprintln!("Reading {} photos (the gallery has {})…", photos.len(), remote.len());
+    }
+    let mut locals = vec![];
+    for photo in photos {
+        let (as_is, content_hash, _) =
+            publish::gather::content_key(photo, send, marks).map_err(|e| fail(Code::Failed, format!("{}: {e:#}", photo.display())))?;
+        let file_name = publish::gather::sent_name(photo, as_is.as_deref());
+        locals.push(publish::replace::Local { photo: photo.clone(), content_hash, file_name });
+    }
+    let records = publish::records::for_edition(&publish::records::default_path(), server_url, edition);
+    Ok((publish::replace::plan(&locals, &remote, &records, replace), remote))
+}
+
+/// Remember the matches of `items` whose gallery photo is known (its key as the gallery has it).
+fn record_matches(
+    server_url: &str,
+    edition: &str,
+    items: &[publish::replace::Item],
+    remote: &[publish::RemotePhoto],
+    only_skips: bool,
+) -> u32 {
+    let recs: Vec<publish::records::Record> = items
+        .iter()
+        .filter(|i| !only_skips || i.action == publish::replace::Action::Skip)
+        .filter_map(|i| {
+            let r = remote.iter().find(|r| Some(&r.id) == i.remote_id.as_ref())?;
+            let hash = r.content_hash.clone().unwrap_or_else(|| i.content_hash.clone());
+            Some(publish::records::Record::new(server_url, edition, &i.photo, &r.id, &hash, &r.file_name))
+        })
+        .collect();
+    let n = recs.len() as u32;
+    match publish::records::remember(&publish::records::default_path(), recs) {
+        Ok(()) => n,
+        Err(e) => {
+            eprintln!("Couldn't remember the matches: {e:#}");
+            0
+        }
+    }
+}
+
+fn print_plan(plan: &PublishPlan) {
+    for i in &plan.items {
+        let name = Path::new(&i.photo).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let what = match i.action {
+            publish::replace::Action::New => "new    ",
+            publish::replace::Action::Replace => "replace",
+            publish::replace::Action::Skip => "skip   ",
+        };
+        let by = match (&i.remote_id, i.matched_by) {
+            (Some(id), Some(b)) => format!(" → {id} (by {})", format!("{b:?}").to_lowercase()),
+            _ => String::new(),
+        };
+        println!("{what} {name}{by}{}", i.note.as_deref().map(|n| format!(": {n}")).unwrap_or_default());
+    }
+    let c = plan.counts;
+    println!(
+        "{} new, {} to replace, {} to skip (the gallery has {} photos{}).",
+        c.new,
+        c.replace,
+        c.skip,
+        plan.gallery_photos,
+        if plan.replace { "" } else { "; --replace would replace changed ones" }
+    );
+}
+
+pub fn upload(server_url: Option<String>, a: UploadArgs) -> Result<()> {
     let json = out::json();
     let jobs = publish::jobs_dir();
+    let UploadArgs { edition, picks, files, send, share, watermark, resume, bracket, brackets, replace, dry_run } = a;
     let mut job = match resume {
         Some(_) if bracket.is_some() || brackets.is_some() => {
             return Err(fail(Code::Usage, "--resume keeps the brackets the upload started with: drop --bracket/--brackets"));
@@ -251,7 +351,45 @@ pub fn upload(
             let dest = p.destinations()?.into_iter().find(|d| d.id == ed).ok_or_else(|| {
                 anyhow::anyhow!("you can't upload to a gallery {ed:?} (siftshot publish nexxara destinations lists the ones you can)")
             })?;
-            Job::new("nexxara", &s, dest, send, share, &photos).with_watermarks(saved_watermark(watermark)?).with_brackets(&brackets)
+            let marks = saved_watermark(watermark)?;
+            let mut replaces = HashMap::new();
+            if replace || dry_run {
+                let (items, remote) = plan_for(p.as_ref(), &s, &ed, &photos, send, &marks, replace)?;
+                let recorded = if dry_run { 0 } else { record_matches(&s, &ed, &items, &remote, true) };
+                let plan = PublishPlan {
+                    server: s.clone(),
+                    edition: ed.clone(),
+                    replace,
+                    counts: publish::replace::counts(&items),
+                    gallery_photos: remote.len() as u32,
+                    items,
+                    recorded,
+                    dry_run,
+                };
+                if json {
+                    out::event("plan", &serde_json::json!({ "plan": plan }));
+                } else {
+                    print_plan(&plan);
+                }
+                if dry_run {
+                    say!("Dry run: nothing sent.");
+                    return Ok(());
+                }
+                // Skipped photos don't go at all; the rest go as planned.
+                let going: std::collections::HashSet<&str> =
+                    plan.items.iter().filter(|i| i.action != publish::replace::Action::Skip).map(|i| i.photo.as_str()).collect();
+                photos.retain(|ph| going.contains(ph.display().to_string().as_str()));
+                for i in plan.items.iter().filter(|i| i.action == publish::replace::Action::Replace) {
+                    if let Some(id) = &i.remote_id {
+                        replaces.insert(PathBuf::from(&i.photo), id.clone());
+                    }
+                }
+                if photos.is_empty() {
+                    say!("Nothing to send: every photo is in the gallery as it is now.");
+                    return Ok(());
+                }
+            }
+            Job::new("nexxara", &s, dest, send, share, &photos).with_watermarks(marks).with_brackets(&brackets).with_replacements(&replaces)
         }
     };
     let p = publish::publisher(&job.publisher, &job.server, publish::secrets::default_store(), None)?;
@@ -301,13 +439,15 @@ fn print_report(rep: &Report, json: bool) -> Result<()> {
     }
     for r in &rep.results {
         let name = Path::new(&r.photo).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match (&r.error, r.duplicate) {
-            (Some(e), _) => println!("FAILED  {name}: {e}"),
-            (None, true) => println!("there   {name} (already in the gallery)"),
-            (None, false) => println!("sent    {name}{}", r.note.as_deref().map(|n| format!(" ({n})")).unwrap_or_default()),
+        let note = r.note.as_deref().map(|n| format!(" ({n})")).unwrap_or_default();
+        match (&r.error, r.duplicate, r.replaced) {
+            (Some(e), _, _) => println!("FAILED  {name}: {e}"),
+            (None, true, _) => println!("there   {name} (already in the gallery)"),
+            (None, false, true) => println!("replaced {name}{note}"),
+            (None, false, false) => println!("sent    {name}{note}"),
         }
     }
-    println!("{} sent, {} already there, {} failed.", rep.sent, rep.duplicates, rep.failed);
+    println!("{} sent, {} replaced, {} already there, {} failed.", rep.sent, rep.replaced, rep.duplicates, rep.failed);
     if let Some(p) = &rep.problem {
         println!("Stopped: {p}");
     }
@@ -316,6 +456,51 @@ fn print_report(rep: &Report, json: bool) -> Result<()> {
     }
     if let Some(u) = &rep.url {
         println!("Open in Nexxara: {u}");
+    }
+    Ok(())
+}
+
+/// `publish nexxara match`: your photos matched to a gallery's, remembered unless `dry_run`.
+pub fn match_photos(
+    server_url: Option<String>,
+    edition: String,
+    picks: Option<PathBuf>,
+    files: Vec<PathBuf>,
+    send: &str,
+    watermark: bool,
+    dry_run: bool,
+) -> Result<()> {
+    let s = server(server_url);
+    let p = nexxara(&s)?;
+    let send = SendAs::parse(send).ok_or_else(|| fail(Code::Usage, "--send takes original, full or web"))?;
+    let mut photos: Vec<PathBuf> = files.iter().map(|f| f.canonicalize().unwrap_or_else(|_| f.clone())).collect();
+    if let Some(d) = picks {
+        photos.extend(picks_in(&d.canonicalize().unwrap_or(d))?);
+    }
+    if photos.is_empty() {
+        return Err(fail(Code::Usage, "nothing to match: name photos, or --picks <folder>"));
+    }
+    let marks = saved_watermark(watermark)?;
+    let (items, remote) = plan_for(p.as_ref(), &s, &edition, &photos, send, &marks, true)?;
+    let recorded = if dry_run { 0 } else { record_matches(&s, &edition, &items, &remote, false) };
+    let plan = PublishPlan {
+        server: s,
+        edition,
+        replace: true,
+        counts: publish::replace::counts(&items),
+        gallery_photos: remote.len() as u32,
+        items,
+        recorded,
+        dry_run,
+    };
+    if out::json() {
+        return out::emit("publish nexxara match", &plan);
+    }
+    print_plan(&plan);
+    if dry_run {
+        say!("Dry run: nothing remembered.");
+    } else {
+        println!("Remembered {} matches for upload --replace.", plan.recorded);
     }
     Ok(())
 }
